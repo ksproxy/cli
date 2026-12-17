@@ -255,6 +255,10 @@ h2 { font-size: 18px; font-weight: 650; }
 .rl li { margin: 0; padding: 0; list-style: none; }
 button.rulebtn { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 44px; margin: 0; padding: 8px 16px; background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; color: var(--text); text-align: left; font-family: var(--mono); font-size: 13px; line-height: 1.6; }
 .rl li:first-child button.rulebtn { border-top: 0; }
+div.rulebtn.plain { display: flex; align-items: baseline; gap: 10px; padding: 8px 16px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 13px; line-height: 1.6; }
+.rl li:first-child div.rulebtn.plain { border-top: 0; }
+div.rulebtn.plain .rid { flex: none; min-width: 3ch; color: var(--muted); font-size: 12px; }
+div.rulebtn.plain .rtext { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 button.rulebtn:hover { background: var(--sel); }
 button.rulebtn .rid { flex: none; min-width: 3ch; color: var(--muted); font-size: 12px; }
 button.rulebtn .rtext { flex: 1 1 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }

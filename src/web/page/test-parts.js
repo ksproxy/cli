@@ -11,6 +11,13 @@ export const DEBOUNCE_MS = 80;
 export const TEST_RETRY_MS = 1000;
 const VERDICTS = ['allowed', 'refused', 'reviewer'];
 
+// The kinds (by their label) that the page can test: those whose input is a text (ssh, loc, cmd, pg, my, sqlt, rds, kfk), a list of
+// words (kube) or the request of http. The kinds whose input is an object that a line of text cannot give (es, mq, mgo, mcp) and a
+// port forward have no test: the page offers none for them. A test keeps this list as the server has it (the kinds whose tool takes
+// no object, and http).
+export const TESTABLE_KINDS = Object.freeze(['ssh', 'kube', 'loc', 'http', 'cmd', 'rds', 'pg', 'my', 'sqlt', 'kfk']);
+export const testable = (kind) => TESTABLE_KINDS.includes(kind);
+
 // The label of the field of a kind: a statement is a Query, a call of http a Request, the rest a Command.
 const QUERY_KINDS = new Set(['pg', 'my', 'sqlt']);
 export const fieldOf = (kind) => {
@@ -23,8 +30,11 @@ export const fieldOf = (kind) => {
 export function inputOf(kind, text) {
   if (kind === 'kube') return text.split(/\s+/).filter((word) => word !== '');
   if (kind !== 'http') return text;
-  const [method = '', path = '', ...rest] = text.trim().split(/\s+/);
-  return { method, path, ...(rest.includes('+body') ? { body: {} } : {}) };
+  const [method = '', target = '', ...rest] = text.trim().split(/\s+/);
+  // The text of the log shows the query after a ? in the path: it goes back to the query, as the request had it.
+  const at = target.indexOf('?');
+  const query = at === -1 ? {} : { query: Object.fromEntries(new URLSearchParams(target.slice(at + 1))) };
+  return { method, path: at === -1 ? target : target.slice(0, at), ...query, ...(rest.includes('+body') ? { body: {} } : {}) };
 }
 
 // The text of the field for an input of an example, the inverse of inputOf.

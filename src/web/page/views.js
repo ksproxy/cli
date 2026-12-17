@@ -19,7 +19,7 @@ import { groupKey, isOpen } from './panels.js';
 import { prettyOf } from './pretty.js';
 import { ruleParts } from './rule-parts.js';
 import { forwardKey, rowKey, targetKey } from './store.js';
-import { MAX_INPUT, fieldOf, tagOf, whyText } from './test-parts.js';
+import { MAX_INPUT, fieldOf, tagOf, testable as testableKind, whyText } from './test-parts.js';
 import { WORDS, counted } from './words.js';
 
 export const SCREENS = ['overview', 'targets', 'logs', 'secrets', 'agents', 'commands'];
@@ -279,18 +279,22 @@ function ruleText(text) {
   return runs.map(({ text: run, kind }) => ['span', { class: kind }, run]);
 }
 
-// One rule, whole (it wraps and is never cut), as a button: data-rule is its place, allow[0] or block[2].
-const ruleItem = (side, text, i) => ['li', { key: `${side}[${i}]` }, ['button', {
-  type: 'button', class: 'rulebtn', 'data-act': 'rule', 'data-rule': `${side}[${i}]`,
-}, ['span', { class: 'rid' }, `[${i}]`], ['span', { class: 'rtext' }, ...ruleText(text)]]];
+// One rule, whole (it wraps and is never cut), as a button: data-rule is its place, allow[0] or block[2]. A target of a kind that
+// the page cannot test (testableKind) shows it as plain text, in the same place and look, with no button.
+const ruleItem = (side, text, i, canTest) => {
+  const parts = [['span', { class: 'rid' }, `[${i}]`], ['span', { class: 'rtext' }, ...ruleText(text)]];
+  return ['li', { key: `${side}[${i}]` }, canTest
+    ? ['button', { type: 'button', class: 'rulebtn', 'data-act': 'rule', 'data-rule': `${side}[${i}]` }, ...parts]
+    : ['div', { class: 'rulebtn plain' }, ...parts]];
+};
 
 // A block of the Rules panel: its heading is the toggle with the word and the number of rules, and the rules. A list that is
 // the one word any (every call is allowed) shows one line in place of the rules. No rule shows nothing under the heading.
-function ruleBlock(ui, side, label, list, ...after) {
+function ruleBlock(ui, side, label, list, canTest, ...after) {
   const everything = side === 'allow' && list.length === 1 && list[0] === 'any';
   return ['div', { class: `rblock ${side}`, key: side },
     ['h3', {}, foldButton(ui, side, label, everything ? null : String(list.length), 'rlabel')],
-    foldBody(ui, side, everything ? ['p', { class: 'every' }, WORDS.everything] : ['ul', { class: 'rl' }, ...list.map((text, i) => ruleItem(side, text, i))]),
+    foldBody(ui, side, everything ? ['p', { class: 'every' }, WORDS.everything] : ['ul', { class: 'rl' }, ...list.map((text, i) => ruleItem(side, text, i, canTest))]),
     ...after];
 }
 
@@ -305,8 +309,8 @@ function rulesPanel(ui, chosen, target) {
   const rules = target === undefined ? null : target.rules;
   // A list that the page cannot read (a file that is not valid) shows no block, only the links.
   return panel('rules', ['div', { class: 'head' }, ['h2', {}, foldButton(ui, 'rules', WORDS.rules)]],
-    foldBody(ui, 'rules', ...(rules === null ? [ruleLinks(chosen)] : [ruleBlock(ui, 'allow', WORDS.ruleBlocks.allow, rules.allow),
-      ruleBlock(ui, 'block', WORDS.ruleBlocks.block, rules.block, ruleLinks(chosen))])));
+    foldBody(ui, 'rules', ...(rules === null ? [ruleLinks(chosen)] : [ruleBlock(ui, 'allow', WORDS.ruleBlocks.allow, rules.allow, testableKind(chosen.kind)),
+      ruleBlock(ui, 'block', WORDS.ruleBlocks.block, rules.block, testableKind(chosen.kind), ruleLinks(chosen))])));
 }
 
 const settingRows = (target) => (target === undefined ? [] : target.fields.map((field) => ['div', { class: 'row', key: field.name },
@@ -524,8 +528,8 @@ function timedRecord({ data, ui }, record) {
   return { ms: record.ms ?? (row === undefined ? null : row.ms), time: record.time };
 }
 
-// Whether a record can be tested: its line has the version of the rules it was decided by, and a command, a kind and a target.
-const testable = (record) => typeof record.detail.rulesVersion === 'string' && record.command !== '' && record.target !== '' && record.kind !== '--';
+// Whether a record can be tested: its line has the version of the rules it was decided by, and a command, a target and a kind that the page can test.
+const testable = (record) => typeof record.detail.rulesVersion === 'string' && record.command !== '' && record.target !== '' && testableKind(record.kind);
 
 // The rule line of a record that has the version of its rules: the place that decided (allow[3]) and, when the line test has
 // answered with the time of those rules, that time (17 Dec 14:02); then, when the answer has no marks and says why, the info

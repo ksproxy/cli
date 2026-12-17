@@ -99,3 +99,19 @@ test('the short reason that there are no marks: fixed words, the name of the tar
   assert.equal(whyText('closed', 'web1'), 'Not highlighted: web1 is not open in this start');
   for (const none of ['old', null, 'else']) assert.equal(whyText(none, 'web1'), null);
 });
+
+test('the kinds that can be tested are those that the server can: a tool that takes no object, and http', async () => {
+  const { KINDS } = await import('../src/kinds/index.js');
+  const { TESTABLE_KINDS, testable } = await import('../src/web/page/test-parts.js');
+  const byServer = KINDS.filter((kind) => kind.tool.detailShape !== 'object' || kind.label === 'http').map((kind) => kind.label);
+  assert.deepEqual([...TESTABLE_KINDS].sort(), byServer.sort());
+  for (const label of ['es', 'mq', 'mgo', 'mcp', 'fwd', '--', 'nothing']) assert.equal(testable(label), false, label);
+  for (const label of ['ssh', 'loc', 'cmd', 'kube', 'http', 'pg', 'my', 'sqlt', 'rds', 'kfk']) assert.equal(testable(label), true, label);
+});
+
+test('an http line with a query goes back to the query field: the path has no ?', () => {
+  assert.deepEqual(inputOf('http', 'GET /x/a?a=1'), { method: 'GET', path: '/x/a', query: { a: '1' } });
+  assert.deepEqual(inputOf('http', 'POST /x?a=1&b=two%20words&a=3 +body'), { method: 'POST', path: '/x', query: { a: '3', b: 'two words' }, body: {} });
+  assert.deepEqual(inputOf('http', 'GET /x?'), { method: 'GET', path: '/x', query: {} });
+  assert.deepEqual(inputOf('http', 'GET /x'), { method: 'GET', path: '/x' });
+});

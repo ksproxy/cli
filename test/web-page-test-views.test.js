@@ -4,6 +4,7 @@ import { copyOf, lineMarks } from '../src/web/page/views.js';
 import { WORDS } from '../src/web/page/words.js';
 import { byTag, nodesWhere } from './page-dom.js';
 import { draw, modelOf } from './page-model.js';
+import { targetKey } from '../src/web/page/store.js';
 import { call, manyProjects, recordOf, ruledRecord, testAnswer, testState } from './page-world.js';
 
 // The popup of the rule test, the flask button, the rule line and the marks of the popup of a line, as the views draw them.
@@ -351,4 +352,23 @@ test('the test popup stands above the popup of a line in the same page: two dial
   const dialogs = nodesWhere(doc.body, (n) => n.tagName === 'DIALOG');
   assert.deepEqual(dialogs.map((n) => n.getAttribute('data-test') !== null), [false, true]);
   assert.ok(dialogs.every((n) => n.childNodes.length > 0));
+});
+
+test('a rule is a button only for a kind that the page can test; es, mq, mgo, mcp and a port forward show it as plain text, and their lines have no flask', () => {
+  const rules = (kind) => draw(modelOf(manyProjects(), `#/targets/billing/${kind}/x`, (ui, data) => {
+    data.targets.set(targetKey('billing', kind, 'x'), { ...data.targets.get(targetKey('billing', 'pg', 'billing-db')), kind, name: 'x' });
+  }));
+  for (const kind of ['pg', 'rds', 'kfk']) assert.equal(where(rules(kind), 'data-act', 'rule').length, 3, kind);
+  for (const kind of ['es', 'mq', 'mgo', 'mcp']) {
+    const doc = rules(kind);
+    assert.equal(where(doc, 'data-act', 'rule').length, 0, kind);
+    const plain = classed(doc.body, 'rulebtn');
+    assert.equal(plain.length, 3);
+    assert.ok(plain.every((n) => n.tagName === 'DIV' && n.getAttribute('class') === 'rulebtn plain'));
+    assert.equal(plain[0].textContent, '[0]select count(*) from invoices');
+    // The text, the places and the folds are the same as with a button.
+    assert.equal(where(doc, 'data-panel', 'allow').length, 1);
+  }
+  for (const kind of ['es', 'mq', 'mgo', 'mcp', 'fwd']) assert.equal(where(withLine(null, { record: { ...ruledRecord(), kind } }), 'data-act', 'test-this').length, 0, kind);
+  assert.equal(where(withLine(null, { record: { ...ruledRecord(), kind: 'rds' } }), 'data-act', 'test-this').length, 1);
 });
