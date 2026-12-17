@@ -55,7 +55,7 @@ import {
 //   {t:'paths', node, bin}   the absolute paths of node and of bin/ksproxy.js; only in the picture, once; only for the
 //       Full paths view of Agents; never in a log line, a record or an error
 //   {t:'counts', project, kind, name, hours:[{at,allowed,denied}], minutes:[...], rules:[{rule,allowed,denied}]}
-//       at the start of the hour or minute in ms; rule allow[N], allow, block[N], block, built-in or reviewer; kind --
+//       at the start of the hour or minute in ms; rule allow[N], allow, block[N], block, no-rule, built-in or reviewer; kind --
 //       and name 'unknown name' for calls to a name the project does not know
 //   {t:'log', project, at, ms, time, date, kind, name, target, status, color, duration, command, cut}
 //       the cells of logFields of an entry after bare; at its place device:inode:offset; color green, yellow, red or

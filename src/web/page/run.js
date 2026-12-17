@@ -36,6 +36,8 @@ export const REFRESH_MS = 15000;
 export const RETRY_MS = 1000;
 export const RETRY_MAX_MS = 30000;
 const KEY_NAME = 'ksproxy-key';
+// The status cell of a refused call (the Status filter holds the cells as they are).
+const DENIED = 'DENIED';
 const KEY_IN_ADDRESS = /^#k=([0-9a-f]{1,128})/;
 
 const noHold = () => ({ pointer: false, focus: false, scrolled: false });
@@ -346,6 +348,12 @@ export function start(env) {
       return;
     } else if (act === 'agent') {
       ui.agent[el.getAttribute('data-group')] = el.getAttribute('data-value');
+    } else if (act === 'rule-denied') {
+      // The denied calls of the target of a row of Rules: the three filters of Logs say so, and no search is left over.
+      ui.filters = { project: el.getAttribute('data-project'), name: el.getAttribute('data-name'), status: DENIED };
+      ui.search.logs = '';
+      firstPage();
+      env.location.hash = hashOf({ screen: 'logs', name: null });
     } else if (act === 'theme') {
       ui.theme = nextTheme(ui.theme);
       env.theme.set(ui.theme);

@@ -214,8 +214,8 @@ test('every word of the list is used on some screen, and every word of the table
   const all = [...everything].join('\n');
   for (const word of allWords()) assert.ok(all.includes(word), `the word "${word}" is not used`);
   // The "Word" column of the table "The words" of the plan.
-  const planned = ['Overview', 'Targets', 'Logs', 'Secrets', 'Agents', 'Commands', 'target', 'Name', 'call', 'Command', 'allowed', 'denied', 'Duration', 'allow', 'block', 'built-in', 'reviewer', 'set', 'missing', 'not used',
-    'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', '10 minutes', 'Program', 'Machine', 'Projects',
+  const planned = ['Overview', 'Targets', 'Logs', 'Secrets', 'Agents', 'Commands', 'target', 'Name', 'call', 'Command', 'allowed', 'denied', 'Duration', 'allow', 'block', 'no rule', 'ksproxy check', 'reviewer', 'set', 'missing', 'not used',
+    'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', 'Last 10 minutes', 'Program', 'Machine', 'Projects',
     'Copy', 'Copy JSON', 'Pause', 'Resume', 'Page', 'Close', 'No logs', 'No secrets', 'Commands', 'No commands', 'Syntax', 'Options', 'Examples'];
   const listed = allWords().join('\n').toLowerCase();
   for (const word of planned) assert.ok(listed.includes(word.toLowerCase()), `the plan has "${word}"`);
@@ -234,7 +234,7 @@ test('every word of the list is used on some screen, and every word of the table
 });
 
 test('titles and labels begin with a capital, values do not, and a warning has at most 8 words', () => {
-  const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'asRun', 'theme', 'themes', 'charts', 'projects', 'forwards', 'listener', 'settings', 'rules', 'secretsOf', 'secretColumns',
+  const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'asRun', 'theme', 'themes', 'charts', 'projects', 'forwards', 'listener', 'settings', 'rules', 'why', 'secretsOf', 'secretColumns',
     'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'noCommands', 'commands', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key'];
   const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'rule', 'secret', 'sources', 'clientStates', 'never', 'warnings.notListening', 'messages.tabs'];
   const at = (path) => path.split('.').reduce((one, key) => one[key], WORDS);
@@ -269,7 +269,7 @@ function ownWordsOf(texts, leaves) {
 const ownWords = (doc) => ownWordsOf(shownText(doc), allWords());
 
 test('the counter of own words counts the words of the list that stand in a text, and no word of the data', () => {
-  const leaves = ['Name', 'Resume', 'Open to every program on this machine', 'the'];
+  const leaves = ['Name', 'Resume', 'Open to every local program', 'the'];
   assert.deepEqual([...ownWordsOf([], leaves)], ['ksproxy']);
   // A text of the data with common words in it adds nothing; "the" is a word of the list only where it stands whole.
   assert.deepEqual([...ownWordsOf(['shop cannot read inventory', 'Names', 'uptime'], ['Name', 'cannot'])].sort(), ['cannot', 'ksproxy']);
@@ -293,10 +293,11 @@ test('at most 40 words of its own on each screen, data not counted', () => {
 
 test('no sentence: a text of its own is a word or a few, only a warning is longer', () => {
   const sentences = allWords().filter((w) => /[.!?]$/.test(w));
-  assert.deepEqual(sentences.sort(), [WORDS.messages.ended, WORDS.messages.lost].sort());
+  // (The two tooltips of Rules are sentences, shown only as titles: they are no text of the screen.)
+  assert.deepEqual(sentences.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.why.noRule, WORDS.why.builtIn].sort());
   const long = allWords().filter((w) => w.split(' ').length > 4 && !Object.values(WORDS.warnings).includes(w));
   // (The pager and the tooltip of the pill, and the sentence of Check, are texts of the feature.)
-  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.newLine, WORDS.newLines, WORDS.check.waiting].sort());
+  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.newLine, WORDS.newLines, WORDS.check.waiting, WORDS.why.noRule, WORDS.why.builtIn].sort());
 });
 
 // ------------------------------------------------------------------------------------------------ the cells

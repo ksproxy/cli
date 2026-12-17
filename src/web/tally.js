@@ -26,6 +26,8 @@ const OPEN_RE = /^port \d+ is open to every program on this machine/;
 const MARKERS = new Set(['target_opening', 'session_start', 'session_closing', 'session_end']);
 // The shorts of a refusal of the reviewer (src/review.js).
 const REVIEWER_RE = /^(review |model )/;
+// The shorts of a refusal that says no rule of the file allowed the call (src/allowlist.js, src/kinds/local/index.js, src/kinds/mcp/rules.js).
+export const NO_RULE_SHORTS = Object.freeze(['not on allowlist', 'allowlist is empty']);
 const BLOCK_RE = /\bblock\[(\d{1,4})\]/;
 
 // A Tally of one project, since the start of its last session:
@@ -104,7 +106,8 @@ function ruleText(rule) {
 
 // The rule a call is counted under: allow[N] for the rule of rules.allow that allowed it (allow when none of them is
 // it), reviewer for a call the reviewer allowed or refused, block[N] for a refusal of a block rule (block when the
-// session has other rules than the file, so N would name another rule, or when N is no rule of the file), and built-in
+// session has other rules than the file, so N would name another rule, or when N is no rule of the file), no-rule for a
+// refusal because no rule allows the call or the list is empty (NO_RULE_SHORTS), and built-in, a check of ksproxy itself,
 // for any other refusal. rules is what rulesOf gives, or null.
 export function ruleOf(entry, rules, otherRules) {
   if (entry.decision !== 'refused') {
@@ -117,7 +120,8 @@ export function ruleOf(entry, rules, otherRules) {
     const at = block === null ? -1 : Number(block[1]);
     return rules === null || otherRules || at >= rules.block.length || at === -1 ? 'block' : `block[${at}]`;
   }
-  return typeof entry.short === 'string' && REVIEWER_RE.test(entry.short) ? 'reviewer' : 'built-in';
+  if (typeof entry.short === 'string' && REVIEWER_RE.test(entry.short)) return 'reviewer';
+  return NO_RULE_SHORTS.includes(entry.short) ? 'no-rule' : 'built-in';
 }
 
 // The start of the hour and of the minute of a time, in local time, in ms.

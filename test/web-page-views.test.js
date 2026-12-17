@@ -42,9 +42,9 @@ test('Overview: what needs him, a lane for each target, the table, projects, por
   assert.ok(text.includes('INVOICES_API_KEY missing'));
   assert.ok(text.includes('shop cannot read the inventory'));
   assert.ok(/Token \d{4}-\d{2}-\d{2}/.test(text), 'a token that ends soon');
-  assert.equal(nodesWhere(doc.body, (n) => n.getAttribute('class') === 'lane').length, 6);
+  assert.equal(nodesWhere(doc.body, (n) => (n.getAttribute('class') ?? '').split(' ')[0] === 'lane').length, 6);
   assert.ok(text.includes('127.0.0.1:3000'));
-  assert.ok(text.includes('Open to every program on this machine'));
+  assert.ok(text.includes('Open to every local program'));
   assert.ok(text.includes('192.0.2.20:7443'));
   assert.ok(text.includes('running elsewhere'));
   assert.equal(tableRows(doc).length, 6);
@@ -66,8 +66,12 @@ test('Overview: what needs him, a lane for each target, the table, projects, por
   assert.deepEqual(area('a-main').childNodes.map((n) => n.getAttribute('class')), ['panel lanes', 'panel logs']);
   assert.deepEqual(area('a-side').childNodes.map((n) => n.getAttribute('class')), ['panel forwards', 'panel listener']);
   // A project: its name, its word, a dot for each target with the tooltip `name state`, and the number of targets with its noun.
-  const row = nodesWhere(area('a-list'), (n) => n.getAttribute('class') === 'row' && n.textContent.startsWith('billing'))[0];
-  assert.ok(row.textContent.endsWith('3 targets'));
+  // Two lines in a grid: the name and the count, then the dots and the word.
+  const row = nodesWhere(area('a-list'), (n) => n.getAttribute('class') === 'row pc' && n.textContent.startsWith('billing'))[0];
+  assert.deepEqual(row.childNodes.map((n) => n.getAttribute('class')), ['name', 'cnt', 'dots', 'word']);
+  assert.equal(row.childNodes[0].getAttribute('title'), 'billing');
+  assert.equal(row.childNodes[1].textContent, '3 targets');
+  assert.equal(row.childNodes[3].textContent, 'running here');
   assert.deepEqual(nodesWhere(row, (n) => (n.getAttribute('class') ?? '').split(' ')[0] === 'dot').map((n) => n.getAttribute('title')), ['billing-db up', 'cache down', 'invoices-api up']);
   const bare = draw(modelOf(oneProject().filter((l) => l.t !== 'forward'), '#/overview', (ui, data) => { data.listener = { on: false }; data.forwards.clear(); }));
   assert.equal(nodesWhere(bare.body, (n) => n.getAttribute('class') === 'a-side').length, 0);
@@ -526,7 +530,7 @@ test('lines that have not come yet: a project without its line, a target without
     assert.ok(text.includes('billing'));
   }
   const closed = modelOf(oneProject(), '#/overview', (ui, data) => { data.forwards.set('billing\u0000grafana-ui', { ...data.forwards.get('billing\u0000grafana-ui'), open: false }); });
-  assert.ok(!joined(draw(closed)).includes('Open to every program on this machine'));
+  assert.ok(!joined(draw(closed)).includes('Open to every local program'));
 });
 
 test('the button of the table says Pause, or Resume with the number of lines that wait', () => {
@@ -844,4 +848,86 @@ test('the Name column has a width in characters from the longest name shown, and
   // The width comes from the store, not from the rows shown: a filter does not change it.
   const filtered = draw(modelOf(manyProjects(), '#/overview', (ui) => { ui.search.logs = 'ttl'; }));
   assert.deepEqual(widthOf(filtered), widthOf(doc));
+});
+
+test('the lanes of Overview: grouped by project, the target name alone, a target with no call is one thin row', () => {
+  const doc = draw(modelOf(manyProjects()));
+  const lanes = nodesWhere(doc.body, (n) => n.getAttribute('class') === 'panel lanes')[0];
+  assert.equal(lanes.childNodes[0].textContent, 'Last 10 minutes' + 'allowed' + 'denied');
+  const groups = lanes.childNodes.slice(1);
+  assert.deepEqual(groups.map((g) => g.getAttribute('class')), ['lg', 'lg']);
+  assert.deepEqual(groups.map((g) => g.childNodes[0].textContent), ['billing', 'default']);
+  assert.ok(groups.every((g) => g.childNodes[0].getAttribute('class') === 'lgh' && g.childNodes[0].getAttribute('title') === g.childNodes[0].textContent));
+  const laneOf = (name) => nodesWhere(lanes, (n) => (n.getAttribute('class') ?? '').startsWith('lane') && n.textContent.includes(name))[0];
+  const web1 = laneOf('web1');
+  // The label is the target alone; its title and its link say the project.
+  const link = nodesWhere(web1, (n) => n.tagName === 'A')[0];
+  assert.equal(link.textContent, 'web1');
+  assert.equal(link.getAttribute('title'), 'default/web1');
+  assert.equal(link.getAttribute('href'), '#/targets/default/ssh/web1');
+  // A lane with calls has its chart; one without has a flat line, and no chart.
+  const busy = laneOf('billing-db');
+  assert.equal(busy.getAttribute('class'), 'lane');
+  assert.equal(nodesWhere(busy, (n) => n.getAttribute('data-scale') !== null).length, 1);
+  const idle = nodesWhere(lanes, (n) => n.getAttribute('class') === 'lane idle');
+  assert.ok(idle.length > 0);
+  for (const lane of idle) {
+    assert.equal(nodesWhere(lane, (n) => n.getAttribute('data-scale') !== null).length, 0);
+    assert.equal(nodesWhere(lane, (n) => n.getAttribute('class') === 'flat').length, 1);
+    assert.deepEqual(lane.childNodes.slice(-2).map((n) => n.textContent), ['', '0']);
+  }
+  // A project with no target has no group.
+  const none = draw(modelOf(noProject()));
+  assert.equal(nodesWhere(none.body, (n) => n.getAttribute('class') === 'lg').length, 0);
+});
+
+test('Targets: the list has a heading with the count of targets, and a row with a dot, the name, the kind and no count of calls', () => {
+  const doc = draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db'));
+  const list = nodesWhere(doc.body, (n) => n.getAttribute('class') === 'a-list list')[0];
+  const heads = nodesWhere(list, (n) => n.tagName === 'H3');
+  assert.deepEqual(heads.map((h) => h.textContent), ['billing3 targets', 'default3 targets', 'Forwards']);
+  const [first] = heads;
+  assert.deepEqual(first.childNodes.map((n) => n.getAttribute('class')), ['gname', 'gn']);
+  assert.equal(first.childNodes[0].getAttribute('title'), 'billing');
+  // The heading of the forwards is the word, with no count and no title.
+  assert.deepEqual(heads[2].childNodes.map((n) => [n.getAttribute('class'), n.getAttribute('title')]), [['gname', null]]);
+  const items = nodesWhere(list, (n) => (n.getAttribute('class') ?? '').startsWith('item'));
+  assert.equal(items.length, 7);
+  for (const item of items) {
+    assert.deepEqual(item.childNodes.map((n) => (n.getAttribute('class') ?? '').split(' ')[0]), ['dot', 'name', 'kindtag']);
+    assert.equal(item.childNodes[1].getAttribute('title'), item.childNodes[1].textContent);
+  }
+  const chosen = items.find((n) => n.getAttribute('class') === 'item on');
+  assert.equal(chosen.childNodes[1].textContent, 'billing-db');
+  assert.equal(chosen.textContent, 'billing-dbpg');
+  // The group count follows the search.
+  const found = draw(modelOf(manyProjects(), '#/targets', (ui) => { ui.search.targets = 'k8s'; }));
+  assert.deepEqual(nodesWhere(found.body, (n) => n.tagName === 'H3').map((h) => h.textContent), ['default1 target']);
+});
+
+test('Rules: no rule and ksproxy check are links to the denied calls, only with calls, with a full explanation as the title', () => {
+  const doc = draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db'));
+  const rules = nodesWhere(doc.body, (n) => n.getAttribute('class') === 'panel rules')[0];
+  const links = nodesWhere(rules, (n) => n.getAttribute('data-act') === 'rule-denied');
+  assert.deepEqual(links.map((n) => n.getAttribute('class')), ['rule link', 'rule link']);
+  assert.deepEqual(links.map((n) => n.tagName), ['A', 'A']);
+  assert.deepEqual(links.map((n) => n.childNodes[0].textContent), ['no rule', 'ksproxy check']);
+  assert.deepEqual(links.map((n) => n.childNodes[2].textContent), ['4', '1']);
+  assert.deepEqual(links.map((n) => n.getAttribute('title')), [
+    'Denied because no rule of the file allows the call, or the list is empty.',
+    'Denied by a check of ksproxy itself: a shell trick, a closed flag, a write on a read-only target, or a word that no rule names.',
+  ]);
+  assert.deepEqual(links.map((n) => [n.getAttribute('href'), n.getAttribute('data-project'), n.getAttribute('data-name')]), [
+    ['#/logs', 'billing', 'billing/billing-db'], ['#/logs', 'billing', 'billing/billing-db'],
+  ]);
+  // The other rows are plain, and both refusals are marked as refusals.
+  const plain = nodesWhere(rules, (n) => n.getAttribute('class') === 'rule');
+  assert.ok(plain.length >= 4 && plain.every((n) => n.tagName === 'DIV' && n.getAttribute('data-act') === null));
+  assert.deepEqual(links.map((n) => n.childNodes[0].getAttribute('class')), ['kind no-rule', 'kind built-in']);
+  // A target with no refusal of these kinds has no such row.
+  const quiet = draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db', (ui, data) => {
+    const key = [...data.counts.keys()].find((k) => k.includes('billing-db'));
+    data.counts.set(key, { ...data.counts.get(key), rules: data.counts.get(key).rules.filter((r) => r.rule !== 'no-rule' && r.rule !== 'built-in') });
+  }));
+  assert.equal(nodesWhere(quiet.body, (n) => n.getAttribute('data-act') === 'rule-denied').length, 0);
 });

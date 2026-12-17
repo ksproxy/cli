@@ -34,7 +34,7 @@ export const WORDS = Object.freeze({
     filter: 'Filter commands', syntax: 'Syntax', options: 'Options', examples: 'Examples', flag: 'Flag', purpose: 'For', fields: 'Fields',
   }),
   charts: Object.freeze({
-    minute: 'Calls per minute', hour: 'Calls per hour', ten: '10 minutes',
+    minute: 'Calls per minute', hour: 'Calls per hour', ten: 'Last 10 minutes',
   }),
   projects: 'Projects',
   forwards: 'Forwards',
@@ -43,7 +43,12 @@ export const WORDS = Object.freeze({
   rules: 'Rules',
   // The names of the rules of a target.
   rule: Object.freeze({
-    allow: 'allow', block: 'block', builtIn: 'built-in', reviewer: 'reviewer',
+    allow: 'allow', block: 'block', noRule: 'no rule', builtIn: 'ksproxy check', reviewer: 'reviewer',
+  }),
+  // The tooltips of the two rows of Rules that open Logs on the denied calls of the target.
+  why: Object.freeze({
+    noRule: 'Denied because no rule of the file allows the call, or the list is empty.',
+    builtIn: 'Denied by a check of ksproxy itself: a shell trick, a closed flag, a write on a read-only target, or a word that no rule names.',
   }),
   secretsOf: 'Secrets',
   // The state of a secret, and of one whose project another terminal runs.
@@ -91,7 +96,7 @@ export const WORDS = Object.freeze({
   never: 'never',
   // Warnings of a danger, at most 8 words each.
   warnings: Object.freeze({
-    open: 'Open to every program on this machine', plain: 'Not encrypted', token: 'Token needed', notListening: 'not listening',
+    open: 'Open to every local program', plain: 'Not encrypted', token: 'Token needed', notListening: 'not listening',
   }),
   token: 'Token',
   // The texts of a stream that is not there.

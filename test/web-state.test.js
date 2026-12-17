@@ -152,6 +152,7 @@ test('counts for each hour, minute and rule, over midnight', async () => {
     refused({ ts: ts(at(16, 0, 29)), short: 'review not available' }),
     refused({ ts: ts(at(16, 0, 30)), short: 'model refused: no' }),
     refused({ ts: ts(at(16, 0, 30)) }),
+    refused({ ts: ts(at(16, 0, 30)), short: 'option set by ksproxy' }),
     refused({ ts: ts(at(16, 0, 30)), short: 'blocked', reason: 'no rule number' }),
     refused({ ts: ts(at(16, 0, 30)), short: 'blocked', reason: 'block[7]: no such rule' }),
     call({ ts: ts(at(16, 0, 30)), rule: 'not a rule of the file' }),
@@ -168,16 +169,16 @@ test('counts for each hour, minute and rule, over midnight', async () => {
     assert.deepEqual([web.project, web.kind, web.name], ['shop', 'ssh', 'web1']);
     assert.deepEqual(web.hours, [
       { at: new Date(2026, 11, 15, 23).getTime(), allowed: 1, denied: 1 },
-      { at: new Date(2026, 11, 16, 0).getTime(), allowed: 3, denied: 5 },
+      { at: new Date(2026, 11, 16, 0).getTime(), allowed: 3, denied: 6 },
     ]);
     assert.deepEqual(web.minutes, [
       { at: new Date(2026, 11, 15, 23, 59).getTime(), allowed: 0, denied: 1 },
       { at: new Date(2026, 11, 16, 0, 5).getTime(), allowed: 1, denied: 0 },
       { at: new Date(2026, 11, 16, 0, 29).getTime(), allowed: 1, denied: 1 },
-      { at: new Date(2026, 11, 16, 0, 30).getTime(), allowed: 1, denied: 4 },
+      { at: new Date(2026, 11, 16, 0, 30).getTime(), allowed: 1, denied: 5 },
     ]);
     assert.deepEqual(Object.fromEntries(web.rules.map((r) => [r.rule, [r.allowed, r.denied]])), {
-      'allow[0]': [1, 0], 'allow[1]': [1, 0], allow: [1, 0], 'block[1]': [0, 1], block: [0, 2], reviewer: [1, 2], 'built-in': [0, 1],
+      'allow[0]': [1, 0], 'allow[1]': [1, 0], allow: [1, 0], 'block[1]': [0, 1], block: [0, 2], reviewer: [1, 2], 'no-rule': [0, 1], 'built-in': [0, 1],
     });
   } finally {
     state.close();

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The Projects panel of the web page (Overview) is a grid of two lines, the same height for every project:** the name (cut with an ellipsis, the whole name as its tooltip) and `3 targets`, then the state dots and the state word. Nothing wraps, also at 375 px.
+- **The list of targets on the Targets screen has columns and no count of calls:** dot, name, and the kind icon and label in a column of its own, so that the icons line up. Each project heading has its number of targets, a line under it and more space above it, and each row has one line under it. The calls stay in the heading, in the lanes, in the chart of the target and in Rules.
+- **The lanes of Overview are grouped by project under the heading `Last 10 minutes`:** the project name once, then only the name of each target; a target with no calls in the 10 minutes is one thin row. The counts are right-aligned and 5 digits wide. The warning of an open port forward now says `Open to every local program`.
+- **Rules on the page split `built-in` into `no rule` and `ksproxy check`.** `no rule` counts the calls refused because no rule of the file allows them (or the list is empty); `ksproxy check` counts the other refusals, which are checks of ksproxy itself. Each of the two rows opens Logs with the filters set to the denied calls of that target.
+
 ## [0.19.0] - 2026-12-17
 
 ### Added

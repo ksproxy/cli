@@ -1226,3 +1226,28 @@ test('Theme: the button in the top bar cycles System, Light, Dark and System, sa
   assert.deepEqual(w.theme.set, ['dark', 'system', 'light']);
   assert.equal(newUi('#/logs').theme, 'system');
 });
+
+test('a row of Rules (no rule, ksproxy check) opens Logs on the denied calls of its target, with the search emptied and page 1', async () => {
+  const refused = (command, at) => logOf('billing', call({ decision: 'refused', short: 'not on allowlist', command, kind: 'pg', target: 'billing-db' }), `1:7:${at}`, 1000 + at);
+  const w = await live([...manyProjects(), refused('drop table x', 1)]);
+  w.env.location.hash = '#/targets/billing/pg/billing-db';
+  w.windowListeners.get('hashchange')();
+  const links = where(w.doc, 'data-act', 'rule-denied');
+  assert.deepEqual(links.map((n) => n.textContent.replace(/\d+$/, '')), ['no rule', 'ksproxy check']);
+  assert.deepEqual(links.map((n) => [n.tagName, n.getAttribute('href')]), [['A', '#/logs'], ['A', '#/logs']]);
+  // Something is left over: a search of the logs, another filter, page 2.
+  w.app.model().ui.search.logs = 'something';
+  w.app.model().ui.filters.status = 'ok';
+  w.app.model().ui.page = 2;
+  click(w.doc, links[1]);
+  const { ui } = w.app.model();
+  assert.deepEqual(ui.filters, { project: 'billing', name: 'billing/billing-db', status: 'DENIED' });
+  assert.equal(ui.search.logs, '');
+  assert.equal(ui.page, 1);
+  assert.equal(w.env.location.hash, '#/logs');
+  // The address changed: Logs is shown, and its filters show the choices.
+  w.windowListeners.get('hashchange')();
+  assert.equal(w.app.model().ui.route.screen, 'logs');
+  assert.deepEqual(['project', 'name', 'status'].map((id) => combo(w, id).textContent), ['billing', 'billing/billing-db', 'DENIED']);
+  assert.equal(rowsOf(w.doc).length, 1);
+});
