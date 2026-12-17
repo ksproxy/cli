@@ -7,10 +7,11 @@ import { agentText } from './agent-text.js';
 import {
   HOUR_MS, bars, hourSeries, minuteSeries, peak, scaleOf,
 } from './charts.js';
+import { icon } from './icons.js';
 import {
-  ALL_COLUMNS, TARGET_COLUMNS, filterBox, logBar, logTable, pauseButton, searchBox, shownRows,
+  ALL_COLUMNS, TARGET_COLUMNS, filterBox, filterGroup, logBar, logTable, pauseButton, searchBox, shownRows,
 } from './log-table.js';
-import { forwardKey, targetKey } from './store.js';
+import { forwardKey, rowKey, targetKey } from './store.js';
 import { WORDS } from './words.js';
 
 export const SCREENS = ['overview', 'targets', 'logs', 'secrets', 'agents'];
@@ -91,10 +92,12 @@ const legend = () => ['span', { class: 'legend' }, ['span', { class: 'ok' }, WOR
 const hourLabel = (slot) => (new Date(slot.at).getHours() % 6 === 0 ? pad(new Date(slot.at).getHours()) : '');
 const minuteLabel = (slot) => (new Date(slot.at).getMinutes() % 15 === 0 ? `${pad(new Date(slot.at).getHours())}:${pad(new Date(slot.at).getMinutes())}` : '');
 
-function copyButton(ui, what, label = WORDS.copy) {
+// A button with the copy icon (a tick for a moment after the copy), and, when it has one, a short text beside it. The name
+// and the tooltip are the label, so the button has a name for a screen reader also when it shows only the icon.
+function copyButton(ui, what, label = WORDS.copy, shown = null) {
   return ['button', {
-    type: 'button', class: 'copy', 'data-act': 'copy', 'data-what': what,
-  }, ui.copied === what ? WORDS.copied : label];
+    type: 'button', class: shown === null ? 'copy iconbutton' : 'copy iconbutton wide', 'data-act': 'copy', 'data-what': what, 'aria-label': label, title: label,
+  }, ui.copied === what ? ['span', { class: 'tick' }, WORDS.copied] : icon('copy'), shown];
 }
 
 // ---------------------------------------------------------------------------------------------------------------- Overview
@@ -182,8 +185,9 @@ export function overview(model) {
     needed.length === 0 ? null : ['div', { class: 'needs' }, ...needed.map(([text, href], i) => ['a', { href, key: `${i} ${text}` }, text])],
     lanes(model),
     ['div', { class: 'cols' },
-      panel('logs', heading(WORDS.menu.logs), logBar(model), logTable(rows, ALL_COLUMNS, ui.selected)),
+      panel('logs', heading(WORDS.menu.logs), logBar(model), logTable(rows, ALL_COLUMNS, ui.selected, data.nameWidth)),
       ['div', { class: 'side' },
+        recordPanel(model),
         panel('projects', heading(WORDS.projects), ...data.names.map((project) => projectRow(data, project))),
         forwards.length === 0 ? null : panel('forwards', heading(WORDS.forwards), ...forwards),
         data.listener.on ? panel('listener', heading(WORDS.listener, ['span', { class: 'mono' }, data.listener.addresses.join(', ')]), ...data.listener.clients.map(clientRow)) : null]],
@@ -232,7 +236,7 @@ function ruleRows(target, counts) {
   const all = [...listed, ...extra].map((one) => ({ ...one, ...(byRule.get(one.id) ?? { allowed: 0, denied: 0 }) }));
   const most = Math.max(1, ...all.map((one) => one.allowed + one.denied));
   return all.map((one) => ['div', { class: 'rule', key: one.id },
-    ['span', { class: `kind ${one.label}` }, one.label],
+    ['span', { class: `kind ${one.label}` }, icon(one.id.startsWith('block') || one.id === 'built-in' ? 'cross' : 'check'), one.label],
     ['span', { class: 'text' }, one.text],
     ['span', { class: 'n' }, String(one.allowed + one.denied)],
     ['div', { class: 'meter' },
@@ -246,7 +250,7 @@ const settingRows = (target) => (target === undefined ? [] : target.fields.map((
 // The names of the secrets that a target uses.
 const secretNames = (data, project, kind, name) => secretRows(data)
   .filter((row) => row.uses.some((use) => use.project === project && use.kind === kind && use.name === name))
-  .map((row) => ['div', { class: 'row', key: row.key }, ['a', { href: '#/secrets' }, row.name]]);
+  .map((row) => ['div', { class: 'row', key: row.key }, icon('key'), ['a', { href: '#/secrets' }, row.name]]);
 
 function targetDetail(model, chosen) {
   const { data } = model;
@@ -268,10 +272,11 @@ function targetDetail(model, chosen) {
       panel('hours', heading(WORDS.charts.hour, legend()), bars(slots, scaleOf(peak(slots)), hourLabel)),
       panel('rules', heading(WORDS.rules), ...ruleRows(found, counts))],
     ['div', { class: 'cols' },
-      panel('logs', heading(WORDS.menu.logs, pauseButton(data)), logTable(rows, TARGET_COLUMNS, model.ui.selected)),
-      isForward ? null : ['div', { class: 'side' },
-        panel('settings', heading(WORDS.settings), ...settingRows(found)),
-        secretList.length === 0 ? null : panel('secrets', heading(WORDS.secretsOf), ...secretList)]]];
+      panel('logs', heading(WORDS.menu.logs, pauseButton(data)), logTable(rows, TARGET_COLUMNS, model.ui.selected, data.nameWidth)),
+      ['div', { class: 'side' },
+        recordPanel(model),
+        isForward ? null : panel('settings', heading(WORDS.settings), ...settingRows(found)),
+        isForward || secretList.length === 0 ? null : panel('secrets', heading(WORDS.secretsOf), ...secretList)]]];
 }
 
 export function targets(model) {
@@ -322,15 +327,27 @@ function detailRows(record) {
   ].filter(([, value]) => value !== null).map(([label, value]) => ['div', { class: 'row', key: label }, ['span', {}, label], ['span', { class: 'mono' }, value]]);
 }
 
+// The record that the panel shows: the whole record when the page has read it, else, at once and when the server has none,
+// the cells of the line that was opened, with no more fields. Null when no line is open (or the line is gone).
+export function shownRecord(model) {
+  const { ui, data } = model;
+  if (ui.selected === null) return null;
+  if (ui.record !== null) return ui.record;
+  const row = data.rows.find((one) => rowKey(one) === ui.selected);
+  return row === undefined ? null : { ...row, detail: {} };
+}
+
+// The detail of one line, on every screen with the log table: the whole command, wrapped, every field, and the copies.
 function recordPanel(model) {
-  const record = model.ui.record;
+  const record = shownRecord(model);
   if (record === null) return null;
-  return panel('record',
+  // A line with no command (UP, OPENING, READY) has no empty box and no copy of nothing.
+  return ['section', { class: 'panel record', 'data-record': '' },
     ['div', { class: 'head' }, ['span', { class: `status ${record.color}` }, record.status], ['span', { class: 'mono' }, record.duration], ['span', { class: 'since' }, record.time]],
     ['p', {}, ['span', { class: 'kind' }, record.kind], ['span', { class: 'name' }, record.name]],
-    ['div', { class: 'cmd' }, ['pre', {}, record.command], copyButton(model.ui, 'command')],
+    record.command === '' ? null : ['div', { class: 'cmd' }, ['pre', {}, record.command], copyButton(model.ui, 'command')],
     ...detailRows(record),
-    copyButton(model.ui, 'json', WORDS.copyJson));
+    copyButton(model.ui, 'json', WORDS.copyJson, WORDS.agents.json)];
 }
 
 // The chart of the calls of each minute: of the project and name chosen in the filters, or of all.
@@ -349,7 +366,7 @@ export function logs(model) {
   return [
     title('logs', ...callStats(data)),
     ['div', { class: 'cols' },
-      panel('logs', logBar(model), logTable(rows, ALL_COLUMNS, ui.selected),
+      panel('logs', logBar(model), logTable(rows, ALL_COLUMNS, ui.selected, data.nameWidth),
         ['div', { class: 'foot' },
           ['button', {
             type: 'button', class: 'older', 'data-act': 'older', disabled: olderOf(model) === null,
@@ -404,6 +421,8 @@ export function secretCommands(row) {
 }
 
 const secretText = (row) => [row.name, row.project, row.source, WORDS.sources[row.source], ...row.uses.map((use) => `${use.project}/${use.name}`)].join(' ').toLowerCase();
+// The dot of a state of a secret: set is up, missing is down, and the rest (not used, not known here) is an empty ring.
+const STATE_DOTS = new Map([[WORDS.secret.set, 'up'], [WORDS.secret.missing, 'down']]);
 const stateWord = (row) => (row.state === null ? WORDS.secret.unknown : row.state);
 
 // Found by name, target, project and source: never by value, which the page does not have.
@@ -437,13 +456,14 @@ export function secrets(model) {
     title('secrets', stat(String(all.length)), missing === 0 ? null : stat(`${missing} ${WORDS.secret.missing}`, 'denied'), unused === 0 ? null : stat(`${unused} ${WORDS.secret.notUsed}`, 'warn')),
     panel('table',
       ['div', { class: 'bar' }, searchBox('secrets', ui.search.secrets),
-        filterBox('secret-state', c.state, ui.secretFilters.state, [WORDS.secret.set, WORDS.secret.missing, WORDS.secret.notUsed]),
-        filterBox('secret-project', WORDS.filters.project, ui.secretFilters.project, data.names),
-        ['button', { type: 'button', class: 'clear', 'data-act': 'clear' }, WORDS.clear]],
+        filterGroup(
+          filterBox('secret-state', c.state, ui.secretFilters.state, [WORDS.secret.set, WORDS.secret.missing, WORDS.secret.notUsed]),
+          filterBox('secret-project', WORDS.filters.project, ui.secretFilters.project, data.names),
+        )],
       ['div', { class: 'logbox' }, ['table', { class: 'secrets' },
         ['thead', ['tr', ...[c.name, c.state, c.source, c.since, c.usedBy].map((label) => ['th', {}, label])]],
         ['tbody', ...rows.map((row) => ['tr', { key: row.key, class: row.key === ui.secret ? 'sel' : null, 'data-act': 'secret', 'data-key': row.key, tabindex: 0 },
-          ['td', { class: 'mono' }, row.name], ['td', {}, stateWord(row)], ['td', {}, WORDS.sources[row.source] ?? ''],
+          ['td', { class: 'mono' }, row.name], ['td', {}, ['span', { class: 'state' }, dot(STATE_DOTS.get(row.state) ?? 'off'), stateWord(row)]], ['td', {}, WORDS.sources[row.source] ?? ''],
           ['td', {}, row.since], ['td', {}, row.uses.map((use) => `${use.project}/${use.name}`).join(', ')]])]],
       rows.length === 0 ? ['div', { class: 'empty' }, WORDS.noSecrets] : null]),
     secretPanel(model, all),
@@ -546,8 +566,8 @@ const SCREEN_VIEWS = {
 // The text that a copy button copies: the command of a record, the record, the text of Agents, or a command of a secret.
 export function copyOf(model, what) {
   const { ui, data } = model;
-  if (what === 'command') return ui.record.command;
-  if (what === 'json') return JSON.stringify(ui.record, null, 2);
+  if (what === 'command') return shownRecord(model).command;
+  if (what === 'json') return JSON.stringify(shownRecord(model), null, 2);
   if (what === 'agent') return agentOf(model).text;
   const row = secretRows(data).find((one) => one.key === ui.secret);
   return secretCommands(row)[what.slice('secret:'.length)];

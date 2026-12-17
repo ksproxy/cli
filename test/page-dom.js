@@ -18,6 +18,9 @@ class FakeNode {
       },
     });
     this.scrollTop = 0;
+    this.scrollLeft = 0;
+    this.rect = { top: 0, bottom: 0 };
+    this.scrolledIntoView = [];
     this.valueText = '';
     this.text = '';
     this.listeners = new Map();
@@ -96,6 +99,14 @@ class FakeNode {
     return null;
   }
 
+  getBoundingClientRect() {
+    return this.rect;
+  }
+
+  scrollIntoView(options) {
+    this.scrolledIntoView.push(options);
+  }
+
   focus() {
     this.doc.activeElement = this;
   }
@@ -133,6 +144,15 @@ export class FakeDocument {
     return new FakeNode(this, tag);
   }
 
+  // A node of another space (the SVG shapes of the icons): it keeps the space it was made in, and its tag as it was given.
+  createElementNS(space, tag) {
+    this.created += 1;
+    const node = new FakeNode(this, tag);
+    node.tagName = tag;
+    node.space = space;
+    return node;
+  }
+
   addEventListener(type, fn, capture = false) {
     this.listeners.set(`${type}${capture ? ' capture' : ''}`, fn);
   }
@@ -159,7 +179,7 @@ export class FakeDocument {
 }
 
 // Every node of a tree below node whose tag is tag.
-export const byTag = (node, tag) => node.findAll((child) => child.tagName === tag.toUpperCase());
+export const byTag = (node, tag) => node.findAll((child) => child.tagName.toUpperCase() === tag.toUpperCase());
 
 // The nodes that match a function, as a list.
 export const nodesWhere = (node, match) => node.findAll(match);

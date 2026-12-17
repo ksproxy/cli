@@ -1,7 +1,9 @@
 // The one log table, with its search, filters and button. Overview, Logs and the screen of a target use these functions,
 // so the three tables are the same: the cells come finished in the log lines (src/web/state.js made them with logFields
-// of src/audit.js, the line of ksproxy log, column for column), and only the columns shown differ.
+// of src/audit.js, the line of ksproxy log, column for column), and only the columns shown differ. The search, the filter
+// and Pause are icons (icons.js); each has its name for a screen reader and its tooltip.
 
+import { icon } from './icons.js';
 import { rowKey } from './store.js';
 import { WORDS } from './words.js';
 
@@ -30,15 +32,17 @@ function rowTree(row, columns, selected) {
     key, class: key === selected ? 'sel' : null, 'data-act': 'row', 'data-key': key, tabindex: 0,
   }, ...columns.map((name) => ['td', {
     class: name === 'status' && row.color !== null ? `status ${row.color}` : name,
-    title: row[name],
   }, row[name]])];
 }
 
-// The table: a box of fixed size that scrolls inside, a header row that stays, one line for each row, and a word when
-// there is none. data-hold says that a pointer, the focus or the scroll in it holds the new lines back.
-export function logTable(rows, columns, selected) {
+// The table: a box of fixed size that scrolls inside both ways, a header row that stays, one line for each row, every
+// cell whole (the page cuts nothing), and a word when there is none. data-hold says that a pointer, the focus or the scroll in it holds the new lines back.
+export function logTable(rows, columns, selected, nameWidth) {
   return ['div', { class: 'logbox', 'data-hold': '' },
     ['table', { class: 'log' },
+      // The Name column is as wide as the longest name shown so far (the cells are in a mono font: the width is in
+      // characters, and 16 px is the room of the cell); the table never moves a column when a longer name comes, but once.
+      ['colgroup', ...columns.map((name) => ['col', { class: name, style: name === 'name' ? { width: `calc(${nameWidth}ch + 16px)` } : {} }])],
       ['thead', ['tr', ...columns.map((name) => ['th', { class: name }, WORDS.columns[name]])]],
       ['tbody', ...rows.map((row) => rowTree(row, columns, selected))]],
     rows.length === 0 ? ['div', { class: 'empty' }, WORDS.noLogs] : null];
@@ -46,27 +50,41 @@ export function logTable(rows, columns, selected) {
 
 const unique = (rows, name) => [...new Set(rows.map((row) => row[name]))].sort();
 
-export const searchBox = (field, value) => ['input', {
-  type: 'search', class: 'search', 'data-act': 'search', 'data-field': field, value, placeholder: WORDS.search, 'aria-label': WORDS.search,
-}];
+// A field with a magnifier inside it. The icon says what the field is; the name is the label of the field.
+export const searchBox = (field, value) => ['div', { class: 'searchbox' },
+  icon('search'),
+  ['input', {
+    type: 'search', class: 'search', 'data-act': 'search', 'data-field': field, value, title: WORDS.search, 'aria-label': WORDS.search,
+  }]];
 
-// A choice among values, whose first choice is its name and means all.
-export const filterBox = (field, label, value, values) => ['select', {
-  class: 'filter', 'data-act': 'filter', 'data-field': field, value, 'aria-label': label,
-}, ['option', { value: '' }, label], ...values.map((one) => ['option', { value: one }, one])];
+// A choice among values, whose first choice is its name and means all, with a chevron.
+export const filterBox = (field, label, value, values) => ['span', { class: 'pick' },
+  ['select', {
+    class: 'filter', 'data-act': 'filter', 'data-field': field, value, title: label, 'aria-label': label,
+  }, ['option', { value: '' }, label], ...values.map((one) => ['option', { value: one }, one])],
+  icon('chevron')];
+
+// One box with a funnel that holds the choices.
+export const filterGroup = (...boxes) => ['div', { class: 'filters', role: 'group', 'aria-label': WORDS.filter, title: WORDS.filter }, icon('filter'), ...boxes];
 
 // The button of the table: Pause, or, while it is paused or lines wait, Resume with their number. Its width is fixed.
-export const pauseButton = (data) => ['button', { type: 'button', class: 'pause', 'data-act': 'pause' },
-  data.paused || data.pending > 0 ? `${WORDS.resume}, ${data.pending}` : WORDS.pause];
+export function pauseButton(data) {
+  const waiting = data.paused || data.pending > 0;
+  const name = waiting ? `${WORDS.resume}, ${data.pending}` : WORDS.pause;
+  return ['button', {
+    type: 'button', class: 'pause iconbutton', 'data-act': 'pause', 'aria-label': name, title: name,
+  }, icon(waiting ? 'play' : 'pause'), waiting ? ['span', { class: 'count' }, String(data.pending)] : null];
+}
 
-// The search, the three filters, the button and Clear.
+// The search, the filter with its three choices, and the button.
 export function logBar(model) {
   const { data, ui } = model;
   return ['div', { class: 'bar' },
     searchBox('logs', ui.search.logs),
-    filterBox('project', WORDS.filters.project, ui.filters.project, data.names),
-    filterBox('name', WORDS.filters.name, ui.filters.name, unique(data.rows, 'name')),
-    filterBox('status', WORDS.filters.status, ui.filters.status, unique(data.rows, 'status')),
-    pauseButton(data),
-    ['button', { type: 'button', class: 'clear', 'data-act': 'clear' }, WORDS.clear]];
+    filterGroup(
+      filterBox('project', WORDS.filters.project, ui.filters.project, data.names),
+      filterBox('name', WORDS.filters.name, ui.filters.name, unique(data.rows, 'name')),
+      filterBox('status', WORDS.filters.status, ui.filters.status, unique(data.rows, 'status')),
+    ),
+    pauseButton(data)];
 }

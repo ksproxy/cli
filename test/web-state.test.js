@@ -15,6 +15,7 @@ import {
   MAX_BYTES, MAX_LINES, OLDER_LINES, makeState,
 } from '../src/web/state.js';
 import { CANNOT_READ, NOT_VALID } from '../src/web/project-lines.js';
+import { CELL_MAX } from '../src/web/lines.js';
 import { CONNECTION, FULL, MARK } from './interactive-fixtures.js';
 import { waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
@@ -221,10 +222,11 @@ test('2,100 lines of 27,000 characters stay under the limit, also with five proj
   const single = opened(one);
   try {
     const logs = ofType(single.state.picture(), 'log');
+    // A line holds at most CELL_MAX characters of its command: 2,000 of them stay under the 8 MB of the ring.
     assert.equal(logs.length, MAX_LINES);
     assert.equal(logs.at(-1).command.split(' ')[0], '2099');
     assert.equal(logs[0].command.split(' ')[0], '100');
-    assert.ok(logs.every((l) => l.cut && l.command.length === 300 && l.command.endsWith('…')));
+    assert.ok(logs.every((l) => l.cut && l.command.length === CELL_MAX && l.command.endsWith('…')));
     assert.ok(JSON.stringify(single.state.picture()).length < MAX_BYTES);
   } finally {
     single.state.close();
@@ -714,7 +716,7 @@ test('the text an agent typed stands in its log line as typed, and nothing of th
 
 test('records: a call whole with its detail, a line of no entry, and a place that is no line', () => {
   const env = world();
-  const long = `${'y'.repeat(500)} end`;
+  const long = `${'y'.repeat(CELL_MAX + 500)} end`;
   appendLog(logOf(env), [
     call({
       command: long, from: '192.0.2.40', client: 'claude', callId: 'c9', stdoutBytes: 12, timedOut: false, review: { certainty: 'sure', reason: 'fine' }, host: MARK,
@@ -727,6 +729,8 @@ test('records: a call whole with its detail, a line of no entry, and a place tha
   try {
     const [first] = ofType(s.state.picture(), 'log');
     assert.equal(first.cut, true);
+    assert.equal(first.command.length, CELL_MAX);
+    assert.ok(first.command.endsWith('…'));
     const whole = s.state.record('shop', first.at);
     assert.equal(whole.command, `from 192.0.2.40  ${long}  (rule: uptime, model: fine, out 12B)`);
     assert.deepEqual(whole.detail, {

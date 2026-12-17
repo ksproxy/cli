@@ -154,10 +154,12 @@ export function start(env) {
       retry();
       return;
     }
-    const paused = data.paused;
+    const { paused, nameWidth } = data;
     const mine = newStore();
     data = mine;
     data.paused = paused;
+    // The Name column keeps the width it had, so a new connection does not move the columns.
+    data.nameWidth = nameWidth;
     ui.message = null;
     ui.selected = null;
     ui.record = null;
@@ -177,8 +179,13 @@ export function start(env) {
 
   async function openRow(rowId) {
     const row = data.rows.find((one) => rowKey(one) === rowId);
+    // The panel shows the cells of the line at once; the whole record replaces them when it comes.
     ui.selected = rowId;
+    ui.record = null;
     render();
+    // A panel that is under the fold (a narrow screen) is brought into view, once, as far as needed.
+    const panel = doc.querySelector('[data-record]');
+    if (panel !== null && panel.getBoundingClientRect().top > env.win.innerHeight) panel.scrollIntoView({ block: 'nearest' });
     const found = row === undefined ? null : await getJson(`/api/record?project=${encodeURIComponent(row.project)}&at=${encodeURIComponent(row.at)}`);
     if (found !== null && ui.selected === rowId) {
       ui.record = found;
@@ -208,12 +215,6 @@ export function start(env) {
     }, COPIED_MS);
   }
 
-  function clear() {
-    ui.search = { logs: '', targets: '', secrets: '' };
-    ui.filters = { project: '', name: '', status: '' };
-    ui.secretFilters = { state: '', project: '' };
-  }
-
   // The row that opened the record, to give the focus back to it when Escape closes the record.
   let opener = null;
 
@@ -223,8 +224,6 @@ export function start(env) {
     if (act === 'pause') {
       toggle(data, env.now());
       tick();
-    } else if (act === 'clear') {
-      clear();
     } else if (act === 'row') {
       opener = el;
       openRow(el.getAttribute('data-key'));
@@ -277,6 +276,13 @@ export function start(env) {
       return;
     }
     if (event.key === 'Escape') {
+      // A search field (the only input) that has a text: Escape empties it, and the next Escape closes the record.
+      const field = event.target.tagName === 'INPUT' ? event.target.getAttribute('data-field') : null;
+      if (field !== null && ui.search[field] !== '') {
+        ui.search[field] = '';
+        render();
+        return;
+      }
       if (ui.selected === null) return;
       ui.selected = null;
       ui.record = null;
@@ -310,11 +316,14 @@ export function start(env) {
   };
   for (const [name, listener] of Object.entries(listeners)) doc.addEventListener(name, listener);
   doc.addEventListener('scroll', (event) => {
-    if (inTable(event.target)) hold('scrolled', event.target.closest('[data-hold]').scrollTop > 0);
+    if (inTable(event.target)) hold('scrolled', event.target.closest('[data-hold]').scrollTop > 0 || event.target.closest('[data-hold]').scrollLeft > 0);
   }, true);
   env.win.addEventListener('hashchange', () => {
     ui.route = routeOf(env.location.hash);
     ui.hold = noHold();
+    // The line that was open belongs to the screen it was opened on.
+    ui.selected = null;
+    ui.record = null;
     render();
     tick();
   });

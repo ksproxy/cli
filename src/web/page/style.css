@@ -74,7 +74,7 @@ h1 { font-size: 34px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02
 .cols.targets { grid-template-columns: 300px minmax(0, 1fr); }
 .side, .detail, .list { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .list { gap: 4px; }
-.list .search { flex: none; }
+.list .searchbox { flex: none; }
 .cols > .panel { min-width: 0; }
 
 .panel { background: var(--panel); border: 1px solid var(--line); min-width: 0; }
@@ -122,26 +122,44 @@ h2 { font-size: 18px; font-weight: 650; }
 
 /* The log table: a box of fixed size that scrolls inside, with a header that stays. One font, one height, one line. */
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; }
-.search { flex: 1 1 200px; min-width: 0; height: 44px; padding: 0 12px; background: var(--panel); border: 1px solid var(--muted); }
-.filter { flex: 0 1 130px; min-width: 0; height: 44px; background: var(--panel); border: 1px solid var(--muted); }
-.pause { flex: none; width: 124px; height: 44px; background: var(--panel); border: 1px solid var(--text); }
-.clear, .older, .quiet { flex: none; height: 44px; padding: 0 16px; background: var(--panel); border: 1px solid var(--muted); }
+.icon { flex: none; display: block; }
+/* A field with a magnifier inside, and one box with a funnel that holds the choices. */
+.searchbox { position: relative; display: flex; flex: 1 1 200px; min-width: 0; align-items: center; }
+.searchbox .icon { position: absolute; left: 12px; pointer-events: none; color: var(--muted); }
+.search { flex: 1; min-width: 0; height: 44px; padding: 0 12px 0 40px; background: var(--panel); border: 1px solid var(--muted); }
+.filters { display: flex; flex: 0 1 auto; flex-wrap: nowrap; align-items: center; min-width: 0; height: 44px; padding-left: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--muted); }
+.filters > .icon { margin-right: 4px; color: var(--muted); }
+.pick { position: relative; display: flex; align-items: center; min-width: 0; }
+.pick .icon { position: absolute; right: 8px; pointer-events: none; }
+.filter { appearance: none; min-width: 0; width: 120px; height: 44px; padding: 0 28px 0 8px; background: transparent; border: 0; border-radius: 0; }
+.filter option { background: var(--panel); color: var(--text); }
+/* Buttons that are icons: at least 44 by 44 px, the colour of the text around them, a visible focus. */
+.iconbutton { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 10px; background: var(--panel); color: var(--text); border: 1px solid var(--muted); }
+.iconbutton.wide { padding: 0 14px; }
+.pause { width: 88px; border-color: var(--text); font-variant-numeric: tabular-nums; }
+.count { min-width: 3ch; text-align: left; }
+.tick { font-weight: 700; }
+.older, .quiet { flex: none; height: 44px; padding: 0 16px; background: var(--panel); border: 1px solid var(--muted); }
+/* The whole line: the box scrolls both ways, the header stays on top, and nothing is cut or hidden by the page. */
 .logbox { position: relative; height: 396px; overflow: auto; border-top: 1px solid var(--line); }
 table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
-table.log, table.secrets, table.net { table-layout: fixed; min-width: 720px; }
-th { position: sticky; top: 0; z-index: 1; height: 40px; padding: 0 8px; text-align: left; font-weight: 600; font-size: 14px; color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line); }
-td { height: 32px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 32px; border-bottom: 1px solid var(--line); }
+/* The mono font is the font of the table, so the width of the Name column in ch is the width of a mono character; the header uses the sans font. */
+table.log { font-family: var(--mono); }
+table.log, table.secrets, table.net { min-width: 720px; }
+th { font-family: ui-sans-serif, system-ui, 'Segoe UI', sans-serif; position: sticky; top: 0; z-index: 1; height: 40px; padding: 0 8px; text-align: left; white-space: nowrap; font-weight: 600; font-size: 14px; color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line); }
+td { height: 32px; padding: 0 8px; white-space: nowrap; line-height: 32px; border-bottom: 1px solid var(--line); }
 tr { height: 32px; }
-th.time { width: 84px; }
-th.kind { width: 64px; }
-th.name { width: 220px; }
-th.status { width: 92px; }
-th.duration { width: 84px; text-align: right; }
-td.duration { text-align: right; }
+/* Time, Kind, Status and Duration have a fixed width; Name is as wide as its longest text, and Command takes the rest. */
+th.time, td.time { width: 84px; min-width: 84px; max-width: 84px; }
+th.kind, td.kind { width: 64px; min-width: 64px; max-width: 64px; }
+th.status, td.status { width: 92px; min-width: 92px; max-width: 92px; }
+th.duration, td.duration { width: 84px; min-width: 84px; max-width: 84px; text-align: right; }
+th.command { width: 100%; }
 td.status.green { color: var(--green); }
 td.status.yellow { color: var(--yellow); }
 td.status.red { color: var(--red); }
 tr.sel td { background: var(--sel); }
+tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--text); }
 tr[data-act] { cursor: pointer; }
 .empty { padding: 16px; color: var(--muted); }
 .foot { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line); }
@@ -150,13 +168,15 @@ tr[data-act] { cursor: pointer; }
 .record .head .status.green, .record .status.green { color: var(--green); }
 .record .status.yellow { color: var(--yellow); }
 .record .status.red { color: var(--red); }
-.record .head { font-family: var(--mono); }
+.record { border-color: var(--text); }
+.record .head { font-family: var(--mono); font-weight: 700; }
 .record > p { padding: 8px 16px; display: flex; gap: 12px; }
-.record > button { margin: 8px 16px 16px; height: 44px; padding: 0 16px; background: var(--panel); border: 1px solid var(--muted); }
+.record > button { margin: 8px 16px 16px; align-self: flex-start; }
+.record { display: flex; flex-direction: column; }
 
 .cmd { display: flex; align-items: stretch; margin: 8px 16px; background: var(--code); color: var(--code-text); }
 .cmd pre { flex: 1; min-width: 0; margin: 0; padding: 14px 16px; font-size: 14px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cmd .copy { flex: none; min-width: 64px; border: 0; border-left: 1px solid var(--muted); background: var(--code); color: var(--code-text); }
+.cmd .copy { flex: none; align-self: flex-start; position: sticky; top: 0; width: 44px; height: 44px; min-width: 44px; padding: 0; border: 0; border-left: 1px solid var(--muted); background: var(--code); color: var(--code-text); }
 .action { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; padding: 0 16px; }
 .action .cmd { margin: 8px 0; }
 .chain { margin-left: auto; display: flex; gap: 6px; font-size: 13px; }
@@ -191,13 +211,11 @@ h3 { font: 700 14px var(--mono); padding: 12px 12px 4px; }
 @media (max-width: 480px) {
   h1 { font-size: 28px; }
   .action { grid-template-columns: minmax(0, 1fr); }
-  .pause { width: 112px; }
-  /* Time, Kind, Name and Status fit in the box at 375 px; Duration and Command scroll. */
+  /* The whole table scrolls sideways at 375 px: Time and Kind are there first. */
   th, td { padding: 0 4px; }
-  th.time { width: 84px; }
-  th.kind { width: 36px; }
-  th.name { width: 70px; }
-  th.status { width: 76px; }
+  .filters { flex: 1 1 100%; }
+  .filter { flex: 1; width: auto; }
+  .pick { flex: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -205,5 +223,8 @@ h3 { font: 700 14px var(--mono); padding: 12px 12px 4px; }
 }
 
 .lane .dot { margin-right: 0; }
+.row .icon { color: var(--muted); }
+.rule .kind { display: inline-flex; align-items: center; gap: 6px; }
+td .state { white-space: nowrap; }
 .fact { display: inline-flex; gap: 8px; align-items: baseline; font-size: 13px; }
 tr[data-key]:focus-visible { outline-offset: -3px; }

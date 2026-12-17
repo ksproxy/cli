@@ -13,7 +13,7 @@ import { draw, modelOf, tableRows } from './page-model.js';
 import { byTag, nodesWhere, tagsOf, texts } from './page-dom.js';
 
 const SCREENS = ['#/overview', '#/targets', '#/logs', '#/secrets', '#/agents'];
-const KNOWN_TAGS = new Set(['BODY', 'DIV', 'HEADER', 'SPAN', 'NAV', 'A', 'MAIN', 'H1', 'H2', 'H3', 'P', 'SECTION', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'INPUT', 'SELECT', 'OPTION', 'BUTTON', 'PRE']);
+const KNOWN_TAGS = new Set(['BODY', 'DIV', 'HEADER', 'SPAN', 'NAV', 'A', 'MAIN', 'H1', 'H2', 'H3', 'P', 'SECTION', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'INPUT', 'SELECT', 'OPTION', 'BUTTON', 'PRE', 'COLGROUP', 'COL', 'svg', 'path', 'circle', 'rect', 'line', 'polyline', 'g']);
 const joined = (doc) => texts(doc.body).join('\n');
 
 test('each screen draws with no project, with one and with many, and the menu stands on each', () => {
@@ -223,15 +223,18 @@ test('HTML, right-to-left marks and 2,000 characters in a command, a name and a 
   ];
   for (const hash of SCREENS) {
     const doc = draw(modelOf(lines, hash, (ui, data) => {
+      ui.selected = 'billing 1:1:950';
       ui.record = { ...recordOf('billing', '1:1:950', entry), command: long, detail: { reason: long, from: long, rule: long, review: { certainty: evil, reason: long } } };
       ui.secret = `billing\u0000${evil}`;
     }));
     assert.ok([...tagsOf(doc.body)].every((tag) => KNOWN_TAGS.has(tag)), hash);
     assert.ok(nodesWhere(doc.body, (n) => n.tagName === 'SCRIPT' || n.tagName === 'IMG').length === 0, hash);
-    assert.ok(joined(doc).includes(long) || hash === '#/agents' || hash === '#/secrets' || true);
+    // The record is open on every screen that has a log table, and its command is there whole; Secrets and Agents have none.
+    if (hash === '#/agents') assert.ok(!joined(doc).includes(long), hash);
+    else if (hash !== '#/secrets') assert.ok(joined(doc).includes(long), hash);
   }
   const doc = draw(modelOf(lines, '#/logs', (ui) => { ui.record = recordOf('billing', '1:1:950', entry); }));
-  const cell = nodesWhere(doc.body, (n) => n.tagName === 'TD' && n.textContent.length > 1500)[0];
+  const cell = nodesWhere(doc.body, (n) => n.tagName === 'TD' && n.textContent === long)[0];
   assert.ok(cell.textContent.includes('<img src=x onerror=alert(1)>‮'));
   assert.equal(cell.childNodes.length, 0);
   const rows = tableRows(doc);
@@ -245,24 +248,29 @@ test('one record: its command, rule, reason, from, reviewer and size, and the co
   const record = recordOf('billing', '1:1:100', entry);
   const model = modelOf(oneProject(), '#/logs', (ui) => { ui.record = record; ui.selected = 'billing 1:1:100'; });
   const text = joined(draw(model));
-  for (const word of ['Rule', 'review', 'From', 'this machine', 'Reviewer', 'sure: shows usage numbers only', 'Size', '388 B', 'Copy JSON', 'uptime']) assert.ok(text.includes(word), word);
+  for (const word of ['Rule', 'review', 'From', 'this machine', 'Reviewer', 'sure: shows usage numbers only', 'Size', '388 B', 'JSON', 'uptime']) assert.ok(text.includes(word), word);
   assert.ok(!text.includes('Reason'));
+  // The copy buttons are icons with a name and a tooltip; the second shows JSON beside its icon.
+  const buttons = nodesWhere(draw(model).body, (n) => n.getAttribute('data-act') === 'copy' && n.getAttribute('class').includes('iconbutton'));
+  assert.deepEqual(buttons.map((b) => [b.getAttribute('data-what'), b.getAttribute('aria-label'), b.getAttribute('title'), b.textContent]),
+    [['command', 'Copy', 'Copy', ''], ['json', 'Copy JSON', 'Copy JSON', 'JSON']]);
+  assert.ok(buttons.every((b) => byTag(b, 'svg').length === 1));
   const refused = recordOf('billing', '1:1:100', call({ decision: 'refused', short: 'not on allowlist', reason: 'a long reason' }));
-  const plain = joined(draw(modelOf(oneProject(), '#/logs', (ui) => { ui.record = refused; })));
+  const plain = joined(draw(modelOf(oneProject(), '#/logs', (ui) => { ui.record = refused; ui.selected = 'billing 1:1:100'; })));
   assert.ok(plain.includes('Reason'));
   assert.ok(!plain.includes('Size'));
   const bare = { ...recordOf('billing', '1:1:100', call()), detail: {} };
-  const none = joined(draw(modelOf(oneProject(), '#/logs', (ui) => { ui.record = bare; })));
+  const none = joined(draw(modelOf(oneProject(), '#/logs', (ui) => { ui.record = bare; ui.selected = 'billing 1:1:100'; })));
   assert.ok(!none.includes('Rule'));
   const half = { ...bare, detail: { stderrBytes: 5 } };
-  assert.ok(joined(draw(modelOf(oneProject(), '#/logs', (ui) => { ui.record = half; }))).includes('5 B'));
+  assert.ok(joined(draw(modelOf(oneProject(), '#/logs', (ui) => { ui.record = half; ui.selected = 'billing 1:1:100'; }))).includes('5 B'));
   const half2 = { ...bare, detail: { stdoutBytes: 7 } };
-  assert.ok(joined(draw(modelOf(oneProject(), '#/logs', (ui) => { ui.record = half2; }))).includes('7 B'));
+  assert.ok(joined(draw(modelOf(oneProject(), '#/logs', (ui) => { ui.record = half2; ui.selected = 'billing 1:1:100'; }))).includes('7 B'));
   const selected = nodesWhere(draw(model).body, (n) => n.getAttribute('class') === 'sel');
   assert.equal(selected.length, 1);
   assert.equal(copyOf(model, 'command'), record.command);
   assert.deepEqual(JSON.parse(copyOf(model, 'json')), record);
-  const copied = modelOf(oneProject(), '#/logs', (ui) => { ui.record = record; ui.copied = 'command'; });
+  const copied = modelOf(oneProject(), '#/logs', (ui) => { ui.record = record; ui.selected = 'billing 1:1:100'; ui.copied = 'command'; });
   assert.ok(joined(draw(copied)).includes('✓'));
 });
 
@@ -343,9 +351,10 @@ test('Agents: program, machine and projects choose the text; warnings for the ot
   assert.deepEqual(agentOf(empty), { text: '', warnings: [] });
   const doc = draw(choose({}));
   const text = joined(doc);
-  for (const word of ['Program', 'Machine', 'Projects', 'Claude Code', 'JSON', 'This', 'Other', 'All', 'Copy', 'Check', 'Network', 'Address', 'Last call', 'connected', 'not connected', 'wrong token', 'never', '192.0.2.31', 'claude-code 2.1']) assert.ok(text.includes(word), word);
+  for (const word of ['Program', 'Machine', 'Projects', 'Claude Code', 'JSON', 'This', 'Other', 'All', 'Check', 'Network', 'Address', 'Last call', 'connected', 'not connected', 'wrong token', 'never', '192.0.2.31', 'claude-code 2.1']) assert.ok(text.includes(word), word);
   const pressed = nodesWhere(doc.body, (n) => n.getAttribute('aria-pressed') === 'true').map((n) => n.textContent);
   assert.deepEqual(pressed, ['Claude Code', 'This', 'All']);
+  assert.equal(nodesWhere(doc.body, (n) => n.getAttribute('data-what') === 'agent')[0].getAttribute('aria-label'), 'Copy');
   const wrong = nodesWhere(doc.body, (n) => n.tagName === 'TD' && n.getAttribute('title') === '3');
   assert.equal(wrong.length, 1);
   const noListener = joined(draw(modelOf(oneProject(), '#/agents', (ui, data) => { data.listener = { on: false }; })));
@@ -393,10 +402,15 @@ test('lines that have not come yet: a project without its line, a target without
 });
 
 test('the button of the table says Pause, or Resume with the number of lines that wait', () => {
-  const label = (change) => nodesWhere(draw(modelOf(oneProject(), '#/logs', change)).body, (n) => n.getAttribute('data-act') === 'pause')[0].textContent;
-  assert.equal(label(() => {}), 'Pause');
-  assert.equal(label((ui, data) => { data.paused = true; }), 'Resume, 0');
-  assert.equal(label((ui, data) => { data.pending = 12; }), 'Resume, 12');
+  const button = (change) => nodesWhere(draw(modelOf(oneProject(), '#/logs', change)).body, (n) => n.getAttribute('data-act') === 'pause')[0];
+  const label = (change) => [button(change).getAttribute('aria-label'), button(change).getAttribute('title'), button(change).textContent];
+  assert.deepEqual(label(() => {}), ['Pause', 'Pause', '']);
+  assert.deepEqual(label((ui, data) => { data.paused = true; }), ['Resume, 0', 'Resume, 0', '0']);
+  assert.deepEqual(label((ui, data) => { data.pending = 12; }), ['Resume, 12', 'Resume, 12', '12']);
+  // Pause bars while it runs, a play icon while it waits.
+  const shape = (change) => byTag(button(change), 'svg')[0].getAttribute('class');
+  assert.equal(shape(() => {}), 'icon i-pause');
+  assert.equal(shape((ui, data) => { data.pending = 1; }), 'icon i-play');
 });
 
 test('the text of Agents is what the copy button copies', () => {
@@ -485,4 +499,173 @@ test('Agents: Full paths is a toggle button beside Check; on, the text is that o
   assert.equal(agentOf(none).text, agentOf(off).text);
   const bad = modelOf(manyProjects(), '#/agents', (ui, data) => { ui.full = true; data.paths = { nodePath: null, binPath: BIN_PATH }; });
   assert.equal(agentOf(bad).text, agentOf(off).text);
+});
+
+// ------------------------------------------------------------------------------------------ icons, no Clear, whole lines
+
+const iconButtons = (doc) => nodesWhere(doc.body, (n) => n.tagName === 'BUTTON' && byTag(n, 'svg').length > 0);
+
+test('the search has a magnifier, the three filters stand in one box with a funnel and chevrons, on Overview, Logs and Secrets', () => {
+  for (const [hash, fields] of [['#/overview', ['project', 'name', 'status']], ['#/logs', ['project', 'name', 'status']], ['#/secrets', ['secret-state', 'secret-project']]]) {
+    const doc = draw(modelOf(manyProjects(), hash));
+    const search = nodesWhere(doc.body, (n) => n.getAttribute('data-act') === 'search')[0];
+    assert.equal(search.getAttribute('aria-label'), 'Search');
+    assert.equal(search.getAttribute('placeholder'), null);
+    assert.deepEqual(byTag(search.parentNode, 'svg').map((n) => n.getAttribute('class')), ['icon i-search']);
+    const [group] = nodesWhere(doc.body, (n) => n.getAttribute('class') === 'filters');
+    assert.equal(group.getAttribute('aria-label'), 'Filter');
+    assert.deepEqual(byTag(group, 'select').map((n) => n.getAttribute('data-field')), fields);
+    assert.equal(byTag(group, 'svg').filter((n) => n.getAttribute('class') === 'icon i-filter').length, 1);
+    assert.equal(byTag(group, 'svg').filter((n) => n.getAttribute('class') === 'icon i-chevron').length, fields.length);
+    for (const select of byTag(group, 'select')) assert.ok(select.getAttribute('aria-label').length > 0);
+  }
+  // The field of the list of targets has its magnifier too.
+  const targets = draw(modelOf(manyProjects(), '#/targets'));
+  assert.equal(byTag(nodesWhere(targets.body, (n) => n.getAttribute('data-act') === 'search')[0].parentNode, 'svg').length, 1);
+});
+
+test('no Clear button on any screen, and no word for it', () => {
+  for (const hash of [...SCREENS, '#/targets/billing/pg/billing-db', '#/targets/billing/fwd/grafana-ui']) {
+    const doc = draw(modelOf(manyProjects(), hash));
+    assert.equal(nodesWhere(doc.body, (n) => n.getAttribute('data-act') === 'clear').length, 0, hash);
+    assert.ok(!joined(doc).includes('Clear'), hash);
+  }
+});
+
+test('every button that is an icon has a name and a tooltip, and its icon is hidden and follows the text colour', () => {
+  let seen = 0;
+  for (const hash of [...SCREENS, '#/targets/billing/pg/billing-db']) {
+    const doc = draw(modelOf(manyProjects(), hash, (ui) => { ui.secret = 'billing\u0000BILLING_DB_PASSWORD'; ui.selected = 'billing 1:1:100'; }));
+    for (const button of iconButtons(doc)) {
+      seen += 1;
+      assert.ok(button.getAttribute('aria-label').length > 0, hash);
+      assert.equal(button.getAttribute('title'), button.getAttribute('aria-label'), hash);
+      assert.ok(button.getAttribute('class').includes('iconbutton'), hash);
+    }
+    for (const svg of nodesWhere(doc.body, (n) => n.tagName === 'svg')) {
+      assert.equal(svg.getAttribute('aria-hidden'), 'true');
+      assert.equal(svg.getAttribute('stroke'), 'currentColor');
+      assert.equal(svg.space, 'http://www.w3.org/2000/svg');
+    }
+  }
+  assert.ok(seen > 8);
+  // The copy buttons of Secrets and of Agents are icons too.
+  const secrets = draw(modelOf(manyProjects(), '#/secrets', (ui) => { ui.secret = 'billing\u0000BILLING_DB_PASSWORD'; }));
+  assert.deepEqual(nodesWhere(secrets.body, (n) => n.getAttribute('data-act') === 'copy').map((n) => n.getAttribute('data-what')), ['secret:set', 'secret:reconnect', 'secret:forget']);
+  assert.equal(nodesWhere(secrets.body, (n) => n.getAttribute('data-act') === 'older').length, 0);
+  // Older keeps its text.
+  const older = nodesWhere(draw(modelOf(manyProjects(), '#/logs')).body, (n) => n.getAttribute('data-act') === 'older')[0];
+  assert.equal(older.textContent, 'Older');
+  assert.equal(byTag(older, 'svg').length, 0);
+});
+
+test('the log table shows every cell whole: no title that repeats a cell, no truncation, one line a row', () => {
+  const long = `get ${'a long argument '.repeat(40)}`;
+  const doc = draw(modelOf([...oneProject(), logOf('billing', call({ command: long }), '1:1:900', 10)], '#/overview'));
+  const rows = nodesWhere(doc.body, (n) => n.tagName === 'TR' && n.getAttribute('data-act') === 'row');
+  assert.ok(rows.length > 4);
+  for (const row of rows) {
+    for (const cell of row.childNodes) assert.equal(cell.getAttribute('title'), null);
+    assert.equal(row.childNodes.length, 6);
+  }
+  assert.equal(rows[0].childNodes[5].textContent, long);
+  assert.ok(!joined(doc).includes('…'));
+});
+
+// One line of each kind that the table shows, so that each is clicked.
+function everyKind() {
+  const event = (name, extra, at, ago) => logOf('billing', { event: name, kind: 'pg', target: 'billing-db', ...extra }, at, ago);
+  return [
+    ...manyProjects(),
+    event('session_start', { pid: 1 }, '1:3:1', 100),
+    event('target_opening', { message: 'connecting' }, '1:3:2', 200),
+    event('target_up', {}, '1:3:3', 300),
+    event('target_warn', { message: 'slow' }, '1:3:4', 400),
+    event('target_down', { message: 'gone' }, '1:3:5', 500),
+    event('call_start', { command: 'sleep 5', tool: 'ssh_exec', kind: 'ssh', target: 'web1' }, '1:3:6', 600),
+  ];
+}
+
+test('the detail panel is on Overview, Logs and the screen of a target; a line with no record shows its cells', () => {
+  const lines = everyKind();
+  const rowKeys = modelOf(lines).data.rows.map((row) => `${row.project} ${row.at}`);
+  assert.ok(rowKeys.length >= 12);
+  const statuses = new Set(modelOf(lines).data.rows.map((row) => row.status));
+  for (const word of ['OPENING', 'UP', 'READY', 'DOWN', 'WARN', 'STARTED', 'ok', 'DENIED']) assert.ok(statuses.has(word), word);
+  for (const hash of ['#/overview', '#/logs', '#/targets/billing/pg/billing-db', '#/targets/billing/fwd/grafana-ui']) {
+    const route = modelOf(lines, hash).ui.route;
+    for (const key of rowKeys) {
+      const model = modelOf(lines, hash, (ui) => { ui.selected = key; });
+      const row = model.data.rows.find((one) => `${one.project} ${one.at}` === key);
+      const doc = draw(model);
+      const panels = nodesWhere(doc.body, (n) => n.getAttribute('class') === 'panel record');
+      // On the screen of a target only the lines of that target are in the table; the panel shows for a line that was opened.
+      assert.equal(panels.length, 1, `${hash} ${key}`);
+      const text = panels[0].textContent;
+      for (const cell of [row.status, row.time, row.kind, row.name]) assert.ok(text.includes(cell), `${hash} ${key} ${cell}`);
+      assert.ok(text.includes(row.command), `${hash} ${key}`);
+      // A line with no command (UP, OPENING, READY) has no box for it and no button that would copy nothing.
+      assert.deepEqual(byTag(panels[0], 'pre').map((n) => n.textContent), row.command === '' ? [] : [row.command]);
+      assert.equal(nodesWhere(panels[0], (n) => n.getAttribute('data-what') === 'command').length, row.command === '' ? 0 : 1);
+      assert.equal(nodesWhere(panels[0], (n) => n.getAttribute('data-what') === 'json').length, 1);
+      assert.equal(panels[0].getAttribute('data-record'), '');
+      assert.deepEqual(JSON.parse(copyOf(model, 'json')), { ...row, detail: {} });
+      assert.equal(copyOf(model, 'command'), row.command);
+    }
+    assert.equal(nodesWhere(draw(modelOf(lines, hash)).body, (n) => n.getAttribute('class') === 'panel record').length, 0, hash);
+    assert.ok(route);
+  }
+  // A line that is gone from the table, and no line open: no panel.
+  assert.equal(nodesWhere(draw(modelOf(lines, '#/overview', (ui) => { ui.selected = 'billing nothing'; })).body, (n) => n.getAttribute('class') === 'panel record').length, 0);
+});
+
+test('where the panel stands: beside the log panel above Projects on Overview, above Settings on a target, beside the table on Logs', () => {
+  const lines = manyProjects();
+  const place = (hash) => {
+    const doc = draw(modelOf(lines, hash, (ui) => { ui.selected = 'billing 1:1:100'; }));
+    const [panel] = nodesWhere(doc.body, (n) => n.getAttribute('class') === 'panel record');
+    const siblings = panel.parentNode.childNodes.map((n) => n.getAttribute('class'));
+    return [panel.parentNode.getAttribute('class'), siblings];
+  };
+  assert.deepEqual(place('#/overview'), ['side', ['panel record', 'panel projects', 'panel forwards', 'panel listener']]);
+  const [side, kids] = place('#/targets/billing/pg/billing-db');
+  assert.equal(side, 'side');
+  assert.deepEqual(kids.slice(0, 2), ['panel record', 'panel settings']);
+  assert.deepEqual(place('#/targets/billing/fwd/grafana-ui'), ['side', ['panel record']]);
+  assert.deepEqual(place('#/logs'), ['cols', ['panel logs', 'panel record']]);
+});
+
+test('a record that was read replaces the cells of the line, and the panel wraps the whole command', () => {
+  const long = 'select '.repeat(900);
+  const record = { ...recordOf('billing', '1:1:100', call({ command: long })), detail: { rule: 'a rule' } };
+  const doc = draw(modelOf(oneProject(), '#/overview', (ui) => { ui.selected = 'billing 1:1:100'; ui.record = record; }));
+  const [panel] = nodesWhere(doc.body, (n) => n.getAttribute('class') === 'panel record');
+  assert.equal(byTag(panel, 'pre')[0].textContent, record.command);
+  assert.ok(panel.textContent.includes('a rule'));
+  assert.ok(record.command.length > 3000);
+});
+
+test('the colour, the rules and the secrets of a target have their icons', () => {
+  const doc = draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db'));
+  const classes = nodesWhere(doc.body, (n) => n.tagName === 'svg').map((n) => n.getAttribute('class'));
+  for (const name of ['check', 'cross', 'key']) assert.ok(classes.includes(`icon i-${name}`), name);
+  const secrets = draw(modelOf(manyProjects(), '#/secrets'));
+  const dots = nodesWhere(secrets.body, (n) => n.tagName === 'TD').flatMap((td) => byTag(td, 'span')).map((n) => n.getAttribute('class')).filter((c) => c !== null && c.startsWith('dot'));
+  assert.ok(dots.includes('dot up'));
+  assert.ok(dots.includes('dot down'));
+  assert.ok(dots.includes('dot off'));
+});
+
+test('the Name column has a width in characters from the longest name shown, and the other columns have none', () => {
+  const doc = draw(modelOf(manyProjects(), '#/overview'));
+  const widthOf = (d) => nodesWhere(d.body, (n) => n.tagName === 'COL').map((n) => [n.getAttribute('class'), n.styleValues.width ?? null]);
+  const longest = Math.max(...modelOf(manyProjects()).data.rows.map((row) => row.name.length));
+  assert.deepEqual(widthOf(doc), [['time', null], ['kind', null], ['name', `calc(${longest}ch + 16px)`], ['status', null], ['duration', null], ['command', null]]);
+  // The screen of a target has no Name column, so no width.
+  const target = draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db'));
+  assert.deepEqual(widthOf(target).map(([name]) => name), ['time', 'status', 'duration', 'command']);
+  assert.ok(widthOf(target).every(([, width]) => width === null));
+  // The width comes from the store, not from the rows shown: a filter does not change it.
+  const filtered = draw(modelOf(manyProjects(), '#/overview', (ui) => { ui.search.logs = 'ttl'; }));
+  assert.deepEqual(widthOf(filtered), widthOf(doc));
 });

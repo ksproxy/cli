@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { patch } from '../src/web/page/dom.js';
+import { SVG_NAMESPACE, SVG_TAGS, patch } from '../src/web/page/dom.js';
+import { ICON_NAMES, icon } from '../src/web/page/icons.js';
 import { FakeDocument } from './page-dom.js';
 
 // dom.js makes nodes from trees of arrays and changes only what differs.
@@ -118,4 +119,52 @@ test('a node of another tag is replaced, a text becomes children and children be
   assert.deepEqual(doc.body.childNodes.map((n) => n.textContent), ['w', 'q']);
   patch(doc, doc.body, []);
   assert.equal(doc.body.childNodes.length, 0);
+});
+
+test('the seven SVG names are made in the SVG space with attributes only; every other tag is made as before', () => {
+  assert.equal(SVG_NAMESPACE, 'http://www.w3.org/2000/svg');
+  assert.deepEqual([...SVG_TAGS].sort(), ['circle', 'g', 'line', 'path', 'polyline', 'rect', 'svg']);
+  const doc = new FakeDocument();
+  patch(doc, doc.body, [['span', {}, ['svg', { viewBox: '0 0 24 24', class: 'icon' }, ['g', {}, ['circle', { cx: 1, cy: 2, r: 3 }]], ['path', { d: 'M0 0' }], ['rect', { width: 4 }], ['line', { x1: 0 }], ['polyline', { points: '0 0' }]]]]);
+  const svg = doc.body.childNodes[0].childNodes[0];
+  assert.equal(svg.tagName, 'svg');
+  assert.equal(svg.space, SVG_NAMESPACE);
+  assert.equal(svg.getAttribute('viewBox'), '0 0 24 24');
+  assert.deepEqual(svg.childNodes.map((n) => n.tagName), ['g', 'path', 'rect', 'line', 'polyline']);
+  assert.ok(svg.childNodes.every((n) => n.space === SVG_NAMESPACE));
+  assert.equal(doc.body.childNodes[0].space, undefined);
+  // The same shapes again touch nothing; another shape in the same place is made new; a style as text or an event is refused.
+  doc.touched.length = 0;
+  patch(doc, doc.body, [['span', {}, ['svg', { viewBox: '0 0 24 24', class: 'icon' }, ['g', {}, ['circle', { cx: 1, cy: 2, r: 3 }]], ['path', { d: 'M0 0' }], ['rect', { width: 4 }], ['line', { x1: 0 }], ['polyline', { points: '0 0' }]]]]);
+  assert.equal(doc.touched.length, 0);
+  patch(doc, doc.body, [['span', {}, ['svg', { viewBox: '0 0 24 24', class: 'icon' }, ['rect', { width: 4 }]]]]);
+  assert.deepEqual(doc.body.childNodes[0].childNodes[0].childNodes.map((n) => n.tagName), ['rect']);
+  assert.throws(() => patch(doc, doc.body, [['svg', { onload: 'x' }]]), /not allowed/);
+  assert.throws(() => patch(doc, doc.body, [['svg', { style: 'fill: red' }]]), /not allowed/);
+  // A tag that is not in the list is made as an HTML element, also when it is a SVG name such as use or script.
+  patch(doc, doc.body, [['use', {}], ['script', {}]]);
+  assert.ok(doc.body.childNodes.every((n) => n.space === undefined));
+});
+
+test('icons: a name gives a tree of SVG shapes that follows the colour of the text, hidden from a screen reader', () => {
+  assert.deepEqual(ICON_NAMES, ['search', 'filter', 'chevron', 'pause', 'play', 'copy', 'check', 'cross', 'key']);
+  const doc = new FakeDocument();
+  for (const name of ICON_NAMES) {
+    const tree = icon(name);
+    assert.deepEqual(tree, icon(name));
+    patch(doc, doc.body, [tree]);
+    const svg = doc.body.childNodes[0];
+    assert.equal(svg.tagName, 'svg');
+    assert.equal(svg.getAttribute('class'), `icon i-${name}`);
+    assert.equal(svg.getAttribute('aria-hidden'), 'true');
+    assert.equal(svg.getAttribute('viewBox'), '0 0 24 24');
+    // Colour only as currentColor: no colour of its own, no style, no text.
+    const all = JSON.stringify(tree);
+    assert.ok(!/#[0-9a-f]{3}|rgb|style|http/i.test(all), name);
+    assert.ok(all.includes('currentColor'), name);
+    assert.equal(svg.textContent, '');
+    assert.ok(svg.childNodes.length > 0);
+  }
+  assert.throws(() => icon('toString'), /no such icon/);
+  assert.throws(() => icon('nothing'), /no such icon: nothing/);
 });

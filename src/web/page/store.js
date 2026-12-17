@@ -21,6 +21,9 @@ export const newStore = () => ({
   paths: null,
   counts: new Map(),
   rows: [],
+  // The width, in characters, of the Name column: the longest name the table has ever shown. It only grows, and only with
+  // the rows that need it, so the columns beside it never move while the table is held.
+  nameWidth: 4,
   // The lines that wait: log lines and unlog lines, in order; pending counts the log lines among them.
   waiting: [],
   pending: 0,
@@ -71,6 +74,11 @@ export function apply(store, line) {
 // The newest first, the one that came later first among the same time.
 const byTime = (a, b) => Number(b.ms) - Number(a.ms);
 
+// The Name column grows to the longest name of the lines that go in; it never shrinks.
+function growName(store, lines) {
+  store.nameWidth = Math.max(store.nameWidth, ...lines.map((line) => String(line.name).length));
+}
+
 // Lets everything that waits into the rows.
 function flush(store, now) {
   const added = [];
@@ -91,6 +99,7 @@ function flush(store, now) {
     }
   }
   store.rows = [...added, ...store.rows].sort(byTime).slice(0, MAX_ROWS);
+  growName(store, added);
   store.waiting = [];
   store.pending = 0;
   store.lastFlush = store.live ? now : -Infinity;
@@ -136,4 +145,5 @@ export function addOlder(store, project, lines) {
   if (fresh.length === 0) store.noOlder.add(project);
   // The rows read now are kept: when the total is over MAX_ROWS the newest go, which come again with the stream.
   store.rows = [...store.rows, ...fresh].sort(byTime).slice(-MAX_ROWS);
+  growName(store, fresh);
 }

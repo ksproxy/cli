@@ -3,6 +3,15 @@
 // out. Text is only ever set with textContent: no markup is parsed anywhere, so the text of an agent stays text. A tree
 // whose children are all texts is one text; mixed texts are wrapped in a span. The attribute key stands for the node and
 // is never written: a node with a key is found again wherever it moved, and a node that stays is not touched.
+//
+// The seven names of SVG shapes below are made with createElementNS: they are the icons of icons.js, drawn from data. They
+// take attributes only (setAttribute): no style text and no markup.
+
+// The name of the SVG space. It is a name that the browser needs to know the shapes: it is never fetched, and it is the only
+// address-looking text in the files of the page (test/web-page-safety.test.js lets this one literal stand in this file).
+export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+// The only tags that are made in that space.
+export const SVG_TAGS = new Set(['svg', 'path', 'circle', 'rect', 'line', 'polyline', 'g']);
 
 // What the page knows of each node it made: its key, attributes, style and text.
 const info = new WeakMap();
@@ -78,7 +87,7 @@ function patchNode(doc, node, parsed) {
 }
 
 function create(doc, parsed) {
-  const node = doc.createElement(parsed.tag);
+  const node = SVG_TAGS.has(parsed.tag) ? doc.createElementNS(SVG_NAMESPACE, parsed.tag) : doc.createElement(parsed.tag);
   info.set(node, {
     key: parsed.attrs.key, attrs: {}, style: {}, mode: 'text', text: '',
   });

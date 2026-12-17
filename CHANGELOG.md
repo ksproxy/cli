@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The web page (`start --web`) has icons instead of buttons with text.** The search is a field with a magnifier; the three filters (Project, Name, Status) stand in one box with a funnel; Pause is two bars, and a play icon with the number of waiting lines while it is paused; Copy is the copy icon. Each has a name and a tooltip for a screen reader, is at least 44 by 44 pixels and takes the colour of the text, light or dark.
+- **The web page has no Clear button.** Escape in the search field empties the search, and the first choice of a filter (its name) means all.
+- **The log table of the web page shows the whole line.** It cuts nothing and writes no `…`; the box scrolls sideways and down, and the header row stays on top. The command of a line is sent up to 3,500 characters (it was 300).
+- **A click on any row of the web page shows the detail,** on Overview, Logs and the screen of a target, for every kind of line (calls, OPENING, UP, READY, DOWN, WARN, STARTED): the whole command wrapped, every field, copy and JSON. Enter or Space on a row does the same, and Escape closes it.
+
+### Fixed
+
+- **The web page showed the record of the line opened before while the next record was read.** It now shows the cells of the new line at once.
+
 ## [0.18.0] - 2026-12-17
 
 ### Added

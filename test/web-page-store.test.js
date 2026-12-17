@@ -279,3 +279,37 @@ test('a line that comes twice, as when an inventory file vanishes and returns, s
   addOlder(store, 'shop', [log(0), log(0), log(1)]);
   assert.deepEqual(store.rows.map((r) => r.command), ['c3', 'c2', 'c1', 'c0']);
 });
+
+test('the width of the Name column is the longest name that went into the rows: it grows, and never shrinks', () => {
+  const store = newStore();
+  assert.equal(store.nameWidth, 4);
+  const named = (n, name) => ({ ...log(n, n * 1000), name });
+  apply(store, named(1, 'ab'));
+  // A line that waits changes nothing: the width moves with the rows that need it.
+  assert.equal(store.nameWidth, 4);
+  release(store, 0, false);
+  assert.equal(store.nameWidth, 4);
+  apply(store, named(2, 'billing/billing-db'));
+  assert.equal(store.nameWidth, 4);
+  release(store, FLUSH_MS, true);
+  assert.equal(store.nameWidth, 4);
+  release(store, FLUSH_MS, false);
+  assert.equal(store.nameWidth, 18);
+  // A shorter name, a row that goes away, and Older do not shrink it; an older and longer name grows it.
+  apply(store, named(3, 'web1'));
+  release(store, FLUSH_MS * 2, false);
+  assert.equal(store.nameWidth, 18);
+  apply(store, unlog(2));
+  release(store, FLUSH_MS * 4, false);
+  assert.equal(store.nameWidth, 18);
+  addOlder(store, 'shop', [named(0, 'x'.repeat(30))]);
+  assert.equal(store.nameWidth, 30);
+  addOlder(store, 'shop', []);
+  assert.equal(store.nameWidth, 30);
+  // Pause and Resume: the lines go in at once and the width follows.
+  toggle(store, 0);
+  apply(store, named(9, 'y'.repeat(40)));
+  assert.equal(store.nameWidth, 30);
+  toggle(store, 0);
+  assert.equal(store.nameWidth, 40);
+});

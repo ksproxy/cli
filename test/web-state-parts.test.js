@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  countsLine, listenerLine, projectLine, rememberedLine, secretsLine, targetLine,
+  CELL_MAX, countsLine, listenerLine, logLine, projectLine, recordLine, rememberedLine, secretsLine, targetLine,
 } from '../src/web/lines.js';
 import { spawnSync } from 'node:child_process';
 import { readProjects } from '../src/interactive/data.js';
@@ -17,6 +17,40 @@ import {
 import { tempDir } from './temp.js';
 
 // The parts of the state of the web page that its own tests do not reach with real files.
+
+test('the command of a log line is whole up to 3,500 characters; a longer one is cut at a character and says so', () => {
+  assert.equal(CELL_MAX, 3500);
+  const cells = (command) => ({
+    time: '14:00:00', date: '2026-12-15', kind: 'ssh', name: 'web1', target: 'web1', status: 'ok', duration: '0.1s', command,
+  });
+  const line = (command) => logLine({
+    project: 'p', at: '1:1:1', ms: 1, cells: cells(command),
+  });
+  for (const command of ['', 'uptime', 'x'.repeat(300), 'x'.repeat(301), 'x'.repeat(CELL_MAX)]) {
+    assert.equal(line(command).command, command);
+    assert.equal(line(command).cut, false);
+  }
+  const over = line('x'.repeat(CELL_MAX + 1));
+  assert.equal(over.command, `${'x'.repeat(CELL_MAX - 1)}…`);
+  assert.equal(over.cut, true);
+  // A character of two code units that would be split by the cut is left out whole; one that ends before it stays.
+  const split = line(`${'x'.repeat(CELL_MAX - 2)}😀tail`);
+  assert.equal(split.command, `${'x'.repeat(CELL_MAX - 2)}…`);
+  assert.equal(split.cut, true);
+  const before = line(`${'x'.repeat(CELL_MAX - 3)}😀tail`);
+  assert.equal(before.command, `${'x'.repeat(CELL_MAX - 3)}😀…`);
+  assert.equal(before.command.length, CELL_MAX);
+  for (const one of [over, split, before]) assert.ok(!/[\ud800-\udbff]…$/.test(one.command) && !/[\ud800-\udbff]$/.test(one.command));
+  // The whole record holds up to 32 KiB, and cuts there as before.
+  const record = recordLine({
+    project: 'p', at: '1:1:1', cells: cells('y'.repeat(40000)), entry: {},
+  });
+  assert.equal(record.command.length, 32 * 1024);
+  assert.equal(record.cut, true);
+  assert.equal(recordLine({
+    project: 'p', at: '1:1:1', cells: cells('y'.repeat(27000)), entry: {},
+  }).command.length, 27000);
+});
 
 test('the lines take only values of the right type, by name', () => {
   assert.deepEqual(projectLine({

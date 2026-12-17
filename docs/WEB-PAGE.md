@@ -65,12 +65,14 @@ When the page cannot start, or says nothing for 5 seconds, `start` prints `WARN 
 The table on Overview, Logs and the screen of a target is the line of `ksproxy log`, column for column: Time, Kind, Name, Status, Duration and Command. A refused call shows its reason behind the command, as in the terminal.
 
 - **It stands still.** It has a fixed size. More records scroll inside it, below a header row that stays. Nothing moves or flashes when a record comes.
+- **The whole line.** The page cuts no cell and writes no `…`. Time, Kind, Status and Duration have a fixed width; Name and Command are as wide as their longest text, on one line. The box scrolls sideways and down, and the header row stays on top both ways. On a phone the whole table scrolls sideways, with Time and Kind first. The page process sends the command up to 3,500 characters (a longer one ends in `…`, cut at a character); the click on a row reads the whole record.
 - **New records come together,** at most once every 2 seconds. While you have scrolled down, or the pointer or the focus is in the table, they wait. The button counts them, for example `Resume, 12`.
+- **Icons, not buttons with text.** The search is a field with a magnifier. The filters stand in one box with a funnel and hold three choices, Project, Name and Status, each with a chevron. **Pause** is two bars; while the table is paused or lines wait it is a play icon with their number, at the same width. Copy is the copy icon (and the word JSON beside it for the record as JSON). Every icon button has a name and a tooltip (`Pause`, `Resume, 12`, `Copy`, `Copy JSON`, `Search`, `Filter`), is at least 44 by 44 pixels, shows a focus outline and takes the colour of the text, light or dark. Older keeps its word.
 - **Pause** holds the table still and counts what comes. **Resume** lets it in.
-- **Search** is a search for plain text. The key `/` goes to it. A sign of a regular expression is only a sign.
-- **Filters** have the names of the columns: Project, Name and Status. **Clear** empties the search and the filters.
+- **Search** is a search for plain text. The key `/` goes to it. A sign of a regular expression is only a sign. There is no Clear button: **Escape** in the field empties the search.
+- **Filters** have the names of the columns: Project, Name and Status. The first choice of a filter is its name and means all: choose it to empty that filter.
 - **Older** reads the lines before the first one shown.
-- **A click on a row** shows the whole record: the full command, the rule, the reason and the sizes.
+- **A click on a row** opens its detail, on every screen that has the table (Overview, Logs and the screen of a target) and for every kind of line: a call, OPENING, UP, READY, DOWN, WARN, STARTED. The panel stands beside the table on a wide screen (on Overview in the right column above Projects, on a target above Settings) and under it on a narrow one, and the table does not move. It shows the whole command, wrapped, every field (the rule, the reason, where it came from, the reviewer and the sizes), and copy buttons for the command and for the record as JSON. It shows the cells of the line at once, and the whole record when it is read; a line that the server has no record of shows its cells, never nothing. **Enter** or **Space** on a focused row does the same. **Escape** closes the panel and gives the focus back to the row. Another screen closes it.
 
 The page process keeps the last 2,000 lines, and a tab keeps up to 4,000 rows. Older lines are read again from the log file with Older.
 

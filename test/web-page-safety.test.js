@@ -21,14 +21,14 @@ import { tempDir } from './temp.js';
 import { FakeDocument, nodesWhere, texts } from './page-dom.js';
 import { draw, modelOf } from './page-model.js';
 import { BIN_PATH, NODE_PATH, NOW, logOf, manyProjects, noProject, oneProject, recordOf, call } from './page-world.js';
-import { logLine } from '../src/web/lines.js';
+import { CELL_MAX, logLine } from '../src/web/lines.js';
 
 // What the page may and may not do, over the files themselves.
 
 const FILES = fs.readdirSync(PAGE_DIR).filter((name) => /\.(js|html|css|svg)$/.test(name));
 
 test('the folder of the page holds the files that the server serves, with their types, and nothing else', () => {
-  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'dom.js', 'index.html', 'log-table.js', 'run.js', 'store.js', 'style.css', 'views.js', 'words.js']);
+  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'dom.js', 'icons.js', 'index.html', 'log-table.js', 'run.js', 'store.js', 'style.css', 'views.js', 'words.js']);
   const served = pageFiles();
   assert.deepEqual(Object.keys(served).sort(), FILES);
   assert.equal(served['index.html'].type, PAGE_TYPES['.html']);
@@ -37,11 +37,21 @@ test('the folder of the page holds the files that the server serves, with their 
   assert.ok(String(served['index.html'].body).includes('<link rel="stylesheet" href="style.css">'));
 });
 
-test('no file of the page makes markup from text, runs text as code, writes a style as text or holds an address of the internet', () => {
+// The one address-looking text of the page: the name of the SVG space, written once, in dom.js, which never fetches it.
+const SVG_NAME = 'http://www.w3.org/2000/svg';
+
+// The patterns that no file of the page may match, and the matches of a file. Only dom.js may hold SVG_NAME, once, as the
+// text of its constant: everything else that looks like an address is still refused there and in every other file.
+function bannedIn(name, source) {
   const banned = [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /setAttribute\(\s*['"`]style/i, /\beval\b/, /new\s+Function/, /document\s*\.\s*write/, /https?:\/\//i, /\bimport\s*\(/, /XMLHttpRequest/, /document\.cookie/, /localStorage/, /createContextualFragment/, /DOMParser/];
+  const allowed = name === 'dom.js' ? source.replace(`export const SVG_NAMESPACE = '${SVG_NAME}';`, '') : source;
+  return banned.filter((pattern) => pattern.test(allowed));
+}
+
+test('no file of the page makes markup from text, runs text as code, writes a style as text or holds an address of the internet', () => {
   for (const name of FILES) {
     const source = fs.readFileSync(path.join(PAGE_DIR, name), 'utf8');
-    for (const pattern of banned) assert.ok(!pattern.test(source), `${name} holds ${pattern}`);
+    assert.deepEqual(bannedIn(name, source), [], name);
     // A script or a style of the page that is not a file, and an event attribute, would be blocked by the headers.
     if (name.endsWith('.html')) {
       assert.deepEqual([...source.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]), ['<script type="module" src="app.js">']);
@@ -53,6 +63,22 @@ test('no file of the page makes markup from text, runs text as code, writes a st
     }
     if (name.endsWith('.css')) assert.ok(!/@import|url\(/i.test(source), 'no file is loaded from a style');
   }
+});
+
+test('the name of the SVG space is allowed once, in dom.js only; any other address there, or anywhere else, is refused', () => {
+  const dom = fs.readFileSync(path.join(PAGE_DIR, 'dom.js'), 'utf8');
+  assert.equal(dom.split(SVG_NAME).length - 1, 1);
+  assert.ok(dom.includes(`export const SVG_NAMESPACE = '${SVG_NAME}';`));
+  for (const name of FILES.filter((one) => one !== 'dom.js')) assert.ok(!fs.readFileSync(path.join(PAGE_DIR, name), 'utf8').includes(SVG_NAME), name);
+  // The exception is that one line of that one file.
+  assert.deepEqual(bannedIn('dom.js', dom), []);
+  assert.equal(bannedIn('dom.js', `${dom}\nconst a = 'http://example.com';`).length, 1);
+  assert.equal(bannedIn('dom.js', `${dom}\nconst a = 'https://example.com';`).length, 1);
+  assert.equal(bannedIn('dom.js', `${dom}\nconst a = '${SVG_NAME}';`).length, 1);
+  assert.equal(bannedIn('dom.js', dom.replace(SVG_NAME, 'http://www.w3.org/1999/xhtml')).length, 1);
+  assert.equal(bannedIn('views.js', `const a = '${SVG_NAME}';`).length, 1);
+  assert.equal(bannedIn('icons.js', `export const SVG_NAMESPACE = '${SVG_NAME}';`).length, 1);
+  assert.equal(bannedIn('style.css', 'a { b: c }').length, 0);
 });
 
 // ------------------------------------------------------------------------------------------------ the words
@@ -79,7 +105,7 @@ function scenes() {
     out.push([hash, modelOf(manyProjects(), hash)]);
     out.push([hash, modelOf(noProject(), hash)]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.record = record; ui.selected = 'billing 1:1:100'; ui.copied = 'command'; ui.secret = 'billing\u0000BILLING_DB_PASSWORD'; data.pending = 3; })]);
-    out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; ui.secret = '\u0000OLD_API_TOKEN'; data.paused = true; ui.record = refused; })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; ui.secret = '\u0000OLD_API_TOKEN'; data.paused = true; ui.record = refused; ui.selected = 'billing 1:1:100'; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; ui.agent.program = 'json'; ui.secret = 'default\u0000CRM_DB_PASSWORD'; data.listener = { ...data.listener, tls: true }; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; data.listener = { on: false }; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.project = 'billing'; ui.agent.program = 'json'; ui.check = 0; data.lists.set('billing', { ms: NOW + 5, time: '10:00:00' }); })]);
@@ -99,7 +125,7 @@ test('every word of the list is used on some screen, and every word of the table
   // The "Word" column of the table "The words" of the plan.
   const planned = ['Overview', 'Targets', 'Logs', 'Secrets', 'Agents', 'target', 'Name', 'call', 'Command', 'allowed', 'denied', 'Duration', 'allow', 'block', 'built-in', 'reviewer', 'set', 'missing', 'not used',
     'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', 'Calls, last 10 minutes', 'Logs shown', 'Program', 'Machine', 'Projects',
-    'Copy', 'Copy JSON', 'Pause', 'Resume', 'Older', 'Clear', 'No logs', 'No secrets'];
+    'Copy', 'Copy JSON', 'Pause', 'Resume', 'Older', 'No logs', 'No secrets'];
   const listed = allWords().join('\n').toLowerCase();
   for (const word of planned) assert.ok(listed.includes(word.toLowerCase()), `the plan has "${word}"`);
   // DENIED is a status, and the words of a project are those of the interactive screen: they come with the data.
@@ -117,7 +143,7 @@ test('every word of the list is used on some screen, and every word of the table
 });
 
 test('titles and labels begin with a capital, values do not, and a warning has at most 8 words', () => {
-  const capital = ['menu', 'columns', 'filters', 'search', 'pause', 'resume', 'older', 'clear', 'copy', 'copyJson', 'charts', 'projects', 'forwards', 'listener', 'settings', 'rules', 'secretsOf', 'secretColumns',
+  const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'older', 'copy', 'copyJson', 'charts', 'projects', 'forwards', 'listener', 'settings', 'rules', 'secretsOf', 'secretColumns',
     'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key'];
   const lower = ['summary', 'states', 'calls', 'allowed', 'denied', 'rule', 'secret', 'sources', 'clientStates', 'never', 'warnings.notListening', 'messages.tabs'];
   const at = (path) => path.split('.').reduce((one, key) => one[key], WORDS);
@@ -134,16 +160,35 @@ test('titles and labels begin with a capital, values do not, and a warning has a
   assert.ok(Object.values(WORDS.messages).every((m) => m.split(' ').length <= 12));
 });
 
-// The words of its own that a screen shows: the texts and placeholders that are made of the words of the list, counted once
-// each, so that a table of 100 rows does not count 100 times. Data is not counted.
-function ownWords(doc) {
-  const vocabulary = new Set(allWords().flatMap((w) => w.toLowerCase().split(/[\s,]+/)).filter((w) => /[a-z]/.test(w) && w !== 'ksproxy'));
+// The words of its own that a screen shows: those of the list (words.js) that stand in a text of the screen, whole and
+// as written, counted once each. A text of the data (a name, a command, an error of a project, a description) is no word of
+// the list, so it is left out by construction, also when it holds a common word such as "the". Each text of the list that is
+// found gives its words, so a screen that adds a text of the list adds its words. The brand is one word.
+function ownWordsOf(texts, leaves) {
   const own = new Set(['ksproxy']);
-  for (const text of shownText(doc)) {
-    for (const token of text.toLowerCase().split(/[\s,:]+/)) if (vocabulary.has(token)) own.add(token);
+  for (const leaf of leaves) {
+    const escaped = leaf.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const found = new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`);
+    if (!texts.some((text) => found.test(text))) continue;
+    for (const token of leaf.toLowerCase().split(/[\s,:]+/)) if (/[a-z]/.test(token) && token !== 'ksproxy') own.add(token);
   }
   return own;
 }
+
+const ownWords = (doc) => ownWordsOf(shownText(doc), allWords());
+
+test('the counter of own words counts the words of the list that stand in a text, and no word of the data', () => {
+  const leaves = ['Name', 'Resume', 'Open to every program', 'the'];
+  assert.deepEqual([...ownWordsOf([], leaves)], ['ksproxy']);
+  // A text of the data with common words in it adds nothing; "the" is a word of the list only where it stands whole.
+  assert.deepEqual([...ownWordsOf(['shop cannot read inventory', 'Names', 'uptime'], ['Name', 'cannot'])].sort(), ['cannot', 'ksproxy']);
+  assert.deepEqual([...ownWordsOf(['x Resume, 12', 'Name'], leaves)].sort(), ['ksproxy', 'name', 'resume']);
+  // A text of the list that comes in adds its words: a 41st word would be counted.
+  const forty = Array.from({ length: 39 }, (_, i) => `w${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}x`);
+  assert.equal(ownWordsOf(forty, forty).size, 40);
+  assert.equal(ownWordsOf([...forty, 'one more'], [...forty, 'one more']).size, 42);
+  assert.equal(ownWordsOf(forty, [...forty, 'absent']).size, 40);
+});
 
 test('at most 40 words of its own on each screen, data not counted', () => {
   const counts = [];
@@ -180,7 +225,7 @@ test('the cells of the page are those of logFields, for every entry of the golde
       assert.equal(line.name, cells.name, label);
       assert.equal(line.status, cells.status, label);
       assert.equal(line.duration, cells.duration, label);
-      assert.equal(line.command, cells.command.length > 300 ? `${cells.command.slice(0, 299)}…` : cells.command, label);
+      assert.equal(line.command, cells.command.length > CELL_MAX ? `${cells.command.slice(0, CELL_MAX - 1)}…` : cells.command, label);
       // And the table shows exactly those cells, in the order of the columns.
       const doc = draw(modelOf([{ t: 'projects', names: ['shop'], problem: false }, line]));
       const row = nodesWhere(doc.body, (n) => n.tagName === 'TR' && n.getAttribute('data-act') === 'row')[0];
@@ -210,7 +255,7 @@ test('state.js makes the lines of the golden entries: the line of the stream equ
     const logs = state.picture().filter((l) => l.t === 'log');
     const expected = entries.map(([, entry]) => logFields(bare(entry), { project: 'shop', several: true })).filter((cells) => cells !== null);
     assert.ok(expected.length > 50);
-    const text = (cells) => [cells.kind, cells.name, cells.status, cells.duration, cells.command.length > 300 ? `${cells.command.slice(0, 299)}…` : cells.command];
+    const text = (cells) => [cells.kind, cells.name, cells.status, cells.duration, cells.command.length > CELL_MAX ? `${cells.command.slice(0, CELL_MAX - 1)}…` : cells.command];
     assert.deepEqual(logs.map((l) => [l.kind, l.name, l.status, l.duration, l.command]).sort(), expected.map(text).sort());
     // The page draws these lines as they are.
     const store = newStore();

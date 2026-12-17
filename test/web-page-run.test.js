@@ -77,6 +77,9 @@ const where = (doc, attr, value) => nodesWhere(doc.body, (n) => n.getAttribute(a
 const click = (doc, node) => doc.fire('click', node);
 const rowsOf = (doc) => where(doc, 'data-act', 'row');
 const text = (doc) => doc.body.textContent;
+// The name of a button that is an icon: its aria-label. Its visible text is only the count, or nothing.
+const label = (node) => node.getAttribute('aria-label');
+const panelOf = (doc) => where(doc, 'class', 'panel record')[0];
 
 test('the key stands in the address once: it is kept for the tab, the address is cleaned, and no cookie is used', () => {
   const w = world();
@@ -237,14 +240,16 @@ test('lines wait while the pointer, the focus or the scroll is in the table, and
   await send(1);
   await send(2);
   assert.equal(rows(), 4);
-  assert.equal(pause().textContent, 'Resume, 2');
+  assert.equal(label(pause()), 'Resume, 2');
+  assert.equal(pause().textContent, '2');
   // The pointer moves to another cell of the table: still held. It leaves: the lines come in.
   w.doc.fire('mouseout', cell, { relatedTarget: box });
   await send(3);
   assert.equal(rows(), 4);
   w.doc.fire('mouseout', cell, { relatedTarget: null });
   assert.equal(rows(), 7);
-  assert.equal(pause().textContent, 'Pause');
+  assert.equal(label(pause()), 'Pause');
+  assert.equal(pause().textContent, '');
   // The focus is in the table.
   w.doc.fire('focusin', cell);
   await send(4);
@@ -256,36 +261,49 @@ test('lines wait while the pointer, the focus or the scroll is in the table, and
   w.doc.fire('scroll', box);
   await send(5);
   assert.equal(rows(), 8);
-  assert.equal(pause().textContent, 'Resume, 1');
+  assert.equal(label(pause()), 'Resume, 1');
   box.scrollTop = 0;
   w.doc.fire('scroll', box);
   assert.equal(rows(), 9);
+  // The table scrolled sideways holds the lines back as well, and lets them in when it is back at the left.
+  box.scrollLeft = 40;
+  w.doc.fire('scroll', box);
+  await send(7);
+  assert.equal(rows(), 9);
+  assert.equal(label(pause()), 'Resume, 1');
+  box.scrollLeft = 0;
+  w.doc.fire('scroll', box);
+  assert.equal(rows(), 10);
+  assert.equal(w.app.model().ui.hold.scrolled, false);
   // Events outside the table, and a scroll of the document, hold nothing.
   const outside = w.doc.body.find('[data-act="search"]');
   for (const type of ['mouseover', 'mouseout', 'focusin', 'focusout']) w.doc.fire(type, outside, { relatedTarget: null });
   w.doc.fire('scroll', w.doc);
   w.doc.fire('mouseover', undefined);
   await send(6);
-  assert.equal(rows(), 10);
+  assert.equal(rows(), 11);
 });
 
 test('Pause holds the table, counts, and Resume lets 12 lines in', async () => {
   const w = await live();
   const pause = () => where(w.doc, 'data-act', 'pause')[0];
-  assert.equal(pause().textContent, 'Pause');
+  assert.equal(label(pause()), 'Pause');
+  assert.equal(pause().getAttribute('title'), 'Pause');
   click(w.doc, pause());
-  assert.equal(pause().textContent, 'Resume, 0');
+  assert.equal(label(pause()), 'Resume, 0');
+  assert.equal(pause().textContent, '0');
   for (let n = 0; n < 12; n += 1) await w.stream.push([logOf('billing', call({ command: `paused ${n}` }), `1:7:${n}`, 0)]);
   await w.clock.advance(60_000);
   assert.equal(rowsOf(w.doc).length, 4);
-  assert.equal(pause().textContent, 'Resume, 12');
+  assert.equal(label(pause()), 'Resume, 12');
+  assert.equal(pause().textContent, '12');
   assert.equal(w.clock.pending(), 1);
   click(w.doc, pause());
   assert.equal(rowsOf(w.doc).length, 16);
-  assert.equal(pause().textContent, 'Pause');
+  assert.equal(label(pause()), 'Pause');
 });
 
-test('the search and the filters: typing keeps the field, Clear empties them, and the key / goes to the search', async () => {
+test('the search and the filters: typing keeps the field, Escape empties the search, the first choice empties a filter, and the key / goes to the search', async () => {
   const w = await live(manyProjects());
   const field = w.doc.body.find('[data-act="search"]');
   const typed = (value) => {
@@ -308,16 +326,33 @@ test('the search and the filters: typing keeps the field, Clear empties them, an
   };
   filter('project', 'default');
   assert.equal(rowsOf(w.doc).length, 0);
-  click(w.doc, where(w.doc, 'data-act', 'clear')[0]);
-  assert.equal(rowsOf(w.doc).length, 6);
+  // There is no Clear button: the first choice of a filter, its name, means all.
+  assert.equal(where(w.doc, 'data-act', 'clear').length, 0);
+  assert.equal(where(w.doc, 'data-field', 'project')[0].childNodes[0].textContent, 'Project');
+  filter('project', '');
+  assert.equal(rowsOf(w.doc).length, 1);
+  // Escape in the search field empties it, and only that.
+  assert.equal(w.doc.fire('keydown', field, { key: 'Escape' }).defaultPrevented, false);
+  assert.equal(w.app.model().ui.search.logs, '');
   assert.equal(field.value, '');
+  assert.equal(rowsOf(w.doc).length, 6);
+  // Escape in an empty field, with no line open, does nothing; Escape elsewhere does not touch a search.
+  w.doc.fire('keydown', field, { key: 'Escape' });
+  assert.equal(rowsOf(w.doc).length, 6);
+  typed('ttl');
+  w.doc.fire('keydown', w.doc.body, { key: 'Escape' });
+  assert.equal(w.app.model().ui.search.logs, 'ttl');
+  typed('');
   filter('project', 'default');
   assert.equal(rowsOf(w.doc).length, 2);
   filter('name', 'default/web1');
   assert.equal(rowsOf(w.doc).length, 1);
   filter('status', 'ok');
   assert.equal(rowsOf(w.doc).length, 0);
-  click(w.doc, where(w.doc, 'data-act', 'clear')[0]);
+  filter('project', '');
+  filter('name', '');
+  filter('status', '');
+  assert.equal(rowsOf(w.doc).length, 6);
   // The key /
   const slash = w.doc.fire('keydown', w.doc.body, { key: '/' });
   assert.equal(slash.defaultPrevented, true);
@@ -344,8 +379,14 @@ test('the search and the filters: typing keeps the field, Clear empties them, an
   const secretProject = where(w.doc, 'data-field', 'secret-project')[0];
   secretProject.valueText = 'default';
   w.doc.fire('change', secretProject);
-  click(w.doc, where(w.doc, 'data-act', 'clear')[0]);
+  for (const [select, value] of [[state, ''], [secretProject, '']]) {
+    select.valueText = value;
+    w.doc.fire('change', select);
+  }
+  assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-act') === 'secret').length, 1);
+  w.doc.fire('keydown', secrets, { key: 'Escape' });
   assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-act') === 'secret').length, 5);
+  assert.equal(where(w.doc, 'data-act', 'clear').length, 0);
   // No search field on a screen without one: the key does nothing.
   w.env.location.hash = '#/agents';
   w.windowListeners.get('hashchange')();
@@ -361,6 +402,7 @@ test('a click on a row reads its whole record, and a second click before the ans
   assert.equal(w.fetched.at(-1)[0], '/api/record?project=billing&at=1%3A1%3A100');
   assert.deepEqual(w.fetched.at(-1)[1], { headers: { Authorization: `Bearer ${KEY}` } });
   assert.ok(text(w.doc).includes('this machine'));
+  assert.ok(panelOf(w.doc) !== undefined);
   assert.equal(where(w.doc, 'class', 'sel').length, 1);
   // Escape closes the record and gives the focus back to the row; with no record open it does nothing.
   const opener = rowsOf(w.doc)[0];
@@ -386,9 +428,13 @@ test('a click on a row reads its whole record, and a second click before the ans
   click(w.doc, fake);
   await settle();
   assert.equal(w.app.model().ui.selected, 'nothing 1:1:1');
+  // A record that the server does not have: no answer, but the panel shows the cells of the line at once, no dead click.
   click(w.doc, rowsOf(w.doc)[2]);
+  assert.equal(w.app.model().ui.record, null);
+  assert.ok(panelOf(w.doc).textContent.includes(w.app.model().data.rows[2].command));
   await settle();
-  assert.equal(w.app.model().ui.record.command, 'second');
+  assert.equal(w.app.model().ui.record, null);
+  assert.ok(panelOf(w.doc).textContent.includes(w.app.model().data.rows[2].command));
   const t = await live(oneProject(), { routes: { '/api/record': new Error('down') } });
   click(t.doc, rowsOf(t.doc)[0]);
   await settle();
@@ -438,7 +484,10 @@ test('Copy puts the text on the clipboard and shows a tick for a moment; a clipb
   assert.deepEqual(w.clipboard.text, [record.command]);
   assert.equal(where(w.doc, 'data-what', 'command')[0].textContent, '✓');
   await w.clock.advance(COPIED_MS);
-  assert.equal(where(w.doc, 'data-what', 'command')[0].textContent, 'Copy');
+  assert.equal(where(w.doc, 'data-what', 'command')[0].textContent, '');
+  assert.equal(label(where(w.doc, 'data-what', 'command')[0]), 'Copy');
+  assert.equal(label(where(w.doc, 'data-what', 'json')[0]), 'Copy JSON');
+  assert.equal(where(w.doc, 'data-what', 'json')[0].textContent, 'JSON');
   click(w.doc, where(w.doc, 'data-what', 'json')[0]);
   await settle();
   assert.deepEqual(JSON.parse(w.clipboard.text[1]), record);
@@ -449,7 +498,7 @@ test('Copy puts the text on the clipboard and shows a tick for a moment; a clipb
   await settle();
   click(bad.doc, where(bad.doc, 'data-what', 'command')[0]);
   await settle();
-  assert.equal(where(bad.doc, 'data-what', 'command')[0].textContent, 'Copy');
+  assert.equal(where(bad.doc, 'data-what', 'command')[0].textContent, '');
 });
 
 test('the choices of Agents, a secret opened and closed, Check and a click elsewhere', async () => {
@@ -495,6 +544,14 @@ test('a change of the address changes the screen and clears what the table held'
   assert.deepEqual(w.app.model().ui.route, { screen: 'targets', project: 'billing', kind: 'pg', name: 'billing-db' });
   assert.equal(w.app.model().ui.hold.pointer, false);
   assert.ok(text(w.doc).includes('billing/billing-db'));
+  // A line that was open belongs to the screen it was opened on.
+  click(w.doc, rowsOf(w.doc)[0]);
+  assert.ok(w.app.model().ui.selected !== null);
+  w.env.location.hash = '#/logs';
+  w.windowListeners.get('hashchange')();
+  assert.equal(w.app.model().ui.selected, null);
+  assert.equal(w.app.model().ui.record, null);
+  assert.equal(panelOf(w.doc), undefined);
 });
 
 test('the clock moves the charts now and then, and a live page keeps one timer for it', async () => {
@@ -645,4 +702,62 @@ test('Full paths toggles by click and by keyboard focus order, and puts the path
   click(w.doc, full());
   assert.equal(full().getAttribute('aria-pressed'), 'false');
   assert.ok(!text(w.doc).includes('/opt/node/bin/node'));
+});
+
+test('a new connection keeps the width of the Name column; a longer name grows it once', async () => {
+  const first = streamAnswer();
+  const second = streamAnswer();
+  const w = world({ answers: [first, second] });
+  const app = start(w.env);
+  await settle();
+  await first.push(oneProject());
+  await w.clock.advance(PICTURE_MS);
+  assert.equal(app.model().data.nameWidth, 'billing/invoices-api'.length);
+  await first.push([logOf('billing', call({ target: 'a-much-longer-target-name' }), '1:9:1', 0)]);
+  await w.clock.advance(FLUSH_MS);
+  assert.equal(app.model().data.nameWidth, 'billing/a-much-longer-target-name'.length);
+  await first.end();
+  await app.done;
+  await w.clock.advance(1000);
+  await settle();
+  await second.push(noProject());
+  assert.equal(app.model().data.nameWidth, 'billing/a-much-longer-target-name'.length);
+  assert.equal(app.model().data.rows.length, 0);
+});
+
+test('a line opened under the fold is brought into view once, as far as needed; one in view is not moved', async () => {
+  const record = recordOf('billing', '1:1:100', call({ command: 'select 1' }));
+  const w = await live(oneProject(), { routes: { '/api/record': record } });
+  w.env.win.innerHeight = 800;
+  const panel = () => where(w.doc, 'data-record', '')[0];
+  // The panel is in view (a wide screen): nothing is scrolled.
+  click(w.doc, rowsOf(w.doc)[0]);
+  const seen = panel();
+  assert.deepEqual(seen.scrolledIntoView, []);
+  await settle();
+  assert.deepEqual(panel().scrolledIntoView, []);
+  w.doc.fire('keydown', w.doc.body, { key: 'Escape' });
+  // Below the fold (a narrow screen): the panel is made once, when the row opens, and scrolled once, not again when the record comes.
+  // (The panel may reuse the node of another panel that stood in its place, so every node answers for the screen.)
+  const order = [];
+  const proto = Object.getPrototypeOf(w.doc.body);
+  const originals = [proto.getBoundingClientRect, proto.scrollIntoView];
+  proto.getBoundingClientRect = () => ({ top: 1500, bottom: 1900 });
+  proto.scrollIntoView = (options) => order.push(options);
+  click(w.doc, rowsOf(w.doc)[0]);
+  assert.deepEqual(order, [{ block: 'nearest' }]);
+  await settle();
+  assert.deepEqual(order, [{ block: 'nearest' }]);
+  assert.equal(w.app.model().ui.record.command, record.command);
+  // Escape closes it and gives the focus back to the row.
+  w.doc.activeElement = null;
+  w.doc.fire('keydown', w.doc.body, { key: 'Escape' });
+  assert.equal(w.doc.activeElement, rowsOf(w.doc)[0]);
+  // A click on a row that is not there opens no panel, so nothing is scrolled.
+  const fake = w.doc.createElement('tr');
+  fake.setAttribute('data-act', 'row');
+  fake.setAttribute('data-key', 'nothing 1:1:1');
+  click(w.doc, fake);
+  assert.deepEqual(order, [{ block: 'nearest' }]);
+  [proto.getBoundingClientRect, proto.scrollIntoView] = originals;
 });
