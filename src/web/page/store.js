@@ -142,8 +142,11 @@ export function addOlder(store, project, lines) {
     known.add(rowKey(line));
     return true;
   });
-  if (fresh.length === 0) store.noOlder.add(project);
-  // The rows read now are kept: when the total is over MAX_ROWS the newest go, which come again with the stream.
-  store.rows = [...store.rows, ...fresh].sort(byTime).slice(-MAX_ROWS);
-  growName(store, fresh);
+  // The tab holds at most MAX_ROWS rows. Older lines fill what is left, the newest rows are never dropped, and when the tab is
+  // full there are no older lines to read (the last page is page 40): next is off there.
+  const room = MAX_ROWS - store.rows.length;
+  const taken = fresh.sort(byTime).slice(0, Math.max(room, 0));
+  if (taken.length === 0 || taken.length === room) store.noOlder.add(project);
+  store.rows = [...store.rows, ...taken].sort(byTime);
+  growName(store, taken);
 }

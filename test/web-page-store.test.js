@@ -233,14 +233,24 @@ test('100,000 lines held back keep at most MAX_ROWS waiting, pending keeps count
   assert.equal(store.lists.size, 1);
 });
 
-test('older rows are kept over the cap: the newest go instead', () => {
+test('a full tab takes no older rows and keeps its newest ones; a tab with room takes only what fits, the newer ones first, and then has no older lines', () => {
   const store = newStore();
   for (let n = 0; n < MAX_ROWS; n += 1) apply(store, log(n + 10_000, (n + 10_000) * 1000));
   release(store, 0, false);
+  const newest = store.rows[0].at;
   addOlder(store, 'shop', [log(1), log(2)]);
   assert.equal(store.rows.length, MAX_ROWS);
-  assert.deepEqual(store.rows.slice(-2).map((r) => r.at), ['1:1:2', '1:1:1']);
-  assert.notEqual(store.rows[0].at, `1:1:${MAX_ROWS + 9999}`);
+  assert.equal(store.rows[0].at, newest);
+  assert.ok(!store.rows.some((r) => r.at === '1:1:1'));
+  assert.ok(store.noOlder.has('shop'));
+  // Room for one: the newer of two older lines fits, and then the tab is full.
+  const part = newStore();
+  for (let n = 0; n < MAX_ROWS - 1; n += 1) apply(part, log(n + 10_000, (n + 10_000) * 1000));
+  release(part, 0, false);
+  addOlder(part, 'shop', [log(1), log(2)]);
+  assert.equal(part.rows.length, MAX_ROWS);
+  assert.equal(part.rows.at(-1).at, '1:1:2');
+  assert.ok(part.noOlder.has('shop'));
 });
 
 test('the paths line is kept as nodePath and binPath, and the text of Agents uses them only when asked', () => {

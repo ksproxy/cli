@@ -44,7 +44,7 @@ test('Overview: what needs him, a lane for each target, the table, projects, por
   assert.ok(/Token \d{4}-\d{2}-\d{2}/.test(text), 'a token that ends soon');
   assert.equal(nodesWhere(doc.body, (n) => n.getAttribute('class') === 'lane').length, 6);
   assert.ok(text.includes('127.0.0.1:3000'));
-  assert.ok(text.includes('Open to every program'));
+  assert.ok(text.includes('Open to every program on this machine'));
   assert.ok(text.includes('192.0.2.20:7443'));
   assert.ok(text.includes('running elsewhere'));
   assert.equal(tableRows(doc).length, 6);
@@ -90,7 +90,7 @@ test('the lanes of Overview share one scale that grows only in steps', () => {
 test('Targets: the list by project with the port forwards, one target with its rules, hours, settings, secrets and logs', () => {
   const doc = draw(modelOf(manyProjects(), '#/targets'));
   const text = joined(doc);
-  for (const word of ['billing', 'default', 'billing-db', 'k8s-dev', 'grafana-ui', 'Port forwards', 'Rules', 'Settings', 'Calls per hour', 'BILLING_DB_PASSWORD', 'readOnly', 'the billing-db target', 'select count(*) from invoices']) {
+  for (const word of ['billing', 'default', 'billing-db', 'k8s-dev', 'grafana-ui', 'Forwards', 'Rules', 'Settings', 'Calls per hour', 'BILLING_DB_PASSWORD', 'readOnly', 'the billing-db target', 'select count(*) from invoices']) {
     assert.ok(text.includes(word), word);
   }
   assert.ok(text.includes('4 up'));
@@ -147,7 +147,7 @@ test('Targets: the search finds targets by name, kind and description, and shows
   assert.equal(list('the web2 target').length, 1);
   assert.deepEqual(list('.*'), []);
   assert.deepEqual(list('('), []);
-  assert.ok(!joined(draw(model('.*'))).includes('Port forwards'));
+  assert.ok(!joined(draw(model('.*'))).includes('Forwards'));
   // A target line that has not come yet still has its place in the list.
   const early = modelOf(manyProjects(), '#/targets', (ui, data) => { data.targets.delete('default\u0000ssh\u0000web1'); });
   assert.equal(nodesWhere(draw(early).body, (n) => (n.getAttribute('class') ?? '').startsWith('item')).length, 7);
@@ -517,7 +517,7 @@ test('lines that have not come yet: a project without its line, a target without
     assert.ok(text.includes('billing'));
   }
   const closed = modelOf(oneProject(), '#/overview', (ui, data) => { data.forwards.set('billing\u0000grafana-ui', { ...data.forwards.get('billing\u0000grafana-ui'), open: false }); });
-  assert.ok(!joined(draw(closed)).includes('Open to every program'));
+  assert.ok(!joined(draw(closed)).includes('Open to every program on this machine'));
 });
 
 test('the button of the table says Pause, or Resume with the number of lines that wait', () => {

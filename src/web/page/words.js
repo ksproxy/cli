@@ -29,10 +29,10 @@ export const WORDS = Object.freeze({
   noLogs: 'No logs',
   noSecrets: 'No secrets',
   charts: Object.freeze({
-    minute: 'Calls per minute', hour: 'Calls per hour', ten: 'Calls, last 10 minutes',
+    minute: 'Calls per minute', hour: 'Calls per hour', ten: 'Last 10 minutes',
   }),
   projects: 'Projects',
-  forwards: 'Port forwards',
+  forwards: 'Forwards',
   listener: 'Listener',
   settings: 'Settings',
   rules: 'Rules',
@@ -86,7 +86,7 @@ export const WORDS = Object.freeze({
   never: 'never',
   // Warnings of a danger, at most 8 words each.
   warnings: Object.freeze({
-    open: 'Open to every program', plain: 'Not encrypted', token: 'Token needed', notListening: 'not listening',
+    open: 'Open to every program on this machine', plain: 'Not encrypted', token: 'Token needed', notListening: 'not listening',
   }),
   token: 'Token',
   // The texts of a stream that is not there.

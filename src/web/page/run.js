@@ -22,7 +22,7 @@ import {
   PAGE_SIZE, pageChoices, pageView, startOf,
 } from './pager.js';
 import {
-  addOlder, apply, goLive, newStore, nextRelease, release, rowKey, toggle,
+  MAX_ROWS, addOlder, apply, goLive, newStore, nextRelease, release, rowKey, toggle,
 } from './store.js';
 import {
   copyOf, hashOf, olderOf, page, routeOf, shownRecord, tableRows,
@@ -243,7 +243,7 @@ export function start(env) {
   // newest lines; any later page is kept by the key of its first row, so that its rows do not move when new lines come.
   async function goPage(n) {
     const start = startOf(pageView(tableRows(model()), ui), n);
-    if (tableRows(model()).length < start + PAGE_SIZE) await older();
+    if (tableRows(model()).length < start + PAGE_SIZE && tableRows(model()).length < MAX_ROWS) await older();
     const rows = tableRows(model());
     if (n > 1 && rows[start] === undefined) {
       render();
@@ -406,6 +406,7 @@ export function start(env) {
       const field = event.target.tagName === 'INPUT' ? event.target.getAttribute('data-field') : null;
       if (field !== null && ui.search[field] !== '') {
         ui.search[field] = '';
+        firstPage();
         render();
         return;
       }
@@ -413,10 +414,14 @@ export function start(env) {
       return;
     }
     if (event.key !== '/' || ['INPUT', 'TEXTAREA'].includes(event.target.tagName)) return;
-    const field = doc.querySelector('[data-act="search"]');
-    if (field === null) return;
+    if (doc.querySelector('[data-act="search"]') === null) return;
     event.preventDefault();
-    field.focus();
+    // An open list closes: the focus leaves its button.
+    if (ui.menu !== null) {
+      ui.menu = null;
+      render();
+    }
+    doc.querySelector('[data-act="search"]').focus();
   }
 
   // The pointer, the focus or the scroll in the table holds new lines back; when it leaves, they may come.

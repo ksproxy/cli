@@ -232,6 +232,28 @@ test('90 new lines in 10 seconds change the table at most 5 times, and no row th
   assert.ok(text(w.doc).includes('1–100 of 504'));
 });
 
+test('500 new lines in 10 seconds change the table at most 5 times (a change is a new first row or a new length), and a page stays at 100 rows', async () => {
+  const w = await live();
+  const body = nodesWhere(w.doc.body, (n) => n.tagName === 'TBODY')[0];
+  let changes = 0;
+  let last = [...body.childNodes];
+  // The records come at 0, 20, 40 ... ms: the changes in these 10 seconds are those before the end.
+  for (let n = 0; n < 500; n += 1) {
+    await w.stream.push([logOf('billing', call({ command: `burst ${n}` }), `1:9:${n}`, 0)]);
+    await w.clock.advance(20);
+    const now = [...body.childNodes];
+    if ((now.length !== last.length || now[0] !== last[0]) && n < 499) changes += 1;
+    assert.ok(now.length <= 100);
+    last = now;
+  }
+  assert.ok(changes <= 5, `${changes} changes of the table`);
+  assert.ok(changes >= 4, `${changes} changes of the table`);
+  await w.clock.advance(FLUSH_MS);
+  assert.equal(w.app.model().data.rows.length, 504);
+  assert.equal(body.childNodes.length, 100);
+  assert.ok(text(w.doc).includes('1–100 of 504'));
+});
+
 test('lines wait while the pointer, the focus or the scroll is in the table, and the button counts them', async () => {
   const w = await live();
   const pause = () => where(w.doc, 'data-act', 'pause')[0];
@@ -1086,6 +1108,29 @@ test('Escape closes an open list and nothing else; Tab closes it and the browser
   assert.equal(menuOf(w), null);
   // Enter on another button of the page (Pause) is not a key of a dropdown.
   assert.equal(w.doc.fire('keydown', where(w.doc, 'data-act', 'pause')[0], { key: 'Enter' }).defaultPrevented, false);
+});
+
+test('Escape in a search field on page 2 empties it and goes back to page 1; the key / closes an open list', async () => {
+  const w = await live([...oneProject(), ...bulk(246)]);
+  w.env.location.hash = '#/logs';
+  w.windowListeners.get('hashchange')();
+  const field = w.doc.body.find('[data-act="search"]');
+  field.valueText = '.';
+  w.doc.fire('input', field);
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  assert.equal(rangeOf(w), '101–200 of 249');
+  w.doc.fire('keydown', field, { key: 'Escape' });
+  assert.equal(w.app.model().ui.search.logs, '');
+  assert.equal(w.app.model().ui.page, 1);
+  assert.equal(rangeOf(w), '1–100 of 250');
+  // A list is open on a filter: / closes it and the focus goes to the search.
+  click(w.doc, where(w.doc, 'data-combo', 'status').find((n) => n.tagName === 'BUTTON'));
+  assert.notEqual(w.app.model().ui.menu, null);
+  const slash = w.doc.fire('keydown', where(w.doc, 'data-combo', 'status').find((n) => n.tagName === 'BUTTON'), { key: '/' });
+  assert.equal(slash.defaultPrevented, true);
+  assert.equal(w.app.model().ui.menu, null);
+  assert.equal(w.doc.activeElement, w.doc.body.find('[data-act="search"]'));
 });
 
 test('type-ahead on the button: letters open the list on the option, letters in time go together, and after a pause they start again', async () => {

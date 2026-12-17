@@ -390,8 +390,11 @@ export function shownRecord(model) {
 }
 
 // The command as the popup shows it: laid out when Pretty is on and there is something to lay out, else as it was run.
+// The last result is kept for the same command and kind, since a draw asks again and again while the popup is open.
+let laidOut = { command: null, kind: null, pretty: null };
 function shownCommand(ui, record) {
-  const pretty = prettyOf(record.command, record.kind);
+  if (laidOut.command !== record.command || laidOut.kind !== record.kind) laidOut = { command: record.command, kind: record.kind, pretty: prettyOf(record.command, record.kind) };
+  const { pretty } = laidOut;
   return { changed: pretty.changed, text: ui.pretty && pretty.changed ? pretty.text : record.command };
 }
 
