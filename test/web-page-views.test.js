@@ -526,7 +526,7 @@ test('Agents: program, machine and projects choose the text; warnings for the ot
   assert.deepEqual(agentOf(empty), { text: '', warnings: [] });
   const doc = draw(choose({}));
   const text = joined(doc);
-  for (const word of ['Program', 'Machine', 'Projects', 'Claude Code', 'JSON', 'This', 'Other', 'All', 'Check', 'Network', 'From', 'Last', 'connected', 'not connected', 'wrong token', 'never', '192.0.2.31', 'claude-code 2.1']) assert.ok(text.includes(word), word);
+  for (const word of ['Program', 'Machine', 'Projects', 'Claude Code', 'JSON', 'This', 'Other', 'All', 'Network', 'From', 'Last', 'connected', 'not connected', 'wrong token', 'never', '192.0.2.31', 'claude-code 2.1']) assert.ok(text.includes(word), word);
   const pressed = nodesWhere(doc.body, (n) => n.getAttribute('aria-pressed') === 'true').map((n) => n.textContent);
   assert.deepEqual(pressed, ['Claude Code', 'This', 'All']);
   assert.equal(nodesWhere(doc.body, (n) => n.getAttribute('data-what') === 'agent')[0].getAttribute('aria-label'), 'Copy');
@@ -618,55 +618,13 @@ test('the needs-him boxes have unique keys even when two texts are the same', ()
   assert.equal(same.length, 2);
 });
 
-test('Agents: the file and the folder come from the choice; Check shows nothing, list_targets, then LIST with the time', () => {
+test('Agents: the file and the folder come from the choice', () => {
   const text = (change) => joined(draw(modelOf(manyProjects(), '#/agents', change)));
   const all = text(() => {});
   assert.ok(all.includes('File') && all.includes('~/.claude.json') && all.includes('Folder') && all.includes('any'));
   assert.ok(text((ui) => { ui.agent.project = 'billing'; }).includes('where it runs'));
   const json = text((ui) => { ui.agent.program = 'json'; });
   assert.ok(json.includes("your agent's own file") && !json.includes('Folder'));
-  const slot = (change) => nodesWhere(draw(modelOf(manyProjects(), '#/agents', change)).body, (n) => n.getAttribute('role') === 'status' && (n.getAttribute('class') ?? '').startsWith('seen'))[0];
-  const seen = (change) => slot(change).textContent;
-  assert.equal(seen(() => {}), '');
-  // (The times are near NOW: the press counts 60 s from now of the model, so a press at 5 ms would be long past.)
-  const t0 = NOW - 30000;
-  assert.equal(seen((ui) => { ui.check = t0 + 5; }), 'Waiting for list_targets from the agent…');
-  assert.equal(slot((ui) => { ui.check = t0 + 5; }).getAttribute('class'), 'seen');
-  const list = (project, ms, time) => ({ ...manyProjects().find((l) => l.t === 'log'), project, status: 'LIST', ms, time, at: `1:9:${ms}` });
-  const lists = (data) => { for (const l of [list('billing', t0 + 10, '10:00:10'), list('default', t0 + 20, '10:00:20')]) data.lists.set(l.project, { ms: l.ms, time: l.time }); };
-  assert.equal(seen((ui, data) => { ui.check = t0 + 5; lists(data); }), 'Seen: LIST 10:00:20');
-  assert.equal(slot((ui, data) => { ui.check = t0 + 5; lists(data); }).getAttribute('class'), 'seen ok');
-  assert.equal(seen((ui, data) => { ui.check = t0 + 15; ui.agent.project = 'billing'; lists(data); }), 'Waiting for list_targets from the agent…');
-  assert.equal(seen((ui, data) => { ui.check = t0 + 5; ui.agent.project = 'billing'; lists(data); }), 'Seen: LIST 10:00:10');
-  // The hint under the button, the Not seen after 60 s with a new hint and the label Check again, and Seen at any time.
-  const panelOf = (change) => nodesWhere(draw(modelOf(manyProjects(), '#/agents', change)).body, (n) => n.getAttribute('class') === 'panel agent')[0];
-  const hint = (change) => nodesWhere(panelOf(change), (n) => n.getAttribute('class') === 'hint').map((n) => n.textContent);
-  const button = (change) => nodesWhere(panelOf(change), (n) => n.getAttribute('data-act') === 'check')[0].textContent;
-  assert.deepEqual(hint(() => {}), []);
-  assert.equal(button(() => {}), 'Check');
-  assert.deepEqual(hint((ui) => { ui.check = NOW - 1; }), ['Ask your agent to list its ksproxy targets. A new server shows up after the agent restarts.']);
-  assert.equal(button((ui) => { ui.check = NOW - 1; }), 'Check');
-  assert.deepEqual(hint((ui) => { ui.check = NOW - 59999; }).length, 1);
-  assert.equal(seen((ui) => { ui.check = NOW - 59999; }), 'Waiting for list_targets from the agent…');
-  assert.equal(seen((ui) => { ui.check = NOW - 60000; }), 'Not seen.');
-  assert.equal(slot((ui) => { ui.check = NOW - 60000; }).getAttribute('class'), 'seen');
-  assert.deepEqual(hint((ui) => { ui.check = NOW - 60000; }), ["Is ksproxy in the agent's MCP list? Was the agent restarted? Is this start running the project?"]);
-  assert.equal(button((ui) => { ui.check = NOW - 60000; }), 'Check again');
-  // A LIST line that comes late still turns it green, with no hint, and the button says Check again no more.
-  const late = (ui, data) => { ui.check = NOW - 90000; data.lists.set('default', { ms: NOW - 1000, time: '10:00:20' }); };
-  assert.equal(seen(late), 'Seen: LIST 10:00:20');
-  assert.deepEqual(hint(late), []);
-  assert.equal(button(late), 'Check');
-  // A LIST line from before the press does not count, in the 60 s or after.
-  assert.equal(seen((ui, data) => { ui.check = NOW - 90000; data.lists.set('default', { ms: NOW - 100000, time: '09:00:00' }); }), 'Not seen.');
-  // Check is an icon with its word; the result stands at the right of the buttons, in the tools group after File and Folder.
-  const acts = nodesWhere(draw(modelOf(manyProjects(), '#/agents')).body, (n) => n.getAttribute('class') === 'acts')[0];
-  const check = nodesWhere(acts, (n) => n.getAttribute('data-act') === 'check')[0];
-  assert.equal(check.textContent, 'Check');
-  assert.equal(byTag(check, 'svg')[0].getAttribute('class'), 'icon i-check');
-  assert.deepEqual(acts.childNodes.map((n) => n.getAttribute('class')), ['fact', 'fact', 'tools']);
-  const tools = acts.childNodes[2];
-  assert.deepEqual(tools.childNodes.map((n) => n.tagName), ['BUTTON', 'BUTTON', 'SPAN']);
 });
 
 test('a listener without an address shows no text and a warning, and does not throw', () => {
@@ -681,7 +639,7 @@ test('log rows and secret rows can be focused', () => {
   assert.ok(rows.every((r) => r.getAttribute('tabindex') === '0'));
 });
 
-test('Agents: Full paths is a switch beside Check; on, the text is that of claudeCommand and mcpConfig; not for the other machine or without paths', () => {
+test('Agents: Full paths is a switch; on, the text is that of claudeCommand and mcpConfig; not for the other machine or without paths', () => {
   const button = (model) => nodesWhere(draw(model).body, (n) => n.getAttribute('data-act') === 'full');
   const off = modelOf(manyProjects(), '#/agents');
   const [b] = button(off);
@@ -694,9 +652,6 @@ test('Agents: Full paths is a switch beside Check; on, the text is that of claud
   assert.deepEqual(b.childNodes.map((n) => n.getAttribute('class')), ['track', null]);
   assert.equal(b.childNodes[0].childNodes[0].getAttribute('class'), 'knob');
   assert.ok(b.getAttribute('tabindex') === null || Number(b.getAttribute('tabindex')) >= 0);
-  const acts = nodesWhere(draw(off).body, (n) => n.getAttribute('class') === 'acts')[0];
-  const order = nodesWhere(acts, (n) => n.tagName === 'BUTTON').map((n) => n.getAttribute('data-act'));
-  assert.deepEqual(order, ['full', 'check']);
   assert.equal(agentOf(off).text, 'claude mcp add -s user ksproxy -- ksproxy mcp --all-projects');
   const on = modelOf(manyProjects(), '#/agents', (ui) => { ui.full = true; });
   assert.equal(button(on)[0].getAttribute('aria-checked'), 'true');

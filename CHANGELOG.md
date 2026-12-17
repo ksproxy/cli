@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A JSON view of a target in the Settings panel of the web page (`ksproxy start --view`, Targets):** a switch `Table` | `JSON` and a copy icon show and copy the entry as it is written in the inventory, pretty-printed. An allow-list, applied by the server before the page gets anything: the name, the rules and the fields that the table shows (a credential only as the name of its variable) are shown; every other key, a host, port, user, database, URL, tunnel, option, header or field of a later version, stays with the value `[hidden]`.
 
+### Changed
+
+- The Agents screen of the web page has no Check button any more (and no hint lines under it, so its own words are back to at most 40).
+
 ## [0.19.1] - 2026-12-17
 
 ### Fixed
