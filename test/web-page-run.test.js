@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COPIED_MS, PICTURE_MS, REFRESH_MS, newUi, retryAfter, start, takeKey } from '../src/web/page/run.js';
+import { CHECK_SLACK_MS, COPIED_MS, PICTURE_MS, REFRESH_MS, newUi, retryAfter, start, takeKey } from '../src/web/page/run.js';
 import { FLUSH_MS } from '../src/web/page/store.js';
+import { CHECK_MS } from '../src/web/page/views.js';
 import { TYPE_MS } from '../src/web/page/dropdown.js';
 import { FakeDocument, fakeClock, nodesWhere } from './page-dom.js';
 import { NOW, call, logOf, manyProjects, noProject, oneProject, recordOf } from './page-world.js';
@@ -828,6 +829,55 @@ test('the choices of Agents, a secret opened and closed, Check and a click elsew
   assert.ok(text(w.doc).includes('Forget'));
   click(w.doc, first());
   assert.ok(!text(w.doc).includes('Forget'));
+});
+
+test('Check: after 60 s with no LIST line the page says Not seen by its own timer; a new press starts a new wait, one timer at a time; leaving the screen ends it', async () => {
+  const w = await live(manyProjects());
+  w.env.location.hash = '#/agents';
+  w.windowListeners.get('hashchange')();
+  const seen = () => where(w.doc, 'role', 'status')[0].textContent;
+  const button = () => where(w.doc, 'data-act', 'check')[0];
+  const hints = () => where(w.doc, 'class', 'hint').map((n) => n.textContent);
+  const idle = w.clock.pending();
+  click(w.doc, button());
+  // One timer more, and the refresh timer is not the one that tells.
+  assert.equal(w.clock.pending(), idle + 1);
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
+  assert.equal(hints().length, 1);
+  await w.clock.advance(CHECK_MS - 1000);
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
+  await w.clock.advance(1000 + CHECK_SLACK_MS);
+  assert.equal(seen(), 'Not seen.');
+  assert.equal(button().textContent, 'Check again');
+  assert.ok(hints()[0].startsWith('Is ksproxy in'));
+  assert.equal(w.clock.pending(), idle);
+  // A new press: a new wait, and a press while waiting replaces the timer instead of adding one.
+  click(w.doc, button());
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
+  assert.equal(button().textContent, 'Check');
+  assert.equal(w.clock.pending(), idle + 1);
+  await w.clock.advance(30000);
+  click(w.doc, button());
+  assert.equal(w.clock.pending(), idle + 1);
+  await w.clock.advance(CHECK_MS - 1000);
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
+  // A LIST line in time turns it green; the timer then draws once more and changes nothing.
+  const listed = logOf('billing', { event: 'list' }, '1:5:7', NOW - w.clock.now() - 1000);
+  await w.stream.push([listed]);
+  assert.equal(seen(), `Seen: LIST ${listed.time}`);
+  await w.clock.advance(1000 + CHECK_SLACK_MS);
+  assert.equal(seen(), `Seen: LIST ${listed.time}`);
+  assert.equal(w.clock.pending(), idle);
+  // Leaving the screen ends the wait: no timer is left, and the press stays.
+  click(w.doc, button());
+  assert.equal(w.clock.pending(), idle + 1);
+  w.env.location.hash = '#/secrets';
+  w.windowListeners.get('hashchange')();
+  assert.equal(w.clock.pending(), idle);
+  w.env.location.hash = '#/agents';
+  w.windowListeners.get('hashchange')();
+  await w.clock.advance(CHECK_MS * 2);
+  assert.equal(seen(), 'Not seen.');
 });
 
 test('a change of the address changes the screen and clears what the table held', async () => {

@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The log table of the web page keeps its order whatever the lines hold:** the rows are sorted newest first by one comparator at both places where rows join (a batch, and older lines read with Next). A line whose time is not a finite number (missing, `null`, NaN or a text) now goes after every line with a time instead of making the sort unsure; among the same time the line that came later stays first.
+
 ### Changed
+
+- **The top bar of the web page on a phone (480 px or less)** has the name and the theme button on the first row and the menu under them in two rows of three, so the theme button never stands alone on a row; every entry is at least 44 px high.
+- **Secrets on a phone are two lines each:** the name and the state, then the source and since in the muted colour, with no sideways scroll. At wider widths the table stays.
+- **Pause on the screen of a target** is in one header row of 56 px with the title, both centred, the button at the right.
+- **Check on Agents says what to do:** after the press, a line under it asks the agent to list its ksproxy targets (a new server shows up after the agent restarts); after 60 seconds with no `LIST` line it says `Not seen.` with what to check, and the button says `Check again`. The Agents screen may have 54 words of its own (the other screens stay at 40).
+- **The Time column shows the day for a line that is not from today** (`16 Dec 23:58:07`, with the year when it is not this year), as Since does; the head of the popup too. The column is as wide as its longest cell.
 
 - **The Projects panel of the web page (Overview) is a grid of two lines, the same height for every project:** the name (cut with an ellipsis, the whole name as its tooltip) and `3 targets`, then the state dots and the state word. Nothing wraps, also at 375 px.
 - **The list of targets on the Targets screen has columns and no count of calls:** dot, name, and the kind icon and label in a column of its own, so that the icons line up. Each project heading has its number of targets, a line under it and more space above it, and each row has one line under it. The calls stay in the heading, in the lanes, in the chart of the target and in Rules.

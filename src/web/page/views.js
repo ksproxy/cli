@@ -10,7 +10,7 @@ import {
 import { GROUPS, commandCopy, matchCommands } from './commands.js';
 import { icon } from './icons.js';
 import {
-  ALL_COLUMNS, TARGET_COLUMNS, filterBox, filterGroup, kindTag, logBar, logTable, pauseButton, searchBox, shownRows,
+  ALL_COLUMNS, TARGET_COLUMNS, dayOf, filterBox, filterGroup, kindTag, logBar, logTable, pauseButton, searchBox, shownRows, timeOf,
 } from './log-table.js';
 import { pageView, pager } from './pager.js';
 import { prettyOf } from './pretty.js';
@@ -194,7 +194,7 @@ const clientRow = (client) => ['div', { class: 'row', key: `${client.from} ${cli
 
 // The log table of a screen, one page of it, and the pages under it.
 function logPart(model, columns, view) {
-  return [logTable(view.rows, columns, model.ui.selected, model.data.nameWidth), pager(model, view, olderOf(model) !== null)];
+  return [logTable(view.rows, columns, model.ui.selected, model.data.nameWidth, model.now), pager(model, view, olderOf(model) !== null)];
 }
 
 // Projects (and port forwards and the listener) stand in the left column, the lanes and the log in the main area. On a
@@ -428,6 +428,12 @@ function commandBlock(model, record) {
     ['div', { class: 'cmd-tools' }, changed ? toggle : null, copyButton(ui, 'command', WORDS.copyShown)]];
 }
 
+// The record with the ms of its line: the record of the server has the cells only, so the ms is that of the row that was opened.
+function timedRecord({ data, ui }, record) {
+  const row = data.rows.find((one) => rowKey(one) === ui.selected);
+  return { ms: record.ms ?? (row === undefined ? null : row.ms), time: record.time };
+}
+
 // The detail of one line, on every screen with the log table: a popup (a native dialog that run.js opens with showModal when
 // there is a record). Its head holds the status, the duration, the time and the close button; then the kind and the name; the
 // dark block holds the command and nothing else (with its copy button); below it, a label and a value for each field; and the
@@ -438,7 +444,7 @@ function popup(model) {
     class: 'popup', 'data-popup': '', 'data-act': 'backdrop', 'aria-labelledby': 'popup-title',
   }, ...(record === null ? [] : [
     ['div', { class: 'popup-head' },
-      ['span', { class: `status ${record.color}` }, record.status], ['span', { class: 'mono' }, record.duration], ['span', { class: 'since' }, record.time],
+      ['span', { class: `status ${record.color}` }, record.status], ['span', { class: 'mono' }, record.duration], ['span', { class: 'since' }, timeOf(timedRecord(model, record), model.now)],
       ['button', {
         type: 'button', class: 'iconbutton close', 'data-act': 'close', 'aria-label': WORDS.close, title: WORDS.close,
       }, icon('cross')]],
@@ -536,8 +542,6 @@ function secretPanel(model, rows) {
     action('set', WORDS.secretActions.set), action('reconnect', WORDS.secretActions.reconnect), action('forget', WORDS.secretActions.forget));
 }
 
-const MONTHS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
-
 // A time of a file as this machine reads it: 15 Dec 14:03, with the year (15 Dec 2025 14:03) only when it is not this year;
 // and the whole time as the text of the tooltip. An empty text stays empty, and a text that is no time stays as it is.
 export function sinceOf(text, now) {
@@ -545,10 +549,8 @@ export function sinceOf(text, now) {
   const ms = Date.parse(raw);
   if (Number.isNaN(ms)) return { text: raw, full: null };
   const d = new Date(ms);
-  const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`;
-  const day = MONTHS.format(d);
   const full = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  return { text: `${day}${year} ${pad(d.getHours())}:${pad(d.getMinutes())}`, full };
+  return { text: `${dayOf(d, now)} ${pad(d.getHours())}:${pad(d.getMinutes())}`, full };
 }
 
 export function secrets(model) {
@@ -621,12 +623,19 @@ function networkPanel(data) {
       })]]);
 }
 
-// What Check says, as a sentence and its colour: nothing before the click, then that the page waits for list_targets, then
-// Seen: LIST and the time of the line that came after (green).
-function checkOf({ data, ui }) {
-  if (ui.check === null) return { text: '', seen: false };
+// How long Check waits for a LIST line before it says Not seen.
+export const CHECK_MS = 60000;
+
+// What Check says: nothing before the press; after it the sentence that the page waits for list_targets with a hint of what to
+// ask; Seen: LIST and the time of the line that came after the press (green); and, CHECK_MS after the press with no such line,
+// Not seen with what to check, and the button then says Check again.
+function checkOf({ data, ui, now }) {
+  const none = { text: '', hint: null, seen: false, button: WORDS.agents.check };
+  if (ui.check === null) return none;
   const found = ui.agent.project === 'all' ? [...data.lists.values()].sort((a, b) => b.ms - a.ms)[0] : data.lists.get(ui.agent.project);
-  return found !== undefined && found.ms >= ui.check ? { text: `${WORDS.check.done} ${found.time}`, seen: true } : { text: WORDS.check.waiting, seen: false };
+  if (found !== undefined && found.ms >= ui.check) return { ...none, text: `${WORDS.check.done} ${found.time}`, seen: true };
+  if (now - ui.check >= CHECK_MS) return { ...none, text: WORDS.check.notSeen, hint: WORDS.check.hintNotSeen, button: WORDS.check.again };
+  return { ...none, text: WORDS.check.waiting, hint: WORDS.check.hintWaiting };
 }
 
 // The file and the folder of the text, from the choice.
@@ -659,8 +668,9 @@ export function agents(model) {
         ...warnings.map((warning) => ['span', { class: 'warn', key: warning }, warning]),
         ['div', { class: 'tools' },
           ...(ui.agent.machine === 'here' && data.paths !== null ? [switchOf(ui.full, a.full, 'full')] : []),
-          ['button', { type: 'button', class: 'quiet check', 'data-act': 'check' }, icon('check'), a.check],
-          ['span', { class: check.seen ? 'seen ok' : 'seen', role: 'status' }, check.text]]]),
+          ['button', { type: 'button', class: 'quiet check', 'data-act': 'check' }, icon('check'), check.button],
+          ['span', { class: check.seen ? 'seen ok' : 'seen', role: 'status' }, check.text]]],
+      check.hint === null ? null : ['p', { class: 'hint' }, check.hint]),
     data.listener.on ? networkPanel(data) : null,
   ];
 }

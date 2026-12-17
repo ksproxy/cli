@@ -585,14 +585,37 @@ test('Agents: the file and the folder come from the choice; Check shows nothing,
   const slot = (change) => nodesWhere(draw(modelOf(manyProjects(), '#/agents', change)).body, (n) => n.getAttribute('role') === 'status' && (n.getAttribute('class') ?? '').startsWith('seen'))[0];
   const seen = (change) => slot(change).textContent;
   assert.equal(seen(() => {}), '');
-  assert.equal(seen((ui) => { ui.check = 5; }), 'Waiting for list_targets from the agent…');
-  assert.equal(slot((ui) => { ui.check = 5; }).getAttribute('class'), 'seen');
+  // (The times are near NOW: the press counts 60 s from now of the model, so a press at 5 ms would be long past.)
+  const t0 = NOW - 30000;
+  assert.equal(seen((ui) => { ui.check = t0 + 5; }), 'Waiting for list_targets from the agent…');
+  assert.equal(slot((ui) => { ui.check = t0 + 5; }).getAttribute('class'), 'seen');
   const list = (project, ms, time) => ({ ...manyProjects().find((l) => l.t === 'log'), project, status: 'LIST', ms, time, at: `1:9:${ms}` });
-  const lists = (data) => { for (const l of [list('billing', 10, '10:00:10'), list('default', 20, '10:00:20')]) data.lists.set(l.project, { ms: l.ms, time: l.time }); };
-  assert.equal(seen((ui, data) => { ui.check = 5; lists(data); }), 'Seen: LIST 10:00:20');
-  assert.equal(slot((ui, data) => { ui.check = 5; lists(data); }).getAttribute('class'), 'seen ok');
-  assert.equal(seen((ui, data) => { ui.check = 15; ui.agent.project = 'billing'; lists(data); }), 'Waiting for list_targets from the agent…');
-  assert.equal(seen((ui, data) => { ui.check = 5; ui.agent.project = 'billing'; lists(data); }), 'Seen: LIST 10:00:10');
+  const lists = (data) => { for (const l of [list('billing', t0 + 10, '10:00:10'), list('default', t0 + 20, '10:00:20')]) data.lists.set(l.project, { ms: l.ms, time: l.time }); };
+  assert.equal(seen((ui, data) => { ui.check = t0 + 5; lists(data); }), 'Seen: LIST 10:00:20');
+  assert.equal(slot((ui, data) => { ui.check = t0 + 5; lists(data); }).getAttribute('class'), 'seen ok');
+  assert.equal(seen((ui, data) => { ui.check = t0 + 15; ui.agent.project = 'billing'; lists(data); }), 'Waiting for list_targets from the agent…');
+  assert.equal(seen((ui, data) => { ui.check = t0 + 5; ui.agent.project = 'billing'; lists(data); }), 'Seen: LIST 10:00:10');
+  // The hint under the button, the Not seen after 60 s with a new hint and the label Check again, and Seen at any time.
+  const panelOf = (change) => nodesWhere(draw(modelOf(manyProjects(), '#/agents', change)).body, (n) => n.getAttribute('class') === 'panel agent')[0];
+  const hint = (change) => nodesWhere(panelOf(change), (n) => n.getAttribute('class') === 'hint').map((n) => n.textContent);
+  const button = (change) => nodesWhere(panelOf(change), (n) => n.getAttribute('data-act') === 'check')[0].textContent;
+  assert.deepEqual(hint(() => {}), []);
+  assert.equal(button(() => {}), 'Check');
+  assert.deepEqual(hint((ui) => { ui.check = NOW - 1; }), ['Ask your agent to list its ksproxy targets. A new server shows up after the agent restarts.']);
+  assert.equal(button((ui) => { ui.check = NOW - 1; }), 'Check');
+  assert.deepEqual(hint((ui) => { ui.check = NOW - 59999; }).length, 1);
+  assert.equal(seen((ui) => { ui.check = NOW - 59999; }), 'Waiting for list_targets from the agent…');
+  assert.equal(seen((ui) => { ui.check = NOW - 60000; }), 'Not seen.');
+  assert.equal(slot((ui) => { ui.check = NOW - 60000; }).getAttribute('class'), 'seen');
+  assert.deepEqual(hint((ui) => { ui.check = NOW - 60000; }), ["Is ksproxy in the agent's MCP list? Was the agent restarted? Is this start running the project?"]);
+  assert.equal(button((ui) => { ui.check = NOW - 60000; }), 'Check again');
+  // A LIST line that comes late still turns it green, with no hint, and the button says Check again no more.
+  const late = (ui, data) => { ui.check = NOW - 90000; data.lists.set('default', { ms: NOW - 1000, time: '10:00:20' }); };
+  assert.equal(seen(late), 'Seen: LIST 10:00:20');
+  assert.deepEqual(hint(late), []);
+  assert.equal(button(late), 'Check');
+  // A LIST line from before the press does not count, in the 60 s or after.
+  assert.equal(seen((ui, data) => { ui.check = NOW - 90000; data.lists.set('default', { ms: NOW - 100000, time: '09:00:00' }); }), 'Not seen.');
   // Check is an icon with its word; the result stands at the right of the buttons, in the tools group after File and Folder.
   const acts = nodesWhere(draw(modelOf(manyProjects(), '#/agents')).body, (n) => n.getAttribute('class') === 'acts')[0];
   const check = nodesWhere(acts, (n) => n.getAttribute('data-act') === 'check')[0];
@@ -836,15 +859,15 @@ test('the colour, the rules and the secrets of a target have their icons', () =>
   assert.ok(dots.includes('dot off'));
 });
 
-test('the Name column has a width in characters from the longest name shown, and the other columns have none', () => {
+test('the Name column has a width in characters from the longest name shown, the Time column from the longest time shown, and the other columns have none', () => {
   const doc = draw(modelOf(manyProjects(), '#/overview'));
   const widthOf = (d) => nodesWhere(d.body, (n) => n.tagName === 'COL').map((n) => [n.getAttribute('class'), n.styleValues.width ?? null]);
   const longest = Math.max(...modelOf(manyProjects()).data.rows.map((row) => row.name.length));
-  assert.deepEqual(widthOf(doc), [['time', null], ['kind', null], ['name', `calc(${longest}ch + 16px)`], ['status', null], ['duration', null], ['command', null]]);
+  assert.deepEqual(widthOf(doc), [['time', 'calc(8ch + 20px)'], ['kind', null], ['name', `calc(${longest}ch + 16px)`], ['status', null], ['duration', null], ['command', null]]);
   // The screen of a target has no Name column, so no width.
   const target = draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db'));
   assert.deepEqual(widthOf(target).map(([name]) => name), ['time', 'status', 'duration', 'command']);
-  assert.ok(widthOf(target).every(([, width]) => width === null));
+  assert.deepEqual(widthOf(target).map(([, width]) => width), ['calc(8ch + 20px)', null, null, null]);
   // The width comes from the store, not from the rows shown: a filter does not change it.
   const filtered = draw(modelOf(manyProjects(), '#/overview', (ui) => { ui.search.logs = 'ttl'; }));
   assert.deepEqual(widthOf(filtered), widthOf(doc));
@@ -930,4 +953,28 @@ test('Rules: no rule and ksproxy check are links to the denied calls, only with 
     data.counts.set(key, { ...data.counts.get(key), rules: data.counts.get(key).rules.filter((r) => r.rule !== 'no-rule' && r.rule !== 'built-in') });
   }));
   assert.equal(nodesWhere(quiet.body, (n) => n.getAttribute('data-act') === 'rule-denied').length, 0);
+});
+
+test('the Time cell shows the day before the time for a line that is not from today, as Since does; today stays hh:mm:ss', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const at = (n, ago) => ({ ...logOf('shop', call({ command: `c${n}` }), `1:1:${n}`, ago), time: `10:0${n}:07` });
+  const lines = [at(1, 0), at(2, 3 * DAY), at(3, 400 * DAY), { ...at(4, 0), ms: null }, { ...at(5, 0), ms: 'x' }];
+  const cells = (change = () => {}) => tableRows(draw(modelOf([{ t: 'projects', names: ['shop'], problem: false }, ...lines], '#/logs', change))).map((row) => row[0]);
+  // NOW is 15 Dec 2026, 14:02:30: 3 days ago is 12 Dec, 400 days ago is in 2025 (the year shows); a line with no finite ms has its time alone, and comes last (the later one first).
+  assert.deepEqual(cells(), ['10:01:07', '12 Dec 10:02:07', '10 Nov 2025 10:03:07', '10:05:07', '10:04:07']);
+  // Just before and just after midnight of now: 23:59 of yesterday has a day, 00:00 of today has none.
+  const midnight = new Date(2026, 11, 15, 0, 0, 0).getTime();
+  const edge = [{ ...at(1, 0), ms: midnight - 1000 }, { ...at(2, 0), ms: midnight }];
+  assert.deepEqual(tableRows(draw(modelOf([{ t: 'projects', names: ['shop'], problem: false }, ...edge], '#/logs'))).map((row) => row[0]), ['10:02:07', '14 Dec 10:01:07']);
+  // The Time column is as wide as the longest time shown.
+  const widths = (rows) => nodesWhere(draw(modelOf([{ t: 'projects', names: ['shop'], problem: false }, ...rows], '#/logs')).body, (n) => n.tagName === 'COL')[0].styleValues.width;
+  assert.equal(widths([at(1, 0)]), 'calc(8ch + 20px)');
+  assert.equal(widths([at(1, 0), at(2, 3 * DAY)]), 'calc(15ch + 20px)');
+  assert.equal(widths([at(3, 400 * DAY)]), 'calc(20ch + 20px)');
+  // The popup head says the same: the row opened gives the ms, also when the whole record has come (it has no ms).
+  const head = (change) => nodesWhere(draw(modelOf([{ t: 'projects', names: ['shop'], problem: false }, ...lines], '#/logs', change)).body, (n) => n.getAttribute('class') === 'popup-head')[0].childNodes[2].textContent;
+  assert.equal(head((ui) => { ui.selected = 'shop 1:1:2'; }), '12 Dec 10:02:07');
+  assert.equal(head((ui) => { ui.selected = 'shop 1:1:1'; }), '10:01:07');
+  assert.equal(head((ui) => { ui.selected = 'shop 1:1:2'; ui.record = recordOf('shop', '1:1:2', call()); ui.record.time = '10:02:07'; }), '12 Dec 10:02:07');
+  assert.equal(head((ui, data) => { ui.selected = 'shop 1:1:2'; ui.record = { ...recordOf('shop', '1:1:2', call()), time: '10:02:07' }; data.rows = []; }), '10:02:07');
 });

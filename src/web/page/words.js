@@ -83,11 +83,20 @@ export const WORDS = Object.freeze({
   // The size of the output of a call: out 37B, err 0B.
   bytes: Object.freeze({ out: 'out', err: 'err' }),
   states: Object.freeze({ up: 'up', down: 'down' }),
-  // The file and the folder of the text of Agents, and the two words of Check: the tool it calls and the status of its line.
+  // The file and the folder of the text of Agents, and the words of Check (below).
   files: Object.freeze({
     claude: '~/.claude.json', any: 'any', here: 'where it runs', own: 'your agent\'s own file',
   }),
-  check: Object.freeze({ waiting: 'Waiting for list_targets from the agent…', done: 'Seen: LIST' }),
+  // Check: the sentence while it waits, the one for Seen, and, after CHECK_MS with no LIST line, Not seen and a new try. The two
+  // hints are visible lines under the button (the owner asked for them): what to ask, and what to check.
+  check: Object.freeze({
+    waiting: 'Waiting for list_targets from the agent…',
+    done: 'Seen: LIST',
+    notSeen: 'Not seen.',
+    again: 'Check again',
+    hintWaiting: 'Ask your agent to list its ksproxy targets. A new server shows up after the agent restarts.',
+    hintNotSeen: 'Is ksproxy in the agent\'s MCP list? Was the agent restarted? Is this start running the project?',
+  }),
   network: 'Network',
   networkColumns: Object.freeze({
     address: 'From', program: 'Program', state: 'State', last: 'Last', calls: 'Calls', projects: 'Projects',

@@ -191,6 +191,8 @@ h2 { font-size: 18px; font-weight: 650; }
 .pc .dot { margin-right: 4px; }
 .warn { color: var(--warn-text); background: var(--warn-bg); border: 1px solid var(--warn-line); padding: 2px 10px; font-weight: 600; }
 .desc, .panel.target p { padding: 12px 16px; }
+/* The header of a log panel that holds Pause (the screen of a target): one row of 56 px, the title at the left and Pause at the right, both centred. */
+.panel.logs > .head:has(.pause) { align-items: center; justify-content: space-between; min-height: 56px; padding-top: 6px; padding-bottom: 6px; }
 
 /* Charts: boxes whose height is set from the script. The scale changes only in steps. */
 .chart { padding: 8px 16px 12px; }
@@ -210,6 +212,9 @@ h2 { font-size: 18px; font-weight: 650; }
 .lg .lane:last-child { border-bottom: 0; }
 .lane.idle { min-height: 44px; padding-top: 0; padding-bottom: 0; }
 .lane .name { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The link of a name is 44 px high (its row has room: the padding of the row is taken back with a negative margin). */
+.lane a.name, .row a.name { display: block; line-height: 44px; height: 44px; margin: -8px 0; }
+.lane.idle a.name { margin: 0; }
 .lane .n { margin: 0; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .lane .den { color: var(--red); }
 .lane .flat { height: 0; border-bottom: 1px solid var(--line); }
@@ -266,8 +271,8 @@ table.log, table.secrets, table.net { min-width: 720px; }
 th { font-family: ui-sans-serif, system-ui, 'Segoe UI', sans-serif; position: sticky; top: 0; z-index: 1; height: 40px; padding: 0 8px; text-align: left; white-space: nowrap; font-weight: 600; font-size: 14px; color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line); }
 td { height: 32px; padding: 0 8px; background: transparent; color: inherit; font-weight: inherit; white-space: nowrap; line-height: 32px; border-bottom: 1px solid var(--line); }
 tr { height: 32px; }
-/* Time, Kind, Status and Duration have a fixed width; Name is as wide as its longest text, and Command takes the rest. */
-th.time, td.time { width: 84px; min-width: 84px; max-width: 84px; }
+/* Kind, Status and Duration have a fixed width; Time and Name are as wide as their longest text (set on the col), and Command takes the rest. */
+th.time, td.time { white-space: nowrap; }
 th.kind, td.kind { width: 84px; min-width: 84px; max-width: 84px; }
 /* A kind: its icon and its short label. */
 .kindtag { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
@@ -331,6 +336,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .lbl { color: var(--muted); font-size: 14px; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px 16px; }
 .acts .tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.hint { margin: 0; padding: 0 16px 12px; color: var(--muted); font-size: 13px; }
 .acts .seen { width: 320px; min-height: 24px; font-size: 14px; }
 .acts .seen.ok { color: var(--green); font-family: var(--mono); font-weight: 600; }
 .quiet { display: inline-flex; align-items: center; gap: 8px; }
@@ -366,6 +372,29 @@ button.switch[role='switch']::before, button.switch[role='switch']::after { cont
 
 @media (max-width: 480px) {
   h1 { font-size: 28px; }
+  /* The top bar on a phone: the brand at the left and the theme button at the right on the first row, the menu under them, in
+     columns of the same width (six items do not fit in one row at 375 px), so the theme button is never alone on a row. */
+  .top { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'brand theme' 'nav nav'; gap: 0 8px; padding: 0 16px; }
+  .top .brand { grid-area: brand; padding: 10px 0; }
+  .top .theme { grid-area: theme; margin: 4px 0; }
+  .top nav { grid-area: nav; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0 -8px; }
+  .top a { min-height: 44px; padding: 12px 8px; font-size: 14px; line-height: 20px; white-space: nowrap; text-align: center; }
+  .top a.ico { justify-content: center; gap: 6px; }
+  /* Secrets: each secret is two lines (name and state, then source and Since in the muted colour), and nothing scrolls sideways.
+     The same table and rows: the header row stays for a screen reader but is not seen, and Used by is in the panel of the secret. */
+  table.secrets { min-width: 0; }
+  table.secrets thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  table.secrets tbody { display: block; }
+  table.secrets tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 24px 24px; align-items: center; column-gap: 12px; height: auto; min-height: 56px; padding: 4px 12px; border-bottom: 1px solid var(--line); }
+  table.secrets tr.sel { background: var(--sel); box-shadow: inset 3px 0 0 var(--text); }
+  table.secrets td { display: block; height: auto; min-width: 0; padding: 0; overflow: hidden; border: 0; line-height: 24px; text-overflow: ellipsis; }
+  table.secrets tr.sel td:first-child { box-shadow: none; }
+  table.secrets td:nth-child(1) { grid-area: 1 / 1; }
+  table.secrets td:nth-child(2) { grid-area: 1 / 2; text-align: right; }
+  table.secrets td:nth-child(3), table.secrets td:nth-child(4) { color: var(--muted); font-size: 13px; }
+  table.secrets td:nth-child(3) { grid-area: 2 / 1; }
+  table.secrets td:nth-child(4) { grid-area: 2 / 2; text-align: right; }
+  table.secrets td:nth-child(5) { display: none; }
   .lane { grid-template-columns: 10px minmax(0, 10ch) minmax(0, 1fr) 5ch 5ch; }
   dialog.popup { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; }
   .acts .seen { width: 100%; }

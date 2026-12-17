@@ -12,6 +12,22 @@ export const ALL_COLUMNS = ['time', 'kind', 'name', 'status', 'duration', 'comma
 // The target screen shows no kind and no name: the screen says which target it is.
 export const TARGET_COLUMNS = ['time', 'status', 'duration', 'command'];
 
+const MONTHS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+
+// A day as this machine reads it: 15 Dec, with the year (15 Dec 2025) only when it is not the year of now.
+export const dayOf = (d, now) => `${MONTHS.format(d)}${d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`}`;
+
+// The Time cell of a line: its time, and, when the line is not from today (this machine's day of now), the day before it, so
+// that a list that crosses midnight does not read 00:12, 00:05, 23:58 with no date: 16 Dec 23:58:07. A line whose ms is no
+// finite number has only its time.
+export function timeOf(line, now) {
+  if (typeof line.ms !== 'number' || !Number.isFinite(line.ms)) return line.time;
+  const d = new Date(line.ms);
+  const today = new Date(now);
+  const same = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+  return same ? line.time : `${dayOf(d, now)} ${line.time}`;
+}
+
 const haystack = (row) => [row.time, row.kind, row.name, row.status, row.duration, row.command].join(' ').toLowerCase();
 
 // The rows that pass the search and the filters, and, for the screen of a target, only the calls of that target
@@ -35,25 +51,33 @@ export function kindTag(label, className = 'kindtag') {
 }
 
 // One row: a node that stays the same while its line stays, found again by its key.
-function rowTree(row, columns, selected) {
+function rowTree(row, columns, selected, now) {
   const key = rowKey(row);
   return ['tr', {
     key, class: key === selected ? 'sel' : null, 'data-act': 'row', 'data-key': key, tabindex: 0,
   }, ...columns.map((name) => ['td', {
     class: name === 'status' && row.color !== null ? `status ${row.color}` : name,
-  }, name === 'kind' ? kindTag(row.kind) : row[name]])];
+  }, name === 'kind' ? kindTag(row.kind) : (name === 'time' ? timeOf(row, now) : row[name])])];
 }
+
+// The width of the two columns that grow with their text, in characters of the mono font; the others have none here.
+const widthOf = (name, nameWidth, timeWidth) => {
+  if (name === 'name') return { width: `calc(${nameWidth}ch + 16px)` };
+  return name === 'time' ? { width: `calc(${timeWidth}ch + 20px)` } : {};
+};
 
 // The table: a box of fixed size that scrolls inside both ways, a header row that stays, one line for each row, every
 // cell whole (the page cuts nothing), and a word when there is none. data-hold says that a pointer, the focus or the scroll in it holds the new lines back.
-export function logTable(rows, columns, selected, nameWidth) {
+export function logTable(rows, columns, selected, nameWidth, now) {
+  // The Time column is as wide as the longest time shown: 8 characters, more only when a line is not from today.
+  const timeWidth = Math.max(8, ...rows.map((row) => timeOf(row, now).length));
   return ['div', { class: 'logbox', 'data-hold': '' },
     ['table', { class: 'log' },
       // The Name column is as wide as the longest name shown so far (the cells are in a mono font: the width is in
       // characters, and 16 px is the room of the cell); the table never moves a column when a longer name comes, but once.
-      ['colgroup', ...columns.map((name) => ['col', { class: name, style: name === 'name' ? { width: `calc(${nameWidth}ch + 16px)` } : {} }])],
+      ['colgroup', ...columns.map((name) => ['col', { class: name, style: widthOf(name, nameWidth, timeWidth) }])],
       ['thead', ['tr', ...columns.map((name) => ['th', { class: name }, WORDS.columns[name]])]],
-      ['tbody', ...rows.map((row) => rowTree(row, columns, selected))]],
+      ['tbody', ...rows.map((row) => rowTree(row, columns, selected, now))]],
     rows.length === 0 ? ['div', { class: 'empty' }, WORDS.noLogs] : null];
 }
 
