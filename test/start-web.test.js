@@ -272,7 +272,8 @@ test('the real page: the line of a real address on standard error, and the page 
   const world = await makeWorld();
   const run = ownRuns(launch(world, { all: true, web: true }));
   await ready(run);
-  assert.match(run.proc.stderr.text, /^WARN you can change[^\n]*\nWeb page: http:\/\/127\.0\.0\.1:\d+\/#k=[0-9a-f]{64} {3}\(only on this machine, ends with this start\)\n/);
+  assert.ok(run.proc.stderr.text.startsWith(`${WARN}\n`), run.proc.stderr.text);
+  assert.match(run.proc.stderr.text.slice(WARN.length + 1), /^Web page: http:\/\/127\.0\.0\.1:\d+\/#k=[0-9a-f]{64} {3}\(only on this machine, ends with this start\)\n/);
   assert.equal(await stopWith(run), 0);
 });
 

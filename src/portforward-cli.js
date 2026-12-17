@@ -24,7 +24,7 @@ import {
 } from './start.js';
 import { loadProject, nameOf } from './start-many.js';
 import { makeStartTable, shownDescription } from './start-table.js';
-import { checkAccess } from './inventory-access.js';
+import { checkAccess, checkNamed } from './inventory-access.js';
 import { credentialVariables } from './inventory.js';
 import { secretSources } from './secret-sources.js';
 import { makeTerminal } from './terminal.js';
@@ -261,6 +261,11 @@ export async function portforwardCommand(plan, env, host = {}) {
       return 1;
     }
     entries.push({ project, inventory });
+  }
+  const named = checkNamed(entries.map(({ inventory }) => inventory), host.access);
+  if (named.refusal !== null) {
+    for (const line of named.refusal) say(line);
+    return 1;
   }
   const pick = host.checkbox ?? ((request) => checkbox({
     ...request, input: proc.stdin, output: proc.stderr, signals: proc,

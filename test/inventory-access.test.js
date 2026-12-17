@@ -4,12 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  CAN_CHANGE, checkAccess, filesOf, inspectFiles, ownUid, refusalLines, refusalText, unwritableText,
+  CAN_CHANGE, checkAccess, checkNamed, filesOf, inspectFiles, isPrivateGroup, namedFiles, ownGid, ownUid, refusalLines, refusalText,
+  unwritableText,
 } from '../src/inventory-access.js';
 import './guard.js';
 
 // A file system of stand-ins: tree maps a path to { uid, mode, dir, to }; to makes it a link. Each node has its own inode.
-function standIn(tree, failures = {}) {
+function standIn(tree, failures = {}, files = {}) {
   const inodes = new Map(Object.keys(tree).map((name, i) => [name, i + 1]));
   const resolve = (name, seen = 0) => {
     if (seen > 8) throw Object.assign(new Error('loop'), { code: 'ELOOP' });
@@ -27,6 +28,7 @@ function standIn(tree, failures = {}) {
     const node = tree[name];
     return {
       uid: node.uid,
+      gid: node.gid ?? 1000,
       mode: node.mode,
       dev: 1,
       ino: inodes.get(name),
@@ -35,6 +37,10 @@ function standIn(tree, failures = {}) {
     };
   };
   return {
+    readFileSync: (name) => {
+      if (files[name] === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return files[name];
+    },
     readlinkSync: (name) => {
       if (failures.readlink?.[name] !== undefined) throw failures.readlink[name];
       return tree[name].to;
@@ -47,7 +53,9 @@ function standIn(tree, failures = {}) {
       if (failures.lstat?.[name] !== undefined) throw failures.lstat[name];
       // lstat follows the links of the folders above, as the real one does.
       const real = path.join(resolve(path.dirname(name)), path.basename(name));
-      return statOf(tree[name] === undefined ? real : name);
+      const found = tree[name] === undefined ? real : name;
+      if (tree[found] === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return statOf(found);
     },
   };
 }
@@ -68,7 +76,10 @@ const home = {
 };
 const INVENTORY = '/home/alice/.config/ksproxy/inventory.json';
 const ROOT_INVENTORY = '/etc/ksproxy/inventory.json';
-const check = (tree, files, failures) => inspectFiles(files, { fsModule: standIn(tree, failures), uid: 1000 });
+// A Debian-like machine: alice, uid 1000, has the private group alice, gid 1000.
+const NSS = 'passwd:         files systemd\ngroup:          files [SUCCESS=merge] systemd # local\nhosts: files dns\n';
+const DEBIAN = { '/etc/nsswitch.conf': NSS, '/etc/passwd': 'root:x:0:0::/root:/bin/sh\nalice:x:1000:1000::/home/alice:/bin/sh\nbob:x:1001:1001::/home/bob:/bin/sh\n', '/etc/group': 'root:x:0:\nalice:x:1000:\nbob:x:1001:\nstaff:x:50:alice\n' };
+const check = (tree, files, failures, etc = DEBIAN) => inspectFiles(files, { fsModule: standIn(tree, failures, etc), uid: 1000, gid: 1000 });
 const texts = (result) => result.problems.map(({ path: name, reasons }) => `${name}: ${reasons.join('; ')}`);
 
 test('a file in your own home is fine, and you can change it: warn', () => {
@@ -85,17 +96,18 @@ test('a file that is not there is left out, as is a path under a file', () => {
 });
 
 test('a file that the group or others can write fails, with the fix', () => {
-  for (const [mode, why] of [[0o660, 'its group'], [0o606, 'others'], [0o666, 'its group and others']]) {
-    const result = check({ ...home, [INVENTORY]: file(1000, mode) }, [INVENTORY]);
-    assert.deepEqual(result.problems, [{ path: INVENTORY, reasons: [`writable by ${why}`], fixes: [`chmod go-w ${INVENTORY}`] }]);
+  // Group 50 is not the private group of alice: the group bit counts.
+  for (const [mode, why, fix] of [[0o660, 'its group', 'g'], [0o606, 'others', 'o'], [0o666, 'its group and others', 'go']]) {
+    const result = check({ ...home, [INVENTORY]: { ...file(1000, mode), gid: 50 } }, [INVENTORY]);
+    assert.deepEqual(result.problems, [{ path: INVENTORY, reasons: [`writable by ${why}`], fixes: [`chmod ${fix}-w ${INVENTORY}`] }]);
   }
 });
 
 test('a folder above the file that the group or others can write fails, whoever owns it, and a root folder asks for sudo', () => {
-  const result = check({ ...home, '/home/alice': dir(1000, 0o775), '/home': dir(0, 0o757) }, [INVENTORY]);
+  const result = check({ ...home, '/home/alice': { ...dir(1000, 0o775), gid: 50 }, '/home': dir(0, 0o757) }, [INVENTORY]);
   assert.deepEqual(result.problems.map(({ path: name, fixes }) => [name, fixes]), [
-    ['/home/alice', ['chmod go-w /home/alice']],
-    ['/home', ['sudo chmod go-w /home']],
+    ['/home/alice', ['chmod g-w /home/alice']],
+    ['/home', ['sudo chmod o-w /home']],
   ]);
 });
 
@@ -118,7 +130,7 @@ test('a folder that others can write passes only when root owns it and it has th
   assert.deepEqual(texts(check(under(dir(0, 0o777)), at)), ['/tmp: writable by its group and others']);
   assert.deepEqual(texts(check(under(dir(1001, 0o1777)), at)), ['/tmp: owned by user 1001, not by you or root; writable by its group and others']);
   const sticky = { ...home, '/tmp/inventory.json': file(1000, 0o1666) };
-  assert.deepEqual(texts(check(sticky, ['/tmp/inventory.json'])), ['/tmp/inventory.json: writable by its group and others']);
+  assert.deepEqual(texts(check(sticky, ['/tmp/inventory.json'])), ['/tmp/inventory.json: writable by others']);
 });
 
 test('the sticky exemption is for folders: a file with the bit is not exempt, nor a root folder without it', () => {
@@ -153,6 +165,7 @@ test('a chain of links: the folder of each link on the way is checked, and a lin
   assert.deepEqual(texts(check(tree, ['/home/alice/l1/inventory.json'])), ['/opt/shared: owned by user 1001, not by you or root; writable by its group and others']);
   const denied = Object.assign(new Error('no'), { code: 'EACCES' });
   assert.deepEqual(texts(check(tree, ['/home/alice/l1/inventory.json'], { readlink: { '/home/alice/l1': denied } })), ['/home/alice/l1: cannot be checked: EACCES']);
+  assert.deepEqual(texts(check(tree, ['/home/alice/l1/inventory.json'], { readlink: { '/home/alice/l1': new Error('odd') } })), ['/home/alice/l1: cannot be checked: odd']);
 });
 
 test('the inventory file itself a link: its owner counts, and its target is checked', () => {
@@ -232,7 +245,7 @@ test('the refusal: a line that says why, then one line for each file or folder; 
 
 test('a path with a quote is quoted for the fix', () => {
   const tree = { ...home, [`/home/alice/it's`]: file(1000, 0o666) };
-  assert.deepEqual(check(tree, ["/home/alice/it's"]).problems[0].fixes, ["chmod go-w '/home/alice/it'\\''s'"]);
+  assert.deepEqual(check(tree, ["/home/alice/it's"]).problems[0].fixes, ["chmod o-w '/home/alice/it'\\''s'"]);
 });
 
 test('real files: a file only you can write is fine and warns; one that others can write is refused with its path', () => {
@@ -244,12 +257,12 @@ test('real files: a file only you can write is fine and warns; one that others c
     assert.deepEqual(checkAccess([null], env), { refusal: null, problems: [], warn: false });
     fs.writeFileSync(file, '{}', { mode: 0o600 });
     assert.deepEqual(checkAccess([null], env), { refusal: null, problems: [], warn: true });
-    fs.chmodSync(file, 0o666);
+    fs.chmodSync(file, 0o606);
     const refused = checkAccess([null], env);
     assert.equal(refused.warn, false);
     assert.deepEqual(refused.refusal, [
       'the inventory can be changed by other users, so it is not used:',
-      `  ${file}: writable by its group and others; fix: chmod go-w ${file}`,
+      `  ${file}: writable by others; fix: chmod o-w ${file}`,
     ]);
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
@@ -281,4 +294,140 @@ test('init that cannot write: a folder of another user, a folder that cannot be 
   assert.equal(unwritableText('/srv/a/inventory.json', readonly, owners({ '/srv': 1001 })), 'cannot write /srv/a/inventory.json: no permission to write in /srv (EROFS)');
   assert.equal(unwritableText('/srv/a/inventory.json', readonly, owners({})), 'cannot write /srv/a/inventory.json: no permission to write in / (EROFS)');
   assert.equal(unwritableText('/srv/a/inventory.json', Object.assign(new Error('x'), { code: 'ENOTDIR' })), null);
+});
+
+test('a group-writable node of yours passes only when its group is your private group', () => {
+  const mine = { ...home, [INVENTORY]: file(1000, 0o660), '/home/alice/.config': dir(1000, 0o775) };
+  assert.deepEqual(check(mine, [INVENTORY]), { problems: [], warn: true });
+  const others = (etc, extra = {}) => check({ ...mine, ...extra }, [INVENTORY], undefined, etc);
+  const refused = ['/home/alice/.config: writable by its group', `${INVENTORY}: writable by its group`];
+  // Not owned by you: the group bit counts, whatever the group.
+  assert.deepEqual(texts(check({ ...mine, [INVENTORY]: file(0, 0o660) }, [INVENTORY])), [`${INVENTORY}: writable by its group`]);
+  // Another group than yours.
+  assert.deepEqual(texts(check({ ...mine, [INVENTORY]: { ...file(1000, 0o660), gid: 50 } }, [INVENTORY])), [`${INVENTORY}: writable by its group`]);
+  // The group has another member, another name, another primary user, or is not there; the files cannot be read.
+  const group = (line) => ({ ...DEBIAN, '/etc/group': line });
+  assert.deepEqual(texts(others(group('alice:x:1000:alice,bob\n'))).sort(), refused.sort());
+  assert.deepEqual(others(group('alice:x:1000:alice\n')).problems, []);
+  assert.deepEqual(texts(others(group('team:x:1000:\n'))).sort(), refused.sort());
+  assert.deepEqual(texts(others(group('root:x:0:\n'))).sort(), refused.sort());
+  assert.deepEqual(texts(others({ ...DEBIAN, '/etc/passwd': `${DEBIAN['/etc/passwd']}carol:x:1002:1000::/home/carol:/bin/sh\n` })).sort(), refused.sort());
+  assert.deepEqual(texts(others({ '/etc/group': DEBIAN['/etc/group'] })).sort(), refused.sort());
+  assert.deepEqual(texts(others({ '/etc/passwd': DEBIAN['/etc/passwd'] })).sort(), refused.sort());
+  assert.deepEqual(texts(others({ ...DEBIAN, '/etc/passwd': 'bob:x:1001:1001::/home/bob:/bin/sh\n' })).sort(), refused.sort());
+  // Short or odd lines are ignored.
+  assert.deepEqual(others({ ...DEBIAN, '/etc/group': `# comment\n${DEBIAN['/etc/group']}` }).problems, []);
+});
+
+test('on macOS the group staff lists root and every user: a group-writable file is refused', () => {
+  const mac = {
+    '/etc/passwd': 'root:*:0:0::/var/root:/bin/sh\nalice:*:501:20::/Users/alice:/bin/sh\n_www:*:70:70::/var/empty:/usr/bin/false\n',
+    '/etc/group': 'wheel:*:0:root\nstaff:*:20:root\nadmin:*:80:root,alice\n',
+  };
+  const tree = { '/': dir(0, 0o755), '/Users': dir(0, 0o755), '/Users/alice': { ...dir(501, 0o755), gid: 20 }, '/Users/alice/inventory.json': { ...file(501, 0o660), gid: 20 } };
+  const result = inspectFiles(['/Users/alice/inventory.json'], { fsModule: standIn(tree, {}, mac), uid: 501, gid: 20 });
+  assert.deepEqual(texts(result), ['/Users/alice/inventory.json: writable by its group']);
+  assert.deepEqual(isPrivateGroup(501, 20, standIn(tree, {}, mac)), false);
+  assert.equal(isPrivateGroup(501, null, standIn(tree, {}, mac)), false);
+});
+
+test('ownGid is the group id of the process, or null without getgid', () => {
+  assert.equal(ownGid({ getgid: () => 9 }), 9);
+  assert.equal(ownGid({}), null);
+  assert.equal(ownGid(), process.getgid?.() ?? null);
+});
+
+test('root runs ksproxy on a file of root: the WARN, since root can change it, and no problem', () => {
+  const result = inspectFiles([ROOT_INVENTORY], { fsModule: standIn(home, {}, DEBIAN), uid: 0, gid: 0 });
+  assert.deepEqual(result, { problems: [], warn: true });
+});
+
+test('the files that inventories name: extra CA files and known hosts files, never key files', () => {
+  const inventories = [
+    {
+      extraCaFiles: [{ path: '/etc/ca.pem' }],
+      ssh: [{ options: ['UserKnownHostsFile=/etc/known_hosts'], identityFile: '/home/alice/key' }, { options: [] }],
+      kubernetes: [{ tunnel: { options: ['UserKnownHostsFile=/etc/kube_hosts'] } }, {}],
+    },
+    {
+      extraCaFiles: [{ path: '/etc/ca.pem' }], ssh: [], kubernetes: [],
+    },
+  ];
+  assert.deepEqual(namedFiles(inventories), ['/etc/ca.pem', '/etc/known_hosts', '/etc/kube_hosts']);
+  const fsModule = standIn({
+    ...home, '/etc/ca.pem': file(0, 0o644), '/etc/known_hosts': file(1001, 0o644), '/etc/kube_hosts': file(0, 0o666),
+  }, {}, DEBIAN);
+  const refused = checkNamed(inventories, { fsModule, uid: 1000, gid: 1000 });
+  assert.deepEqual(refused.refusal, [
+    'a file that the inventory names can be changed by other users, so it is not used:',
+    '  /etc/known_hosts: owned by user 1001, not by you or root; fix: sudo chown $(id -un) /etc/known_hosts',
+    '  /etc/kube_hosts: writable by its group and others; fix: sudo chmod go-w /etc/kube_hosts',
+  ]);
+  assert.match(refusalText(refused.problems, 'a file that the inventory names'), /^a file that the inventory names can be changed/);
+  assert.deepEqual(checkNamed([{ extraCaFiles: [], ssh: [], kubernetes: [] }], { fsModule, uid: 1000, gid: 1000 }), { refusal: null, problems: [] });
+});
+
+test('the private group needs one line of its gid, local sources only and plain numbers', () => {
+  const fsOf = (files) => standIn({}, {}, { ...DEBIAN, ...files });
+  assert.equal(isPrivateGroup(1000, 1000, fsOf({})), true);
+  // The gid twice, in another name or with another member; a compat line that pulls in more.
+  assert.equal(isPrivateGroup(1000, 1000, fsOf({ '/etc/group': 'alice:x:1000:\nevil:x:1000:bob\n' })), false);
+  assert.equal(isPrivateGroup(1000, 1000, fsOf({ '/etc/group': 'alice:x:1000:\n+::::\n' })), false);
+  assert.equal(isPrivateGroup(1000, 1000, fsOf({ '/etc/passwd': `+::::::\n${DEBIAN['/etc/passwd']}` })), false);
+  // Ids that are not plain numbers do not match.
+  assert.equal(isPrivateGroup(0, 0, fsOf({ '/etc/passwd': 'alice:x::0::/home/alice:/bin/sh\n', '/etc/group': 'alice:x::\n' })), false);
+  assert.equal(isPrivateGroup(1000, 1000, fsOf({ '/etc/passwd': 'alice:x:0x3e8:1000::/h:/bin/sh\n' })), false);
+  // Users and groups from ldap or sssd, or no nsswitch.conf, or none for a database: not private.
+  assert.equal(isPrivateGroup(1000, 1000, fsOf({ '/etc/nsswitch.conf': 'passwd: files sssd\ngroup: files\n' })), false);
+  assert.equal(isPrivateGroup(1000, 1000, fsOf({ '/etc/nsswitch.conf': 'passwd: files\ngroup: files ldap\n' })), false);
+  assert.equal(isPrivateGroup(1000, 1000, fsOf({ '/etc/nsswitch.conf': 'passwd: compat\n' })), false);
+  assert.equal(isPrivateGroup(1000, 1000, standIn({}, {}, { '/etc/passwd': DEBIAN['/etc/passwd'], '/etc/group': DEBIAN['/etc/group'] })), false);
+});
+
+test('a private group with others writing too: only the others are named; a file of root with group 0 is not exempt', () => {
+  const tree = { ...home, [INVENTORY]: file(1000, 0o666) };
+  assert.deepEqual(check(tree, [INVENTORY]).problems, [{ path: INVENTORY, reasons: ['writable by others'], fixes: [`chmod o-w ${INVENTORY}`] }]);
+  const root = inspectFiles([ROOT_INVENTORY], { fsModule: standIn({ ...home, [ROOT_INVENTORY]: { ...file(0, 0o660), gid: 0 } }, {}, { ...DEBIAN, '/etc/passwd': 'root:x:0:0::/root:/bin/sh\n', '/etc/group': 'root:x:0:\n' }), uid: 0, gid: 0 });
+  assert.deepEqual(root, { problems: [], warn: true });
+});
+
+test('a file that the inventory names and that is not there yet: its nearest folder is held to the rule, with no sticky exemption', () => {
+  const tree = { ...home, '/tmp/kh-dir': dir(1000, 0o700) };
+  const inventory = (path_) => [{ extraCaFiles: [], ssh: [{ options: [`UserKnownHostsFile=${path_}`] }], kubernetes: [] }];
+  const run = (path_, failures) => checkNamed(inventory(path_), { fsModule: standIn(tree, failures, DEBIAN), uid: 1000, gid: 1000 });
+  // A new name in /tmp can be made by anyone: refused.
+  assert.deepEqual(run('/tmp/kh', undefined).refusal, [
+    'a file that the inventory names can be changed by other users, so it is not used:',
+    '  /tmp: writable by its group and others; fix: sudo chmod go-w /tmp',
+  ]);
+  // In a folder of yours it is fine, also when several folders are missing.
+  assert.deepEqual(run('/tmp/kh-dir/a/b/kh', undefined), { refusal: null, problems: [] });
+  // A folder that cannot be resolved is a problem.
+  const denied = Object.assign(new Error('no'), { code: 'EACCES' });
+  assert.deepEqual(run('/tmp/kh-dir/kh', { realpath: { '/tmp/kh-dir': denied } }).problems.map(({ path: name }) => name), ['/tmp/kh-dir']);
+  assert.deepEqual(run('/tmp/kh-dir/kh', { realpath: { '/tmp/kh-dir': new Error('odd') } }).problems[0].reasons, ['cannot be checked: odd']);
+  assert.deepEqual(namedFiles([{ extraCaFiles: [], ssh: [{ options: ['UserKnownHostsFile=/dev/null'] }], kubernetes: [] }]), []);
+});
+
+test('the nearest folder of a missing file is the root when nothing above it is there', () => {
+  const result = inspectFiles(['/nowhere/at/all'], { fsModule: standIn({ '/': dir(0, 0o755) }, {}, DEBIAN), uid: 1000, gid: 1000, missing: true });
+  assert.deepEqual(result, { problems: [], warn: false });
+});
+
+test('the known hosts files of the routes of a real inventory are named too', async () => {
+  const { validateInventory } = await import('../src/inventory.js');
+  const inventory = validateInventory({
+    targets: {
+      postgres: [{
+        name: 'db1', host: 'db1.example.com', database: 'shop', userEnv: 'DB1_USER', passwordEnv: 'DB1_PASSWORD', allow: ['select 1'], description: 'd',
+        tunnel: { host: 'bastion1.example.com', options: ['UserKnownHostsFile=/etc/route_hosts'] },
+      }],
+    },
+  });
+  assert.deepEqual(namedFiles([inventory]), ['/etc/route_hosts']);
+});
+
+test('nothing there at all, not even the root: the root is the folder that cannot be checked', () => {
+  const result = inspectFiles(['/nowhere/at/all'], { fsModule: standIn({}, {}, DEBIAN), uid: 1000, gid: 1000, missing: true });
+  assert.deepEqual(result.problems.map(({ path: name, reasons }) => [name, reasons]), [['/', ['cannot be checked: ENOENT']]]);
 });

@@ -158,6 +158,12 @@ export function routeKeyFiles(inventory) {
   ]), ...newClusterFiles(inventory)];
 }
 
+// The known hosts files that the options of the routes of an inventory name (knownHostsFiles), or none for a value that
+// validateInventory did not give.
+export function routeKnownHosts(inventory) {
+  return [...(ROUTES.get(inventory)?.values() ?? [])].flatMap((route) => knownHostsFiles(route.options));
+}
+
 // The tunnel of one entry. Only a brokered kind is concerned; ssh and local refuse it as an unknown key, and the
 // kubernetes kind checks its own tunnel. A brokered kind gets the entry without tunnel; with a tunnel, a kind with
 // tunnelTo (a service behind the route) or tunnelRuns (a client on the last server of the route) gets the route that

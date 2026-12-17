@@ -7,7 +7,7 @@ import { absolutePath, checkSecretVariable, targetWarnings } from './checks.js';
 import { claudeCommand, mcpConfig } from './agent-md.js';
 import { doctor } from './doctor.js';
 import { NOTHING_AFTER, interactive } from './interactive/index.js';
-import { unwritableText } from './inventory-access.js';
+import { checkAccess, unwritableText } from './inventory-access.js';
 import {
   InventoryError, loadInventory, sampleInventory, tunnelRoute,
 } from './inventory.js';
@@ -654,6 +654,16 @@ function nameOfSet(args) {
   }
 }
 
+// Whether the inventory files may not be used because others can change them: the refusal is said as start says it, and the
+// command that asked ends with 1 before it runs anything. It reads every inventory file, as secrets and reconnect do to
+// keep credential variables from the programs they run.
+function unsafeInventories(env, { err }, host) {
+  const access = checkAccess(projectNames(env).names, env, host.access);
+  if (access.refusal === null) return false;
+  for (const line of access.refusal) err(line);
+  return true;
+}
+
 export async function main(argv, env = process.env, host = {}) {
   const { process: proc = process } = host;
   const ctx = makeContext(proc);
@@ -677,6 +687,7 @@ export async function main(argv, env = process.env, host = {}) {
   if (command === 'token') return token(args, withProject(env, null), ctx);
   if (command === 'secrets') {
     const secretsEnv = withProject(env, null);
+    if (unsafeInventories(secretsEnv, ctx, host)) return 1;
     const terminal = host.terminal ?? makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
     // The store, and the keychain program it runs, get no credential variable of any valid inventory file, and not the
     // variable that set names, when that is a secret name: it may be exported though no inventory names it yet.
@@ -733,6 +744,7 @@ export async function main(argv, env = process.env, host = {}) {
     case 'list':
       return list(taken, withProject(env, null), ctx);
     case 'reconnect':
+      if (unsafeInventories(withProject(env, null), ctx, host)) return 1;
       return reconnectCommand(taken, withProject(env, null), { ...ctx, usage: (message) => usageError(ctx, message) }, { openBrowser: host.openBrowser });
     case 'log': {
       const parsed = parseLogArgs(taken.rest);

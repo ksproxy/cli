@@ -4,7 +4,7 @@ import readline from 'node:readline';
 import { createSecureContext } from 'node:tls';
 import { connectHint } from './agent-md.js';
 import { sanitizeForTerminal } from './audit.js';
-import { CAN_CHANGE, checkAccess } from './inventory-access.js';
+import { CAN_CHANGE, checkAccess, checkNamed } from './inventory-access.js';
 import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
 import { KINDS } from './kinds/index.js';
 import { liveListener, parseListen, startListener } from './listen.js';
@@ -350,6 +350,11 @@ export async function startMany(plan, env, host) {
     })
     : checkProjects(plan.projects, env, label);
   if (checked.error !== undefined) return refuse(checked.error);
+  const named = checkNamed(checked.entries.map(({ inventory }) => inventory), host.access);
+  if (named.refusal !== null) {
+    for (const line of named.refusal) complain(line);
+    return 1;
+  }
   // The extra CA files of every project and of --extra-ca-file are trusted once, by the whole process, before anything
   // opens, each line said as [trust] LINE without a prefix, cleaned by sanitizeForTerminal as start cleans it; no start
   // below sets them again.

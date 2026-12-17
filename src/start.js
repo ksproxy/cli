@@ -7,7 +7,7 @@ import {
 import { agentMdText, connectHint, mcpConfig } from './agent-md.js';
 import { targetWarnings } from './checks.js';
 import { reapDoctorFolders } from './doctor-folder.js';
-import { CAN_CHANGE, checkAccess } from './inventory-access.js';
+import { CAN_CHANGE, checkAccess, checkNamed } from './inventory-access.js';
 import {
   InventoryError, credentialVariables, loadInventory, tunnelRoute,
 } from './inventory.js';
@@ -1620,6 +1620,12 @@ export async function start(options, startEnv = process.env, host = {}) {
         return 1;
       }
       throw err;
+    }
+    // The files that the inventory names and that ksproxy trusts (extra CA files, known hosts files) are held to the same rule.
+    const named = checkNamed([inventory], host.access);
+    if (named.refusal !== null) {
+      for (const line of named.refusal) say(line);
+      return 1;
     }
     // The credentials are read once, here, and the run goes on with an environment that no longer holds them.
     const credentials = credentialVariables(inventory);

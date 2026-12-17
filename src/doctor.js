@@ -4,7 +4,9 @@ import path from 'node:path';
 import { logOptionsFor } from './audit.js';
 import { makeDoctorFolder, reapDoctorFolders } from './doctor-folder.js';
 import { hideSecrets } from './kinds/engines/http.js';
-import { CAN_CHANGE, checkAccess, refusalText } from './inventory-access.js';
+import {
+  CAN_CHANGE, checkAccess, checkNamed, refusalText,
+} from './inventory-access.js';
 import { credentialVariables, tunnelRoute } from './inventory.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { secretSources } from './secret-sources.js';
@@ -499,6 +501,11 @@ export async function doctor(plan, env, host) {
       return sessions[i] !== null;
     });
     const loadedInventories = inventories.filter((inventory) => inventory !== null);
+    const named = checkNamed(loadedInventories, host.access);
+    if (named.refusal !== null) {
+      report(RUN, false, { message: refusalText(named.problems, 'a file that the inventory names') }, [], PERMISSIONS);
+      return 1;
+    }
     const credentials = loadedInventories.flatMap((inventory) => credentialVariables(inventory));
     // The store, and the keychain program it may run, get no credential variable of any valid inventory file.
     const vault = vaultAccess({ env: withoutVariables(env, [...credentials, ...everyCredential(env)]), terminal });

@@ -23,6 +23,7 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 - [Model review (optional)](#model-review-optional)
 - [Projects](#projects)
 - [Network access](#network-access)
+- [Inventory permissions](#inventory-permissions)
 - [Security model and limits](#security-model-and-limits)
 - [Development](#development)
 
@@ -203,12 +204,26 @@ Details: [docs/PROJECTS.md](docs/PROJECTS.md).
 
 Details: [docs/NETWORK-ACCESS.md](docs/NETWORK-ACCESS.md).
 
+## Inventory permissions
+
+The inventory decides what ksproxy runs, so ksproxy checks who can change it before it opens anything, as `ssh` does with its key files. The file and every folder above it must belong to you or to root, and others must not write them (a group only when it is your own private group, as on Debian and Ubuntu; a root folder with the sticky bit, such as `/tmp`, may stand above). The extra CA files and the known hosts files that the inventory names are held to the same rule. A bad file refuses the command and the message names the file and the fix. When you can change the file yourself, as in `~/.config/ksproxy`, `start` and `doctor` say one `WARN` line: an agent that runs as you could change the rules before your next start.
+
+To make the inventory need sudo to change, keep it in a folder that root owns and set `KSPROXY_CONFIG_DIR`. On Linux:
+
+```
+sudo install -d -m 755 -o root -g root /etc/ksproxy
+sudo install -m 644 -o root -g root ~/.config/ksproxy/inventory.json /etc/ksproxy/inventory.json
+export KSPROXY_CONFIG_DIR=/etc/ksproxy
+```
+
+On macOS use `/usr/local/etc/ksproxy` and `-g wheel`. Edit with `sudoedit`, never `sudo ksproxy`. This keeps an agent that runs as you from editing the rules; it does not stop an agent that has a shell of yours from reading what a running `start` holds or from running its own `ksproxy`. Modes, limits and what is not checked: [SECURITY.md](SECURITY.md#inventory-permissions).
+
 ## Security model and limits
 
 The agent never holds a credential; the allow list is a second lock.
 
 - **The allow list binds only the MCP path.** An agent with its own shell can use the sockets and proxy ports directly, or edit the inventory.
-- **Who can change the inventory is checked.** Before it opens anything, `start`, `doctor` and `portforward` refuse an inventory file, or a folder above it, that another user (not root) owns or that the group or others can write, and name the file and the fix. When you can change it yourself, as in `~/.config/ksproxy`, they say one `WARN` line: an agent that runs as you could change the rules before your next start. To need sudo for that, keep the inventory in a folder that root owns and set `KSPROXY_CONFIG_DIR`: [SECURITY.md](SECURITY.md#inventory-permissions) has the commands for Linux and macOS, and what this does not stop.
+- **Who can change the inventory is checked.** Before they open anything, `start`, `doctor`, `portforward`, `--interactive`, `secrets` and `reconnect` refuse an inventory file, or a folder above it, that another user (not root) owns or that others can write (the group too, unless it is your own private group), and name the file and the fix. See [Inventory permissions](#inventory-permissions).
 - **Output is returned as it is:** a program that prints a secret leaks it. Only the credentials ksproxy holds are hidden.
 - **The account is the boundary:** the remote user's rights, Kubernetes RBAC, the database or service account.
 - **A rule is only as safe as the program it allows:** `find`, `awk`, `vim` and `sudo` can run other commands.

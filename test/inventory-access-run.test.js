@@ -19,19 +19,19 @@ async function worldWithBadProject() {
   const w = await makeWorld();
   fs.mkdirSync(path.join(w.env.KSPROXY_CONFIG_DIR, 'projects'));
   fs.copyFileSync(inventoryOf(w), projectOf(w, 'shop'));
-  fs.chmodSync(projectOf(w, 'shop'), 0o666);
+  fs.chmodSync(projectOf(w, 'shop'), 0o606);
   return w;
 }
 
 test('start refuses a config folder that others can write: the folder, why and the fix, code 1, nothing opened', async () => {
   const w = await makeWorld();
-  fs.chmodSync(w.env.KSPROXY_CONFIG_DIR, 0o777);
+  fs.chmodSync(w.env.KSPROXY_CONFIG_DIR, 0o757);
   const proc = fakeProcess();
   const code = await main(['start', '--all'], w.env, { process: proc });
   assert.equal(code, 1);
   assert.deepEqual(proc.stderr.text.split('\n').filter(Boolean), [
     REFUSED,
-    `  ${w.env.KSPROXY_CONFIG_DIR}: writable by its group and others; fix: chmod go-w ${w.env.KSPROXY_CONFIG_DIR}`,
+    `  ${w.env.KSPROXY_CONFIG_DIR}: writable by others; fix: chmod o-w ${w.env.KSPROXY_CONFIG_DIR}`,
   ]);
   assert.equal(proc.stdout.text, '');
   assert.equal(stateText(w), '');
@@ -52,14 +52,14 @@ test('a start that is not refused says the one WARN line, since the owner of the
 
 test('--all-projects checks every project file first and refuses the whole start, naming each bad file once', async () => {
   const w = await worldWithBadProject();
-  fs.chmodSync(inventoryOf(w), 0o664);
+  fs.chmodSync(inventoryOf(w), 0o646);
   const proc = fakeProcess();
   const code = await main(['start', '--all-projects'], w.env, { process: proc });
   assert.equal(code, 1);
   assert.deepEqual(proc.stderr.text.split('\n').filter(Boolean), [
     REFUSED,
-    `  ${inventoryOf(w)}: writable by its group; fix: chmod go-w ${inventoryOf(w)}`,
-    `  ${projectOf(w, 'shop')}: writable by its group and others; fix: chmod go-w ${projectOf(w, 'shop')}`,
+    `  ${inventoryOf(w)}: writable by others; fix: chmod o-w ${inventoryOf(w)}`,
+    `  ${projectOf(w, 'shop')}: writable by others; fix: chmod o-w ${projectOf(w, 'shop')}`,
   ]);
   assert.equal(stateText(w), '');
 });
@@ -68,10 +68,10 @@ test('start with a list of projects and --listen refuse the same way', async () 
   const w = await worldWithBadProject();
   const proc = fakeProcess();
   assert.equal(await main(['start', '--project', 'shop', '--listen', '127.0.0.1:0'], w.env, { process: proc }), 1);
-  assert.match(proc.stderr.text, /shop\.json: writable by its group and others/);
+  assert.match(proc.stderr.text, /shop\.json: writable by others/);
   const other = fakeProcess();
   assert.equal(await main(['start', '--project', 'shop,default', '--all'], w.env, { process: other }), 1);
-  assert.match(other.stderr.text, /shop\.json: writable by its group and others/);
+  assert.match(other.stderr.text, /shop\.json: writable by others/);
   assert.equal(stateText(w), '');
 });
 
@@ -89,7 +89,7 @@ test('doctor says a FAIL line with the same text, opens no target, and gives 1',
   assert.equal(await main(['doctor', '--project', 'shop'], w.env, { process: proc }), 1);
   const lines = proc.stdout.text.split('\n').filter(Boolean);
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /FAIL +the inventory can be changed by other users, so it is not used: .*shop\.json: writable by its group and others; fix: chmod go-w .*shop\.json$/);
+  assert.match(lines[0], /FAIL +the inventory can be changed by other users, so it is not used: .*shop\.json: writable by others; fix: chmod o-w .*shop\.json$/);
   assert.equal(proc.stderr.text, '');
   assert.equal(stateText(w), '');
 });
@@ -124,7 +124,7 @@ test('--interactive refuses before the screen opens, naming every bad project fi
   const code = await main(['--interactive'], { ...w.env, TERM: 'xterm' }, { process: proc });
   assert.equal(code, 1);
   assert.equal(proc.stderr.text.split('\n')[0], REFUSED);
-  assert.match(proc.stderr.text, /shop\.json: writable by its group and others/);
+  assert.match(proc.stderr.text, /shop\.json: writable by others/);
 });
 
 test('init makes a private folder and file, leaves a folder that is there as it is, and says which file it could not write', async () => {
@@ -171,4 +171,63 @@ test('init in a folder of root says that it needs sudo, and never advises sudo k
   assert.equal(await main(['init'], { ...w.env, KSPROXY_CONFIG_DIR: '/etc/ksproxy-test-init' }, { process: proc }), 1);
   assert.match(proc.stderr.text, new RegExp(`^cannot write ${file}: /etc is owned by root and you cannot write there, so it needs sudo to change`));
   assert.ok(!/sudo ksproxy[^:]/.test(proc.stderr.text.replace('not sudo ksproxy', '')));
+});
+
+// A world whose inventory names an extra CA file and a known hosts file, which others can write when bad is true.
+async function worldWithNamed(bad) {
+  const w = await makeWorld();
+  const ca = path.join(w.base, 'ca.pem');
+  const known = path.join(w.base, 'known_hosts');
+  fs.writeFileSync(ca, 'not read\n');
+  fs.writeFileSync(known, '');
+  if (bad) fs.chmodSync(known, 0o606);
+  const inventory = JSON.parse(fs.readFileSync(inventoryOf(w), 'utf8'));
+  inventory.ssh[0].options = [`UserKnownHostsFile=${known}`];
+  inventory.extraCaFiles = [ca];
+  fs.writeFileSync(inventoryOf(w), JSON.stringify(inventory));
+  return { w, known, ca };
+}
+
+const NAMED = 'a file that the inventory names can be changed by other users, so it is not used:';
+
+test('a known hosts file that others can write refuses start, doctor and a start of projects, before anything opens', async () => {
+  const { w, known } = await worldWithNamed(true);
+  const line = `  ${known}: writable by others; fix: chmod o-w ${known}`;
+  const one = fakeProcess();
+  assert.equal(await main(['start', '--all'], w.env, { process: one }), 1);
+  assert.deepEqual(one.stderr.text.split('\n').filter(Boolean), [`WARN ${CAN_CHANGE}`, NAMED, line]);
+  const many = fakeProcess();
+  assert.equal(await main(['start', '--project', 'default', '--all', '--listen', '127.0.0.1:0'], w.env, { process: many }), 1);
+  assert.deepEqual(many.stderr.text.split('\n').filter(Boolean), [`WARN ${CAN_CHANGE}`, NAMED, line]);
+  const doctor = fakeProcess();
+  assert.equal(await main(['doctor'], w.env, { process: doctor }), 1);
+  assert.match(doctor.stdout.text, new RegExp(`FAIL +${NAMED.slice(0, -1)}: ${known.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: writable by others`));
+  const forward = fakeProcess();
+  forward.stdin = { isTTY: true };
+  assert.equal(await main(['portforward', '--all'], w.env, { process: forward }), 1);
+  assert.deepEqual(forward.stderr.text.split('\n').filter(Boolean), [NAMED, line]);
+  assert.equal(stateText(w), '');
+});
+
+test('the same files that nobody else can write refuse nothing', async () => {
+  const { w } = await worldWithNamed(false);
+  const proc = fakeProcess();
+  assert.equal(await main(['start'], w.env, { process: proc }), 1);
+  assert.ok(!proc.stderr.text.includes(NAMED));
+});
+
+test('secrets and reconnect refuse an unsafe inventory with the same text, and list, check and mcp-template do not', async () => {
+  const w = await worldWithBadProject();
+  for (const args of [['secrets', 'list'], ['reconnect', '--project', 'shop', 'web1']]) {
+    const proc = fakeProcess();
+    assert.equal(await main(args, w.env, { process: proc }), 1);
+    assert.equal(proc.stderr.text.split('\n')[0], REFUSED);
+    assert.match(proc.stderr.text, /shop\.json: writable by others; fix: chmod o-w /);
+  }
+  for (const args of [['list'], ['check', 'ssh', 'web1', 'uptime']]) {
+    const proc = fakeProcess();
+    await main(args, w.env, { process: proc });
+    assert.ok(!proc.stderr.text.includes(REFUSED), args.join(' '));
+  }
+  assert.equal(stateText(w), '');
 });
