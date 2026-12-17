@@ -171,6 +171,18 @@ Here the agent may run any `get` and any `logs`, but no command that starts with
   - for an `allow` rule that a block rule makes useless: `allow[N]: this rule never allows anything: block[M] blocks every command it matches` (`every call` on mcp). That warning comes only when ksproxy is sure: for two rules with the same text, but a `regex(...)` rule with a negative look-around (`(?!` or `(?<!`), where the dot of the block rule can make it match less; or a word rule that matches every command the `allow` rule matches. When it is not sure, there is no warning.
 - **The agent is told.** `list_targets` gives the `block` list of a target when it is not empty, and the notes for the agent list the blocked commands under the allowed ones.
 
+- **Warnings of the word kinds ssh, command and kafka.**
+  - A word rule with a control character in a word never blocks, because such a command is refused before the block list: `block[N]: this rule never blocks anything: it holds a control character, and a command with a control character is refused`.
+  - A `regex(...)` rule that surely never matches gets a warning, where every match must write something that no command holds. After `block[N]: `:
+    - `this pattern starts with a space, which never matches: the words of a command never start with a space`
+    - `... ends with a space, which never matches: the words of a command never end with a space`
+    - `... writes two spaces in a row, which never match: the words of a command are joined by single spaces`
+    - `... writes a tab, which never matches: the words of a command hold no tab and are joined by single spaces`
+    - `... writes a line break, which never matches: the words of a command hold no line break`
+    - Each ends with ` (a command whose words joined are over 1000 characters is blocked by every regex rule anyway)`. A pattern that may match, for example one with a `|` at the top, an optional part or a class, gets no warning.
+- **What the agent and the proxy get.** The agent's notes hold `- Blocked commands: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)`; `list_targets` gives `block`, and the session file records it, so the proxy decides with the same list.
+- **A long command on ssh.** Words joined over 1000 characters are refused by every `regex(...)` block rule although a command may hold 4096 bytes; a command typed with double spaces can be over 1000 characters and not be blocked, since the words are joined by single spaces.
+
 ### What `block` is not
 
 A block rule is a list of words, so it is only as strong as `allow` is narrow: the main guard is a narrow `allow`, and `block` takes away from it. A block rule does not look inside a word, a script, a shell line, a request body or a document. With a wide `allow`, the same thing can often be reached in a form the block rule does not see: on Kubernetes, for example, `get secret` or `get secret/db` instead of `get secrets`. The page of each kind lists the forms that a block rule does not see there, and [SECURITY.md](../SECURITY.md#block-rules) sums them up. To block a word wherever it stands among the words, write `regex(.*WORD.*)`, as `regex(.*kube-system.*)` above; that still does not see a word written another way.

@@ -197,6 +197,40 @@ A `start` of several projects, such as `ksproxy start --project shop,jira --all`
 - **At a reconnect** the value is looked up again and given once; see [At a reconnect](#at-a-reconnect). With an `identityFile` and no value found, the key alone is tried.
 - **What is not saved.** A one-time code, a passphrase of a key and every other question of ssh (a host key, a jump) are asked in the terminal of `start`, hidden, and never remembered.
 
+**The cases of a saved ssh password.** The ssh page ([kinds/ssh.md](kinds/ssh.md#a-saved-password)) has the setup and the host-key rule. These are the cases.
+
+**The value goes to one place, and its limits**
+
+- A value is one line of at most 1023 bytes, no NUL. Another value is refused before `ssh` starts: `WEB1_PASSWORD cannot be an ssh password: it has a line end or is longer than 1023 bytes`.
+- OpenSSH 8.4 or later is needed on the machine that runs ksproxy. An older `ssh` ignores the way ksproxy answers it, and the target is skipped with `passwordEnv needs OpenSSH 8.4 or later on this machine`. A version that cannot be read counts as new enough.
+- A passphrase is not saved by ksproxy: `ssh-agent` and the keychain of your system do that. A server that wants a one-time code is asked at each `start`.
+- A `jump` has no `passwordEnv`: its `ssh` runs on the servers, in batch mode.
+- Targets behind one first server (a `tunnel`, a port forward) share one connection, so they must give the same `passwordEnv`, `identityFile` and `options` ([TUNNELS.md](TUNNELS.md)).
+- `KSPROXY_SSH` (a program of your own in place of `ssh`) must `exec` the real `ssh`. The helper knows the `ssh` that asks by its process number. A wrapper script that runs `ssh` as a child has another number, so the password is not given: it is asked in the terminal each time, and a reconnect fails.
+
+**Key and password**
+
+- Without `identityFile`, ksproxy adds `-o PreferredAuthentications=keyboard-interactive,password`, so ssh tries no key of your agent first and the server does not close the login after too many keys.
+- With an `identityFile`, ssh tries the key first. When the key is enough, the typed value is never tried and not remembered: `WEB1_PASSWORD was not needed: ssh logged in without it`.
+
+**No value, and nobody to ask** (`start` without a terminal, `doctor`, `ksproxy portforward`; `doctor` and `portforward` never ask, even in a terminal, and `portforward` saves nothing):
+
+| Entry | Result |
+|---|---|
+| `identityFile`, key accepted | `UP`, no line about the value. ssh was tried with the key alone (`-o BatchMode=yes`, no helper, no password). |
+| `identityFile`, key refused | `SKIPPED`: `ssh exited with code 255; the key alone was tried: WEB1_PASSWORD is not set`. It names the variable, never a value. |
+| `identityFile`, a terminal can ask | The question stays. Enter skips the target: `WEB1_PASSWORD is not set`. |
+| No `identityFile` | `SKIPPED`: `WEB1_PASSWORD is not set`. |
+
+The same holds for the `tunnel` of a service or `kubernetes` target and for an entry of `portforwards`. No empty password is ever sent. A key with a passphrase and no agent, or an unknown host key, fails in batch mode in `doctor` and `portforward`. In `doctor` a missing value fails only when the key is refused.
+
+**A wrong value**
+
+- A second password question ends the login: `the server refused WEB1_PASSWORD`. A login that gave the value and then failed ends `ssh exited with code 255 after it got WEB1_PASSWORD; if the server refused it, replace it`, and the next line says how: `ksproxy secrets set WEB1_PASSWORD`, or, for a value from a variable or a command, change that and start again.
+- The same value is not sent again to the same server (same variable, `host`, `User` and `Port`) in the same `start`, also when an `ssh` target and the `tunnel` of a service or `kubernetes` target share it, so an account is not locked. The other targets that use it are skipped: `not tried: an earlier login of NAME failed after it got WEB1_PASSWORD`. A value that has logged in to that server in this `start` is never marked as wrong.
+
+**At a reconnect** ([RECONNECT.md](RECONNECT.md)) the value is looked up again and given once. Any other question (a host key, a code, a jump) ends the login: `ssh asked a question that a reconnect cannot answer`. With an `identityFile` and no value found, the key alone is tried; without one, it ends with the text of the missing secret.
+
 ## The store
 
 ksproxy keeps the values it remembers in a private encrypted store. There is one store for every project.

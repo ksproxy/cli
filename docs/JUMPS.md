@@ -17,6 +17,7 @@ Some servers are only reachable from another server, with a key that is stored t
 
 - [What is sent](#what-is-sent)
 - [How a jump must be written](#how-a-jump-must-be-written)
+- [Rules that need init](#rules-that-need-init)
 - [What ksproxy guarantees](#what-ksproxy-guarantees)
 - [What it depends on](#what-it-depends-on)
 - [Limits](#limits)
@@ -54,6 +55,24 @@ On a target with the field `init`, the first entry of `init` stands after the `-
 | Rules | The target needs a list of rules. `"allow": "any"` is an error. Without `init`, a word that is not plain is refused at the call, also when a rule names it, and `ksproxy start` and `ksproxy check` warn about each rule that holds or writes such a word, such as `ps aux \| grep *`; see [How commands arrive](kinds/ssh.md#how-commands-arrive). |
 
 Settings that run a program or open a port on that server, such as `ProxyCommand`, `LocalCommand` and `RemoteForward`, are refused. `WarnWeakCrypto`, which `options` of a target accepts (see [the fields](kinds/ssh.md#the-fields)), is not accepted in a jump.
+
+## Rules that need init
+
+Each server on the way reads the command, so on a target with `jumps` and without `init` every word must be plain, named or not. A word that is not plain is refused at the call, also when a rule names it:
+
+```text
+a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, for example "init": ["sh"], because each server on the way would read it
+```
+
+`ksproxy start` and `ksproxy check` warn about such rules. The fix is `"init": ["sh"]`. With `init` the command goes to one shell on standard input, and such a rule works.
+
+- **A word rule** with a token that is not plain (other than `*` and `...`) gets `allow[N]: this rule never allows anything: ` and the text above.
+- **A `regex(...)` rule** gets a warning when a word it writes that is not plain has a place where it stands alone, as the naming reads it. The words it writes are the runs of written characters between spaces, group brackets, `|`, `^`, `$`, quantifiers, classes and escapes of a letter, a digit or a space.
+  - A word in a group that may be skipped counts (`\;` in `( \; echo b)?`). A word touching an open part or a quantifier does not (`\;` in `echo a\;.*` or `echo \; ?.*`, where the space may be missing).
+  - A bare `.` stays inside a run and writes a dot: `regex(echo a.\;)` writes the word `a.;` and warns, since `echo a.;` is refused with `needs init`.
+  - The text: `allow[N]: a command with characters other than letters, digits and _ @ % + = : , . / - that this rule allows is refused on a target with jumps without "init"; add "init", for example "init": ["sh"], because each server on the way would read it`. Its plain commands still work.
+  - A pattern in which ksproxy names nothing (a lookaround, `\b`, `\B`, a backreference, a group that turns on `m`) gets no such warning, as its words that are not plain are refused on every target.
+  - The warning looks only at the pattern, so it may come for a place no command reaches, such as `\;` in `echo ( \;)?`, which needs two spaces in a row.
 
 ## What ksproxy guarantees
 

@@ -463,5 +463,5 @@ exec awk -F, -v col="$1" -v op="$2" -v val="$3" '
 
 - **Can do:** `uptime` and `df -h`. The password is asked once, hidden, and remembered.
 - **Allowed:** `ksproxy check ssh old1 uptime`
-- **Refused:** `ksproxy check ssh old1 cat /etc/shadow`: no rule allows `cat`, and `block` names `shadow`.
+- **Refused:** `ksproxy check ssh old1 cat /etc/shadow`: refused with the block text, since `block` runs first and names `shadow`.
 - **Safety:** a key is the better way. Use `passwordEnv` only where you cannot install a key. `StrictHostKeyChecking` may only be `yes`, `true` or `ask` here.
