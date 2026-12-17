@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { describeAllow } from '../../allowlist.js';
+import { describeAllow, markedWith, readerTrace } from '../../allowlist.js';
+import { statementPlaces } from '../../spans.js';
 import { InventoryError, checkKeys, checkReview } from '../../checks.js';
 import { sqlite3Bin } from '../../paths.js';
 import { REVIEWED } from '../shared.js';
@@ -335,7 +336,7 @@ export default {
     try {
       words = readStatement(input, DIALECT);
     } catch (err) {
-      return { allowed: false, reason: err.message, short: err.short };
+      return markedWith({ allowed: false, reason: err.message, short: err.short }, () => readerTrace(err));
     }
     const form = dotCommandLine(input);
     if (form !== null) return { allowed: false, ...form };
@@ -344,6 +345,8 @@ export default {
     const { decision, passed } = decideStatement(words, target, { found: sqliteFindings(input, words), writing: writeWord, dialect: DIALECT });
     return { ...decision, ...(passed.length > 0 ? { run: { withoutSafe: true } } : {}), argv: words };
   },
+  // The places of the words of a statement in the statement as the log keeps it, whole.
+  wordPlaces: (text) => statementPlaces(text, DIALECT),
   // The statement the agent sent, as its input; after a review it is the same text that the reader read. A file of this
   // machine is guarded once more right before the run, since a review can wait between decide and here: a problem
   // gives exit code 1 and its text, and sqlite3 does not run. -safe is left out only when the decision says so; a call

@@ -1,4 +1,7 @@
-import { describeAllow, isRegexRule } from '../../allowlist.js';
+import {
+  describeAllow, isRegexRule, markedWith, readerTrace,
+} from '../../allowlist.js';
+import { requestPlaces } from '../../spans.js';
 import {
   InventoryError, addressHidden, addressWarnings, checkAllow, checkHeaderFields, checkKeys, checkReview, checkSecretVariable, headerWarnings,
   isObject, plainHttpWarnings, shownAddress,
@@ -205,7 +208,7 @@ export default {
     try {
       request = readRequest(input);
     } catch (err) {
-      return { allowed: false, reason: err.message, short: err.short };
+      return markedWith({ allowed: false, reason: err.message, short: err.short }, () => readerTrace(err));
     }
     const blocked = httpBlockRefusal(request, target.block);
     if (blocked !== null) return blocked;
@@ -216,6 +219,10 @@ export default {
     const argv = reviewWords(request);
     if (decision.allowed || request.body === undefined) return { ...decision, argv };
     return { ...decision, argv, notReviewed: NOT_FOR_REVIEW };
+  },
+  // The places of the words of a request in the request as the log shows it (detailText of what auditedDetail keeps).
+  wordPlaces(input) {
+    return requestPlaces(input, this.tool.detailText(this.tool.auditedDetail(input)));
   },
   async perform(target, decision, {
     secrets, timeoutMs, maxBytes, signal, input, opened,

@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  LOOKAROUNDS, allowWarnings, decideNamed, describeAllow, isRegexRule, matchNamed, plainWordsRefusal, regexSource, splitCommand,
-  writtenInPattern,
+  LOOKAROUNDS, allowWarnings, decideNamed, describeAllow, isRegexRule, markedWith, matchNamed, plainWordsRefusal, readerTrace, regexSource,
+  splitCommand, withAt, writtenInPattern,
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../../checks.js';
 import { configDir, expandHome, rootStateDir, stateDir } from '../../paths.js';
 import { clip } from '../../text.js';
+import { commandPlaces } from '../../spans.js';
 import { REVIEWED, echoForms, jsonBodyForms } from '../shared.js';
 import { isInside, realish } from '../local/folder.js';
 import { WORK_FOLDER, runClient } from '../engines/command.js';
@@ -224,7 +225,7 @@ function decideCommand(target, input) {
   try {
     words = splitCommand(input);
   } catch (err) {
-    return { allowed: false, reason: err.message, short: err.short };
+    return markedWith({ allowed: false, reason: err.message, short: err.short }, () => readerTrace(err));
   }
   // The block list comes right after the words exist: a blocked command gets the block text, whatever else is wrong with it.
   const blocked = blockRefusal(words, target.block);
@@ -254,9 +255,9 @@ export function matchNamedFlags(words, rule, way = 0) {
 
 // A word that starts with "-", equals one of the fixed arguments and is not named: null, or the refusal.
 function repeatedRefusal(target, words, named) {
-  const repeated = words.find((word, i) => !named[i] && word.startsWith('-') && target.args.includes(word));
-  if (repeated === undefined) return null;
-  return { reason: `"${repeated}" repeats an option the user fixed for this target: no rule of this target names it`, short: 'repeats a fixed option' };
+  const at = words.findIndex((word, i) => !named[i] && word.startsWith('-') && target.args.includes(word));
+  if (at === -1) return null;
+  return withAt({ reason: `"${words[at]}" repeats an option the user fixed for this target: no rule of this target names it`, short: 'repeats a fixed option' }, [at]);
 }
 
 // The decision with the words as argv when it is allowed or goes to the reviewer; a fixed refusal is given as it is.
@@ -350,6 +351,7 @@ export default {
   },
   backMessage: 'the call service is back',
   decide: decideCommand,
+  wordPlaces: commandPlaces,
   perform(target, decision, {
     env, secrets, timeoutMs, maxBytes, signal, opened,
   }) {

@@ -1,7 +1,8 @@
 import path from 'node:path';
 import {
-  allowWarnings, decideNamed, describeAllow, fieldWarnings, matchNamed, ruleSample,
+  allowWarnings, decideNamed, describeAllow, fieldWarnings, markedWith, matchNamed, ruleSample,
 } from '../../allowlist.js';
+import { argsPlaces } from '../../spans.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
   InventoryError, absolutePath, checkAllow, checkBlock, checkHost, checkIdentityFile, checkKeys, checkPort, checkReview, isObject,
@@ -102,7 +103,7 @@ function nextFree(port, used) {
 // arguments: a call that a block rule matches is refused whatever the rules and the gate say.
 function decideKube(target, args, env = process.env) {
   const shape = argsRefusal(args);
-  if (shape !== null) return { allowed: false, ...shape };
+  if (shape !== null) return markedWith({ allowed: false, ...shape }, () => ({ by: 'reader', at: null, marks: [] }));
   const blocked = blockRefusal(args, target.block);
   if (blocked !== null) return blocked;
   const options = {
@@ -305,6 +306,7 @@ export default {
   downMessage,
   backMessage: 'connection is back',
   decide: decideKube,
+  wordPlaces: argsPlaces,
   ruleWarnings,
   // ksproxy check has no session: a target with fileRoots gets what record gives it. It never refuses: when another
   // inventory file cannot be read, only --from-file is refused.

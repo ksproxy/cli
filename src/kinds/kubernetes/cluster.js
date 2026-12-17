@@ -8,7 +8,7 @@ import {
 } from '../../paths.js';
 import { clip } from '../../text.js';
 import {
-  decideNamed, isRegexRule, namedInPattern, regexSource, ruleSample,
+  decideNamed, isRegexRule, namedInPattern, regexSource, ruleSample, withAt,
 } from '../../allowlist.js';
 import { blockWarnings } from '../../block.js';
 import { commandLine, pidGone, processStartTime } from '../../session.js';
@@ -907,37 +907,38 @@ export function argsRefusal(args) {
 function verbRefusal(args, isNamed) {
   const verb = args[0];
   if (verb.startsWith('-')) {
-    return { reason: 'put the verb first (for example: get pods -n web); flags go after it', short: 'verb must come first', never: true };
+    return withAt({ reason: 'put the verb first (for example: get pods -n web); flags go after it', short: 'verb must come first', never: true }, [0]);
   }
   if (verb === 'config') {
-    return {
+    return withAt({
       reason: 'the "config" command is not available through this proxy: it works on the session file of ksproxy, not on the cluster',
       short: 'verb "config" unavailable',
       never: true,
-    };
+    }, [0]);
   }
   if (!VERBS.has(verb) && !isNamed(0)) {
-    return { reason: `the "${verb}" command is not allowed here: ${NOT_NAMED}`, short: `verb "${clip(verb, 20)}" unavailable` };
+    return withAt({ reason: `the "${verb}" command is not allowed here: ${NOT_NAMED}`, short: `verb "${clip(verb, 20)}" unavailable` }, [0]);
   }
-  // A word that only means something after this verb is opened when the verb and every such word are named.
-  const unnamed = (word) => args.some((a, i) => i > 0 && a === word && !(isNamed(0) && isNamed(i)));
-  if (verb === 'create' && unnamed('token')) {
-    return { reason: `"create token" is not allowed here: it would hand out a credential, and ${NOT_NAMED}`, short: 'create token' };
+  // A word that only means something after this verb is opened when the verb and every such word are named: the index
+  // of the first such word that is not, or -1.
+  const unnamed = (word) => args.findIndex((a, i) => i > 0 && a === word && !(isNamed(0) && isNamed(i)));
+  if (verb === 'create' && unnamed('token') !== -1) {
+    return withAt({ reason: `"create token" is not allowed here: it would hand out a credential, and ${NOT_NAMED}`, short: 'create token' }, [unnamed('token')]);
   }
-  if (verb === 'cluster-info' && unnamed('dump')) {
-    return {
+  if (verb === 'cluster-info' && unnamed('dump') !== -1) {
+    return withAt({
       reason: `"cluster-info dump" is not allowed here: it writes files and dumps cluster state, and ${NOT_NAMED}`,
       short: 'cluster-info dump',
-    };
+    }, [unnamed('dump')]);
   }
   if (verb === 'auth' && args[1] !== 'can-i' && args[1] !== 'whoami' && !(isNamed(0) && isNamed(1))) {
-    return {
+    return withAt({
       reason: `only "auth can-i" and "auth whoami" are allowed here, or a word after "auth" that a rule writes: ${NOT_NAMED}`,
       short: 'auth: only can-i, whoami',
-    };
+    }, [Math.min(1, args.length - 1)]);
   }
-  if (verb === 'apply' && unnamed('edit-last-applied')) {
-    return { reason: `"apply edit-last-applied" is not allowed here: it opens an editor, and ${NOT_NAMED}`, short: 'opens an editor' };
+  if (verb === 'apply' && unnamed('edit-last-applied') !== -1) {
+    return withAt({ reason: `"apply edit-last-applied" is not allowed here: it opens an editor, and ${NOT_NAMED}`, short: 'opens an editor' }, [unnamed('edit-last-applied')]);
   }
   return null;
 }
@@ -951,13 +952,13 @@ function localPathRefusal(args, isNamed, dash) {
   if (VERBS.has(verb)) return null;
   const word = (arg, i) => i > 0 && i !== dash && (dash !== -1 && i > dash || !arg.startsWith('-')) && !isNamed(i);
   if (verb === 'cp') {
-    const local = args.some((arg, i) => word(arg, i) && !arg.includes(':'));
-    return local ? { reason: 'a path on this machine must be written in the rule for "cp"', short: 'cp: local path not named' } : null;
+    const local = args.findIndex((arg, i) => word(arg, i) && !arg.includes(':'));
+    return local !== -1 ? withAt({ reason: 'a path on this machine must be written in the rule for "cp"', short: 'cp: local path not named' }, [local]) : null;
   }
   const end = CONTAINER_VERBS.has(verb) && dash !== -1 ? dash : args.length;
   // kustomize reads a folder, or runs git for an address of any form, so it takes no word that the rule did not write.
-  const local = args.slice(0, end).some((arg, i) => word(arg, i) && (verb === 'kustomize' || PATH_LIKE.test(arg)));
-  return local ? { reason: `a path on this machine or an address must be written in the rule for "${verb}"`, short: 'path not named' } : null;
+  const local = args.slice(0, end).findIndex((arg, i) => word(arg, i) && (verb === 'kustomize' || PATH_LIKE.test(arg)));
+  return local !== -1 ? withAt({ reason: `a path on this machine or an address must be written in the rule for "${verb}"`, short: 'path not named' }, [local]) : null;
 }
 
 // The refusal of a kustomize command that localPathRefusal let pass: a flag word with "=" that the rule does not
@@ -968,7 +969,7 @@ function kustomizeRefusal(args, isNamed, dash, rule) {
   // A word after "--" is not a flag, and localPathRefusal has already asked that the rule names it.
   const glued = args.findIndex((arg, i) => i > 0 && arg.startsWith('-') && arg.includes('=') && !isNamed(i));
   if (glued !== -1) {
-    return { reason: `the value of ${flagName(args[glued])} must be written in the rule for "kustomize", as the whole word`, short: 'flag value not named' };
+    return withAt({ reason: `the value of ${flagName(args[glued])} must be written in the rule for "kustomize", as the whole word`, short: 'flag value not named' }, [glued]);
   }
   const end = dash === -1 ? args.length : dash;
   let folder = end < args.length - 1;
@@ -1085,8 +1086,9 @@ export function hardRefusalDetail(args, manifestRoots, {
   const dash = terminatorAt(args);
   // After "--" the words of exec, run and debug are a command for a container, and are not tested.
   const tested = CONTAINER_VERBS.has(verb) && dash !== -1 ? dash : args.length;
-  if (args.slice(0, tested).some((arg, i) => !isNamed(i) && secretWord(arg))) {
-    return { reason: `a secret resource is not allowed here: ${NOT_NAMED}`, short: 'secret resource' };
+  const secret = args.slice(0, tested).findIndex((arg, i) => !isNamed(i) && secretWord(arg));
+  if (secret !== -1) {
+    return withAt({ reason: `a secret resource is not allowed here: ${NOT_NAMED}`, short: 'secret resource' }, [secret]);
   }
 
   const options = {
@@ -1100,10 +1102,10 @@ export function hardRefusalDetail(args, manifestRoots, {
       const dashNamed = isNamed(i) || (isNamed(0) && !VERBS.has(verb));
       const afterFlag = args[i - 1].startsWith('-');
       if (dashNamed && !afterFlag) break;
-      return { reason: '"--" must be written in a rule, after a word that is not a flag', short: 'bare "--"', ...(afterFlag ? { never: true } : {}) };
+      return withAt({ reason: '"--" must be written in a rule, after a word that is not a flag', short: 'bare "--"', ...(afterFlag ? { never: true } : {}) }, [i]);
     }
     const result = flagCheck(args, i, isNamed, manifestRoots, options);
-    if (result.refusal) return result.refusal;
+    if (result.refusal) return withAt(result.refusal, [i]);
     i += result.consumed;
   }
   return localPathRefusal(args, isNamed, dash) ?? (verb === 'kustomize' ? kustomizeRefusal(args, isNamed, dash, rule) : null);

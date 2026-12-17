@@ -2,7 +2,7 @@ import { allowWarnings, isRegexRule, regexSource } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import { InventoryError, checkBlock } from '../../checks.js';
 import {
-  BODY_WORD, matchRequestRule, readRequest, requestWords, ruleProblem, splitRule,
+  BODY_WORD, matchRequestNamed, matchRequestRule, readRequest, requestWords, ruleProblem, splitRule,
 } from './http.js';
 
 // The block list of the three kinds on the http engine: http, elasticsearch and rabbitmq. A block rule is a request
@@ -43,7 +43,8 @@ export function httpBlockRefusal(request, block, options = {}) {
   const words = requestWords(request);
   const forms = request.body === undefined ? [words] : [words, words.filter((word) => word !== BODY_WORD)];
   const match = (args, rule) => matchRequestRule(args, rule, options);
-  const refusals = forms.map((form) => blockRefusal(form, block, match)).filter((refusal) => refusal !== null);
+  const named = (args, rule) => matchRequestNamed(args, rule, options);
+  const refusals = forms.map((form) => blockRefusal(form, block, match, named)).filter((refusal) => refusal !== null);
   if (refusals.length === 0) return null;
   return refusals.reduce((first, other) => (blockIndex(other) < blockIndex(first) ? other : first));
 }

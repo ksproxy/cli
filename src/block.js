@@ -1,6 +1,7 @@
 import { clip } from './text.js';
 import {
-  MAX_REGEX_INPUT, TOO_SLOW_SHORT, decide, isRegexRule, matchRule, regexSource, ruleTokens, ruleWarning, validateRule,
+  MAX_REGEX_INPUT, TOO_SLOW_SHORT, blockMarks, decide, isRegexRule, markedWith, matchNamed, matchRule, regexSource, ruleTokens, ruleWarning,
+  validateRule,
 } from './allowlist.js';
 
 // The block list of a target: rules in the language of allow, and a call that one of them matches is refused,
@@ -39,25 +40,37 @@ function dotAll(rule) {
 // given a regex rule: never a matcher that also judges names, flags, a program or an ending. The texts show the rule
 // as the owner wrote it. A rule that is not a string, which checkBlock never lets through, throws a TypeError before
 // any rule is tried.
-export function blockRefusal(args, block, match = matchRule) {
+// The trace of a block rule that counts as matching without a match: no marks.
+const blockTrace = (i) => () => ({ by: 'block', at: i, marks: [] });
+
+// While marking, a refusal has the trace by 'block' with the index of the rule, and for a rule that matched the marks
+// of blockMarks: named(args, rule) gives what a word rule names, one boolean per word, matchNamed by default (the
+// literal words of the rule), or the kind's own for a kind whose words a rule matches its own way. A rule that counts
+// as matching without a match has no marks.
+export function blockRefusal(args, block, match = matchRule, named = matchNamed) {
   if (!Array.isArray(block)) return null;
   if (block.some((rule) => typeof rule !== 'string')) throw new TypeError('a block rule must be a string');
   const tooLong = args.join(' ').length > MAX_REGEX_INPUT;
   for (const [i, rule] of block.entries()) {
     let decision;
+    let tried = null;
     if (isRegexRule(rule)) {
       if (tooLong) {
-        return refusal(`blocked for this target: the command is longer than ${MAX_REGEX_INPUT} characters, so the rule block[${i}] ${clip(rule, 64)} counts as matching`);
+        return markedWith(refusal(`blocked for this target: the command is longer than ${MAX_REGEX_INPUT} characters, so the rule block[${i}] ${clip(rule, 64)} counts as matching`), blockTrace(i));
       }
-      const tried = dotAll(rule);
-      if (tried === null) return refusal(`blocked for this target: the rule block[${i}] ${clip(rule, 64)} cannot be tried, so it counts as matching`);
+      tried = dotAll(rule);
+      if (tried === null) return markedWith(refusal(`blocked for this target: the rule block[${i}] ${clip(rule, 64)} cannot be tried, so it counts as matching`), blockTrace(i));
       decision = decide(args, [tried]);
     } else {
       decision = decide(args, [rule], match);
     }
-    if (decision.allowed) return refusal(`blocked for this target by the rule block[${i}]: ${rule}`);
+    if (decision.allowed) {
+      return markedWith(refusal(`blocked for this target by the rule block[${i}]: ${rule}`), () => ({
+        by: 'block', at: i, marks: blockMarks(args, rule, tried, tried === null ? (named(args, rule) ?? []) : null),
+      }));
+    }
     if (decision.short === TOO_SLOW_SHORT) {
-      return refusal(`blocked for this target: the rule block[${i}] ${clip(rule, 64)} took longer than 100 ms on this command, so it counts as matching`);
+      return markedWith(refusal(`blocked for this target: the rule block[${i}] ${clip(rule, 64)} took longer than 100 ms on this command, so it counts as matching`), blockTrace(i));
     }
   }
   return null;

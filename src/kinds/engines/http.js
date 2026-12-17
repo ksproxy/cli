@@ -4,7 +4,7 @@ import net from 'node:net';
 import { Transform, pipeline } from 'node:stream';
 import zlib from 'node:zlib';
 import {
-  AllowError, decideNamed, isRegexRule, matchNamed, matchWords,
+  AllowError, decideNamed, isRegexRule, markedWith, matchNamed, matchWords, withAt,
 } from '../../allowlist.js';
 import { checkServiceUrl, headerGroup } from '../../checks.js';
 import { clip } from '../../text.js';
@@ -358,14 +358,17 @@ export function decideRequest(request, allow, checkOf, options = {}) {
   const match = (args, rule, way) => matchRequestNamed(args, rule, options, way);
   const decision = decideNamed(words, allow, noted, match);
   if (decision.allowed || decision.unmatched !== undefined) return decision;
+  // While marking, a refusal made here keeps the trace of the check when it refuses the same thing under the same rule,
+  // and has a trace by check with no rule and no marks when it comes from another form of the request.
+  const other = () => ({ by: 'check', at: null, marks: [] });
   const body = bodyRefusal(request, allow, checkOf, options);
-  if (body !== null) return body;
+  if (body !== null) return markedWith(body, other);
   if (firstRule !== null) {
     if (first.what === undefined) return decision;
-    return { allowed: false, reason: `${first.what}: the rule ${clip(firstRule, 64)} ${matchedEnding(firstRule)}`, short: first.short };
+    return markedWith({ allowed: false, reason: `${first.what}: the rule ${clip(firstRule, 64)} ${matchedEnding(firstRule)}`, short: first.short }, () => decision.trace);
   }
   const toggled = toggledRefusal(request, allow, checkOf, options);
-  return toggled === null ? decision : { allowed: false, reason: toggled.reason, short: toggled.short };
+  return toggled === null ? decision : markedWith({ allowed: false, reason: toggled.reason, short: toggled.short }, other);
 }
 
 // The end of the reason of a refusal under a rule that matched the request. A regex rule may write the word in an
@@ -437,7 +440,7 @@ export const notNamed = (what, short) => ({ reason: `${what}: ${NOT_NAMED}`, sho
 // thing refused, for decideRequest, and the reason ends in NOT_NAMED.
 export function requestRefusal({ method, query, body }, named, { queries }) {
   if (!METHODS.includes(method) && named[0] !== true) {
-    return notNamed(`method ${method} is not allowed`, 'method not allowed');
+    return withAt(notNamed(`method ${method} is not allowed`, 'method not allowed'), [0]);
   }
   const override = query.find(([name]) => METHOD_OVERRIDES.includes(name.toLowerCase()) && !queries.includes(name));
   if (override !== undefined) {
@@ -445,7 +448,7 @@ export function requestRefusal({ method, query, body }, named, { queries }) {
   }
   const bodyNamed = named[0] === true && named[named.length - 1] === true;
   if (body !== undefined && (method === 'GET' || method === 'HEAD') && !bodyNamed) {
-    return notNamed('a GET or HEAD request with a body is not allowed', 'body not allowed');
+    return withAt(notNamed('a GET or HEAD request with a body is not allowed', 'body not allowed'), [0, named.length - 1]);
   }
   return null;
 }

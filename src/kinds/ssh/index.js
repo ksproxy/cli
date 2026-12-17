@@ -1,7 +1,7 @@
 import path from 'node:path';
 import {
-  AllowError, MAX_REGEX_INPUT, SAFE_TOKEN, allowWarnings, checkRawSshCommand, decideNamed, describeAllow, isRegexRule, namedInPattern,
-  plainWordsRefusal, regexSource, splitCommand, tokenizeSshCommand,
+  AllowError, MAX_REGEX_INPUT, SAFE_TOKEN, allowWarnings, checkRawSshCommand, decideNamed, describeAllow, isRegexRule, markedWith, namedInPattern,
+  plainWordsRefusal, readerTrace, regexSource, splitCommand, tokenizeSshCommand, withAt,
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
@@ -17,6 +17,7 @@ import {
   checkInitList, checkInitRuns, initInput, parseInit, usableInit,
 } from './init.js';
 import { REVIEWED } from '../shared.js';
+import { commandPlaces } from '../../spans.js';
 import { keyAloneText, notNeeded, savedPasswordLogin } from './password-login.js';
 
 // The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward
@@ -42,12 +43,15 @@ const REGEX_SYNTAX = '\\^$*+?()[]{}|.';
 function commandRefusal(words, named, { jumped, init }) {
   const plain = plainWordsRefusal(words, named);
   if (plain !== null) return plain;
-  if (jumped && !init && !words.every((word) => SAFE_TOKEN.test(word))) return { reason: NEEDS_INIT, short: 'needs init' };
-  if ((jumped || init) && words.some((word, i) => !named[i] && zshEqualsWord(word))) {
-    return {
+  if (jumped && !init && !words.every((word) => SAFE_TOKEN.test(word))) {
+    return withAt({ reason: NEEDS_INIT, short: 'needs init' }, [words.findIndex((word) => !SAFE_TOKEN.test(word))]);
+  }
+  const equals = (jumped || init) ? words.findIndex((word, i) => !named[i] && zshEqualsWord(word)) : -1;
+  if (equals !== -1) {
+    return withAt({
       reason: `a word may not start with "=" or contain "==" or ":=" on a target with ${jumped ? 'jumps' : 'init'}`,
       short: 'unsafe "=" word',
-    };
+    }, [equals]);
   }
   return null;
 }
@@ -83,7 +87,7 @@ function decideSsh(target, input, env = process.env) {
       const command = checkRawSshCommand(input);
       // The block list sees the raw command cut on spaces and tabs, as the words of any other command.
       const blocked = blockRefusal(splitCommand(command), target.block);
-      return blocked ?? { allowed: true, rule: 'any', command };
+      return blocked ?? markedWith({ allowed: true, rule: 'any', command }, () => ({ by: 'any', at: null, marks: [] }));
     }
     const words = splitCommand(input);
     // The block list comes right after the words exist: a blocked command gets the block text, whatever else is wrong with it.
@@ -93,11 +97,11 @@ function decideSsh(target, input, env = process.env) {
     const carried = prefix ? { prefix } : {};
     const decision = decideNamed(words, target.allow, (args, named) => commandRefusal(args, named, where));
     if (!decision.allowed) return decision.unmatched ? { ...decision, argv: words, ...carried } : decision;
-    return {
+    return markedWith({
       allowed: true, rule: decision.rule, command: words.join(' '), ...carried,
-    };
+    }, () => decision.trace);
   } catch (err) {
-    if (err instanceof AllowError) return { allowed: false, reason: err.message, short: err.short };
+    if (err instanceof AllowError) return markedWith({ allowed: false, reason: err.message, short: err.short }, () => readerTrace(err));
     throw err;
   }
 }
@@ -587,6 +591,7 @@ export default {
   },
   backMessage: 'connection is back',
   decide: decideSsh,
+  wordPlaces: commandPlaces,
   ruleWarnings,
   wordsNotForReview,
   // With init the first entry goes on the command line and the agent's command on standard input (initInput). A target

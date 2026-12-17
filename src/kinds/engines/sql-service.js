@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  decideNamed, describeAllow, fieldWarnings, isRegexRule,
+  decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, readerTrace,
 } from '../../allowlist.js';
+import { statementPlaces } from '../../spans.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
   InventoryError, absolutePath, checkAllow, checkBlock, checkInteger, checkKeys, checkReview, checkSecretVariable,
@@ -283,7 +284,7 @@ export function checkSqlBlock(entry, where, dialect) {
 // matchStatementRule, where * is one value. Every decide of a SQL kind calls it right after its reader and its form
 // checks. The sqlite kind uses it too.
 export function blockedStatement(words, target, dialect) {
-  return blockRefusal(words, target.block, (args, rule) => matchStatementRule(args, rule, dialect));
+  return blockRefusal(words, target.block, (args, rule) => matchStatementRule(args, rule, dialect), (args, rule) => namedStatementWords(args, rule, dialect));
 }
 
 // The warnings of the block list of a target: the word rules that block less than they seem to or nothing
@@ -530,7 +531,7 @@ export function sqlServiceKind(spec) {
       try {
         words = readStatement(input, dialect);
       } catch (err) {
-        return { allowed: false, reason: err.message, short: err.short };
+        return markedWith({ allowed: false, reason: err.message, short: err.short }, () => readerTrace(err));
       }
       const blocked = blockedStatement(words, target, dialect);
       if (blocked !== null) return blocked;
@@ -538,6 +539,8 @@ export function sqlServiceKind(spec) {
       const run = runOf(passed);
       return { ...decision, ...(Object.keys(run).length === 0 ? {} : { run }), argv: words };
     },
+    // The places of the words of a statement in the statement as the log keeps it, whole.
+    wordPlaces: (text) => statementPlaces(text, dialect),
     // The statement the agent sent, as one argument; the password only in the child's environment; the tunnel and the
     // bundle of the extra CAs of the opened entry, none when it has none, and no startup options when its open learned
     // that the pooler refuses them; what the decision said the run needs, which a call that a reviewer allowed never

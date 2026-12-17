@@ -1,5 +1,5 @@
 import {
-  AllowError, isRegexRule, matchNamed, regexSource, ruleWarning,
+  AllowError, isRegexRule, matchNamed, regexSource, ruleWarning, withAt,
 } from '../../allowlist.js';
 
 // The SQL reader: one statement of plain SQL turned into words, or an AllowError for what it cannot judge.
@@ -149,8 +149,19 @@ function refuseComment(dialect, versioned) {
 }
 
 // The words of text. rule is true for a rule of the allow list, where \* and ... are rule words. starts, when given,
-// gets the place in text where each word starts.
+// gets the place in text where each word starts. A refusal gets at, the place where the word that it refuses starts:
+// the last place in starts, as each word gets its place before it is read.
 function scan(text, dialect, rule, starts = []) {
+  try {
+    return scanWords(text, dialect, rule, starts);
+  } catch (err) {
+    if (err instanceof AllowError && err.at === undefined) err.at = starts[starts.length - 1];
+    throw err;
+  }
+}
+
+// The words of text, for scan.
+function scanWords(text, dialect, rule, starts) {
   const words = [];
   let i = 0;
   while (i < text.length) {
@@ -205,7 +216,7 @@ function readWords(text, dialect, rule) {
   if (Buffer.byteLength(text) > MAX_STATEMENT_BYTES) {
     throw new AllowError(`the statement is longer than ${MAX_STATEMENT_BYTES} bytes`, 'statement too long');
   }
-  if (CONTROL.test(text)) throw new AllowError('the statement contains a control character', 'control character');
+  if (CONTROL.test(text)) throw new AllowError('the statement contains a control character', 'control character', text.search(CONTROL));
   const words = scan(text, dialect, rule);
   const semicolon = words.indexOf(';');
   if (semicolon !== -1 && semicolon !== words.length - 1) {
@@ -507,7 +518,7 @@ export function statementTokens(rule, dialect) {
 export function judgeFindings(findings, named) {
   const passed = [];
   for (const finding of findings) {
-    if (!finding.at.every((i) => named[i] === true)) return { refusal: { reason: finding.reason, short: finding.short }, passed };
+    if (!finding.at.every((i) => named[i] === true)) return { refusal: withAt({ reason: finding.reason, short: finding.short }, finding.at), passed };
     passed.push(finding);
   }
   return { refusal: null, passed };

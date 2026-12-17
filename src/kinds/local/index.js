@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  AllowError, allowWarnings, countRules, decide, decideNamed, describeAllow, isRegexRule, plainWordsRefusal, regexSource,
-  splitCommand,
+  AllowError, allowWarnings, countRules, decide, decideNamed, describeAllow, isRegexRule, markedWith, plainWordsRefusal, readerTrace,
+  refusalTrace, regexSource, splitCommand,
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { checkCommand } from '../../paths.js';
+import { commandPlaces } from '../../spans.js';
 import { clip } from '../../text.js';
 import {
   cleanPath, localFolderProblem, localScope, looksSecret, pathsOf, reviewProblem, sessionProtected, wildcardProblem,
@@ -263,31 +264,42 @@ function decideLocal(target, input, env = process.env, platform = process.platfo
       return problem;
     };
     const ruled = decideNamed(tokens, usable, check);
-    if (ruled.allowed) return { allowed: true, rule: ruled.rule, argv: tokens };
+    // The trace of a refusal shown here: the marks of a refusal of characters, none for the checks of a rule, whose
+    // words were filtered.
+    const shownTrace = (shown) => () => refusalTrace(tokens, shown, null);
+    if (ruled.allowed) {
+      // decideNamed saw the usable rules: its index is turned back into the index of the rule in allow.
+      return markedWith({ allowed: true, rule: ruled.rule, argv: tokens }, () => ({ ...ruled.trace, at: usableIndex(target.allow, ruled.trace.at) }));
+    }
     // A command that is not plain goes no further. A rule that named its bad words shows its own refusal first.
     if (plain !== null) {
       const shown = preferred ?? first ?? characters ?? plain;
-      return { allowed: false, reason: shown.reason, short: shown.short };
+      return markedWith({ allowed: false, reason: shown.reason, short: shown.short }, shownTrace(shown));
     }
     // The programs list comes after every rule, and only for a program word that it holds exactly.
     if (listed.includes(tokens[0])) {
       const problem = programsProblem(tokens, paths, target, env, scope);
-      if (problem === null) return { allowed: true, rule: `programs: ${tokens[0]}`, argv: tokens };
+      if (problem === null) return markedWith({ allowed: true, rule: `programs: ${tokens[0]}`, argv: tokens }, () => ({ by: 'programs', at: null, marks: [] }));
       remember(problem);
     }
     const shown = preferred ?? first;
-    if (shown !== null) return { allowed: false, reason: shown.reason, short: shown.short };
+    if (shown !== null) return markedWith({ allowed: false, reason: shown.reason, short: shown.short }, shownTrace(shown));
     if (usable.length === 0 && target.allow.length > 0) {
-      return { allowed: false, reason: 'not on the allowlist for this target', short: 'not on allowlist' };
+      return markedWith({ allowed: false, reason: 'not on the allowlist for this target', short: 'not on allowlist' }, () => ({ by: 'none', at: null, marks: [] }));
     }
     const refusal = unlisted(decide(tokens, usable), tokens[0], listed, usable);
     if (target.review !== true) return refusal;
     const problem = reviewProblem(tokens, target, env, scope);
     return problem === null ? { ...refusal, argv: tokens } : { ...refusal, notReviewed: problem.reason };
   } catch (err) {
-    if (err instanceof AllowError) return { allowed: false, reason: err.message, short: err.short };
+    if (err instanceof AllowError) return markedWith({ allowed: false, reason: err.message, short: err.short }, () => readerTrace(err));
     throw err;
   }
+}
+
+// The index in allow of the rule at index at of the usable rules of allow.
+function usableIndex(allow, at) {
+  return allow.flatMap((rule, i) => (usableRule(rule) ? [i] : []))[at];
 }
 
 export default {
@@ -393,6 +405,7 @@ export default {
   },
   backMessage: 'folder is back',
   decide: decideLocal,
+  wordPlaces: commandPlaces,
   reviewServerCheck(entry, subject) {
     return entry.review.programs.includes(subject.argv[0]);
   },

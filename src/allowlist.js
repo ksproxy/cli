@@ -1,10 +1,13 @@
 import vm from 'node:vm';
 import { clip } from './text.js';
 
+// A refusal of a reader. at, when given, is the index in the text that the reader read of the character it refuses,
+// for the marks of a decision (readerTrace).
 export class AllowError extends Error {
-  constructor(message, short) {
+  constructor(message, short, at) {
     super(message);
     this.short = short;
+    if (at !== undefined) this.at = at;
   }
 }
 
@@ -40,6 +43,8 @@ const PROBES = [...Array.from({ length: 128 }, (_, code) => String.fromCharCode(
 // A regex match runs in this context under a time limit, so that a slow pattern cannot hang the process that decides.
 const matchContext = vm.createContext({ re: null, text: '', jobs: null });
 const matchScript = new vm.Script('re.test(text)');
+// The places of the groups of a match, as JSON made in the context, so that no array of the context comes out.
+const indicesScript = new vm.Script('(() => { const found = re.exec(text); return found === null ? null : JSON.stringify(found.indices); })()');
 const batchScript = new vm.Script("jobs.map(([source, text]) => RegExp('^(?:' + source + ')$').test(text))");
 // The scanner of patternSpans reads these at a position, with the flag y, so that it never copies the rest of the
 // pattern. An escape whose match depends on the text around it: a word boundary, a numbered or a named backreference.
@@ -96,6 +101,126 @@ let longRules = null;
 let namingBudget = null;
 // The ways of naming found during one decide or decideNamed, by rule and command, or null outside them.
 let namingMemo = null;
+// Whether decisions are marked now: true only while marked runs.
+let marking = false;
+// The most marks of one trace.
+const MAX_MARKS = 64;
+// The time limit of the one run that finds the places of the groups of a regex rule that decided, in ms.
+const GROUPS_TIME_MS = 20;
+
+// Runs work, a function that decides, with marking on, and gives what it gives: each decision made during it, by
+// decide, decideNamed, blockRefusal and the decides of the kinds that mark, gets the field trace, { by, at, marks }:
+// by says what decided ('allow', 'block', 'any', 'programs', 'none', 'check' or 'reader'), at is the index of the
+// rule in its list, or null, and marks are the places in the words joined by single spaces, { from, to, role, g? },
+// or a place in the text that the reader read, { c, role }. Every decision is synchronous, so the flag is set for the
+// call alone, and given back after, also when work throws. A decision made with marking off has no trace, and is else
+// the same: test/spans-corpus.test.js proves it.
+export function marked(work) {
+  const outer = marking;
+  marking = true;
+  try {
+    return work();
+  } finally {
+    marking = outer;
+  }
+}
+
+// The decision with the trace that traceOf() gives, while marking is on; else the decision itself.
+export function markedWith(decision, traceOf) {
+  return marking ? { ...decision, trace: traceOf() } : decision;
+}
+
+// A refusal of a check with the indexes of the words it refuses, and the place of the refused character in the first
+// of them, while marking is on; else the refusal itself. null stays null.
+export function withAt(refusal, at, char) {
+  if (!marking || refusal === null) return refusal;
+  return { ...refusal, at, ...(char === undefined ? {} : { char }) };
+}
+
+// The trace of a refusal of a reader: the place of the character it refuses, when the error has one.
+export function readerTrace(err) {
+  return { by: 'reader', at: null, marks: Number.isInteger(err.at) ? [{ c: err.at, role: 'refuse' }] : [] };
+}
+
+// The start of each word in the words joined by single spaces.
+function joinedStarts(words) {
+  let at = 0;
+  return words.map((word) => {
+    const start = at;
+    at += word.length + 1;
+    return start;
+  });
+}
+
+// The marks of the words of a rule that decided: a word that it names gets named, every other word other; both at
+// most MAX_MARKS.
+export function wordMarks(words, named, role = 'match', other = 'wild') {
+  const starts = joinedStarts(words);
+  return words.slice(0, MAX_MARKS).map((word, i) => ({ from: starts[i], to: starts[i] + word.length, role: named[i] === true ? role : other }));
+}
+
+// The marks of the words that a check refuses, at their indexes; with char, only the character at that place of the
+// first of them, one or two units long.
+function refuseMarks(words, at, char) {
+  if (!Array.isArray(at)) return [];
+  const starts = joinedStarts(words);
+  if (char !== undefined) {
+    const from = starts[at[0]] + char;
+    return [{ from, to: from + (words[at[0]].codePointAt(char) > 0xffff ? 2 : 1), role: 'refuse' }];
+  }
+  return at.slice(0, MAX_MARKS).map((i) => ({ from: starts[i], to: starts[i] + words[i].length, role: 'refuse' }));
+}
+
+// The trace of a refusal of a check on the words, made under the rule at index at, or null: the marks of the words it
+// refuses (refuseMarks), none when it gives no indexes.
+export function refusalTrace(words, refusal, at) {
+  return { by: 'check', at, marks: refuseMarks(words, refusal.at, refusal.char) };
+}
+
+// The places [start, end] of the groups of a match of the pattern source, from start to end, on the text: one run of
+// exec with the flag d, under GROUPS_TIME_MS. null when it does not match, does not compile or runs out of time. Run
+// only after a decision, on the rule that made it: it never decides anything.
+export function groupPlaces(source, text) {
+  let pattern;
+  try {
+    pattern = RegExp(`^(?:${source})$`, 'd');
+  } catch {
+    return null;
+  }
+  const result = runWithin(indicesScript, pattern, text, GROUPS_TIME_MS);
+  return typeof result?.value === 'string' ? JSON.parse(result.value).slice(1) : null;
+}
+
+// The marks of the groups of a regex rule that decided on the words: role group with g, the number of the group; a
+// group that took nothing has none.
+function groupMarks(source, words) {
+  const places = groupPlaces(source, words.join(' ')) ?? [];
+  return places.flatMap((place, n) => (place === null || place[0] === place[1] ? [] : [{
+    from: place[0], to: place[1], role: 'group', g: n + 1,
+  }]));
+}
+
+// The marks of a rule that allowed the words: wordMarks of what it names, and for a regex rule the marks of its groups;
+// at most MAX_MARKS. named is null for a rule of decide, which names nothing: a word rule then names its literal words,
+// a regex rule none.
+function ruleMarks(words, rule, named) {
+  if (!isRegexRule(rule)) return wordMarks(words, named ?? literalNamed(matchWords(words, ruleTokens(rule)).literal));
+  return [...wordMarks(words, named ?? []), ...groupMarks(regexSource(rule), words)].slice(0, MAX_MARKS);
+}
+
+// The indexes of literal as one boolean for each index: true at each of them.
+function literalNamed(literal) {
+  const named = [];
+  for (const i of literal) named[i] = true;
+  return named;
+}
+
+// The marks of a block rule that matched the words: for a word rule the words it names (named) as block and the others
+// as wild; for a regex rule, tried as tried, one mark over all the words and the marks of its groups.
+export function blockMarks(words, rule, tried, named) {
+  if (!isRegexRule(rule)) return wordMarks(words, named, 'block');
+  return [{ from: 0, to: words.join(' ').length, role: 'block' }, ...groupMarks(regexSource(tried), words)].slice(0, MAX_MARKS);
+}
 
 export function ruleTokens(rule) {
   return rule.trim().split(/\s+/).filter(Boolean);
@@ -1218,18 +1343,23 @@ export function splitCommand(command) {
   const control = CONTROL_CHAR.exec(command);
   if (control !== null) {
     const refusal = characterRefusal(control[0]);
-    throw new AllowError(refusal.reason, refusal.short);
+    throw new AllowError(refusal.reason, refusal.short, control.index);
   }
   return words;
 }
 
 // The checks of tokenizeSshCommand after the split, in its order, for the words that are not named: each word made
 // only of plain characters, then a first word that does not start with "-". null when they pass.
+// While marking, a refusal has at, the index of the word, and char, the place of the character in it.
 export function plainWordsRefusal(words, named) {
-  const bad = words.find((word, i) => named[i] !== true && !SAFE_TOKEN.test(word));
-  if (bad !== undefined) return characterRefusal([...bad].find((c) => UNSAFE_CHAR.test(c)));
+  const index = words.findIndex((word, i) => named[i] !== true && !SAFE_TOKEN.test(word));
+  if (index !== -1) {
+    const bad = words[index];
+    const ch = [...bad].find((c) => UNSAFE_CHAR.test(c));
+    return withAt(characterRefusal(ch), [index], bad.indexOf(ch));
+  }
   if (named[0] !== true && words[0]?.startsWith('-')) {
-    return { reason: 'command may not start with "-"', short: 'starts with "-"' };
+    return withAt({ reason: 'command may not start with "-"', short: 'starts with "-"' }, [0], 0);
   }
   return null;
 }
@@ -1240,11 +1370,12 @@ export function checkRawSshCommand(command) {
     throw new AllowError(`command is longer than ${MAX_BYTES} bytes`, 'command too long');
   }
   if (command.trim() === '') throw new AllowError('command is empty', 'empty command');
-  if (command.includes('\u0000')) throw new AllowError('command contains a NUL byte', 'control character');
-  if (/[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/.test(command)) {
-    throw new AllowError('command contains a control character', 'control character');
+  if (command.includes('\u0000')) throw new AllowError('command contains a NUL byte', 'control character', command.indexOf('\u0000'));
+  const control = CONTROL_CHAR.exec(command);
+  if (control !== null) throw new AllowError('command contains a control character', 'control character', control.index);
+  if (command.trimStart().startsWith('-')) {
+    throw new AllowError('command may not start with "-"', 'starts with "-"', command.length - command.trimStart().length);
   }
-  if (command.trimStart().startsWith('-')) throw new AllowError('command may not start with "-"', 'starts with "-"');
   return command;
 }
 
@@ -1287,18 +1418,32 @@ function asDecision(slow, long, work) {
 }
 
 // match(args, rule) says whether one rule matches; a kind whose words need their own matching passes its own.
+// The trace of "any" and of no rule.
+const ANY_TRACE = () => ({ by: 'any', at: null, marks: [] });
+const NONE_TRACE = () => ({ by: 'none', at: null, marks: [] });
+
+// match(args, rule) says whether one rule matches; a kind whose words need their own matching passes its own. While
+// marking, an allowed decision has the trace of the rule, with the marks of ruleMarks for the matcher of this file
+// and none for a matcher of a kind, whose words this file does not know.
 export function decide(args, allow, match = matchRule) {
-  if (allow === 'any') return { allowed: true, rule: 'any' };
+  if (allow === 'any') return markedWith({ allowed: true, rule: 'any' }, ANY_TRACE);
   const slow = [];
   const long = [];
   const rule = asDecision(slow, long, () => allow.find((r) => match(args, r)));
-  if (rule !== undefined) return { allowed: true, rule };
+  if (rule !== undefined) {
+    return markedWith({ allowed: true, rule }, () => ({ by: 'allow', at: allow.indexOf(rule), marks: match === matchRule ? ruleMarks(args, rule, null) : [] }));
+  }
   return unmatchedRefusal(allow, slow, long);
+}
+
+// unmatchedDecision, with the trace of no rule while marking.
+function unmatchedRefusal(allow, slow, long) {
+  return markedWith(unmatchedDecision(allow, slow, long), NONE_TRACE);
 }
 
 // The refusal when no rule of the list matched: a regex rule that ran out of time, a regex rule whose naming used up
 // the count, an empty list, or not on the list.
-function unmatchedRefusal(allow, slow, long) {
+function unmatchedDecision(allow, slow, long) {
   const listed = `not on the allowlist for this target. Allowed: ${describeAllow(allow)}`;
   if (slow.length > 0) {
     const [{ rule, naming }] = slow;
@@ -1351,48 +1496,65 @@ function checked(check, args, named, rule) {
 // naming, 0, 1, 2 and on, until null. A way whose check refuses is passed over, since a later way or rule may name the
 // thing; the first such refusal is given when no rule allows the command. A match that gives the same booleans again
 // ends the ways of that rule.
+// While marking, the decision has a trace: the rule that allowed, with the marks of what its way names (ruleMarks);
+// for a refusal of the check, by 'check', the rule whose way gave it (null when no rule matched) and the marks of the
+// words it refuses (refuseMarks); for no rule, by 'none'.
 export function decideNamed(args, allow, check, match = matchNamed) {
   const none = args.map(() => false);
+  const checkTrace = (refusal, at) => () => refusalTrace(args, refusal, at);
   if (allow === 'any') {
     const refusal = checked(check, args, none, null);
-    return refusal === null ? { allowed: true, rule: 'any' } : refused(refusal);
+    return refusal === null ? markedWith({ allowed: true, rule: 'any' }, ANY_TRACE) : markedWith(refused(refusal), checkTrace(refusal, null));
   }
   const slow = [];
   const long = [];
   let first = null;
+  let firstAt = null;
+  let index = -1;
+  let allowedNamed = null;
   const allowedBy = asDecision(slow, long, () => {
     for (const rule of allow) {
+      index += 1;
       let previous = null;
       for (let way = 0; way < MAX_WAYS; way += 1) {
         const named = match(args, rule, way);
         if (named === null || (previous !== null && named.every((n, i) => n === previous[i]))) break;
         previous = named;
         const refusal = checked(check, args, named, rule);
-        if (refusal === null) return rule;
-        first ??= refusal;
+        if (refusal === null) {
+          allowedNamed = named;
+          return rule;
+        }
+        if (first === null) {
+          first = refusal;
+          firstAt = index;
+        }
       }
     }
     return null;
   });
-  if (allowedBy !== null) return { allowed: true, rule: allowedBy };
+  if (allowedBy !== null) {
+    return markedWith({ allowed: true, rule: allowedBy }, () => ({ by: 'allow', at: index, marks: ruleMarks(args, allowedBy, allowedNamed) }));
+  }
   const refusal = first ?? checked(check, args, none, null);
   if (refusal === null) return unmatchedRefusal(allow, slow, long);
+  const trace = checkTrace(refusal, firstAt);
   // A regex rule that was too slow to match or to name, or too long or too open to name its words: the refusal says so.
   if (slow.length > 0) {
-    return refused({
+    return markedWith(refused({
       ...refusal,
       reason: `${refusal.reason}. The rule ${clip(slow[0].rule, 64)} was too slow on this command, so it named nothing`,
       short: TOO_SLOW_SHORT,
-    });
+    }), trace);
   }
   if (long.length > 0) {
-    return refused({
+    return markedWith(refused({
       ...refusal,
       reason: `${refusal.reason}. The rule ${clip(long[0], 64)} is too long or too open to name its words on this command, so it named nothing`,
       short: TOO_LONG_SHORT,
-    });
+    }), trace);
   }
-  return refused(refusal);
+  return markedWith(refused(refusal), trace);
 }
 
 // A word rule as the simplest command it allows: literals as written, \* as *, each * as sample, ... left out. null
