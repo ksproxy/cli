@@ -163,6 +163,8 @@ How to read the diagrams:
 - [src/web/page/run.js](#srcwebpagerunjs)
 - [src/web/page/theme.js](#srcwebpagethemejs)
 - [src/web/page/theme-init.js](#srcwebpagetheme-initjs)
+- [src/web/page/panels.js](#srcwebpagepanelsjs)
+- [src/web/page/rule-parts.js](#srcwebpagerule-partsjs)
 - [src/web/page/app.js](#srcwebpageappjs)
 - [src/web/page/pretty.js](#srcwebpageprettyjs)
 - [src/web/page/json-view.js](#srcwebpagejson-viewjs)
@@ -22297,7 +22299,7 @@ flowchart TD
 
 ## src/web/page/run.js
 
-Joins the stream, the store, the views and the nodes. `start` gives the page its life from what the browser gives (the document, the address, the history, the storage of the tab, fetch, timers, the clock and the clipboard), so that a test can give a stand-in for each. `takeKey` takes the key from `#k=KEY` in the address, cleans the address at once (replaceState), keeps the key in the storage of the tab and gives it back; with no key in the address it reads the storage. The key goes in the Authorization header: it is in no cookie. The theme is the one cookie of the page (`theme.js`: `themeStore`, `readTheme`, `nextTheme`; `theme-init.js` sets it before the first draw): the button in the top bar goes System, Light, Dark; Light and Dark set `data-theme` on the root, and System removes it, so that the setting of the system decides. `newUi` is what the person chose (`settingsView`, `table` or `json`, the view of Settings on Targets, one choice for the page that stays while it is open, set by the buttons with `data-act` `settings-view`; `noHold` is a table that nothing holds; `page` and `anchor` are the page of the log table). The stream is read to its end: whole lines go to the store, the page is drawn, and the table takes what waited when it is time (`tick`). When the stream ends after `stopping` the message says that start has ended; else it says that the page is not reached and a new try follows after `retryAfter` (1, 2, 4 seconds up to 30); `401` says that a key is needed and `429` says too many tabs. Every draw ends with `syncPopup`: the popup is a native dialog, opened with `showModal` when there is a record to show and closed when there is none. One listener of each kind on the document: a click on a row (of any screen with the log table) opens the popup at once and reads the whole record (`openRow`); the popup closes (`closePopup`) by its X, by a click on the dialog itself (the backdrop; a click on what is in it does not), by Escape, and by a `close` of the dialog that the browser did alone (that event does not rise, so it is caught on the way down); the focus goes back to the row, and the table takes the lines that waited. The previous and next buttons, and a choice of the page dropdown, go to a page (`goPage`): a page that is not held yet, or in part, first reads older lines (`older`, once: GET `/api/log` from the place of `olderOf`, `addOlder`; none new means no older ones), and a page after the first is anchored to the key of its row (`startOf` of `pager.js`) so that its rows do not move when new lines come. A search, a filter or a change of screen goes back to page 1 (`firstPage`). Copy writes to the clipboard, the search changes what is shown, a dropdown opens, moves and chooses by the pointer and by the keys (`comboAct`, `choose`, `choicesOf` and `setFilter`; `ui.menu` is the open list, `{ id, active, typed, at }`, and a click anywhere else, Escape, Tab and a change of screen close it), the key / goes to the search, Escape in a search field empties it (there is no Clear), and the pointer, the focus or the scroll (down or sideways) in the table, or an open popup, holds the new lines back. `COPIED_MS`, `PICTURE_MS`, `REFRESH_MS`, `RETRY_MS` and `RETRY_MAX_MS` are the times.
+Joins the stream, the store, the views and the nodes. `start` gives the page its life from what the browser gives (the document, the address, the history, the storage of the tab, fetch, timers, the clock and the clipboard), so that a test can give a stand-in for each. `takeKey` takes the key from `#k=KEY` in the address, cleans the address at once (replaceState), keeps the key in the storage of the tab and gives it back; with no key in the address it reads the storage. The key goes in the Authorization header: it is in no cookie. The theme is the one cookie of the page (`theme.js`: `themeStore`, `readTheme`, `nextTheme`; `theme-init.js` sets it before the first draw): the button in the top bar goes System, Light, Dark; Light and Dark set `data-theme` on the root, and System removes it, so that the setting of the system decides. `newUi` is what the person chose (`settingsView`, `table` or `json`, the view of Settings on Targets, one choice for the page that stays while it is open, set by the buttons with `data-act` `settings-view`; `noHold` is a table that nothing holds; `page` and `anchor` are the page of the log table). The stream is read to its end: whole lines go to the store, the page is drawn, and the table takes what waited when it is time (`tick`). When the stream ends after `stopping` the message says that start has ended; else it says that the page is not reached and a new try follows after `retryAfter` (1, 2, 4 seconds up to 30); `401` says that a key is needed and `429` says too many tabs. Every draw ends with `syncPopup`: the popup is a native dialog, opened with `showModal` when there is a record to show and closed when there is none. One listener of each kind on the document: a click on a row (of any screen with the log table) opens the popup at once and reads the whole record (`openRow`); the popup closes (`closePopup`) by its X, by a click on the dialog itself (the backdrop; a click on what is in it does not), by Escape, and by a `close` of the dialog that the browser did alone (that event does not rise, so it is caught on the way down); the focus goes back to the row, and the table takes the lines that waited. The previous and next buttons, and a choice of the page dropdown, go to a page (`goPage`): a page that is not held yet, or in part, first reads older lines (`older`, once: GET `/api/log` from the place of `olderOf`, `addOlder`; none new means no older ones), and a page after the first is anchored to the key of its row (`startOf` of `pager.js`) so that its rows do not move when new lines come. A search, a filter or a change of screen goes back to page 1 (`firstPage`). Copy writes to the clipboard, the search changes what is shown, a dropdown opens, moves and chooses by the pointer and by the keys (`comboAct`, `choose`, `choicesOf` and `setFilter`; `ui.menu` is the open list, `{ id, active, typed, at }`, and a click anywhere else, Escape, Tab and a change of screen close it), the key / goes to the search, Escape in a search field empties it (there is no Clear), and the pointer, the focus or the scroll (down or sideways) in the table, or an open popup, holds the new lines back. `COPIED_MS`, `PICTURE_MS`, `REFRESH_MS`, `RETRY_MS` and `RETRY_MAX_MS` are the times. `PHONE` is the media query of a phone (at most 480 px wide), asked once at the start: it decides which panels of the left column start closed (see `panels.js`).
 
 ```mermaid
 flowchart TD
@@ -22358,6 +22360,36 @@ flowchart TD
     G1["the page is loading"] --> G2{"the cookie ksproxy-theme is light or dark?"}
     G2 -->|"yes"| G3["data-theme on the root"]
     G2 -->|"no"| G4["nothing: the setting of the system decides"]
+```
+
+## src/web/page/panels.js
+
+Which panels of the left column are folded, kept in one cookie like the theme. `groupKey` is the key of a project group: a short hash of its name, so no project name is in the cookie. `newPanels` is the empty state `{ c, o }` (keys the owner folded, keys the owner opened). `readPanels` reads the cookie `ksproxy-panels` (`c:KEY.o:KEY`, at most `MAX_ITEMS` keys; a garbled value gives the empty state), `panelText` and `cookieOf` write it back (one year, `Path=/`, `SameSite=Strict`; empty state removes it). `isOpen` says if a panel is open: what the owner chose, else open, except on a phone, where `PHONE_CLOSED` (settings, secrets) start closed. `toggled` gives the state after a click. `panelStore` is the page's get and set on a document; a browser with no cookie keeps the state for the page only. The server never reads the cookie.
+
+```mermaid
+flowchart TD
+    G1["isOpen of a key"] --> G2{"the owner chose it?"}
+    G2 -->|"yes"| G3["that choice"]
+    G2 -->|"no"| G4{"phone and the key in PHONE_CLOSED?"}
+    G4 -->|"yes"| G5["closed"]
+    G4 -->|"no"| G6["open"]
+    T1["toggled of a key"] --> T2["the other state, written as an owner choice"]
+    T2 --> T3["cookieOf: the keys c: and o:, at most MAX_ITEMS"]
+```
+
+## src/web/page/rule-parts.js
+
+The parts of a rule for the Rules panel. `ruleParts` splits the text of a rule as rules are read: a rule that starts with `regex(` and ends with `)` is one part (regex); otherwise the words are split on spaces, `*` is wild, `...` as the last word is rest, and every other word is plain. Nothing of the text changes but the space between words.
+
+```mermaid
+flowchart TD
+    R1["ruleParts of a rule text"] --> R2{"starts with regex( and ends with )?"}
+    R2 -->|"yes"| R3["one part: regex"]
+    R2 -->|"no"| R4["split on spaces"]
+    R4 --> R5{"each word"}
+    R5 -->|"*"| R6["wild"]
+    R5 -->|"... and last"| R7["rest"]
+    R5 -->|"other"| R8["plain"]
 ```
 
 ## src/web/page/app.js
