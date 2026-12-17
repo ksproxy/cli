@@ -456,10 +456,7 @@ export function secrets(model) {
     title('secrets', stat(String(all.length)), missing === 0 ? null : stat(`${missing} ${WORDS.secret.missing}`, 'denied'), unused === 0 ? null : stat(`${unused} ${WORDS.secret.notUsed}`, 'warn')),
     panel('table',
       ['div', { class: 'bar' }, searchBox('secrets', ui.search.secrets),
-        filterGroup(
-          filterBox('secret-state', c.state, ui.secretFilters.state, [WORDS.secret.set, WORDS.secret.missing, WORDS.secret.notUsed]),
-          filterBox('secret-project', WORDS.filters.project, ui.secretFilters.project, data.names),
-        )],
+        filterGroup(filterBox(model, 'secret-state'), filterBox(model, 'secret-project'))],
       ['div', { class: 'logbox' }, ['table', { class: 'secrets' },
         ['thead', ['tr', ...[c.name, c.state, c.source, c.since, c.usedBy].map((label) => ['th', {}, label])]],
         ['tbody', ...rows.map((row) => ['tr', { key: row.key, class: row.key === ui.secret ? 'sel' : null, 'data-act': 'secret', 'data-key': row.key, tabindex: 0 },

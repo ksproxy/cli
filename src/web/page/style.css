@@ -1,4 +1,7 @@
-/* The page of ksproxy start --web. Light and dark by the setting of the system, no animation, and it works at 375 px. */
+/* The page of ksproxy start --web. It stands on Pico CSS (vendor/pico.min.css, loaded before this file): this file sets
+   Pico's custom properties for the colours, fonts and spacings, so that the elements Pico styles (buttons, fields,
+   tables, links, headings) look like the rest of the page, and adds the rules of the page itself. Light and dark follow
+   the setting of the system, as in Pico: the same selectors, so the values here win. No animation, and it works at 375 px. */
 :root {
   --bg: #edf1f2;
   --panel: #fdfefe;
@@ -18,6 +21,7 @@
   --warn-line: #e9b98a;
   --warn-text: #5c2500;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --sans: ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -42,22 +46,77 @@
   }
 }
 
+/* Pico's properties, from ours. :root:root is as strong as the selectors of Pico for light and for dark, and comes later. */
+:root:root {
+  --pico-font-family: var(--sans);
+  --pico-font-family-monospace: var(--mono);
+  --pico-line-height: 1.5;
+  --pico-border-width: 1px;
+  --pico-outline-width: 0;
+  --pico-transition: 0s;
+  /* Fields and buttons are 44 px high: one line of 15 px text, 10 px above and below, and the border. */
+  --pico-form-element-spacing-vertical: 10px;
+  --pico-form-element-spacing-horizontal: 14px;
+  --pico-background-color: var(--bg);
+  --pico-color: var(--text);
+  --pico-muted-color: var(--muted);
+  --pico-muted-border-color: var(--line);
+  --pico-h1-color: var(--text);
+  --pico-h2-color: var(--text);
+  --pico-h3-color: var(--text);
+  --pico-primary: var(--blue);
+  --pico-primary-hover: var(--blue);
+  --pico-primary-underline: transparent;
+  --pico-primary-hover-underline: var(--blue);
+  --pico-primary-focus: transparent;
+  /* The buttons of the page are plain: the colour of a panel, a line round them; the hover is the colour of a chosen line. */
+  --pico-primary-background: var(--panel);
+  --pico-primary-border: var(--muted);
+  --pico-primary-inverse: var(--text);
+  --pico-primary-hover-background: var(--sel);
+  --pico-primary-hover-border: var(--text);
+  --pico-form-element-background-color: var(--panel);
+  --pico-form-element-active-background-color: var(--panel);
+  --pico-form-element-border-color: var(--muted);
+  --pico-form-element-active-border-color: var(--text);
+  --pico-form-element-color: var(--text);
+  --pico-form-element-focus-color: transparent;
+  --pico-form-element-placeholder-color: var(--muted);
+  --pico-card-background-color: var(--panel);
+  --pico-card-border-color: var(--line);
+  --pico-card-box-shadow: none;
+  --pico-table-border-color: var(--line);
+  --pico-dropdown-background-color: var(--panel);
+  --pico-dropdown-border-color: var(--muted);
+  --pico-dropdown-color: var(--text);
+  --pico-dropdown-hover-background-color: var(--sel);
+}
+
+/* Pico sets the size of the text of the page from the width of the screen: here it is 15 px, so a rem is 15 px. */
+html { font-size: 15px; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 ui-sans-serif, system-ui, 'Segoe UI', sans-serif; }
-button, select, input { font: inherit; color: inherit; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); }
+button, input { font: inherit; }
+/* Pico gives a button and a field a space below: the page spaces its boxes with gap. */
+button[type], input[type] { margin: 0; }
 button { cursor: pointer; }
 a { color: var(--blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
-h1, h2, h3, p { margin: 0; }
+h1, h2, h3, p, section, table, pre { margin: 0; }
 .mono, pre, td { font-family: var(--mono); }
+/* Pico gives its own look to text in a pre; the page has its own. */
+pre { padding: 0; background: none; color: inherit; font-size: inherit; line-height: inherit; }
 
+/* The bar at the top is dark in light and in dark. Pico's nav is a flex box with margins that pull its links out: not here. */
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 0 16px; background: var(--top); color: var(--top-text); }
 .brand { font: 700 18px var(--mono); padding: 14px 0; }
-.top nav { display: flex; flex-wrap: wrap; gap: 4px; }
-.top a { color: var(--top-text); padding: 14px 14px; }
+.top nav { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; }
+.top a { display: block; margin: 0; border-radius: 0; color: var(--top-text); padding: 14px 14px; text-decoration: none; }
+.top a:hover { text-decoration: underline; }
 .top a.on { background: var(--bg); color: var(--text); font-weight: 600; }
 
-main { max-width: 1376px; margin: 0 auto; padding: 24px 16px 32px; display: flex; flex-direction: column; gap: 24px; }
+.app > main { max-width: 1376px; margin: 0 auto; padding: 24px 16px 32px; display: flex; flex-direction: column; gap: 24px; }
 .banner { padding: 10px 16px; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); font-weight: 600; }
 
 .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; }
@@ -77,7 +136,7 @@ h1 { font-size: 34px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02
 .list .searchbox { flex: none; }
 .cols > .panel { min-width: 0; }
 
-.panel { background: var(--panel); border: 1px solid var(--line); min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--pico-border-radius); min-width: 0; }
 .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 h2 { font-size: 18px; font-weight: 650; }
 .head .mono, .head .kind, .since { color: var(--muted); font-size: 13px; }
@@ -126,13 +185,28 @@ h2 { font-size: 18px; font-weight: 650; }
 /* A field with a magnifier inside, and one box with a funnel that holds the choices. */
 .searchbox { position: relative; display: flex; flex: 1 1 200px; min-width: 0; align-items: center; }
 .searchbox .icon { position: absolute; left: 12px; pointer-events: none; color: var(--muted); }
-.search { flex: 1; min-width: 0; height: 44px; padding: 0 12px 0 40px; background: var(--panel); border: 1px solid var(--muted); }
-.filters { display: flex; flex: 0 1 auto; flex-wrap: nowrap; align-items: center; min-width: 0; height: 44px; padding-left: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--muted); }
-.filters > .icon { margin-right: 4px; color: var(--muted); }
-.pick { position: relative; display: flex; align-items: center; min-width: 0; }
-.pick .icon { position: absolute; right: 8px; pointer-events: none; }
-.filter { appearance: none; min-width: 0; width: 120px; height: 44px; padding: 0 28px 0 8px; background: transparent; border: 0; border-radius: 0; }
-.filter option { background: var(--panel); color: var(--text); }
+.searchbox .search { flex: 1; min-width: 0; height: 44px; margin: 0; padding: 0 12px 0 40px; border-radius: var(--pico-border-radius); }
+/* The filter box: a funnel and the dropdowns in one line, with one border. Pico gives a group (role group) a full width and joined corners: not here. */
+.filters { display: flex; flex: 0 1 auto; flex-wrap: nowrap; align-items: center; width: auto; min-width: 0; height: 44px; margin: 0; padding-left: 12px; background: var(--panel); border-radius: var(--pico-border-radius); box-shadow: inset 0 0 0 1px var(--muted); }
+.filters > .icon { flex: none; margin-right: 4px; color: var(--muted); }
+.filters > .dd { flex: 0 1 auto; width: 128px; border-radius: 0; }
+.filters > .dd + .dd { border-left: 1px solid var(--line); }
+/* Our dropdown (dropdown.js): a button with the value, an optional pill and a chevron, and a list under it. The look of a field of Pico. */
+.dd { position: relative; display: flex; min-width: 0; }
+.combo { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-width: 0; min-height: 44px; margin: 0; padding: 0 10px 0 12px; background: var(--pico-form-element-background-color); border: 1px solid var(--pico-form-element-border-color); border-radius: var(--pico-border-radius); color: var(--pico-form-element-color); font-weight: 400; text-align: left; }
+.combo:hover { background: var(--sel); }
+.combo[aria-expanded='true'] { border-color: var(--text); }
+.combo .val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.combo.set .val { font-weight: 600; }
+.combo .icon { color: var(--muted); }
+.pill { flex: none; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--blue); color: var(--panel); font-size: 12px; font-weight: 600; line-height: 18px; text-align: center; }
+.filters .combo { border: 0; border-radius: 0; background: transparent; }
+.filters .combo:hover { background: var(--sel); }
+.dd-list { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 100%; width: max-content; max-width: min(360px, 90vw); max-height: 40vh; overflow: auto; padding: 4px 0; background: var(--pico-dropdown-background-color); border: 1px solid var(--pico-dropdown-border-color); border-radius: var(--pico-border-radius); box-shadow: var(--pico-dropdown-box-shadow); color: var(--pico-dropdown-color); font-size: 14px; }
+.opt { display: block; min-height: 36px; padding: 0 12px; overflow: hidden; line-height: 36px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.opt:hover, .opt.active { background: var(--pico-dropdown-hover-background-color); }
+.opt.active { box-shadow: inset 3px 0 0 var(--blue); }
+.opt[aria-selected='true'] { font-weight: 600; }
 /* Buttons that are icons: at least 44 by 44 px, the colour of the text around them, a visible focus. */
 .iconbutton { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 10px; background: var(--panel); color: var(--text); border: 1px solid var(--muted); }
 .iconbutton.wide { padding: 0 14px; }
@@ -147,7 +221,7 @@ table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13
 table.log { font-family: var(--mono); }
 table.log, table.secrets, table.net { min-width: 720px; }
 th { font-family: ui-sans-serif, system-ui, 'Segoe UI', sans-serif; position: sticky; top: 0; z-index: 1; height: 40px; padding: 0 8px; text-align: left; white-space: nowrap; font-weight: 600; font-size: 14px; color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line); }
-td { height: 32px; padding: 0 8px; white-space: nowrap; line-height: 32px; border-bottom: 1px solid var(--line); }
+td { height: 32px; padding: 0 8px; background: transparent; color: inherit; font-weight: inherit; white-space: nowrap; line-height: 32px; border-bottom: 1px solid var(--line); }
 tr { height: 32px; }
 /* Time, Kind, Status and Duration have a fixed width; Name is as wide as its longest text, and Command takes the rest. */
 th.time, td.time { width: 84px; min-width: 84px; max-width: 84px; }
@@ -213,9 +287,10 @@ h3 { font: 700 14px var(--mono); padding: 12px 12px 4px; }
   .action { grid-template-columns: minmax(0, 1fr); }
   /* The whole table scrolls sideways at 375 px: Time and Kind are there first. */
   th, td { padding: 0 4px; }
-  .filters { flex: 1 1 100%; }
-  .filter { flex: 1; width: auto; }
-  .pick { flex: 1; }
+  .filters { flex: 1 1 100%; padding-left: 8px; }
+  .filters > .dd { flex: 1 1 0; width: auto; }
+  .combo { gap: 2px; padding: 0 6px 0 8px; }
+  .opt { min-height: 44px; line-height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

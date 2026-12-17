@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COPIED_MS, PICTURE_MS, REFRESH_MS, retryAfter, start, takeKey } from '../src/web/page/run.js';
 import { FLUSH_MS } from '../src/web/page/store.js';
+import { TYPE_MS } from '../src/web/page/dropdown.js';
 import { FakeDocument, fakeClock, nodesWhere } from './page-dom.js';
 import { NOW, call, logOf, manyProjects, noProject, oneProject, recordOf } from './page-world.js';
 
@@ -319,17 +320,22 @@ test('the search and the filters: typing keeps the field, Escape empties the sea
   assert.equal(w.doc.body.find('[data-act="search"]'), field);
   typed('ttl');
   assert.equal(rowsOf(w.doc).length, 1);
+  // A choice with the pointer: the button opens the list, an option of it chooses.
   const filter = (name, value) => {
-    const select = where(w.doc, 'data-field', name)[0];
-    select.valueText = value;
-    w.doc.fire('change', select);
+    click(w.doc, where(w.doc, 'data-combo', name).find((n) => n.tagName === 'BUTTON'));
+    click(w.doc, where(w.doc, 'data-act', 'option').find((n) => n.getAttribute('data-value') === value));
   };
   filter('project', 'default');
   assert.equal(rowsOf(w.doc).length, 0);
   // There is no Clear button: the first choice of a filter, its name, means all.
   assert.equal(where(w.doc, 'data-act', 'clear').length, 0);
-  assert.equal(where(w.doc, 'data-field', 'project')[0].childNodes[0].textContent, 'Project');
-  filter('project', '');
+  const button = () => where(w.doc, 'data-combo', 'project').find((n) => n.tagName === 'BUTTON');
+  assert.equal(button().textContent, 'default');
+  click(w.doc, button());
+  assert.equal(where(w.doc, 'data-act', 'option')[0].textContent, 'Project');
+  click(w.doc, where(w.doc, 'data-act', 'option')[0]);
+  assert.equal(button().textContent, 'Project');
+  assert.equal(w.doc.activeElement, button());
   assert.equal(rowsOf(w.doc).length, 1);
   // Escape in the search field empties it, and only that.
   assert.equal(w.doc.fire('keydown', field, { key: 'Escape' }).defaultPrevented, false);
@@ -358,7 +364,7 @@ test('the search and the filters: typing keeps the field, Escape empties the sea
   assert.equal(slash.defaultPrevented, true);
   assert.equal(w.doc.activeElement, field);
   w.doc.activeElement = null;
-  for (const tagName of ['INPUT', 'SELECT', 'TEXTAREA']) assert.equal(w.doc.fire('keydown', { tagName }, { key: '/' }).defaultPrevented, false);
+  for (const tagName of ['INPUT', 'TEXTAREA']) assert.equal(w.doc.fire('keydown', { tagName }, { key: '/' }).defaultPrevented, false);
   assert.equal(w.doc.fire('keydown', w.doc.body, { key: 'a' }).defaultPrevented, false);
   assert.equal(w.doc.activeElement, null);
   // Targets and Secrets have the same field, with their own text.
@@ -372,17 +378,11 @@ test('the search and the filters: typing keeps the field, Escape empties the sea
   secrets.valueText = 'crm';
   w.doc.fire('input', secrets);
   assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-act') === 'secret').length, 1);
-  const state = where(w.doc, 'data-field', 'secret-state')[0];
-  state.valueText = 'missing';
-  w.doc.fire('change', state);
+  filter('secret-state', 'missing');
   assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-act') === 'secret').length, 0);
-  const secretProject = where(w.doc, 'data-field', 'secret-project')[0];
-  secretProject.valueText = 'default';
-  w.doc.fire('change', secretProject);
-  for (const [select, value] of [[state, ''], [secretProject, '']]) {
-    select.valueText = value;
-    w.doc.fire('change', select);
-  }
+  filter('secret-project', 'default');
+  filter('secret-state', '');
+  filter('secret-project', '');
   assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-act') === 'secret').length, 1);
   w.doc.fire('keydown', secrets, { key: 'Escape' });
   assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-act') === 'secret').length, 5);
@@ -760,4 +760,163 @@ test('a line opened under the fold is brought into view once, as far as needed; 
   click(w.doc, fake);
   assert.deepEqual(order, [{ block: 'nearest' }]);
   [proto.getBoundingClientRect, proto.scrollIntoView] = originals;
+});
+
+// ------------------------------------------------------------------------------------------------------ the dropdowns
+
+const combo = (w, id) => where(w.doc, 'data-combo', id).find((n) => n.tagName === 'BUTTON');
+const keyOn = (w, id, key, extra = {}) => w.doc.fire('keydown', combo(w, id), { key, ...extra });
+const menuOf = (w) => w.app.model().ui.menu;
+const optionNodes = (w) => where(w.doc, 'data-act', 'option');
+
+test('the keys on a dropdown: open, move, choose, close, and the browser is told to leave the keys alone', async () => {
+  const w = await live(manyProjects());
+  assert.equal(menuOf(w), null);
+  // A closed list opens on the chosen value; nothing else happens to the page.
+  const down = keyOn(w, 'project', 'ArrowDown');
+  assert.equal(down.defaultPrevented, true);
+  assert.deepEqual(menuOf(w), { id: 'project', active: 0, typed: '', at: 0 });
+  assert.equal(combo(w, 'project').getAttribute('aria-expanded'), 'true');
+  assert.equal(optionNodes(w).length, 4);
+  assert.equal(optionNodes(w)[0].scrolledIntoView.length, 1);
+  keyOn(w, 'project', 'ArrowDown');
+  keyOn(w, 'project', 'ArrowDown');
+  assert.equal(combo(w, 'project').getAttribute('aria-activedescendant'), 'dd-project-2');
+  const active = where(w.doc, 'data-active', '');
+  assert.deepEqual(active.map((n) => n.textContent), ['default']);
+  assert.deepEqual(active[0].scrolledIntoView, [{ block: 'nearest' }]);
+  keyOn(w, 'project', 'ArrowUp');
+  keyOn(w, 'project', 'End');
+  assert.equal(menuOf(w).active, 3);
+  keyOn(w, 'project', 'Home');
+  assert.equal(menuOf(w).active, 0);
+  keyOn(w, 'project', 'ArrowDown');
+  keyOn(w, 'project', 'ArrowDown');
+  // Enter chooses and closes; the filter is the page's filter, and the button keeps the focus.
+  const enter = keyOn(w, 'project', 'Enter');
+  assert.equal(enter.defaultPrevented, true);
+  assert.equal(menuOf(w), null);
+  assert.equal(w.app.model().ui.filters.project, 'default');
+  assert.equal(rowsOf(w.doc).length, 2);
+  assert.equal(combo(w, 'project').textContent, 'default');
+  assert.equal(optionNodes(w).length, 0);
+  // Space opens on the chosen value and chooses.
+  keyOn(w, 'project', ' ');
+  assert.equal(menuOf(w).active, 2);
+  keyOn(w, 'project', 'Home');
+  keyOn(w, 'project', ' ');
+  assert.equal(w.app.model().ui.filters.project, '');
+  assert.equal(rowsOf(w.doc).length, 6);
+  // The same on the filters of the other screens.
+  keyOn(w, 'status', 'ArrowDown');
+  assert.equal(menuOf(w).id, 'status');
+  keyOn(w, 'status', 'End');
+  keyOn(w, 'status', 'Enter');
+  assert.equal(w.app.model().ui.filters.status, 'ok');
+});
+
+test('Escape closes an open list and nothing else; Tab closes it and the browser moves the focus; a closed list leaves both keys to the page', async () => {
+  const w = await live(manyProjects());
+  w.app.model().ui.selected = 'billing 1:1:100';
+  keyOn(w, 'name', 'ArrowDown');
+  const escape = keyOn(w, 'name', 'Escape');
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(menuOf(w), null);
+  assert.equal(w.app.model().ui.selected, 'billing 1:1:100');
+  assert.equal(w.app.model().ui.filters.name, '');
+  // Closed: Escape is the page's Escape, which closes the line that is open.
+  const again = keyOn(w, 'name', 'Escape');
+  assert.equal(again.defaultPrevented, false);
+  assert.equal(w.app.model().ui.selected, null);
+  keyOn(w, 'status', 'ArrowDown');
+  keyOn(w, 'status', 'ArrowDown');
+  const tab = keyOn(w, 'status', 'Tab');
+  assert.equal(tab.defaultPrevented, false);
+  assert.equal(menuOf(w), null);
+  assert.equal(w.app.model().ui.filters.status, '');
+  assert.equal(keyOn(w, 'status', 'Tab').defaultPrevented, false);
+  // A key that is not for the dropdown does what it does for the page: the key / goes to the search field.
+  assert.equal(keyOn(w, 'status', 'Shift').defaultPrevented, false);
+  assert.equal(keyOn(w, 'status', 'a', { ctrlKey: true }).defaultPrevented, false);
+  const slash = keyOn(w, 'status', '/');
+  assert.equal(slash.defaultPrevented, true);
+  assert.equal(w.doc.activeElement, w.doc.body.find('[data-act="search"]'));
+  assert.equal(menuOf(w), null);
+  // Enter on another button of the page (Pause) is not a key of a dropdown.
+  assert.equal(w.doc.fire('keydown', where(w.doc, 'data-act', 'pause')[0], { key: 'Enter' }).defaultPrevented, false);
+});
+
+test('type-ahead on the button: letters open the list on the option, letters in time go together, and after a pause they start again', async () => {
+  const w = await live(manyProjects());
+  keyOn(w, 'project', 'd');
+  assert.equal(menuOf(w).active, 2);
+  assert.equal(menuOf(w).typed, 'd');
+  keyOn(w, 'project', 'x');
+  assert.equal(menuOf(w).active, 2);
+  assert.equal(menuOf(w).typed, 'dx');
+  await w.clock.advance(TYPE_MS);
+  keyOn(w, 'project', 's');
+  assert.equal(menuOf(w).active, 3);
+  await w.clock.advance(TYPE_MS);
+  keyOn(w, 'project', 'b');
+  assert.equal(menuOf(w).active, 1);
+  keyOn(w, 'project', 'Enter');
+  assert.equal(w.app.model().ui.filters.project, 'billing');
+  // Secrets: a space among the letters is a letter.
+  w.env.location.hash = '#/secrets';
+  w.windowListeners.get('hashchange')();
+  for (const key of ['n', 'o', 't', ' ']) keyOn(w, 'secret-state', key);
+  assert.equal(menuOf(w).typed, 'not ');
+  assert.equal(menuOf(w).active, 3);
+  keyOn(w, 'secret-state', 'Enter');
+  assert.equal(w.app.model().ui.secretFilters.state, 'not used');
+  assert.equal(combo(w, 'secret-state').textContent, 'not used');
+});
+
+test('a list that became shorter while it was open: the keys keep to the last option', async () => {
+  const w = await live(manyProjects());
+  w.app.model().ui.menu = { id: 'project', active: 40, typed: '', at: 0 };
+  keyOn(w, 'project', 'ArrowDown');
+  assert.equal(menuOf(w).active, 3);
+  w.app.model().ui.menu = { id: 'project', active: 40, typed: '', at: 0 };
+  keyOn(w, 'project', 'Enter');
+  assert.equal(w.app.model().ui.filters.project, 'shop');
+});
+
+test('the pointer: the button opens and closes the list, an option chooses, a click outside closes, another button changes the list, the screen changing closes', async () => {
+  const w = await live(manyProjects());
+  click(w.doc, combo(w, 'project'));
+  assert.equal(menuOf(w).id, 'project');
+  assert.equal(optionNodes(w).length, 4);
+  click(w.doc, combo(w, 'project'));
+  assert.equal(menuOf(w), null);
+  assert.equal(optionNodes(w).length, 0);
+  // A click outside any dropdown closes the list, on a node without an action, on the document, and on a line (which opens as it does).
+  click(w.doc, combo(w, 'name'));
+  click(w.doc, w.doc.body);
+  assert.equal(menuOf(w), null);
+  assert.equal(optionNodes(w).length, 0);
+  click(w.doc, combo(w, 'name'));
+  click(w.doc, rowsOf(w.doc)[0]);
+  assert.equal(menuOf(w), null);
+  assert.ok(w.app.model().ui.selected !== null);
+  // Another button takes the list over; an option of the open list chooses; the open list does not hold when the screen changes.
+  click(w.doc, combo(w, 'name'));
+  click(w.doc, combo(w, 'status'));
+  assert.equal(menuOf(w).id, 'status');
+  click(w.doc, optionNodes(w).find((n) => n.textContent === 'DENIED'));
+  assert.equal(w.app.model().ui.filters.status, 'DENIED');
+  assert.equal(menuOf(w), null);
+  click(w.doc, combo(w, 'status'));
+  w.env.location.hash = '#/agents';
+  w.windowListeners.get('hashchange')();
+  assert.equal(menuOf(w), null);
+});
+
+test('the key up of the space on a button of a dropdown is not given to the browser, so that it does not click the button again', async () => {
+  const w = await live(manyProjects());
+  assert.equal(w.doc.fire('keyup', combo(w, 'project'), { key: ' ' }).defaultPrevented, true);
+  assert.equal(w.doc.fire('keyup', combo(w, 'project'), { key: 'Enter' }).defaultPrevented, false);
+  assert.equal(w.doc.fire('keyup', where(w.doc, 'data-act', 'pause')[0], { key: ' ' }).defaultPrevented, false);
+  assert.equal(w.doc.fire('keyup', w.doc.body, { key: ' ' }).defaultPrevented, false);
 });

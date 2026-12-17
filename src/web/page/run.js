@@ -6,11 +6,15 @@
 // kept in the storage of this tab, and sent in the Authorization header. There is no cookie.
 //
 // ui, what the person chose, is { route, search: { logs, targets, secrets }, filters: { project, name, status },
-// secretFilters: { state, project }, selected (the key of the row opened), record (its record line), secret (the key of
+// secretFilters: { state, project }, menu (the open list of a dropdown, { id, active, typed, at }, or null), selected (the key of the row opened), record (its record line), secret (the key of
 // the secret opened), agent: { program, machine, project }, copied (what was just copied), message (a key of
 // WORDS.messages or null), hold: { pointer, focus, scrolled } }. All events are caught once, on the document.
 
 import { patch } from './dom.js';
+import {
+  clicked, comboKey, optionsOf,
+} from './dropdown.js';
+import { filterChoices } from './log-table.js';
 import {
   addOlder, apply, goLive, newStore, nextRelease, release, rowKey, toggle,
 } from './store.js';
@@ -36,6 +40,7 @@ export function newUi(route) {
     search: { logs: '', targets: '', secrets: '' },
     filters: { project: '', name: '', status: '' },
     secretFilters: { state: '', project: '' },
+    menu: null,
     selected: null,
     record: null,
     secret: null,
@@ -174,7 +179,6 @@ export function start(env) {
     if (!data.hello.stopping) retry();
   }
 
-  const FILTERS = { project: 'project', name: 'name', status: 'status' };
   const SECRET_FILTERS = { 'secret-state': 'state', 'secret-project': 'project' };
 
   async function openRow(rowId) {
@@ -215,6 +219,37 @@ export function start(env) {
     }, COPIED_MS);
   }
 
+  // A filter has a new choice: the log filters are ui.filters[id], the two of Secrets ui.secretFilters.
+  function setFilter(id, value) {
+    if (Object.hasOwn(SECRET_FILTERS, id)) ui.secretFilters[SECRET_FILTERS[id]] = value;
+    else ui.filters[id] = value;
+  }
+
+  // The option that the keys are on is brought into view in the list, which scrolls when it is long.
+  const showActive = () => doc.querySelector('[data-active]').scrollIntoView({ block: 'nearest' });
+
+  // An option is chosen, by the pointer or by a key: the filter changes, the list closes and the button has the focus.
+  function choose(id, value) {
+    setFilter(id, value);
+    ui.menu = null;
+    render();
+    doc.querySelector(`[data-combo="${id}"]`).focus();
+  }
+
+  // A key on the button of dropdown id. False when the key is not for the dropdown (Escape when it is closed, Tab, the key
+  // / ...): the page does with it what it does.
+  function comboAct(id, event) {
+    const { label, value, values } = filterChoices(model(), id);
+    const done = comboKey(ui.menu, id, optionsOf(label, values), value, event, env.now());
+    if (done === null) return false;
+    if (done.prevent) event.preventDefault();
+    if (done.choose !== null) setFilter(id, done.choose);
+    ui.menu = done.menu;
+    render();
+    if (ui.menu !== null) showActive();
+    return true;
+  }
+
   // The row that opened the record, to give the focus back to it when Escape closes the record.
   let opener = null;
 
@@ -234,6 +269,13 @@ export function start(env) {
     } else if (act === 'secret') {
       const id = el.getAttribute('data-key');
       ui.secret = ui.secret === id ? null : id;
+    } else if (act === 'dropdown') {
+      const id = el.getAttribute('data-combo');
+      const { label, value, values } = filterChoices(model(), id);
+      ui.menu = clicked(ui.menu, id, optionsOf(label, values), value);
+    } else if (act === 'option') {
+      choose(el.getAttribute('data-combo'), el.getAttribute('data-value'));
+      return;
     } else if (act === 'agent') {
       ui.agent[el.getAttribute('data-group')] = el.getAttribute('data-value');
     } else if (act === 'full') {
@@ -247,25 +289,30 @@ export function start(env) {
     render();
   }
 
+  // The id of the dropdown whose button an element is, or null.
+  const comboOf = (el) => (el.tagName === 'BUTTON' ? el.getAttribute('data-combo') : null);
+
+  // A click outside the dropdowns closes the open list.
   function onClick(event) {
     const el = event.target.closest('[data-act]');
+    const outside = ui.menu !== null && (el === null || el.getAttribute('data-combo') === null);
+    if (outside) ui.menu = null;
     if (el !== null) activate(el);
+    else if (outside) render();
   }
 
-  // A search field or a choice of a filter was changed.
+  // The text of a search field was changed.
   function onChange(event) {
     const el = event.target.closest('[data-act]');
     if (el === null) return;
-    const act = el.getAttribute('data-act');
-    const field = el.getAttribute('data-field');
-    if (act === 'search') ui.search[field] = el.value;
-    else if (act === 'filter' && Object.hasOwn(SECRET_FILTERS, field)) ui.secretFilters[SECRET_FILTERS[field]] = el.value;
-    else if (act === 'filter') ui.filters[FILTERS[field]] = el.value;
+    ui.search[el.getAttribute('data-field')] = el.value;
     render();
   }
 
   // The key / goes to the search field, unless a field has the keys already.
   function onKey(event) {
+    const combo = comboOf(event.target);
+    if (combo !== null && comboAct(combo, event)) return;
     if (event.key === 'Enter' || event.key === ' ') {
       // A row has the focus: the key opens it, as a click does.
       const row = event.target.closest('[data-key]');
@@ -290,7 +337,7 @@ export function start(env) {
       if (opener !== null && opener.parentNode !== null) opener.focus();
       return;
     }
-    if (event.key !== '/' || ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) return;
+    if (event.key !== '/' || ['INPUT', 'TEXTAREA'].includes(event.target.tagName)) return;
     const field = doc.querySelector('[data-act="search"]');
     if (field === null) return;
     event.preventDefault();
@@ -309,6 +356,8 @@ export function start(env) {
     input: onChange,
     change: onChange,
     keydown: onKey,
+    // The space that opens a list on the keydown must not click the button again when the key is up.
+    keyup: (event) => event.key === ' ' && comboOf(event.target) !== null && event.preventDefault(),
     mouseover: (event) => inTable(event.target) && hold('pointer', true),
     mouseout: (event) => inTable(event.target) && hold('pointer', inTable(event.relatedTarget)),
     focusin: (event) => inTable(event.target) && hold('focus', true),
@@ -321,6 +370,7 @@ export function start(env) {
   env.win.addEventListener('hashchange', () => {
     ui.route = routeOf(env.location.hash);
     ui.hold = noHold();
+    ui.menu = null;
     // The line that was open belongs to the screen it was opened on.
     ui.selected = null;
     ui.record = null;

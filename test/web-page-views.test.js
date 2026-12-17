@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { agentOf, copyOf, hashOf, olderOf, routeOf, secretCommands, secretRows, shownSecrets } from '../src/web/page/views.js';
 import { shownRows } from '../src/web/page/log-table.js';
+import { menuOn } from '../src/web/page/dropdown.js';
 import { clock } from '../src/web/page/views.js';
 import { addOlder } from '../src/web/page/store.js';
 import { logFields } from '../src/audit.js';
@@ -195,8 +196,10 @@ test('each filter: project, name and status, each alone and together, and Clear 
   assert.equal(rows({ project: 'billing', status: 'ok' }).length, 2);
   assert.equal(rows({ project: 'billing', status: 'ok' }, 'ttl').length, 1);
   // The choices of the filters are the values the rows have.
-  const doc = draw(modelOf(lines, '#/logs'));
-  const choices = (field) => nodesWhere(doc.body, (n) => n.getAttribute('data-field') === field)[0].childNodes.map((o) => o.textContent);
+  const choices = (field) => {
+    const doc = draw(modelOf(lines, '#/logs', (ui) => { ui.menu = menuOn(field, 0); }));
+    return nodesWhere(doc.body, (n) => n.getAttribute('data-act') === 'option').map((o) => o.textContent);
+  };
   assert.deepEqual(choices('project'), ['Project', 'billing', 'default', 'shop']);
   assert.ok(choices('status').includes('DENIED'));
   assert.equal(choices('name')[0], 'Name');
@@ -503,7 +506,8 @@ test('Agents: Full paths is a toggle button beside Check; on, the text is that o
 
 // ------------------------------------------------------------------------------------------ icons, no Clear, whole lines
 
-const iconButtons = (doc) => nodesWhere(doc.body, (n) => n.tagName === 'BUTTON' && byTag(n, 'svg').length > 0);
+// The buttons of the dropdowns (data-combo) have a chevron and their own test; the others that hold an icon are icon buttons.
+const iconButtons = (doc) => nodesWhere(doc.body, (n) => n.tagName === 'BUTTON' && n.getAttribute('data-combo') === null && byTag(n, 'svg').length > 0);
 
 test('the search has a magnifier, the three filters stand in one box with a funnel and chevrons, on Overview, Logs and Secrets', () => {
   for (const [hash, fields] of [['#/overview', ['project', 'name', 'status']], ['#/logs', ['project', 'name', 'status']], ['#/secrets', ['secret-state', 'secret-project']]]) {
@@ -514,10 +518,13 @@ test('the search has a magnifier, the three filters stand in one box with a funn
     assert.deepEqual(byTag(search.parentNode, 'svg').map((n) => n.getAttribute('class')), ['icon i-search']);
     const [group] = nodesWhere(doc.body, (n) => n.getAttribute('class') === 'filters');
     assert.equal(group.getAttribute('aria-label'), 'Filter');
-    assert.deepEqual(byTag(group, 'select').map((n) => n.getAttribute('data-field')), fields);
+    const combos = byTag(group, 'button');
+    assert.deepEqual(combos.map((n) => n.getAttribute('data-combo')), fields);
     assert.equal(byTag(group, 'svg').filter((n) => n.getAttribute('class') === 'icon i-filter').length, 1);
     assert.equal(byTag(group, 'svg').filter((n) => n.getAttribute('class') === 'icon i-chevron').length, fields.length);
-    for (const select of byTag(group, 'select')) assert.ok(select.getAttribute('aria-label').length > 0);
+    for (const combo of combos) assert.ok(combo.getAttribute('aria-label').length > 0);
+    // No native select anywhere.
+    assert.equal(byTag(doc.body, 'select').length, 0);
   }
   // The field of the list of targets has its magnifier too.
   const targets = draw(modelOf(manyProjects(), '#/targets'));

@@ -8,7 +8,7 @@ import { bare } from '../src/log-read.js';
 import { WORDS as PROJECT_WORDS, readProjects } from '../src/interactive/data.js';
 import { listenDir, auditLogPath, inventoryPath, sessionDir, withProject } from '../src/paths.js';
 import { newToken } from '../src/token.js';
-import { PAGE_DIR, PAGE_TYPES, pageFiles } from '../src/web/page-process.js';
+import { PAGE_DIR, PAGE_TYPES, VENDOR_FILE, pageFiles } from '../src/web/page-process.js';
 import { makeState } from '../src/web/state.js';
 import { allWords, WORDS } from '../src/web/page/words.js';
 import { apply, newStore, release } from '../src/web/page/store.js';
@@ -28,14 +28,38 @@ import { CELL_MAX, logLine } from '../src/web/lines.js';
 const FILES = fs.readdirSync(PAGE_DIR).filter((name) => /\.(js|html|css|svg)$/.test(name));
 
 test('the folder of the page holds the files that the server serves, with their types, and nothing else', () => {
-  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'dom.js', 'icons.js', 'index.html', 'log-table.js', 'run.js', 'store.js', 'style.css', 'views.js', 'words.js']);
+  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'log-table.js', 'run.js', 'store.js', 'style.css', 'views.js', 'words.js']);
   const served = pageFiles();
-  assert.deepEqual(Object.keys(served).sort(), FILES);
+  // The style sheet of Pico CSS in vendor/ is served, and nothing else of that folder (its licence is a file of the package).
+  assert.deepEqual(Object.keys(served).sort(), [...FILES, VENDOR].sort());
+  assert.deepEqual(fs.readdirSync(path.join(PAGE_DIR, 'vendor')).sort(), ['PICO-LICENSE.txt', 'pico.min.css']);
+  assert.equal(served[VENDOR].type, PAGE_TYPES['.css']);
   assert.equal(served['index.html'].type, PAGE_TYPES['.html']);
   assert.equal(served['style.css'].type, PAGE_TYPES['.css']);
   assert.equal(served['app.js'].type, PAGE_TYPES['.js']);
-  assert.ok(String(served['index.html'].body).includes('<link rel="stylesheet" href="style.css">'));
+  // Pico first, then our own rules, which win over it.
+  assert.ok(String(served['index.html'].body).includes('<link rel="stylesheet" href="vendor/pico.min.css">\n<link rel="stylesheet" href="style.css">'));
 });
+
+// The style sheet of Pico CSS, vendored (src/web/page/vendor): its first bytes are a licence comment, /*! ... */, which
+// holds the address of Pico and is the one place where an address may stand, in this file only.
+const VENDOR = VENDOR_FILE;
+const LICENCE_ADDRESSES = ['https://picocss.com'];
+
+// The text of a file as it is scanned: the whole file, except for the vendored style sheet, which is scanned without its
+// licence comment. The comment must be the first bytes of the file, end at the first */, and hold no address but Pico's.
+function scanned(name, source) {
+  if (name !== VENDOR) return source;
+  assert.ok(source.startsWith('/*!'), 'the licence comment is the first bytes');
+  const end = source.indexOf('*/');
+  assert.ok(end > 0, 'the licence comment ends');
+  const comment = source.slice(0, end + 2);
+  assert.deepEqual(comment.match(/[a-z]+:\/\/[^\s)]*/gi) ?? [], LICENCE_ADDRESSES);
+  return source.slice(end + 2);
+}
+
+// What a style sheet may not do: load a file, or draw an image from text (the headers allow no data: image).
+const cssBanned = (source) => [/@import/i, /url\(/i, /data:/i].filter((pattern) => pattern.test(source));
 
 // The one address-looking text of the page: the name of the SVG space, written once, in dom.js, which never fetches it.
 const SVG_NAME = 'http://www.w3.org/2000/svg';
@@ -49,8 +73,8 @@ function bannedIn(name, source) {
 }
 
 test('no file of the page makes markup from text, runs text as code, writes a style as text or holds an address of the internet', () => {
-  for (const name of FILES) {
-    const source = fs.readFileSync(path.join(PAGE_DIR, name), 'utf8');
+  for (const name of [...FILES, VENDOR]) {
+    const source = scanned(name, fs.readFileSync(path.join(PAGE_DIR, name), 'utf8'));
     assert.deepEqual(bannedIn(name, source), [], name);
     // A script or a style of the page that is not a file, and an event attribute, would be blocked by the headers.
     if (name.endsWith('.html')) {
@@ -61,8 +85,47 @@ test('no file of the page makes markup from text, runs text as code, writes a st
       // Only files of the folder are imported, and the nodes are made with createElement and textContent only.
       for (const [, from] of source.matchAll(/from '([^']+)'/g)) assert.ok(/^\.\/[a-z-]+\.js$/.test(from), `${name} imports ${from}`);
     }
-    if (name.endsWith('.css')) assert.ok(!/@import|url\(/i.test(source), 'no file is loaded from a style');
+    if (name.endsWith('.css')) assert.deepEqual(cssBanned(source), [], 'no file is loaded from a style');
   }
+});
+
+test('the licence comment of the vendored style sheet is the one place of an address: first bytes, first */, Pico only, that file only', () => {
+  const vendor = fs.readFileSync(path.join(PAGE_DIR, VENDOR), 'utf8');
+  assert.ok(/^\/\*!\n \* Pico CSS .* v2\.1\.1 \(https:\/\/picocss\.com\)\n \* Copyright 2019-2025 - Licensed under MIT\n/.test(vendor));
+  assert.ok(vendor.includes('data: images removed because the page CSP does not allow them'));
+  const body = scanned(VENDOR, vendor);
+  assert.ok(!/https?:|data:|url\(|@import/i.test(body));
+  assert.deepEqual(bannedIn(VENDOR, body), []);
+  assert.deepEqual(cssBanned(body), []);
+  // An address after the comment, in the file, is refused, as is a data: image or a file loaded from a style.
+  const after = (text) => scanned(VENDOR, vendor.replace('*/', `*/${text}`));
+  assert.equal(bannedIn(VENDOR, after('a{b:"http://example.com"}')).length, 1);
+  assert.equal(bannedIn(VENDOR, after('a{b:"https://example.com"}')).length, 1);
+  assert.equal(bannedIn(VENDOR, after(`a{b:"${SVG_NAME}"}`)).length, 1);
+  assert.equal(cssBanned(after('a{b:url("data:image/svg+xml,x")}')).length, 2);
+  assert.equal(cssBanned(after('@import "x.css";')).length, 1);
+  // A second comment is not the licence comment: its address is found. The comment must be the first bytes, and must end.
+  assert.equal(bannedIn(VENDOR, scanned(VENDOR, `${vendor.slice(0, vendor.indexOf('*/') + 2)}/* https://example.com */`)).length, 1);
+  assert.throws(() => scanned(VENDOR, `\n${vendor}`), /first bytes/);
+  assert.throws(() => scanned(VENDOR, '/*! https://picocss.com'), /ends/);
+  assert.throws(() => scanned(VENDOR, vendor.replace('https://picocss.com', 'https://example.com')));
+  assert.throws(() => scanned(VENDOR, vendor.replace(' * Nothing else is changed.', ' * See https://example.com')));
+  // Another file has no such comment: an address in a comment at its start is an address.
+  assert.equal(bannedIn('style.css', scanned('style.css', '/*! https://picocss.com */ a{}')).length, 1);
+  assert.equal(bannedIn('dom.js', scanned('dom.js', '/*! https://picocss.com */')).length, 1);
+  assert.equal(bannedIn('views.js', scanned('views.js', '/*! (https://picocss.com) */')).length, 1);
+  assert.equal(cssBanned('a{b:url(x)}').length, 1);
+  assert.equal(cssBanned('a{b:"data:x"}').length, 1);
+  assert.equal(cssBanned('a{b:c}').length, 0);
+});
+
+test('the licence of Pico is a file next to its style sheet: MIT, with the copyright line of the package', () => {
+  const licence = fs.readFileSync(path.join(PAGE_DIR, 'vendor', 'PICO-LICENSE.txt'), 'utf8');
+  assert.ok(licence.startsWith('MIT License\n\nCopyright (c) 2019-2024 Pico\n\nPermission is hereby granted, free of charge'));
+  assert.ok(licence.includes('THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND'));
+  // The package that is published holds the whole folder src.
+  const manifest = JSON.parse(fs.readFileSync(path.join(PAGE_DIR, '..', '..', '..', 'package.json'), 'utf8'));
+  assert.ok(manifest.files.includes('src'));
 });
 
 test('the name of the SVG space is allowed once, in dom.js only; any other address there, or anywhere else, is refused', () => {

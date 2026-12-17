@@ -21,7 +21,11 @@ export const PAGE_TYPES = Object.freeze({
 // Served while the folder of the page does not exist yet.
 const PLACEHOLDER = { 'index.html': { type: PAGE_TYPES['.html'], body: '<!doctype html>\n<title>ksproxy</title>\n' } };
 
-// The files of the page folder that have a type of PAGE_TYPES, by name; the placeholder when there is no folder.
+// The one file of the folder vendor/ that the page serves: the style sheet of Pico CSS, under that same path.
+export const VENDOR_FILE = 'vendor/pico.min.css';
+
+// The files of the page folder that have a type of PAGE_TYPES, by name, and VENDOR_FILE when it is there (nothing else of
+// vendor/ is served); the placeholder when there is no folder.
 export function pageFiles(dir = PAGE_DIR) {
   if (!fs.existsSync(dir)) return PLACEHOLDER;
   const files = {};
@@ -31,6 +35,8 @@ export function pageFiles(dir = PAGE_DIR) {
       files[entry.name] = { type, body: fs.readFileSync(path.join(dir, entry.name)) };
     }
   }
+  const vendor = path.join(dir, ...VENDOR_FILE.split('/'));
+  if (fs.existsSync(vendor)) files[VENDOR_FILE] = { type: PAGE_TYPES['.css'], body: fs.readFileSync(vendor) };
   return files;
 }
 

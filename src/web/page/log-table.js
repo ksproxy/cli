@@ -3,6 +3,7 @@
 // of src/audit.js, the line of ksproxy log, column for column), and only the columns shown differ. The search, the filter
 // and Pause are icons (icons.js); each has its name for a screen reader and its tooltip.
 
+import { dropdown } from './dropdown.js';
 import { icon } from './icons.js';
 import { rowKey } from './store.js';
 import { WORDS } from './words.js';
@@ -57,12 +58,24 @@ export const searchBox = (field, value) => ['div', { class: 'searchbox' },
     type: 'search', class: 'search', 'data-act': 'search', 'data-field': field, value, title: WORDS.search, 'aria-label': WORDS.search,
   }]];
 
-// A choice among values, whose first choice is its name and means all, with a chevron.
-export const filterBox = (field, label, value, values) => ['span', { class: 'pick' },
-  ['select', {
-    class: 'filter', 'data-act': 'filter', 'data-field': field, value, title: label, 'aria-label': label,
-  }, ['option', { value: '' }, label], ...values.map((one) => ['option', { value: one }, one])],
-  icon('chevron')];
+// The filters of the page by their field: the name (it is also the first choice, which means all), the choice now, and the
+// values that can be chosen. The three of the log table, and the two of Secrets.
+export function filterChoices({ data, ui }, field) {
+  const { filters, secretFilters } = ui;
+  const labels = WORDS.filters;
+  const choices = {
+    project: () => [labels.project, filters.project, data.names],
+    name: () => [labels.name, filters.name, unique(data.rows, 'name')],
+    status: () => [labels.status, filters.status, unique(data.rows, 'status')],
+    'secret-state': () => [WORDS.secretColumns.state, secretFilters.state, [WORDS.secret.set, WORDS.secret.missing, WORDS.secret.notUsed]],
+    'secret-project': () => [labels.project, secretFilters.project, data.names],
+  };
+  const [label, value, values] = choices[field]();
+  return { label, value, values };
+}
+
+// A choice among values: one of our dropdowns (dropdown.js), whose first choice is its name and means all.
+export const filterBox = (model, field) => dropdown({ id: field, ...filterChoices(model, field), menu: model.ui.menu });
 
 // One box with a funnel that holds the choices.
 export const filterGroup = (...boxes) => ['div', { class: 'filters', role: 'group', 'aria-label': WORDS.filter, title: WORDS.filter }, icon('filter'), ...boxes];
@@ -81,10 +94,6 @@ export function logBar(model) {
   const { data, ui } = model;
   return ['div', { class: 'bar' },
     searchBox('logs', ui.search.logs),
-    filterGroup(
-      filterBox('project', WORDS.filters.project, ui.filters.project, data.names),
-      filterBox('name', WORDS.filters.name, ui.filters.name, unique(data.rows, 'name')),
-      filterBox('status', WORDS.filters.status, ui.filters.status, unique(data.rows, 'status')),
-    ),
+    filterGroup(filterBox(model, 'project'), filterBox(model, 'name'), filterBox(model, 'status')),
     pauseButton(data)];
 }

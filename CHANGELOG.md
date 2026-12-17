@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The web page (`start --web`) uses Pico CSS and its own dropdowns.** The style sheet of Pico (version 2.1.1, a file of the package, without `data:` images) gives the page its look in light and dark; the filters of the log table and of Secrets are our own dropdowns (arrows, Home, End, Enter, Space, Escape, Tab, letters to jump) instead of the native select. The package holds Pico's MIT licence (`src/web/page/vendor/PICO-LICENSE.txt`).
 - **The web page (`start --web`) has icons instead of buttons with text.** The search is a field with a magnifier; the three filters (Project, Name, Status) stand in one box with a funnel; Pause is two bars, and a play icon with the number of waiting lines while it is paused; Copy is the copy icon. Each has a name and a tooltip for a screen reader, is at least 44 by 44 pixels and takes the colour of the text, light or dark.
 - **The web page has no Clear button.** Escape in the search field empties the search, and the first choice of a filter (its name) means all.
 - **The log table of the web page shows the whole line.** It cuts nothing and writes no `…`; the box scrolls sideways and down, and the header row stays on top. The command of a line is sent up to 3,500 characters (it was 300).
