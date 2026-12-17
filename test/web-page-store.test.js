@@ -144,7 +144,7 @@ test('the series of minutes and hours hold the buckets of every list, and leave 
   assert.equal(minutes[4].allowed, 4);
   assert.equal(peak(minutes), 4);
   assert.equal(peak([]), 0);
-  const hourStart = now - (now % HOUR_MS);
+  const hourStart = new Date(now).setMinutes(0, 0, 0);
   const hours = hourSeries([[{ at: hourStart, allowed: 5, denied: 0 }, { at: hourStart - 2 * HOUR_MS, allowed: 1, denied: 1 }, { at: hourStart - 30 * HOUR_MS, allowed: 7, denied: 7 }]], now);
   assert.equal(hours.length, 24);
   assert.equal(hours[23].allowed + hours[21].allowed, 6);

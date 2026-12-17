@@ -249,7 +249,9 @@ test('2,100 lines of 27,000 characters stay under the limit, also with five proj
   try {
     const logs = ofType(small.state.picture(), 'log');
     assert.ok(logs.length < 100 && logs.length > 0);
-    assert.ok(JSON.stringify(logs).length <= 20000);
+    // The limit is on the JSON of the lines taken one by one, as the ring counts them: the commas and brackets of an array
+    // come on top, so the length of the whole array may pass it by a few bytes, by a different amount for each place and path.
+    assert.ok(logs.reduce((total, l) => total + JSON.stringify(l).length, 0) <= 20000);
     assert.equal(logs.at(-1).command.split(' ')[0], '2099');
   } finally {
     small.state.close();
