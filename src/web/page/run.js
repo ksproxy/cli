@@ -25,7 +25,7 @@ import {
   MAX_ROWS, addOlder, apply, goLive, newStore, nextRelease, release, rowKey, toggle,
 } from './store.js';
 import {
-  copyOf, hashOf, olderOf, page, routeOf, shownRecord, tableRows,
+  CHECK_MS, copyOf, hashOf, olderOf, page, routeOf, shownRecord, tableRows,
 } from './views.js';
 
 // How long a copied button shows its tick, how long the picture of a connection may take, how often the page looks at the
@@ -35,7 +35,11 @@ export const PICTURE_MS = 500;
 export const REFRESH_MS = 15000;
 export const RETRY_MS = 1000;
 export const RETRY_MAX_MS = 30000;
+// The page draws again this long after CHECK_MS, so that a timer that fires a little early does not miss the Not seen.
+export const CHECK_SLACK_MS = 100;
 const KEY_NAME = 'ksproxy-key';
+// The status cell of a refused call (the Status filter holds the cells as they are).
+const DENIED = 'DENIED';
 const KEY_IN_ADDRESS = /^#k=([0-9a-f]{1,128})/;
 
 const noHold = () => ({ pointer: false, focus: false, scrolled: false });
@@ -89,6 +93,8 @@ export function start(env) {
   let data = newStore();
   let failures = 0;
   let timer = null;
+  // The one timer of Check: it draws the page when CHECK_MS have passed since the press. A new press and a change of the screen end it.
+  let checkTimer = null;
   const model = () => ({ data, ui, now: env.now() });
   // The popup is a native dialog: it is opened with showModal when there is a record to show, and closed when there is none.
   function syncPopup() {
@@ -346,6 +352,12 @@ export function start(env) {
       return;
     } else if (act === 'agent') {
       ui.agent[el.getAttribute('data-group')] = el.getAttribute('data-value');
+    } else if (act === 'rule-denied') {
+      // The denied calls of the target of a row of Rules: the three filters of Logs say so, and no search is left over.
+      ui.filters = { project: el.getAttribute('data-project'), name: el.getAttribute('data-name'), status: DENIED };
+      ui.search.logs = '';
+      firstPage();
+      env.location.hash = hashOf({ screen: 'logs', name: null });
     } else if (act === 'theme') {
       ui.theme = nextTheme(ui.theme);
       env.theme.set(ui.theme);
@@ -355,6 +367,11 @@ export function start(env) {
       ui.full = !ui.full;
     } else if (act === 'check') {
       ui.check = env.now();
+      env.clearTimeout(checkTimer);
+      checkTimer = env.setTimeout(() => {
+        checkTimer = null;
+        render();
+      }, CHECK_MS + CHECK_SLACK_MS);
     } else if (act === 'copy') {
       copy(el.getAttribute('data-what'));
       return;
@@ -452,6 +469,9 @@ export function start(env) {
   }, true);
   env.win.addEventListener('hashchange', () => {
     ui.route = routeOf(env.location.hash);
+    // The wait of Check ends with the screen; the press stays, so the screen says Not seen when it is seen again too late.
+    env.clearTimeout(checkTimer);
+    checkTimer = null;
     ui.hold = noHold();
     ui.menu = null;
     firstPage();

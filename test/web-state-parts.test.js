@@ -12,7 +12,7 @@ import { newToken, tokenPath } from '../src/token.js';
 import { itemsOf, secretsLineOf } from '../src/web/project-lines.js';
 import { sessionForwards, tokenDates } from '../src/web/read.js';
 import {
-  MAX_NAMES, MAX_RUNNING, countCall, countsOf, feedTally, newCounts, newTally, ruleOf,
+  MAX_NAMES, MAX_RUNNING, NO_RULE_SHORTS, countCall, countsOf, feedTally, newCounts, newTally, ruleOf,
 } from '../src/web/tally.js';
 import { tempDir } from './temp.js';
 
@@ -106,6 +106,10 @@ test('ruleOf: the rule of each call', () => {
   assert.equal(ruleOf({ ...blocked, reason: 5 }, rules, false), 'block');
   assert.equal(ruleOf({ decision: 'refused', short: 'review limit reached' }, rules, false), 'reviewer');
   assert.equal(ruleOf({ decision: 'refused', short: 5 }, rules, false), 'built-in');
+  assert.equal(ruleOf({ decision: 'refused', short: 'option set by ksproxy' }, rules, false), 'built-in');
+  // No rule of the file allowed the call, or the list is empty: no-rule, whatever the rules of the file are.
+  assert.equal(ruleOf({ decision: 'refused', short: 'not on allowlist' }, rules, false), 'no-rule');
+  assert.equal(ruleOf({ decision: 'refused', short: 'allowlist is empty' }, null, true), 'no-rule');
 });
 
 test('sessionForwards: none, no file, the same stamp, a broken file, and a list', () => {
@@ -248,4 +252,31 @@ test('pathsLine takes node and bin field by field, and clips or nulls what is no
   const { pathsLine } = await import('../src/web/lines.js');
   assert.deepEqual(pathsLine({ node: '/opt/node/bin/node', bin: '/opt/ksproxy/bin/ksproxy.js', host: 'x' }), { t: 'paths', node: '/opt/node/bin/node', bin: '/opt/ksproxy/bin/ksproxy.js' });
   assert.deepEqual(pathsLine({ node: 1, bin: null }), { t: 'paths', node: null, bin: null });
+});
+
+// The refusals that say "no rule allows it" are the two shorts of NO_RULE_SHORTS; every other refusal of a decision that no
+// rule matched would be counted as a check of ksproxy. Read the sources: an unmatched refusal with another short has to be
+// looked at (it is no rule either, or it is a check) before it is known here.
+test('every unmatched refusal of the allowlist has a short that ruleOf knows', () => {
+  const root = new URL('../src/', import.meta.url);
+  const known = new Map([['TOO_SLOW_SHORT', 'regex rule too slow'], ...NO_RULE_SHORTS.map((s) => [`'${s}'`, s])]);
+  const text = fs.readFileSync(new URL('allowlist.js', root), 'utf8');
+  const seen = [];
+  for (let at = text.indexOf('unmatched: true'); at !== -1; at = text.indexOf('unmatched: true', at + 1)) {
+    const start = text.lastIndexOf('return {', at);
+    const found = [...text.slice(start, at).matchAll(/short: ([^,\n]+),/g)];
+    assert.ok(found.length > 0, `no short before the unmatched at ${at}`);
+    seen.push(found.at(-1)[1]);
+  }
+  assert.ok(seen.length >= 4, String(seen.length));
+  for (const short of seen) assert.ok(known.has(short), `an unmatched refusal with the short ${short}: is it a rule or a check?`);
+  // A too slow rule is a check of ksproxy (a time limit), so it stays built-in; the two shorts of the lists are no-rule.
+  assert.equal(ruleOf({ decision: 'refused', short: known.get('TOO_SLOW_SHORT') }, null, false), 'built-in');
+  for (const short of NO_RULE_SHORTS) assert.ok(seen.includes(`'${short}'`), short);
+  // The other two files give these two shorts and no unmatched refusal of their own.
+  for (const file of ['kinds/local/index.js', 'kinds/mcp/rules.js']) {
+    const body = fs.readFileSync(new URL(file, root), 'utf8');
+    assert.ok(!body.includes('unmatched: true'), file);
+    assert.ok(NO_RULE_SHORTS.some((short) => body.includes(`'${short}'`)), file);
+  }
 });

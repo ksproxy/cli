@@ -323,3 +323,96 @@ test('the width of the Name column is the longest name that went into the rows: 
   toggle(store, 0);
   assert.equal(store.nameWidth, 40);
 });
+
+// ------------------------------------------------------------------------------------------------ the order of the rows
+
+const isTime = (ms) => typeof ms === 'number' && Number.isFinite(ms);
+// Valid rows first, strictly newest first among those that have different times, then the rows without a time.
+function assertNewestFirst(rows, label = '') {
+  const firstBad = rows.findIndex((row) => !isTime(row.ms));
+  const good = firstBad === -1 ? rows : rows.slice(0, firstBad);
+  const rest = firstBad === -1 ? [] : rows.slice(firstBad);
+  assert.ok(rest.every((row) => !isTime(row.ms)), `${label}: a row with a time stands after one without`);
+  for (let i = 1; i < good.length; i += 1) assert.ok(good[i - 1].ms >= good[i].ms, `${label}: ${good[i - 1].ms} before ${good[i].ms}`);
+}
+
+test('a row whose time is no finite number goes after every row with a time, in a batch and in older lines', () => {
+  const store = newStore();
+  const odd = [undefined, Number.NaN, '5000', null, Infinity];
+  const lines = [log(1, 3000), ...odd.map((ms, i) => ({ ...log(10 + i, 1), ms })), log(2, 9000), log(3, 6000), log(4, 6000)];
+  for (const line of lines) apply(store, line);
+  release(store, 0, false);
+  // Valid rows newest first (the one that came later first among the same time), then the rest, the later one first.
+  assert.deepEqual(store.rows.map((r) => r.command), ['c2', 'c4', 'c3', 'c1', 'c14', 'c13', 'c12', 'c11', 'c10']);
+  // Older lines of a project come in the same order.
+  addOlder(store, 'shop', [log(20, 100), { ...log(21, 1), ms: undefined }, log(22, 200), { ...log(23, 1), ms: Number.NaN }]);
+  assert.deepEqual(store.rows.map((r) => r.command), ['c2', 'c4', 'c3', 'c1', 'c22', 'c20', 'c14', 'c13', 'c12', 'c11', 'c10', 'c21', 'c23']);
+  assertNewestFirst(store.rows);
+});
+
+// A small seeded generator, so that a failure can be run again.
+function seeded(seed) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('property: with batches over several projects, ties, odd times, older lines and unlog lines, the rows are always newest first', () => {
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const random = seeded(seed);
+    const pick = (list) => list[Math.floor(random() * list.length)];
+    const store = newStore();
+    goLive(store);
+    const expected = new Map();
+    let counter = 0;
+    let now = 0;
+    const make = (project) => {
+      counter += 1;
+      const ms = pick([undefined, null, Number.NaN, '77', Math.floor(random() * 20) * 1000, Math.floor(random() * 20) * 1000]);
+      return { ...log(counter, 1, project), ms, at: `1:1:${counter}` };
+    };
+    for (let step = 0; step < 30; step += 1) {
+      const projects = ['shop', 'billing', 'data'];
+      for (let i = 0; i < Math.floor(random() * 12); i += 1) {
+        const line = make(pick(projects));
+        apply(store, line);
+        expected.set(rowKey(line), line);
+      }
+      // Some lines end: their started line goes (the line may still wait, or be in the rows, or be none).
+      for (const line of [...expected.values()]) {
+        if (random() < 0.05) {
+          apply(store, unlog(Number(line.at.split(':')[2]), line.project));
+          expected.delete(rowKey(line));
+        }
+      }
+      now += 2000;
+      release(store, now, false);
+      assertNewestFirst(store.rows, `seed ${seed} step ${step}`);
+      if (random() < 0.3) {
+        const older = Array.from({ length: Math.floor(random() * 8) }, () => make(pick(projects)));
+        const before = new Set(store.rows.map(rowKey));
+        addOlder(store, pick(projects), older);
+        for (const line of store.rows) if (!before.has(rowKey(line))) expected.set(rowKey(line), line);
+        assertNewestFirst(store.rows, `seed ${seed} older ${step}`);
+      }
+    }
+    toggle(store, now + 10000);
+    toggle(store, now + 20000);
+    release(store, now + 30000, false);
+    assertNewestFirst(store.rows, `seed ${seed} end`);
+    // Nothing is lost or doubled.
+    assert.equal(new Set(store.rows.map(rowKey)).size, store.rows.length);
+    assert.ok(store.rows.every((row) => expected.has(rowKey(row))));
+  }
+});
+
+test('rows of the same time keep the one that came later first', () => {
+  const store = newStore();
+  for (const n of [1, 2, 3]) apply(store, log(n, 5000));
+  release(store, 0, false);
+  assert.deepEqual(store.rows.map((r) => r.command), ['c3', 'c2', 'c1']);
+});

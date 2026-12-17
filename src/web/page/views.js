@@ -10,7 +10,7 @@ import {
 import { GROUPS, commandCopy, matchCommands } from './commands.js';
 import { icon } from './icons.js';
 import {
-  ALL_COLUMNS, TARGET_COLUMNS, filterBox, filterGroup, kindTag, logBar, logTable, pauseButton, searchBox, shownRows,
+  ALL_COLUMNS, TARGET_COLUMNS, dayOf, filterBox, filterGroup, kindTag, logBar, logTable, pauseButton, searchBox, shownRows, timeOf,
 } from './log-table.js';
 import { pageView, pager } from './pager.js';
 import { prettyOf } from './pretty.js';
@@ -135,39 +135,47 @@ function needs(model) {
   return items;
 }
 
-// A lane for each target: its calls of the last ten minutes, on a scale that all lanes share.
+// A lane for each target, under the name of its project: its calls of the last ten minutes, on a scale that all lanes share.
+// A target with no call in the ten minutes is one thin row, with a line in place of the chart.
 function lanes(model) {
   const { data, now } = model;
-  const found = data.names.flatMap((project) => lineOf(data, project).targets.map(({ kind, name }) => {
-    const slots = minuteSeries([countsOf(data, project, kind, name).minutes], now, 10);
-    return { project, kind, name, slots };
-  }));
-  const scale = scaleOf(Math.max(0, ...found.map((one) => peak(one.slots))));
+  const found = data.names.map((project) => ({
+    project,
+    lanes: lineOf(data, project).targets.map(({ kind, name }) => ({
+      kind, name, slots: minuteSeries([countsOf(data, project, kind, name).minutes], now, 10),
+    })),
+  })).filter((group) => group.lanes.length > 0);
+  const scale = scaleOf(Math.max(0, ...found.flatMap((group) => group.lanes.map((one) => peak(one.slots)))));
   return panel('lanes', heading(WORDS.charts.ten, legend()),
-    ...found.map(({
-      project, kind, name, slots,
-    }) => ['div', { class: 'lane', key: targetKey(project, kind, name) },
-      laneDot((data.targets.get(targetKey(project, kind, name)) ?? { state: null }).state),
-      ['a', { href: linkOf(project, kind, name), class: 'name' }, `${project}/${name}`],
-      bars(slots, scale, () => '', 'chart small'),
-      ['span', { class: 'n den' }, sum(slots, 'denied') === 0 ? '' : String(sum(slots, 'denied'))],
-      ['span', { class: 'n' }, String(sum(slots, 'allowed') + sum(slots, 'denied'))]]));
+    ...found.map(({ project, lanes: list }) => ['div', { class: 'lg', key: project },
+      ['div', { class: 'lgh', title: project }, project],
+      ...list.map(({ kind, name, slots }) => {
+        const denied = sum(slots, 'denied');
+        const calls = sum(slots, 'allowed') + denied;
+        return ['div', { class: calls === 0 ? 'lane idle' : 'lane', key: targetKey(project, kind, name) },
+          laneDot(stateOf(data, project, kind, name)),
+          ['a', { href: linkOf(project, kind, name), class: 'name', title: `${project}/${name}` }, name],
+          calls === 0 ? ['span', { class: 'flat' }] : bars(slots, scale, () => '', 'chart small'),
+          ['span', { class: 'n den' }, denied === 0 ? '' : String(denied)],
+          ['span', { class: 'n' }, String(calls)]];
+      })]));
 }
 
 // The state of a target, or null while its line has not come.
 const stateOf = (data, project, kind, name) => (data.targets.get(targetKey(project, kind, name)) ?? { state: null }).state;
 
-// One project: its name, its word, a dot for each target with the tooltip `name state`, and how many targets it has.
+// One project, in two lines of a grid that is the same for every project: its name (cut with an ellipsis, the whole name is
+// the tooltip) and how many targets it has; then a dot for each target with the tooltip `name state` and its word.
 const projectRow = (data, project) => {
   const line = lineOf(data, project);
-  return ['div', { class: 'row', key: project },
-    ['span', { class: 'name' }, project],
-    ['span', { class: 'word' }, line.word],
+  return ['div', { class: 'row pc', key: project },
+    ['span', { class: 'name', title: project }, project],
+    ['span', { class: 'cnt' }, counted(line.targets.length, 'target')],
     ['span', { class: 'dots' }, ...line.targets.map(({ kind, name }) => {
       const state = stateOf(data, project, kind, name);
       return ['span', { class: `dot ${state}`, title: state === null ? name : `${name} ${state}` }];
     })],
-    ['span', { class: 'n' }, counted(line.targets.length, 'target')]];
+    ['span', { class: 'word' }, line.word]];
 };
 
 // The port forwards of every project: name, where it listens on this machine, state, and its warning.
@@ -186,7 +194,7 @@ const clientRow = (client) => ['div', { class: 'row', key: `${client.from} ${cli
 
 // The log table of a screen, one page of it, and the pages under it.
 function logPart(model, columns, view) {
-  return [logTable(view.rows, columns, model.ui.selected, model.data.nameWidth), pager(model, view, olderOf(model) !== null)];
+  return [logTable(view.rows, columns, model.ui.selected, model.data.nameWidth, model.now), pager(model, view, olderOf(model) !== null)];
 }
 
 // Projects (and port forwards and the listener) stand in the left column, the lanes and the log in the main area. On a
@@ -213,9 +221,6 @@ export function overview(model) {
 
 // ------------------------------------------------------------------------------------------------------------------ Targets
 
-// The calls of a target in the last 24 hours.
-const callsOf = (data, project, kind, name) => sum(countsOf(data, project, kind, name).hours, 'allowed') + sum(countsOf(data, project, kind, name).hours, 'denied');
-
 // The list at the left: the targets of each project that pass the search, then the port forwards.
 function targetList(model) {
   const { data, ui } = model;
@@ -233,32 +238,42 @@ function targetList(model) {
   return groups;
 }
 
-function listItem(model, { project, kind, name, target }, chosen) {
+function listItem({ project, kind, name, target }, chosen) {
   const state = target === undefined ? null : target.state;
   const on = chosen !== null && chosen.project === project && chosen.kind === kind && chosen.name === name;
   return ['a', {
     href: linkOf(project, kind, name), class: on ? 'item on' : 'item', key: targetKey(project, kind, name),
-  }, dot(state), ['span', { class: 'name' }, name], kindTag(kind, 'kindtag kind'), ['span', { class: 'n' }, String(callsOf(model.data, project, kind, name))]];
+  }, dot(state), ['span', { class: 'name', title: name }, name], kindTag(kind, 'kindtag kind')];
 }
 
-// The rules of a target with the calls each one allowed or denied, and the rules that no rule of the file explains.
-function ruleRows(target, counts) {
+// The rules of a target with the calls each one allowed or denied, and the rules that no rule of the file explains. The two
+// rows of the refusals that no rule of the file lists (no rule, ksproxy check) are links: they open Logs on the denied calls
+// of the target (data-act rule-denied; the Name cell of the log is PROJECT/TARGET).
+function ruleRows({ project, name }, target, counts) {
   const byRule = new Map(counts.rules.map((one) => [one.rule, one]));
   const listed = target === undefined || target.rules === null ? [] : [
     ...target.rules.allow.map((text, i) => ({ id: `allow[${i}]`, label: WORDS.rule.allow, text })),
     ...target.rules.block.map((text, i) => ({ id: `block[${i}]`, label: WORDS.rule.block, text })),
   ];
-  const extra = [['allow', WORDS.rule.allow], ['block', WORDS.rule.block], ['built-in', WORDS.rule.builtIn], ['reviewer', WORDS.rule.reviewer]]
+  const extra = [['allow', WORDS.rule.allow], ['block', WORDS.rule.block], ['no-rule', WORDS.rule.noRule], ['built-in', WORDS.rule.builtIn], ['reviewer', WORDS.rule.reviewer]]
     .filter(([id]) => byRule.has(id)).map(([id, label]) => ({ id, label, text: '' }));
   const all = [...listed, ...extra].map((one) => ({ ...one, ...(byRule.get(one.id) ?? { allowed: 0, denied: 0 }) }));
   const most = Math.max(1, ...all.map((one) => one.allowed + one.denied));
-  return all.map((one) => ['div', { class: 'rule', key: one.id },
-    ['span', { class: `kind ${one.label}` }, icon(one.id.startsWith('block') || one.id === 'built-in' ? 'cross' : 'check'), one.label],
-    ['span', { class: 'text' }, one.text],
-    ['span', { class: 'n' }, String(one.allowed + one.denied)],
-    ['div', { class: 'meter' },
-      ['div', { class: 'ok', style: { width: `${(one.allowed / most) * 100}%` } }],
-      ['div', { class: 'den', style: { width: `${(one.denied / most) * 100}%` } }]]]);
+  const refusal = /^(block|no-rule|built-in)/;
+  const why = { 'no-rule': WORDS.why.noRule, 'built-in': WORDS.why.builtIn };
+  return all.map((one) => [Object.hasOwn(why, one.id) ? 'a' : 'div', {
+    class: Object.hasOwn(why, one.id) ? 'rule link' : 'rule',
+    key: one.id,
+    ...(Object.hasOwn(why, one.id) ? {
+      href: '#/logs', title: why[one.id], 'data-act': 'rule-denied', 'data-project': project, 'data-name': `${project}/${name}`,
+    } : {}),
+  },
+  ['span', { class: `kind ${one.id.replace(/\[\d+\]$/, '')}` }, icon(refusal.test(one.id) ? 'cross' : 'check'), one.label],
+  ['span', { class: 'text' }, one.text],
+  ['span', { class: 'n' }, String(one.allowed + one.denied)],
+  ['div', { class: 'meter' },
+    ['div', { class: 'ok', style: { width: `${(one.allowed / most) * 100}%` } }],
+    ['div', { class: 'den', style: { width: `${(one.denied / most) * 100}%` } }]]]);
 }
 
 const settingRows = (target) => (target === undefined ? [] : target.fields.map((field) => ['div', { class: 'row', key: field.name },
@@ -305,7 +320,7 @@ function targetSide(model, chosen) {
   const found = data.targets.get(targetKey(project, kind, name));
   const secretList = secretNames(data, project, kind, name);
   return ['div', { class: 'a-side' },
-    panel('rules', heading(WORDS.rules), ...ruleRows(found, countsOf(data, project, kind, name))),
+    panel('rules', heading(WORDS.rules), ...ruleRows(chosen, found, countsOf(data, project, kind, name))),
     panel('settings', heading(WORDS.settings), ...settingRows(found)),
     secretList.length === 0 ? null : panel('secrets', heading(WORDS.secretsOf), ...secretList)];
 }
@@ -331,9 +346,9 @@ export function targets(model) {
     title('targets', ...targetStats(data)),
     ['div', { class: 'cols split' },
       ['div', { class: 'a-list list' }, searchBox('targets', ui.search.targets),
-        ...groups.filter((group) => group.items.length > 0).flatMap((group) => [['h3', { key: `h ${group.project}` }, group.project], ...group.items.map((item) => listItem(model, item, chosen))]),
-        ...(groups.some((group) => group.forwards.length > 0) ? [['h3', { key: 'h forwards' }, WORDS.forwards]] : []),
-        ...groups.flatMap((group) => group.forwards.map((item) => listItem(model, item, chosen)))],
+        ...groups.filter((group) => group.items.length > 0).flatMap((group) => [['h3', { key: `h ${group.project}` }, ['span', { class: 'gname', title: group.project }, group.project], ['span', { class: 'gn' }, counted(group.items.length, 'target')]], ...group.items.map((item) => listItem(item, chosen))]),
+        ...(groups.some((group) => group.forwards.length > 0) ? [['h3', { key: 'h forwards' }, ['span', { class: 'gname' }, WORDS.forwards]]] : []),
+        ...groups.flatMap((group) => group.forwards.map((item) => listItem(item, chosen)))],
       chosen === null ? null : targetMain(model, chosen),
       chosen === null ? null : targetSide(model, chosen)],
   ];
@@ -413,6 +428,12 @@ function commandBlock(model, record) {
     ['div', { class: 'cmd-tools' }, changed ? toggle : null, copyButton(ui, 'command', WORDS.copyShown)]];
 }
 
+// The record with the ms of its line: the record of the server has the cells only, so the ms is that of the row that was opened.
+function timedRecord({ data, ui }, record) {
+  const row = data.rows.find((one) => rowKey(one) === ui.selected);
+  return { ms: record.ms ?? (row === undefined ? null : row.ms), time: record.time };
+}
+
 // The detail of one line, on every screen with the log table: a popup (a native dialog that run.js opens with showModal when
 // there is a record). Its head holds the status, the duration, the time and the close button; then the kind and the name; the
 // dark block holds the command and nothing else (with its copy button); below it, a label and a value for each field; and the
@@ -423,7 +444,7 @@ function popup(model) {
     class: 'popup', 'data-popup': '', 'data-act': 'backdrop', 'aria-labelledby': 'popup-title',
   }, ...(record === null ? [] : [
     ['div', { class: 'popup-head' },
-      ['span', { class: `status ${record.color}` }, record.status], ['span', { class: 'mono' }, record.duration], ['span', { class: 'since' }, record.time],
+      ['span', { class: `status ${record.color}` }, record.status], ['span', { class: 'mono' }, record.duration], ['span', { class: 'since' }, timeOf(timedRecord(model, record), model.now)],
       ['button', {
         type: 'button', class: 'iconbutton close', 'data-act': 'close', 'aria-label': WORDS.close, title: WORDS.close,
       }, icon('cross')]],
@@ -521,8 +542,6 @@ function secretPanel(model, rows) {
     action('set', WORDS.secretActions.set), action('reconnect', WORDS.secretActions.reconnect), action('forget', WORDS.secretActions.forget));
 }
 
-const MONTHS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
-
 // A time of a file as this machine reads it: 15 Dec 14:03, with the year (15 Dec 2025 14:03) only when it is not this year;
 // and the whole time as the text of the tooltip. An empty text stays empty, and a text that is no time stays as it is.
 export function sinceOf(text, now) {
@@ -530,10 +549,8 @@ export function sinceOf(text, now) {
   const ms = Date.parse(raw);
   if (Number.isNaN(ms)) return { text: raw, full: null };
   const d = new Date(ms);
-  const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`;
-  const day = MONTHS.format(d);
   const full = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  return { text: `${day}${year} ${pad(d.getHours())}:${pad(d.getMinutes())}`, full };
+  return { text: `${dayOf(d, now)} ${pad(d.getHours())}:${pad(d.getMinutes())}`, full };
 }
 
 export function secrets(model) {
@@ -606,12 +623,19 @@ function networkPanel(data) {
       })]]);
 }
 
-// What Check says, as a sentence and its colour: nothing before the click, then that the page waits for list_targets, then
-// Seen: LIST and the time of the line that came after (green).
-function checkOf({ data, ui }) {
-  if (ui.check === null) return { text: '', seen: false };
+// How long Check waits for a LIST line before it says Not seen.
+export const CHECK_MS = 60000;
+
+// What Check says: nothing before the press; after it the sentence that the page waits for list_targets with a hint of what to
+// ask; Seen: LIST and the time of the line that came after the press (green); and, CHECK_MS after the press with no such line,
+// Not seen with what to check, and the button then says Check again.
+function checkOf({ data, ui, now }) {
+  const none = { text: '', hint: null, seen: false, button: WORDS.agents.check };
+  if (ui.check === null) return none;
   const found = ui.agent.project === 'all' ? [...data.lists.values()].sort((a, b) => b.ms - a.ms)[0] : data.lists.get(ui.agent.project);
-  return found !== undefined && found.ms >= ui.check ? { text: `${WORDS.check.done} ${found.time}`, seen: true } : { text: WORDS.check.waiting, seen: false };
+  if (found !== undefined && found.ms >= ui.check) return { ...none, text: `${WORDS.check.done} ${found.time}`, seen: true };
+  if (now - ui.check >= CHECK_MS) return { ...none, text: WORDS.check.notSeen, hint: WORDS.check.hintNotSeen, button: WORDS.check.again };
+  return { ...none, text: WORDS.check.waiting, hint: WORDS.check.hintWaiting };
 }
 
 // The file and the folder of the text, from the choice.
@@ -644,8 +668,9 @@ export function agents(model) {
         ...warnings.map((warning) => ['span', { class: 'warn', key: warning }, warning]),
         ['div', { class: 'tools' },
           ...(ui.agent.machine === 'here' && data.paths !== null ? [switchOf(ui.full, a.full, 'full')] : []),
-          ['button', { type: 'button', class: 'quiet check', 'data-act': 'check' }, icon('check'), a.check],
-          ['span', { class: check.seen ? 'seen ok' : 'seen', role: 'status' }, check.text]]]),
+          ['button', { type: 'button', class: 'quiet check', 'data-act': 'check' }, icon('check'), check.button],
+          ['span', { class: check.seen ? 'seen ok' : 'seen', role: 'status' }, check.text]]],
+      check.hint === null ? null : ['p', { class: 'hint' }, check.hint]),
     data.listener.on ? networkPanel(data) : null,
   ];
 }

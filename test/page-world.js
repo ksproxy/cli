@@ -49,7 +49,7 @@ export function countsOf(project, kind, name, extra = {}) {
     name,
     hours: hours([[0, 7, 1], [1, 21, 2]]).map((b) => [b.at, b.allowed, b.denied]),
     minutes: minutes([[0, 2, 0], [2 * MINUTE, 3, 1], [30 * MINUTE, 4, 0]]).map((b) => [b.at, b.allowed, b.denied]),
-    rules: [['allow[0]', 20, 0], ['allow', 3, 0], ['block[0]', 0, 2], ['built-in', 0, 1], ['reviewer', 2, 1]],
+    rules: [['allow[0]', 20, 0], ['allow', 3, 0], ['block[0]', 0, 2], ['no-rule', 0, 4], ['built-in', 0, 1], ['reviewer', 2, 1]],
     ...extra,
   });
 }

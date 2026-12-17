@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COPIED_MS, PICTURE_MS, REFRESH_MS, newUi, retryAfter, start, takeKey } from '../src/web/page/run.js';
+import { CHECK_SLACK_MS, COPIED_MS, PICTURE_MS, REFRESH_MS, newUi, retryAfter, start, takeKey } from '../src/web/page/run.js';
 import { FLUSH_MS } from '../src/web/page/store.js';
+import { CHECK_MS } from '../src/web/page/views.js';
 import { TYPE_MS } from '../src/web/page/dropdown.js';
 import { FakeDocument, fakeClock, nodesWhere } from './page-dom.js';
 import { NOW, call, logOf, manyProjects, noProject, oneProject, recordOf } from './page-world.js';
@@ -830,6 +831,55 @@ test('the choices of Agents, a secret opened and closed, Check and a click elsew
   assert.ok(!text(w.doc).includes('Forget'));
 });
 
+test('Check: after 60 s with no LIST line the page says Not seen by its own timer; a new press starts a new wait, one timer at a time; leaving the screen ends it', async () => {
+  const w = await live(manyProjects());
+  w.env.location.hash = '#/agents';
+  w.windowListeners.get('hashchange')();
+  const seen = () => where(w.doc, 'role', 'status')[0].textContent;
+  const button = () => where(w.doc, 'data-act', 'check')[0];
+  const hints = () => where(w.doc, 'class', 'hint').map((n) => n.textContent);
+  const idle = w.clock.pending();
+  click(w.doc, button());
+  // One timer more, and the refresh timer is not the one that tells.
+  assert.equal(w.clock.pending(), idle + 1);
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
+  assert.equal(hints().length, 1);
+  await w.clock.advance(CHECK_MS - 1000);
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
+  await w.clock.advance(1000 + CHECK_SLACK_MS);
+  assert.equal(seen(), 'Not seen.');
+  assert.equal(button().textContent, 'Check again');
+  assert.ok(hints()[0].startsWith('Is ksproxy in'));
+  assert.equal(w.clock.pending(), idle);
+  // A new press: a new wait, and a press while waiting replaces the timer instead of adding one.
+  click(w.doc, button());
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
+  assert.equal(button().textContent, 'Check');
+  assert.equal(w.clock.pending(), idle + 1);
+  await w.clock.advance(30000);
+  click(w.doc, button());
+  assert.equal(w.clock.pending(), idle + 1);
+  await w.clock.advance(CHECK_MS - 1000);
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
+  // A LIST line in time turns it green; the timer then draws once more and changes nothing.
+  const listed = logOf('billing', { event: 'list' }, '1:5:7', NOW - w.clock.now() - 1000);
+  await w.stream.push([listed]);
+  assert.equal(seen(), `Seen: LIST ${listed.time}`);
+  await w.clock.advance(1000 + CHECK_SLACK_MS);
+  assert.equal(seen(), `Seen: LIST ${listed.time}`);
+  assert.equal(w.clock.pending(), idle);
+  // Leaving the screen ends the wait: no timer is left, and the press stays.
+  click(w.doc, button());
+  assert.equal(w.clock.pending(), idle + 1);
+  w.env.location.hash = '#/secrets';
+  w.windowListeners.get('hashchange')();
+  assert.equal(w.clock.pending(), idle);
+  w.env.location.hash = '#/agents';
+  w.windowListeners.get('hashchange')();
+  await w.clock.advance(CHECK_MS * 2);
+  assert.equal(seen(), 'Not seen.');
+});
+
 test('a change of the address changes the screen and clears what the table held', async () => {
   const w = await live();
   assert.equal(w.app.model().ui.route.screen, 'overview');
@@ -1225,4 +1275,29 @@ test('Theme: the button in the top bar cycles System, Light, Dark and System, sa
   assert.equal(button().getAttribute('aria-label'), 'Theme: Light');
   assert.deepEqual(w.theme.set, ['dark', 'system', 'light']);
   assert.equal(newUi('#/logs').theme, 'system');
+});
+
+test('a row of Rules (no rule, ksproxy check) opens Logs on the denied calls of its target, with the search emptied and page 1', async () => {
+  const refused = (command, at) => logOf('billing', call({ decision: 'refused', short: 'not on allowlist', command, kind: 'pg', target: 'billing-db' }), `1:7:${at}`, 1000 + at);
+  const w = await live([...manyProjects(), refused('drop table x', 1)]);
+  w.env.location.hash = '#/targets/billing/pg/billing-db';
+  w.windowListeners.get('hashchange')();
+  const links = where(w.doc, 'data-act', 'rule-denied');
+  assert.deepEqual(links.map((n) => n.textContent.replace(/\d+$/, '')), ['no rule', 'ksproxy check']);
+  assert.deepEqual(links.map((n) => [n.tagName, n.getAttribute('href')]), [['A', '#/logs'], ['A', '#/logs']]);
+  // Something is left over: a search of the logs, another filter, page 2.
+  w.app.model().ui.search.logs = 'something';
+  w.app.model().ui.filters.status = 'ok';
+  w.app.model().ui.page = 2;
+  click(w.doc, links[1]);
+  const { ui } = w.app.model();
+  assert.deepEqual(ui.filters, { project: 'billing', name: 'billing/billing-db', status: 'DENIED' });
+  assert.equal(ui.search.logs, '');
+  assert.equal(ui.page, 1);
+  assert.equal(w.env.location.hash, '#/logs');
+  // The address changed: Logs is shown, and its filters show the choices.
+  w.windowListeners.get('hashchange')();
+  assert.equal(w.app.model().ui.route.screen, 'logs');
+  assert.deepEqual(['project', 'name', 'status'].map((id) => combo(w, id).textContent), ['billing', 'billing/billing-db', 'DENIED']);
+  assert.equal(rowsOf(w.doc).length, 1);
 });

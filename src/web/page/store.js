@@ -71,8 +71,16 @@ export function apply(store, line) {
   }
 }
 
-// The newest first, the one that came later first among the same time.
-const byTime = (a, b) => Number(b.ms) - Number(a.ms);
+const hasTime = (row) => typeof row.ms === 'number' && Number.isFinite(row.ms);
+
+// The newest first. A row whose ms is no finite number (a missing time, NaN, a text) goes after every row with a time. The sort
+// is stable, so among the same time the row that stands first stays first (the one that came later, see flush). Never NaN.
+export function byTime(a, b) {
+  const [first, second] = [hasTime(a), hasTime(b)];
+  if (first && second) return b.ms === a.ms ? 0 : (b.ms > a.ms ? 1 : -1);
+  if (first !== second) return first ? -1 : 1;
+  return 0;
+}
 
 // The Name column grows to the longest name of the lines that go in; it never shrinks.
 function growName(store, lines) {
