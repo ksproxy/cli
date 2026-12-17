@@ -540,7 +540,7 @@ test('Agents: program, machine and projects choose the text; warnings for the ot
 });
 
 test('a message of the stream is shown above the screen', () => {
-  for (const [key, text] of [['ended', 'Start has ended. Run it again and open its new address.'], ['lost', 'No connection to the page. Trying again.'], ['tabs', 'too many tabs'], ['key', 'Key needed']]) {
+  for (const [key, text] of [['ended', 'Start ended. Run it again.'], ['lost', 'No connection to the page. Trying again.'], ['tabs', 'too many tabs'], ['key', 'Key needed']]) {
     const doc = draw(modelOf(noProject(), '#/overview', (ui) => { ui.message = key; }));
     assert.ok(joined(doc).includes(text), key);
     assert.equal(nodesWhere(doc.body, (n) => n.getAttribute('role') === 'status')[0].textContent, text);

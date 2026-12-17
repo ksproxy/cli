@@ -90,7 +90,7 @@ test('a click on a rule opens the test popup of that rule as a modal: the field 
   assert.deepEqual([testDialog(w).open, testDialog(w).modal, testDialog(w).opened], [true, true, 1]);
   assert.equal(w.doc.activeElement, field(w));
   assert.deepEqual(ui(w).test, {
-    open: true, rule: 'allow[1]', input: '', answer: null, asked: '', examples: null, busy: false, project: 'billing', kind: 'pg', name: 'billing-db', state: null, note: false,
+    open: true, rule: 'allow[1]', input: '', answer: null, asked: '', examples: null, busy: false, project: 'billing', kind: 'pg', name: 'billing-db', state: null,
   });
   await flush();
   assert.deepEqual(d.sent, [{ mode: 'examples', project: 'billing', kind: 'pg', name: 'billing-db' }]);
@@ -121,11 +121,12 @@ test('typing is tried after 80 ms without a key: one request for the last text, 
   await w.clock.advance(1);
   await flush();
   assert.deepEqual(d.tries(), [{ mode: 'try', project: 'billing', kind: 'pg', name: 'billing-db', input: 'select count(*) from invoices' }]);
-  // The answer is drawn: the pill, the tag, the marks on the text of the answer, and the pinned rule.
+  // The answer is drawn: the pill, the tag and the marks on the text of the answer.
   const dialog = testDialog(w);
   assert.equal(classed(dialog, 'vpill')[0].textContent, 'Allowed');
   assert.equal(classed(dialog, 'tag')[0].textContent, 'allow[0]');
-  assert.equal(classed(dialog, 'pinnote')[0].textContent, 'allow[0] matches');
+  // The rule that was pressed decided: no line says so.
+  assert.equal(classed(dialog, 'pinnote').length, 0);
   assert.equal(classed(dialog, 'hl').length, 2);
   assert.deepEqual([ui(w).test.busy, ui(w).test.state, ui(w).test.asked], [false, null, 'select count(*) from invoices']);
   // The text of the field is not the one of the answer: the box shows the answer's text.
@@ -183,14 +184,14 @@ test('one request at a time: a text typed while one is out waits for it, the ans
   // Still one request out: the second text waits.
   assert.equal(d.waiting.length, 1);
   assert.deepEqual(d.tries().map((b) => b.input), ['one']);
-  d.waiting.shift().resolve(reply({ reason: 'for one' }));
+  d.waiting.shift().resolve(reply({ ruleAt: 'check', rule: null, reason: 'for one' }));
   await flush();
   // The answer for "one" is not shown, and "two" is asked for.
   assert.equal(ui(w).test.answer, null);
   assert.ok(!text(w.doc).includes('for one'));
   assert.deepEqual(d.tries().map((b) => b.input), ['one', 'two']);
   assert.equal(ui(w).test.busy, true);
-  d.waiting.shift().resolve(reply({ reason: 'for two' }));
+  d.waiting.shift().resolve(reply({ ruleAt: 'check', rule: null, reason: 'for two' }));
   await flush();
   assert.equal(ui(w).test.busy, false);
   assert.ok(text(w.doc).includes('for two'));
@@ -212,7 +213,7 @@ test('an answer that comes after the popup was closed, or closed and opened agai
   await w.clock.advance(DEBOUNCE_MS);
   await flush();
   click(w.doc, where(w.doc, 'data-act', 'close-test')[0]);
-  d.waiting.shift().resolve(reply({ reason: 'late' }));
+  d.waiting.shift().resolve(reply({ ruleAt: 'check', rule: null, reason: 'late' }));
   await flush();
   assert.equal(ui(w).test.open, false);
   assert.equal(ui(w).test.answer, null);
@@ -232,7 +233,7 @@ test('an answer that comes after the popup was closed, or closed and opened agai
   click(v.doc, ruleButton(v, 'allow[1]'));
   await flush();
   e.waiting.at(-1).resolve(EXAMPLES);
-  e.waiting[0].resolve(reply({ reason: 'for the old popup' }));
+  e.waiting[0].resolve(reply({ ruleAt: 'check', rule: null, reason: 'for the old popup' }));
   await flush();
   assert.equal(ui(v).test.answer, null);
   assert.equal(ui(v).test.rule, 'allow[1]');
@@ -245,7 +246,7 @@ test('a busy or slow answer (429, 503) is tried once more after a second; two in
     const d = desk((body) => {
       if (body.mode === 'examples') return EXAMPLES;
       tries += 1;
-      return tries === 1 ? failed(status) : reply({ reason: 'second time' });
+      return tries === 1 ? failed(status) : reply({ ruleAt: 'check', rule: null, reason: 'second time' });
     });
     const w = await onTarget(d);
     click(w.doc, ruleButton(w, 'allow[0]'));
@@ -399,7 +400,7 @@ test('a line that has the version of its rules is tested again when its popup op
   assert.equal(where(w.doc, 'data-act', 'pretty').length, 0);
   // Closed: nothing of the line is kept.
   click(w.doc, where(w.doc, 'data-act', 'close')[0]);
-  assert.deepEqual(ui(w).lineMark, { at: null, answer: null, note: false });
+  assert.deepEqual(ui(w).lineMark, { at: null, answer: null });
 });
 
 test('a line with no version of its rules and a line that the page could not read ask for no test', async () => {
@@ -427,7 +428,7 @@ test('the answer of a line that was left is ignored: another line opened, or the
   click(w.doc, where(w.doc, 'data-act', 'close')[0]);
   d.waiting.shift().resolve(reply());
   await flush();
-  assert.deepEqual(ui(w).lineMark, { at: null, answer: null, note: false });
+  assert.deepEqual(ui(w).lineMark, { at: null, answer: null });
   assert.equal(classed(popupOf(w.doc), 'hl').length, 0);
   // Another line opened while the first one waits: only the answer of the second is used.
   click(w.doc, rowsOf(w.doc)[0]);
@@ -593,30 +594,22 @@ test('a change of screen closes the test popup; a new connection forgets the ans
   await stream.end();
   await v.clock.advance(1000);
   await second.push(lines);
-  assert.deepEqual(app.model().ui.lineMark, { at: null, answer: null, note: false });
+  assert.deepEqual(app.model().ui.lineMark, { at: null, answer: null });
   assert.equal(app.model().ui.selected, null);
 });
 
-test('the info icon shows its words in a line when it is pressed and hides them when it loses the focus; another element that loses the focus changes nothing', async () => {
+test('the info icon shows nothing more when it is pressed: its words are its name and tooltip, in the popup of a line and in the test popup', async () => {
   const d = desk((body) => (body.mode === 'line' ? reply({ marks: null, why: 'clipped', text: null }) : standard(body)));
   const w = await live(oneProject(), lineRoutes(ruledRecord(), d));
   click(w.doc, rowsOf(w.doc)[0]);
   await flush();
-  const info = () => where(w.doc, 'data-for', 'line')[0];
+  const info = () => classed(popupOf(w.doc), 'infobtn')[0];
   assert.equal(info().getAttribute('aria-label'), 'Not highlighted: only part is logged');
-  assert.equal(classed(popupOf(w.doc), 'infotip')[0].textContent, '');
+  const before = text(w.doc);
   click(w.doc, info());
-  assert.equal(ui(w).lineMark.note, true);
-  assert.equal(classed(popupOf(w.doc), 'infotip')[0].textContent, 'Not highlighted: only part is logged');
-  w.doc.fire('focusout', where(w.doc, 'data-act', 'close')[0]);
-  assert.equal(ui(w).lineMark.note, true);
   w.doc.fire('focusout', info());
-  assert.equal(ui(w).lineMark.note, false);
-  assert.equal(classed(popupOf(w.doc), 'infotip')[0].textContent, '');
-  click(w.doc, info());
-  click(w.doc, info());
-  assert.equal(ui(w).lineMark.note, false);
-  // The info icon of the test popup is the same, with its own note.
+  assert.equal(text(w.doc), before);
+  assert.ok(!text(w.doc).includes('Not highlighted'));
   const e = desk((body) => (body.mode === 'try' ? reply({ marks: null, why: 'kind', text: null }) : EXAMPLES));
   const v = await onTarget(e);
   click(v.doc, ruleButton(v, 'allow[0]'));
@@ -624,17 +617,11 @@ test('the info icon shows its words in a line when it is pressed and hides them 
   type(v, 'x');
   await v.clock.advance(DEBOUNCE_MS);
   await flush();
-  click(v.doc, where(v.doc, 'data-for', 'test')[0]);
-  assert.deepEqual([ui(v).test.note, ui(v).lineMark.note], [true, false]);
-  assert.equal(classed(testDialog(v), 'infotip')[0].textContent, 'Kind has no marks');
-  v.doc.fire('focusout', where(v.doc, 'data-for', 'test')[0]);
-  assert.equal(ui(v).test.note, false);
-  // A new answer closes the note.
-  click(v.doc, where(v.doc, 'data-for', 'test')[0]);
-  type(v, 'y');
-  await v.clock.advance(DEBOUNCE_MS);
-  await flush();
-  assert.equal(ui(v).test.note, false);
+  const after = text(v.doc);
+  click(v.doc, classed(testDialog(v), 'infobtn')[0]);
+  assert.equal(text(v.doc), after);
+  assert.equal(classed(testDialog(v), 'infobtn')[0].getAttribute('aria-label'), 'Kind has no marks');
+  assert.ok(!text(v.doc).includes('Kind has no marks'));
 });
 
 test('the test popup holds nothing back or forward in the table: the table stands still only while a line is open, as before', async () => {

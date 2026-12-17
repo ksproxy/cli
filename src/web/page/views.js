@@ -513,12 +513,10 @@ function commandBlock(model, record) {
     ['div', { class: 'cmd-tools' }, changed ? toggle : null, copyButton(ui, 'command', WORDS.copyShown)]];
 }
 
-// The info icon, 44 by 44 px, with the short reason as its name and tooltip; a click shows the same text in a small muted
-// line (infoTip), which goes when the icon loses the focus. which is lineMark or test: the note that it opens.
-const infoButton = (text, which, open) => ['button', {
-  type: 'button', class: 'infobtn', 'data-act': 'info', 'data-for': which, 'aria-label': text, title: text, 'aria-expanded': String(open),
+// The info icon, 44 by 44 px, with the short reason as its name and tooltip only: a click shows nothing more.
+const infoButton = (text) => ['button', {
+  type: 'button', class: 'infobtn', 'aria-label': text, title: text,
 }, icon('info', 24)];
-const infoTip = (text, open) => ['span', { class: 'infotip', role: 'status', hidden: open ? null : '' }, open ? text : ''];
 
 // The record with the ms of its line: the record of the server has the cells only, so the ms is that of the row that was opened.
 function timedRecord({ data, ui }, record) {
@@ -531,19 +529,18 @@ const testable = (record) => typeof record.detail.rulesVersion === 'string' && r
 
 // The rule line of a record that has the version of its rules: the place that decided (allow[3]) and, when the line test has
 // answered with the time of those rules, that time (17 Dec 14:02); then, when the answer has no marks and says why, the info
-// icon with the short reason, and under it the line that a click shows. Null for a line with no version (an old line).
+// icon with the short reason as its tooltip, and, for a target that is not open, that reason as a line under it. Null for a line with no version (an old line).
 function ruleLine(model, record) {
-  const { ui, now } = model;
+  const { now } = model;
   if (typeof record.detail.rulesVersion !== 'string') return null;
   const answer = lineAnswer(model);
   const ruleAt = record.detail.ruleAt ?? (answer === null ? null : answer.ruleAt);
   if (ruleAt === null) return null;
   const since = answer === null || answer.ts === null ? { full: null } : sinceOf(answer.ts, now);
   const why = answer === null || answer.marks !== null ? null : whyText(answer.why, record.target);
-  const open = why !== null && ui.lineMark.note;
   return ['div', { class: 'reasonline', key: 'ruleline' },
-    ['div', { class: 'ruleline' }, ['span', { class: 'note' }, `${tagOf(ruleAt)}${since.full === null ? '' : ` \u00B7 ${since.text}`}`], why === null ? null : infoButton(why, 'line', open)],
-    why === null ? null : infoTip(why, open)];
+    ['div', { class: 'ruleline' }, ['span', { class: 'note' }, `${tagOf(ruleAt)}${since.full === null ? '' : ` \u00B7 ${since.text}`}`], why === null ? null : infoButton(why)],
+    answer !== null && answer.marks === null && answer.why === 'closed' ? ['span', { class: 'infotip' }, `${record.target} ${WORDS.notHighlightedWhy.closed}`] : null];
 }
 
 // The detail of one line, on every screen with the log table: a popup (a native dialog that run.js opens with showModal when
@@ -596,8 +593,7 @@ function marksLegend(test, answer) {
     return ['div', { class: 'legend2' }, ['span', {}, ['span', { class: 'sw-m' }, 'ab'], ' ', WORDS.legend.matched], ['span', {}, ['span', { class: 'sw-x' }, 'ab'], ' ', WORDS.legend.refused]];
   }
   const why = whyText(answer.why, test.name);
-  const open = why !== null && test.note;
-  return ['div', { class: 'legend2' }, why === null ? null : infoButton(why, 'test', open), why === null ? null : infoTip(why, open)];
+  return ['div', { class: 'legend2' }, why === null ? null : infoButton(why)];
 }
 
 // The chips of the examples: a click fills the field with the text and tests it.
@@ -619,7 +615,8 @@ function answerParts(model, answer) {
     ['div', { class: 'verdict', role: 'status' },
       ['span', { class: `vpill ${pill}` }, icon(mark), WORDS.verdicts[answer.verdict]],
       tag === null ? null : ['span', { class: 'tag' }, tag],
-      answer.reason === null ? null : ['span', { class: 'why' }, answer.reason]],
+      // Only the reason of a check is a text of its own: the pill, the tag and the marks say the rest.
+      answer.reason === null || answer.ruleAt === null || !answer.ruleAt.startsWith('check') ? null : ['span', { class: 'why' }, answer.reason]],
     ['div', { class: 'hlbox' }, ['div', { class: 'hl-in' }, ...(answer.marks === null ? [shown] : markedParts(shown, answer.marks))],
       ...(answer.rule === null || answer.ruleAt === null ? [] : [['hr', { class: 'sep' }], ruleBox(answer.ruleAt, answer.rule)]),
       ...(pinned === null ? [] : [['hr', { class: 'sep' }], ruleBox(test.rule, pinned)])],
@@ -641,7 +638,7 @@ function testPopup(model) {
         type: 'button', class: 'iconbutton close', 'data-act': 'close-test', 'aria-label': WORDS.close, title: WORDS.close,
       }, icon('cross')]],
     ['div', { class: 'popup-body' }, ['div', { class: 'pvbody' },
-      test.rule === null || answer === null ? null : ['p', { class: 'pinnote' }, `${test.rule} ${test.rule === answer.ruleAt ? WORDS.pin.matches : WORDS.pin.no}`],
+      test.rule === null || answer === null || answer.ruleAt === null || test.rule === answer.ruleAt ? null : ['p', { class: 'pinnote' }, `${tagOf(answer.ruleAt)} ${WORDS.pin.decides}`],
       ['div', { class: 'inwrap' },
         ['label', { for: 'test-in' }, fieldOf(test.kind)],
         ['input', {
@@ -873,14 +870,19 @@ const fieldRow = ({ fields, word }) => ['div', { class: 'row fields' }, ['span',
 const sub = (text) => ['p', { class: 'sub' }, text];
 const codeBlock = (ui, what, text) => ['div', { class: 'cmd', key: what }, ['pre', {}, text], copyButton(ui, what, `${WORDS.copy}: ${text}`)];
 
-// One command: its name, its sentence, its syntax, its options, its kinds or fields, and its examples, each to copy.
-function commandSection(ui, one) {
+// One command: its name, its sentence, its syntax, its options, its kinds or fields, and its examples, each to copy. An option whose
+// sentence was shown already on this screen (by an option before it) shows only its flag: seen holds the sentences shown.
+function commandSection(ui, one, seen) {
   return ['section', { class: 'panel command', key: one.id },
     ['div', { class: 'head' }, ['h3', {}, one.name]],
     ['p', { class: 'what' }, one.what],
     sub(WORDS.commands.syntax), codeBlock(ui, `cmd:${one.id}`, one.syntax),
     one.options.length === 0 ? null : sub(WORDS.commands.options),
-    ...one.options.map((o) => ['div', { class: 'row', key: o.flag }, ['span', { class: 'mono flag' }, o.flag], ['span', { class: 'text' }, o.what]]),
+    ...one.options.map((o) => {
+      const again = seen.has(o.what);
+      seen.add(o.what);
+      return ['div', { class: 'row', key: o.flag }, ['span', { class: 'mono flag' }, o.flag], again ? null : ['span', { class: 'text' }, o.what]];
+    }),
     one.kinds === null ? null : kindTable(one.kinds),
     one.formats === null ? null : fieldRow(one.formats),
     sub(WORDS.commands.examples),
@@ -891,12 +893,13 @@ function commandSection(ui, one) {
 // number of commands that stay. Read only: a button copies a text, and nothing is ever run.
 export function commands({ ui }) {
   const shown = matchCommands(ui.search.commands);
+  const seen = new Set();
   return [
     title('commands', stat(counted(shown.length, 'command'))),
     panel('table', ['div', { class: 'bar' }, searchBox('commands', ui.search.commands, WORDS.commands.filter)]),
     shown.length === 0 ? ['div', { class: 'empty', key: 'none' }, WORDS.noCommands] : null,
     ...GROUPS.map((group) => [group, shown.filter((one) => one.group === group)]).filter(([, list]) => list.length > 0)
-      .map(([group, list]) => ['div', { class: 'cmdgroup', key: group }, ['h2', { class: 'group' }, group], ...list.map((one) => commandSection(ui, one))])];
+      .map(([group, list]) => ['div', { class: 'cmdgroup', key: group }, ['h2', { class: 'group' }, group], ...list.map((one) => commandSection(ui, one, seen))])];
 }
 
 const SCREEN_VIEWS = {

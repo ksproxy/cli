@@ -181,7 +181,6 @@ export const testState = (change = {}) => ({
   kind: 'pg',
   name: 'billing-db',
   state: null,
-  note: false,
   ...change,
 });
 

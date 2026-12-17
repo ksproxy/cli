@@ -387,3 +387,24 @@ test('typing narrows the list, / goes to the field, Escape empties it, and a cop
   await w.clock.advance(1500);
   assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-what') === 'cmd:log-format:1')[0].textContent, '');
 });
+
+test('an option sentence that repeats is shown once, at its first place on the screen; later options show only their flag; 13 repeats on the whole screen', () => {
+  const total = COMMANDS.flatMap((one) => one.options);
+  const sentences = new Set(total.map((o) => o.what));
+  assert.equal(total.length - sentences.size, 13);
+  const shown = draw(modelOf(manyProjects(), '#/commands'));
+  const rows = nodesWhere(shown.body, (n) => n.getAttribute('class') === 'row' && n.childNodes[0] !== undefined && (n.childNodes[0].getAttribute('class') ?? '').includes('flag') && n.childNodes[0].getAttribute('class') !== 'flag');
+  assert.equal(rows.length, total.length);
+  assert.equal(rows.filter((row) => row.childNodes.length === 2).length, sentences.size);
+  // The first option with a sentence has it: the project sentence stands in the first command that has the option, and the others have the flag only.
+  const project = rows.filter((row) => row.childNodes[0].textContent === '--project NAME');
+  assert.equal(project.length, 9);
+  assert.deepEqual(project.map((row) => row.childNodes.length), [2, 1, 1, 1, 1, 1, 1, 1, 1]);
+  // A filter that keeps one command: its options show every sentence (it is the first place on that screen).
+  const one = draw(modelOf(manyProjects(), '#/commands', (ui) => { ui.search.commands = 'ksproxy portforward'; }));
+  const cmd = COMMANDS.filter((c) => matchCommands('ksproxy portforward').includes(c));
+  const oneRows = nodesWhere(one.body, (n) => n.getAttribute('class') === 'row' && n.childNodes.length > 0 && (n.childNodes[0].getAttribute('class') ?? '').includes('flag') && n.childNodes[0].getAttribute('class') !== 'flag');
+  assert.equal(oneRows.length, cmd.flatMap((c) => c.options).length);
+  // The copy text, the syntax and the examples are the data, whatever is shown.
+  assert.equal(commandCopy('cmd:init'), COMMANDS.find((c) => c.id === 'init').syntax);
+});

@@ -59,7 +59,7 @@ test('the stream: the key goes in the header, lines come in pieces, and the pict
   await app.done;
 });
 
-test('the stream ends: Start has ended after stopping, else No connection and a new try after a wait that grows', async () => {
+test('the stream ends: Start ended after stopping, else No connection and a new try after a wait that grows', async () => {
   const first = streamAnswer();
   const second = streamAnswer();
   const third = streamAnswer();
@@ -88,7 +88,7 @@ test('the stream ends: Start has ended after stopping, else No connection and a 
   await third.push([{ t: 'hello', stopping: true }]);
   await third.end();
   await settle();
-  assert.ok(text(w.doc).includes('Start has ended. Run it again and open its new address.'));
+  assert.ok(text(w.doc).includes('Start ended. Run it again.'));
   await w.clock.advance(120_000);
   assert.equal(w.fetched.filter(([p]) => p === '/api/stream').length, 3);
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 9].map(retryAfter), [1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);

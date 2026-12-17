@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The web page says less. The banner of an ended start reads `Start ended. Run it again.`
+- The Commands screen of the web page shows an option sentence that repeats word for word once, at its first place; the options after it show only their flag (13 repeats). Syntax, copy texts and the 25 command sentences are as before.
+- The test popup of the web page no longer writes the verdict in a sentence (the pill, the tag and the marks say it): only the reason of a `ksproxy check` is shown, and a pressed rule that did not decide gets one short line, `allow[0] decides`. `Kind has no marks` is the tooltip of the info icon only.
+- The popup of a log line no longer shows `Not highlighted: ...` or any click-to-show line: the info icon keeps the reason as its name and tooltip, and only `NAME is not open in this start` stays as a line beside the rule line.
+- The words of the page are counted in the safety test: at most 36 on a screen and 30 in each popup (the Commands sentences are counted apart: at most 20 words each, and no option sentence twice).
+
 - The JSON log now holds the rule's index (`ruleAt`) and the rules version (`rulesVersion`) instead of the rule's text on new lines; the text is in `logs/rules.jsonl` (one file per project, in the state folder).
 - **The Rules panel of the web page (Targets) is Allow and Block:** each a heading that folds, every rule shown whole as a button with its parts marked (`*`, a closing `...`, `regex(...)`), `Everything is allowed` for `"allow": "any"`, and two links under Block (`No rule`, `ksproxy check`) to the denied calls of the target. The counts of calls and the bars are gone. Every panel of the left column of Targets (each project group, Rules, Settings, Secrets) folds by its heading; on a phone Settings and Secrets start closed. The choice is kept in a new cookie, `ksproxy-panels`, which holds panel names and a hash of each project name, lasts one year and is `SameSite=Strict`.
 - The Agents screen of the web page has no Check button any more (and no hint lines under it, so its own words are back to at most 40).

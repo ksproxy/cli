@@ -9,10 +9,10 @@
 // secretFilters: { state, project }, page (the page of the log table, from 1), anchor (the key of the first row of the page when
 // it is page 2 or later, so that the page keeps its rows while new lines come; null on page 1), menu (the open list of a
 // dropdown, { id, active, typed, at }, or null), selected (the key of the row opened: the popup is open while it is set),
-// record (its record line), lineMark ({ at, answer, note }: the answer of the line test of the line that is open, with the key of
-// that line, and whether the note of its info icon is shown), test ({ open, rule (the place of the rule that was pressed, allow[2],
+// record (its record line), lineMark ({ at, answer }: the answer of the line test of the line that is open, with the key of
+// that line), test ({ open, rule (the place of the rule that was pressed, allow[2],
 // or null), input (the text of the field), answer (the answer of the last test, or null), asked (the text it was for), examples
-// ({ allowed, refused } of texts, or null), busy, project, kind, name (the target), state (unavailable, or null), note }: the popup
+// ({ allowed, refused } of texts, or null), busy, project, kind, name (the target), state (unavailable, or null) }: the popup
 // of the test, on top of the popup of a line when it is opened from it), secret (the key of the secret opened), agent: { program, machine, project }, pretty (the command of the popup is laid out; on at the start), theme (system, light or dark), copied (what was just copied), message (a key of
 // WORDS.messages or null), hold: { pointer, focus, scrolled } }. All events are caught once, on the document.
 
@@ -49,9 +49,9 @@ const DENIED = 'DENIED';
 const KEY_IN_ADDRESS = /^#k=([0-9a-f]{1,128})/;
 
 const noHold = () => ({ pointer: false, focus: false, scrolled: false });
-const noLineMark = () => ({ at: null, answer: null, note: false });
+const noLineMark = () => ({ at: null, answer: null });
 const noTest = () => ({
-  open: false, rule: null, input: '', answer: null, asked: '', examples: null, busy: false, project: '', kind: '', name: '', state: null, note: false,
+  open: false, rule: null, input: '', answer: null, asked: '', examples: null, busy: false, project: '', kind: '', name: '', state: null,
 });
 
 export function newUi(route) {
@@ -335,7 +335,6 @@ export function start(env) {
         test.answer = answerOf(answer);
         test.asked = sent;
         test.state = test.answer === null ? 'unavailable' : null;
-        test.note = false;
       }
       render();
     }
@@ -539,9 +538,6 @@ export function start(env) {
       doc.querySelector('[data-autofocus]').focus();
       runTry();
       return;
-    } else if (act === 'info') {
-      const note = el.getAttribute('data-for') === 'test' ? ui.test : ui.lineMark;
-      note.note = !note.note;
     } else if (act === 'theme') {
       ui.theme = nextTheme(ui.theme);
       env.theme.set(ui.theme);
@@ -648,15 +644,7 @@ export function start(env) {
     mouseover: (event) => inTable(event.target) && hold('pointer', true),
     mouseout: (event) => inTable(event.target) && hold('pointer', inTable(event.relatedTarget)),
     focusin: (event) => inTable(event.target) && hold('focus', true),
-    focusout: (event) => {
-      // The note of an info icon goes when the icon loses the focus.
-      if (event.target.getAttribute('data-act') === 'info') {
-        ui.test.note = false;
-        ui.lineMark.note = false;
-        render();
-      }
-      if (inTable(event.target)) hold('focus', false);
-    },
+    focusout: (event) => inTable(event.target) && hold('focus', false),
   };
   for (const [name, listener] of Object.entries(listeners)) doc.addEventListener(name, listener);
   // The dialog tells that it closed with an event that does not rise, so it is caught on the way down. A close that the page

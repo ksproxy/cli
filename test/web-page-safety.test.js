@@ -334,14 +334,46 @@ test('the counter of own words counts the words of the list that stand in a text
   assert.equal(ownWordsOf(forty, [...forty, 'absent']).size, 40);
 });
 
-test('at most 40 words of its own on each screen, data not counted', () => {
-  const counts = [];
+// The texts of a drawn page outside its dialogs (the screen), with the placeholders of its fields; and the texts of each open dialog.
+const outsideDialogs = (node) => (node.tagName === 'DIALOG' ? [] : [...(node.childNodes.length === 0 && node.text !== '' ? [node.text] : []), ...node.childNodes.flatMap(outsideDialogs)]);
+const screenText = (doc) => [...outsideDialogs(doc.body), ...nodesWhere(doc.body, (n) => n.getAttribute('placeholder') !== null && n.closest('[data-popup]') === null).map((n) => n.getAttribute('placeholder'))];
+const dialogsOf = (doc) => nodesWhere(doc.body, (n) => n.tagName === 'DIALOG' && n.childNodes.length > 0);
+
+// The limits: a screen has at most 36 words of its own (the Commands screen: its chrome, its sentences are counted apart), a popup 30,
+// each counted on its own. A text behind a tap or in a tooltip or a name is not counted: only the text that is shown.
+const SCREEN_WORDS = 36;
+const POPUP_WORDS = 30;
+
+test('at most 36 words of its own on each screen and 30 in each popup, data not counted', () => {
+  const screens = [];
+  const popups = [];
   for (const [hash, model] of scenes()) {
-    const own = ownWords(draw(model));
-    counts.push([hash, own.size]);
-    assert.ok(own.size <= 40, `${hash}: ${own.size} words: ${[...own].join(' ')}`);
+    const doc = draw(model);
+    const own = ownWordsOf(screenText(doc), allWords());
+    screens.push([hash, own.size]);
+    assert.ok(own.size <= SCREEN_WORDS, `${hash}: ${own.size} words: ${[...own].join(' ')}`);
+    for (const dialog of dialogsOf(doc)) {
+      const inside = ownWordsOf(texts(dialog), allWords());
+      popups.push([hash, inside.size]);
+      assert.ok(inside.size <= POPUP_WORDS, `${hash} popup: ${inside.size} words: ${[...inside].join(' ')}`);
+    }
   }
-  assert.ok(counts.every(([, n]) => n >= 6));
+  assert.ok(screens.every(([, n]) => n >= 6));
+  assert.ok(popups.length > 100);
+  assert.ok(Math.max(...popups.map(([, n]) => n)) >= 5);
+});
+
+test('the Commands screen: its sentences are at most 20 words, and no option sentence is shown twice on one screen state', () => {
+  const classOf = (doc, name) => nodesWhere(doc.body, (n) => n.getAttribute('class') === name).map((n) => n.textContent);
+  for (const change of [() => {}, (ui) => { ui.search.commands = 'project'; }, (ui) => { ui.search.commands = 'log'; }, (ui) => { ui.search.commands = 'token'; }]) {
+    const doc = draw(modelOf(manyProjects(), '#/commands', change));
+    const [commandSentences, optionSentences] = [classOf(doc, 'what'), classOf(doc, 'text')];
+    assert.ok(commandSentences.length > 0 && optionSentences.length > 0);
+    for (const sentence of [...commandSentences, ...optionSentences].flatMap((text) => text.split(/(?<=[.!?])\s+/))) assert.ok(sentence.split(/\s+/).length <= 20, sentence);
+    // (The sentence of the command --project is the same as that of the option, and is a sentence of a command: it stays.)
+    assert.equal(new Set(optionSentences).size, optionSentences.length, 'an option sentence is shown twice');
+    assert.equal(new Set(commandSentences).size, commandSentences.length, 'a command sentence is shown twice');
+  }
 });
 
 test('no sentence: a text of its own is a word or a few, only a warning is longer', () => {

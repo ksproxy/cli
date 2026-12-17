@@ -56,15 +56,15 @@ export const WORDS = Object.freeze({
     builtIn: 'Denied by a check of ksproxy itself: a shell trick, a closed flag, a write on a read-only target, or a word that no rule names.',
   }),
   // The rule test: its title and the name of the flask button of a record, the three verdicts, the label of the field of each kind,
-  // the words that stand for no rule, a check and the reviewer, the line of a rule that was pressed, the two things that the
+  // the words that stand for no rule, a check and the reviewer, the line of a rule that was pressed (the one that decided, when it is another), the two things that the
   // marks mean, the fixed word of a test that gave no answer, and the short reasons that marks are not there (names and tooltips
-  // of the info icon, shown as a line only when it is pressed).
+  // of the info icon: names and tooltips only; only the one for a target that is not open is also a line).
   test: 'Test',
   testThis: 'Test this',
   verdicts: Object.freeze({ allowed: 'Allowed', refused: 'Refused', reviewer: 'Reviewer' }),
   inputs: Object.freeze({ command: 'Command', query: 'Query', request: 'Request' }),
   tags: Object.freeze({ none: 'no rule', check: 'ksproxy check', review: 'reviewer' }),
-  pin: Object.freeze({ matches: 'matches', no: 'does not match' }),
+  pin: Object.freeze({ decides: 'decides' }),
   legend: Object.freeze({ matched: 'matched', refused: 'refused' }),
   unavailable: 'Unavailable',
   noMarks: 'Kind has no marks',
@@ -122,7 +122,7 @@ export const WORDS = Object.freeze({
   token: 'Token',
   // The texts of a stream that is not there.
   messages: Object.freeze({
-    ended: 'Start has ended. Run it again and open its new address.',
+    ended: 'Start ended. Run it again.',
     lost: 'No connection to the page. Trying again.',
     tabs: 'too many tabs',
     key: 'Key needed',

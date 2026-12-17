@@ -16,11 +16,11 @@ const classed = (root, cls) => nodesWhere(root, (n) => (n.getAttribute('class') 
 const KEY = 'billing 1:1:100';
 
 const withTest = (change, hash = '#/targets/billing/pg/billing-db') => draw(modelOf(manyProjects(), hash, (ui) => { ui.test = testState(change); }));
-const withLine = (answer, { record = ruledRecord(), note = false, at = KEY, pretty = true } = {}, hash = '#/logs') => draw(modelOf(manyProjects(), hash, (ui) => {
+const withLine = (answer, { record = ruledRecord(), at = KEY, pretty = true } = {}, hash = '#/logs') => draw(modelOf(manyProjects(), hash, (ui) => {
   ui.record = record;
   ui.selected = KEY;
   ui.pretty = pretty;
-  ui.lineMark = { at, answer, note };
+  ui.lineMark = { at, answer };
 }));
 
 test('a closed test popup is an empty dialog of its own, with the data-act of its backdrop', () => {
@@ -73,7 +73,7 @@ test('the counter shows from 900 characters, and says so; below it is empty', ()
   assert.equal(counter('x'.repeat(1000)).textContent, '1000 / 1000');
 });
 
-test('the verdict: the word, the icon, the class, the tag of the place that decided, and the reason', () => {
+test('the verdict: the word, the icon, the class and the tag of the place that decided; a reason only for a check', () => {
   const verdict = (answer) => classed(testDialog(withTest({ answer: testAnswer(answer) })), 'verdict')[0];
   const allowed = verdict({});
   assert.equal(classed(allowed, 'vpill')[0].getAttribute('class'), 'vpill ok');
@@ -85,13 +85,20 @@ test('the verdict: the word, the icon, the class, the tag of the place that deci
   const refused = verdict({ verdict: 'refused', ruleAt: 'block[0]', reason: 'blocked for this target' });
   assert.equal(classed(refused, 'vpill')[0].getAttribute('class'), 'vpill no');
   assert.equal(classed(refused, 'vpill')[0].textContent, WORDS.verdicts.refused);
-  assert.equal(classed(refused, 'why')[0].textContent, 'blocked for this target');
+  // The pill, the tag and the marks say it: the sentence of a block rule, of no rule and of the reviewer is not shown.
+  assert.equal(classed(refused, 'why').length, 0);
   assert.deepEqual(byTag(refused, 'svg').map((n) => n.getAttribute('class')), ['icon i-cross']);
   const reviewer = verdict({ verdict: 'reviewer', ruleAt: 'review', reason: 'goes to the reviewer' });
+  assert.equal(classed(reviewer, 'why').length, 0);
   assert.equal(classed(reviewer, 'vpill')[0].getAttribute('class'), 'vpill rv');
   assert.equal(classed(reviewer, 'vpill')[0].textContent, WORDS.verdicts.reviewer);
   assert.equal(classed(reviewer, 'tag')[0].textContent, WORDS.tags.review);
   assert.deepEqual(byTag(reviewer, 'svg').map((n) => n.getAttribute('class')), ['icon i-pause']);
+  assert.equal(classed(verdict({ verdict: 'refused', ruleAt: 'none', reason: 'no rule matches' }), 'why').length, 0);
+  // The reason of a check is shown, for both places of a check.
+  for (const ruleAt of ['check', 'check allow[1]']) assert.equal(classed(verdict({ verdict: 'refused', ruleAt, reason: 'second command with ;' }), 'why')[0].textContent, 'second command with ;');
+  assert.equal(classed(verdict({ verdict: 'refused', ruleAt: null, rule: null, reason: 'x' }), 'why').length, 0);
+  assert.equal(classed(verdict({ verdict: 'refused', ruleAt: 'check', reason: null }), 'why').length, 0);
   assert.equal(classed(verdict({ verdict: 'refused', ruleAt: 'none' }), 'tag')[0].textContent, WORDS.tags.none);
   assert.equal(classed(verdict({ verdict: 'refused', ruleAt: 'check allow[1]' }), 'tag')[0].textContent, WORDS.tags.check);
   // No place that decided: no tag.
@@ -141,53 +148,49 @@ test('the rule that decided stands under the input with its place and its parts;
   for (const answer of [{ rule: null }, { ruleAt: null }, { rule: null, ruleAt: 'none' }]) assert.equal(classed(testDialog(withTest({ answer: testAnswer(answer) })), 'rline').length, 0);
 });
 
-test('a pinned rule: allow[N] matches when it decided, does not match when another did, and its text stands below when it did not', () => {
+test('a pinned rule: nothing when it decided; when another decided, one short line says which, and the pinned rule stands below', () => {
   const matches = testDialog(withTest({ rule: 'allow[0]', answer: testAnswer({ ruleAt: 'allow[0]' }) }));
-  assert.equal(classed(matches, 'pinnote')[0].textContent, `allow[0] ${WORDS.pin.matches}`);
+  assert.equal(classed(matches, 'pinnote').length, 0);
   assert.equal(classed(matches, 'rline').length, 1);
   const other = testDialog(withTest({ rule: 'allow[1]', answer: testAnswer({ ruleAt: 'allow[0]' }) }));
-  assert.equal(classed(other, 'pinnote')[0].textContent, `allow[1] ${WORDS.pin.no}`);
+  assert.equal(classed(other, 'pinnote')[0].textContent, `allow[0] ${WORDS.pin.decides}`);
   assert.deepEqual(classed(other, 'rline').map((n) => classed(n, 'rid')[0].textContent), ['allow[0]', 'allow[1]']);
   assert.equal(classed(classed(other, 'rline')[1], 'hl-rule')[0].textContent, 'uptime');
   const block = testDialog(withTest({ rule: 'block[0]', answer: testAnswer({ ruleAt: 'allow[0]' }) }));
   assert.equal(classed(classed(block, 'rline')[1], 'hl-rule')[0].textContent, 'delete from invoices');
-  // A pinned rule that the target does not have (or a target whose rules are not known): no text under the input, and the note stays.
+  // The decider is named as the tag is: no rule, a check, the reviewer.
+  const none = testDialog(withTest({ rule: 'allow[1]', answer: testAnswer({ verdict: 'refused', ruleAt: 'none', rule: null }) }));
+  assert.equal(classed(none, 'pinnote')[0].textContent, `${WORDS.tags.none} ${WORDS.pin.decides}`);
+  // A pinned rule that the target does not have (or a target whose rules are not known): no text under the input, and the line stays.
   for (const [rule, change] of [['allow[9]', {}], ['block[3]', {}], ['weird', {}], ['allow[1]', { name: 'nothing' }], ['allow[1]', { kind: 'http', name: 'invoices-api' }]]) {
     const gone = testDialog(withTest({ rule, ...change, answer: testAnswer({ ruleAt: 'allow[0]' }) }));
     assert.equal(classed(gone, 'rline').length, 1, rule);
-    assert.equal(classed(gone, 'pinnote')[0].textContent, `${rule} ${WORDS.pin.no}`);
+    assert.equal(classed(gone, 'pinnote')[0].textContent, `allow[0] ${WORDS.pin.decides}`);
   }
-  // Before there is an answer, no note: the rule is pinned but nothing was tested.
+  // Before there is an answer, or with no decider, no line: nothing was tested, or nothing decided.
   assert.equal(classed(testDialog(withTest({ rule: 'allow[0]' })), 'pinnote').length, 0);
+  assert.equal(classed(testDialog(withTest({ rule: 'allow[0]', answer: testAnswer({ ruleAt: null, rule: null }) })), 'pinnote').length, 0);
 });
 
-test('the legend of the marks: matched and refused; with no marks, the info icon of the reason, and nothing when there is none', () => {
+test('the legend of the marks: matched and refused; with no marks, the info icon with the reason as its name and tooltip only, and nothing when there is none', () => {
   const marked = classed(testDialog(withTest({ answer: testAnswer({}) })), 'legend2')[0];
   assert.deepEqual(marked.childNodes.map((n) => n.textContent), [`ab ${WORDS.legend.matched}`, `ab ${WORDS.legend.refused}`]);
   assert.equal(classed(marked, 'sw-m').length, 1);
   assert.equal(classed(marked, 'sw-x').length, 1);
   assert.equal(classed(marked, 'infobtn').length, 0);
-  // No marks and the reason kind: the icon (44 px by its class, name and tooltip are the words) and a hidden line.
+  // No marks and the reason kind: the icon, and no line of text.
   const dialog = testDialog(withTest({ answer: testAnswer({ marks: null, why: 'kind', text: null }) }));
   const [info] = classed(dialog, 'infobtn');
   assert.equal(info.getAttribute('aria-label'), WORDS.noMarks);
   assert.equal(info.getAttribute('title'), WORDS.noMarks);
-  assert.equal(info.getAttribute('data-act'), 'info');
-  assert.equal(info.getAttribute('data-for'), 'test');
-  assert.equal(info.getAttribute('aria-expanded'), 'false');
+  assert.equal(info.getAttribute('data-act'), null);
   assert.deepEqual(byTag(info, 'svg').map((n) => [n.getAttribute('width'), n.getAttribute('class')]), [['24', 'icon i-info']]);
-  const [tip] = classed(dialog, 'infotip');
-  assert.equal(tip.getAttribute('hidden'), '');
-  assert.equal(tip.textContent, '');
+  assert.equal(classed(dialog, 'infotip').length, 0);
+  assert.ok(!dialog.textContent.includes(WORDS.noMarks));
   assert.equal(classed(dialog, 'sw-m').length, 0);
-  // Pressed: the line shows the same words.
-  const open = testDialog(withTest({ note: true, answer: testAnswer({ marks: null, why: 'kind', text: null }) }));
-  assert.equal(classed(open, 'infobtn')[0].getAttribute('aria-expanded'), 'true');
-  assert.equal(classed(open, 'infotip')[0].getAttribute('hidden'), null);
-  assert.equal(classed(open, 'infotip')[0].textContent, WORDS.noMarks);
-  // No reason that is one (a null why, or one that is not for the test): no icon, and a note that is open shows nothing.
-  for (const why of [null, 'old', 'differs']) {
-    const d = testDialog(withTest({ note: true, answer: testAnswer({ marks: null, why: why === 'differs' ? null : why, text: null }) }));
+  // No reason that is one (a null why, or one that is not for the test): no icon.
+  for (const why of [null, 'old']) {
+    const d = testDialog(withTest({ answer: testAnswer({ marks: null, why, text: null }) }));
     assert.equal(classed(d, 'infobtn').length + classed(d, 'infotip').length, 0, String(why));
   }
 });
@@ -284,7 +287,7 @@ test('the marks are drawn on the command as run, in the dark block, and the Pret
   // The same line with Pretty off: still as run, and no toggle.
   assert.equal(where(withLine(answer, { pretty: false }), 'data-act', 'pretty').length, 0);
   // Copy gives the text that is shown.
-  const model = modelOf(manyProjects(), '#/logs', (ui) => { ui.record = ruledRecord(); ui.selected = KEY; ui.lineMark = { at: KEY, answer, note: false }; });
+  const model = modelOf(manyProjects(), '#/logs', (ui) => { ui.record = ruledRecord(); ui.selected = KEY; ui.lineMark = { at: KEY, answer }; });
   assert.equal(copyOf(model, 'command'), 'select count(*) from invoices');
   assert.equal(lineMarks(model), answer);
 });
@@ -297,7 +300,7 @@ test('with no marks the command is as before: Pretty lays it out and the toggle 
   assert.equal(classed(classed(lineDialog(doc), 'cmd')[0], 'hl').length, 0);
   const asRun = withLine(answer, { pretty: false });
   assert.equal(byTag(classed(lineDialog(asRun), 'cmd')[0], 'pre')[0].textContent, 'select count(*) from invoices');
-  const model = modelOf(manyProjects(), '#/logs', (ui) => { ui.record = ruledRecord(); ui.selected = KEY; ui.lineMark = { at: KEY, answer, note: false }; });
+  const model = modelOf(manyProjects(), '#/logs', (ui) => { ui.record = ruledRecord(); ui.selected = KEY; ui.lineMark = { at: KEY, answer }; });
   assert.equal(copyOf(model, 'command'), 'select count(*)\nfrom invoices');
   assert.equal(lineMarks(model), null);
 });
@@ -307,14 +310,14 @@ test('an answer of another line is no answer of this one: no marks, no time, no 
   const doc = withLine(answer, { at: 'billing 9:9:9' });
   assert.equal(classed(classed(lineDialog(doc), 'cmd')[0], 'hl').length, 0);
   assert.equal(classed(lineDialog(doc), 'note')[0].textContent, 'allow[0]');
-  const none = modelOf(manyProjects(), '#/logs', (ui) => { ui.record = ruledRecord(); ui.selected = null; ui.lineMark = { at: null, answer, note: false }; });
+  const none = modelOf(manyProjects(), '#/logs', (ui) => { ui.record = ruledRecord(); ui.selected = null; ui.lineMark = { at: null, answer }; });
   assert.equal(lineMarks(none), null);
   // An answer with marks and no text, or the answer of a closed popup, has none either.
-  const noText = modelOf(manyProjects(), '#/logs', (ui) => { ui.record = ruledRecord(); ui.selected = KEY; ui.lineMark = { at: KEY, answer: testAnswer({ text: null }), note: false }; });
+  const noText = modelOf(manyProjects(), '#/logs', (ui) => { ui.record = ruledRecord(); ui.selected = KEY; ui.lineMark = { at: KEY, answer: testAnswer({ text: null }) }; });
   assert.equal(lineMarks(noText), null);
 });
 
-test('no marks and a reason: an info icon beside the rule line with the fixed words as name and tooltip; a click shows them in a line under it', () => {
+test('no marks and a reason: an info icon beside the rule line with the fixed words as name and tooltip, and no text of its own but for a target that is not open', () => {
   const expected = {
     differs: 'Not highlighted: the result differs now',
     clipped: 'Not highlighted: only part is logged',
@@ -322,24 +325,23 @@ test('no marks and a reason: an info icon beside the rule line with the fixed wo
     kind: 'Kind has no marks',
   };
   for (const [why, words] of Object.entries(expected)) {
-    const closedDoc = withLine(testAnswer({ marks: null, why, text: null }));
-    const [info] = classed(lineDialog(closedDoc), 'infobtn');
+    const doc = withLine(testAnswer({ marks: null, why, text: null }));
+    const [info] = classed(lineDialog(doc), 'infobtn');
     assert.equal(info.getAttribute('aria-label'), words, why);
     assert.equal(info.getAttribute('title'), words, why);
-    assert.equal(info.getAttribute('data-for'), 'line');
-    assert.equal(info.getAttribute('aria-expanded'), 'false');
-    assert.equal(classed(lineDialog(closedDoc), 'infotip')[0].textContent, '');
-    assert.equal(classed(lineDialog(closedDoc), 'infotip')[0].getAttribute('hidden'), '');
+    assert.equal(info.getAttribute('data-act'), null);
     // It is beside the rule line, in the same row.
     assert.equal(info.parentNode.getAttribute('class'), 'ruleline');
-    const openDoc = withLine(testAnswer({ marks: null, why, text: null }), { note: true });
-    assert.equal(classed(lineDialog(openDoc), 'infotip')[0].textContent, words, why);
-    assert.equal(classed(lineDialog(openDoc), 'infotip')[0].getAttribute('hidden'), null);
-    assert.equal(classed(lineDialog(openDoc), 'infobtn')[0].getAttribute('aria-expanded'), 'true');
+    // The words are not in the text of the popup, but the one that says a target is not open (without Not highlighted).
+    const shownText = lineDialog(doc).textContent;
+    assert.ok(!shownText.includes('Not highlighted') && !shownText.includes(WORDS.noMarks), why);
+    assert.equal(shownText.includes('billing-db is not open in this start'), why === 'closed', why);
   }
+  assert.equal(classed(lineDialog(withLine(testAnswer({ marks: null, why: 'closed', text: null }))), 'infotip')[0].textContent, 'billing-db is not open in this start');
+  assert.equal(classed(lineDialog(withLine(testAnswer({ marks: null, why: 'differs', text: null }))), 'infotip').length, 0);
   // An old line (the answer says old) or no reason: no icon, no line; and marks: no icon.
   for (const answer of [testAnswer({ marks: null, why: 'old', text: null }), testAnswer({ marks: null, why: null, text: null }), testAnswer({}), null]) {
-    const d = withLine(answer, { note: true });
+    const d = withLine(answer);
     assert.equal(classed(lineDialog(d), 'infobtn').length + classed(lineDialog(d), 'infotip').length, 0);
   }
 });
