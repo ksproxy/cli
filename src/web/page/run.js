@@ -5,7 +5,7 @@
 // The key stands in the address, `#k=KEY`, only at the start. It is taken out of the address bar at once (replaceState),
 // kept in the storage of this tab, and sent in the Authorization header. The key is in no cookie; the one cookie of the page holds the theme (theme.js).
 //
-// ui, what the person chose, is { route, search: { logs, targets, secrets }, filters: { project, name, status },
+// ui, what the person chose, is { route, search: { logs, targets, secrets, commands }, filters: { project, name, status },
 // secretFilters: { state, project }, page (the page of the log table, from 1), anchor (the key of the first row of the page when
 // it is page 2 or later, so that the page keeps its rows while new lines come; null on page 1), menu (the open list of a
 // dropdown, { id, active, typed, at }, or null), selected (the key of the row opened: the popup is open while it is set),
@@ -43,7 +43,7 @@ const noHold = () => ({ pointer: false, focus: false, scrolled: false });
 export function newUi(route) {
   return {
     route,
-    search: { logs: '', targets: '', secrets: '' },
+    search: { logs: '', targets: '', secrets: '', commands: '' },
     filters: { project: '', name: '', status: '' },
     secretFilters: { state: '', project: '' },
     page: 1,

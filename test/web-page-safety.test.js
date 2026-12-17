@@ -28,7 +28,7 @@ import { CELL_MAX, logLine } from '../src/web/lines.js';
 const FILES = fs.readdirSync(PAGE_DIR).filter((name) => /\.(js|html|css|svg)$/.test(name));
 
 test('the folder of the page holds the files that the server serves, with their types, and nothing else', () => {
-  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'log-table.js', 'pager.js', 'pretty.js', 'run.js', 'store.js', 'style.css', 'theme-init.js', 'theme.js', 'views.js', 'words.js']);
+  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'commands.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'log-table.js', 'pager.js', 'pretty.js', 'run.js', 'store.js', 'style.css', 'theme-init.js', 'theme.js', 'views.js', 'words.js']);
   const served = pageFiles();
   // The style sheet of Pico CSS in vendor/ is served, and nothing else of that folder (its licence is a file of the package).
   assert.deepEqual(Object.keys(served).sort(), [...FILES, VENDOR].sort());
@@ -148,7 +148,7 @@ test('the name of the SVG space is allowed once, in dom.js only; any other addre
 
 // ------------------------------------------------------------------------------------------------ the words
 
-const SCREENS = ['#/overview', '#/targets', '#/logs', '#/secrets', '#/agents'];
+const SCREENS = ['#/overview', '#/targets', '#/logs', '#/secrets', '#/agents', '#/commands'];
 
 // The text that a page shows: its texts, and the placeholders of its fields.
 function shownText(doc) {
@@ -180,6 +180,9 @@ function scenes() {
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.project = 'billing'; ui.check = NOW + 1; data.lists.clear(); })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.full = true; ui.agent.program = 'json'; ui.check = 0; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.full = true; ui.agent.project = 'billing'; })]);
+    // The Commands screen with a filter that keeps one command, and with one that keeps none (the word No commands).
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.search.commands = 'token revoke'; })]);
+    out.push([hash, modelOf(noProject(), hash, (ui) => { ui.search.commands = 'no such command'; })]);
     // The theme button says the choice: Light and Dark.
     out.push([hash, modelOf(noProject(), hash, (ui) => { ui.theme = 'light'; })]);
     out.push([hash, modelOf(noProject(), hash, (ui) => { ui.theme = 'dark'; })]);
@@ -203,9 +206,9 @@ test('every word of the list is used on some screen, and every word of the table
   const all = [...everything].join('\n');
   for (const word of allWords()) assert.ok(all.includes(word), `the word "${word}" is not used`);
   // The "Word" column of the table "The words" of the plan.
-  const planned = ['Overview', 'Targets', 'Logs', 'Secrets', 'Agents', 'target', 'Name', 'call', 'Command', 'allowed', 'denied', 'Duration', 'allow', 'block', 'built-in', 'reviewer', 'set', 'missing', 'not used',
+  const planned = ['Overview', 'Targets', 'Logs', 'Secrets', 'Agents', 'Commands', 'target', 'Name', 'call', 'Command', 'allowed', 'denied', 'Duration', 'allow', 'block', 'built-in', 'reviewer', 'set', 'missing', 'not used',
     'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', 'Last 10 minutes', 'Program', 'Machine', 'Projects',
-    'Copy', 'Copy JSON', 'Pause', 'Resume', 'Page', 'Close', 'No logs', 'No secrets'];
+    'Copy', 'Copy JSON', 'Pause', 'Resume', 'Page', 'Close', 'No logs', 'No secrets', 'Commands', 'No commands', 'Syntax', 'Options', 'Examples'];
   const listed = allWords().join('\n').toLowerCase();
   for (const word of planned) assert.ok(listed.includes(word.toLowerCase()), `the plan has "${word}"`);
   // DENIED is a status, and the words of a project are those of the interactive screen: they come with the data.
@@ -224,7 +227,7 @@ test('every word of the list is used on some screen, and every word of the table
 
 test('titles and labels begin with a capital, values do not, and a warning has at most 8 words', () => {
   const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'asRun', 'theme', 'themes', 'charts', 'projects', 'forwards', 'listener', 'settings', 'rules', 'secretsOf', 'secretColumns',
-    'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key'];
+    'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'noCommands', 'commands', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key'];
   const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'rule', 'secret', 'sources', 'clientStates', 'never', 'warnings.notListening', 'messages.tabs'];
   const at = (path) => path.split('.').reduce((one, key) => one[key], WORDS);
   const leaves = (value) => (typeof value === 'string' ? [value] : allWords(value));
@@ -284,8 +287,8 @@ test('no sentence: a text of its own is a word or a few, only a warning is longe
   const sentences = allWords().filter((w) => /[.!?]$/.test(w));
   assert.deepEqual(sentences.sort(), [WORDS.messages.ended, WORDS.messages.lost].sort());
   const long = allWords().filter((w) => w.split(' ').length > 4 && !Object.values(WORDS.warnings).includes(w));
-  // (The sentence of Check, the pager and the tooltip of the pill are texts of the feature: Check says what it waits for.)
-  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.check.waiting, WORDS.newLine, WORDS.newLines].sort());
+  // (The pager and the tooltip of the pill are texts of the feature; the sentence of Check is now short: Waiting for list_targets….)
+  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.newLine, WORDS.newLines].sort());
 });
 
 // ------------------------------------------------------------------------------------------------ the cells

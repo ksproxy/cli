@@ -1,4 +1,4 @@
-// ksproxy start --web (docs/WEB.md): the page of a run, which only reads what start and ksproxy mcp write anyway. The
+// ksproxy start --view (docs/WEB.md): the page of a run, which only reads what start and ksproxy mcp write anyway. The
 // checks show that its data needs the key and the right Host, that a call through ksproxy mcp comes as a log line
 // within seconds, and that nothing the page sends holds a secret of the run or a host, address, port or user of a
 // target. Then Ctrl-C ends start and the page process with it.
@@ -38,7 +38,7 @@ function get(address, urlPath, headers, stream = false) {
 export async function webScenario({
   checks, env, call, secrets, hosts,
 }) {
-  checks.begin('web page: start --web');
+  checks.begin('web page: start --view');
   const web = await startWeb(env);
   const key = { Authorization: `Bearer ${web.key}` };
   const stream = await get(web.address, '/api/stream', key, true);

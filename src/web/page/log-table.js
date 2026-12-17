@@ -60,10 +60,10 @@ export function logTable(rows, columns, selected, nameWidth) {
 const unique = (rows, name) => [...new Set(rows.map((row) => row[name]))].sort();
 
 // A field with a magnifier inside it. The icon says what the field is; the name is the label of the field.
-export const searchBox = (field, value) => ['div', { class: 'searchbox' },
+export const searchBox = (field, value, label = WORDS.search) => ['div', { class: 'searchbox' },
   icon('search'),
   ['input', {
-    type: 'search', class: 'search', 'data-act': 'search', 'data-field': field, value, title: WORDS.search, 'aria-label': WORDS.search,
+    type: 'search', class: 'search', 'data-act': 'search', 'data-field': field, value, title: label, 'aria-label': label,
   }]];
 
 // The filters of the page by their field: the name (it is also the first choice, which means all), the choice now, and the

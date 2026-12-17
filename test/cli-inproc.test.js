@@ -336,3 +336,9 @@ test('runCli runs the real main with the process-like object', async () => {
   assert.match(proc.stdout.text, /^\d+\.\d+\.\d+\n$/);
   assert.equal(proc.exitCode, 0);
 });
+
+test('--web is no longer a flag of start: it is an unknown option like any other, and --view is the flag', async () => {
+  const r = await cli(['start', '--web'], {});
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /unknown option for start: --web/);
+});

@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { digestOf, sameDigest } from '../token.js';
 
-// The tiny web server of ksproxy start --web. It listens on 127.0.0.1 only, serves a fixed list of files from memory
+// The tiny web server of ksproxy start --view. It listens on 127.0.0.1 only, serves a fixed list of files from memory
 // (never from the file system), and gives three answers behind a key: a stream of the picture and its changes, older
 // log lines and one record. The data comes from the object `state` that the caller gives. Nothing here writes the key,
 // the Authorization header or a body to a log, a file or an error text, and no cookie is read or set.

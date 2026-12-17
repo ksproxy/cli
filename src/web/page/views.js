@@ -1,4 +1,4 @@
-// The five screens, as pure functions: the model gives a tree of plain arrays (see dom.js), and nothing here touches a
+// The six screens, as pure functions: the model gives a tree of plain arrays (see dom.js), and nothing here touches a
 // node, a timer or the network. The model is { data, ui, now }: data is the store of store.js, ui is what the person
 // chose (see the top of run.js), now is the time in ms. All text of its own comes from words.js; everything else is data,
 // and is only ever a text. No screen holds the connection of a target: the data has none, and its description stands.
@@ -7,6 +7,7 @@ import { agentText } from './agent-text.js';
 import {
   HOUR_MS, bars, hourSeries, minuteSeries, peak, scaleOf,
 } from './charts.js';
+import { GROUPS, commandCopy, matchCommands } from './commands.js';
 import { icon } from './icons.js';
 import {
   ALL_COLUMNS, TARGET_COLUMNS, filterBox, filterGroup, kindTag, logBar, logTable, pauseButton, searchBox, shownRows,
@@ -16,7 +17,9 @@ import { prettyOf } from './pretty.js';
 import { forwardKey, rowKey, targetKey } from './store.js';
 import { WORDS, counted } from './words.js';
 
-export const SCREENS = ['overview', 'targets', 'logs', 'secrets', 'agents'];
+export const SCREENS = ['overview', 'targets', 'logs', 'secrets', 'agents', 'commands'];
+// The screens whose menu entry has an icon beside its word.
+const MENU_ICONS = Object.freeze({ commands: 'terminal' });
 
 const pad = (n) => String(n).padStart(2, '0');
 const NO_COUNTS = { hours: [], minutes: [], rules: [] };
@@ -97,12 +100,12 @@ const legend = () => ['span', { class: 'legend' }, ['span', { class: 'ok' }, WOR
 const hourLabel = (slot) => (new Date(slot.at).getHours() % 6 === 0 ? pad(new Date(slot.at).getHours()) : '');
 const minuteLabel = (slot) => (new Date(slot.at).getMinutes() % 15 === 0 ? `${pad(new Date(slot.at).getHours())}:${pad(new Date(slot.at).getMinutes())}` : '');
 
-// A button with the copy icon (a tick for a moment after the copy), and, when it has one, a short text beside it. The name
-// and the tooltip are the label, so the button has a name for a screen reader also when it shows only the icon.
-function copyButton(ui, what, label = WORDS.copy, shown = null, name = 'copy') {
+// A button with the copy icon, or the icon of another name (a tick for a moment after the copy). The name and the tooltip are
+// the label, so the button has a name for a screen reader: it shows only the icon.
+function copyButton(ui, what, label = WORDS.copy, name = 'copy') {
   return ['button', {
-    type: 'button', class: shown === null ? 'copy iconbutton' : 'copy iconbutton wide', 'data-act': 'copy', 'data-what': what, 'aria-label': label, title: label,
-  }, ui.copied === what ? ['span', { class: 'tick' }, WORDS.copied] : icon(name), shown];
+    type: 'button', class: 'copy iconbutton', 'data-act': 'copy', 'data-what': what, 'aria-label': label, title: label,
+  }, ui.copied === what ? ['span', { class: 'tick' }, WORDS.copied] : icon(name)];
 }
 
 // ---------------------------------------------------------------------------------------------------------------- Overview
@@ -428,7 +431,7 @@ function popup(model) {
       ['h2', { id: 'popup-title', class: 'popup-title' }, kindTag(record.kind, 'kindtag kind'), ['span', { class: 'name' }, record.name]],
       record.command === '' ? null : commandBlock(model, record),
       ...detailRows(record),
-      copyButton(model.ui, 'json', WORDS.copyJson, WORDS.agents.json, 'braces')]])];
+      copyButton(model.ui, 'json', WORDS.copyJson, 'braces')]])];
 }
 
 // The chart of the calls of each minute: of the project and name chosen in the filters, or of all.
@@ -649,19 +652,66 @@ export function agents(model) {
 
 // -------------------------------------------------------------------------------------------------------------------- The page
 
+// ------------------------------------------------------------------------------------------------------------------ Commands
+
+// One kind of the table of a command: its flag (or name), its icon with its label, and a short phrase.
+const kindRow = (row) => ['tr', { key: row.flag }, ['td', { class: 'flag' }, row.flag], ['td', {}, kindTag(row.label)], ['td', { class: 'for' }, row.what]];
+
+function kindTable(kinds) {
+  const heads = [kinds.head === 'flag' ? WORDS.commands.flag : WORDS.columns.name, WORDS.columns.kind, WORDS.commands.purpose];
+  return ['table', { class: 'kinds' }, ['thead', ['tr', ...heads.map((text) => ['th', {}, text])]], ['tbody', ...kinds.rows.map(kindRow)]];
+}
+
+// The fields that a log format takes, and the word json.
+const fieldRow = ({ fields, word }) => ['div', { class: 'row fields' }, ['span', { class: 'flag' }, WORDS.commands.fields],
+  ...[...fields.map((name) => `{${name}}`), word].map((text) => ['span', { class: 'mono chip', key: text }, text])];
+
+const sub = (text) => ['p', { class: 'sub' }, text];
+const codeBlock = (ui, what, text) => ['div', { class: 'cmd', key: what }, ['pre', {}, text], copyButton(ui, what, `${WORDS.copy}: ${text}`)];
+
+// One command: its name, its sentence, its syntax, its options, its kinds or fields, and its examples, each to copy.
+function commandSection(ui, one) {
+  return ['section', { class: 'panel command', key: one.id },
+    ['div', { class: 'head' }, ['h3', {}, one.name]],
+    ['p', { class: 'what' }, one.what],
+    sub(WORDS.commands.syntax), codeBlock(ui, `cmd:${one.id}`, one.syntax),
+    one.options.length === 0 ? null : sub(WORDS.commands.options),
+    ...one.options.map((o) => ['div', { class: 'row', key: o.flag }, ['span', { class: 'mono flag' }, o.flag], ['span', { class: 'text' }, o.what]]),
+    one.kinds === null ? null : kindTable(one.kinds),
+    one.formats === null ? null : fieldRow(one.formats),
+    sub(WORDS.commands.examples),
+    ...one.examples.map((example, i) => codeBlock(ui, `cmd:${one.id}:${i}`, example.text))];
+}
+
+// Every command that the filter keeps, one section each, under the heading of its group; the count in the heading is the
+// number of commands that stay. Read only: a button copies a text, and nothing is ever run.
+export function commands({ ui }) {
+  const shown = matchCommands(ui.search.commands);
+  return [
+    title('commands', stat(counted(shown.length, 'command'))),
+    panel('table', ['div', { class: 'bar' }, searchBox('commands', ui.search.commands, WORDS.commands.filter)]),
+    shown.length === 0 ? ['div', { class: 'empty', key: 'none' }, WORDS.noCommands] : null,
+    ...GROUPS.map((group) => [group, shown.filter((one) => one.group === group)]).filter(([, list]) => list.length > 0)
+      .map(([group, list]) => ['div', { class: 'cmdgroup', key: group }, ['h2', { class: 'group' }, group], ...list.map((one) => commandSection(ui, one))])];
+}
+
 const SCREEN_VIEWS = {
-  overview, targets, logs, secrets, agents,
+  overview, targets, logs, secrets, agents, commands,
 };
 
-// The text that a copy button copies: the command of a record, the record, the text of Agents, or a command of a secret.
+// The text that a copy button copies: the command of a record, the record, the text of Agents, a command of a secret, or the syntax or an example of a command.
 export function copyOf(model, what) {
   const { ui, data } = model;
   if (what === 'command') return shownCommand(ui, shownRecord(model)).text;
   if (what === 'json') return JSON.stringify(shownRecord(model), null, 2);
   if (what === 'agent') return agentOf(model).text;
+  if (what.startsWith('cmd:')) return commandCopy(what);
   const row = secretRows(data).find((one) => one.key === ui.secret);
   return secretCommands(row)[what.slice('secret:'.length)];
 }
+
+// The classes of a menu entry: on for the screen shown, ico for an entry with an icon.
+const menuClass = (name, screen) => [name === screen ? 'on' : '', Object.hasOwn(MENU_ICONS, name) ? 'ico' : ''].filter(Boolean).join(' ') || null;
 
 const THEME_ICONS = Object.freeze({ system: 'monitor', light: 'sun', dark: 'moon' });
 
@@ -671,8 +721,8 @@ export function page(model) {
   return [['div', { class: 'app' },
     ['header', { class: 'top' }, ['span', { class: 'brand' }, WORDS.brand],
       ['nav', {}, ...SCREENS.map((name) => ['a', {
-        href: `#/${name}`, class: name === screen ? 'on' : null, 'aria-current': name === screen ? 'page' : null,
-      }, WORDS.menu[name]])],
+        href: `#/${name}`, class: menuClass(name, screen), 'aria-current': name === screen ? 'page' : null,
+      }, ...(Object.hasOwn(MENU_ICONS, name) ? [icon(MENU_ICONS[name])] : []), WORDS.menu[name]])],
       ['button', {
         type: 'button', class: 'iconbutton theme', 'data-act': 'theme', 'aria-label': `${WORDS.theme}: ${WORDS.themes[model.ui.theme]}`, title: `${WORDS.theme}: ${WORDS.themes[model.ui.theme]}`,
       }, icon(THEME_ICONS[model.ui.theme])]],

@@ -1,4 +1,4 @@
-/* The page of ksproxy start --web. It stands on Pico CSS (vendor/pico.min.css, loaded before this file): this file sets
+/* The page of ksproxy start --view. It stands on Pico CSS (vendor/pico.min.css, loaded before this file): this file sets
    Pico's custom properties for the colours, fonts and spacings, so that the elements Pico styles (buttons, fields,
    tables, links, headings) look like the rest of the page, and adds the rules of the page itself. Light and dark follow
    the setting of the system, as in Pico, unless the page chose one (data-theme on the root): the same selectors, so the values here win. No animation, and it works at 375 px. */
@@ -135,6 +135,7 @@ pre { padding: 0; background: none; color: inherit; font-size: inherit; line-hei
 .top nav { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; }
 .top a { display: block; margin: 0; border-radius: 0; color: var(--top-text); padding: 14px 14px; text-decoration: none; }
 .top a:hover { text-decoration: underline; }
+.top a.ico { display: flex; align-items: center; gap: 8px; }
 .top a.on { background: var(--bg); color: var(--text); font-weight: 600; }
 
 .app > main { max-width: 1376px; margin: 0 auto; padding: 24px 16px 32px; display: flex; flex-direction: column; gap: 24px; }
@@ -235,7 +236,6 @@ h2 { font-size: 18px; font-weight: 650; }
 .opt[aria-selected='true'] { font-weight: 600; }
 /* Buttons that are icons: at least 44 by 44 px, the colour of the text around them, a visible focus. */
 .iconbutton { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 10px; background: var(--panel); color: var(--text); border: 1px solid var(--muted); }
-.iconbutton.wide { padding: 0 14px; }
 .pause { width: 88px; border-color: var(--text); font-variant-numeric: tabular-nums; }
 .count { min-width: 3ch; text-align: left; }
 .tick { font-weight: 700; }
@@ -368,3 +368,21 @@ h3 { font: 700 14px var(--mono); padding: 12px 12px 4px; }
 td .state { white-space: nowrap; }
 .fact { display: inline-flex; gap: 8px; align-items: baseline; font-size: 13px; }
 tr[data-key]:focus-visible { outline-offset: -3px; }
+
+/* The Commands screen: a group heading, then one panel for each command. The text wraps; nothing scrolls sideways. */
+.cmdgroup { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.cmdgroup h2.group { color: var(--muted); font-size: 20px; }
+.command .head h3 { padding: 0; font-size: 16px; }
+.command .what { padding: 12px 16px 0; }
+.command .sub { padding: 12px 16px 0; color: var(--muted); font-size: 14px; font-weight: 600; }
+.command .cmd { margin: 8px 16px 0; }
+.command > :last-child { margin-bottom: 16px; }
+.command .row .flag { flex: 0 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.command .row .text { flex: 1 1 220px; min-width: 0; }
+.command .row.fields .flag { flex: none; font-family: var(--sans); }
+.command .chip { padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; }
+table.kinds { width: calc(100% - 32px); min-width: 0; margin: 8px 16px 0; }
+table.kinds th, table.kinds td { height: auto; padding: 6px 8px 6px 0; line-height: 1.4; white-space: normal; vertical-align: top; }
+table.kinds th { position: static; }
+table.kinds td.flag { font-family: var(--mono); overflow-wrap: anywhere; }
+table.kinds td.for { color: var(--muted); }

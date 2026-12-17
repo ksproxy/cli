@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { rotateAudit, rotatedLogs } from './audit.js';
 
-// The follower of a log file that grows: start shows each new line of its log, and the web page of start --web reads
+// The follower of a log file that grows: start shows each new line of its log, and the web page of start --view reads
 // the logs of every project with it. It reads in pieces of READ_BYTES, line by line, and gives each entry with its
 // place in the file: { dev, ino, offset }, the device and inode of the file and the byte where its line begins. A file
 // renamed by another process between two reads is not lost: its rest is read from the rotated file of the same device

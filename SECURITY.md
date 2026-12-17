@@ -169,7 +169,7 @@ ksproxy can remember a secret in a private encrypted store, the folder `vault` i
 
 ## What the web page changes
 
-The web page of `ksproxy start --web` (see [docs/WEB-PAGE.md](docs/WEB-PAGE.md)) only shows and copies: it has no button that acts and no tool for an agent. It runs in a process of its own that `start` begins and ends.
+The web page of `ksproxy start --view` (see [docs/WEB-PAGE.md](docs/WEB-PAGE.md)) only shows and copies: it has no button that acts and no tool for an agent. It runs in a process of its own that `start` begins and ends.
 
 - **The key.** The page listens on `127.0.0.1` only, and its data needs a key that is new for each start. The key stands after `#` in the address, so the browser does not send it as part of a request. The page takes it from the address bar at once and keeps it for its tab. The key is in no cookie; the only cookie of the page is `ksproxy-theme`, which holds the word `light` or `dark` when you choose one, lasts one year, goes to the same site only (`SameSite=Strict`) and is never read by ksproxy. Where the key can be seen: in your terminal (the line `Web page:` on standard error), and in the history of your browser, which keeps the address as you opened it. A program that may read your terminal sees it too. ksproxy starts no browser and runs no helper with the address, so the key is not in a list of processes through ksproxy. The key ends with the start.
 - **Other web pages.** A request needs the right `Host` (`127.0.0.1` or `localhost` with the port), and a request with an `Origin` of another site gets 403. Another method than GET gets 405.

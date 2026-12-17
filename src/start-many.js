@@ -349,7 +349,7 @@ export async function startMany(plan, env, host) {
   if (trusted.error !== undefined) return refuse(trusted.error);
   const listening = listen.length === 0 ? { addresses: [], tls: null } : checkListen(plan, env, now, terminal);
   if (listening.error !== undefined) return refuse(listening.error);
-  // The page of --web: opened once, here, before the picker; one finally ends it, whatever ends this start. Every
+  // The page of --view: opened once, here, before the picker; one finally ends it, whatever ends this start. Every
   // session gets it as host.webPage (null when it could not start, so that none opens its own) and tells it its project.
   let stopping = false;
   let page = null;

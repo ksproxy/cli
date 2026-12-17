@@ -85,10 +85,10 @@ test('the texts of the page', () => {
   assert.equal(webLine(ADDRESS), LINE);
   assert.equal(webFailed('no address within 5 s'), 'WARN the web page could not start: no address within 5 s');
   assert.equal(WEB_ENDED, 'WARN the web page has ended');
-  assert.equal(WEB_NEEDS_TERMINAL, '--web needs a terminal');
+  assert.equal(WEB_NEEDS_TERMINAL, '--view needs a terminal');
 });
 
-test('start --web: the line is said before the picker and the first question, then the project, then the first target', async () => {
+test('start --view: the line is said before the picker and the first question, then the project, then the first target', async () => {
   const world = await makeWorld();
   const events = [];
   const page = fakePage({ events });
@@ -188,7 +188,7 @@ test('the page ends by itself: the WARN once, start goes on, the page is not sta
   assert.equal(countOf(run.proc.stderr.text.split('\n'), WEB_ENDED), 1);
 });
 
-test('without --web the page is never opened and start says nothing of it', async () => {
+test('without --view the page is never opened and start says nothing of it', async () => {
   const world = await makeWorld();
   const never = () => { throw new Error('openPage must not be called'); };
   for (const options of [{ all: true }, { all: true, web: false }]) {
@@ -297,40 +297,40 @@ async function cli(args, env, host = {}) {
   return { code, stdout: proc.stdout.text, stderr: proc.stderr.text };
 }
 
-test('the command line: --web needs a terminal on standard error, and is an unknown option anywhere else', async () => {
+test('the command line: --view needs a terminal on standard error, and is an unknown option anywhere else', async () => {
   const world = await makeWorld();
   const page = fakePage();
   const host = { openPage: page.openPage };
-  let r = await within(cli(['start', '--all', '--web'], world.env, host));
-  assert.deepEqual(r, { code: 1, stdout: '', stderr: '--web needs a terminal\n' });
+  let r = await within(cli(['start', '--all', '--view'], world.env, host));
+  assert.deepEqual(r, { code: 1, stdout: '', stderr: '--view needs a terminal\n' });
   const proc = fakeProcess();
   proc.stdout.isTTY = true;
-  r = await within(cli(['start', '--all', '--web'], world.env, { ...host, process: proc }));
+  r = await within(cli(['start', '--all', '--view'], world.env, { ...host, process: proc }));
   assert.equal(r.code, 1);
-  assert.equal(r.stderr, '--web needs a terminal\n');
+  assert.equal(r.stderr, '--view needs a terminal\n');
   assert.equal(page.opened, 0);
   for (const [args, text] of [
-    [['start', '--all', '--web=yes'], 'unknown option for start: --web=yes'],
-    [['start', '--all', '--web='], 'unknown option for start: --web='],
-    [['doctor', '--all', '--web'], 'unknown option for doctor: --web'],
-    [['--interactive', '--web'], null],
+    [['start', '--all', '--view=yes'], 'unknown option for start: --view=yes'],
+    [['start', '--all', '--view='], 'unknown option for start: --view='],
+    [['doctor', '--all', '--view'], 'unknown option for doctor: --view'],
+    [['--interactive', '--view'], null],
   ]) {
     r = await cli(args, world.env, host);
     assert.equal(r.code, 2, args.join(' '));
     if (text !== null) assert.ok(r.stderr.startsWith(`${text}\nUsage: ksproxy <command>`), r.stderr);
   }
-  r = await cli(['portforward', '--web'], world.env, host);
+  r = await cli(['portforward', '--view'], world.env, host);
   assert.equal(r.code, 2);
-  assert.ok(r.stderr.startsWith('--web is an option of start: ksproxy portforward takes only'), r.stderr);
+  assert.ok(r.stderr.startsWith('--view is an option of start: ksproxy portforward takes only'), r.stderr);
   assert.equal(page.opened, 0);
 });
 
-test('through main: --web with one project, and with a log format of json, the line stays on standard error', async () => {
+test('through main: --view with one project, and with a log format of json, the line stays on standard error', async () => {
   const world = await makeWorld({ extraEnv: { NO_COLOR: '1' } });
   const events = [];
   const page = fakePage({ events });
   const proc = terminalProcess(events);
-  const done = main(['start', '--all', '--web', '--log-format', 'json'], world.env, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
+  const done = main(['start', '--all', '--view', '--log-format', 'json'], world.env, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
   await waitFor(() => proc.stdout.text.includes('Leave this running'), 20000, 'the session to be ready');
   assert.equal(events[1], `err ${LINE}`);
   assert.ok(!proc.stdout.text.includes('Web page'));
@@ -362,12 +362,12 @@ const manyReady = (proc, count) => waitFor(
   () => (proc.stdout.text.match(/Leave this running/g) ?? []).length >= count, 20000, 'every project to be ready',
 );
 
-test('--web with several projects: one page, one line before everything, each project told once in order, one stopping', async () => {
+test('--view with several projects: one page, one line before everything, each project told once in order, one stopping', async () => {
   const w = await projectsWorld();
   const events = [];
   const page = fakePage({ events });
   const proc = terminalProcess(events);
-  const done = main(['start', '--project', 'shop,ops', '--all', '--web'], w.env, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
+  const done = main(['start', '--project', 'shop,ops', '--all', '--view'], w.env, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
   await manyReady(proc, 2);
   assert.equal(page.opened, 1);
   assert.equal(events[0], 'open');
@@ -383,7 +383,7 @@ test('--web with several projects: one page, one line before everything, each pr
   assert.equal(page.closed, 1);
 });
 
-test('--web with --all-projects and --listen: the page is told every project, and the listener works', async () => {
+test('--view with --all-projects and --listen: the page is told every project, and the listener works', async () => {
   const w = await projectsWorld();
   const events = [];
   const page = fakePage({ events });
@@ -393,7 +393,7 @@ test('--web with --all-projects and --listen: the page is told every project, an
   proc.stderr.onWrite = (text) => events.push(`err ${text.trimEnd()}`);
   proc.stdout.isTTY = true;
   proc.stdout.columns = 240;
-  const done = main(['start', '--all-projects', '--all', '--web', '--listen', `127.0.0.1:${port}`], w.env, {
+  const done = main(['start', '--all-projects', '--all', '--view', '--listen', `127.0.0.1:${port}`], w.env, {
     process: proc, openPage: page.openPage, limits: { followMs: 50 },
   });
   await waitFor(() => /\[listen\] listening/.test(proc.stdout.text), 20000, 'the listener');
@@ -408,7 +408,7 @@ test('startMany: the page fails, then ends by itself, and a failed page gives it
   const w = await projectsWorld();
   const failing = fakePage({ failed: 'the page process ended' });
   let proc = terminalProcess([]);
-  let done = main(['start', '--project', 'shop,ops', '--all', '--web'], w.env, { process: proc, openPage: failing.openPage, limits: { followMs: 50 } });
+  let done = main(['start', '--project', 'shop,ops', '--all', '--view'], w.env, { process: proc, openPage: failing.openPage, limits: { followMs: 50 } });
   await manyReady(proc, 2);
   assert.equal(countOf(proc.stderr.text.split('\n'), 'WARN the web page could not start: the page process ended'), 1);
   proc.emit('SIGINT');
@@ -417,7 +417,7 @@ test('startMany: the page fails, then ends by itself, and a failed page gives it
 
   const page = fakePage();
   proc = terminalProcess([]);
-  done = main(['start', '--project', 'shop,ops', '--all', '--web'], w.env, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
+  done = main(['start', '--project', 'shop,ops', '--all', '--view'], w.env, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
   await manyReady(proc, 2);
   page.onEnd();
   assert.equal(countOf(proc.stderr.text.split('\n'), WEB_ENDED), 1);
@@ -434,7 +434,7 @@ test('startMany: each early end ends the page exactly once', async () => {
   let page = fakePage();
   let proc = fakeProcess();
   proc.stderr.isTTY = true;
-  let code = await main(['start', '--project', 'shop,ops', '--web'], w.env, { process: proc, openPage: page.openPage });
+  let code = await main(['start', '--project', 'shop,ops', '--view'], w.env, { process: proc, openPage: page.openPage });
   assert.equal(code, 1);
   assert.equal(proc.stderr.text, `${LINE}\nseveral projects need --all when not running in a terminal\n`);
   assert.deepEqual([page.opened, page.closed, page.sent], [1, 1, []]);
@@ -442,14 +442,14 @@ test('startMany: each early end ends the page exactly once', async () => {
   // The picker is cancelled.
   page = fakePage();
   proc = terminalProcess([]);
-  code = await main(['start', '--project', 'shop,ops', '--web'], w.env, { process: proc, openPage: page.openPage, checkbox: async () => null });
+  code = await main(['start', '--project', 'shop,ops', '--view'], w.env, { process: proc, openPage: page.openPage, checkbox: async () => null });
   assert.equal(code, 1);
   assert.deepEqual([page.opened, page.closed], [1, 1]);
 
   // An error thrown by the picker.
   page = fakePage();
   proc = terminalProcess([]);
-  await assert.rejects(main(['start', '--project', 'shop,ops', '--web'], w.env, {
+  await assert.rejects(main(['start', '--project', 'shop,ops', '--view'], w.env, {
     process: proc, openPage: page.openPage, checkbox: () => { throw new TypeError('boom'); },
   }), TypeError);
   assert.equal(page.closed, 1);
@@ -458,12 +458,12 @@ test('startMany: each early end ends the page exactly once', async () => {
   const down = await projectsWorld();
   page = fakePage();
   proc = terminalProcess([]);
-  code = await main(['start', '--all-projects', '--all', '--web'], { ...down.env, KSPROXY_SSH: '/nonexistent/ssh' }, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
+  code = await main(['start', '--all-projects', '--all', '--view'], { ...down.env, KSPROXY_SSH: '/nonexistent/ssh' }, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
   assert.equal(code, 1);
   assert.equal(page.closed, 1);
 });
 
-test('startMany without --web never opens a page, and a start that checks fails before the page', async () => {
+test('startMany without --view never opens a page, and a start that checks fails before the page', async () => {
   const w = await projectsWorld();
   const never = () => { throw new Error('openPage must not be called'); };
   const proc = terminalProcess([]);
@@ -477,7 +477,7 @@ test('startMany without --web never opens a page, and a start that checks fails 
   const page = fakePage();
   const bad = fakeProcess();
   bad.stderr.isTTY = true;
-  const code = await main(['start', '--project', 'shop,nothere', '--all', '--web'], w.env, { process: bad, openPage: page.openPage });
+  const code = await main(['start', '--project', 'shop,nothere', '--all', '--view'], w.env, { process: bad, openPage: page.openPage });
   assert.equal(code, 1);
   assert.equal(page.opened, 0);
 });

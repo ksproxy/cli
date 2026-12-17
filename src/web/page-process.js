@@ -6,7 +6,7 @@ import { startPage } from './server.js';
 import { makeState } from './state.js';
 import { lineSplitter, parseLine } from './process.js';
 
-// The code that runs inside the page process of ksproxy start --web (src/web/main.js calls runPage). It reads the lines
+// The code that runs inside the page process of ksproxy start --view (src/web/main.js calls runPage). It reads the lines
 // that start sends on standard input, starts the page server with a new key, and writes its address once on standard
 // output. When start ends, also by kill -9, its end of the pipe closes, and the page ends at once.
 

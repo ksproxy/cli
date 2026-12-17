@@ -1,15 +1,16 @@
-# The web page: `ksproxy start --web`
+# The web page: `ksproxy start --view`
 
 ```
-ksproxy start --all-projects --all --web
+ksproxy start --all-projects --all --view
 ```
 
-`--web` gives you a page in your browser. It shows your projects, their targets, the logs as they grow, the secrets by name, and the text that connects an agent. It only shows and copies. It has no button that acts. This page says how to open it, what it shows, what it never shows and how it stays safe.
+`--view` gives you a page in your browser. It shows your projects, their targets, the logs as they grow, the secrets by name, and the text that connects an agent. It only shows and copies. It has no button that acts. This page says how to open it, what it shows, what it never shows and how it stays safe.
 
 **Contents**
 
 - [How to open it](#how-to-open-it)
-- [The five screens](#the-five-screens)
+- [The six screens](#the-six-screens)
+- [Commands](#commands)
 - [Theme](#theme)
 - [The log table](#the-log-table)
 - [What is not on the page](#what-is-not-on-the-page)
@@ -19,10 +20,10 @@ ksproxy start --all-projects --all --web
 
 ## How to open it
 
-Add `--web` to `ksproxy start`. It works with every other option, such as `--all-projects`, `--listen` and `--log-format json`:
+Add `--view` to `ksproxy start`. It works with every other option, such as `--all-projects`, `--listen` and `--log-format json`:
 
 ```text
-$ ksproxy start --all-projects --all --web
+$ ksproxy start --all-projects --all --view
 Web page: http://127.0.0.1:52144/#k=4fa9...   (only on this machine, ends with this start)
 ```
 
@@ -31,19 +32,19 @@ Copy the address into your browser. The line comes on standard error, before the
 - **Only on this machine.** The page listens on `127.0.0.1`, on a free port.
 - **The key is the part after `#`.** It is new for each start. Without it the page shows no data.
 - **It ends with this start.** When `start` ends, the page ends. Run `start` again and open the new address.
-- **It needs a terminal.** When standard error is no terminal, `start` says `--web needs a terminal` and ends with exit code 1, since the address would stand in a file.
+- **It needs a terminal.** When standard error is no terminal, `start` says `--view needs a terminal` and ends with exit code 1, since the address would stand in a file.
 
 | Typed | Answer |
 | --- | --- |
-| `ksproxy start ... --web` | The line above, then the usual start. |
-| `ksproxy start --web=anything` | The error of an unknown option, exit code 2. |
-| `ksproxy doctor --web` | The error of an unknown option, exit code 2. |
-| `ksproxy portforward --web` | `--web is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`, exit code 2. |
-| `ksproxy --interactive` | No `--web`: it takes no options. See [INTERACTIVE.md](INTERACTIVE.md). |
+| `ksproxy start ... --view` | The line above, then the usual start. |
+| `ksproxy start --view=anything` | The error of an unknown option, exit code 2. |
+| `ksproxy doctor --view` | The error of an unknown option, exit code 2. |
+| `ksproxy portforward --view` | `--view is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`, exit code 2. |
+| `ksproxy --interactive` | No `--view`: it takes no options. See [INTERACTIVE.md](INTERACTIVE.md). |
 
 When the page cannot start, or says nothing for 5 seconds, `start` prints `WARN the web page could not start: REASON` and goes on. When the page ends by itself, it prints `WARN the web page has ended` and goes on. It does not start the page again. When `start` ends by itself (an error, or nothing was opened), the tab says it has no connection and keeps trying; the page ends with `start`.
 
-## The five screens
+## The six screens
 
 | Screen | What it shows |
 | --- | --- |
@@ -52,8 +53,9 @@ When the page cannot start, or says nothing for 5 seconds, `start` prints `WARN 
 | Logs | Calls for each minute, the log table, search, filters, Pause and Resume. |
 | Secrets | The names of the secrets, which target uses each, where it comes from (variable, command, store or question), since when (in your local time, such as `15 Dec 14:03`, with the year only when it is not this year; the whole time is the tooltip), and whether it is set, missing or not used. The heading says `3 secrets` and, when some are missing, `1 missing` in red. |
 | Agents | The text to connect an agent, and a table of the agents over the network. |
+| Commands | Every command and option that `ksproxy --help` lists, with its syntax, what it does, its options and examples to copy. The heading says `25 commands`. See [Commands](#commands). |
 
-**Headings with counts.** A count is a number with its noun, such as `114 calls`, in the muted colour, on the line of the heading. A count above 0 that needs care (`denied`, `down`, `missing`) is in colour; 0 never is. Logs, Overview and Agents have no counts.
+**Headings with counts.** A count is a number with its noun, such as `114 calls`, in the muted colour, on the line of the heading. A count above 0 that needs care (`denied`, `down`, `missing`) is in colour; 0 never is. Logs, Overview and Agents have no counts. Commands counts the commands that match its filter.
 
 **No narrow right column.** On every screen the main area has the full width. On a phone, Overview shows the projects, then the lanes and the log, then the port forwards and the listener; Targets shows the list, then the target, its calls and its log, then the rules and the settings.
 
@@ -63,7 +65,18 @@ When the page cannot start, or says nothing for 5 seconds, `start` prints `WARN 
 
 **Secrets** are found with the search by name, target, project and source; the filters State and Project stand in one box with a funnel, and there is no Clear button. A value never reaches the page. A secret that you open shows the commands to set it, to reconnect its target and to forget it, each with a copy icon. For a project that another terminal runs, the page does not know the source and date: it says `not known here`.
 
-**Agents** has three choices: Program (Claude Code or JSON), Machine (this one or another) and Projects. Under them stands the text to copy, the same that `ksproxy mcp-template` prints. The page never has the token, so the text for another machine holds the word `TOKEN`. **Check** (an icon and its word) shows its result as a sentence at the right of the buttons: nothing before you press it, then `Waiting for list_targets from the agent…`, and, when a `LIST` line that came after the press exists, `Seen: LIST 14:02:17` in green. **Full paths** is a switch (it shows on or off) that puts the paths of `node` and of `ksproxy` into the text, so that it needs no `PATH`. Each project in the choice has a dot: filled when the project runs in this `start`, empty when it does not. The table Network shows each address of `--listen` with its program, state, last call, calls and projects. A wrong token shows as the state `wrong token`. A project without `--listen` shows as `default not listening`.
+**Agents** has three choices: Program (Claude Code or JSON), Machine (this one or another) and Projects. Under them stands the text to copy, the same that `ksproxy mcp-template` prints. The page never has the token, so the text for another machine holds the word `TOKEN`. **Check** (an icon and its word) shows its result as a sentence at the right of the buttons: nothing before you press it, then `Waiting for list_targets…`, and, when a `LIST` line that came after the press exists, `Seen: LIST 14:02:17` in green. **Full paths** is a switch (it shows on or off) that puts the paths of `node` and of `ksproxy` into the text, so that it needs no `PATH`. Each project in the choice has a dot: filled when the project runs in this `start`, empty when it does not. The table Network shows each address of `--listen` with its program, state, last call, calls and projects. A wrong token shows as the state `wrong token`. A project without `--listen` shows as `default not listening`.
+
+## Commands
+
+The Commands screen (`#/commands`, the last entry of the menu, with a terminal icon beside its word) is a read-only help in the page. It lists every command and option that `ksproxy --help` lists, in groups: Set up (`init`), Run (`start`, `doctor`, `portforward`, `status`, `list`, `reconnect`, `check`), Log (`log`), Agents (`mcp`, `mcp-template`, `--interactive`), Network (`token`, `token revoke`, `start ... --listen`), Secrets (`secrets`, `secrets set`, `secrets forget`) and Global options (`--help`, `--version`, `--project`). The page itself opens with `start --view`.
+
+- **One section for each command.** It has one plain sentence, the syntax (the line of the help, on one line) in a code block, the options with one sentence each, and one or two examples. The kind flags of `start` (`--ssh`, `--kube`, `--pg` and the rest) stand in one small table with the icon of each kind; `check` has the same table with the names of the kinds. The two `--log-format` entries list their fields (`{time}`, `{date}`, `{kind}`, `{project}`, `{target}`, `{name}`, `{status}`, `{duration}`, `{command}`) and the word `json`.
+- **Copy, never run.** The syntax and each example have a copy icon (an icon button, 44 by 44 pixels, with a name and a tooltip). The text goes to your clipboard; the page never runs anything.
+- **The filter.** The field at the top narrows the list as you type. It looks in the name, the syntax, the flags and the text of each command, as plain text in any case (a sign such as `.` or `*` is only a sign). The heading counts what is left (`3 commands`), and when nothing is left the screen says `No commands`. The key `/` goes to the field and Escape empties it.
+- **Examples use only placeholder names:** `web1`, `db1` and the loopback address, never a host of yours.
+
+The text of the screen lives in `src/web/page/commands.js`. A test compares it with the help text of `test/golden/usage.txt`, the kind flags with the kinds of `src/kinds`, and the log fields with `src/log-format.js`, so that a command that the help gains or loses has to change there too.
 
 ## Theme
 

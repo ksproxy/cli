@@ -128,11 +128,11 @@ export async function startPlain(env, extra = []) {
 }
 
 
-// ksproxy start --all --web as the owner runs it, in a terminal made by script. Resolves once start is ready and says
+// ksproxy start --all --view as the owner runs it, in a terminal made by script. Resolves once start is ready and says
 // where its page is, with the address of the page (127.0.0.1 and its port) and the key from its line "Web page:".
 const PAGE_LINE = /Web page: http:\/\/(127\.0\.0\.1:\d+)\/#k=(\S+)/;
 export async function startWeb(env) {
-  const command = 'ksproxy start --all --web';
+  const command = 'ksproxy start --all --view';
   const child = spawn('script', ['--quiet', '--flush', '--return', '--command', command, '/dev/null'], {
     env: {
       PATH: process.env.PATH, HOME, LANG: 'C.UTF-8', TERM: 'dumb', SHELL: '/bin/bash', ...env,

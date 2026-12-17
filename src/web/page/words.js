@@ -4,7 +4,7 @@
 export const WORDS = Object.freeze({
   brand: 'ksproxy',
   menu: Object.freeze({
-    overview: 'Overview', targets: 'Targets', logs: 'Logs', secrets: 'Secrets', agents: 'Agents',
+    overview: 'Overview', targets: 'Targets', logs: 'Logs', secrets: 'Secrets', agents: 'Agents', commands: 'Commands',
   }),
   // The columns of the log table, in order.
   columns: Object.freeze({
@@ -28,6 +28,11 @@ export const WORDS = Object.freeze({
   copied: '✓',
   noLogs: 'No logs',
   noSecrets: 'No secrets',
+  noCommands: 'No commands',
+  // The Commands screen: the titles of its parts (the text of the commands is in commands.js) and the label of its filter.
+  commands: Object.freeze({
+    filter: 'Filter commands', syntax: 'Syntax', options: 'Options', examples: 'Examples', flag: 'Flag', purpose: 'For', fields: 'Fields',
+  }),
   charts: Object.freeze({
     minute: 'Calls per minute', hour: 'Calls per hour', ten: 'Last 10 minutes',
   }),
@@ -62,7 +67,7 @@ export const WORDS = Object.freeze({
   }),
   // The nouns of a count, in the plural; the singular is the same word without its s: 1 call, 3 calls.
   nouns: Object.freeze({
-    call: 'calls', project: 'projects', secret: 'secrets', target: 'targets',
+    call: 'calls', project: 'projects', secret: 'secrets', target: 'targets', command: 'commands',
   }),
   // The pages of a table: the dropdown says Page 2, and the range reads 101–200 of 262. The pill on the dropdown counts the new
   // lines that wait on page 1, and its tooltip says so.
@@ -77,7 +82,7 @@ export const WORDS = Object.freeze({
   files: Object.freeze({
     claude: '~/.claude.json', any: 'any', here: 'where it runs', own: 'your agent\'s own file',
   }),
-  check: Object.freeze({ waiting: 'Waiting for list_targets from the agent…', done: 'Seen: LIST' }),
+  check: Object.freeze({ waiting: 'Waiting for list_targets…', done: 'Seen: LIST' }),
   network: 'Network',
   networkColumns: Object.freeze({
     address: 'From', program: 'Program', state: 'State', last: 'Last call', calls: 'Calls', projects: 'Projects',

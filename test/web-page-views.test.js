@@ -14,7 +14,7 @@ import {
 import { draw, modelOf, tableRows } from './page-model.js';
 import { byTag, nodesWhere, tagsOf, texts } from './page-dom.js';
 
-const SCREENS = ['#/overview', '#/targets', '#/logs', '#/secrets', '#/agents'];
+const SCREENS = ['#/overview', '#/targets', '#/logs', '#/secrets', '#/agents', '#/commands'];
 const KNOWN_TAGS = new Set(['BODY', 'DIV', 'HEADER', 'SPAN', 'NAV', 'A', 'MAIN', 'H1', 'H2', 'H3', 'P', 'SECTION', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'INPUT', 'SELECT', 'OPTION', 'BUTTON', 'PRE', 'COLGROUP', 'COL', 'DIALOG', 'svg', 'path', 'circle', 'rect', 'line', 'polyline', 'g']);
 const joined = (doc) => texts(doc.body).join('\n');
 
@@ -23,7 +23,7 @@ test('each screen draws with no project, with one and with many, and the menu st
     for (const hash of SCREENS) {
       const doc = draw(modelOf(lines, hash));
       const text = joined(doc);
-      for (const word of ['ksproxy', 'Overview', 'Targets', 'Logs', 'Secrets', 'Agents']) assert.ok(text.includes(word), `${label} ${hash} ${word}`);
+      for (const word of ['ksproxy', 'Overview', 'Targets', 'Logs', 'Secrets', 'Agents', 'Commands']) assert.ok(text.includes(word), `${label} ${hash} ${word}`);
       const current = nodesWhere(doc.body, (n) => n.getAttribute('aria-current') === 'page');
       assert.equal(current.length, 1);
       assert.equal(current[0].getAttribute('href'), hash);
@@ -293,7 +293,7 @@ test('one record: its command, rule, size, reason, reviewer and from, the copy b
   const model = modelOf(oneProject(), '#/logs', (ui) => { ui.record = record; ui.selected = 'billing 1:1:100'; });
   const doc = draw(model);
   const text = joined(doc);
-  for (const word of ['Rule', 'review', 'From', 'this machine', 'Reviewer', 'sure: shows usage numbers only', 'Size', 'out 380B, err 8B', 'JSON', 'uptime']) assert.ok(text.includes(word), word);
+  for (const word of ['Rule', 'review', 'From', 'this machine', 'Reviewer', 'sure: shows usage numbers only', 'Size', 'out 380B, err 8B', 'uptime']) assert.ok(text.includes(word), word);
   assert.ok(!text.includes('Reason'));
   // The popup is a dialog: head (status, duration, time, close), kind and name, the dark block with the command only, the rows.
   const [dialog] = nodesWhere(doc.body, (n) => n.tagName === 'DIALOG');
@@ -311,10 +311,10 @@ test('one record: its command, rule, size, reason, reviewer and from, the copy b
   const block = nodesWhere(dialog, (n) => n.getAttribute('class') === 'cmd')[0];
   assert.equal(block.textContent, 'uptime');
   assert.deepEqual(nodesWhere(dialog, (n) => n.getAttribute('class') === 'row').map((n) => n.textContent), ['Rulereview', 'Sizeout 380B, err 8B', 'Reviewersure: shows usage numbers only', 'Fromthis machine']);
-  // The copy buttons are icons with a name and a tooltip; the second shows JSON beside the braces.
+  // The copy buttons are icons with a name and a tooltip, and no text; the second has the braces.
   const buttons = nodesWhere(doc.body, (n) => n.getAttribute('data-act') === 'copy' && n.getAttribute('class').includes('iconbutton'));
   assert.deepEqual(buttons.map((b) => [b.getAttribute('data-what'), b.getAttribute('aria-label'), b.getAttribute('title'), b.textContent]),
-    [['command', 'Copy what is shown', 'Copy what is shown', ''], ['json', 'Copy JSON', 'Copy JSON', 'JSON']]);
+    [['command', 'Copy what is shown', 'Copy what is shown', ''], ['json', 'Copy JSON', 'Copy JSON', '']]);
   assert.ok(buttons.every((b) => byTag(b, 'svg').length === 1));
   assert.deepEqual(buttons.map((b) => byTag(b, 'svg')[0].getAttribute('class')), ['icon i-copy', 'icon i-braces']);
   // The record with a reason (refused): the Reason row, and no size.
@@ -572,13 +572,13 @@ test('Agents: the file and the folder come from the choice; Check shows nothing,
   const slot = (change) => nodesWhere(draw(modelOf(manyProjects(), '#/agents', change)).body, (n) => n.getAttribute('role') === 'status' && (n.getAttribute('class') ?? '').startsWith('seen'))[0];
   const seen = (change) => slot(change).textContent;
   assert.equal(seen(() => {}), '');
-  assert.equal(seen((ui) => { ui.check = 5; }), 'Waiting for list_targets from the agent…');
+  assert.equal(seen((ui) => { ui.check = 5; }), 'Waiting for list_targets…');
   assert.equal(slot((ui) => { ui.check = 5; }).getAttribute('class'), 'seen');
   const list = (project, ms, time) => ({ ...manyProjects().find((l) => l.t === 'log'), project, status: 'LIST', ms, time, at: `1:9:${ms}` });
   const lists = (data) => { for (const l of [list('billing', 10, '10:00:10'), list('default', 20, '10:00:20')]) data.lists.set(l.project, { ms: l.ms, time: l.time }); };
   assert.equal(seen((ui, data) => { ui.check = 5; lists(data); }), 'Seen: LIST 10:00:20');
   assert.equal(slot((ui, data) => { ui.check = 5; lists(data); }).getAttribute('class'), 'seen ok');
-  assert.equal(seen((ui, data) => { ui.check = 15; ui.agent.project = 'billing'; lists(data); }), 'Waiting for list_targets from the agent…');
+  assert.equal(seen((ui, data) => { ui.check = 15; ui.agent.project = 'billing'; lists(data); }), 'Waiting for list_targets…');
   assert.equal(seen((ui, data) => { ui.check = 5; ui.agent.project = 'billing'; lists(data); }), 'Seen: LIST 10:00:10');
   // Check is an icon with its word; the result stands at the right of the buttons, in the tools group after File and Folder.
   const acts = nodesWhere(draw(modelOf(manyProjects(), '#/agents')).body, (n) => n.getAttribute('class') === 'acts')[0];
@@ -773,7 +773,7 @@ test('the popup is the same on Overview, Logs and the screen of a target; a line
 });
 
 test('no screen has a narrow right column: the left column and the main area are the two areas, and the popup is at the end of the body', () => {
-  for (const hash of ['#/overview', '#/targets', '#/logs', '#/secrets', '#/agents']) {
+  for (const hash of ['#/overview', '#/targets', '#/logs', '#/secrets', '#/agents', '#/commands']) {
     const doc = draw(modelOf(manyProjects(), hash));
     const classes = nodesWhere(doc.body, () => true).map((n) => n.getAttribute('class') ?? '');
     assert.ok(!classes.includes('side') && !classes.includes('detail') && !classes.includes('cols targets'), hash);

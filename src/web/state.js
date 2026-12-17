@@ -26,7 +26,7 @@ import {
   UNKNOWN_KIND, UNKNOWN_NAME, countCall, countsOf, feedTally, newCounts, newTally, ruleOf,
 } from './tally.js';
 
-// The state of the web page of ksproxy start --web: what it reads of the files that start and ksproxy mcp write anyway,
+// The state of the web page of ksproxy start --view: what it reads of the files that start and ksproxy mcp write anyway,
 // what start told it, and what of it may leave the process. makeState(env) gives:
 //   open(onChange)  starts to read: the projects and their logs at once, then the logs every FOLLOW_MS and the sessions
 //                   and the listener every SESSION_MS. Each change goes to onChange as a line, all of one read together.

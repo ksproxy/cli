@@ -238,7 +238,7 @@ The check for a terminal is no wall. A program can make a terminal, so an agent 
 
 ## The web page shows the same facts
 
-`ksproxy start --web` opens a page in your browser with the same facts: projects, targets, logs, secrets by name. Use `--web` with `ksproxy start`, not with `ksproxy --interactive`. The screen starts projects inside its own process and takes no options, so `ksproxy --interactive --web` is refused. See [WEB-PAGE.md](WEB-PAGE.md).
+`ksproxy start --view` opens a page in your browser with the same facts: projects, targets, logs, secrets by name. Use `--view` with `ksproxy start`, not with `ksproxy --interactive`. The screen starts projects inside its own process and takes no options, so `ksproxy --interactive --view` is refused. See [WEB-PAGE.md](WEB-PAGE.md).
 
 ## Known limits
 
