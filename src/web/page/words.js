@@ -40,6 +40,10 @@ export const WORDS = Object.freeze({
   forwards: 'Forwards',
   listener: 'Listener',
   settings: 'Settings',
+  // The two views of Settings, and the text of a value that the JSON view does not show (with the legend under it: "[hidden]" = not shown).
+  settingsView: Object.freeze({ table: 'Table', json: 'JSON' }),
+  hidden: '[hidden]',
+  notShown: 'not shown',
   rules: 'Rules',
   // The names of the rules of a target.
   rule: Object.freeze({

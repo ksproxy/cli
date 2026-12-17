@@ -91,6 +91,49 @@ test('the lanes of Overview share one scale that grows only in steps', () => {
   assert.deepEqual([...new Set(scales(one(51)))], ['100']);
 });
 
+// The Settings panel of the chosen target: its header (title, the Table | JSON switch, the copy button) and what it holds.
+const settingsOf = (doc) => nodesWhere(doc.body, (n) => n.getAttribute('class') === 'panel settings')[0];
+const pressed = (panel) => nodesWhere(panel, (n) => n.getAttribute('data-act') === 'settings-view').map((n) => [n.textContent, n.getAttribute('data-value'), n.getAttribute('aria-pressed')]);
+const copyOfSettings = (panel) => nodesWhere(panel, (n) => n.getAttribute('data-what') === 'settings-json');
+
+test('Settings: Table shows the rows as before with the switch and no copy button; JSON shows the tree as the pretty text with its legend and the copy button', () => {
+  const table = settingsOf(draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db')));
+  assert.deepEqual(pressed(table), [['Table', 'table', 'true'], ['JSON', 'json', 'false']]);
+  assert.deepEqual(table.childNodes.map((n) => n.getAttribute('class')), ['head tools', 'row', 'row']);
+  assert.deepEqual(table.childNodes[0].childNodes.map((n) => n.tagName), ['H2', 'DIV']);
+  assert.equal(table.childNodes[0].childNodes[0].textContent, 'Settings');
+  assert.deepEqual(table.childNodes.slice(1).map((n) => n.textContent), ['readOnlytrue', 'maxOutputKiB256']);
+  assert.equal(copyOfSettings(table).length, 0);
+  assert.equal(nodesWhere(table, (n) => n.getAttribute('class') === 'cmd json').length, 0);
+  const tree = {
+    name: 'billing-db', host: '[hidden]', readOnly: true, maxOutputKiB: 256, options: '[hidden]', auth: { tokenEnv: 'BILLING_TOKEN', headerName: '[hidden]' }, allow: ['select count(*) from invoices', 'uptime'], block: ['delete from invoices'], futureField: { host: '[hidden]' },
+  };
+  const json = settingsOf(draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db', (ui) => { ui.settingsView = 'json'; })));
+  assert.deepEqual(pressed(json), [['Table', 'table', 'false'], ['JSON', 'json', 'true']]);
+  assert.deepEqual(json.childNodes.map((n) => n.getAttribute('class')), ['head tools', 'cmd json', 'jsleg']);
+  const [copy] = copyOfSettings(json);
+  assert.equal(copy.getAttribute('aria-label'), 'Copy JSON');
+  assert.equal(copy.getAttribute('title'), 'Copy JSON');
+  assert.equal(copy.getAttribute('data-act'), 'copy');
+  // The code block holds exactly the pretty text, in 2 spaces; the legend says what [hidden] is.
+  const pre = nodesWhere(json, (n) => n.tagName === 'PRE')[0];
+  assert.equal(pre.textContent, JSON.stringify(tree, null, 2));
+  assert.equal(copyOf(modelOf(manyProjects(), '#/targets/billing/pg/billing-db'), 'settings-json'), pre.textContent);
+  const hidden = nodesWhere(pre, (n) => n.getAttribute('class') === 'hid');
+  assert.equal(hidden.length, 4);
+  assert.ok(hidden.every((n) => n.textContent === '"[hidden]"'));
+  assert.ok(nodesWhere(pre, (n) => n.getAttribute('class') === 'k').every((n) => n.textContent.startsWith('"')));
+  assert.equal(nodesWhere(pre, (n) => n.getAttribute('class') === 's').length, 5);
+  assert.equal(json.childNodes[2].textContent, '"[hidden]" = not shown');
+  // A target without a tree (null: no entry of the inventory), and a target that is not in the data, show the text null and no rows.
+  const none = settingsOf(draw(modelOf(manyProjects(), '#/targets/billing/http/invoices-api', (ui) => { ui.settingsView = 'json'; })));
+  assert.equal(nodesWhere(none, (n) => n.tagName === 'PRE')[0].textContent, 'null');
+  const gone = modelOf(manyProjects(), '#/targets/billing/pg/nothing-here', (ui) => { ui.settingsView = 'json'; });
+  assert.equal(nodesWhere(settingsOf(draw(gone)), (n) => n.tagName === 'PRE')[0].textContent, 'null');
+  assert.equal(copyOf(gone, 'settings-json'), 'null');
+  assert.equal(settingsOf(draw(modelOf(manyProjects(), '#/targets/billing/pg/nothing-here'))).childNodes.length, 1);
+});
+
 test('Targets: the list by project with the port forwards, one target with its rules, hours, settings, secrets and logs', () => {
   const doc = draw(modelOf(manyProjects(), '#/targets'));
   const text = joined(doc);

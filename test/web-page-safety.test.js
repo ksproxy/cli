@@ -11,7 +11,7 @@ import { newToken } from '../src/token.js';
 import { PAGE_DIR, PAGE_TYPES, VENDOR_FILE, pageFiles } from '../src/web/page-process.js';
 import { makeState } from '../src/web/state.js';
 import { allWords, WORDS } from '../src/web/page/words.js';
-import { apply, newStore, release } from '../src/web/page/store.js';
+import { apply, newStore, release, targetKey } from '../src/web/page/store.js';
 import { newUi } from '../src/web/page/run.js';
 import { routeOf } from '../src/web/page/views.js';
 import { logEntries, portEntries } from './golden-entries.js';
@@ -28,7 +28,7 @@ import { CELL_MAX, logLine } from '../src/web/lines.js';
 const FILES = fs.readdirSync(PAGE_DIR).filter((name) => /\.(js|html|css|svg)$/.test(name));
 
 test('the folder of the page holds the files that the server serves, with their types, and nothing else', () => {
-  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'commands.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'log-table.js', 'pager.js', 'pretty.js', 'run.js', 'store.js', 'style.css', 'theme-init.js', 'theme.js', 'views.js', 'words.js']);
+  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'commands.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'json-view.js', 'log-table.js', 'pager.js', 'pretty.js', 'run.js', 'store.js', 'style.css', 'theme-init.js', 'theme.js', 'views.js', 'words.js']);
   const served = pageFiles();
   // The style sheet of Pico CSS in vendor/ is served, and nothing else of that folder (its licence is a file of the package).
   assert.deepEqual(Object.keys(served).sort(), [...FILES, VENDOR].sort());
@@ -191,6 +191,9 @@ function scenes() {
     // The Commands screen with a filter that keeps one command, and with one that keeps none (the word No commands).
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.search.commands = 'token revoke'; })]);
     out.push([hash, modelOf(noProject(), hash, (ui) => { ui.search.commands = 'no such command'; })]);
+    // The Settings of a target as JSON: the text of the tree, its legend and the copy button.
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.settingsView = 'json'; })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.settingsView = 'json'; ui.copied = 'settings-json'; })]);
     // The theme button says the choice: Light and Dark.
     out.push([hash, modelOf(noProject(), hash, (ui) => { ui.theme = 'light'; })]);
     out.push([hash, modelOf(noProject(), hash, (ui) => { ui.theme = 'dark'; })]);
@@ -204,7 +207,8 @@ function scenes() {
       ui.anchor = `${data.rows[102].project} ${data.rows[102].at}`;
     })]);
   }
-  return out;
+  // Every scene of a target again with its Settings as JSON, so that the words of the JSON view are counted with those of the popup and the rest.
+  return out.flatMap(([hash, model]) => [[hash, model], ...(hash.startsWith('#/targets/') ? [[hash, { ...model, ui: { ...model.ui, settingsView: 'json' } }]] : [])]);
 }
 
 test('every word of the list is used on some screen, and every word of the table of the plan is in the list', () => {
@@ -235,9 +239,9 @@ test('every word of the list is used on some screen, and every word of the table
 });
 
 test('titles and labels begin with a capital, values do not, and a warning has at most 8 words', () => {
-  const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'asRun', 'theme', 'themes', 'charts', 'projects', 'forwards', 'listener', 'settings', 'rules', 'why', 'secretsOf', 'secretColumns',
+  const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'asRun', 'theme', 'themes', 'charts', 'projects', 'forwards', 'listener', 'settings', 'settingsView', 'rules', 'why', 'secretsOf', 'secretColumns',
     'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'noCommands', 'commands', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key'];
-  const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'rule', 'secret', 'sources', 'clientStates', 'never', 'warnings.notListening', 'messages.tabs'];
+  const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'rule', 'secret', 'sources', 'clientStates', 'never', 'warnings.notListening', 'messages.tabs', 'notShown'];
   const at = (path) => path.split('.').reduce((one, key) => one[key], WORDS);
   const leaves = (value) => (typeof value === 'string' ? [value] : allWords(value));
   for (const path of capital) for (const word of leaves(at(path))) assert.match(word, /^[A-Z0-9]/, path);
@@ -247,7 +251,8 @@ test('titles and labels begin with a capital, values do not, and a warning has a
   // Everything in the list is in one of the two groups, apart from the brand, the tick and the other words of agents.
   const grouped = new Set([...capital, ...lower].map((p) => p.split('.')[0]));
   const rest = Object.keys(WORDS).filter((key) => !grouped.has(key));
-  assert.deepEqual(rest.sort(), ['brand', 'check', 'copied', 'files']);
+  // (hidden is the text [hidden] of the JSON view, a marker that begins with a bracket, so it is in neither group.)
+  assert.deepEqual(rest.sort(), ['brand', 'check', 'copied', 'files', 'hidden']);
   for (const word of leaves(WORDS.agents)) assert.match(word, /^[A-Z]/);
   assert.ok(Object.values(WORDS.messages).every((m) => m.split(' ').length <= 12));
 });
@@ -441,14 +446,18 @@ test('no screen holds a host, a port, a user, a database, a folder, a file, a pr
     for (const hash of [...SCREENS, ...everyTarget, ...forwards]) {
       for (const [key, record] of [[null, null], ...records]) {
         for (const machine of ['here', 'other']) {
-          const ui = newUi(routeOf(hash));
-          ui.record = record;
-          ui.selected = key;
-          ui.agent.machine = machine;
-          ui.secret = [...store.secrets.values()].flatMap((s) => s.items.map((i) => `${s.project}\u0000${i.name}`))[0] ?? null;
-          const text = JSON.stringify(shown(draw({ data: store, ui, now: Date.now() })));
-          for (const piece of NEVER) assert.ok(!text.includes(piece), `${hash}: ${piece}`);
-          screens += 1;
+          // The Settings of a target as a table and as JSON: the JSON view is the entry as written, with a mark in every hidden field.
+          for (const view of hash.startsWith('#/targets/') ? ['table', 'json'] : ['table']) {
+            const ui = newUi(routeOf(hash));
+            ui.record = record;
+            ui.selected = key;
+            ui.agent.machine = machine;
+            ui.settingsView = view;
+            ui.secret = [...store.secrets.values()].flatMap((s) => s.items.map((i) => `${s.project}\u0000${i.name}`))[0] ?? null;
+            const text = JSON.stringify(shown(draw({ data: store, ui, now: Date.now() })));
+            for (const piece of NEVER) assert.ok(!text.includes(piece), `${hash} ${view}: ${piece}`);
+            screens += 1;
+          }
           if (key !== null && hash !== '#/logs') break;
         }
       }
@@ -458,6 +467,12 @@ test('no screen holds a host, a port, a user, a database, a folder, a file, a pr
     const targetsText = JSON.stringify(shown(draw({ data: store, ui: newUi(routeOf('#/targets/shop/pg/pg')), now: Date.now() })));
     assert.ok(targetsText.includes('shop db'));
     assert.ok(targetsText.includes('readOnly'));
+    // The JSON view of the same target: the entry as written, the variable of its password, and no connection.
+    const ui = newUi(routeOf('#/targets/shop/pg/pg'));
+    ui.settingsView = 'json';
+    const jsonText = shown(draw({ data: store, ui, now: Date.now() }));
+    for (const piece of ['"passwordEnv"', '"PG_PASS"', '"host"', '"database"', '"[hidden]"', '"shop db"']) assert.ok(jsonText.includes(piece), piece);
+    assert.ok(!store.targets.get(targetKey('shop', 'pg', 'pg')).json.host.includes('192'));
   } finally {
     state.close();
   }
@@ -467,9 +482,11 @@ test('no screen holds a host, in a text or in any attribute, when the lines hold
   const extra = { host: `${MARK}-host`, url: `${MARK}-url`, tunnel: `${MARK}-tunnel`, user: `${MARK}-user`, raw: { host: `${MARK}-raw` } };
   const lines = manyProjects().map((l) => (['target', 'project', 'forward', 'secrets', 'counts', 'log', 'listener'].includes(l.t) ? { ...l, ...extra } : l));
   for (const hash of [...SCREENS, '#/targets/billing/pg/billing-db', '#/targets/billing/fwd/grafana-ui']) {
-    const doc = draw(modelOf(lines, hash, (ui) => { ui.record = { ...recordOf('billing', '1:1:100', call()), ...extra }; ui.secret = 'billing\u0000BILLING_DB_PASSWORD'; }));
-    assert.ok(!JSON.stringify(shown(doc)).includes(MARK), hash);
-    assert.ok(doc.body.textContent.length > 50);
+    for (const view of ['table', 'json']) {
+      const doc = draw(modelOf(lines, hash, (ui) => { ui.settingsView = view; ui.record = { ...recordOf('billing', '1:1:100', call()), ...extra }; ui.secret = 'billing\u0000BILLING_DB_PASSWORD'; }));
+      assert.ok(!JSON.stringify(shown(doc)).includes(MARK), `${hash} ${view}`);
+      assert.ok(doc.body.textContent.length > 50);
+    }
   }
   assert.ok(new FakeDocument().body.textContent === 'old text of the file');
   assert.ok(logOf('billing', call(), '1:1:1').t === 'log');

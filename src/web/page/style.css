@@ -333,6 +333,20 @@ html:has(dialog[open]) { overflow: hidden; }
 .seg { align-self: flex-start; display: flex; flex-wrap: wrap; gap: 1px; background: var(--muted); border: 1px solid var(--muted); }
 .seg button { min-height: 44px; padding: 0 16px; border: 0; background: var(--panel); }
 .seg button.on { background: var(--code); color: var(--code-text); }
+/* Settings of a target: a header of one row of 56 px, the title at the left and the switch Table | JSON (and, in JSON mode, the copy icon) at the right; the JSON view is the dark code block of the popup, keys muted, strings green, [hidden] in italic with a dotted underline, and its legend under it. */
+.panel.settings > .head.tools { flex-wrap: nowrap; align-items: center; justify-content: space-between; min-height: 56px; padding-top: 4px; padding-bottom: 4px; }
+.head.tools h2 { margin: 0; }
+.swtools { display: flex; flex: none; align-items: center; gap: 8px; }
+.swtools .seg { align-self: center; flex-wrap: nowrap; margin: 0; }
+.swtools .iconbutton { margin: 0; }
+.swtools .seg button { min-width: 64px; margin: 0; border-radius: 0; }
+.cmd.json { margin: 0; }
+.cmd.json pre { padding: 12px 16px; font-size: 13px; line-height: 1.6; }
+.cmd.json .k { color: #9fb2bb; }
+.cmd.json .s { color: #8fd19e; }
+.hid { font-style: italic; border-bottom: 1px dotted currentColor; }
+.cmd.json .hid { opacity: 0.75; }
+.jsleg { padding: 8px 16px 12px; color: var(--muted); font-size: 13px; }
 .lbl { color: var(--muted); font-size: 14px; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px 16px; }
 .acts .tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }

@@ -229,6 +229,145 @@ test('the rules of a target, whole: allow any, word rules, mcp rules with argume
 
 // The screen of one target shows no warning of ksproxy check: one can name the host of the target, as plain http does.
 test('the fields give no warnings of ksproxy check', () => {
-  assert.deepEqual(Object.keys(fields).sort(), ['EVERY_KIND', 'SET', 'SHOWN', 'fieldsOf', 'rulesOf']);
+  assert.deepEqual(Object.keys(fields).sort(), ['EVERY_KIND', 'HIDDEN', 'SET', 'SHOWN', 'fieldsOf', 'jsonOf', 'rulesOf']);
   assert.equal(SET, 'set');
+});
+
+// ------------------------------------------------------------------------------------------------ the JSON view
+
+const { HIDDEN, jsonOf } = fields;
+
+// The items of FULL with the entry as it is written in the file, as the web page gets them (written by kind and name).
+const written = (kind, name) => FULL[kind].find((entry) => entry.name === name);
+const withWritten = (item) => [item, written(item.kind, item.name)];
+
+// Every value of a tree, with the key it stands under.
+function leaves(tree, key = null) {
+  if (Array.isArray(tree)) return tree.map((one) => [key, one]);
+  if (tree !== null && typeof tree === 'object') return Object.entries(tree).flatMap(([name, value]) => leaves(value, name));
+  return [[key, tree]];
+}
+
+// The marks of what is never shown, in every field that is hidden, also those that this version does not know.
+const MARKED = {
+  host: `${MARK}-60`, port: `${MARK}-61`, user: `${MARK}-62`, database: `${MARK}-63`, url: `${MARK}-64`, baseUrl: `${MARK}-65`, tunnel: { host: `${MARK}-66`, jumps: [`${MARK}-67`] },
+  jumps: [`${MARK}-68`], options: [`${MARK}-69`], headers: { Authorization: `${MARK}-70` }, init: [`${MARK}-71`], identityFile: `${MARK}-72`, folder: `${MARK}-73`, program: `${MARK}-74`,
+  kubeconfig: `${MARK}-75`, file: `${MARK}-76`, nested: { deeper: { deepest: { more: { host: `${MARK}-77` } } } }, list: [`${MARK}-78`, { host: `${MARK}-79` }],
+  futureField: { host: `${MARK}-80`, port: 5432, ports: [1, 2] },
+};
+
+test('jsonOf: the entry as written, name first, each key shown only by the allowlist, every other value exactly [hidden]', () => {
+  assert.equal(HIDDEN, '[hidden]');
+  for (const item of targetsOf(FULL)) {
+    const entry = { ...written(item.kind, item.name), ...MARKED };
+    const tree = jsonOf(item, entry);
+    const where = `${item.kind} ${item.name}`;
+    assert.deepEqual(Object.keys(tree), ['name', ...Object.keys(entry).filter((key) => key !== 'name')], where);
+    const text = JSON.stringify(tree);
+    for (const value of [MARK, ...CONNECTION]) assert.ok(!text.includes(value), `${where}: ${value}`);
+    for (const key of Object.keys(MARKED)) {
+      const shown = Object.hasOwn(written(item.kind, item.name), key);
+      // A key of the entry that the lists do not name is hidden whole, also when the entry has it as a field of its own.
+      if (!shown) assert.ok(JSON.stringify(tree[key]).replace(/"[^"]*":/g, '').replace(/"\[hidden\]"|[{}[\],]/g, '') === '', `${where}: ${key} ${JSON.stringify(tree[key])}`);
+    }
+    // The shape of a hidden object: its keys stay, a list is one [hidden].
+    assert.deepEqual(tree.tunnel === undefined || tree.tunnel, tree.tunnel === undefined || { host: HIDDEN, jumps: HIDDEN });
+    assert.deepEqual(tree.futureField, { host: HIDDEN, port: HIDDEN, ports: HIDDEN });
+    assert.deepEqual(tree.nested, { deeper: { deepest: { more: HIDDEN } } });
+    assert.equal(tree.list, HIDDEN);
+    assert.equal(tree.name, item.name);
+  }
+});
+
+test('jsonOf: the fields that the table shows show as written; the credential variables only as names; rules whole', () => {
+  const tree = (kind, name) => jsonOf(...withWritten(targetsOf(FULL).find((item) => item.kind === kind && item.name === name)));
+  assert.deepEqual(tree('ssh', 'web1'), {
+    name: 'web1', host: HIDDEN, identityFile: HIDDEN, options: HIDDEN, jumps: HIDDEN, init: HIDDEN, description: 'web box', allow: ['uptime', 'df -h'], block: ['rm *'], review: { reviewer: HIDDEN, policy: HIDDEN, accept: HIDDEN }, maxOutputKiB: 2048, fileRoots: HIDDEN,
+  });
+  const http = tree('http', 'api');
+  assert.deepEqual(http.auth, { headerName: HIDDEN, headerEnv: 'API_KEY' });
+  assert.equal(http.baseUrl, HIDDEN);
+  assert.deepEqual(http.allow, ['GET /status']);
+  // The env of a command shows a plain text as the table does, and the variable of a fromEnv; the env of mcp never a plain value.
+  assert.deepEqual(tree('command', 'report').env, { CHILD_TOKEN: { fromEnv: 'REPORT_TOKEN' } });
+  const [command] = targetsOf({ command: [MINIMAL.command[0]] });
+  assert.deepEqual(jsonOf(command, { name: 'report', env: { LANG: 'C', N: 5, F: { fromEnv: 'F_VAR' } } }).env, { LANG: 'C', N: 5, F: { fromEnv: 'F_VAR' } });
+  // The two forms of the credential of elasticsearch and rabbitmq are written at the top: the variable names show.
+  assert.deepEqual([tree('elasticsearch', 'es1').apiKeyEnv, tree('elasticsearch', 'es2').userEnv, tree('elasticsearch', 'es2').passwordEnv, tree('rabbitmq', 'mq1').userEnv, tree('rabbitmq', 'mq1').passwordEnv], ['ES_KEY', 'ES_USER', 'ES_PASS', 'MQ_USER', 'MQ_PASS']);
+  assert.equal(tree('elasticsearch', 'es1').url, HIDDEN);
+  const redis = tree('redis', 'cache');
+  assert.deepEqual([redis.host, redis.port, redis.tls, redis.db, redis.userEnv, redis.passwordEnv], [HIDDEN, HIDDEN, true, HIDDEN, 'R_USER', 'R_PASS']);
+  assert.deepEqual(tree('postgres', 'pg4').portforward, 'shop-way');
+  assert.deepEqual(Object.entries(tree('postgres', 'pg')).filter(([key, value]) => value !== HIDDEN && key !== 'review'), [['name', 'pg'], ['passwordEnv', 'PG_PASS'], ['readOnly', false], ['tls', 'verify'], ['description', 'shop db'], ['allow', ['select *']], ['block', ['select * from secrets']]]);
+  assert.deepEqual(tree('mongodb', 'mongo').writes, true);
+  // mcp: the variable of a fromEnv, never a plain value; rules as the agent sees them (a rule with arguments is one line).
+  const jira = tree('mcp', 'jira');
+  assert.deepEqual(jira.env, { JIRA_URL: HIDDEN, JIRA_TOKEN: { fromEnv: 'JIRA_TOKEN' } });
+  assert.deepEqual([jira.timeoutSeconds, jira.command, jira.arguments], [30, HIDDEN, { x: HIDDEN }]);
+  assert.equal(jira.allow.length, 2);
+  assert.equal(jira.allow[0], 'jira_get_issue');
+  assert.ok(jira.allow[1].includes('jira_add_comment'));
+  assert.deepEqual([tree('mcp', 'remote').tokenEnv, tree('mcp', 'remote').userEnv, tree('mcp', 'remote').url], ['MCP_TOKEN', 'MCP_USER', HIDDEN]);
+});
+
+test('jsonOf: allow any stays any; a value of the wrong type is hidden; a later field is hidden; a list is one value', () => {
+  const [ssh] = targetsOf({ ssh: [{ ...MINIMAL.ssh[0], allow: 'any' }] });
+  assert.deepEqual(jsonOf(ssh, { name: 'web1', host: `${MARK}-90`, allow: 'any', laterField: `${MARK}-91` }), {
+    name: 'web1', host: HIDDEN, allow: 'any', laterField: HIDDEN,
+  });
+  // Wrong types: where the table would show set, the JSON shows [hidden]; the key stays.
+  const [mcp] = targetsOf({ mcp: [MINIMAL.mcp[0]] });
+  const odd = jsonOf(mcp, {
+    name: 'jira', description: { x: `${MARK}-92` }, maxOutputKiB: [`${MARK}-93`], timeoutSeconds: null, env: 'text', tokenEnv: { y: `${MARK}-94` }, command: ['a'],
+  });
+  assert.deepEqual(odd, {
+    name: 'jira', description: HIDDEN, maxOutputKiB: HIDDEN, timeoutSeconds: HIDDEN, env: HIDDEN, tokenEnv: HIDDEN, command: HIDDEN,
+  });
+  const nonText = jsonOf(mcp, { name: 'jira', env: { A: 5, B: { fromEnv: ['x'] }, C: { fromEnv: 'NAME', plain: `${MARK}-95` } } });
+  assert.deepEqual(nonText.env, { A: HIDDEN, B: HIDDEN, C: { fromEnv: 'NAME', plain: HIDDEN } });
+  // A name that is no text, and a deep or wide hidden object are bounded.
+  assert.equal(jsonOf(ssh, { name: 5 }).name, HIDDEN);
+  let deep = `${MARK}-96`;
+  for (let i = 0; i < 20; i += 1) deep = { a: deep };
+  const cut = JSON.stringify(jsonOf(ssh, { name: 'web1', deep }));
+  assert.ok(!cut.includes(MARK));
+  assert.ok(cut.length < 200);
+  const wide = jsonOf(ssh, { name: 'web1', ...Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`k${i}`, i])) });
+  assert.equal(Object.keys(wide).length, 500);
+  const inner = jsonOf(ssh, { name: 'web1', obj: Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`k${i}`, { a: 1 }])) });
+  assert.ok(JSON.stringify(inner).length < 20000);
+  // A key such as __proto__ is a key of the tree, not its prototype.
+  const proto = jsonOf(ssh, JSON.parse('{"name":"web1","__proto__":{"host":"x"}}'));
+  assert.deepEqual(Object.keys(proto), ['name', '__proto__']);
+  assert.equal(Object.getPrototypeOf(proto), Object.prototype);
+});
+
+test('jsonOf: an entry of a file that is not valid shows its name and every other value as [hidden], rules included', () => {
+  const item = {
+    kind: 'postgres', name: 'pg', target: null, raw: { host: `${MARK}-97`, name: 'pg', passwordEnv: `${MARK}-98`, description: `${MARK}-99`, allow: [`${MARK}-100`], tunnel: { host: `${MARK}-101` } }, tunnel: false,
+  };
+  assert.deepEqual(jsonOf(item), {
+    name: 'pg', host: HIDDEN, passwordEnv: HIDDEN, description: HIDDEN, allow: HIDDEN, tunnel: { host: HIDDEN },
+  });
+  assert.equal(jsonOf({ ...item, raw: { host: 'x' } }).name, undefined);
+});
+
+test('jsonOf: where the entry as written is not there, the keys of the validated target follow the same allowlist; none at all gives null', () => {
+  const [pg] = targetsOf({ postgres: [{ ...MINIMAL.postgres[0], description: 'shop', allow: ['select *'] }] });
+  const tree = jsonOf(pg);
+  assert.equal(tree.name, 'pg');
+  assert.equal(tree.passwordEnv, 'PG_PASS');
+  assert.equal(tree.host, HIDDEN);
+  assert.deepEqual(tree.allow, ['select *']);
+  assert.ok(!JSON.stringify(tree).includes('192.0.2'));
+  const any = targetsOf({ ssh: [{ ...MINIMAL.ssh[0], allow: 'any' }] })[0];
+  assert.equal(jsonOf(any).allow, 'any');
+  assert.equal(jsonOf({ kind: 'ssh', name: 'x', target: null, raw: null }), null);
+  // A kind that this version does not know: the fields of every kind only.
+  const unknown = {
+    kind: 'later', name: 'x1', target: { name: 'x1', where: `${MARK}-102`, description: 'later box', allow: [], block: [] }, raw: null, tunnel: false,
+  };
+  assert.deepEqual(jsonOf(unknown), {
+    name: 'x1', where: HIDDEN, description: 'later box', allow: [], block: [],
+  });
 });

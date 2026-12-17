@@ -1,10 +1,10 @@
 import { PROJECT_DEFAULT } from '../paths.js';
-import { WORDS, inventoryOf } from '../interactive/data.js';
+import { WORDS, inventoryOf, writtenOf } from '../interactive/data.js';
 import { tunnelRoute } from '../inventory.js';
 import {
   FORWARD_KEY, forwardCluster, forwardsOf, newClusters,
 } from '../portforward.js';
-import { fieldsOf, rulesOf } from '../interactive/fields.js';
+import { fieldsOf, jsonOf, rulesOf } from '../interactive/fields.js';
 import { kindByKey } from '../kinds/index.js';
 import { PORT_KIND } from '../audit.js';
 import {
@@ -12,7 +12,7 @@ import {
 } from './lines.js';
 
 // The lines of one project for the web page, from what the state holds of it (a Watched, see src/web/state.js) and what
-// start told: never from a raw entry of a file. Settings and rules come only from fieldsOf and rulesOf of
+// start told: never from a raw entry of a file. Settings, rules and the JSON view come only from fieldsOf, rulesOf and jsonOf of
 // src/interactive/fields.js, the state of a target from session.json or the lines of the log, never a reason.
 
 // The words of a session that runs.
@@ -29,10 +29,11 @@ export const outName = (name) => name ?? PROJECT_DEFAULT;
 export const labelOf = (key) => kindByKey(key).label;
 export const keyOf = (kind, name) => `${kind}:${name}`;
 
-// What fieldsOf and rulesOf give for a Target of readProjects, made once for each.
+// What fieldsOf, rulesOf and jsonOf give for a Target of readProjects, made once for each. jsonOf gets the entry as the
+// file has it (writtenOf; the raw entry of a file that is not valid), else it falls back to the validated target.
 const MADE = new WeakMap();
 export function settingsOf(item) {
-  if (!MADE.has(item)) MADE.set(item, { fields: fieldsOf(item), rules: rulesOf(item) });
+  if (!MADE.has(item)) MADE.set(item, { fields: fieldsOf(item), rules: rulesOf(item), json: jsonOf(item, writtenOf(item) ?? item.raw) });
   return MADE.get(item);
 }
 
@@ -78,7 +79,7 @@ export function targetLines(w) {
   }
   const lineOf = (key, kind, name, item) => {
     const shown = live.get(key);
-    const { fields, rules } = item === null ? { fields: [], rules: null } : settingsOf(item);
+    const { fields, rules, json } = item === null ? { fields: [], rules: null, json: null } : settingsOf(item);
     const description = item?.target === null ? null : fields.find((row) => row.name === 'description')?.value ?? null;
     return targetLine({
       project: outName(w.name),
@@ -90,6 +91,7 @@ export function targetLines(w) {
       running: running.get(key) ?? 0,
       fields,
       rules,
+      json,
     });
   };
   const lines = [...w.items].map(([key, item]) => lineOf(key, labelOf(item.kind), item.name, item));

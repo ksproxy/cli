@@ -36,6 +36,10 @@ const targetOf = (project, kind, name, state, extra = {}) => targetLine({
   running: 0,
   fields: [{ name: 'readOnly', value: 'true' }, { name: 'maxOutputKiB', value: '256' }],
   rules: { allow: ['select count(*) from invoices', 'uptime'], block: ['delete from invoices'] },
+  // The entry as written, as jsonOf gives it: what is not shown is [hidden], a list one [hidden].
+  json: {
+    name, host: '[hidden]', readOnly: true, maxOutputKiB: 256, options: '[hidden]', auth: { tokenEnv: 'BILLING_TOKEN', headerName: '[hidden]' }, allow: ['select count(*) from invoices', 'uptime'], block: ['delete from invoices'], futureField: { host: '[hidden]' },
+  },
   ...extra,
 });
 
@@ -70,7 +74,7 @@ export function oneProject() {
     }),
     targetOf('billing', 'pg', 'billing-db', 'up'),
     targetOf('billing', 'rds', 'cache', 'down'),
-    targetOf('billing', 'http', 'invoices-api', 'up', { rules: null, fields: [] }),
+    targetOf('billing', 'http', 'invoices-api', 'up', { rules: null, fields: [], json: null }),
     forwardLine({
       project: 'billing', name: 'grafana-ui', description: 'the dashboards', port: 3000, state: 'up', open: true,
     }),

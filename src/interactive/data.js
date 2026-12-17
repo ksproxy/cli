@@ -145,6 +145,13 @@ function rawTargets(file) {
   }))).slice(0, MAX_TARGETS);
 }
 
+// The entry of a valid Target as the file has it, by Target: never part of the Target, as the validated inventory is not
+// (inventoryOf), so that nothing that shows a Target whole can show it. Only jsonOf of src/interactive/fields.js reads it.
+const WRITTEN = new WeakMap();
+const writtenKey = (kind, name) => `${kind}\u0000${name}`;
+// The entry of a Target as the file has it, or null when it is not known (a raw entry has it as raw).
+export const writtenOf = (item) => WRITTEN.get(item) ?? null;
+
 // One Project: previous, the Project of the same name of the last result, when the stamp of its file is the same.
 function readProject(env, name, previous) {
   const own = withProject(env, name);
@@ -163,9 +170,12 @@ function readProject(env, name, previous) {
       ...base, error: err.message, targets: rawTargets(file), ports: [],
     };
   }
+  // The file is read once more for the entries as they are written (for the JSON view of the web page); an entry that is
+  // not found there, as when the file changed in between, is none, and the page falls back to the validated target.
+  const entries = new Map(rawTargets(file).map((one) => [writtenKey(one.kind, one.name), one.raw]));
   const targets = KINDS.flatMap((kind) => inventory[kind.key].map((target) => {
     const route = tunnelRoute(inventory, kind.key, target.name);
-    return {
+    const item = {
       kind: kind.key,
       name: target.name,
       target,
@@ -173,6 +183,8 @@ function readProject(env, name, previous) {
       tunnel: route !== null && routeAsks(route),
       forward: forwardOfTarget(inventory, kind.key, target.name),
     };
+    WRITTEN.set(item, entries.get(writtenKey(kind.key, target.name)));
+    return item;
   }));
   const ports = forwardsOf(inventory).filter((forward) => forward.localPort !== null).map((forward) => forward.name);
   const project = {

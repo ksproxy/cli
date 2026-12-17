@@ -1,5 +1,6 @@
 import { httpStatusOf, statusColor } from '../audit.js';
 import { isObject } from '../checks.js';
+import { HIDDEN } from '../interactive/fields.js';
 import { clip } from '../text.js';
 
 // The lines that leave the page process: each is built here, field by field, from values of known types. No function
@@ -62,6 +63,22 @@ export function projectLine(p) {
 const fieldRows = (fields) => fields.slice(0, MAX_ITEMS).map((row) => ({ name: text(row.name), value: text(row.value, RECORD_MAX) }));
 const ruleRows = (rules) => (rules === null ? null : { allow: texts(rules.allow, RECORD_MAX), block: texts(rules.block, RECORD_MAX) });
 
+// The tree of jsonOf (src/interactive/fields.js), built value by value: an object has its keys (at most JSON_KEYS in all, down
+// to JSON_DEPTH levels), a list has its texts (at most MAX_ITEMS), a text is cut to RECORD_MAX, a number that is finite and a
+// boolean stay, and any other value is HIDDEN. null when the tree is no object.
+const JSON_KEYS = 1000;
+const JSON_DEPTH = 6;
+function jsonValue(value, room, depth) {
+  if (typeof value === 'string') return clipChars(value, RECORD_MAX);
+  if (typeof value === 'boolean' || Number.isFinite(value)) return value;
+  if (Array.isArray(value)) return texts(value, RECORD_MAX);
+  if (!isObject(value) || depth >= JSON_DEPTH) return HIDDEN;
+  const keys = Object.keys(value).slice(0, room.left);
+  room.left -= keys.length;
+  return Object.fromEntries(keys.map((key) => [clipChars(key, NAME_MAX), jsonValue(value[key], room, depth + 1)]));
+}
+const jsonTree = (tree) => (isObject(tree) ? jsonValue(tree, { left: JSON_KEYS }, 0) : null);
+
 export function targetLine(t) {
   return {
     t: 'target',
@@ -75,6 +92,7 @@ export function targetLine(t) {
     running: count(t.running),
     fields: fieldRows(t.fields),
     rules: ruleRows(t.rules),
+    json: jsonTree(t.json),
   };
 }
 

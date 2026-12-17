@@ -58,6 +58,8 @@ export function newUi(route) {
     secret: null,
     agent: { program: 'claude', machine: 'here', project: 'all' },
     pretty: true,
+    // The view of Settings on the Targets screen: table or json; one choice for the page, kept while it is open.
+    settingsView: 'table',
     theme: 'system',
     copied: null,
     check: null,
@@ -363,6 +365,8 @@ export function start(env) {
       env.theme.set(ui.theme);
     } else if (act === 'pretty') {
       ui.pretty = !ui.pretty;
+    } else if (act === 'settings-view') {
+      ui.settingsView = el.getAttribute('data-value') === 'json' ? 'json' : 'table';
     } else if (act === 'full') {
       ui.full = !ui.full;
     } else if (act === 'check') {

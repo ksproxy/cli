@@ -769,6 +769,50 @@ test('Pretty: on at the start, the click flips it, the choice stays across recor
   assert.equal(block(), sql);
 });
 
+test('Settings: Table is the start, the switch shows the JSON view and back, the choice is one for the page, and Copy JSON copies exactly the shown text with [hidden] in place', async () => {
+  assert.equal(newUi('#/targets').settingsView, 'table');
+  const w = await live(manyProjects());
+  w.env.location.hash = '#/targets/billing/pg/billing-db';
+  w.windowListeners.get('hashchange')();
+  const panel = () => where(w.doc, 'class', 'panel settings')[0];
+  const switchOf = (value) => where(w.doc, 'data-value', value)[0];
+  const shownTree = () => nodesWhere(panel(), (n) => n.tagName === 'PRE')[0].textContent;
+  assert.equal(switchOf('table').getAttribute('aria-pressed'), 'true');
+  assert.equal(where(w.doc, 'data-what', 'settings-json').length, 0);
+  assert.ok(text(w.doc).includes('maxOutputKiB'));
+  click(w.doc, switchOf('json'));
+  await settle();
+  assert.equal(switchOf('json').getAttribute('aria-pressed'), 'true');
+  assert.equal(switchOf('table').getAttribute('aria-pressed'), 'false');
+  assert.ok(shownTree().includes('"host": "[hidden]"'));
+  assert.ok(!panel().textContent.includes('maxOutputKiB256'));
+  click(w.doc, where(w.doc, 'data-what', 'settings-json')[0]);
+  await settle();
+  assert.deepEqual(w.clipboard.text, [shownTree()]);
+  assert.ok(w.clipboard.text[0].includes('"host": "[hidden]"'));
+  assert.equal(where(w.doc, 'data-what', 'settings-json')[0].textContent, '✓');
+  // One choice for the page: another target and another screen keep it, and Table brings the rows back.
+  w.env.location.hash = '#/targets/default/ssh/web2';
+  w.windowListeners.get('hashchange')();
+  assert.equal(switchOf('json').getAttribute('aria-pressed'), 'true');
+  assert.ok(shownTree().includes('"name": "web2"'));
+  w.env.location.hash = '#/overview';
+  w.windowListeners.get('hashchange')();
+  w.env.location.hash = '#/targets/billing/pg/billing-db';
+  w.windowListeners.get('hashchange')();
+  assert.equal(switchOf('json').getAttribute('aria-pressed'), 'true');
+  click(w.doc, switchOf('table'));
+  await settle();
+  assert.equal(switchOf('table').getAttribute('aria-pressed'), 'true');
+  assert.equal(where(w.doc, 'data-what', 'settings-json').length, 0);
+  assert.ok(panel().textContent.includes('maxOutputKiB'));
+  // A value of the button that is none of the two is Table.
+  switchOf('json').setAttribute('data-value', 'later');
+  click(w.doc, switchOf('later'));
+  await settle();
+  assert.equal(panel().textContent.includes('maxOutputKiB'), true);
+});
+
 test('Copy puts the text on the clipboard and shows a tick for a moment; a clipboard that fails shows none', async () => {
   const record = recordOf('billing', '1:1:100', call({ command: 'select 1' }));
   const w = await live(oneProject(), { routes: { '/api/record': record } });

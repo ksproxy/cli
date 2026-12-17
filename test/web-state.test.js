@@ -5,8 +5,8 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { kindByKey } from '../src/kinds/index.js';
-import { readProjects } from '../src/interactive/data.js';
-import { fieldsOf, rulesOf } from '../src/interactive/fields.js';
+import { readProjects, writtenOf } from '../src/interactive/data.js';
+import { fieldsOf, jsonOf, rulesOf } from '../src/interactive/fields.js';
 import {
   auditLogPath, controlSocketPath, inventoryPath, listenDir, logDir, sessionDir, socketDir, withProject,
 } from '../src/paths.js';
@@ -542,11 +542,42 @@ test('a target of each kind, a port forward and extraCaFiles with marks: only fi
         const shown = latest(s, 'target', (l) => l.project === (project.name ?? 'default') && l.name === item.name && l.fields.length === fieldsOf(item).length);
         assert.deepEqual(shown.fields, fieldsOf(item), item.name);
         assert.deepEqual(shown.rules, rulesOf(item), item.name);
+        // The JSON view is the entry as written, by the allowlist of jsonOf: the same tree, with no mark in it.
+        assert.deepEqual(shown.json, jsonOf(item, writtenOf(item)), item.name);
+        assert.deepEqual(Object.keys(shown.json), ['name', ...Object.keys(writtenOf(item)).filter((key) => key !== 'name')], item.name);
+        assert.deepEqual(leaks(shown.json), [], item.name);
       }
     }
     assert.deepEqual(latest(s, 'forward'), {
       t: 'forward', project: 'shop', name: 'shop-way', description: 'shop tunnel', port: 18082, state: 'up', open: false,
     });
+  } finally {
+    s.state.close();
+  }
+});
+
+test('the JSON view of an inventory that is not valid, with a mark in every field and a field of a later version: no mark in the whole stream, every value [hidden]', async () => {
+  const marks = {
+    host: `${MARK}-1`, port: `${MARK}-2`, user: `${MARK}-3`, database: `${MARK}-4`, url: `${MARK}-5`, baseUrl: `${MARK}-6`, tunnel: { host: `${MARK}-7`, jumps: [`${MARK}-8`] }, jumps: [`${MARK}-9`], options: [`${MARK}-10`],
+    headers: { Authorization: `${MARK}-11` }, init: [`${MARK}-12`], identityFile: `${MARK}-13`, folder: `${MARK}-14`, program: `${MARK}-15`, kubeconfig: `${MARK}-16`,
+    description: `${MARK}-17`, passwordEnv: `${MARK}-18`, allow: [`${MARK}-19`], block: [`${MARK}-20`], futureField: { host: `${MARK}-21`, list: [`${MARK}-22`] },
+  };
+  const env = world({ later: { targets: { ssh: [{ name: 'web1', ...marks }], postgres: [{ name: 'pg', ...marks }], http: [{ name: 'api', ...marks }] } } });
+  const s = opened(env);
+  try {
+    await waitFor(() => latest(s, 'target', (l) => l.project === 'later' && l.kind === 'ssh') !== undefined, 5000, 'the target lines');
+    const lines = [...s.state.picture(), ...s.changes].filter((l) => l.t !== 'paths');
+    assert.deepEqual(leaks(lines), []);
+    assert.ok(!JSON.stringify(lines).includes(MARK));
+    const hidden = Object.fromEntries(Object.keys(marks).map((key) => [key, '[hidden]']));
+    hidden.tunnel = { host: '[hidden]', jumps: '[hidden]' };
+    hidden.headers = { Authorization: '[hidden]' };
+    hidden.futureField = { host: '[hidden]', list: '[hidden]' };
+    for (const [kind, name] of [['ssh', 'web1'], ['pg', 'pg'], ['http', 'api']]) {
+      const one = latest(s, 'target', (l) => l.project === 'later' && l.kind === kind);
+      assert.deepEqual(one.json, { name, ...hidden }, name);
+      assert.equal(one.rules, null);
+    }
   } finally {
     s.state.close();
   }
@@ -582,6 +613,10 @@ test('a broken inventory, one that cannot be read, a broken session.json and a p
       running: 0,
       fields: [{ name: 'description', value: 'set' }],
       rules: null,
+      // The entry of a file that is not valid: its name, and every other value hidden.
+      json: {
+        name: 'web1', host: '[hidden]', description: '[hidden]', bogus: '[hidden]',
+      },
     });
     if (!root) assert.equal(project('locked').error, CANNOT_READ);
   } finally {

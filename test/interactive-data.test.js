@@ -8,7 +8,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { main } from '../src/cli.js';
 import { startControlServer } from '../src/control.js';
 import {
-  CONTROL_WAIT_MS, FOLLOW_MS, KEPT_ENTRIES, LINE_STATES, MAX_READ_BYTES, MAX_TARGETS, WORDS, feedLogTally, followLogs, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView,
+  CONTROL_WAIT_MS, FOLLOW_MS, KEPT_ENTRIES, LINE_STATES, MAX_READ_BYTES, MAX_TARGETS, WORDS, feedLogTally, followLogs, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView, writtenOf,
 } from '../src/interactive/data.js';
 import {
   auditLogPath, controlSocketPath, inventoryPath, logDir, sessionDir, socketDir, withProject,
@@ -199,6 +199,19 @@ test('readProjects: every inventory file, with its targets and whether each has 
   assert.equal(shop.targets[1].target.baseUrl, 'https://web1.example.com/');
   // Nothing of the tunnel is in the data: no server, no jump, no key file, no option.
   for (const piece of ['bastion', 'id_bastion', 'ServerAliveInterval']) assert.ok(!JSON.stringify(projects).includes(piece), piece);
+});
+
+test('writtenOf: the entry of a valid target as the file has it, never part of the target; none for another object', () => {
+  const env = world({ shop: { ssh: [{ ...web1, identityFile: '/home/someone/later1' }], http: [api] } });
+  const [shop] = readProjects(env).projects;
+  const [ssh, http] = shop.targets;
+  assert.deepEqual(writtenOf(ssh), { ...web1, identityFile: '/home/someone/later1' });
+  assert.deepEqual(writtenOf(http), api);
+  assert.deepEqual(Object.keys(ssh).sort(), ['forward', 'kind', 'name', 'raw', 'target', 'tunnel']);
+  assert.equal(writtenOf({ kind: 'ssh', name: 'web1' }), null);
+  // A file that is no valid inventory has its entries as raw, which writtenOf does not give.
+  const broken = readProjects(world({ shop: { ssh: [{ name: 'web1', host: 5 }] } })).projects[0];
+  assert.equal(writtenOf(broken.targets[0]), null);
 });
 
 test('readProjects: a target with a portforward has its name and a tunnel; the entries are no targets, only the names of the ports of the owner are there', () => {

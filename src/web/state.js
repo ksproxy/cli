@@ -45,7 +45,9 @@ import {
 //       word one of WORDS of src/interactive/data.js or null while not known; own: this start runs it; error null,
 //       'cannot read the inventory' or 'not valid'; calls and lastCall of this session; more: targets not listed
 //   {t:'target', project, kind, name, description, state, since, otherRules, running, fields:[{name,value}],
-//       rules:{allow,block}|null}   state up, down, connecting, skipped or null; fields and rules as fieldsOf and rulesOf
+//       rules:{allow,block}|null, json}   state up, down, connecting, skipped or null; fields and rules as fieldsOf and rulesOf;
+//       json as jsonOf: the entry as written, a tree of keys with their texts, numbers and booleans, every value that is not
+//       shown the text [hidden], or null
 //   {t:'forward', project, name, description, port, state, open}  port the local port; open: open to every program
 //   {t:'secrets', project, known, items:[{name, source, since, state, usedBy:[{kind,name}]}]}
 //       source env, command, store or typed; state set, missing, not used, or null when not known (known false)

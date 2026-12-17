@@ -52,6 +52,34 @@ test('the command of a log line is whole up to 3,500 characters; a longer one is
   }).command.length, 27000);
 });
 
+test('the json of a target line: a tree built value by value, texts, numbers, booleans and lists of texts, anything else [hidden], and capped', () => {
+  const json = (tree) => targetLine({ project: 'p', kind: 'ssh', name: 'n', fields: [], rules: null, json: tree }).json;
+  assert.equal(json(undefined), null);
+  assert.equal(json('text'), null);
+  assert.equal(json(['a']), null);
+  assert.equal(json(null), null);
+  const odd = {
+    name: 'web1', port: 5, ratio: 1.5, big: Infinity, off: false, none: null, undef: undefined, list: ['a', 5, 'b', null], fn: () => 1, nested: { deeper: { x: 'y' } }, [`k${'x'.repeat(300)}`]: 'long',
+  };
+  assert.deepEqual(json(odd), {
+    name: 'web1', port: 5, ratio: 1.5, big: '[hidden]', off: false, none: '[hidden]', undef: '[hidden]', list: ['a', 'b'], fn: '[hidden]', nested: { deeper: { x: 'y' } }, [`k${'x'.repeat(198)}…`]: 'long',
+  });
+  // A key that is __proto__ is a key of the tree, not its prototype.
+  const proto = json(JSON.parse('{"__proto__":{"host":"[hidden]"},"name":"n"}'));
+  assert.deepEqual(Object.keys(proto), ['__proto__', 'name']);
+  assert.equal(Object.getPrototypeOf(proto), Object.prototype);
+  // Caps: the text of a rule or a value to 32 KiB, at most 1,000 items of a list, 1,000 keys in all, 6 levels.
+  const huge = json({ a: 'x'.repeat(40000), rules: Array.from({ length: 1500 }, () => 'r') });
+  assert.equal(huge.a.length, 32 * 1024);
+  assert.ok(huge.a.endsWith('…'));
+  assert.equal(huge.rules.length, 1000);
+  assert.equal(Object.keys(json(Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`k${i}`, { a: { b: 1 } }])))).length, 1000);
+  let deep = 'end';
+  for (let i = 0; i < 20; i += 1) deep = { a: deep };
+  assert.ok(!JSON.stringify(json({ deep })).includes('end'));
+  assert.ok(JSON.stringify(json({ deep })).includes('[hidden]'));
+});
+
 test('the lines take only values of the right type, by name', () => {
   assert.deepEqual(projectLine({
     project: 'shop', word: 5, own: 'yes', error: null, startedAt: {}, calls: -1, lastCall: null, more: 1.5, targets: [{ kind: 'ssh', name: 'web1', host: 'x' }], forwards: ['a', 7, null], extra: 'x',
@@ -62,7 +90,7 @@ test('the lines take only values of the right type, by name', () => {
   assert.deepEqual(targetLine({
     project: 'p', kind: 'ssh', name: 'n', fields: [{ name: 'a', value: 'b', host: 'x' }], rules: { allow: ['x', 5], block: [], extra: 1 },
   }), {
-    t: 'target', project: 'p', kind: 'ssh', name: 'n', description: null, state: null, since: null, otherRules: false, running: 0, fields: [{ name: 'a', value: 'b' }], rules: { allow: ['x'], block: [] },
+    t: 'target', project: 'p', kind: 'ssh', name: 'n', description: null, state: null, since: null, otherRules: false, running: 0, fields: [{ name: 'a', value: 'b' }], rules: { allow: ['x'], block: [] }, json: null,
   });
   assert.deepEqual(countsLine({
     project: 'p', kind: 'ssh', name: 'n', hours: [[1.5, 'a', 2]], minutes: [], rules: [['allow', 1, 0]],

@@ -9,6 +9,7 @@ import {
 } from './charts.js';
 import { GROUPS, commandCopy, matchCommands } from './commands.js';
 import { icon } from './icons.js';
+import { jsonParts, jsonText } from './json-view.js';
 import {
   ALL_COLUMNS, TARGET_COLUMNS, dayOf, filterBox, filterGroup, kindTag, logBar, logTable, pauseButton, searchBox, shownRows, timeOf,
 } from './log-table.js';
@@ -279,6 +280,27 @@ function ruleRows({ project, name }, target, counts) {
 const settingRows = (target) => (target === undefined ? [] : target.fields.map((field) => ['div', { class: 'row', key: field.name },
   ['span', {}, field.name], ['span', { class: 'mono' }, field.value]]));
 
+// The tree of the JSON view of a target (null when the target has none, or is not in the data).
+const treeOf = (target) => (target === undefined ? null : target.json);
+
+// The Settings panel: a header of one row, the title at the left and the switch Table | JSON at the right (aria-pressed tells
+// the choice), with the copy icon in JSON mode only; then the rows, or the tree as the dark code block of the popup with the
+// legend under it. Hiding was done by the server: the page draws what the tree holds.
+function settingsPanel(ui, target) {
+  const json = ui.settingsView === 'json';
+  const button = ([value, text]) => ['button', {
+    type: 'button', class: ui.settingsView === value ? 'on' : null, 'aria-pressed': String(ui.settingsView === value), 'data-act': 'settings-view', 'data-value': value,
+  }, text];
+  const tools = ['div', { class: 'swtools' },
+    ['div', { class: 'seg', role: 'group', 'aria-label': WORDS.settings }, ...Object.entries(WORDS.settingsView).map(button)],
+    json ? copyButton(ui, 'settings-json', WORDS.copyJson) : null];
+  const head = ['div', { class: 'head tools' }, ['h2', {}, WORDS.settings], tools];
+  if (!json) return panel('settings', head, ...settingRows(target));
+  const parts = jsonParts(treeOf(target)).map(([text, kind]) => (kind === null ? text : ['span', { class: kind }, text]));
+  return panel('settings', head, ['div', { class: 'cmd json' }, ['pre', {}, ...parts]],
+    ['div', { class: 'jsleg' }, ['span', { class: 'hid' }, `"${WORDS.hidden}"`], ` = ${WORDS.notShown}`]);
+}
+
 // The names of the secrets that a target uses.
 const secretNames = (data, project, kind, name) => secretRows(data)
   .filter((row) => row.uses.some((use) => use.project === project && use.kind === kind && use.name === name))
@@ -314,14 +336,14 @@ function targetMain(model, chosen) {
 
 // Under the list: the rules and the settings of the target, and the secrets that it uses.
 function targetSide(model, chosen) {
-  const { data } = model;
+  const { data, ui } = model;
   const { project, kind, name } = chosen;
   if (kind === 'fwd') return null;
   const found = data.targets.get(targetKey(project, kind, name));
   const secretList = secretNames(data, project, kind, name);
   return ['div', { class: 'a-side' },
     panel('rules', heading(WORDS.rules), ...ruleRows(chosen, found, countsOf(data, project, kind, name))),
-    panel('settings', heading(WORDS.settings), ...settingRows(found)),
+    settingsPanel(ui, found),
     secretList.length === 0 ? null : panel('secrets', heading(WORDS.secretsOf), ...secretList)];
 }
 
@@ -730,6 +752,10 @@ export function copyOf(model, what) {
   if (what === 'command') return shownCommand(ui, shownRecord(model)).text;
   if (what === 'json') return JSON.stringify(shownRecord(model), null, 2);
   if (what === 'agent') return agentOf(model).text;
+  if (what === 'settings-json') {
+    const { project, kind, name } = chosenOf(model);
+    return jsonText(treeOf(data.targets.get(targetKey(project, kind, name))));
+  }
   if (what.startsWith('cmd:')) return commandCopy(what);
   const row = secretRows(data).find((one) => one.key === ui.secret);
   return secretCommands(row)[what.slice('secret:'.length)];
