@@ -1,4 +1,4 @@
-// The words of an inventory that the page of start --web must not show: every place where a connection can stand, in
+// The words of an inventory that the page of start --view must not show: every place where a connection can stand, in
 // every target of every kind. Pure (no e2e runtime), so that test/e2e-host-values.test.js can run it on the real
 // inventory.
 //

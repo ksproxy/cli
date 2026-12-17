@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { configDir, rootStateDir, vaultDir } from '../paths.js';
 import { isInside, realish } from '../kinds/local/folder.js';
 
-// ksproxy start --web: the page runs in a process of its own, which start begins and ends. Nothing here may hold up,
+// ksproxy start --view: the page runs in a process of its own, which start begins and ends. Nothing here may hold up,
 // end or outlive start: no error of the page becomes an error of start, nothing waits for the page but the one wait
 // for its address, and the page is ended with SIGKILL. The texts of a failure hold no path, host or stack.
 

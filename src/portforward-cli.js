@@ -57,7 +57,7 @@ const TABLE_EVENTS = new Set(['target_opening', 'target_up', 'target_skipped', '
 // The flags of start that are refused here: every kind flag, --portforward, and the other options of start.
 const startFlags = () => [
   ...flaggedKinds().map((kind) => `--${kind.flag}`), `--${FORWARD_KEY}`,
-  '-v', '--verbose', '--listen', '--new-token', '--tls-cert', '--tls-key', '--extra-ca-file', '--log-format', '--web',
+  '-v', '--verbose', '--listen', '--new-token', '--tls-cert', '--tls-key', '--extra-ca-file', '--log-format', '--view',
 ];
 
 // The arguments after the projects: { all, names }, or { error }. count is the number of projects, Infinity with

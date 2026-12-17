@@ -43,7 +43,7 @@ import {
 } from './token.js';
 import { reviewRoute, targetState } from './tools.js';
 
-export const WEB_NEEDS_TERMINAL = '--web needs a terminal';
+export const WEB_NEEDS_TERMINAL = '--view needs a terminal';
 const START_INDENT = '        ';
 const USAGE_WIDTH = 78;
 const PROJECT_USAGE = '[--project NAME]';
@@ -77,7 +77,7 @@ const ALL_AND_ONE = `${ALL_PROJECTS} and --project cannot be given together`;
 function startUsage() {
   const shown = flaggedKinds().map((kind, i) => ({ brokered: kind.brokered === true, text: `[--${kind.flag} ${i % 2 === 0 ? 'a,b' : 'x,y'}]` }));
   const first = shown.filter((s) => !s.brokered).map((s) => s.text);
-  const lines = [`  start ${[...first, '[--all]', '[-v|--verbose]', '[--web]'].join(' ')}`];
+  const lines = [`  start ${[...first, '[--all]', '[-v|--verbose]', '[--view]'].join(' ')}`];
   let line = '';
   for (const text of [...shown.filter((s) => s.brokered).map((s) => s.text), `[--${FORWARD_KEY} a,b]`, PROJECT_USAGE, EXTRA_CA_USAGE]) {
     if (line !== '' && START_INDENT.length + line.length + 1 + text.length > USAGE_WIDTH) {
@@ -272,7 +272,7 @@ function parseStartArgs(args, count, command = 'start') {
       options.verbose = true;
       continue;
     }
-    if (arg === '--web' && command === 'start') {
+    if (arg === '--view' && command === 'start') {
       options.web = true;
       continue;
     }
@@ -711,7 +711,7 @@ export async function main(argv, env = process.env, host = {}) {
     case 'start': {
       const parsed = parseStartArgs(taken.rest, projectCount(taken));
       if (parsed.error) return usageError(ctx, parsed.error);
-      // The address of the page would stand in a file or in a service's log: --web wants a terminal on standard error.
+      // The address of the page would stand in a file or in a service's log: --view wants a terminal on standard error.
       if (parsed.options.web === true && proc.stderr.isTTY !== true) {
         ctx.err(WEB_NEEDS_TERMINAL);
         return 1;

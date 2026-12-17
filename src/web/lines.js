@@ -6,14 +6,25 @@ import { clip } from '../text.js';
 // here spreads or copies an object that it is given, so a field that a file, a log entry or a later version adds never
 // goes out by itself. The list of the lines and their fields stands at the top of src/web/state.js.
 
-// The longest text of a cell of the log in the stream and in older lines; the whole text comes with one record.
-export const CELL_MAX = 300;
+// The longest text of a cell of the log in the stream and in older lines (3,500 characters: a whole command in nearly every
+// case); a longer one is cut and ends in …, and the whole text, up to RECORD_MAX, comes with one record. The 8 MB of the
+// ring in src/web/state.js bound the memory also when every line is this long.
+export const CELL_MAX = 3500;
 // The longest text of a whole record, and of any other text sent.
 const RECORD_MAX = 32 * 1024;
 const NAME_MAX = 200;
 const MAX_ITEMS = 1000;
 // The names of the colours of statusColor.
 const COLORS = new Map([['32', 'green'], ['33', 'yellow'], ['31', 'red']]);
+
+// A text clipped to max characters, and ending in … when it was cut. The cut is at a character: a pair of code units that
+// make one character (an emoji) is never split.
+function clipChars(value, max) {
+  if (value.length <= max) return value;
+  const end = max - 1;
+  const high = value.charCodeAt(end - 1);
+  return `${value.slice(0, high >= 0xd800 && high <= 0xdbff ? end - 1 : end)}…`;
+}
 
 // A text clipped to max, or null when it is no text.
 const text = (value, max = NAME_MAX) => (typeof value === 'string' ? clip(value, max) : null);
@@ -105,7 +116,7 @@ function cellsOf(cells, max) {
     status: text(cells.status, 64),
     color: COLORS.get(statusColor(cells.status)) ?? null,
     duration: text(cells.duration, 32),
-    command: clip(command, max),
+    command: clipChars(command, max),
     cut: command.length > max,
   };
 }

@@ -148,13 +148,20 @@ How to read the diagrams:
 - [src/web/tally.js](#srcwebtallyjs)
 - [src/web/page/words.js](#srcwebpagewordsjs)
 - [src/web/page/dom.js](#srcwebpagedomjs)
+- [src/web/page/icons.js](#srcwebpageiconsjs)
+- [src/web/page/dropdown.js](#srcwebpagedropdownjs)
 - [src/web/page/store.js](#srcwebpagestorejs)
 - [src/web/page/charts.js](#srcwebpagechartsjs)
 - [src/web/page/log-table.js](#srcwebpagelog-tablejs)
+- [src/web/page/pager.js](#srcwebpagepagerjs)
 - [src/web/page/agent-text.js](#srcwebpageagent-textjs)
+- [src/web/page/commands.js](#srcwebpagecommandsjs)
 - [src/web/page/views.js](#srcwebpageviewsjs)
 - [src/web/page/run.js](#srcwebpagerunjs)
+- [src/web/page/theme.js](#srcwebpagethemejs)
+- [src/web/page/theme-init.js](#srcwebpagetheme-initjs)
 - [src/web/page/app.js](#srcwebpageappjs)
+- [src/web/page/pretty.js](#srcwebpageprettyjs)
 
 # PART 1: Flows across modules
 
@@ -266,7 +273,7 @@ sequenceDiagram
     Note over Server: comes from 1.1, 1.2 and 1.3, the text and isError are ready
     Server-->>Agent: JSON-RPC result with one text content item and isError
     Log-->>Start: the follower reads the new line and prints it live
-    Log-->>Page: with --web, the page process follows the same file by itself, a read only, see src/web/state.js
+    Log-->>Page: with --view, the page process follows the same file by itself, a read only, see src/web/state.js
 ```
 
 ## 2. ksproxy start, from launch to READY
@@ -319,7 +326,7 @@ flowchart TD
     A12 --> A13["kubernetes: reapStaleProxies, then the line closed N proxy process(es) left by an earlier run when N is over 0"]
     A13 --> A14["ssh: closeStaleSockets of the socket folder, skipping review-sock, call-sock, ctl-sock and ask-sock, no line"]
     A14 --> A15["emptyDirectory of the socket folder"]
-    A15 --> A15w["with --web and no page given by startMany: openWebPage, before the picker and the first question: the line Web page: ADDRESS on stderr, or the WARN and no page.<br/>A stop while it waits for the address: say nothing selected, exit 1, a page that comes late is closed. See The page of --web"]
+    A15 --> A15w["with --view and no page given by startMany: openWebPage, before the picker and the first question: the line Web page: ADDRESS on stderr, or the WARN and no page.<br/>A stop while it waits for the address: say nothing selected, exit 1, a page that comes late is closed. See The page of --view"]
     A15w --> Z2["continues in: 2a.3, selection and preparation"]
 ```
 
@@ -445,7 +452,7 @@ flowchart TD
     VE -->|"no"| VR["remember of keyEnv: a typed key is written to the store at once, before any call, remembered NAME on stderr"]
     VR --> V4["putReviewed: reviewed gets KIND:NAME with the kind key, the name, the reviewer, the key and the review settings"]
     V2 -->|"no"| V4
-    V3 --> VC{"every target walked: with a page, the origins of the secrets are told to it first (names, sources and dates, see The page of --web), then kept filled from held, see 9.4, held and the sources cleared, a stop requested meanwhile, such as Ctrl-C at a question?"}
+    V3 --> VC{"every target walked: with a page, the origins of the secrets are told to it first (names, sources and dates, see The page of --view), then kept filled from held, see 9.4, held and the sources cleared, a stop requested meanwhile, such as Ctrl-C at a question?"}
     V4 --> VC
     VC -->|"yes"| V6b
     VC -->|"no"| V5{"any target kept?"}
@@ -610,11 +617,11 @@ flowchart TD
     K10 --> K11["remove every signal and stream handler, return the exit code"]
 ```
 
-With `--web` the page process is not part of this clean-up: it only reads the files, and nothing waits for it. A stop that was asked tells it `stopping` (diagram 3a.1, `requestStop`), the lines CLOSING and CLOSED reach it through the log file, and the one `finally` of `start` closes it with SIGKILL after CLOSED (`startMany` does the same in its own `finally`). A page that ends before that says `WARN the web page has ended`, once, unless a stop was asked. When `start` ends in any other way, also by `kill -9`, the end of the pipe closes and the page ends at once.
+With `--view` the page process is not part of this clean-up: it only reads the files, and nothing waits for it. A stop that was asked tells it `stopping` (diagram 3a.1, `requestStop`), the lines CLOSING and CLOSED reach it through the log file, and the one `finally` of `start` closes it with SIGKILL after CLOSED (`startMany` does the same in its own `finally`). A page that ends before that says `WARN the web page has ended`, once, unless a stop was asked. When `start` ends in any other way, also by `kill -9`, the end of the pipe closes and the page ends at once.
 
 ```mermaid
 flowchart TD
-    W1["requestStop of a stop that was asked, with --web"] --> W2["send stopping true: the page shows that start ends"]
+    W1["requestStop of a stop that was asked, with --view"] --> W2["send stopping true: the page shows that start ends"]
     W2 --> W3["CLOSING, cleanup, CLOSED: lines in the log file, which the page follows"]
     W3 --> W4["the one finally of start: close of the page, SIGKILL, nothing waited for"]
     W1 --> W5["a run that ended on its own is not told stopping: the other projects of startMany run on"]
@@ -2377,9 +2384,9 @@ This diagram shows how the fields come together: `entryColumns` reads an audit e
 
 ```mermaid
 flowchart TD
-    L1["logFields of entry, project default null, several default false, verbose, said"] --> L2{"said?"}
+    L1["logFields of entry, project default null, several default false, verbose, said, plain default false"] --> L2{"said?"}
     L2 -->|"yes"| L3["saidColumns of ts, kind, target and text: the kind sanitized, the target,<br/>status and duration empty, the text sanitized as the command, the line belongs to a target.<br/>An event field plays no part"]
-    L2 -->|"no"| L4["entryColumns of the entry and verbose"]
+    L2 -->|"no"| L4["entryColumns of the entry, verbose and plain"]
     L4 --> L5{"null, an event that has no line?"}
     L5 -->|"yes"| L6["OK: null"]
     L5 -->|"no"| L7
@@ -2401,7 +2408,7 @@ This diagram shows how the event decides the kind, the target, the status and th
 
 ```mermaid
 flowchart TD
-    F1["entryColumns of entry and verbose"] --> F2["event is entry.event, or call when missing"]
+    F1["entryColumns of entry, verbose and plain"] --> F2["event is entry.event, or call when missing"]
     F2 --> F3{"event?"}
     F3 -->|"call or call_start"| C1{"callKind: among the kinds other than the one named by DEFAULT_CALL_KIND, the first in list order whose tool name the entry carries or that namesKind finds by the entry kind field matching its label or key?"}
     C1 -->|"yes"| C2["callKind is that kind, kind column is its label"]
@@ -2490,7 +2497,7 @@ flowchart TD
     D9 -->|"yes"| D10{"short, else reason clipped to 60, present?"}
     D10 -->|"no"| D11["the text"]
     D10 -->|"yes"| D12["reason sanitized, clipped to 120, in square brackets,<br/>after the text and two spaces, or alone when the text is empty"]
-    D9 -->|"no"| D13["parts: when verbose the rule,<br/>then model and its reason when the entry has a review object, sanitized and clipped to 120,<br/>then when verbose out NB and err NB"]
+    D9 -->|"no"| D13["parts, unless plain (the bare command, which the popup of the web page shows): when verbose the rule,<br/>then model and its reason when the entry has a review object, sanitized and clipped to 120,<br/>then when verbose out NB and err NB"]
     D13 --> D14{"any part?"}
     D14 -->|"no"| D11
     D14 -->|"yes"| D15["text, two spaces, then the parts in parentheses"]
@@ -2765,7 +2772,7 @@ flowchart TD
 
 ## src/log-follow.js
 
-The follower of a log file that grows. `start` shows each new line of its log with it, the interactive screen follows the logs of every project with it (`followLogs` of `src/interactive/data.js`), and so does the web page of `start --web` (`src/web/state.js`). It moved here from `src/start.js`, so that the page process does not load all of `start`. `FOLLOW_INTERVAL_MS` is its tick, 500 ms.
+The follower of a log file that grows. `start` shows each new line of its log with it, the interactive screen follows the logs of every project with it (`followLogs` of `src/interactive/data.js`), and so does the web page of `start --view` (`src/web/state.js`). It moved here from `src/start.js`, so that the page process does not load all of `start`. `FOLLOW_INTERVAL_MS` is its tick, 500 ms.
 
 It reads in pieces of `READ_BYTES` (64 KiB) and cuts them into lines by their bytes (`newSource`, `takeLines`, `readPieces`): the end of a line that is not whole yet waits for the next piece, and a line longer than `MAX_LINE_BYTES` (1 MiB) is dropped whole, so a file without line breaks never fills the memory. `eachLine` does the same once over an open file, from one byte to another, and gives the byte after the last whole line; the page reads its first lines with it. `onEntry(entry, place)` gets each line that is JSON, with its place: `{ dev, ino, offset }`, the device and inode of the file and the byte where its line begins. `start` reads only the entry. `fromOffset` is a number, the offset in the file now at the path, or `{ dev, ino, offset }` of the file that was read up to there.
 
@@ -3261,7 +3268,7 @@ flowchart TD
 
 ## src/cli.js
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `--interactive` is a flag, not a command, and counts only as the first word: alone it opens the screen of `src/interactive/index.js`, with anything after it the answer is `NOTHING_AFTER` of that file and exit 2; after a command or after `--project` it is the error of today (an unknown option, or `unknown command: --project`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `--web`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--web=anything`, and `--web` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --web` is (`startFlags` of `src/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--web needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --web: openWebPage" in `src/start.js`. `[--web]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `--interactive` is a flag, not a command, and counts only as the first word: alone it opens the screen of `src/interactive/index.js`, with anything after it the answer is `NOTHING_AFTER` of that file and exit 2; after a command or after `--project` it is the error of today (an unknown option, or `unknown command: --project`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `--view`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--view=anything`, and `--view` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --view` is (`startFlags` of `src/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--view needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --view: openWebPage" in `src/start.js`. `[--view]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
 
 `secrets` and `reconnect` call `unsafeInventories` first: it checks the default inventory and every project file with `checkAccess` of `src/inventory-access.js`, says a refusal on standard error as `start` says it, and the command gives 1 before it asks or runs anything. `list`, `check` and `mcp` do not check.
 
@@ -3303,8 +3310,8 @@ flowchart TD
 flowchart TD
     M8["parseStartArgs of the arguments left, projectCount, and the command: start or doctor"] --> M9{"error?"}
     M9 -->|"yes"| U1["usageError: message and usage on stderr, 2"]
-    M9 -->|"no"| MW{"--web, and standard error is not a terminal?"}
-    MW -->|"yes"| MY["ERROR: stderr --web needs a terminal, 1, nothing opened"]
+    M9 -->|"no"| MW{"--view, and standard error is not a terminal?"}
+    MW -->|"yes"| MY["ERROR: stderr --view needs a terminal, 1, nothing opened"]
     MW -->|"no"| MD{"start, with one project, without --all-projects and without a --listen value?"}
     MD -->|"yes"| M10["start with the options and the project environment, exactly as before,<br/>and host with extraCaFiles, the files of --extra-ca-file, its result is the exit code"]
     MD -->|"no"| MP["projectsOf, see below"]
@@ -3449,7 +3456,7 @@ This diagram shows how the start line and the check lines of the usage text are 
 ```mermaid
 flowchart TD
     U1["startUsage"] --> U2["each kind that has a flag, flaggedKinds, in list order gives its flag, then a,b at an even index or x,y at an odd one,<br/>a kind without a flag shows nothing on these lines"]
-    U2 --> U3["the first line: two spaces, start, the flags of the kinds that are not brokered, then --all, -v or --verbose and --web"]
+    U2 --> U3["the first line: two spaces, start, the flags of the kinds that are not brokered, then --all, -v or --verbose and --view"]
     U3 --> U4{"next item: the flag of each brokered kind in list order, then [--portforward a,b], then [--project NAME], then [--extra-ca-file FILE]..."}
     U4 -->|"none left"| U7{"a line in progress?"}
     U4 -->|"an item"| U5{"a line in progress, and eight spaces, it, a space and this item over 78 characters?"}
@@ -3477,7 +3484,7 @@ flowchart TD
     P2 -->|"yes"| P3["all"]
     P2 -->|"no"| P4{"-v or --verbose?"}
     P4 -->|"yes"| P5["verbose"]
-    P4 -->|"no"| PB{"--web exactly, and the command is start?"}
+    P4 -->|"no"| PB{"--view exactly, and the command is start?"}
     PB -->|"yes"| PC["web, true"]
     PB -->|"no"| PN{"--new-token?"}
     PN -->|"yes"| PT["newToken"]
@@ -9417,7 +9424,7 @@ Once the inventories are loaded, `checkNamed` checks the files that they name, a
 
 `portforwardCommand` checks who can change the inventory files of its projects with `checkAccess` of `src/inventory-access.js` right after the terminal check and before any inventory is read: a bad file is said line by line on standard error and the command gives 1.
 
-`main` of `src/cli.js` gives it what `parsePortforwardArgs` and `projectsOf` gave, the environment without a project, and the host with the process. `parsePortforwardArgs` reads the words after the projects. Each flag of `start` (`startFlags`: the flag of each kind, `--portforward`, `-v`, `--verbose`, `--listen`, `--new-token`, `--tls-cert`, `--tls-key`, `--extra-ca-file`, `--log-format` and `--web`, also with `=VALUE`) is refused with `NOT_HERE`, never ignored. Each is a usage error, exit 2. `choosePorts` gives the ports of one project. With names it calls `chooseTargets` with `portforward` and the names alone, and a process whose input is a terminal, as there is no picker then. The picker is `checkbox` of `src/select.js` on the terminal, unless the host gives `checkbox`, as a test does.
+`main` of `src/cli.js` gives it what `parsePortforwardArgs` and `projectsOf` gave, the environment without a project, and the host with the process. `parsePortforwardArgs` reads the words after the projects. Each flag of `start` (`startFlags`: the flag of each kind, `--portforward`, `-v`, `--verbose`, `--listen`, `--new-token`, `--tls-cert`, `--tls-key`, `--extra-ca-file`, `--log-format` and `--view`, also with `=VALUE`) is refused with `NOT_HERE`, never ignored. Each is a usage error, exit 2. `choosePorts` gives the ports of one project. With names it calls `chooseTargets` with `portforward` and the names alone, and a process whose input is a terminal, as there is no picker then. The picker is `checkbox` of `src/select.js` on the terminal, unless the host gives `checkbox`, as a test does.
 
 ### parsePortforwardArgs and choosePorts
 
@@ -11100,9 +11107,9 @@ flowchart TD
 
 Each caller calls it at most once per run, before any target opens, and a `start` that `startMany` runs does not call it at all: `trustExtraCas` refuses a second call of the same `setDefaultCACertificates`, and the tests prove that none of the three makes one. Only the starts of the interactive screen give `more` (`host.extraCasMore`): there each start of a project calls it once, and a later one adds its CAs to those that are there.
 
-### The page of --web: openWebPage
+### The page of --view: openWebPage
 
-`openWebPage` opens the page of `--web` for `start` and for `startMany`, with `WEB_ENDED` (`WARN the web page has ended`), `webFailed` (`WARN the web page could not start: REASON`) and `webLine` (`Web page: ADDRESS   (only on this machine, ends with this start)`). The page itself, `openPage` of `src/web/process.js`, is loaded here, on the first call, so a start without `--web` never loads it; `host.openPage` stands in for it in tests. `start` calls it after `trustCas` and the cleaning, before `chooseTargets`, and waits for it at most as long as the page needs (5 s) or until a stop is asked: a stop aborts the wait (the `signal` of `openPage`, so the timer is cleared and the page killed) and `start` then ends at once, as a stop at the picker does (`nothing selected`, 1), with its picker never asked. `openWebPage` never throws and never leaves a rejection: a module that does not load, an `openPage` that throws or rejects, each is the WARN with `WEB_NO_MODULE`, `the page module did not load`, or `WEB_NO_START`, `the page did not start`, and `start` goes on; `startMany` calls it between its checks and `chooseAll`, and gives each session the page as `host.webPage`, so that a session never opens its own, with `{"stopping": true}` told once whichever session is first. After the choice, and only when something is chosen, `start` sends `{"project": NAME}` (null for the default project) before its first target opens, and at its first stop, not at an end on its own (`ended`), `{"stopping": true}`. Once the targets of a project are open (their typed values remembered, the keys of the reviewers looked up), and before `sources.clear()` and the `held.clear()` of the run, `start` sends `{"secrets": {"project": NAME, "items": [{name, source, since}]}}` from `origins` of its `secretSources`, with the user-name variables (`kind.secrets(target).users` of every target) left out: only names that a variable, a command, the store or a question gave, never a value, a file or a user name; the saved passwords of ssh logins, tunnels and port forwards are looked up through the same sources and so are in it. A start of its own (not one that `startMany` runs) then sends `{"remembered": [...]}`, the names and dates of `vault.namesIfOpen()`, or `{"remembered": null}` while the store is locked: the page never causes a question. After each reconnect, of a target or of a port of the owner, `start` reads `origins` of the fresh sources of that reconnect before `fresh.clear()` and sends the line again, with every name told so far, a new origin of a name replacing the old one. Without `--web` none of this is computed. Nothing waits for an answer. One `finally`, of `start` and of `startMany` (so every early end, an error and a stop), closes the page: `close` is `SIGKILL`, never waited for, and a page that is not the one of this `start` is left to its owner.
+`openWebPage` opens the page of `--view` for `start` and for `startMany`, with `WEB_ENDED` (`WARN the web page has ended`), `webFailed` (`WARN the web page could not start: REASON`) and `webLine` (`Web page: ADDRESS   (only on this machine, ends with this start)`). The page itself, `openPage` of `src/web/process.js`, is loaded here, on the first call, so a start without `--view` never loads it; `host.openPage` stands in for it in tests. `start` calls it after `trustCas` and the cleaning, before `chooseTargets`, and waits for it at most as long as the page needs (5 s) or until a stop is asked: a stop aborts the wait (the `signal` of `openPage`, so the timer is cleared and the page killed) and `start` then ends at once, as a stop at the picker does (`nothing selected`, 1), with its picker never asked. `openWebPage` never throws and never leaves a rejection: a module that does not load, an `openPage` that throws or rejects, each is the WARN with `WEB_NO_MODULE`, `the page module did not load`, or `WEB_NO_START`, `the page did not start`, and `start` goes on; `startMany` calls it between its checks and `chooseAll`, and gives each session the page as `host.webPage`, so that a session never opens its own, with `{"stopping": true}` told once whichever session is first. After the choice, and only when something is chosen, `start` sends `{"project": NAME}` (null for the default project) before its first target opens, and at its first stop, not at an end on its own (`ended`), `{"stopping": true}`. Once the targets of a project are open (their typed values remembered, the keys of the reviewers looked up), and before `sources.clear()` and the `held.clear()` of the run, `start` sends `{"secrets": {"project": NAME, "items": [{name, source, since}]}}` from `origins` of its `secretSources`, with the user-name variables (`kind.secrets(target).users` of every target) left out: only names that a variable, a command, the store or a question gave, never a value, a file or a user name; the saved passwords of ssh logins, tunnels and port forwards are looked up through the same sources and so are in it. A start of its own (not one that `startMany` runs) then sends `{"remembered": [...]}`, the names and dates of `vault.namesIfOpen()`, or `{"remembered": null}` while the store is locked: the page never causes a question. After each reconnect, of a target or of a port of the owner, `start` reads `origins` of the fresh sources of that reconnect before `fresh.clear()` and sends the line again, with every name told so far, a new origin of a name replacing the old one. Without `--view` none of this is computed. Nothing waits for an answer. One `finally`, of `start` and of `startMany` (so every early end, an error and a stop), closes the page: `close` is `SIGKILL`, never waited for, and a page that is not the one of this `start` is left to its owner.
 
 ```mermaid
 flowchart TD
@@ -11906,7 +11913,7 @@ flowchart TD
 
 ## src/start-many.js
 
-Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`, or `--all-projects` in place of the list). `startMany` checks everything before anything opens (`checkProjects`, or `checkEveryProject` with `--all-projects`, then `checkListen`, then the page of `--web` with `openWebPage` of `src/start.js`, and `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line that is no log line, starts the listener once every session is ready, and stops them together. A log line goes past the prefix, through `writeWhole`, and names its project in its name column: `PROJECT/TARGET`, or the project alone for a line that belongs to no target. Every session gets `several` and `logNames`, the chosen targets of every project that starts, so that the log lines of all projects line up. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1), `runningSession` (2), `parseAddresses` (3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7); `checkProjects` and `checkListen` call them in order and give the same results and texts as before. `loadProjects` runs check 1 for every project. `notRunning`, for `startMany` and `doctor`, takes out the projects that run. `servedEnvs` builds the env of each project for the listener, and `projectUrl` the URL the terminal prints. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `OUTPUT_CLOSED` is the one when a line of its own cannot be written; `EVERY_RUNNING` (`every project is already running`) and `NOTHING_ANYWHERE` (`no project has anything to open`) are the two errors that only `--all-projects` has; `LISTEN` is the prefix of its own lines; `DAY_MS` is the default time between two expiry warnings. With one project of `--project` the prefix is empty, so its lines are as they were; with `--all-projects` (`everyProject` in the plan) it is always shown; `cli.js` runs a start with one project and no `--listen` without `startMany` at all. A CA is trusted by the whole process, so `startMany` trusts the extra CA files of every project and of `--extra-ca-file` once, right after `checkProjects` (`trustCas` of `src/start.js`), and every project's targets trust all of them: the one thing two projects of one `start` share. Each `start` then gets `host.extraCasApplied` and sets nothing itself. With `--web`, once every session is ready or left out, `startMany` sends the page `{"remembered": ...}` once, the names and dates of `namesIfOpen()` of the one shared store, or null while it is locked (never a question); each session sends the secrets of its own project.
+Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`, or `--all-projects` in place of the list). `startMany` checks everything before anything opens (`checkProjects`, or `checkEveryProject` with `--all-projects`, then `checkListen`, then the page of `--view` with `openWebPage` of `src/start.js`, and `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line that is no log line, starts the listener once every session is ready, and stops them together. A log line goes past the prefix, through `writeWhole`, and names its project in its name column: `PROJECT/TARGET`, or the project alone for a line that belongs to no target. Every session gets `several` and `logNames`, the chosen targets of every project that starts, so that the log lines of all projects line up. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1), `runningSession` (2), `parseAddresses` (3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7); `checkProjects` and `checkListen` call them in order and give the same results and texts as before. `loadProjects` runs check 1 for every project. `notRunning`, for `startMany` and `doctor`, takes out the projects that run. `servedEnvs` builds the env of each project for the listener, and `projectUrl` the URL the terminal prints. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `OUTPUT_CLOSED` is the one when a line of its own cannot be written; `EVERY_RUNNING` (`every project is already running`) and `NOTHING_ANYWHERE` (`no project has anything to open`) are the two errors that only `--all-projects` has; `LISTEN` is the prefix of its own lines; `DAY_MS` is the default time between two expiry warnings. With one project of `--project` the prefix is empty, so its lines are as they were; with `--all-projects` (`everyProject` in the plan) it is always shown; `cli.js` runs a start with one project and no `--listen` without `startMany` at all. A CA is trusted by the whole process, so `startMany` trusts the extra CA files of every project and of `--extra-ca-file` once, right after `checkProjects` (`trustCas` of `src/start.js`), and every project's targets trust all of them: the one thing two projects of one `start` share. Each `start` then gets `host.extraCasApplied` and sets nothing itself. With `--view`, once every session is ready or left out, `startMany` sends the page `{"remembered": ...}` once, the names and dates of `namesIfOpen()` of the one shared store, or null while it is locked (never a question); each session sends the secrets of its own project.
 
 Once every inventory is loaded, `checkNamed` checks the files that they name before any CA is trusted; a refusal is said on standard error and the start gives 1.
 
@@ -11935,7 +11942,7 @@ flowchart TD
     A7 --> A8{"an error?"}
     A8 -->|"yes"| X4["print it, 1"]
     A8 -->|"no"| A9["the parsed addresses, and the TLS files in memory"]
-    A6 --> A13["with --web: openWebPage, the line Web page: ADDRESS on stderr, or the WARN; one finally closes the page"]
+    A6 --> A13["with --view: openWebPage, the line Web page: ADDRESS on stderr, or the WARN; one finally closes the page"]
     A9 --> A13
     A13 --> A10["chooseAll, 8, see the selection"]
     A10 --> A11{"an error?"}
@@ -12027,7 +12034,7 @@ flowchart TD
     R1["servedEnvs of the projects chosen and of every inventory that loaded, the secret files: the TLS key file as an absolute path, or none, and http or https.<br/>logNames: the names of every project chosen, in order, so not of one that runs already or was left out before it starts.<br/>Without --log-format one table, makeStartTable of logNames, the chosen projects and several, else none"] --> R2["wrapProcess of the real process for each project, with its PREFIX"]
     R2 --> R2a["allCredentials of every inventory, one makeTerminal on the real stdin and stderr, whose questions no LineStream holds,<br/>and one vaultAccess of env without allCredentials and everyCredential of env, every valid inventory file:<br/>one question at a time and one passphrase for every project"]
     R2a --> R3["add to the real process: a handler for each event of RELAYED, and one for the error of stdout and of stderr"]
-    R3 --> R4["start each project at once: its options, withProject of env and the project,<br/>host with the wrapper as process, stop, secretFiles, ready, everyReady, extraCasApplied true,<br/>extraCaFiles of the plan, extraCaResult, what trustCas gave, webPage (with --web: the one page, whose line stopping is passed on once, null when it did not start), the terminal, the store, terminalLabel PREFIX,<br/>several, true with two or more projects in the list or with --all-projects, else false, logNames, the table, allCredentials,<br/>and ended, called by a session that begins to end on its own, see Ending, stopping and relaying"]
+    R3 --> R4["start each project at once: its options, withProject of env and the project,<br/>host with the wrapper as process, stop, secretFiles, ready, everyReady, extraCasApplied true,<br/>extraCaFiles of the plan, extraCaResult, what trustCas gave, webPage (with --view: the one page, whose line stopping is passed on once, null when it did not start), the terminal, the store, terminalLabel PREFIX,<br/>several, true with two or more projects in the list or with --all-projects, else false, logNames, the table, allCredentials,<br/>and ended, called by a session that begins to end on its own, see Ending, stopping and relaying"]
     R4 --> R5{"what comes first?"}
     R5 -->|"checkReady: every session, less those left out, called ready"| R6["opened: the projects that were not left out"]
     R5 -->|"a session ended and was not left out"| R7["stopAll with ANOTHER_STOPPED: stopping is set"]
@@ -12044,7 +12051,7 @@ flowchart TD
     R8 --> R10
     R10 --> R12["closeListener once more, nothing when it is closed"]
     R12 --> R13["finally: close the typed lines, clear the warning timer, remove every handler it added to the real process"]
-    R13 --> R13p["the outer finally: close of the page of --web, whatever ended the start, also a refusal before the picker"]
+    R13 --> R13p["the outer finally: close of the page of --view, whatever ended the start, also a refusal before the picker"]
     R13p --> R14["0 when not failed and every session gave 0, else 1"]
     R4 --> R4p["once every session is ready or ended, with a page: send of the names in the one store, remembered, null while it is locked. A failure is dropped"]
 ```
@@ -21570,7 +21577,7 @@ flowchart TD
 
 ## src/web/server.js
 
-The tiny web server of `ksproxy start --web`. `startPage` starts it on 127.0.0.1 and a free port and gives `port`, `close` and `tabs`. `PAGE_LIMITS` holds the defaults: `maxTabs` 4, `stallMs` 30000 and `chunkBytes` 65536; the limits given to `startPage` are merged over them. The files come from memory only, a fixed list; the key is a 64-character hex text checked with `digestOf` and `sameDigest` of `src/token.js`. The data comes from an object `state` that the caller gives. Nothing here writes the key, the Authorization header or a body to a log, a file or an error text, and no cookie is read or set. The helpers: `setSafeHeaders` puts the five safe headers on every answer, `sendJson` writes a JSON answer and `oneParam` gives a query parameter that is there exactly once. `MAX_QUEUE` is 8 MiB, `KEY_RE` the form of the key, `stopState` stops the state, `KEEP_ALIVE_MS` 5000, `HEADERS_MS` 10000, `MAX_HEADERS` 50, `MAX_HEADER_BYTES` 8192, `AT_RE` the form of a place (device:inode:offset), `SAFE_HEADERS` and `JSON_TYPE`. Inside `startPage`: `refuseExpectation`, `drop`, `kill`, `nextPiece`, `block`, `pump`, `onChange`, `openStream`, `openOne`, `route`, `handle` and `close`.
+The tiny web server of `ksproxy start --view`. `startPage` starts it on 127.0.0.1 and a free port and gives `port`, `close` and `tabs`. `PAGE_LIMITS` holds the defaults: `maxTabs` 4, `stallMs` 30000 and `chunkBytes` 65536; the limits given to `startPage` are merged over them. The files come from memory only, a fixed list; the key is a 64-character hex text checked with `digestOf` and `sameDigest` of `src/token.js`. The data comes from an object `state` that the caller gives. Nothing here writes the key, the Authorization header or a body to a log, a file or an error text, and no cookie is read or set. The helpers: `setSafeHeaders` puts the five safe headers on every answer, `sendJson` writes a JSON answer and `oneParam` gives a query parameter that is there exactly once. `MAX_QUEUE` is 8 MiB, `KEY_RE` the form of the key, `stopState` stops the state, `KEEP_ALIVE_MS` 5000, `HEADERS_MS` 10000, `MAX_HEADERS` 50, `MAX_HEADER_BYTES` 8192, `AT_RE` the form of a place (device:inode:offset), `SAFE_HEADERS` and `JSON_TYPE`. Inside `startPage`: `refuseExpectation`, `drop`, `kill`, `nextPiece`, `block`, `pump`, `onChange`, `openStream`, `openOne`, `route`, `handle` and `close`.
 
 HEAD is not served: it is 405 like every other method but GET, with the header Allow: GET.
 
@@ -21648,7 +21655,7 @@ flowchart TD
 
 ## src/web/process.js
 
-The page process of `ksproxy start --web`, seen from `start`. `openPage` begins it and gives a promise that is never rejected: `{ address, send, close }` once the page told its address, else `{ failed: REASON }`, which `start` prints as `WARN the web page could not start: REASON`. A REASON holds no path, host or stack: `this Node has no permission switch`, `a folder name holds a comma or a star`, `the store would be readable`, `the code folder cannot be read`, `the page process did not start`, `the page process ended` (all in `REASONS`), or `no address within 5 s`. `send(object)` writes one JSON line and never waits; `close()` ends the page with `SIGKILL`, once, and never waits; `onLine` gets each object the page writes after its address, and `onEnd` is called once when the page ends by itself after it, never after `close()`. The options `spawn`, `kill`, `setPriority`, `codeDir`, `allowed` and `readyMs` are there for the tests. `CODE_DIR` is the folder of ksproxy's code, `READY_MS` is 5000, `MAX_WAITING` and `MAX_LINE` are 64 KiB, `PAGE_ENV` the five names the page gets, `KEY_RE` the form of the key and `UNSAFE_RE` a comma or a star. The helpers: `lineSplitter` gives whole lines of at most `MAX_LINE` characters and drops a longer one whole, `parseLine` gives a plain object or null, `pageEnv` keeps the names of `PAGE_ENV` that are set, `spawnOptions` gives the options of the spawn, `nodeFlags` the flags this Node lists (`--allow-net` is there when this Node has it, whatever its version), and `permissionFlags` the permission flags.
+The page process of `ksproxy start --view`, seen from `start`. `openPage` begins it and gives a promise that is never rejected: `{ address, send, close }` once the page told its address, else `{ failed: REASON }`, which `start` prints as `WARN the web page could not start: REASON`. A REASON holds no path, host or stack: `this Node has no permission switch`, `a folder name holds a comma or a star`, `the store would be readable`, `the code folder cannot be read`, `the page process did not start`, `the page process ended` (all in `REASONS`), or `no address within 5 s`. `send(object)` writes one JSON line and never waits; `close()` ends the page with `SIGKILL`, once, and never waits; `onLine` gets each object the page writes after its address, and `onEnd` is called once when the page ends by itself after it, never after `close()`. The options `spawn`, `kill`, `setPriority`, `codeDir`, `allowed` and `readyMs` are there for the tests. `CODE_DIR` is the folder of ksproxy's code, `READY_MS` is 5000, `MAX_WAITING` and `MAX_LINE` are 64 KiB, `PAGE_ENV` the five names the page gets, `KEY_RE` the form of the key and `UNSAFE_RE` a comma or a star. The helpers: `lineSplitter` gives whole lines of at most `MAX_LINE` characters and drops a longer one whole, `parseLine` gives a plain object or null, `pageEnv` keeps the names of `PAGE_ENV` that are set, `spawnOptions` gives the options of the spawn, `nodeFlags` the flags this Node lists (`--allow-net` is there when this Node has it, whatever its version), and `permissionFlags` the permission flags.
 
 Lines that come in the same chunk as the address wait until the promise is resolved, and are given to `onLine` on the next turn, so that `onLine` can use the page it got; an end of the page in that moment waits for them too. A `close()` before that turn drops both. A throw of `onLine` or `onEnd` is ignored, and a throw anywhere after the spawn kills the child and gives `the page process did not start`.
 
@@ -21719,7 +21726,7 @@ flowchart TD
 
 ## src/web/page-process.js
 
-The code that runs inside the page process; `src/web/main.js` calls `runPage(process)`. `runPage` reads the lines that `start` sends on standard input and gives each plain object to `state.told`, starts the server of `src/web/server.js` with a new random key and the state of `makeState(env)`, and writes `{"ready":{"port":N,"key":"KEY"}}` once on standard output. Its second argument holds the stand-ins of the tests: `make`, `start`, `files` and `key`. `pageFiles` gives the files of `PAGE_DIR`, `src/web/page/`, that have a type of `PAGE_TYPES`; while that folder does not exist it gives a small `index.html` of its own (`PLACEHOLDER`). Lines and their limit come from `lineSplitter` and `parseLine` of `src/web/process.js`.
+The code that runs inside the page process; `src/web/main.js` calls `runPage(process)`. `runPage` reads the lines that `start` sends on standard input and gives each plain object to `state.told`, starts the server of `src/web/server.js` with a new random key and the state of `makeState(env)`, and writes `{"ready":{"port":N,"key":"KEY"}}` once on standard output. Its second argument holds the stand-ins of the tests: `make`, `start`, `files` and `key`. `pageFiles` gives the files of `PAGE_DIR`, `src/web/page/`, that have a type of `PAGE_TYPES`, and, under its own path, the one file `VENDOR_FILE` of the folder `vendor/` (the style sheet of Pico CSS, `vendor/pico.min.css`) when it is there; nothing else of `vendor/` is served (its licence text is a file of the package only). While the folder of the page does not exist it gives a small `index.html` of its own (`PLACEHOLDER`). Lines and their limit come from `lineSplitter` and `parseLine` of `src/web/process.js`.
 
 ### runPage
 
@@ -21737,6 +21744,8 @@ flowchart TD
     F1["pageFiles of a folder"] --> F2{"the folder exists?"}
     F2 -->|"no"| F3["the placeholder index.html"]
     F2 -->|"yes"| F4["each plain file with a type of PAGE_TYPES, read once"]
+    F4 --> F5{"vendor/pico.min.css is there?"}
+    F5 -->|"yes"| F6["also served, under the path vendor/pico.min.css"]
 ```
 
 ## src/web/main.js
@@ -21750,7 +21759,7 @@ flowchart TD
 
 ## src/web/state.js
 
-The state of the web page of `ksproxy start --web`, inside the page process: what it reads of the files that `start` and `ksproxy mcp` write anyway, what `start` tells it on the pipe, and what of it may leave the process. `makeState(env, options)` gives `open(onChange)`, `close()`, `told(line)`, `picture()`, `projects()`, `older(project, at)` and `record(project, at)`; `src/web/server.js` calls them, `told` comes from `runPage` of `src/web/page-process.js`. The options are for tests: the ticks, the wait of the control socket, `now`, the limits `max` and `live`, the check of the listener's process (signal 0, `pidAlive`).
+The state of the web page of `ksproxy start --view`, inside the page process: what it reads of the files that `start` and `ksproxy mcp` write anyway, what `start` tells it on the pipe, and what of it may leave the process. `makeState(env, options)` gives `open(onChange)`, `close()`, `told(line)`, `picture()`, `projects()`, `older(project, at)` and `record(project, at)`; `src/web/server.js` calls them, `told` comes from `runPage` of `src/web/page-process.js`. The options are for tests: the ticks, the wait of the control socket, `now`, the limits `max` and `live`, the check of the listener's process (signal 0, `pidAlive`).
 
 **Light.** `makeState` and `told` read nothing. `open` reads the projects (`readProjects` of `src/interactive/data.js`) and for each project its log (`firstRead` of `src/web/read.js`), then follows each log every `FOLLOW_MS` (`startFollower` of `src/log-follow.js`, from the place where the first read ended) and reads the sessions and the listener every `SESSION_MS` (2 s). `close`, when the last tab is gone, stops every follower and timer and drops all that was read; the next `open` reads again. It keeps the last `MAX_LINES` (2,000) log lines or `MAX_BYTES` (8 MiB) of them for all projects together, whichever is less (`newRing`, `pushItem`): each line holds the cells, its command cut to `CELL_MAX`; `record` reads the whole entry from the file again. The first read of each project goes to a ring of its own, then all are put together by time (`merge`), at `open` and for a project added later, so a project read later does not push out the newer lines of another, and only the lines that stay are kept and sent. Each line gets a number when it is taken (`seq`); a flush sends the lines kept whose number is above the last one sent, so a burst of lines never waits in memory beyond the ring, and the picture is the ring as of the last flush. The targets of a running session are read before the first read of a project (`sessionTargets`, by `liveOf`), so that its calls are counted under a target that only the session has and with the rules of the session. Each project keeps the tally of `src/interactive/data.js` too (`newLogTally`, `feedLogTally`) and gives it to `sessionView`, so the log is read once. The followers stop with `stop(false)`: nothing is read at `close` or after a project is gone. At most 1,000 projects and secrets lists from `told` are kept. `OLDER_LINES` (200) are what `older` gives.
 
@@ -21796,7 +21805,7 @@ flowchart TD
 
 ## src/web/lines.js
 
-The constructors of every line that leaves the page process. Each takes the values it needs by name and checks their type: `text` (a text clipped to a length, else null), `count` (a whole number of 0 or more, else 0), `whole` (a whole number, else null), `texts` (the texts of a list), `kindName` (kind and name of an object). None of them spreads or copies an object it is given, so a field that a file, a log entry or a later version of ksproxy adds never goes out by itself. `helloLine`, `projectsLine`, `projectLine`, `targetLine` (with `fieldRows` and `ruleRows`, the rows of `fieldsOf` and `rulesOf` as they are), `forwardLine`, `countsLine` (with `bucket`), `logLine`, `unlogLine`, `recordLine`, `secretsLine`, `rememberedLine` and `listenerLine` (never the digest of the token) make one line each; the list of the lines and their fields stands at the top of `src/web/state.js`. `cellsOf` takes the cells of `logFields`, adds the colour of `statusColor` by name (green, yellow, red) and cuts the command to `CELL_MAX` (300) in the stream and in older lines, and to 32 KiB in a record. `detailOf` gives the detail of a record: the texts `event`, `rule`, `decision`, `short`, `reason`, `from`, `client`, `callId`, the numbers `exitCode`, `durationMs`, `stdoutBytes`, `stderrBytes`, `httpStatus` (only a whole number from 100 to 599), `timedOut`, and the certainty and reason of `review`, each only when it has its type. `pathsLine` makes the line of the absolute paths of node and of the script (`node` and `bin`, each a clipped text or null), which only the Full paths view of Agents uses.
+The constructors of every line that leaves the page process. Each takes the values it needs by name and checks their type: `text` (a text clipped to a length, else null), `count` (a whole number of 0 or more, else 0), `whole` (a whole number, else null), `texts` (the texts of a list), `kindName` (kind and name of an object). None of them spreads or copies an object it is given, so a field that a file, a log entry or a later version of ksproxy adds never goes out by itself. `helloLine`, `projectsLine`, `projectLine`, `targetLine` (with `fieldRows` and `ruleRows`, the rows of `fieldsOf` and `rulesOf` as they are), `forwardLine`, `countsLine` (with `bucket`), `logLine`, `unlogLine`, `recordLine`, `secretsLine`, `rememberedLine` and `listenerLine` (never the digest of the token) make one line each; the list of the lines and their fields stands at the top of `src/web/state.js`. `cellsOf` takes the cells of `logFields`, adds the colour of `statusColor` by name (green, yellow, red) and cuts the command to `CELL_MAX` (3,500 characters) in the stream and in older lines, and to 32 KiB in a record; a cut command ends in `…` with `cut` true, and `clipChars` makes the cut at a character, so a pair of code units that make one character is never split. The 8 MB of the ring in `src/web/state.js` bound the memory also when every line is that long. `detailOf` gives the detail of a record: the texts `event`, `rule`, `decision`, `short`, `reason`, `from`, `client`, `callId`, the numbers `exitCode`, `durationMs`, `stdoutBytes`, `stderrBytes`, `httpStatus` (only a whole number from 100 to 599), `timedOut`, and the certainty and reason of `review`, each only when it has its type. `pathsLine` makes the line of the absolute paths of node and of the script (`node` and `bin`, each a clipped text or null), which only the Full paths view of Agents uses.
 
 ```mermaid
 flowchart TD
@@ -21893,11 +21902,12 @@ flowchart TD
 
 ## src/web/page/words.js
 
-The single list of the words of the page, `WORDS`: the menu, the columns, the buttons, the charts, the words of a rule, of a secret and of a source, the warnings of a danger (at most 8 words each) and the texts of a stream that is gone. `views.js` takes every text of its own from here, and a test looks for each word on some screen. Titles and labels begin with a capital, values do not. `allWords` gives every text of the list, one by one, for those tests.
+The single list of the words of the page, `WORDS`: the menu, the columns, the names of the icon buttons, the charts, the words of a rule, of a secret and of a source, the warnings of a danger (at most 8 words each), the texts of a stream that is gone, the nouns of the counts (`nouns`, in the plural), the words of the pages of a table (`pager`, `of`, `newLine`, `newLines`), the size of an output (`bytes`) the words of the Commands screen (`commands`: Filter commands, Syntax, Options, Examples, Flag, For, Fields; and `noCommands`) and the two texts of Check. `counted` gives a number with its noun in the right number: `counted(1, 'call')` is `1 call`, `counted(3, 'call')` is `3 calls` (the singular is the plural without its s). `views.js` takes every text of its own from here, and a test looks for each word on some screen. Titles and labels begin with a capital, values do not. `allWords` gives every text of the list, one by one, for those tests.
 
 ```mermaid
 flowchart LR
     W1["views.js and log-table.js"] -->|"a word by its name"| W2["WORDS: frozen lists of texts"]
+    W0["counted of n and a noun"] --> W7["n and the plural noun; with n 1, the noun without its s"]
     W3["allWords of a list"] --> W4{"a text?"}
     W4 -->|"yes"| W5["the text"]
     W4 -->|"no"| W6["allWords of the inner list"]
@@ -21905,14 +21915,14 @@ flowchart LR
 
 ## src/web/page/dom.js
 
-Makes nodes from a tree of plain arrays, `['td', { class: 'time' }, '14:01:50']`, and changes only what differs. Only `createElement` and `textContent` are used, so no markup is parsed and the text of an agent stays text. `parse` splits a tree into its tag, attributes and children: a tree whose children are all texts is one text, mixed texts are wrapped in a span. `patch` makes the children of a node (the body) the nodes of a list of trees; `patchChildren` does it for any node: a node is used again when its key is the same, or when it has no key, stands at the place and has the same tag, a new node goes in before the place, and the nodes not used are removed at the end, so a row that stays is the same node and is not touched. `create` makes a node and `patchNode` gives it its children (a text only when it changed) and then its attributes, so that a select takes its value after its options. `patchAttributes` writes only the attributes that differ, `setAttribute` writes one (a value goes in as a property, so a search field keeps its cursor), `patchStyle` sets `el.style.x` for each property that differs. `check` refuses an attribute that starts with on, srcdoc, a style given as text, and a link that is not a place of this page.
+Makes nodes from a tree of plain arrays, `['td', { class: 'time' }, '14:01:50']`, and changes only what differs. Only `createElement`, `createElementNS` (for the seven SVG names of `SVG_TAGS`, in the space `SVG_NAMESPACE`, a name that is never fetched) and `textContent` are used, so no markup is parsed and the text of an agent stays text. `create` makes an SVG shape in that space and every other tag with `createElement`; a shape takes attributes only, never a style as text. `parse` splits a tree into its tag, attributes and children: a tree whose children are all texts is one text, mixed texts are wrapped in a span. `patch` makes the children of a node (the body) the nodes of a list of trees; `patchChildren` does it for any node: a node is used again when its key is the same, or when it has no key, stands at the place and has the same tag, a new node goes in before the place, and the nodes not used are removed at the end, so a row that stays is the same node and is not touched. `create` makes a node and `patchNode` gives it its children (a text only when it changed) and then its attributes, so that a select takes its value after its options. `patchAttributes` writes only the attributes that differ, `setAttribute` writes one (a value goes in as a property, so a search field keeps its cursor), `patchStyle` sets `el.style.x` for each property that differs. `check` refuses an attribute that starts with on, srcdoc, a style given as text, and a link that is not a place of this page.
 
 ```mermaid
 flowchart TD
     A1["patch of the body and a list of trees: a body that is not ours yet is emptied first"] --> A2["patchChildren: the old nodes by key"]
     A2 --> A3["parse of the next tree"]
     A3 --> A4{"a node with this key, or, with no key, the node at the place with this tag that has no key?"}
-    A4 -->|"no"| A5["create: a new node, patchNode, insert before the place"]
+    A4 -->|"no"| A5["create: a new node (svg, path, circle, rect, line, polyline and g with createElementNS, the rest with createElement), patchNode, insert before the place"]
     A4 -->|"yes"| A6["patchNode"]
     A6 --> A7{"all children texts?"}
     A7 -->|"yes"| A8["textContent only when the text changed"]
@@ -21929,9 +21939,44 @@ flowchart TD
     A14 -->|"no"| A15["the nodes left over are removed"]
 ```
 
+## src/web/page/icons.js
+
+The icons of the page, as data: `icon` gives a name a tree for `dom.js`, made of the SVG shapes that it knows (svg, path, circle, rect, line, polyline, g). It is pure: no node, no text of a person, no address. Every icon is drawn on a square of 24 by 24 with the colour of the text around it (`currentColor`, from `LINE`, or from `SOLID` for the filled pause bars and the play triangle), so it follows the light and the dark setting, and it is hidden from a screen reader (`aria-hidden`): the button that holds it has the name and the tooltip. `SHAPES` holds the shapes of each name and `ICON_NAMES` the names: search, filter, chevron, pause, play, copy, check, cross, key, left, right (the pager), braces (the JSON button), terminal (the Commands entry of the menu) and one for each kind, `k-` and its label (`k-web` for http, `k-other` for a label that no icon is made for). The kind icons are our own shapes, drawn in `SHAPES` (the can of a database with a thin letter on it, a hexagon for kubernetes, a pipe with an arrow for a port forward); no text and no mark of a brand. `KIND_NAMES` gives the full name of the kind of each label of `src/kinds` and of `fwd` (`ssh`, `kube` is kubernetes, `loc` is local, `rds` is redis, `fwd` is port forward) and `kindOf` gives, for a label, its icon name and its full name, or `k-other` and the label itself. `DATABASE` and `THIN` are the parts that the database icons share. A name that is not in the list is a mistake of the code and throws.
+
+```mermaid
+flowchart TD
+    I1["icon of a name"] --> I2{"a name of SHAPES?"}
+    I2 -->|"no"| I3["throws: no such icon"]
+    I2 -->|"yes"| I4["an svg with LINE and the class icon NAME, the viewBox 24 by 24, aria-hidden, and the shapes of the name"]
+    I4 --> I5["a shape that is filled has SOLID: currentColor, no stroke"]
+    K1["kindOf of a label"] --> K2{"a label of KIND_NAMES?"}
+    K2 -->|"yes"| K3["its icon k-LABEL (k-web for http) and its full name"]
+    K2 -->|"no"| K4["k-other and the label as its name"]
+```
+
+## src/web/page/dropdown.js
+
+Our own dropdown, the select-only combobox of the WAI-ARIA authoring practices; no native select is used anywhere in the page. `dropdown` makes the tree for `dom.js`: a button (role combobox, `aria-haspopup` listbox, `aria-expanded`, `aria-controls` and `aria-activedescendant` while it is open, the name of the filter as `aria-label` and tooltip) that shows the value (the name of the filter while the value is all), an optional icon before it (`lead`), an optional small badge (`pill`, for example `+12`, with its tooltip `pillTitle`) and a chevron, and, only while its list is open, a listbox of options (role option, an id each, `aria-selected` on the chosen one, `data-active` on the one the keys are on). `listId`, `optionId` and `isOpen` are the ids of a list and of an option (`dd-ID`, `dd-ID-N`) and whether the menu is the one of this dropdown. `dropdown` takes its `options` (a list of value and label) as they are when it is given them, as the page dropdown of the pager is, else `optionsOf` makes them:  the first has the value empty, means all and has the name of the filter as its label, and one follows for each value. The open list, the option it is on and the letters typed are `ui.menu`, `menuOn` makes one (`{ id, active, typed, at }`, null when no list is open); an active option past the end of a list that became shorter is the last one. `clicked` is the click on the button: it opens the list on the chosen value, or closes it. `comboKey` is the pure function of the keys on the button, and gives null for a key that is not for the dropdown (Escape and Tab when it is closed, a key with Control, Alt or Meta, a key of more than one letter, and the key /, which goes to the search of the page), else the new `ui.menu`, the value that is chosen (or null) and whether the browser must leave the key alone (Tab is left to the browser, so that the focus moves on). Letters go to `typeAhead`: letters typed within `TYPE_MS` of each other go together, an older one starts again, and the first option that begins with them is the active one (one letter looks after the active option, so that the same letter goes round; the active one stays when none matches); a space in the middle of letters is a letter, a space alone chooses. `run.js` joins it to the page; the style of the page gives the button the look of a field of Pico and the list the look of a dropdown of Pico, under the button, scrolling when it is long.
+
+```mermaid
+flowchart TD
+    D1["comboKey of the menu, the id, the options, the value, the key and the time"] --> D2{"the key"}
+    D2 -->|"Tab"| D3["list open: it closes and the browser moves the focus; list closed: null"]
+    D2 -->|"Escape"| D4["list open: it closes and the key is prevented; list closed: null"]
+    D2 -->|"Enter or Space"| D5{"open?"}
+    D5 -->|"yes"| D6["the active option is chosen and the list closes"]
+    D5 -->|"no"| D7["opens on the chosen value"]
+    D2 -->|"Arrow Down or Up, Home, End"| D8["opens on the chosen value, or moves, and stops at the ends"]
+    D2 -->|"one character, not /, no Control, Alt or Meta"| D9["typeAhead: the letters in time go together; the first option that begins with them is active"]
+    D2 -->|"anything else"| D10["null: the page does with it what it does"]
+    D11["dropdown of the id, label, value, values and menu"] --> D12["the button, always"]
+    D11 --> D13{"is ui.menu of this id?"}
+    D13 -->|"yes"| D14["and the listbox with an option for each value"]
+```
+
 ## src/web/page/store.js
 
-What the page keeps of the stream: the last line of each kind (`hello`, `projects`, `project`, `target`, `forward`, `secrets`, `remembered`, `listener`, `counts`), made by `newStore` and taken by `apply`, and the rows of the log table. Keys are `targetKey`, `forwardKey` and `rowKey`. A `log` line or an `unlog` line does not go into the rows at once: it waits. `release` lets the waiting lines in together (`flush`: the new ones first, the newest first by `byTime`, a started line taken away by its `unlog`, at most `MAX_ROWS` rows) at most once every `FLUSH_MS`, never while the table is held or paused, and never before the picture of the connection has come (`goLive`: until then every batch goes in at once). `nextRelease` says how long until then, `wait` keeps at most `MAX_ROWS` lines waiting (the oldest go, `pending` still counts) and `noteList` remembers the newest `LIST` line of each project when it is taken, which Check uses; `toggle` is the button (Pause, or Resume that lets everything in) and `addOlder` puts older lines of a project below the rows (over `MAX_ROWS` the newest go), or says that there are none.
+What the page keeps of the stream: the last line of each kind (`hello`, `projects`, `project`, `target`, `forward`, `secrets`, `remembered`, `listener`, `counts`), made by `newStore` and taken by `apply`, and the rows of the log table. Keys are `targetKey`, `forwardKey` and `rowKey`. A `log` line or an `unlog` line does not go into the rows at once: it waits. `release` lets the waiting lines in together (`flush`: the new ones first, the newest first by `byTime`, a started line taken away by its `unlog`, at most `MAX_ROWS` rows) at most once every `FLUSH_MS`, never while the table is held or paused, and never before the picture of the connection has come (`goLive`: until then every batch goes in at once). `nextRelease` says how long until then, `wait` keeps at most `MAX_ROWS` lines waiting (the oldest go, `pending` still counts) and `noteList` remembers the newest `LIST` line of each project when it is taken, which Check uses; `toggle` is the button (Pause, or Resume that lets everything in) and `addOlder` (read when the reader goes to a page that is not held yet) puts older lines of a project below the rows (only as many as `MAX_ROWS` leaves room for, the newest first; a full tab, the last page being page 40, takes none and says that there are none, so the newest rows are never dropped), or says that there are none. `nameWidth` is the width in characters of the Name column of the log table: `growName` sets it to the longest name of the lines that go into the rows (in `flush` and in `addOlder`), so it only grows, and only together with the rows that need it: a held table never changes it, and `run.js` gives it to a new connection.
 
 ```mermaid
 flowchart TD
@@ -21941,7 +21986,7 @@ flowchart TD
     S5["release now and held"] --> S6{"paused, held, nothing waiting or under FLUSH_MS since the last flush?"}
     S6 -->|"yes"| S7["false"]
     S6 -->|"no"| S8["flush: each log line in, an unlog line takes its STARTED row away, or the waiting line itself; the rows newest first by time, at most MAX_ROWS; nothing waits and pending is 0"]
-    S8 --> S9["lastFlush is now once live, else it stays open"]
+    S8 --> S9["growName: the width of the Name column grows to the longest new name, never shrinks. lastFlush is now once live, else it stays open"]
     S9 --> S10["true"]
     S11["toggle"] --> S12{"paused or lines wait?"}
     S12 -->|"yes"| S13["not paused, flush"]
@@ -21963,18 +22008,39 @@ flowchart TD
 
 ## src/web/page/log-table.js
 
-The one log table, with its search, filters and button. Overview, Logs and the screen of a target use these functions, so the three tables are the same: the cells arrive finished in the `log` lines (`src/web/state.js` made them with `logFields` of `src/audit.js`, the line of `ksproxy log`), and only the columns shown differ (`ALL_COLUMNS`, and `TARGET_COLUMNS` without kind and name). `shownRows` keeps the rows that pass the search and the filters, and for the screen of a target only its calls; the search is plain text (`haystack` is the lower-case text of a row), so a sign of a regular expression is only a sign. `rowTree` is one row with its key, `logTable` the box of fixed size with the header row that stays and the word that says there is none. `unique` gives the values of a column for a filter, `searchBox` and `filterBox` the fields, `pauseButton` the button with its fixed width (Pause, or Resume with the number that wait) and `logBar` the search, the three filters, the button and Clear.
+The one log table, with its search, filters and button. Overview, Logs and the screen of a target use these functions, so the three tables are the same: the cells arrive finished in the `log` lines (`src/web/state.js` made them with `logFields` of `src/audit.js`, the line of `ksproxy log`), and only the columns shown differ (`ALL_COLUMNS`, and `TARGET_COLUMNS` without kind and name). `shownRows` keeps the rows that pass the search and the filters, and for the screen of a target only its calls; the search is plain text (`haystack` is the lower-case text of a row), so a sign of a regular expression is only a sign. `kindTag` is the kind of a line: its icon and its short label, with the full name of the kind as the tooltip and as the name for a screen reader (the label `--` has no icon and is plain text); the Kind cell of `rowTree` is one. `rowTree` is one row with its key, `data-act` row and `tabindex`, and no title on a cell: every cell shows its whole text, since the page cuts nothing (the box scrolls both ways and the style makes Name and Command as wide as their longest text). `logTable` is the box of fixed size (a `colgroup` gives the Name column its width in characters from `nameWidth` of the store, so a longer name moves a column once, and not while the table is held) with the header row that stays and the word that says there is none. `unique` gives the values of a column for a filter. The fields are icons: `searchBox` is the field with a magnifier inside it, `filterChoices` gives, for a field (project, name, status, or secret-state and secret-project of Secrets), its name, its choice now and its values, and `filterBox` makes of them one of our dropdowns (`dropdown.js`, no native select), `filterGroup` the one box with a funnel that holds the choices (Project, Name and Status), `pauseButton` the button with its fixed width (the pause bars, or, while it is paused or lines wait, the play icon and their number; the name and the tooltip are `Pause` or `Resume, 12`) and `logBar` the search, the box of filters and the button. There is no Clear: a filter is emptied by its first choice, its name, and a search by Escape in its field.
 
 ```mermaid
 flowchart TD
     L1["shownRows of the rows, ui and a scope"] --> L2{"scope, project, name, status and text all pass?"}
     L2 -->|"no"| L3["left out"]
     L2 -->|"yes"| L4["kept"]
-    L4 --> L5["logTable: a header row and rowTree for each row"]
+    L4 --> L5["logTable: a header row and rowTree for each row; the Kind cell is kindTag of its label"]
     L5 --> L6{"no rows?"}
     L6 -->|"yes"| L7["the word No logs"]
     L6 -->|"no"| L8["the box"]
-    L9["logBar"] --> L10["searchBox, filterBox for project, name, status, pauseButton, Clear"]
+    L9["logBar"] --> L10["searchBox with its magnifier, filterGroup of filterBox for project, name, status, pauseButton with its icon"]
+```
+
+## src/web/page/pager.js
+
+The pages of a log table, as pure functions: 100 lines a page (`PAGE_SIZE`), page 1 the newest. The rows are all the lines that the tab holds after the search and the filters. `pageView` of the rows and `ui` gives the page (never past the last page held, never under 1), the number of pages, the rows of the page, the range (`from`, `to`) and the total. While the reader is on page 2 or later the page is kept by its records: `ui.anchor` is the key of its first row, so the page starts at that row and does not move when new lines come in front of it; `extra` counts those new lines, which are on page 1. With no anchor, or when the row is gone, the page starts where its number says. `startOf` gives the place in the rows where a page n starts for a reader who has `extra` new lines in front of it. `pageChoices` gives the dropdown its name, its value and an option for each page held. `pager` is the foot of a table (`arrow` makes its icon buttons, each with a name and a tooltip): an icon button for the previous page (off on page 1), our dropdown `Page N` (with the pill `+12` and its tooltip `12 new lines are on page 1` while new lines wait), an icon button for the next page (off at the last page held when no older lines may be read) and the range `1–100 of 250` at the right (`0 of 0` when there is no line). `run.js` does the clicks and the keys.
+
+```mermaid
+flowchart TD
+    G1["pageView of the rows and ui"] --> G2["the last page is the number of rows over PAGE_SIZE, at least 1; the page is clamped to 1 to the last"]
+    G2 --> G3{"page 1?"}
+    G3 -->|"yes"| G4["the newest PAGE_SIZE rows, extra 0"]
+    G3 -->|"no"| G5{"a row with the key of ui.anchor?"}
+    G5 -->|"yes"| G6["the page starts at that row; extra is how far it is past the place of the page number"]
+    G5 -->|"no"| G7["the page starts at its number, extra 0"]
+    P1["pager of the model, the view and older"] --> P2["previous: off on page 1"]
+    P2 --> P3["the dropdown of the pages, with +extra when the page is after the first and extra is over 0"]
+    P3 --> P4{"last page held, and no older lines?"}
+    P4 -->|"yes"| P5["next is off"]
+    P4 -->|"no"| P6["next is on: it may read older lines"]
+    P5 --> P7["the range from to of total"]
+    P6 --> P7
 ```
 
 ## src/web/page/agent-text.js
@@ -21998,9 +22064,29 @@ flowchart TD
     G9["serverWords with full paths"] --> G10["node, --disable-sigusr1, the script, then the words of mcp"]
 ```
 
+## src/web/page/commands.js
+
+The text of the Commands screen, as data: every command and option that `ksproxy --help` lists. `COMMANDS` is the list, in the order of the screen; each entry (made by `command`) has an `id`, a `group` of `GROUPS` (Set up, Run, Log, Agents, Network, Secrets, Global options), a `name` to find it by, its `syntax` (the help line on one line, with `ksproxy` in front, except an option of the program such as `--version`), one plain sentence, its `options` (each made by `option`: the flag with its argument and one sentence), the table of kinds of `start` and `check` (rows made by `kind`: a flag or a name, the label of the kind, and a short phrase), the fields of a `--log-format` (the fields of `src/log-format.js`, and the word `json`) and one or two examples to copy. The hosts in the examples are only `web1`, `db1` and the loopback address. `flagsOf` gives the flags of a text (`-n`, `--denied`, `--verbose`; a word without a dash is none). `commandText` is all the text of a command in lower case, and `matchCommands` keeps the commands whose text holds the query, as plain text in any case (no sign is a pattern). `commandCopy` gives the text of a copy button: `cmd:ID` is the syntax of a command, `cmd:ID:N` its example N, and null for what is not there. Pure: nothing here touches a node, a timer or the network, and nothing is ever run. `test/web-page-commands.test.js` compares the list with the first `### --help` block of `test/golden/usage.txt`, the kind flags with `flaggedKinds` of `src/kinds/index.js` and the fields with `FIELDS`.
+
+```mermaid
+flowchart TD
+    C1["matchCommands of a query"] --> C2{"the query empty?"}
+    C2 -->|"yes"| C3["every command"]
+    C2 -->|"no"| C4["the commands whose commandText holds the query in lower case, as plain text"]
+    C5["commandText of a command"] --> C6["group, name, syntax, sentence, each option and kind, the fields, the examples"]
+    X1["commandCopy of cmd:ID or cmd:ID:N"] --> X2{"a command with this ID?"}
+    X2 -->|"no"| X3["null"]
+    X2 -->|"yes, no N"| X4["its syntax"]
+    X2 -->|"yes, with N"| X5{"an example N?"}
+    X5 -->|"yes"| X6["its text"]
+    X5 -->|"no"| X3
+    F1["flagsOf of a text"] --> F2["each word that starts with - or --, with a letter after it"]
+    K1["command, option and kind"] --> K2["frozen records; command puts ksproxy before the syntax, unless it is an option of the program"]
+```
+
 ## src/web/page/views.js
 
-The five screens, as pure functions: the model `{ data, ui, now }` gives a tree of plain arrays, and nothing here touches a node, a timer or the network. `page` is the whole page: the header with the menu, a message when the stream is gone, and the screen of the route (`SCREENS`). `routeOf` and `hashOf` turn an address such as `#/targets/billing/pg/billing-db` into a route and back (`decode` leaves a bad escape as it is). `overview` shows what needs the person (`needs`), a lane for each target on one scale (`lanes`), the log table, the projects (`projectRow`), the port forwards (`forwardRows`) and the listener (`clientRow`). `targets` shows the list (`targetList`, `listItem`) and one target (`targetDetail`): the rules with their calls (`ruleRows`), the hours (labelled every 6th hour only, `hourLabel`), the settings (`settingRows`), its secrets (`secretNames`) and its logs. `logs` shows the table, `olderOf` (where Older reads), one record (`recordPanel`, `detailRows`, `bytesOf`) and the minutes (`minutePanel`). `secrets` shows `secretRows` found by `shownSecrets` (name, target, project and source, never by value, since the page has none), `secretPanel` with `secretCommands` to copy. `agents` shows the choices (`segment`), the text from `agentOf` and the network (`networkPanel`, `clientState`). `copyOf` gives the text of a copy button. `runningText` says how many projects run, `laneDot` is the dot of a lane with its state as a title, `checkOf` is what Check shows (nothing, `list_targets`, then `LIST` and the time) and `factsOf` the file and folder of the text. The small helpers are `pad`, `clock`, `linkOf`, `descriptionOf`, `countsOf`, `lineOf`, `sum`, `totals`, `callsOf`, `dot`, `stateTree`, `stat`, `callStats`, `title`, `panel`, `heading`, `legend`, `hourLabel`, `minuteLabel`, `copyButton`, `secretText` and `stateWord`. No screen holds a host: the data has none.
+The six screens, as pure functions: the model `{ data, ui, now }` gives a tree of plain arrays, and nothing here touches a node, a timer or the network. `page` is the whole page: the header with the menu (the Commands entry has the terminal icon beside its word, `MENU_ICONS` and `menuClass`) and the theme button (monitor, sun or moon, `aria-label` `Theme: System`, Light or Dark), a message when the stream is gone, the screen of the route (`SCREENS`), and, after them, the popup. `routeOf` and `hashOf` turn an address such as `#/targets/billing/pg/billing-db` into a route and back (`decode` leaves a bad escape as it is). There is no narrow right column on any screen: Overview and Targets are one grid (the classes `cols`, `a-list`, `a-main` and `a-side`), whose left column holds the list and the panels beside it and whose main area is at full width; on a narrow screen the areas go one under the other, the list, the main area, then the side panels. The heading of a screen (`title`) carries its counts as a number with its noun (`counted` of `words.js`) in the muted colour (`stat`); a count above 0 that needs care is in colour, and 0 never is. `overview` shows what needs the person (`needs`) and the grid: the Projects panel (`projectRow`: the name, the word, a dot for each target with the tooltip `name state` made by `stateOf`, and the number of targets with its noun), with the port forwards (`forwardRows`) and the listener (`clientRow`) in the left column, and in the main area the lanes (`lanes`, one scale for all, `laneDot`) and the log table (`logPart`: a page of the table by `pageView` and `pager` of `pager.js`); it has no counts. `targets` has in its heading the targets that are up and down with dots, the projects, the calls and the denied calls of 24 hours (`targetStats`, with `callStats` and `totals`); in the left column the search and the list (`targetList`, `listItem` with the kind icon of `kindTag`) and under it the rules with their calls (`ruleRows`), the settings (`settingRows`) and the secrets of the target (`secretNames`) in `targetSide`; in the main area `targetMain`: the header of the target, the hours (labelled every 6th hour only, `hourLabel`) and its logs. `chosenOf` is the target of the address, or the first of the list. `tableRows` gives the rows that the table of the screen holds before it is paged (on the screen of a target, its calls only), and `olderOf` the place where older lines are read before, for the project of the filter or the target, or none when its project has no older lines. `logs` shows the table with its pages and the minutes (`minutePanel`); it has no counts. The detail of one line is the popup (`popup`), which stands at the end of the body on every screen, a native dialog that `run.js` opens: the head (the status in its colour, the duration, the time and the close button), the kind icon, the kind and the name, the dark block with the command only, its Pretty toggle and its copy button, and below it the rows of the record (`detailRows`: Rule, Size as `out 37B, err 0B` by `bytesOf`, Reason, Reviewer, From) and the JSON button. `shownRecord` gives what it shows: the whole record when the page has read it, else the cells of the line that was opened (a line that has no record on the server, or one that has not come yet, is never a dead click), else nothing, and the dialog stays empty. `secrets` shows `secretRows` found by `shownSecrets` (name, target, project and source, never by value, since the page has none), with `sinceOf` for Since (local time, `15 Dec 14:03`, the year only when it is not this year, the whole time as the tooltip) and the box that is as high as its rows; `secretPanel` has `secretCommands` to copy. `agents` shows the choices (`segment`, each project with a dot that is filled when its project runs here), the text from `agentOf`, the Full paths switch (`switchOf`: role switch, `aria-checked`), Check with its icon and its sentence in a slot at the right, and the network (`networkPanel`, `clientState`). `commands` shows the list of `commands.js` that the filter keeps (`matchCommands` of `ui.search.commands`): the heading counts them, a group heading stands over its commands, and each command is a panel (`commandSection`) with its sentence, its syntax and its examples in a code block with a copy icon (`codeBlock`), its options, the table of kinds (`kindTable`, one `kindRow` for each kind, with `kindTag`) and the fields of a log format (`fieldRow`); `sub` is the small title of a part. With no command left it says `No commands`. `shownCommand` gives the command as the popup shows it, and whether Pretty could change it: `prettyOf` of `pretty.js` when `ui.pretty` is on (it is on at the start and the choice stays while the page is open) and the text is changed, else the command as it was run. `commandBlock` is the dark block: the text, and at its right edge in one column the Pretty toggle (an icon button with `aria-pressed`, only when `prettyOf` changes the text) and the copy icon. `copyOf` gives the text of a copy button: of the command as it is shown, or the JSON of `shownRecord`, which is always the raw record, or, for `cmd:ID` and `cmd:ID:N`, the syntax or an example of a command (`commandCopy`). `copyButton` is an icon button with a name and a tooltip, and the JSON one has the braces; `STATE_DOTS` gives the dot of the state of a secret. `checkOf` is what Check says: nothing, `Waiting for list_targets from the agent…`, then `Seen: LIST` and the time in green; `factsOf` is the file and folder of the text. The small helpers are `pad`, `clock`, `linkOf`, `descriptionOf`, `countsOf`, `lineOf`, `sum`, `callsOf` (the calls of a target in 24 hours), `dot`, `stateTree`, `stat`, `panel`, `heading`, `legend`, `minuteLabel`, `secretText` and `stateWord`. No screen holds a host: the data has none.
 
 ```mermaid
 flowchart TD
@@ -22016,7 +22102,7 @@ flowchart TD
     N3 -->|"ok, later, or the listener off"| N6["nothing more"]
     L1["lanes: a lane for each target, its last 10 minutes"] --> L2["one scale for all lanes: scaleOf of the highest slot; the dot of the lane shows the state of the target, unknown as none"]
     F1["forwardRows: each port forward that has a line"] --> F2["name, 127.0.0.1:PORT, state, and the warning that it is open to every program when its line says so"]
-    O1["overview"] --> O2["title with the running projects and the calls and denied of 24 hours, needs, lanes, the log table, the projects, the forwards, the listener only when it is on"]
+    O1["overview"] --> O2["title with no counts, needs, then the grid: projects, forwards and listener in the left column, lanes and one page of the log table in the main area"]
 ```
 
 ```mermaid
@@ -22027,11 +22113,11 @@ flowchart TD
     T3 -->|"no"| T5["the first of the list, or none: an empty box"]
     T4 --> T6{"a port forward, kind fwd?"}
     T5 --> T6
-    T6 -->|"yes"| T7["name, port, the warning, and its log only: no hours, rules, settings or secrets"]
-    T6 -->|"no"| T8["the hours of 24, ruleRows, settingRows, secretNames, its log table"]
+    T6 -->|"yes"| T7["main: name, port, the warning, and its log only: no hours; no rules, settings or secrets under the list"]
+    T6 -->|"no"| T8["main: the hours of 24 and one page of its log; under the list: ruleRows, settingRows, secretNames"]
     T8 --> T9["ruleRows: each allow and block rule of the file with its calls, then the rules that no rule of the file explains: allow, block, built-in, reviewer"]
-    G1["logs: the table with Older, olderOf, one record, the minutes"] --> G2{"olderOf: a row, and its project has older lines?"}
-    G2 -->|"no"| G3["null: the button Older is off"]
+    G1["logs: one page of the table with its pager, olderOf, the minutes"] --> G2{"olderOf: a row, and its project has older lines?"}
+    G2 -->|"no"| G3["null: the next page is off at the last page held"]
     G2 -->|"yes"| G4["the place of the last row of the project of the filter, or of all"]
     R1["secretRows: each secret of each project"] --> R2["state and source only when the project is known (its own start told them), else none"]
     R2 --> R3["then each remembered name that no project lists: not used, from the store"]
@@ -22055,8 +22141,8 @@ flowchart TD
     C1["checkOf: Check of Agents"] --> C2{"clicked?"}
     C2 -->|"no"| C3["nothing"]
     C2 -->|"yes"| C4{"a LIST line of the project, or the newest of all, came after the click?"}
-    C4 -->|"yes"| C5["LIST and its time"]
-    C4 -->|"no"| C6["the word that says it waits for list_targets"]
+    C4 -->|"yes"| C5["Seen: LIST and its time, in green"]
+    C4 -->|"no"| C6["the sentence that says it waits for list_targets from the agent"]
     K1["clientState of a client"] --> K2{"wrong calls over 0?"}
     K2 -->|"yes"| K3["wrong, a red dot"]
     K2 -->|"no"| K4["connected, a green dot, or not connected"]
@@ -22065,7 +22151,7 @@ flowchart TD
 
 ## src/web/page/run.js
 
-Joins the stream, the store, the views and the nodes. `start` gives the page its life from what the browser gives (the document, the address, the history, the storage of the tab, fetch, timers, the clock and the clipboard), so that a test can give a stand-in for each. `takeKey` takes the key from `#k=KEY` in the address, cleans the address at once (replaceState), keeps the key in the storage of the tab and gives it back; with no key in the address it reads the storage. The key goes in the Authorization header: there is no cookie. `newUi` is what the person chose (`noHold` is a table that nothing holds). The stream is read to its end: whole lines go to the store, the page is drawn, and the table takes what waited when it is time (`tick`). When the stream ends after `stopping` the message says that start has ended; else it says that the page is not reached and a new try follows after `retryAfter` (1, 2, 4 seconds up to 30); `401` says that a key is needed and `429` says too many tabs. One listener of each kind on the document: a click on a row reads the whole record, Older reads older lines, Copy writes to the clipboard, the search and the filters change what is shown, the key / goes to the search, and the pointer, the focus or the scroll in the table holds the new lines back. `COPIED_MS`, `PICTURE_MS`, `REFRESH_MS`, `RETRY_MS` and `RETRY_MAX_MS` are the times.
+Joins the stream, the store, the views and the nodes. `start` gives the page its life from what the browser gives (the document, the address, the history, the storage of the tab, fetch, timers, the clock and the clipboard), so that a test can give a stand-in for each. `takeKey` takes the key from `#k=KEY` in the address, cleans the address at once (replaceState), keeps the key in the storage of the tab and gives it back; with no key in the address it reads the storage. The key goes in the Authorization header: it is in no cookie. The theme is the one cookie of the page (`theme.js`: `themeStore`, `readTheme`, `nextTheme`; `theme-init.js` sets it before the first draw): the button in the top bar goes System, Light, Dark; Light and Dark set `data-theme` on the root, and System removes it, so that the setting of the system decides. `newUi` is what the person chose (`noHold` is a table that nothing holds; `page` and `anchor` are the page of the log table). The stream is read to its end: whole lines go to the store, the page is drawn, and the table takes what waited when it is time (`tick`). When the stream ends after `stopping` the message says that start has ended; else it says that the page is not reached and a new try follows after `retryAfter` (1, 2, 4 seconds up to 30); `401` says that a key is needed and `429` says too many tabs. Every draw ends with `syncPopup`: the popup is a native dialog, opened with `showModal` when there is a record to show and closed when there is none. One listener of each kind on the document: a click on a row (of any screen with the log table) opens the popup at once and reads the whole record (`openRow`); the popup closes (`closePopup`) by its X, by a click on the dialog itself (the backdrop; a click on what is in it does not), by Escape, and by a `close` of the dialog that the browser did alone (that event does not rise, so it is caught on the way down); the focus goes back to the row, and the table takes the lines that waited. The previous and next buttons, and a choice of the page dropdown, go to a page (`goPage`): a page that is not held yet, or in part, first reads older lines (`older`, once: GET `/api/log` from the place of `olderOf`, `addOlder`; none new means no older ones), and a page after the first is anchored to the key of its row (`startOf` of `pager.js`) so that its rows do not move when new lines come. A search, a filter or a change of screen goes back to page 1 (`firstPage`). Copy writes to the clipboard, the search changes what is shown, a dropdown opens, moves and chooses by the pointer and by the keys (`comboAct`, `choose`, `choicesOf` and `setFilter`; `ui.menu` is the open list, `{ id, active, typed, at }`, and a click anywhere else, Escape, Tab and a change of screen close it), the key / goes to the search, Escape in a search field empties it (there is no Clear), and the pointer, the focus or the scroll (down or sideways) in the table, or an open popup, holds the new lines back. `COPIED_MS`, `PICTURE_MS`, `REFRESH_MS`, `RETRY_MS` and `RETRY_MAX_MS` are the times.
 
 ```mermaid
 flowchart TD
@@ -22087,18 +22173,45 @@ flowchart TD
 ```mermaid
 flowchart TD
     C1["a click, or Enter or space on a row"] --> C2{"data-act?"}
-    C2 -->|"row"| C3["opened at once; GET /api/record of project and place; the record is shown only when that row is still the open one"]
-    C2 -->|"older"| C4["olderOf of the model gives the place; GET /api/log; addOlder, nothing when it fails"]
+    C2 -->|"row"| C3["the popup opens at once with the cells of the line, the earlier record dropped; GET /api/record of project and place; the record replaces the cells only when that row is still the open one"]
+    C2 -->|"prev, next or a page of the dropdown"| C4["goPage: a page not held yet first reads GET /api/log from the place of olderOf, addOlder, nothing when it fails; the page anchored to the key of its first row"]
+    C2 -->|"close or the backdrop"| C8["closePopup: no row, no record, render, tick, the focus back to the row"]
     C2 -->|"copy"| C5["clipboard writeText of copyOf; only when it worked the tick shows for COPIED_MS"]
-    C2 -->|"pause, clear, secret, agent, full, check"| C6["toggle of the store, clear of search and filters, the secret opened or closed, a choice of Agents, Full paths, the time of Check"]
+    C2 -->|"pause, secret, agent, full, check"| C6["toggle of the store, the secret opened or closed, a choice of Agents, Full paths, the time of Check"]
     C3 --> C7["render"]
     C4 --> C7
     C5 --> C7
     C6 --> C7
     H1["the pointer, the focus or the scroll in the table"] --> H2["hold: new lines wait, tick lets them in when nothing holds"]
     K1["the key / outside a field"] --> K2["the search field takes the focus"]
-    K3["the key Escape with a row open"] --> K4["no row, no record, render, the focus back to the row that opened it"]
-    N1["hashchange"] --> N2["the route from the address, no hold, render"]
+    K3["the key Escape"] --> K4{"in a search field with a text?"}
+    K4 -->|"yes"| K5["the search is empty, render"]
+    K4 -->|"no, a popup is open"| K6["closePopup"]
+    N1["hashchange"] --> N2["the route from the address, page 1, no hold, no row open, render"]
+```
+
+## src/web/page/theme.js
+
+The theme of the page: System, Light or Dark (`THEMES`, in that order). `readTheme` gives `light` or `dark` when a cookie text holds `ksproxy-theme` with that word, else `system`. `nextTheme` gives the theme after one, round. `themeStore` gives `get` (reads the cookie; a browser that gives none leaves the choice held in the page) and `set` (Light and Dark set `data-theme` on the root and a cookie of one year, path `/`, `SameSite=Strict`; System removes both). The cookie holds the word and nothing else, and ksproxy never reads it.
+
+```mermaid
+flowchart TD
+    G1["set of a choice"] --> G2{"system?"}
+    G2 -->|"yes"| G3["remove data-theme, and the cookie by Max-Age=0"]
+    G2 -->|"no"| G4["data-theme is light or dark, and the cookie holds that word for a year, same site only"]
+    G5["get"] --> G6["readTheme of the cookie: light, dark or system"]
+    G7["nextTheme"] --> G8["system, then light, then dark, then system"]
+```
+
+## src/web/page/theme-init.js
+
+A script that is not a module, in the head of the page, so that it runs before the first draw: when the cookie `ksproxy-theme` holds light or dark it sets `data-theme` on the root, so the page does not flash in the other theme. It is a file, not inline text, so the headers of the page are as they were.
+
+```mermaid
+flowchart TD
+    G1["the page is loading"] --> G2{"the cookie ksproxy-theme is light or dark?"}
+    G2 -->|"yes"| G3["data-theme on the root"]
+    G2 -->|"no"| G4["nothing: the setting of the system decides"]
 ```
 
 ## src/web/page/app.js
@@ -22109,4 +22222,24 @@ The entry of the page, loaded by `index.html` as a module: it calls `start` of `
 flowchart LR
     P1["index.html"] --> P2["app.js"]
     P2 --> P3["start of run.js with the browser"]
+```
+
+## src/web/page/pretty.js
+
+The readable form of the command in the detail popup of a log row, for the Pretty switch. `prettyOf(text, kind)` gives `{ text, changed }` and never throws; `kind` is the log label of the kind. The kinds `pg`, `my` and `sqlt` hold SQL, which `sqlOf` lays out; `http`, `es` and `mgo` may hold a JSON document, which `jsonOf` lays out; every other kind, a text over 200,000 characters, or anything that cannot be read safely comes back as it was run, with `changed` false (the switch is then not shown). Only white space changes, and only outside strings, quoted names, dollar quotes and comments; a test checks that the tokens, the strings and the comments stay byte for byte and that a second pass changes nothing.
+
+SQL: `tokenize` cuts the text into words, numbers, strings, quoted names, comments and punctuation, and gives null for a quote or a comment that is not closed or a character it does not know. `wordOf` gives a token as a lower case word, `matchParens` pairs the parentheses, and `clauseOf` says which clause a word starts (select, from, each join with its modifiers, where, group by, having, order by, limit, offset, union, with, values, set, returning, and insert, update or delete at the start of a statement). `longList` says whether a select list has more than 3 items or 60 characters, and `firstItem` finds its first item after all or distinct. `newFrame` holds the state of one level of parentheses, and `layoutSql` walks the tokens: a new line before each clause, and and or on their own indented line in where, having and on, a sub-query one level deeper with its closing parenthesis on its own line, one blank line between statements. Keywords keep their case.
+
+JSON: `endOf` finds the bracket that closes a bracket, `jsonOf` takes the first document that `JSON.parse` accepts (after the start of the text or white space, at most 20 tries), and `printJson` prints it with two spaces per level while every string, number and literal is copied as it was written, so big numbers, duplicate keys and escapes stay. The text before and after the document stays.
+
+```mermaid
+flowchart TD
+    P1["prettyOf text and kind"] --> P2{"kind"}
+    P2 -->|"pg, my, sqlt"| P3["sqlOf: layoutSql of the tokens of tokenize"]
+    P2 -->|"http, es, mgo"| P4["jsonOf: endOf, JSON.parse, printJson"]
+    P2 -->|"any other kind"| P5["the text as run"]
+    P3 --> P6{"readable?"}
+    P4 --> P6
+    P6 -->|"no"| P5
+    P6 -->|"yes"| P7["text with new white space, changed when it differs"]
 ```

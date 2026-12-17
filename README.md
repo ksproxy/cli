@@ -6,7 +6,7 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 - **One place for your secrets.** A token, password or key comes from a variable, from a command of your password manager, or from ksproxy's encrypted store, where you type it once. No agent config, `.mcp.json` or `.env` of a tool has to hold it. `ksproxy secrets` lists them by name, never by value.
 - **The agent never holds a credential.** You run `ksproxy start` and leave it running. The agent reaches your targets only through ksproxy's MCP server.
 - **Default deny.** Every call is checked against the target's allow list. Anything not allowed is refused.
-- **Everything is logged,** in your terminal as it happens and in your browser with `ksproxy start --web`. Ctrl-C closes all access.
+- **Everything is logged,** in your terminal as it happens and in your browser with `ksproxy start --view`. Ctrl-C closes all access.
 - **Works with** any MCP client that can run a local command (`ksproxy mcp`), such as Claude Code, and over your network with clients that send a token in a header.
 
 [Homepage](https://ksproxy.github.io/cli/) · [Examples for every kind](docs/EXAMPLES.md) · [Works with](docs/WORKS-WITH.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
@@ -34,7 +34,7 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 - **Plain values in `command`.** `env` may hold a plain text, such as `AWS_REGION`, beside `fromEnv` secrets ([the command kind](docs/kinds/command.md)).
 - **Warnings for secrets in the wrong place.** A header, rule, description, command word or address that looks like a secret gets a warning, and a plain header or env value that looks like one is refused.
 - **A saved password for ssh.** `passwordEnv` on an `ssh` target keeps the login password in the store, typed once and used again at each `start`; a server that takes the key alone is tried with the key alone when no value is found ([secrets](docs/SECRETS.md)).
-- **A web page.** `ksproxy start --web` shows your projects, targets, the log as it grows, the secrets by name and the text to connect an agent, in your browser, only on this machine ([the web page](docs/WEB-PAGE.md)).
+- **A web page.** `ksproxy start --view` shows your projects, targets, the log as it grows, the secrets by name and the text to connect an agent, in your browser, only on this machine ([the web page](docs/WEB-PAGE.md)).
 - **Works with.** The tools that were tried on real servers are in [Works with](docs/WORKS-WITH.md).
 
 ## New in 0.17.0
@@ -91,7 +91,7 @@ npm install -g @ksproxy/cli
 5. **Connect your agent once.** `start` prints the command that gives you the line. For Claude Code run `ksproxy mcp-template claude`: it prints one line, `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`, that you can copy or pipe to your shell. For every other agent run `ksproxy mcp-template json`: it prints the `mcpServers` JSON. Both take `--project NAME` or `--all-projects`, and neither needs a running session.
 6. **Ctrl-C** closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md)).
 
-To watch it in a browser, add `--web`: `ksproxy start --all --web`. It prints an address with a key on standard error. Open it on this machine to see your projects, targets, logs as they grow and secrets by name, and to copy the text that connects an agent. The page shows no host and no secret value, and it ends with `start` ([docs/WEB-PAGE.md](docs/WEB-PAGE.md)).
+To watch it in a browser, add `--view`: `ksproxy start --all --view`. It prints an address with a key on standard error. Open it on this machine to see your projects, targets, logs as they grow and secrets by name, and to copy the text that connects an agent. The page shows no host and no secret value, and it ends with `start` ([docs/WEB-PAGE.md](docs/WEB-PAGE.md)).
 
 One session runs at a time per project: `start` refuses while one is live. To connect one target again while `start` runs, for example after its server was restarted, run `ksproxy reconnect TARGET` in another terminal ([docs/RECONNECT.md](docs/RECONNECT.md)).
 
@@ -107,7 +107,7 @@ One session runs at a time per project: `start` refuses while one is live. To co
 | `ksproxy reconnect [--project NAME] TARGET` | Ask the running `start` to close one target and open it again. See [docs/RECONNECT.md](docs/RECONNECT.md). |
 | `ksproxy log [-n N] [--denied] [--json \| --log-format FORMAT] [--from ADDRESS]` | The history of calls and events. |
 | `ksproxy --interactive` | One full-screen view of the projects, their targets and the access log. Start, stop, reconnect and doctor from it. A flag, not a command: nothing may follow it. See [docs/INTERACTIVE.md](docs/INTERACTIVE.md). |
-| `ksproxy start --web` | The same `start`, and a page in your browser, only on this machine: projects, targets, logs as they grow, secrets by name and the text to connect an agent. It only shows and copies. See [docs/WEB-PAGE.md](docs/WEB-PAGE.md). |
+| `ksproxy start --view` | The same `start`, and a page in your browser, only on this machine: projects, targets, logs as they grow, secrets by name and the text to connect an agent. It only shows and copies. See [docs/WEB-PAGE.md](docs/WEB-PAGE.md). |
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
 | `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]`, `ksproxy secrets forget NAME` | List (with a hint of each value in a terminal), set (typed hidden, or given as VALUE, which then stays in your shell history) and forget the credentials that the store remembers. See [docs/SECRETS.md](docs/SECRETS.md). |
 | `ksproxy mcp` | The MCP server. Your agent starts it. `--project NAME` serves one project, `--all-projects` every project that runs. |

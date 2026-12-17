@@ -64,7 +64,7 @@ const GROUPS = {
     ],
     tunnelled: [['es', 'es-tunnel']],
     httpsTargets: ['es-logs', 'search-rw', 'es-tunnel'],
-    // The one call that the page of start --web must show as a log line (group b only: the stand-in gh needs no server).
+    // The one call that the page of start --view must show as a log line (group b only: the stand-in gh needs no server).
     web: { tool: 'command_exec', args: { target: 'gh-shop', command: 'issue list -R example/shop' }, target: 'gh-shop' },
   },
   // The kubeconfig of each kubernetes target holds the CA of the cluster, so doctor needs no CA of the run.
@@ -277,7 +277,7 @@ if (group.kinds.includes('kubernetes')) {
   keep('hard-kill-terminal.txt', `${killed.output()}\n--- next start ---\n${next.output()}`);
 }
 
-// The page of start --web, in a run of its own (group b only), whose leak check looks for every secret value and every host.
+// The page of start --view, in a run of its own (group b only), whose leak check looks for every secret value and every host.
 const webText = group.web === undefined ? [] : await checks.step('web page: the scenario ran to its end', () => webScenario({
   checks, env: ownerEnv, call: group.web, secrets,
   // The users of the targets that the inventory does not hold: the search user (from a variable) and the Kafka users (from the client files).
@@ -297,7 +297,7 @@ leakChecks(checks, {
   'the terminal output of start': session.output(),
   'the output of doctor': (doctorText ?? []).join('\n'),
   'the output of the refused runs and of doctor for the inventory permissions': (permissionsText ?? []).join('\n'),
-  ...(group.web === undefined ? {} : { 'the terminal output and the data of the page of start --web': (webText ?? []).join('\n') }),
+  ...(group.web === undefined ? {} : { 'the terminal output and the data of the page of start --view': (webText ?? []).join('\n') }),
   'the output of doctor and start for the targets without caFile': (tlsText ?? []).join('\n'),
   ...(group.tunnels ? { 'the output of start for the project tunnels': tunnelText ?? '' } : {}),
   ...(group.tunnels ? { 'the output of start for the wrong ssh password': passwordText ?? '' } : {}),

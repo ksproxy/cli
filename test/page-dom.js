@@ -18,6 +18,9 @@ class FakeNode {
       },
     });
     this.scrollTop = 0;
+    this.scrollLeft = 0;
+    this.rect = { top: 0, bottom: 0 };
+    this.scrolledIntoView = [];
     this.valueText = '';
     this.text = '';
     this.listeners = new Map();
@@ -96,6 +99,34 @@ class FakeNode {
     return null;
   }
 
+  // A dialog, as far as the page uses one: showModal opens it (the attribute open), close closes it. The events that a
+  // browser fires on a dialog (cancel, close) are fired by the test with doc.fire. How often each was called is counted.
+  get open() {
+    return this.attributes.has('open');
+  }
+
+  showModal() {
+    if (this.tagName !== 'DIALOG') throw new Error('showModal on a node that is no dialog');
+    if (this.open) throw new Error('showModal on a dialog that is open');
+    this.attributes.set('open', '');
+    this.modal = true;
+    this.opened = (this.opened ?? 0) + 1;
+  }
+
+  close() {
+    this.attributes.delete('open');
+    this.modal = false;
+    this.closed = (this.closed ?? 0) + 1;
+  }
+
+  getBoundingClientRect() {
+    return this.rect;
+  }
+
+  scrollIntoView(options) {
+    this.scrolledIntoView.push(options);
+  }
+
   focus() {
     this.doc.activeElement = this;
   }
@@ -133,6 +164,15 @@ export class FakeDocument {
     return new FakeNode(this, tag);
   }
 
+  // A node of another space (the SVG shapes of the icons): it keeps the space it was made in, and its tag as it was given.
+  createElementNS(space, tag) {
+    this.created += 1;
+    const node = new FakeNode(this, tag);
+    node.tagName = tag;
+    node.space = space;
+    return node;
+  }
+
   addEventListener(type, fn, capture = false) {
     this.listeners.set(`${type}${capture ? ' capture' : ''}`, fn);
   }
@@ -159,7 +199,7 @@ export class FakeDocument {
 }
 
 // Every node of a tree below node whose tag is tag.
-export const byTag = (node, tag) => node.findAll((child) => child.tagName === tag.toUpperCase());
+export const byTag = (node, tag) => node.findAll((child) => child.tagName.toUpperCase() === tag.toUpperCase());
 
 // The nodes that match a function, as a list.
 export const nodesWhere = (node, match) => node.findAll(match);

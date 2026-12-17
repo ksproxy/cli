@@ -4,7 +4,7 @@
 export const WORDS = Object.freeze({
   brand: 'ksproxy',
   menu: Object.freeze({
-    overview: 'Overview', targets: 'Targets', logs: 'Logs', secrets: 'Secrets', agents: 'Agents',
+    overview: 'Overview', targets: 'Targets', logs: 'Logs', secrets: 'Secrets', agents: 'Agents', commands: 'Commands',
   }),
   // The columns of the log table, in order.
   columns: Object.freeze({
@@ -12,23 +12,32 @@ export const WORDS = Object.freeze({
   }),
   filters: Object.freeze({ project: 'Project', name: 'Name', status: 'Status' }),
   search: 'Search',
-  calls: 'calls',
+  filter: 'Filter',
   allowed: 'allowed',
   denied: 'denied',
   pause: 'Pause',
   resume: 'Resume',
-  older: 'Older',
-  clear: 'Clear',
+  close: 'Close',
   copy: 'Copy',
   copyJson: 'Copy JSON',
+  copyShown: 'Copy what is shown',
+  pretty: 'Pretty format',
+  asRun: 'As run',
+  theme: 'Theme',
+  themes: Object.freeze({ system: 'System', light: 'Light', dark: 'Dark' }),
   copied: '✓',
   noLogs: 'No logs',
   noSecrets: 'No secrets',
+  noCommands: 'No commands',
+  // The Commands screen: the titles of its parts (the text of the commands is in commands.js) and the label of its filter.
+  commands: Object.freeze({
+    filter: 'Filter commands', syntax: 'Syntax', options: 'Options', examples: 'Examples', flag: 'Flag', purpose: 'For', fields: 'Fields',
+  }),
   charts: Object.freeze({
-    minute: 'Calls per minute', hour: 'Calls per hour', ten: 'Calls, last 10 minutes', logs: 'Logs shown',
+    minute: 'Calls per minute', hour: 'Calls per hour', ten: '10 minutes',
   }),
   projects: 'Projects',
-  forwards: 'Port forwards',
+  forwards: 'Forwards',
   listener: 'Listener',
   settings: 'Settings',
   rules: 'Rules',
@@ -56,16 +65,27 @@ export const WORDS = Object.freeze({
   agents: Object.freeze({
     program: 'Program', machine: 'Machine', projects: 'Projects', file: 'File', folder: 'Folder', all: 'All', claude: 'Claude Code', json: 'JSON', here: 'This', other: 'Other', check: 'Check', full: 'Full paths',
   }),
-  summary: Object.freeze({ of: 'of', projects: 'projects', running: 'running' }),
+  // The nouns of a count, in the plural; the singular is the same word without its s: 1 call, 3 calls.
+  nouns: Object.freeze({
+    call: 'calls', project: 'projects', secret: 'secrets', target: 'targets', command: 'commands',
+  }),
+  // The pages of a table: the dropdown says Page 2, and the range reads 101–200 of 262. The pill on the dropdown counts the new
+  // lines that wait on page 1, and its tooltip says so.
+  pager: Object.freeze({ page: 'Page', previous: 'Previous page', next: 'Next page' }),
+  of: 'of',
+  newLine: 'new line is on page 1',
+  newLines: 'new lines are on page 1',
+  // The size of the output of a call: out 37B, err 0B.
+  bytes: Object.freeze({ out: 'out', err: 'err' }),
   states: Object.freeze({ up: 'up', down: 'down' }),
   // The file and the folder of the text of Agents, and the two words of Check: the tool it calls and the status of its line.
   files: Object.freeze({
-    claude: '~/.claude.json', any: 'any', here: 'the folder where the command runs', own: 'your agent\'s own file',
+    claude: '~/.claude.json', any: 'any', here: 'where it runs', own: 'your agent\'s own file',
   }),
-  check: Object.freeze({ waiting: 'list_targets', done: 'LIST' }),
+  check: Object.freeze({ waiting: 'Waiting for list_targets from the agent…', done: 'Seen: LIST' }),
   network: 'Network',
   networkColumns: Object.freeze({
-    address: 'Address', program: 'Program', state: 'State', last: 'Last call', calls: 'Calls', projects: 'Projects',
+    address: 'From', program: 'Program', state: 'State', last: 'Last', calls: 'Calls', projects: 'Projects',
   }),
   clientStates: Object.freeze({ connected: 'connected', not: 'not connected', wrong: 'wrong token' }),
   never: 'never',
@@ -82,6 +102,9 @@ export const WORDS = Object.freeze({
     key: 'Key needed',
   }),
 });
+
+// A count with its noun in the right number: counted(1, 'call') is 1 call, counted(3, 'call') is 3 calls.
+export const counted = (n, name) => `${n} ${n === 1 ? WORDS.nouns[name].slice(0, -1) : WORDS.nouns[name]}`;
 
 // Every text of the list, one by one.
 export function allWords(list = WORDS) {

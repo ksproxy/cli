@@ -345,7 +345,7 @@ test('an ssh login with a saved password: its name and source, never the passwor
   assert.equal(await stopWith(run), 0);
 });
 
-test('without --web nothing is computed: the store is not asked for its names and the page is never opened', LIMIT, async () => {
+test('without --view nothing is computed: the store is not asked for its names and the page is never opened', LIMIT, async () => {
   const w = await world({ agn: [target('a1', { tokenEnv: 'VAR_TOK' })], env: { VAR_TOK: VALUES.env } });
   const page = fakePage();
   let calls = 0;
@@ -371,7 +371,7 @@ test('--all-projects: each project tells its secrets, the one store is told once
   const page = fakePage();
   const proc = fakeProcess();
   proc.stderr.isTTY = true;
-  const done = main(['start', '--all-projects', '--all', '--web'], w.env, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
+  const done = main(['start', '--all-projects', '--all', '--view'], w.env, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
   await waitFor(() => (proc.stdout.text.match(/Leave this running/g) ?? []).length >= 2, 20000, 'every project to be ready');
   const told = page.sent.filter((line) => line.secrets !== undefined).map((line) => [line.secrets.project, line.secrets.items.map((i) => i.name)]);
   assert.deepEqual(told.sort(), [['ops', ['OPS_TOK']], ['shop', ['SHOP_TOK']]]);
@@ -468,7 +468,7 @@ test('--all-projects: a page whose send throws at the store line changes nothing
     },
     close() {},
   });
-  const done = main(['start', '--all-projects', '--all', '--web'], w.env, { process: proc, openPage, limits: { followMs: 50 } });
+  const done = main(['start', '--all-projects', '--all', '--view'], w.env, { process: proc, openPage, limits: { followMs: 50 } });
   await waitFor(() => proc.stdout.text.includes('Leave this running'), 20000, 'the project to be ready');
   proc.emit('SIGINT');
   assert.equal(await done, 0);

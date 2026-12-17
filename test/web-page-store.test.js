@@ -233,14 +233,24 @@ test('100,000 lines held back keep at most MAX_ROWS waiting, pending keeps count
   assert.equal(store.lists.size, 1);
 });
 
-test('older rows are kept over the cap: the newest go instead', () => {
+test('a full tab takes no older rows and keeps its newest ones; a tab with room takes only what fits, the newer ones first, and then has no older lines', () => {
   const store = newStore();
   for (let n = 0; n < MAX_ROWS; n += 1) apply(store, log(n + 10_000, (n + 10_000) * 1000));
   release(store, 0, false);
+  const newest = store.rows[0].at;
   addOlder(store, 'shop', [log(1), log(2)]);
   assert.equal(store.rows.length, MAX_ROWS);
-  assert.deepEqual(store.rows.slice(-2).map((r) => r.at), ['1:1:2', '1:1:1']);
-  assert.notEqual(store.rows[0].at, `1:1:${MAX_ROWS + 9999}`);
+  assert.equal(store.rows[0].at, newest);
+  assert.ok(!store.rows.some((r) => r.at === '1:1:1'));
+  assert.ok(store.noOlder.has('shop'));
+  // Room for one: the newer of two older lines fits, and then the tab is full.
+  const part = newStore();
+  for (let n = 0; n < MAX_ROWS - 1; n += 1) apply(part, log(n + 10_000, (n + 10_000) * 1000));
+  release(part, 0, false);
+  addOlder(part, 'shop', [log(1), log(2)]);
+  assert.equal(part.rows.length, MAX_ROWS);
+  assert.equal(part.rows.at(-1).at, '1:1:2');
+  assert.ok(part.noOlder.has('shop'));
 });
 
 test('the paths line is kept as nodePath and binPath, and the text of Agents uses them only when asked', () => {
@@ -278,4 +288,38 @@ test('a line that comes twice, as when an inventory file vanishes and returns, s
   assert.deepEqual(store.rows.map((r) => r.command), ['c3', 'c2', 'c1']);
   addOlder(store, 'shop', [log(0), log(0), log(1)]);
   assert.deepEqual(store.rows.map((r) => r.command), ['c3', 'c2', 'c1', 'c0']);
+});
+
+test('the width of the Name column is the longest name that went into the rows: it grows, and never shrinks', () => {
+  const store = newStore();
+  assert.equal(store.nameWidth, 4);
+  const named = (n, name) => ({ ...log(n, n * 1000), name });
+  apply(store, named(1, 'ab'));
+  // A line that waits changes nothing: the width moves with the rows that need it.
+  assert.equal(store.nameWidth, 4);
+  release(store, 0, false);
+  assert.equal(store.nameWidth, 4);
+  apply(store, named(2, 'billing/billing-db'));
+  assert.equal(store.nameWidth, 4);
+  release(store, FLUSH_MS, true);
+  assert.equal(store.nameWidth, 4);
+  release(store, FLUSH_MS, false);
+  assert.equal(store.nameWidth, 18);
+  // A shorter name, a row that goes away, and Older do not shrink it; an older and longer name grows it.
+  apply(store, named(3, 'web1'));
+  release(store, FLUSH_MS * 2, false);
+  assert.equal(store.nameWidth, 18);
+  apply(store, unlog(2));
+  release(store, FLUSH_MS * 4, false);
+  assert.equal(store.nameWidth, 18);
+  addOlder(store, 'shop', [named(0, 'x'.repeat(30))]);
+  assert.equal(store.nameWidth, 30);
+  addOlder(store, 'shop', []);
+  assert.equal(store.nameWidth, 30);
+  // Pause and Resume: the lines go in at once and the width follows.
+  toggle(store, 0);
+  apply(store, named(9, 'y'.repeat(40)));
+  assert.equal(store.nameWidth, 30);
+  toggle(store, 0);
+  assert.equal(store.nameWidth, 40);
 });

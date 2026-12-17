@@ -144,7 +144,7 @@ project shop
 - **Each session has its own control socket** for `ksproxy reconnect`, `s/ctl-sock` in its own state folder, also when one `start` runs several projects. A reconnect of a target of one project closes and opens nothing of another project. When one session stops, its control socket closes; the control socket of a session of another `start` still answers. See [RECONNECT.md](RECONNECT.md).
 - **The same target name in two running projects needs `--project`.** `ksproxy reconnect web1` without `--project` is refused when more than one running session selects a target named `web1`: `web1 is in more than one running project (ops, shop): add --project NAME`, and nothing is sent. `ksproxy reconnect --project shop web1` connects only `web1` of `shop` again.
 - **`ksproxy --interactive`** shows every project, its targets and its log on one screen, and starts, stops and reconnects from it: see [INTERACTIVE.md](INTERACTIVE.md).
-- **`ksproxy start --web`** adds a page in your browser, only on this machine, that shows the projects of this machine, each with its word (`running here`, `stopped` and so on), its targets and its logs: see [WEB-PAGE.md](WEB-PAGE.md).
+- **`ksproxy start --view`** adds a page in your browser, only on this machine, that shows the projects of this machine, each with its word (`running here`, `stopped` and so on), its targets and its logs: see [WEB-PAGE.md](WEB-PAGE.md).
 - **`ksproxy log --project shop`** shows the log of that project. Without `--project` it shows the default log.
 - **`ksproxy check --project shop ssh web1 uptime`** reads the file of that project. There `--project` must come before the kind.
 

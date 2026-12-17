@@ -1,15 +1,17 @@
-# The web page: `ksproxy start --web`
+# The web page: `ksproxy start --view`
 
 ```
-ksproxy start --all-projects --all --web
+ksproxy start --all-projects --all --view
 ```
 
-`--web` gives you a page in your browser. It shows your projects, their targets, the logs as they grow, the secrets by name, and the text that connects an agent. It only shows and copies. It has no button that acts. This page says how to open it, what it shows, what it never shows and how it stays safe.
+`--view` gives you a page in your browser. It shows your projects, their targets, the logs as they grow, the secrets by name, and the text that connects an agent. It only shows and copies. It has no button that acts. This page says how to open it, what it shows, what it never shows and how it stays safe.
 
 **Contents**
 
 - [How to open it](#how-to-open-it)
-- [The five screens](#the-five-screens)
+- [The six screens](#the-six-screens)
+- [Commands](#commands)
+- [Theme](#theme)
 - [The log table](#the-log-table)
 - [What is not on the page](#what-is-not-on-the-page)
 - [How it stays light and apart](#how-it-stays-light-and-apart)
@@ -18,10 +20,10 @@ ksproxy start --all-projects --all --web
 
 ## How to open it
 
-Add `--web` to `ksproxy start`. It works with every other option, such as `--all-projects`, `--listen` and `--log-format json`:
+Add `--view` to `ksproxy start`. It works with every other option, such as `--all-projects`, `--listen` and `--log-format json`:
 
 ```text
-$ ksproxy start --all-projects --all --web
+$ ksproxy start --all-projects --all --view
 Web page: http://127.0.0.1:52144/#k=4fa9...   (only on this machine, ends with this start)
 ```
 
@@ -30,49 +32,71 @@ Copy the address into your browser. The line comes on standard error, before the
 - **Only on this machine.** The page listens on `127.0.0.1`, on a free port.
 - **The key is the part after `#`.** It is new for each start. Without it the page shows no data.
 - **It ends with this start.** When `start` ends, the page ends. Run `start` again and open the new address.
-- **It needs a terminal.** When standard error is no terminal, `start` says `--web needs a terminal` and ends with exit code 1, since the address would stand in a file.
+- **It needs a terminal.** When standard error is no terminal, `start` says `--view needs a terminal` and ends with exit code 1, since the address would stand in a file.
 
 | Typed | Answer |
 | --- | --- |
-| `ksproxy start ... --web` | The line above, then the usual start. |
-| `ksproxy start --web=anything` | The error of an unknown option, exit code 2. |
-| `ksproxy doctor --web` | The error of an unknown option, exit code 2. |
-| `ksproxy portforward --web` | `--web is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`, exit code 2. |
-| `ksproxy --interactive` | No `--web`: it takes no options. See [INTERACTIVE.md](INTERACTIVE.md). |
+| `ksproxy start ... --view` | The line above, then the usual start. |
+| `ksproxy start --view=anything` | The error of an unknown option, exit code 2. |
+| `ksproxy doctor --view` | The error of an unknown option, exit code 2. |
+| `ksproxy portforward --view` | `--view is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`, exit code 2. |
+| `ksproxy --interactive` | No `--view`: it takes no options. See [INTERACTIVE.md](INTERACTIVE.md). |
 
 When the page cannot start, or says nothing for 5 seconds, `start` prints `WARN the web page could not start: REASON` and goes on. When the page ends by itself, it prints `WARN the web page has ended` and goes on. It does not start the page again. When `start` ends by itself (an error, or nothing was opened), the tab says it has no connection and keeps trying; the page ends with `start`.
 
-## The five screens
+## The six screens
 
 | Screen | What it shows |
 | --- | --- |
-| Overview | What needs you (a target that is down or skipped, a missing secret, a token that ends soon), each target with its calls of the last 10 minutes, the logs, the projects, the port forwards, and the listener with its clients when there is one. |
-| Targets | One target: name, kind, state and since when, its description, its settings, calls for each hour, each rule with the calls it allowed or denied, its logs, and the names of its secrets. Port forwards are a group of their own. |
+| Overview | What needs you (a target that is down or skipped, a missing secret, a token that ends soon). The left column holds the projects (name, state word, a dot for each target with a tooltip `name state`, and `5 targets`), then the port forwards and the listener with its clients when there is one. The main area, at full width, holds each target with its calls of the last 10 minutes and the logs. |
+| Targets | The left column holds the search, the list of the targets (with their kind icons) and, under it, the rules (each with the calls it allowed or denied), the settings and the secret links of the chosen target. The main area, at full width, holds the target: name, kind, state and since when, its description, calls for each hour and its logs. Port forwards are a group of their own in the list. The heading says `● 6 UP  ○ 1 DOWN`, `3 projects`, `114 calls` and `13 denied`. |
 | Logs | Calls for each minute, the log table, search, filters, Pause and Resume. |
-| Secrets | The names of the secrets, which target uses each, where it comes from (variable, command, store or question), since when, and whether it is set, missing or not used. |
+| Secrets | The names of the secrets, which target uses each, where it comes from (variable, command, store or question), since when (in your local time, such as `15 Dec 14:03`, with the year only when it is not this year; the whole time is the tooltip), and whether it is set, missing or not used. The heading says `3 secrets` and, when some are missing, `1 missing` in red. |
 | Agents | The text to connect an agent, and a table of the agents over the network. |
+| Commands | Every command and option that `ksproxy --help` lists, with its syntax, what it does, its options and examples to copy. The heading says `25 commands`. See [Commands](#commands). |
+
+**Headings with counts.** A count is a number with its noun, such as `114 calls`, in the muted colour, on the line of the heading. A count above 0 that needs care (`denied`, `down`, `missing`) is in colour; 0 never is. Logs, Overview and Agents have no counts. Commands counts the commands that match its filter.
+
+**No narrow right column.** On every screen the main area has the full width. On a phone, Overview shows the projects, then the lanes and the log, then the port forwards and the listener; Targets shows the list, then the target, its calls and its log, then the rules and the settings.
 
 **Settings and rules** are the same as on the [interactive screen](INTERACTIVE.md#what-a-target-shows): the names of the inventory, such as `readOnly` and `maxOutputKiB`.
 
 **A project** has the words of the CLI: `running here`, `running elsewhere`, `stopped` and so on ([the words for a session](INTERACTIVE.md#the-words-for-a-session)).
 
-**Secrets** are found with the search by name, target, project and source. A value never reaches the page. For a project that another terminal runs, the page does not know the source and date: it says `not known here`.
+**Secrets** are found with the search by name, target, project and source; the filters State and Project stand in one box with a funnel, and there is no Clear button. A value never reaches the page. A secret that you open shows the commands to set it, to reconnect its target and to forget it, each with a copy icon. For a project that another terminal runs, the page does not know the source and date: it says `not known here`.
 
-**Agents** has three choices: Program (Claude Code or JSON), Machine (this one or another) and Projects. Under them stands the text to copy, the same that `ksproxy mcp-template` prints. The page never has the token, so the text for another machine holds the word `TOKEN`. **Check** shows the result of `list_targets` as a `LIST` line. **Full paths** puts the paths of `node` and of `ksproxy` into the text, so that it needs no `PATH`. The table Network shows each address of `--listen` with its program, state, last call, calls and projects. A wrong token shows as the state `wrong token`. A project without `--listen` shows as `default not listening`.
+**Agents** has three choices: Program (Claude Code or JSON), Machine (this one or another) and Projects. Under them stands the text to copy, the same that `ksproxy mcp-template` prints. The page never has the token, so the text for another machine holds the word `TOKEN`. **Check** (an icon and its word) shows its result as a sentence at the right of the buttons: nothing before you press it, then `Waiting for list_targets from the agent…`, and, when a `LIST` line that came after the press exists, `Seen: LIST 14:02:17` in green. **Full paths** is a switch (it shows on or off) that puts the paths of `node` and of `ksproxy` into the text, so that it needs no `PATH`. Each project in the choice has a dot: filled when the project runs in this `start`, empty when it does not. The table Network shows each address of `--listen` with its program, state, last call, calls and projects. A wrong token shows as the state `wrong token`. A project without `--listen` shows as `default not listening`.
+
+## Commands
+
+The Commands screen (`#/commands`, the last entry of the menu, with a terminal icon beside its word) is a read-only help in the page. It lists every command and option that `ksproxy --help` lists, in groups: Set up (`init`), Run (`start`, `doctor`, `portforward`, `status`, `list`, `reconnect`, `check`), Log (`log`), Agents (`mcp`, `mcp-template`, `--interactive`), Network (`token`, `token revoke`, `start ... --listen`), Secrets (`secrets`, `secrets set`, `secrets forget`) and Global options (`--help`, `--version`, `--project`). The page itself opens with `start --view`.
+
+- **One section for each command.** It has one plain sentence, the syntax (the line of the help, on one line) in a code block, the options with one sentence each, and one or two examples. The kind flags of `start` (`--ssh`, `--kube`, `--pg` and the rest) stand in one small table with the icon of each kind; `check` has the same table with the names of the kinds. The two `--log-format` entries list their fields (`{time}`, `{date}`, `{kind}`, `{project}`, `{target}`, `{name}`, `{status}`, `{duration}`, `{command}`) and the word `json`.
+- **Copy, never run.** The syntax and each example have a copy icon (an icon button, 44 by 44 pixels, with a name and a tooltip). The text goes to your clipboard; the page never runs anything.
+- **The filter.** The field at the top narrows the list as you type. It looks in the name, the syntax, the flags and the text of each command, as plain text in any case (a sign such as `.` or `*` is only a sign). The heading counts what is left (`3 commands`), and when nothing is left the screen says `No commands`. The key `/` goes to the field and Escape empties it.
+- **Examples use only placeholder names:** `web1`, `db1` and the loopback address, never a host of yours.
+
+The text of the screen lives in `src/web/page/commands.js`. A test compares it with the help text of `test/golden/usage.txt`, the kind flags with the kinds of `src/kinds`, and the log fields with `src/log-format.js`, so that a command that the help gains or loses has to change there too.
+
+## Theme
+
+The button at the right of the top bar has three states: **System** (a monitor; the page follows the light or dark setting of your system, which is the default), **Light** (a sun) and **Dark** (a moon). A click goes to the next one. Light and Dark set `data-theme` on the page, which Pico and our colours follow. The choice is kept in one cookie, `ksproxy-theme`, with the word `light` or `dark` (System removes it): the address of the page has a new port at each start, so a storage of the page would forget it, and a cookie ignores the port. The cookie lasts one year, is `SameSite=Strict`, and ksproxy never reads it. A script file in the head (`theme-init.js`, not inline, so the headers stay as they are) sets the theme before the first draw, so the page does not flash. Other programs of the machine that use `127.0.0.1` can see the cookie; it holds nothing but the theme.
 
 ## The log table
 
-The table on Overview, Logs and the screen of a target is the line of `ksproxy log`, column for column: Time, Kind, Name, Status, Duration and Command. A refused call shows its reason behind the command, as in the terminal.
+The table on Overview, Logs and the screen of a target is the line of `ksproxy log`, column for column: Time, Kind, Name, Status, Duration and Command. A refused call shows its reason behind the command, as in the terminal. The Kind column has the icon of the kind and its short label (`pg`, `kube`, `fwd`); the tooltip is the full name (`postgres`, `kubernetes`, `port forward`). The icons are the page's own drawings, one for each kind; a label without one gets a plain box.
 
 - **It stands still.** It has a fixed size. More records scroll inside it, below a header row that stays. Nothing moves or flashes when a record comes.
+- **The whole line.** The page cuts no cell and writes no `…`. Time, Kind, Status and Duration have a fixed width; Name and Command are as wide as their longest text, on one line. The box scrolls sideways and down, and the header row stays on top both ways. On a phone the whole table scrolls sideways, with Time and Kind first. The page process sends the command up to 3,500 characters (a longer one ends in `…`, cut at a character); the click on a row reads the whole record.
 - **New records come together,** at most once every 2 seconds. While you have scrolled down, or the pointer or the focus is in the table, they wait. The button counts them, for example `Resume, 12`.
+- **Icons, not buttons with text.** The search is a field with a magnifier. The filters stand in one box with a funnel and hold three choices, Project, Name and Status, each with a chevron. **Pause** is two bars; while the table is paused or lines wait it is a play icon with their number, at the same width. Copy is the copy icon (and the word JSON beside it for the record as JSON). Every icon button has a name and a tooltip (`Pause`, `Resume, 12`, `Copy`, `Copy JSON`, `Search`, `Filter`), is at least 44 by 44 pixels, shows a focus outline and takes the colour of the text, light or dark.
 - **Pause** holds the table still and counts what comes. **Resume** lets it in.
-- **Search** is a search for plain text. The key `/` goes to it. A sign of a regular expression is only a sign.
-- **Filters** have the names of the columns: Project, Name and Status. **Clear** empties the search and the filters.
-- **Older** reads the lines before the first one shown.
-- **A click on a row** shows the whole record: the full command, the rule, the reason and the sizes.
+- **Search** is a search for plain text. The key `/` goes to it. A sign of a regular expression is only a sign. There is no Clear button: **Escape** in the field empties the search.
+- **Filters** have the names of the columns: Project, Name and Status. The first choice of a filter is its name and means all: choose it to empty that filter. Each is the page's own dropdown (no native select): a button that shows the choice, and a list under it. **Arrow Down** or **Arrow Up** opens it, the arrows, **Home** and **End** move, **Enter** or **Space** chooses, **Escape** closes it, **Tab** leaves it, and letters jump to the option that begins with them (letters typed within half a second go together). A click on an option chooses it, and a click outside closes the list.
+- **Pages, 100 lines each,** stand under every table (Overview, Logs and the screen of a target): an icon button for the previous page, the dropdown `Page 2`, an icon button for the next page, and at the right the range, such as `101–200 of 250`. Page 1 is the newest. The total is the lines this tab holds so far. The next button on the last page held reads older lines from the log file; when no older line exists it is off. While you are on page 1, new lines come as before. While you are on page 2 or later the rows do not move: the new lines are only counted, in a small pill on the dropdown, `+12`, whose tooltip says `12 new lines are on page 1`, and the total grows. Page 1 shows them. The search and the filters apply to all the lines held and then give pages; a change of either goes back to page 1.
+- **A click on a row** opens its detail in a popup, on every screen that has the table (Overview, Logs and the screen of a target) and for every kind of line: a call, OPENING, UP, READY, DOWN, WARN, STARTED. The popup is a dialog of the browser: it is as wide as 960 pixels or 92% of the screen, at most 85% of the height, the long text scrolls inside it, and on a phone it fills the screen. The page behind it keeps its place and the table does not move (new lines wait until it closes). Its head shows the status in its colour, the duration, the time and a close button (the X). Then come the kind icon, the kind and the name. The dark block holds only the command, wrapped, with two icon buttons at its right edge, one above the other. The upper one is **Pretty format** (an icon of lines of text); it is on when the popup first opens, and the command is laid out: SQL (postgres, mysql, sqlite) by clause, and JSON bodies (http, elasticsearch, mongodb) indented. Only white space changes, and never inside a string, a quoted name or a comment. A click turns it off and shows the command as it was run; the button keeps its name and tells its state with `aria-pressed`. The choice stays while the page is open (for other lines and other screens) and is forgotten when the page is loaded again. The button is not shown when there is nothing to lay out (other kinds, or a command that is already laid out). The table row always shows the line as it was logged. The copy icon (**Copy what is shown**) copies exactly the text in the block. Below it, one line each: the rule, the size (`out 37B, err 0B`), the reason, the reviewer and where it came from; and the button JSON, which copies the record as JSON, with the command as it was run. The popup shows the cells of the line at once, and the whole record when it is read; a line that the server has no record of shows its cells, never nothing. **Enter** or **Space** on a focused row opens it too. It closes with **Escape**, with the X, or with a click on the dark area outside it; the focus goes back to the row. While it is open, **Tab** stays inside it.
 
-The page process keeps the last 2,000 lines, and a tab keeps up to 4,000 rows. Older lines are read again from the log file with Older.
+The page process keeps the last 2,000 lines, and a tab keeps up to 4,000 rows. Older lines are read again from the log file by the next page.
 
 ## What is not on the page
 
@@ -82,7 +106,7 @@ The page process keeps the last 2,000 lines, and a tab keeps up to 4,000 rows. O
 - **The warnings of `ksproxy check` are not on it.**
 - **Ports of a separate `ksproxy portforward`** show only through their log lines (`OPEN`, `CLOSED`).
 - **No reviewer.** The page does not show the settings of the reviewer: which model reviews, or with what key. Its log lines are shown.
-- **The one case where paths go to the page:** the paths of `node` and of `ksproxy`. The `paths` line goes in the first picture to every tab, and the browser keeps it; only the showing of them on the Agents screen depends on the toggle Full paths. See [SECURITY.md](../SECURITY.md#what-the-web-page-changes).
+- **The one case where paths go to the page:** the paths of `node` and of `ksproxy`. The `paths` line goes in the first picture to every tab, and the browser keeps it; only the showing of them on the Agents screen depends on the switch Full paths. See [SECURITY.md](../SECURITY.md#what-the-web-page-changes).
 
 ## How it stays light and apart
 
@@ -97,9 +121,10 @@ The page process keeps the last 2,000 lines, and a tab keeps up to 4,000 rows. O
 ## Safety
 
 - **Only `127.0.0.1`.** The page listens on no other address.
-- **A key for each start.** It is 32 random bytes in hex. The browser keeps it for that tab and sends it in a header. There is no cookie.
+- **A key for each start.** It is 32 random bytes in hex. The browser keeps it for that tab and sends it in a header. The key is in no cookie. The page sets one cookie, `ksproxy-theme`, only when you choose Light or Dark (see Theme below); it holds that word and nothing else.
 - **Host and Origin are checked.** A request with another `Host`, or from the page of another site, gets 403. Another method than GET gets 405.
 - **The text of an agent is only text.** A command, a name or a reason can hold HTML. The page sets every text as text and never parses it, and its headers (a content security policy with `default-src 'none'`) forbid any other script or style.
+- **The look is Pico CSS,** a style sheet that is a file of the package (`src/web/page/vendor/pico.min.css`, version 2.1.1, MIT licence, with its licence text next to it in `PICO-LICENSE.txt`). It is served as one more fixed file of the page, loads nothing, and has no `data:` images, because the headers allow none. The page process serves no other file of that folder.
 - **The key can be seen** in your terminal and in the history of your browser. See [SECURITY.md](../SECURITY.md#what-the-web-page-changes) for the rest.
 
 ## Limits

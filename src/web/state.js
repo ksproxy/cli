@@ -26,7 +26,7 @@ import {
   UNKNOWN_KIND, UNKNOWN_NAME, countCall, countsOf, feedTally, newCounts, newTally, ruleOf,
 } from './tally.js';
 
-// The state of the web page of ksproxy start --web: what it reads of the files that start and ksproxy mcp write anyway,
+// The state of the web page of ksproxy start --view: what it reads of the files that start and ksproxy mcp write anyway,
 // what start told it, and what of it may leave the process. makeState(env) gives:
 //   open(onChange)  starts to read: the projects and their logs at once, then the logs every FOLLOW_MS and the sessions
 //                   and the listener every SESSION_MS. Each change goes to onChange as a line, all of one read together.
@@ -61,7 +61,8 @@ import {
 //       the cells of logFields of an entry after bare; at its place device:inode:offset; color green, yellow, red or
 //       null; command cut to CELL_MAX, cut says so
 //   {t:'unlog', project, at}                                       the STARTED line of a call that has ended goes
-//   {t:'record', project, at, ...the cells, command whole, detail:{...}}   only as the answer of record
+//   {t:'record', project, at, ...the cells, command whole and bare, detail:{...}}   only as the answer of record; bare: with
+//       no from before it and no rule, size, reason or review after it (detail holds those as fields)
 // The picture is hello, projects, then for each project its project, target, forward and secrets lines, remembered,
 // listener, paths, the counts and the log lines, oldest first. Changes are lines of the same types, unlog too: a project,
 // target, forward, secrets, remembered, listener or hello line whose JSON did not change is not sent again; a counts line
@@ -124,10 +125,10 @@ function dropStart(ring, project, callId) {
 }
 
 // The cells of an entry after bare, or null for one that gives no line.
-function cellsOf(entry, name, verbose) {
+function cellsOf(entry, name, verbose, plain = false) {
   try {
     return logFields(bare(entry), {
-      project: name, several: true, verbose,
+      project: name, several: true, verbose, plain,
     });
   } catch {
     return null;
@@ -452,7 +453,7 @@ export function makeState(env, {
     const entry = entryAt(fileOf(project), at);
     if (entry === null) return null;
     const shown = bare(entry);
-    const cells = cellsOf(shown, projectName(project), true);
+    const cells = cellsOf(shown, projectName(project), true, true);
     return cells === null ? null : recordLine({
       project, at, cells, entry: shown,
     });

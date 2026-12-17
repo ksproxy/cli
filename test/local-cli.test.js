@@ -43,7 +43,7 @@ async function cli(args, env) {
 
 test('help lists --local and the flag of every kind for check', async () => {
   const r = await cli(['--help'], {});
-  assert.ok(r.stdout.includes('start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]'), r.stdout);
+  assert.ok(r.stdout.includes('start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--view]'), r.stdout);
   assert.ok(r.stdout.includes('  check [--project NAME]\n        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>\n        <name> <command...>\n'), r.stdout);
 });
 

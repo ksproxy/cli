@@ -997,9 +997,9 @@ function ensureStateDir(env, project) {
 
 export const WEB_NO_MODULE = 'the page module did not load';
 export const WEB_NO_START = 'the page did not start';
-// Opens the page of --web, once, for start or startMany: the line of its address through say, or the WARN of why it
+// Opens the page of --view, once, for start or startMany: the line of its address through say, or the WARN of why it
 // could not start; null then. open is host.openPage of a test, else the real one, which is loaded only here, so that a
-// start without --web never loads it. stopped() tells whether a stop was asked: the page that ends by itself says so
+// start without --view never loads it. stopped() tells whether a stop was asked: the page that ends by itself says so
 // then no more. stop, when given, is a promise that ends with a stop: the wait for the address then ends with it and
 // the page, when it comes, is closed, and the wait is aborted (the signal of openPage). Nothing here throws or leaves a
 // rejection: a module that does not load, and an opener that throws or rejects, are the WARN with WEB_NO_MODULE or
@@ -1090,8 +1090,8 @@ export async function start(options, startEnv = process.env, host = {}) {
   let closeReason = null;
   let wake;
   const stopRequested = new Promise((resolve) => { wake = resolve; });
-  // The page of --web: the one startMany opened and gave in host.webPage (null when it did not open), else, with
-  // options.web, the one this start opens in the run; null without --web. ownsWeb: this start ends it.
+  // The page of --view: the one startMany opened and gave in host.webPage (null when it did not open), else, with
+  // options.web, the one this start opens in the run; null without --view. ownsWeb: this start ends it.
   let web = host.webPage ?? null;
   const ownsWeb = options?.web === true && host.webPage === undefined;
   // ctx.signal of each open: it fires when a stop is asked, so that an open that waits can end.
@@ -1583,7 +1583,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     // The project of this run, or null. A value that breaks the rule throws here, before any file is read or written:
     // the run rejects and start rejects with it.
     const project = projectOf(env);
-    // The page of --web hears where each secret of this start came from: only names, sources and dates (origins of the
+    // The page of --view hears where each secret of this start came from: only names, sources and dates (origins of the
     // sources, never a value), the user-name variables of the targets left out. Each line holds every name told so far,
     // a later origin of a name (a reconnect) replacing the earlier one. Nothing is computed without a page.
     const toldOrigins = new Map();
@@ -1671,7 +1671,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
     emptyDirectory(socketDir);
 
-    // The page of --web: after the arguments and the inventory are accepted, before the picker and the first question.
+    // The page of --view: after the arguments and the inventory are accepted, before the picker and the first question.
     if (ownsWeb) {
       web = await openWebPage({
         env, open: host.openPage, say, stopped: () => stopping, stop: stopRequested,

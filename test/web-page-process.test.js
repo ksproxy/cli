@@ -6,7 +6,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { PAGE_DIR, PAGE_TYPES, pageFiles, runPage } from '../src/web/page-process.js';
+import { PAGE_DIR, PAGE_TYPES, VENDOR_FILE, pageFiles, runPage } from '../src/web/page-process.js';
 import { startPage } from '../src/web/server.js';
 import { makeState } from '../src/web/state.js';
 import { tempDir } from './temp.js';
@@ -139,6 +139,16 @@ test('pageFiles: the files of the folder with a known type; a placeholder withou
   assert.deepEqual(Object.keys(files).sort(), ['app.js', 'icon.svg', 'index.html', 'style.css']);
   assert.equal(files['style.css'].type, PAGE_TYPES['.css']);
   assert.equal(String(files['index.html'].body), '<p>x</p>');
+  // The one file of vendor/ that is served, under its path; the others of that folder are not.
+  fs.mkdirSync(path.join(dir, 'vendor'));
+  fs.writeFileSync(path.join(dir, 'vendor', 'other.css'), 'p{}');
+  fs.writeFileSync(path.join(dir, 'vendor', 'pico.min.css'), 'a{}');
+  const withVendor = pageFiles(dir);
+  assert.deepEqual(Object.keys(withVendor).sort(), ['app.js', 'icon.svg', 'index.html', 'style.css', VENDOR_FILE]);
+  assert.equal(withVendor[VENDOR_FILE].type, PAGE_TYPES['.css']);
+  assert.equal(String(withVendor[VENDOR_FILE].body), 'a{}');
+  assert.equal(VENDOR_FILE, 'vendor/pico.min.css');
+  assert.ok(pageFiles()[VENDOR_FILE].body.length > 10000);
   const none = pageFiles(path.join(dir, 'missing'));
   assert.deepEqual(Object.keys(none), ['index.html']);
   assert.equal(none['index.html'].type, 'text/html; charset=utf-8');

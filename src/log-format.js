@@ -11,7 +11,7 @@ import { clip } from './text.js';
 // so a value that holds a brace is never read as a field.
 
 const FLAG = '--log-format';
-const FIELDS = ['time', 'date', 'kind', 'project', 'target', 'name', 'status', 'duration', 'command'];
+export const FIELDS = ['time', 'date', 'kind', 'project', 'target', 'name', 'status', 'duration', 'command'];
 const FIELD_LIST = `the fields are ${FIELDS.slice(0, -1).map((field) => `{${field}}`).join(', ')} and {${FIELDS.at(-1)}}`;
 // The width that a field is padded to when another field follows it; project, target and name get theirs from
 // setNames, and command is never padded. duration is set to the right.
