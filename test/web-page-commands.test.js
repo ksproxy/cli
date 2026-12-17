@@ -146,7 +146,7 @@ test('every text of commands.js and every example holds no real-looking host: on
     }
   }
   // The scan itself: a real-looking host, an address and a name with two dots are found; the placeholders are not.
-  assert.deepEqual(strangers('ssh web1.corp.net 10.0.0.5 api.internal'), ['web1.corp.net', '10.0.0.5', 'api.internal']);
+  assert.deepEqual(strangers('ssh web1.corp.test 10.0.0.5 api.internal'), ['web1.corp.test', '10.0.0.5', 'api.internal']);
   assert.deepEqual(strangers('web1 db1 bastion1 web1.example.com example.com 192.0.2.7 127.0.0.1 cert.pem x.json'), []);
   assert.deepEqual(strangers('192.0.20.1 example.com.evil.net'), ['192.0.20.1', 'example.com.evil.net']);
 });
