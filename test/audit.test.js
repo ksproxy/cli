@@ -63,16 +63,16 @@ test('appendAudit keeps a supplied ts', () => {
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).ts, '2026-01-01T00:00:00.000Z');
 });
 
-test('appendAudit caps short and message at 120 characters and keeps the older caps', () => {
+test('appendAudit caps short at 120 characters, message at 2000, and keeps the older caps', () => {
   const dir = tempDir('ks-audit-');
   const file = path.join(dir, 'audit.log');
   appendAudit(file, {
     event: 'call', target: 'x'.repeat(200), command: 'c'.repeat(5000), reason: 'r'.repeat(900),
-    short: 's'.repeat(500), message: 'm'.repeat(500),
+    short: 's'.repeat(500), message: 'm'.repeat(2500),
   });
   const entry = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(entry.short.length, 120);
-  assert.equal(entry.message.length, 120);
+  assert.equal(entry.message.length, 2000);
   assert.equal(entry.target.length, 64);
   assert.equal(entry.command.length, 2000);
   assert.equal(entry.reason.length, 500);

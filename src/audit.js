@@ -16,7 +16,7 @@ export function clipEntry(entry) {
   }
   if (typeof out.reason === 'string') out.reason = clip(out.reason, 500);
   if (typeof out.short === 'string') out.short = clip(out.short, 120);
-  if (typeof out.message === 'string') out.message = clip(out.message, 120);
+  if (typeof out.message === 'string') out.message = clip(out.message, 2000);
   if (typeof out.description === 'string') out.description = clip(out.description, 200);
   return out;
 }

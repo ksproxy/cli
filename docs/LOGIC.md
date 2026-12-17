@@ -2323,7 +2323,7 @@ This diagram shows how one entry is clipped and appended.
 
 ```mermaid
 flowchart TD
-    W1["appendAudit of file and entry"] --> W2["clipEntry, a copy: target 64, command 2000, first 50 args at 500 each,<br/>reason 500, short 120, message 120, description 200 characters, using clip"]
+    W1["appendAudit of file and entry"] --> W2["clipEntry, a copy: target 64, command 2000, first 50 args at 500 each,<br/>reason 500, short 120, message 2000, description 200 characters, using clip"]
     W2 --> W3["ts is now unless the entry has its own, append one JSON line, file mode 0600"]
 ```
 

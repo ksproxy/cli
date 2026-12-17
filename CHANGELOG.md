@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A WARN line was cut at 120 characters in the log,** so the web page and `ksproxy log` showed only its start. A `message` of the log is now kept up to 2,000 characters.
+
 ## [0.19.0] - 2026-12-17
 
 ### Added
