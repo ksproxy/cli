@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-17
+
 ### Added
 
 - **The test route of the web page (`ksproxy start --view`):** `POST /api/test` asks the running `start` how a target's own rules decide an input (`try`), decides a line of the log again and compares it with what the line says (`line`), or makes up to 3 allowed and 3 refused example inputs from the rules (`examples`). The answer holds the verdict (`allowed`, `refused`, or `reviewer`, without asking the reviewer), the rule and its index, the reason, and the places in the input that decided; a line keeps the places only when deciding it again agrees with it, else says why (`differs`, `clipped`, `closed`, `kind`, `old`), and takes its rule text from the rules history. A test writes no log entry, runs nothing and changes nothing; it needs the key, an `Origin` of the page, JSON of at most 4 KB, an input of at most 1,000 characters, and runs one at a time, at most 5 a second, within 2 seconds. See [The test route](docs/WEB-PAGE.md#the-test-route).
@@ -21,7 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The test popup of the web page no longer writes the verdict in a sentence (the pill, the tag and the marks say it): only the reason of a `ksproxy check` is shown, and a pressed rule that did not decide gets one short line, `allow[0] decides`. `Kind has no marks` is the tooltip of the info icon only.
 - The popup of a log line no longer shows `Not highlighted: ...` or any click-to-show line: the info icon keeps the reason as its name and tooltip, and only `NAME is not open in this start` stays as a line beside the rule line.
 - The words of the page are counted in the safety test: at most 36 on a screen and 30 in each popup (the Commands sentences are counted apart: at most 20 words each, and no option sentence twice).
-
 - The JSON log now holds the rule's index (`ruleAt`) and the rules version (`rulesVersion`) instead of the rule's text on new lines; the text is in `logs/rules.jsonl` (one file per project, in the state folder).
 - **The Rules panel of the web page (Targets) is Allow and Block:** each a heading that folds, every rule shown whole as a button with its parts marked (`*`, a closing `...`, `regex(...)`), `Everything is allowed` for `"allow": "any"`, and two links under Block (`No rule`, `ksproxy check`) to the denied calls of the target. The counts of calls and the bars are gone. Every panel of the left column of Targets (each project group, Rules, Settings, Secrets) folds by its heading; on a phone Settings and Secrets start closed. The choice is kept in a new cookie, `ksproxy-panels`, which holds panel names and a hash of each project name, lasts one year and is `SameSite=Strict`.
 - The Agents screen of the web page has no Check button any more (and no hint lines under it).
@@ -508,6 +509,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.20.0]: https://github.com/ksproxy/cli/releases/tag/v0.20.0
 [0.19.1]: https://github.com/ksproxy/cli/releases/tag/v0.19.1
 [0.19.0]: https://github.com/ksproxy/cli/releases/tag/v0.19.0
 [0.18.0]: https://github.com/ksproxy/cli/releases/tag/v0.18.0
