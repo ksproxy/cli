@@ -658,8 +658,8 @@ test('json: one object per line, the project first and once, never cut, never co
     project: 'default', ts: TS, event: 'session_start', message: 'm',
   });
   // The entry as the file holds it: cut by clipEntry, the line itself never cut.
-  const long = JSON.parse(shop.line({ ts: TS, event: 'target_down', kind: 'ssh', target: 'web1', message: 'm'.repeat(500) }, { width: 30 }));
-  assert.equal(long.message, `${'m'.repeat(119)}…`);
+  const long = JSON.parse(shop.line({ ts: TS, event: 'target_down', kind: 'ssh', target: 'web1', message: 'm'.repeat(2500) }, { width: 30 }));
+  assert.equal(long.message, `${'m'.repeat(1999)}…`);
   const call = JSON.parse(shop.line({ ...OK, command: 'c'.repeat(3000), target: 't'.repeat(100) }, { width: 30 }));
   assert.equal(call.command.length, 2000);
   assert.equal(call.target.length, 64);
