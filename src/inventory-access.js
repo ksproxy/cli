@@ -150,10 +150,12 @@ export function inspectFiles(files, {
     privateGroup ??= isPrivateGroup(uid, gid, fsModule);
     return privateGroup;
   };
-  const refuse = (key, name, reasons, fixes) => problems.set(key, { path: name, reasons, fixes });
+  // A node is told once, under the first name and the first reasons that were found for it.
+  const refuse = (key, name, reasons, fixes) => problems.set(key, problems.get(key) ?? { path: name, reasons, fixes });
   for (const file of files) {
     let given = path.resolve(file);
     let real;
+    let standsIn = false;
     try {
       real = fsModule.realpathSync(given);
     } catch (err) {
@@ -165,6 +167,7 @@ export function inspectFiles(files, {
       // A file that is not there yet can be made by whoever can write its folder: the nearest folder that is there is held
       // to the rule, with no sticky exemption, since a new name is not an entry that is protected.
       given = nearestFolder(given, fsModule);
+      standsIn = true;
       try {
         real = fsModule.realpathSync(given);
       } catch (inner) {
@@ -184,14 +187,21 @@ export function inspectFiles(files, {
           refuse(name, name, [`cannot be checked: ${err.code ?? err.message}`], []);
           continue;
         }
+        // A node that is checked strictly (the file, or the folder that stands in for it) is told apart from the same node
+        // met as a folder above another file, where a sticky folder of root is fine.
         const key = `${st.dev}:${st.ino}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
+        if (seen.has(`${key}:${i === 0}`)) continue;
+        seen.add(`${key}:${i === 0}`);
         // A link has no mode that counts, but its owner can point it elsewhere, and so can whoever can write its folder
         // (checked as a folder above). Its target is walked too.
         const link = st.isSymbolicLink();
         const { reasons, fixes } = reasonsOf(st, uid, i === 0, name, link, () => groupOk(st));
-        if (reasons.length > 0) refuse(key, name, reasons, fixes);
+        if (reasons.length > 0 && standsIn && i === 0 && at < 2) {
+          // The folder is not the file: its mode is not ours to fix, so the advice is to name another file.
+          refuse(key, name, [...reasons, 'the inventory names a file in it that is not there yet: name a file in a folder that only you can write'], []);
+        } else if (reasons.length > 0) {
+          refuse(key, name, reasons, fixes);
+        }
         if (st.uid === uid) warn = true;
         if (link) {
           try {

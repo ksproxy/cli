@@ -398,8 +398,11 @@ test('a file that the inventory names and that is not there yet: its nearest fol
   // A new name in /tmp can be made by anyone: refused.
   assert.deepEqual(run('/tmp/kh', undefined).refusal, [
     'a file that the inventory names can be changed by other users, so it is not used:',
-    '  /tmp: writable by its group and others; fix: sudo chmod go-w /tmp',
+    '  /tmp: writable by its group and others; the inventory names a file in it that is not there yet: name a file in a folder that only you can write',
   ]);
+  // The same folder met above a file that is there, where the sticky bit is fine, does not hide it.
+  const both = checkNamed([{ extraCaFiles: [{ path: '/tmp/kh-dir/ca.pem' }], ssh: [{ options: ['UserKnownHostsFile=/tmp/kh'] }], kubernetes: [] }], { fsModule: standIn({ ...tree, '/tmp/kh-dir/ca.pem': file(1000, 0o600) }, {}, DEBIAN), uid: 1000, gid: 1000 });
+  assert.deepEqual(both.problems.map(({ path: name }) => name), ['/tmp']);
   // In a folder of yours it is fine, also when several folders are missing.
   assert.deepEqual(run('/tmp/kh-dir/a/b/kh', undefined), { refusal: null, problems: [] });
   // A folder that cannot be resolved is a problem.
