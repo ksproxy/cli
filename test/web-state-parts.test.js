@@ -272,7 +272,7 @@ test('every unmatched refusal of the allowlist has a short that ruleOf knows', (
   for (const short of seen) assert.ok(known.has(short), `an unmatched refusal with the short ${short}: is it a rule or a check?`);
   // A too slow rule is a check of ksproxy (a time limit), so it stays built-in; the two shorts of the lists are no-rule.
   assert.equal(ruleOf({ decision: 'refused', short: known.get('TOO_SLOW_SHORT') }, null, false), 'built-in');
-  for (const short of NO_RULE_SHORTS) assert.ok(seen.includes(`'${short}'`) || /allowlist is empty|not on allowlist/.test(short));
+  for (const short of NO_RULE_SHORTS) assert.ok(seen.includes(`'${short}'`), short);
   // The other two files give these two shorts and no unmatched refusal of their own.
   for (const file of ['kinds/local/index.js', 'kinds/mcp/rules.js']) {
     const body = fs.readFileSync(new URL(file, root), 'utf8');

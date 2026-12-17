@@ -90,6 +90,10 @@ export const searchBox = (field, value, label = WORDS.search) => ['div', { class
     type: 'search', class: 'search', 'data-act': 'search', 'data-field': field, value, title: label, 'aria-label': label,
   }]];
 
+// A chosen value stays in the list also when no loaded line has it (a Rules row of a target sets the filters before its
+// denied lines are held), so the box shows the choice and not its own name.
+const withChosen = (values, chosen) => (chosen === '' || values.includes(chosen) ? values : [...values, chosen]);
+
 // The filters of the page by their field: the name (it is also the first choice, which means all), the choice now, and the
 // values that can be chosen. The three of the log table, and the two of Secrets.
 export function filterChoices({ data, ui }, field) {
@@ -97,8 +101,8 @@ export function filterChoices({ data, ui }, field) {
   const labels = WORDS.filters;
   const choices = {
     project: () => [labels.project, filters.project, data.names],
-    name: () => [labels.name, filters.name, unique(data.rows, 'name')],
-    status: () => [labels.status, filters.status, unique(data.rows, 'status')],
+    name: () => [labels.name, filters.name, withChosen(unique(data.rows, 'name'), filters.name)],
+    status: () => [labels.status, filters.status, withChosen(unique(data.rows, 'status'), filters.status)],
     'secret-state': () => [WORDS.secretColumns.state, secretFilters.state, [WORDS.secret.set, WORDS.secret.missing, WORDS.secret.notUsed]],
     'secret-project': () => [labels.project, secretFilters.project, data.names],
   };

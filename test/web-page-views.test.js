@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { prettyOf } from '../src/web/page/pretty.js';
 import { agentOf, copyOf, hashOf, olderOf, routeOf, tableRows as rowsHeld, secretCommands, secretRows, shownSecrets, sinceOf } from '../src/web/page/views.js';
-import { shownRows } from '../src/web/page/log-table.js';
+import { filterChoices, shownRows } from '../src/web/page/log-table.js';
 import { menuOn } from '../src/web/page/dropdown.js';
 import { clock } from '../src/web/page/views.js';
 import { addOlder } from '../src/web/page/store.js';
@@ -977,4 +977,15 @@ test('the Time cell shows the day before the time for a line that is not from to
   assert.equal(head((ui) => { ui.selected = 'shop 1:1:1'; }), '10:01:07');
   assert.equal(head((ui) => { ui.selected = 'shop 1:1:2'; ui.record = recordOf('shop', '1:1:2', call()); ui.record.time = '10:02:07'; }), '12 Dec 10:02:07');
   assert.equal(head((ui, data) => { ui.selected = 'shop 1:1:2'; ui.record = { ...recordOf('shop', '1:1:2', call()), time: '10:02:07' }; data.rows = []; }), '10:02:07');
+});
+
+test('a filter that no loaded line has stays chosen: the box shows the choice, not its own name', () => {
+  const model = modelOf(oneProject(), '#/logs', (ui) => { ui.filters.name = 'shop/web1'; ui.filters.status = 'DENIED'; });
+  const choices = (field) => filterChoices(model, field);
+  assert.equal(choices('name').value, 'shop/web1');
+  assert.ok(choices('name').values.includes('shop/web1'));
+  assert.ok(choices('status').values.includes('DENIED'));
+  // Nothing chosen adds nothing; a value that is held is not doubled.
+  const plain = modelOf(oneProject(), '#/logs');
+  assert.deepEqual(filterChoices(plain, 'name').values, [...new Set(filterChoices(plain, 'name').values)]);
 });
