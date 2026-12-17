@@ -422,7 +422,7 @@ test('mysql: the server stops a statement at the time limit too, by the name its
     password: 'pw', timeoutMs,
   }).fixedArgs.at(-1);
   const RO = 'SET SESSION TRANSACTION READ ONLY';
-  const ms = (n) => `SET SESSION max_execution_time=IF(@@max_execution_time=0,${n},LEAST(@@max_execution_time,${n}))`;
+  const ms = (n) => `SET SESSION max_execution_time=CAST(IF(@@max_execution_time=0,${n},LEAST(@@max_execution_time,${n})) AS UNSIGNED)`;
   const s = (n) => `SET SESSION max_statement_time=IF(@@max_statement_time=0,${n},LEAST(@@max_statement_time,${n}))`;
   for (const server of ['mysql', 'tidb']) {
     assert.equal(init(server, 60000), `--init-command=SET SESSION sql_select_limit=1000; ${ms(60000)}; ${RO}`, server);

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **mysql:** every call failed with `ERROR 1232` on MySQL and Percona Server since 0.17.0 (`Incorrect argument type to variable 'max_execution_time'`). The time limit is now set as an integer.
+
 ## [0.18.0] - 2026-12-17
 
 ### Added

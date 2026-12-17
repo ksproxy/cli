@@ -198,12 +198,14 @@ const noopAdvice = (target, program, result) => (target.readOnly !== false && re
 // milliseconds, which stops only a SELECT on MySQL and Percona Server, only a statement that reads on TiDB 6.4.0 and
 // later, and every statement on an older TiDB. Each refuses the other's name, and a refused setting would stop every call,
 // so a server that is not known gets none, as before; so does Vitess, which takes the name and does not pass it on.
-// The setting keeps a smaller limit that the owner set on the server or the account; 0 there means none.
+// The setting keeps a smaller limit that the owner set on the server or the account; 0 there means none. On MySQL the
+// LEAST (and so the IF) of an unsigned variable and a number is a DECIMAL, which max_execution_time refuses (ERROR 1232), so it is cast to
+// an integer; max_statement_time is a double and takes the number as it is.
 function serverLimit(server, timeoutMs) {
-  const least = (name, value) => `SET SESSION ${name}=IF(@@${name}=0,${value},LEAST(@@${name},${value}))`;
+  const least = (name, value) => `IF(@@${name}=0,${value},LEAST(@@${name},${value}))`;
   if (timeoutMs === undefined) return [];
-  if (server === 'mariadb') return [least('max_statement_time', timeoutMs / 1000)];
-  return server === 'mysql' || server === 'tidb' ? [least('max_execution_time', timeoutMs)] : [];
+  if (server === 'mariadb') return [`SET SESSION max_statement_time=${least('max_statement_time', timeoutMs / 1000)}`];
+  return server === 'mysql' || server === 'tidb' ? [`SET SESSION max_execution_time=CAST(${least('max_execution_time', timeoutMs)} AS UNSIGNED)`] : [];
 }
 
 // The client with fixed options, the statement glued to --execute= as one argument, the password in the environment.

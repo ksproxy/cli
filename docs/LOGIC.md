@@ -18861,7 +18861,7 @@ flowchart TD
     L5 -->|"vitess or not known"| L4["no setting, as before: a name the server does not know would stop every call, and Vitess does not pass it on"]
 ```
 
-Each setting is `IF(@@name=0, value, LEAST(@@name, value))`, so a smaller limit that the owner set on the server or the account stays; 0 there means no limit. On MariaDB, and on a TiDB older than 6.4.0, a write of a target with `"readOnly": false` that runs out of time is stopped at the server too: a table with transactions (InnoDB) rolls it back, while a MariaDB table without them (MyISAM, Aria) keeps the rows that it changed so far.
+Each setting is `IF(@@name=0, value, LEAST(@@name, value))`, so a smaller limit that the owner set on the server or the account stays; 0 there means no limit. For `max_execution_time` the whole of it is `CAST(... AS UNSIGNED)`: on MySQL the LEAST (and so the IF) of an unsigned variable and a number is a DECIMAL, which the integer variable refuses with `ERROR 1232 (42000): Incorrect argument type`, and every call failed (0.17.0 to 0.18.0). `max_statement_time` of MariaDB is a double and needs no cast. On MariaDB, and on a TiDB older than 6.4.0, a write of a target with `"readOnly": false` that runs out of time is stopped at the server too: a table with transactions (InnoDB) rolls it back, while a MariaDB table without them (MyISAM, Aria) keeps the rows that it changed so far.
 
 mysqlInvocation puts the setting of serverLimit after `sql_select_limit` in `--init-command`. The statement itself is never changed or wrapped.
 
