@@ -32,6 +32,7 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 
 - **ksproxy checks who can change the inventory.** Before they open or run anything, `start`, `doctor`, `portforward`, `--interactive`, `secrets` and `reconnect` refuse an inventory file, or a folder above it, that another user (not root) owns or that others can write, and name the file and the fix. The extra CA files and known hosts files that the inventory names are held to the same rule. When you can change the inventory yourself, `start` and `doctor` say one `WARN` line. To need sudo for that, keep the inventory in a folder that root owns ([inventory permissions](#inventory-permissions)).
 - **A new look for the web page.** Icons instead of buttons with text, pages under every log table, a popup for the detail of a line with a Pretty format toggle, a System, Light or Dark theme, and a Commands screen with every command and option of ksproxy ([the web page](docs/WEB-PAGE.md)).
+- **mysql works again on MySQL.** Since 0.17.0 every call failed with `ERROR 1232` on MySQL and Percona Server; the time limit is now set as a whole number.
 - **`start --web` is now `start --view`.** `--web` is no longer accepted; it gets the error of any unknown option.
 
 ## New in 0.18.0

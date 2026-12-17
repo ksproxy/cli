@@ -122,7 +122,9 @@ test('the server that open learned sets the time limit of a call, and one that d
     assert.equal(report.env.PGOPTIONS, '-c default_transaction_read_only=on -c statement_timeout=29000 -c standard_conforming_strings=on');
     assert.ok(report.argv.includes('SET LOCAL statement_timeout = 29000') && report.argv.includes(quest), report.argv.join(' '));
   }
-  const limit = (name, value) => `SET SESSION ${name}=IF(@@${name}=0,${value},LEAST(@@${name},${value}));`;
+  const limit = (name, value) => (name === 'max_execution_time'
+    ? `SET SESSION ${name}=CAST(IF(@@${name}=0,${value},LEAST(@@${name},${value})) AS UNSIGNED);`
+    : `SET SESSION ${name}=IF(@@${name}=0,${value},LEAST(@@${name},${value}));`);
   for (const [host, server, text, warned] of [
     ['tidb-4d1e.example.test', 'tidb', limit('max_execution_time', 30000), true],
     ['mariadb-srv-4d1e.example.test', 'mariadb', limit('max_statement_time', 30), false],
