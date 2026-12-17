@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **The docs are shorter and restructured:** every page opens with what it is for and a contents list, uses short bullets, numbered steps, alerts for safety and more examples, and keeps rare cases and exact message texts in folded blocks. New pages: `docs/README.md` (the one index), `docs/COMMANDS.md` (every command and the log), `docs/LIMITS.md` (output and time limits), `docs/PORTFORWARDS.md` (split from `docs/TUNNELS.md`) and `docs/SQL-KINDS.md` (what postgres, mysql and sqlite share). `SECURITY.md` is cut to about 9,500 words. Nothing was removed from what ksproxy does.
+- **The docs are shorter and restructured:** every page opens with what it is for and a contents list, uses short bullets, numbered steps, alerts for safety and more examples, and keeps rare cases and exact message texts in folded blocks. New pages: `docs/README.md` (the one index), `docs/COMMANDS.md` (every command and the log), `docs/LIMITS.md` (output and time limits), `docs/PORTFORWARDS.md` (split from `docs/TUNNELS.md`) and `docs/SQL-KINDS.md` (what postgres, mysql and sqlite share). `SECURITY.md` shows about 9,500 words, with the details in folded blocks. Nothing was removed from what ksproxy does.
 
 ## [0.20.0] - 2026-12-17
 
