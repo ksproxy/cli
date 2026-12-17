@@ -67,9 +67,9 @@ const SVG_NAME = 'http://www.w3.org/2000/svg';
 // The patterns that no file of the page may match, and the matches of a file. Only dom.js may hold SVG_NAME, once, as the
 // text of its constant: everything else that looks like an address is still refused there and in every other file.
 function bannedIn(name, source) {
-  const banned = [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /setAttribute\(\s*['"`]style/i, /\beval\b/, /new\s+Function/, /document\s*\.\s*write/, /https?:\/\//i, /\bimport\s*\(/, /XMLHttpRequest/, /document\.cookie/, /localStorage/, /createContextualFragment/, /DOMParser/];
-  // The one cookie of the page, the theme (see theme.js), is read in theme-init.js, before the first draw.
-  const cookieOk = name === 'theme-init.js' ? source.replace('document.cookie', '') : source;
+  const banned = [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /setAttribute\(\s*['"`]style/i, /\beval\b/, /new\s+Function/, /document\s*\.\s*write/, /\b[a-z][a-z0-9+.-]*:\/\/[^\s'"`]/i, /\bimport\s*\(/, /XMLHttpRequest/, /\.cookie\b/, /\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/, /localStorage/, /createContextualFragment/, /DOMParser/];
+  // The one cookie of the page, the theme (see theme.js), is read and written in theme.js and read in theme-init.js; any other file that holds .cookie is refused.
+  const cookieOk = ['theme.js', 'theme-init.js'].includes(name) ? source.replace(/\b(doc|document)\.cookie\b/g, '') : source;
   const allowed = name === 'dom.js' ? cookieOk.replace(`export const SVG_NAMESPACE = '${SVG_NAME}';`, '') : cookieOk;
   return banned.filter((pattern) => pattern.test(allowed));
 }
@@ -89,6 +89,14 @@ test('no file of the page makes markup from text, runs text as code, writes a st
     }
     if (name.endsWith('.css')) assert.deepEqual(cssBanned(source), [], 'no file is loaded from a style');
   }
+});
+
+test('the scan refuses any scheme, a socket, a beacon, and a cookie outside theme.js and theme-init.js', () => {
+  for (const text of ['x = "ws://example.com"', "x = 'ftp://a'", 'new WebSocket(a)', 'new EventSource(a)', 'navigator.sendBeacon(a)', 'x = https://a.b']) assert.ok(bannedIn('views.js', text).length > 0, text);
+  for (const text of ['document.cookie = "a=1"', 'const d = document; d.cookie = "a"', 'doc.cookie']) assert.ok(bannedIn('views.js', text).length > 0, text);
+  assert.equal(bannedIn('theme.js', 'doc.cookie = "a"; return doc.cookie;').length, 0);
+  assert.equal(bannedIn('theme-init.js', 'document.cookie.matchAll(/x/g)').length, 0);
+  assert.ok(bannedIn('theme.js', 'x.cookie = "a"').length > 0);
 });
 
 test('the licence comment of the vendored style sheet is the one place of an address: first bytes, first */, Pico only, that file only', () => {
@@ -207,7 +215,7 @@ test('every word of the list is used on some screen, and every word of the table
   for (const word of allWords()) assert.ok(all.includes(word), `the word "${word}" is not used`);
   // The "Word" column of the table "The words" of the plan.
   const planned = ['Overview', 'Targets', 'Logs', 'Secrets', 'Agents', 'Commands', 'target', 'Name', 'call', 'Command', 'allowed', 'denied', 'Duration', 'allow', 'block', 'built-in', 'reviewer', 'set', 'missing', 'not used',
-    'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', 'Last 10 minutes', 'Program', 'Machine', 'Projects',
+    'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', '10 minutes', 'Program', 'Machine', 'Projects',
     'Copy', 'Copy JSON', 'Pause', 'Resume', 'Page', 'Close', 'No logs', 'No secrets', 'Commands', 'No commands', 'Syntax', 'Options', 'Examples'];
   const listed = allWords().join('\n').toLowerCase();
   for (const word of planned) assert.ok(listed.includes(word.toLowerCase()), `the plan has "${word}"`);
@@ -231,7 +239,7 @@ test('titles and labels begin with a capital, values do not, and a warning has a
   const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'rule', 'secret', 'sources', 'clientStates', 'never', 'warnings.notListening', 'messages.tabs'];
   const at = (path) => path.split('.').reduce((one, key) => one[key], WORDS);
   const leaves = (value) => (typeof value === 'string' ? [value] : allWords(value));
-  for (const path of capital) for (const word of leaves(at(path))) assert.match(word, /^[A-Z]/, path);
+  for (const path of capital) for (const word of leaves(at(path))) assert.match(word, /^[A-Z0-9]/, path);
   for (const path of lower) for (const word of leaves(at(path))) assert.match(word, /^[a-z]/, path);
   assert.equal(WORDS.brand, 'ksproxy');
   for (const word of leaves(WORDS.warnings)) assert.ok(word.split(' ').length <= 8, word);
@@ -287,8 +295,8 @@ test('no sentence: a text of its own is a word or a few, only a warning is longe
   const sentences = allWords().filter((w) => /[.!?]$/.test(w));
   assert.deepEqual(sentences.sort(), [WORDS.messages.ended, WORDS.messages.lost].sort());
   const long = allWords().filter((w) => w.split(' ').length > 4 && !Object.values(WORDS.warnings).includes(w));
-  // (The pager and the tooltip of the pill are texts of the feature; the sentence of Check is now short: Waiting for list_targets….)
-  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.newLine, WORDS.newLines].sort());
+  // (The pager and the tooltip of the pill, and the sentence of Check, are texts of the feature.)
+  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.newLine, WORDS.newLines, WORDS.check.waiting].sort());
 });
 
 // ------------------------------------------------------------------------------------------------ the cells

@@ -34,7 +34,7 @@ export const WORDS = Object.freeze({
     filter: 'Filter commands', syntax: 'Syntax', options: 'Options', examples: 'Examples', flag: 'Flag', purpose: 'For', fields: 'Fields',
   }),
   charts: Object.freeze({
-    minute: 'Calls per minute', hour: 'Calls per hour', ten: 'Last 10 minutes',
+    minute: 'Calls per minute', hour: 'Calls per hour', ten: '10 minutes',
   }),
   projects: 'Projects',
   forwards: 'Forwards',
@@ -82,10 +82,10 @@ export const WORDS = Object.freeze({
   files: Object.freeze({
     claude: '~/.claude.json', any: 'any', here: 'where it runs', own: 'your agent\'s own file',
   }),
-  check: Object.freeze({ waiting: 'Waiting for list_targets…', done: 'Seen: LIST' }),
+  check: Object.freeze({ waiting: 'Waiting for list_targets from the agent…', done: 'Seen: LIST' }),
   network: 'Network',
   networkColumns: Object.freeze({
-    address: 'From', program: 'Program', state: 'State', last: 'Last call', calls: 'Calls', projects: 'Projects',
+    address: 'From', program: 'Program', state: 'State', last: 'Last', calls: 'Calls', projects: 'Projects',
   }),
   clientStates: Object.freeze({ connected: 'connected', not: 'not connected', wrong: 'wrong token' }),
   never: 'never',

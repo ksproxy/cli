@@ -112,6 +112,8 @@ test('kindTag: the icon and the short label with the full name as the tooltip an
   patch(doc, doc.body, [kindTag('pg'), kindTag('zzz', 'kindtag kind')]);
   const [pg, other] = doc.body.childNodes;
   assert.deepEqual([pg.getAttribute('class'), pg.getAttribute('title'), pg.getAttribute('aria-label'), pg.textContent], ['kindtag', 'postgres', 'postgres', 'pg']);
+  // A name on a plain span is not read by a screen reader: the tag is an image, with that name.
+  assert.equal(pg.getAttribute('role'), 'img');
   assert.equal(byTag(pg, 'svg')[0].getAttribute('class'), 'icon i-k-pg');
   assert.deepEqual([other.getAttribute('class'), other.getAttribute('title'), byTag(other, 'svg')[0].getAttribute('class')], ['kindtag kind', 'zzz', 'icon i-k-other']);
   // The label the log gives is what each kind of the code gives to logFields.

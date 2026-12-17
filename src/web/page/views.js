@@ -102,10 +102,10 @@ const minuteLabel = (slot) => (new Date(slot.at).getMinutes() % 15 === 0 ? `${pa
 
 // A button with the copy icon, or the icon of another name (a tick for a moment after the copy). The name and the tooltip are
 // the label, so the button has a name for a screen reader: it shows only the icon.
-function copyButton(ui, what, label = WORDS.copy, name = 'copy') {
+function copyButton(ui, what, label = WORDS.copy, name = 'copy', shown = null, off = false) {
   return ['button', {
-    type: 'button', class: 'copy iconbutton', 'data-act': 'copy', 'data-what': what, 'aria-label': label, title: label,
-  }, ui.copied === what ? ['span', { class: 'tick' }, WORDS.copied] : icon(name)];
+    type: 'button', class: shown === null ? 'copy iconbutton' : 'copy iconbutton wide', 'data-act': 'copy', 'data-what': what, 'aria-label': label, title: label, disabled: off ? '' : null,
+  }, ui.copied === what ? ['span', { class: 'tick' }, WORDS.copied] : icon(name), shown];
 }
 
 // ---------------------------------------------------------------------------------------------------------------- Overview
@@ -431,7 +431,7 @@ function popup(model) {
       ['h2', { id: 'popup-title', class: 'popup-title' }, kindTag(record.kind, 'kindtag kind'), ['span', { class: 'name' }, record.name]],
       record.command === '' ? null : commandBlock(model, record),
       ...detailRows(record),
-      copyButton(model.ui, 'json', WORDS.copyJson, 'braces')]])];
+      copyButton(model.ui, 'json', WORDS.copyJson, 'braces', WORDS.agents.json, model.ui.record === null)]])];
 }
 
 // The chart of the calls of each minute: of the project and name chosen in the filters, or of all.

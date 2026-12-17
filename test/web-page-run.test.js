@@ -783,7 +783,7 @@ test('Copy puts the text on the clipboard and shows a tick for a moment; a clipb
   assert.equal(where(w.doc, 'data-what', 'command')[0].textContent, '');
   assert.equal(label(where(w.doc, 'data-what', 'command')[0]), 'Copy what is shown');
   assert.equal(label(where(w.doc, 'data-what', 'json')[0]), 'Copy JSON');
-  assert.equal(where(w.doc, 'data-what', 'json')[0].textContent, '');
+  assert.equal(where(w.doc, 'data-what', 'json')[0].textContent, 'JSON');
   click(w.doc, where(w.doc, 'data-what', 'json')[0]);
   await settle();
   assert.deepEqual(JSON.parse(w.clipboard.text[1]), record);
@@ -815,9 +815,9 @@ test('the choices of Agents, a secret opened and closed, Check and a click elsew
   const seen = () => where(w.doc, 'role', 'status')[0].textContent;
   assert.equal(seen(), '');
   click(w.doc, where(w.doc, 'data-act', 'check')[0]);
-  assert.equal(seen(), 'Waiting for list_targets…');
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
   await w.stream.push([logOf('billing', { event: 'list' }, '1:5:5', 100)]);
-  assert.equal(seen(), 'Waiting for list_targets…');
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
   const listed = logOf('billing', { event: 'list' }, '1:5:6', -1000);
   await w.stream.push([listed]);
   assert.equal(seen(), `Seen: LIST ${listed.time}`);
