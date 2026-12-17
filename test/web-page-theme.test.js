@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import { THEMES, nextTheme, readTheme, themeStore } from '../src/web/page/theme.js';
 
 // A document with a cookie that works like the one of a browser for one name, a root with attributes, and nothing else.
@@ -65,18 +67,25 @@ test('a browser that gives no cookie: the choice holds for the page, and nothing
 });
 
 test('theme-init.js, before the first draw: a cookie with light or dark sets data-theme; none, or another value, leaves it', async () => {
-  const run = async (cookie, tag) => {
+  const file = new URL('../src/web/page/theme-init.js', import.meta.url);
+  // As the browser runs it: a classic script, in a context with a document.
+  const viaScript = (cookie) => {
     const attributes = new Map();
-    globalThis.document = { cookie, documentElement: { setAttribute: (k, v) => attributes.set(k, v) } };
-    try {
-      await import(`../src/web/page/theme-init.js?${tag}`);
-    } finally {
-      delete globalThis.document;
-    }
+    vm.runInNewContext(fs.readFileSync(file, 'utf8'), { document: { cookie, documentElement: { setAttribute: (k, v) => attributes.set(k, v) } } });
     return [...attributes];
   };
-  assert.deepEqual(await run('ksproxy-theme=dark', 'a'), [['data-theme', 'dark']]);
-  assert.deepEqual(await run('x=1; ksproxy-theme=light', 'b'), [['data-theme', 'light']]);
-  assert.deepEqual(await run('', 'c'), []);
-  assert.deepEqual(await run('ksproxy-theme=blue', 'd'), []);
+  assert.deepEqual(viaScript('ksproxy-theme=dark'), [['data-theme', 'dark']]);
+  assert.deepEqual(viaScript('x=1; ksproxy-theme=light'), [['data-theme', 'light']]);
+  assert.deepEqual(viaScript(''), []);
+  assert.deepEqual(viaScript('ksproxy-theme=blue'), []);
+  assert.deepEqual(viaScript('ksproxy-theme=darker'), []);
+  // The same file as a module of this test, so that it is counted.
+  const attributes = new Map();
+  globalThis.document = { cookie: 'a=1; ksproxy-theme=dark', documentElement: { setAttribute: (k, v) => attributes.set(k, v) } };
+  try {
+    await import('../src/web/page/theme-init.js');
+  } finally {
+    delete globalThis.document;
+  }
+  assert.deepEqual([...attributes], [['data-theme', 'dark']]);
 });
