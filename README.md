@@ -13,10 +13,6 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 
 **Contents**
 
-- [New in 0.19.1](#new-in-0191)
-- [New in 0.19.0](#new-in-0190)
-- [New in 0.18.0](#new-in-0180)
-- [New in 0.17.0](#new-in-0170)
 - [What you can do with it](#what-you-can-do-with-it)
 - [What it is for, and what it is not](#what-it-is-for-and-what-it-is-not)
 - [Install](#install)
@@ -28,43 +24,6 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 - [Inventory permissions](#inventory-permissions)
 - [Security model and limits](#security-model-and-limits)
 - [Development](#development)
-
-## New in 0.19.1
-
-- **The log shows the newest line first.** `ksproxy log` prints the newest entry first (`-n N` still takes the newest N, `--json` has the same order), the log of `ksproxy --interactive` has it at the top (`down`, `pagedown` and `end` go toward the older lines, `home` to the newest), and so does the web page.
-- **A long warning is kept whole.** A `WARN` or `SKIPPED` line is no longer cut at 120 characters in the log; the web page and `ksproxy log` show up to 2,000 characters of it.
-- **A new Projects panel on the web page.** Overview shows a grid of projects, the Targets screen a list with columns, the lanes are grouped by project under "Last 10 minutes", and Rules split `built-in` into `no rule` and `ksproxy check`, rows that open Logs ([the web page](docs/WEB-PAGE.md)).
-- **Smaller changes to the web page.** Dates on old log lines, a layout for a phone, and a hint under Check on Agents.
-
-## New in 0.19.0
-
-- **ksproxy checks who can change the inventory.** Before they open or run anything, `start`, `doctor`, `portforward`, `--interactive`, `secrets` and `reconnect` refuse an inventory file, or a folder above it, that another user (not root) owns or that others can write, and name the file and the fix. The extra CA files and known hosts files that the inventory names are held to the same rule. When you can change the inventory yourself, `start` and `doctor` say one `WARN` line. To need sudo for that, keep the inventory in a folder that root owns ([inventory permissions](#inventory-permissions)).
-- **A new look for the web page.** Icons instead of buttons with text, pages under every log table, a popup for the detail of a line with a Pretty format toggle, a System, Light or Dark theme, and a Commands screen with every command and option of ksproxy ([the web page](docs/WEB-PAGE.md)).
-- **mysql works again on MySQL.** Since 0.17.0 every call failed with `ERROR 1232` on MySQL and Percona Server; the time limit is now set as a whole number.
-- **`start --web` is now `start --view`.** `--web` is no longer accepted; it gets the error of any unknown option.
-
-## New in 0.18.0
-
-- **More logins and headers for `http`.** `auth.scheme` with `auth.tokenEnv` sends a key after its own word, `secretHeaders` sends secret headers from variables, and `headers` sends plain ones ([the http kind](docs/kinds/http.md)).
-- **Headers for a remote `mcp` server.** `headers` and `secretHeaders` go only to the server's own address, never to an address of its login ([the mcp kind](docs/kinds/mcp.md)).
-- **Plain values in `command`.** `env` may hold a plain text, such as `AWS_REGION`, beside `fromEnv` secrets ([the command kind](docs/kinds/command.md)).
-- **Warnings for secrets in the wrong place.** A header, rule, description, command word or address that looks like a secret gets a warning, and a plain header or env value that looks like one is refused.
-- **A saved password for ssh.** `passwordEnv` on an `ssh` target keeps the login password in the store, typed once and used again at each `start`; a server that takes the key alone is tried with the key alone when no value is found ([secrets](docs/SECRETS.md)).
-- **A web page.** `ksproxy start --web` (`--view` from 0.19.0) shows your projects, targets, the log as it grows, the secrets by name and the text to connect an agent, in your browser, only on this machine ([the web page](docs/WEB-PAGE.md)).
-- **Works with.** The tools that were tried on real servers are in [Works with](docs/WORKS-WITH.md).
-
-## New in 0.17.0
-
-- **A table at start.** `ksproxy start` shows each target with its kind, status, description and rules, with no column for the host or address ([example](https://ksproxy.github.io/cli/#log)).
-- **One screen for your projects.** `ksproxy --interactive` shows every project, its targets and the log, starts and stops the projects, and reconnects their targets ([interactive screen](docs/INTERACTIVE.md)).
-- **Port forwards.** Write a route through an ssh server or a Kubernetes cluster once, in `portforwards`, and let several targets use it ([port forwards](docs/TUNNELS.md#the-portforwards-section)).
-- **Ports for yourself.** A port forward with a `localPort` gives your own programs `127.0.0.1:PORT`, with `ksproxy start --portforward` or alone with `ksproxy portforward` ([a port for yourself](docs/TUNNELS.md#a-port-for-yourself-localport)).
-- **Connection strings from a variable.** `uriEnv` on `postgres`, `mysql` and `redis`, and `userEnv` on `postgres` and `mysql`, so the inventory holds no login ([which field takes a variable](docs/SECRETS.md#which-field-takes-a-variable)).
-- **The inventory under `targets`.** `ksproxy init` writes the kinds under `targets`, and the older form is still read ([targets and rules](#targets-and-rules)).
-- **Connect your agent in one line.** `ksproxy mcp-template claude` prints the line for Claude Code, and `ksproxy mcp-template json` the config for other agents ([quick start](#quick-start)).
-- **Security fixes.** SQL that hides a keyword from your rules is refused, such as `1union`. Read [what to check in your inventory](CHANGELOG.md#0170---2026-12-16) before you update.
-
-All changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## What you can do with it
 
