@@ -206,15 +206,17 @@ function endsInNewline(file) {
   let fd;
   try {
     fd = fs.openSync(file, 'r');
+  } catch {
+    return true;
+  }
+  try {
     const { size } = fs.fstatSync(fd);
     if (size === 0) return true;
     const last = Buffer.alloc(1);
     fs.readSync(fd, last, 0, 1, size - 1);
     return last[0] === 10;
-  } catch {
-    return true;
   } finally {
-    if (fd !== undefined) fs.closeSync(fd);
+    fs.closeSync(fd);
   }
 }
 
