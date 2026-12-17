@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import live, { control, liveKind, resetControl } from './fixtures/kind-live.js';
 import { main } from '../src/cli.js';
+import { CAN_CHANGE } from '../src/inventory-access.js';
 import { KINDS } from '../src/kinds/index.js';
 import { PROJECT_KEY, sessionDir, withProject } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
@@ -200,7 +201,8 @@ test('doctor: a target name finds a kind without a flag, --all takes it, and its
   };
   const named = await doctor(['l1']);
   assert.equal(named.code, 0, named.out);
-  assert.deepEqual(named.lines.slice(2), [
+  assert.equal(named.lines[0], `-- inventory WARN ${CAN_CHANGE}`);
+  assert.deepEqual(named.lines.slice(3), [
     `live l1 said the server printed [hidden] and ${'more '.repeat(50)}end`,
     'live l1 OK opened',
     '1 of 1 targets OK',
@@ -219,7 +221,8 @@ test('doctor: a target name finds a kind without a flag, --all takes it, and its
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 1);
   assert.deepEqual(control.aborted, ['h1']);
-  assert.deepEqual(brief(run.proc.stdout.text).slice(2), [
+  assert.equal(brief(run.proc.stdout.text)[0], `-- inventory WARN ${CAN_CHANGE}`);
+  assert.deepEqual(brief(run.proc.stdout.text).slice(3), [
     'live h1 said waiting',
     'live h1 SKIPPED stopped',
     'live h1 FAIL stopped',
@@ -241,7 +244,8 @@ test('doctor with several projects: a line that a target says is named PROJECT/T
   const lines = out.split('\n').filter((line) => /^\d\d:\d\d:\d\d {2}/.test(line)).map((line) => line.slice(10));
   const width = 'shop inventory'.length;
   const said = (kind, name, text) => [kind.padEnd(4), name.padEnd(width), ''.padEnd(8), ''.padEnd(6), text].join('  ');
-  assert.deepEqual(lines.slice(4), [
+  assert.equal(lines[0], ['--'.padEnd(4), 'inventory'.padEnd(width), 'WARN'.padEnd(8), ''.padEnd(6), CAN_CHANGE].join('  '));
+  assert.deepEqual(lines.slice(5), [
     said('live', 'shop/l1', 'printed [hidden] here'),
     `live  ${'shop/l1'.padEnd(width)}  ${'OK'.padEnd(8)}  ${''.padEnd(6)}  opened`,
     said('live', 'ops/l1', 'plain words'),

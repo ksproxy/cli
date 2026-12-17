@@ -5,12 +5,15 @@ import path from 'node:path';
 import live, { control, liveKind, resetControl } from './fixtures/kind-live.js';
 import { readAuditEntries } from '../src/audit.js';
 import { main } from '../src/cli.js';
+import { CAN_CHANGE } from '../src/inventory-access.js';
 import { KINDS } from '../src/kinds/index.js';
 import { PROJECT_KEY, sessionDir, withProject } from '../src/paths.js';
 import {
   cleanupAll, fakeProcess, makeWorld, registerRun, waitFor,
 } from './start-helpers.js';
 import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
+
+const WARN = `WARN ${CAN_CHANGE}\n`;
 
 // The lines of the opening part of ksproxy start: the table, its OPENING rows (late, or at once for the kinds that may
 // ask through ssh), its summary, and the log lines with --log-format.
@@ -98,7 +101,8 @@ test('the table: a header, one row for each line of a target, a late OPENING row
   await readyIn(run);
   const err = run.proc.stderr.text;
   const lines = err.split('\n');
-  assert.equal(lines[0], 'KIND  STATUS   NAME  DESCRIPTION  ALLOWED');
+  assert.equal(lines[0], `WARN ${CAN_CHANGE}`);
+  assert.equal(lines[1], 'KIND  STATUS   NAME  DESCRIPTION  ALLOWED');
   assert.match(err, rowRe('live', 'UP', 'l1', 'shop live +2 rules'));
   assert.match(err, rowRe('live', 'SKIPPED', 'l2', 'no token +LIVE_MISSING_TOKEN is not set'));
   // A said line: an empty status, its text where the description begins.
@@ -188,6 +192,7 @@ test('a target that opens before openingMs has no OPENING row, and no descriptio
   const run = runMain(w, ['start', '--all'], { limits: NO_LATE_OPENING });
   await readyIn(run);
   assert.equal(run.proc.stderr.text.split('\n\n')[0], [
+    `WARN ${CAN_CHANGE}`,
     'KIND  STATUS   NAME  ALLOWED',
     'live  UP       l1    1 rule',
   ].join('\n'));
@@ -263,7 +268,7 @@ test('several projects: one table with PROJECT/TARGET names, one summary for the
   await waitFor(() => ['shop', 'ops'].every((name) => run.proc.stdout.text.includes(`[${name}] Leave this running`)), 20000, 'both projects');
   const err = run.proc.stderr.text;
   assert.equal(err.split('KIND  STATUS').length, 2);
-  assert.ok(err.startsWith('KIND  STATUS   NAME     DESCRIPTION  ALLOWED\n'), err);
+  assert.ok(err.startsWith(`${WARN}KIND  STATUS   NAME     DESCRIPTION  ALLOWED\n`), err);
   assert.match(err, rowRe('live', 'UP', 'shop/l1', 'shop live +1 rule'));
   assert.match(err, rowRe('live', 'UP', 'ops/l1', 'ops live +1 rule'));
   assert.match(err, rowRe('live', 'SKIPPED', 'ops/l2', 'LIVE_MISSING_TOKEN is not set'));

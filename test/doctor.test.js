@@ -7,6 +7,7 @@ import path from 'node:path';
 import vault, { control as vaultControl } from './fixtures/kind-brokered.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import { clock } from '../src/audit.js';
+import { CAN_CHANGE } from '../src/inventory-access.js';
 import { main } from '../src/cli.js';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { listenPath } from '../src/listen.js';
@@ -188,6 +189,17 @@ function brief(text) {
   });
 }
 
+// The one line that says the user can change the inventory, as brief shows it: said once, first, with no project.
+const WARN = `-- inventory WARN ${CAN_CHANGE}`;
+
+// The lines of brief after the WARN line, which must be there once and first.
+function afterWarn(text) {
+  const lines = brief(text);
+  assert.equal(lines[0], WARN, text);
+  assert.equal(lines.filter((line) => line === WARN).length, 1, text);
+  return lines.slice(1);
+}
+
 // The targets doctor checked, as LABEL NAME, from its OK and FAIL lines of a kind.
 function checkedTargets(text) {
   return text.split('\n').map((line) => LINE.exec(line)).filter((m) => m !== null && m[1] !== '--' && ['OK', 'FAIL'].includes(m[3]))
@@ -252,6 +264,7 @@ test('doctor with no selection checks every target, each in a temporary folder t
   assert.equal(r.code, 0, r.out + r.err);
   assert.equal(r.err, '');
   assert.deepEqual(brief(r.out), [
+    WARN,
     `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
     '-- session OK no session is running',
     'ssh web1 OK connected',
@@ -303,10 +316,10 @@ test('every argument form of start selects in doctor the targets that start open
   assert.deepEqual(checkedTargets(all.out), ['ssh web1', 'loc infra', 'vlt v1']);
   const none = await runDoctor(['--project', 'shop', '--local='], w);
   assert.equal(none.code, 1);
-  assert.deepEqual(brief(none.out).slice(2), ['-- targets FAIL nothing selected', '0 of 0 targets OK']);
+  assert.deepEqual(afterWarn(none.out).slice(2), ['-- targets FAIL nothing selected', '0 of 0 targets OK']);
   const unknown = await runDoctor(['--project', 'shop', '--ssh', 'nope'], w);
   assert.equal(unknown.code, 1);
-  assert.deepEqual(brief(unknown.out).slice(2), ['-- targets FAIL unknown ssh target "nope"; known ssh targets: web1', '0 of 0 targets OK']);
+  assert.deepEqual(afterWarn(unknown.out).slice(2), ['-- targets FAIL unknown ssh target "nope"; known ssh targets: web1', '0 of 0 targets OK']);
 });
 
 test('every pre-check of start fails, one run reports them all, and the targets it can reach are still checked', async () => {
@@ -330,6 +343,7 @@ test('every pre-check of start fails, one run reports them all, and the targets 
   assert.equal(r.code, 1);
   const missing = projectFile(w, 'nope');
   assert.deepEqual(brief(r.out), [
+    WARN,
     `-- shop inventory OK loaded ${projectFile(w, 'shop')}`,
     `-- nope inventory FAIL inventory not found: ${missing}; run: ksproxy init --project nope`,
     `-- ops inventory OK loaded ${projectFile(w, 'ops')}`,
@@ -364,7 +378,7 @@ test('a running session of one project: that project fails and opens nothing, th
   writeSession(path.join(stateOf(w, 'ops'), 'session'), { version: 1, pid: process.pid, targets: [] });
   const r = await runDoctor(['--project', 'shop,ops', '--all'], w);
   assert.equal(r.code, 1);
-  assert.deepEqual(brief(r.out).slice(2), [
+  assert.deepEqual(afterWarn(r.out).slice(2), [
     '-- shop session OK no session is running',
     `-- ops session FAIL a session of project ops is running (pid ${process.pid}): start would stop here; see ksproxy status`,
     'ssh shop/web1 OK connected',
@@ -383,6 +397,7 @@ test('--all-projects checks the default and every project by name, each line wit
   assert.equal(r.code, 0, r.out);
   assert.equal(r.err, '');
   assert.deepEqual(brief(r.out), [
+    WARN,
     `-- default inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
     `-- ops inventory OK loaded ${projectFile(w, 'ops')}`,
     `-- shop inventory OK loaded ${projectFile(w, 'shop')}`,
@@ -409,6 +424,7 @@ test('--all-projects: a running project is SKIPPED, no failure, and nothing of i
   const r = await runDoctor(['--all-projects', '--all'], w);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(brief(r.out), [
+    WARN,
     `-- default session SKIPPED already running (pid ${process.pid})`,
     `-- ops session SKIPPED already running (pid ${process.pid})`,
     `-- shop inventory OK loaded ${projectFile(w, 'shop')}`,
@@ -444,6 +460,7 @@ test('--all-projects with one project file only: each line of it still names its
   const r = await runDoctor(['--all-projects'], w);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(brief(r.out), [
+    WARN,
     `-- ops inventory OK loaded ${projectFile(w, 'ops')}`,
     '-- ops session OK no session is running',
     'ssh ops/web1 OK connected',
@@ -527,11 +544,11 @@ test('target names: one name means one target, names with a kind flag, an unknow
 
   const unknown = await runDoctor(['infra', 'nope'], w);
   assert.equal(unknown.code, 1);
-  assert.deepEqual(brief(unknown.out).slice(2), ['-- targets FAIL unknown target "nope"; known targets: web1, infra, web2', '0 of 0 targets OK']);
+  assert.deepEqual(afterWarn(unknown.out).slice(2), ['-- targets FAIL unknown target "nope"; known targets: web1, infra, web2', '0 of 0 targets OK']);
   assert.equal(sshCalls(w).filter((argv) => argv.includes('-M')).length, 5, 'nothing opened for the unknown name');
   writeInventory(w, 'empty', {});
   const empty = await runDoctor(['--project', 'empty', 'web1'], w);
-  assert.deepEqual(brief(empty.out).slice(2), ['-- targets FAIL unknown target "web1"; known targets: none', '0 of 0 targets OK']);
+  assert.deepEqual(afterWarn(empty.out).slice(2), ['-- targets FAIL unknown target "web1"; known targets: none', '0 of 0 targets OK']);
 
   const several = await runDoctor(['--project', 'shop,ops', 'web1'], w);
   assert.equal(several.code, 2);
@@ -549,7 +566,7 @@ test('a target that cannot open: the SKIPPED line of start, then FAIL, and the n
   });
   const r = await runDoctor(['--project', 'shop'], w);
   assert.equal(r.code, 1);
-  assert.deepEqual(brief(r.out).slice(2), [
+  assert.deepEqual(afterWarn(r.out).slice(2), [
     'ssh web1 SKIPPED ssh exited with code 255',
     'ssh web1 FAIL ssh exited with code 255',
     'loc infra WARN allowlist is empty, every command will be refused',
@@ -566,7 +583,7 @@ test('the doctor check of a kind: its detail, a failure, a throw, no result, the
   const w = await world({ vaults });
   const r = await runDoctor(['--project', 'shop', '--vault', vaults.join(',')], w, { limits: { checkMs: 300 } });
   assert.equal(r.code, 1);
-  assert.deepEqual(brief(r.out).slice(2), [
+  assert.deepEqual(afterWarn(r.out).slice(2), [
     'vlt v1 OK read 1 secret',
     'vlt leaky FAIL refused [hidden] as [hidden]',
     'vlt boom FAIL the check failed',
@@ -607,7 +624,7 @@ test('Ctrl-C while a check runs: that target is closed, nothing more opens, the 
   run.proc.emit('SIGINT');
   run.proc.emit('SIGTERM');
   assert.equal(await run.done, 1);
-  assert.deepEqual(brief(run.proc.stdout.text).slice(4), [
+  assert.deepEqual(afterWarn(run.proc.stdout.text).slice(4), [
     'ssh shop/web1 OK connected',
     'loc shop/infra OK folder checks passed',
     '-- doctor FAIL stopped: Ctrl-C',
@@ -633,7 +650,7 @@ test('Ctrl-C while a target opens: it is closed once open gives its result, and 
   assert.equal(await run.done, 1);
   assert.deepEqual(drill.closed, ['slow']);
   assert.deepEqual(drill.checked, []);
-  assert.deepEqual(brief(run.proc.stdout.text).slice(2), ['-- doctor FAIL stopped: Ctrl-C', '0 of 2 targets OK']);
+  assert.deepEqual(afterWarn(run.proc.stdout.text).slice(2), ['-- doctor FAIL stopped: Ctrl-C', '0 of 2 targets OK']);
   assertNothingWritten(w, 'shop');
 });
 
@@ -643,7 +660,7 @@ test('the other ways to stop: a signal before any target, a fatal error, a close
   early.proc.emit('SIGTERM');
   assert.equal(await early.done, 1);
   // The stop comes while doctor cleans up after a killed doctor, before any project is reached: no target is counted.
-  assert.deepEqual(brief(early.proc.stdout.text).slice(2), ['-- doctor FAIL stopped: terminated', '0 of 0 targets OK']);
+  assert.deepEqual(afterWarn(early.proc.stdout.text).slice(2), ['-- doctor FAIL stopped: terminated', '0 of 0 targets OK']);
   assert.deepEqual(sshCalls(w), [], 'nothing opened');
 
   for (const [name, value, text] of [
@@ -698,7 +715,7 @@ test('the socket paths: a path of start over its limit is reported, and one of t
   const real = path.join(w.root, 'p', project, 's', 'ssh-web1');
   const r = await runDoctor(['--project', project], w);
   assert.equal(r.code, 1);
-  assert.deepEqual(brief(r.out).slice(2), [
+  assert.deepEqual(afterWarn(r.out).slice(2), [
     `-- sockets FAIL socket path too long (${Buffer.byteLength(real)} bytes, limit 83): ${real}; set KSPROXY_STATE_DIR to a shorter directory or use a shorter project name`,
     'ssh web1 OK connected',
     '1 of 1 targets OK',
@@ -708,7 +725,7 @@ test('the socket paths: a path of start over its limit is reported, and one of t
   w.root = w.env[STATE_KEY];
   const longer = await runDoctor(['--project', project], w);
   assert.equal(longer.code, 1);
-  const lines = brief(longer.out).slice(2);
+  const lines = afterWarn(longer.out).slice(2);
   assert.equal(lines.length, 3);
   assert.match(lines[0], /^-- sockets FAIL socket path too long \(\d+ bytes, limit 83\): .*\/p\/abcdefghijklmnopqrstuvwx\/s\/ssh-web1; /);
   assert.match(lines[1], new RegExp(`^-- sockets FAIL socket path too long \\(\\d+ bytes, limit 83\\): ${w.root}/d-[^/]+/s/ssh-web1; `));
@@ -765,6 +782,9 @@ function columns(text) {
   return text.split('\n').filter((line) => line !== '').map((line) => (/^\d\d:\d\d:\d\d {2}/.test(line) ? line.slice(10) : line));
 }
 
+// The WARN line in the columns, at the width of the run.
+const warnRow = (width) => row('--', 'inventory', 'WARN', CAN_CHANGE, width);
+
 test('with several projects every line of doctor has the columns of the log, as wide as the longest name of all projects, and no [NAME]', async () => {
   const w = await world();
   // A target whose name is longer than every check of a project, and the lines of the whole run: the targets and the
@@ -781,6 +801,7 @@ test('with several projects every line of doctor has the columns of the log, as 
   const width = 'shop/warehouse-eu'.length;
   const lines = columns(r.out);
   assert.deepEqual(lines, [
+    warnRow(width),
     row('--', 'shop inventory', 'OK', `loaded ${projectFile(w, 'shop')}`, width),
     row('--', 'ops inventory', 'OK', `loaded ${projectFile(w, 'ops')}`, width),
     row('--', 'shop session', 'OK', 'no session is running', width),
@@ -798,9 +819,9 @@ test('with several projects every line of doctor has the columns of the log, as 
   ]);
   // Three lines spelled out: the check of a project is the project, a space and the check; a target is PROJECT/TARGET; a
   // check of the whole run is the check alone.
-  assert.equal(lines[0], `--    shop inventory     OK                loaded ${projectFile(w, 'shop')}`);
-  assert.equal(lines[4], `--    listen             OK                ${at}`);
-  assert.equal(lines[10], 'vlt   shop/v1            OK                read 1 secret');
+  assert.equal(lines[1], `--    shop inventory     OK                loaded ${projectFile(w, 'shop')}`);
+  assert.equal(lines[5], `--    listen             OK                ${at}`);
+  assert.equal(lines[11], 'vlt   shop/v1            OK                read 1 secret');
 });
 
 test('names have no upper width: two projects that start alike, each with a long target, stay whole in one column', async () => {
@@ -821,6 +842,7 @@ test('names have no upper width: two projects that start alike, each with a long
   assert.ok(width > 40, 'longer than the width that start gives its names');
   const lines = columns(r.out);
   assert.deepEqual(lines, [
+    warnRow(width),
     row('--', `${first} inventory`, 'OK', `loaded ${projectFile(w, first)}`, width),
     row('--', `${second} inventory`, 'OK', `loaded ${projectFile(w, second)}`, width),
     row('--', `${first} session`, 'OK', 'no session is running', width),
@@ -847,6 +869,7 @@ test('a project that runs is SKIPPED first and its name counts for the width', a
   const projects = ['default', 'ops', 'shop'];
   const file = (p) => (p === 'default' ? path.join(w.env[CONFIG_KEY], 'inventory.json') : projectFile(w, p));
   assert.deepEqual(columns(r.out), [
+    warnRow(width),
     row('--', `${long} session`, 'SKIPPED', `already running (pid ${process.pid})`, width),
     ...projects.map((p) => row('--', `${p} inventory`, 'OK', `loaded ${file(p)}`, width)),
     ...projects.map((p) => row('--', `${p} session`, 'OK', 'no session is running', width)),
@@ -866,7 +889,8 @@ test('the targets of a project that already runs do not widen the columns', asyn
   assert.equal(r.code, 1, r.out);
   const width = `${long} inventory`.length;
   assert.ok(`${long}/${inventory.ssh[0].name}`.length > width);
-  assert.deepEqual(columns(r.out).slice(0, 2), [
+  assert.deepEqual(columns(r.out).slice(0, 3), [
+    warnRow(width),
     row('--', 'shop inventory', 'OK', `loaded ${projectFile(w, 'shop')}`, width),
     row('--', `${long} inventory`, 'OK', `loaded ${projectFile(w, long)}`, width),
   ]);
@@ -882,7 +906,8 @@ test('a project without a target, one with a wrong inventory and one with a targ
   assert.equal(r.code, 1, r.out);
   const width = 'broken inventory'.length;
   const lines = columns(r.out);
-  assert.deepEqual(lines.filter((line, i) => i !== 1), [
+  assert.deepEqual(lines.filter((line, i) => i !== 2), [
+    warnRow(width),
     row('--', 'bare inventory', 'OK', `loaded ${projectFile(w, 'bare')}`, width),
     row('--', 'tight inventory', 'OK', `loaded ${projectFile(w, 'tight')}`, width),
     ...['bare', 'broken', 'tight'].map((p) => row('--', `${p} session`, 'OK', 'no session is running', width)),
@@ -890,7 +915,7 @@ test('a project without a target, one with a wrong inventory and one with a targ
     row('ssh', 'tight/inventory', 'OK', 'connected', width),
     '1 of 1 targets OK',
   ]);
-  assert.match(lines[1], /^-- {4}broken inventory {2}FAIL {14}.*host/);
+  assert.match(lines[2], /^-- {4}broken inventory {2}FAIL {14}.*host/);
 });
 
 test('with one project the lines have the same columns, the width comes from its targets, and nothing is put in front of them', async () => {
@@ -900,6 +925,7 @@ test('with one project the lines have the same columns, the width comes from its
   const r = await runDoctor(['--project', 'solo', '--all'], w);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(columns(r.out), [
+    warnRow(target.length),
     row('--', 'inventory', 'OK', `loaded ${projectFile(w, 'solo')}`, target.length),
     row('--', 'session', 'OK', 'no session is running', target.length),
     row('ssh', target, 'OK', 'connected', target.length),
@@ -907,8 +933,8 @@ test('with one project the lines have the same columns, the width comes from its
     '2 of 2 targets OK',
   ]);
   const short = await runDoctor(['--project', 'ops', '--all'], w);
-  assert.equal(columns(short.out)[0], `--    inventory   OK                loaded ${projectFile(w, 'ops')}`);
-  assert.equal(columns(short.out)[2], 'ssh   web1        OK                connected');
+  assert.equal(columns(short.out)[1], `--    inventory   OK                loaded ${projectFile(w, 'ops')}`);
+  assert.equal(columns(short.out)[3], 'ssh   web1        OK                connected');
 });
 
 test('doctor never cuts a line to the terminal, and colours the status of every line with several projects, on a terminal', async () => {

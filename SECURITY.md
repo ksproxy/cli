@@ -18,6 +18,7 @@
 - [What a portforward through a cluster changes](#what-a-portforward-through-a-cluster-changes)
 - [What `ksproxy portforward` changes](#what-ksproxy-portforward-changes)
 - [What a saved ssh password changes](#what-a-saved-ssh-password-changes)
+- [Inventory permissions](#inventory-permissions)
 - [What is not in scope](#what-is-not-in-scope)
 - [Hardening the agent](#hardening-the-agent)
 
@@ -142,7 +143,7 @@ ksproxy can remember a secret in a private encrypted store, the folder `vault` i
 - A forgotten passphrase cannot be recovered: the owner removes the folder `vault` and remembers the values again.
 - **The hint of `ksproxy secrets`.** The list, and the text of `ksproxy secrets set`, show the first two characters and the last character of each remembered secret, such as `ab***z`, or only `***` for a value of fewer than 12 characters. It is made from the value when it is shown and is not stored. Three characters of a value are then on the owner's screen, and the text of `set` goes to stderr, so `ksproxy secrets set NAME 2>FILE` writes the hint into FILE: mind that before sharing a screenshot, a file or the output. It never goes to the audit log or the session folder, and `ksproxy start` shows no hint. The list shows the hint only when its output is a terminal, and no MCP tool gives a hint to an agent. A program that runs the list without a terminal, as the shell of an agent usually does, gets no hint either. That is no protection: an agent with a shell of the owner's user can make a terminal of its own, and with a store in the keychain nothing asks the owner.
 - **A value given on the command line** (`ksproxy secrets set NAME VALUE`) is in the shell history, and other programs on this machine can see it in the list of running programs while the command runs. This is a documented limit: leave `VALUE` out to type it hidden.
-- **A command in the inventory's `secrets`** runs as the owner, at `start` and at `doctor`, when its variable is not set, like the `command` of a local `mcp` target. It runs on the owner's terminal, so a password manager can ask there. An AI agent can never make such a command run: it cannot change the inventory, and it cannot name a command in a call. The command gets the environment of `start` without the credential variables of every project of that `start` and of every other valid inventory file (a file that cannot be read or is not valid is skipped), so it never gets another credential that a valid inventory names, and its output is never shown, not even in an error. A keychain program of the store gets none of those variables either, in `start`, `doctor` and `ksproxy secrets`; in `ksproxy secrets set NAME` it does not get `NAME` either, even when no inventory names it. When the projects folder cannot be listed, the other project files in it cannot be found, so a variable that only they name is not kept from a command or a keychain program.
+- **A command in the inventory's `secrets`** runs as the owner, at `start` and at `doctor`, when its variable is not set, like the `command` of a local `mcp` target. It runs on the owner's terminal, so a password manager can ask there. An AI agent can never make such a command run: it cannot name a command in a call, and it cannot change the inventory when it cannot write the file and the folders above it (see "Inventory permissions"; an agent that runs as you can write a file that you own). The command gets the environment of `start` without the credential variables of every project of that `start` and of every other valid inventory file (a file that cannot be read or is not valid is skipped), so it never gets another credential that a valid inventory names, and its output is never shown, not even in an error. A keychain program of the store gets none of those variables either, in `start`, `doctor` and `ksproxy secrets`; in `ksproxy secrets set NAME` it does not get `NAME` either, even when no inventory names it. When the projects folder cannot be listed, the other project files in it cannot be found, so a variable that only they name is not kept from a command or a keychain program.
 - A typed value is remembered only after its target opened, and a reviewer's key at once; after a stop of `start`, such as Ctrl-C, or, with several projects, as soon as one project begins to end on its own (with `--all-projects`, only a project that opened a target), nothing is asked or remembered in any project, no store is made, and no command or keychain program is started; a running command is stopped, and a keychain program that was already running is left to end (it has a ten-second limit) and nothing is done with its answer. The question, the passphrase and the line `remembered NAME` go to the owner's terminal only, never to the audit log, the session folder or the agent.
 
 ## What one MCP entry for every project changes
@@ -220,11 +221,44 @@ A key is still the better way: a password can be typed into a wrong place and gu
 - **With a store in the keychain** a program that runs as you can ask the keychain for the key and read the remembered value, as for every secret (see "What the encrypted store changes").
 - **A program of your own in place of `ssh`** (`KSPROXY_SSH`) must `exec` the real `ssh`. Otherwise the helper does not know the `ssh` that asks: the value is not given, the question is asked in your terminal, and a reconnect fails.
 
+## Inventory permissions
+
+The inventory decides what ksproxy runs: which commands, which hosts, which rules. An agent that can change the file can change the rules before your next `ksproxy start`. So ksproxy looks at who can change the inventory before it opens anything, as `ssh` does with its key files (`StrictModes`).
+
+**The rule.** The inventory file (`inventory.json`, or `projects/NAME.json` for a project) and every folder above it must belong to the user who runs ksproxy or to root, and neither the group nor others may write them. Both the path as you gave it and its real path are checked, so a link takes nothing out of the check (on macOS `/var` and `/tmp` are links to `/private/...`). One exception: a folder that others may write is accepted above the file when root owns it and it has the sticky bit, as `/tmp` has. In such a folder no other user can rename or replace what is not theirs. The file itself has no exception. Access control lists are not read.
+
+**When it fails.** `ksproxy start` (one project, a list, `--all-projects`, `--interactive`, `--web`), `ksproxy doctor` and `ksproxy portforward` stop before they run a secret command, ask the keychain, open a tunnel or listen. The message names each file or folder that fails, why (owned by another user, writable by its group, writable by others) and the command that fixes it, for example `chmod go-w /home/alice/.config/ksproxy`. With every project, every project file is checked first, and one bad file refuses the whole start. `doctor` says it as a `FAIL` line, opens no target and exits with a code that is not 0. On a system where each user has a group of their own and a umask of 002 (Ubuntu and Fedora do this), `~/.config` or your home folder can be writable by that group; ksproxy names it and refuses, since the check cannot tell a group that only you are in from another group. Run the `chmod go-w` it prints. A file that is not there is not checked: `ksproxy init` makes it, and the usual "inventory not found" stays.
+
+**The warning.** When the user who runs ksproxy can change the inventory, `start` and `doctor` say one `WARN` line, once for the whole command: an agent that runs as you could change the rules before your next start. You can change it when you own the file, or a folder above it (you can then rename or replace the file). So a file under `~/.config/ksproxy` always gets the line, since `~/.config` is yours. The line is not an error. To get rid of it, make the inventory need sudo.
+
+**Make the inventory need sudo.** Inside your home the folders above the file are yours, so the only way is a config folder outside your home that root owns, set with `KSPROXY_CONFIG_DIR`. On Linux:
+
+```
+sudo install -d -m 755 -o root -g root /etc/ksproxy
+sudo install -m 644 -o root -g root ~/.config/ksproxy/inventory.json /etc/ksproxy/inventory.json
+export KSPROXY_CONFIG_DIR=/etc/ksproxy
+```
+
+On macOS:
+
+```
+sudo install -d -m 755 -o root -g wheel /usr/local/etc/ksproxy
+sudo install -m 644 -o root -g wheel ~/.config/ksproxy/inventory.json /usr/local/etc/ksproxy/inventory.json
+export KSPROXY_CONFIG_DIR=/usr/local/etc/ksproxy
+```
+
+Put the `export` line in your shell profile, and set the same variable for the entry of your agent client that runs `ksproxy mcp`, which reads the inventory too. Project files go in `projects/` below the same folder, made the same way. To change the inventory use `sudoedit` on the file, never `sudo ksproxy`: with sudo the home folder is root's, so ksproxy would use another config folder and another store. `ksproxy init` cannot write there and says so; write the first file with `sudo`.
+
+- **Modes.** The file is read by you, so it needs a read bit for you. `644` lets every user of the machine read it, and so see your target names, hosts and rules (never a secret: the inventory names variables, it does not hold values). `640` with a group keeps others out: on Linux make a group that only you are in (`sudo groupadd ksproxy`, `sudo usermod -aG ksproxy alice`, `sudo chgrp ksproxy FILE`) and give the folder mode `750` with the same group. On macOS the group `staff` holds every local user, so `640` with `staff` is the same as `644` for them; `admin` holds only administrators.
+- **Parent folders.** Every folder above also has to pass the rule. `/etc` on Linux and `/usr/local/etc` on a macOS where Homebrew did not change them pass. On an Intel Mac that uses Homebrew in `/usr/local`, Homebrew often makes `/usr/local/etc` writable by your user and the group `admin`: ksproxy refuses it and names it. Use another folder that root owns, such as `/Library/ksproxy`, rather than changing the folders of Homebrew.
+- **What it does.** An agent that runs as you, and that has no sudo, can no longer change the rules, the targets or the commands that your next `start` reads. Add a deny rule for edits of the config folder as well: `Edit(~/.config/ksproxy/**)` is in the example of "Hardening the agent", and with `KSPROXY_CONFIG_DIR` you add the same rule for that folder. It stops an edit by the client's own tool; it is not a lock.
+- **What it does not do.** An agent that has a shell of yours is still outside what ksproxy protects (see "What is not in scope"): it can read what a running `start` holds, and it can run its own `ksproxy` with another `KSPROXY_CONFIG_DIR` and an inventory it wrote itself. The check keeps the inventory that you started from, nothing more. It also covers the inventory files only, not the files they name.
+
 ## What is not in scope
 
 These are documented limits, not vulnerabilities:
 
-- The allowlist binds only the MCP path. An agent that also has an unrestricted local shell can use the sockets and proxy ports directly, or edit the inventory and session files.
+- The allowlist binds only the MCP path. An agent that also has an unrestricted local shell can use the sockets and proxy ports directly, or edit the session files, and the inventory too unless it needs sudo to change (see "Inventory permissions").
 - A process that runs as the same user and can inspect processes or read the user's files can read the credentials that `ksproxy start` holds: the environment `start` was started with stays visible to such a process (`ps -E`, `/proc/<pid>/environ`), exactly as the user's private keys and cluster configuration are. `ksproxy` keeps the Node inspector closed on `SIGUSR1` (Node runs with `--disable-sigusr1`, and the process also ignores the signal), which removes only the route through a debugger. The agent must therefore run without a shell of that user, inside a sandbox, or under another user.
 - A project is not a wall between agents of the same user. It decides what each agent is offered, not what a process of that user can reach: any process of the user can run `ksproxy mcp --project NAME` or `ksproxy mcp --all-projects` for any project, and can read the state and configuration folders of every project.
 - A rule is only as safe as the program it allows. Programs such as `find`, `awk`, `vim`, `less` and `sudo` can run other commands.

@@ -24,6 +24,7 @@ import {
 } from './start.js';
 import { loadProject, nameOf } from './start-many.js';
 import { makeStartTable, shownDescription } from './start-table.js';
+import { checkAccess } from './inventory-access.js';
 import { credentialVariables } from './inventory.js';
 import { secretSources } from './secret-sources.js';
 import { makeTerminal } from './terminal.js';
@@ -246,6 +247,12 @@ export async function portforwardCommand(plan, env, host = {}) {
 
   const several = plan.everyProject === true || plan.projects.length > 1;
   const label = (project) => (several ? `[${nameOf(project)}] ` : '');
+  // Who can change the inventory files, before anything is read, asked or opened.
+  const access = checkAccess(plan.projects, env, host.access);
+  if (access.refusal !== null) {
+    for (const line of access.refusal) say(line);
+    return 1;
+  }
   const entries = [];
   for (const project of plan.projects) {
     const { inventory, error } = loadProject(project, env);

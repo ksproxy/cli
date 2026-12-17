@@ -1,5 +1,6 @@
 import { logOptionsFor } from '../audit.js';
-import { everyCredential } from '../projects.js';
+import { checkAccess } from '../inventory-access.js';
+import { everyCredential, projectNames } from '../projects.js';
 import { withoutVariables } from '../start.js';
 import { nameOf } from '../start-many.js';
 import {
@@ -47,6 +48,12 @@ export async function interactive(env, host = {}) {
   const real = host.process ?? process;
   if (!canOpen(real, env)) {
     real.stderr.write(`${NEEDS_TERMINAL}\n`);
+    return 1;
+  }
+  // Who can change the inventory files, before the screen opens: it shows them and starts what they name.
+  const access = checkAccess(projectNames(env).names, env, host.access);
+  if (access.refusal !== null) {
+    for (const line of access.refusal) real.stderr.write(`${line}\n`);
     return 1;
   }
   const screen = makeScreen({

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`start`, `doctor`, `portforward` and `--interactive` check who can change the inventory before they open anything.** The inventory file (`inventory.json`, or `projects/NAME.json`) and every folder above it must belong to the user who runs ksproxy or to root, and the group and others must not write them, as `ssh` checks its key files. The path as given and its real path are both checked. A folder that others can write is accepted above the file only when root owns it and it has the sticky bit (`/tmp`). Otherwise the command stops, names each file or folder, why, and the fix (`chmod go-w PATH`, `chown`); with `--all-projects` every project file is checked first and one bad file refuses the whole start. `doctor` gives a `FAIL` line, opens no target and exits with 1.
+- **One `WARN` line when you can change the inventory** (you own it, or a folder above it, as `~/.config` is yours): an agent that runs as you could change the rules before your next start. Said once for each `start` and `doctor`.
+- **How to make the inventory need sudo:** a config folder that root owns, set with `KSPROXY_CONFIG_DIR`, with the commands and modes for Linux and macOS, and what it does not stop: see [SECURITY.md](SECURITY.md#inventory-permissions).
+
+### Changed
+
+- `ksproxy init` no longer changes the mode of a folder that is there; a folder that it makes is still 0700. When the folder is not writable, it says which file it could not write, and for a folder of root that the inventory needs sudo to change.
+
 ## [0.18.0] - 2026-12-16
 
 ### Added

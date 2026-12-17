@@ -4,6 +4,7 @@ import readline from 'node:readline';
 import { createSecureContext } from 'node:tls';
 import { connectHint } from './agent-md.js';
 import { sanitizeForTerminal } from './audit.js';
+import { CAN_CHANGE, checkAccess } from './inventory-access.js';
 import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
 import { KINDS } from './kinds/index.js';
 import { liveListener, parseListen, startListener } from './listen.js';
@@ -334,6 +335,15 @@ export async function startMany(plan, env, host) {
   const leftOutLine = (project) => `${label(project)}nothing to open: left out`;
   const leaveOut = everyProject ? (project) => complain(leftOutLine(project)) : null;
 
+  // Who can change the inventory files, for every project of the list, before any is read: one bad file refuses the whole
+  // start. The WARN is said once here and not again by each start.
+  const access = checkAccess(plan.projects, env, host.access);
+  if (access.refusal !== null) {
+    for (const line of access.refusal) complain(line);
+    return 1;
+  }
+  if (access.warn) complain(`WARN ${CAN_CHANGE}`);
+
   const checked = everyProject
     ? checkEveryProject(plan.projects, env, {
       label, skip: (project, pid) => complain(`${label(project)}already running (pid ${pid}): skipped`), leaveOut,
@@ -603,6 +613,7 @@ export async function startMany(plan, env, host) {
           ready,
           everyReady,
           extraCasApplied: true,
+          permissionsChecked: true,
           extraCaFiles: plan.extraCaFiles,
           extraCaResult: trusted.result,
           terminal: sharedTerminal,

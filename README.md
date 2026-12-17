@@ -81,7 +81,7 @@ npm install -g @ksproxy/cli
 
 ## Quick start
 
-1. **`ksproxy init`** writes a sample inventory to `~/.config/ksproxy/inventory.json` (mode 0600). It never overwrites a file.
+1. **`ksproxy init`** writes a sample inventory to `~/.config/ksproxy/inventory.json` (mode 0600, in a folder of mode 0700 when it makes the folder). It never overwrites a file.
 2. **Add your targets,** each with an `allow` list. [docs/EXAMPLES.md](docs/EXAMPLES.md) links to a read-only and a read-and-write target for every kind, on the page of each kind. Test a rule without opening anything: `ksproxy check ssh web1 df -h`. An agent can propose an entry for you to read: see [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md).
 3. **`ksproxy start`** asks which targets to open (or use `--all` or the kind flags), then shows a table of the targets with their kind, status, name, description and what they allow, stays in the foreground and prints one line per call. Run it with the environment variables your targets name; ssh may ask for a password in that terminal, or, with `passwordEnv` on the ssh target, take a saved one (a key is still the better way: [docs/kinds/ssh.md](docs/kinds/ssh.md#a-saved-password)). A variable can also get its value from a command of your password manager, or be typed once in that terminal, hidden, and remembered in a private encrypted store: [docs/SECRETS.md](docs/SECRETS.md).
 4. **If it fails, run `ksproxy doctor`** with the same arguments, but without `--log-format` and `--portforward`. It checks every target and shows every problem in one run ([docs/DOCTOR.md](docs/DOCTOR.md)).
@@ -206,6 +206,7 @@ Details: [docs/NETWORK-ACCESS.md](docs/NETWORK-ACCESS.md).
 The agent never holds a credential; the allow list is a second lock.
 
 - **The allow list binds only the MCP path.** An agent with its own shell can use the sockets and proxy ports directly, or edit the inventory.
+- **Who can change the inventory is checked.** Before it opens anything, `start`, `doctor` and `portforward` refuse an inventory file, or a folder above it, that another user (not root) owns or that the group or others can write, and name the file and the fix. When you can change it yourself, as in `~/.config/ksproxy`, they say one `WARN` line: an agent that runs as you could change the rules before your next start. To need sudo for that, keep the inventory in a folder that root owns and set `KSPROXY_CONFIG_DIR`: [SECURITY.md](SECURITY.md#inventory-permissions) has the commands for Linux and macOS, and what this does not stop.
 - **Output is returned as it is:** a program that prints a secret leaks it. Only the credentials ksproxy holds are hidden.
 - **The account is the boundary:** the remote user's rights, Kubernetes RBAC, the database or service account.
 - **A rule is only as safe as the program it allows:** `find`, `awk`, `vim` and `sudo` can run other commands.

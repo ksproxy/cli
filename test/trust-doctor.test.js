@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
 import { main } from '../src/cli.js';
+import { CAN_CHANGE } from '../src/inventory-access.js';
 import { PROJECT_KEY } from '../src/paths.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { testCertificate } from './fixtures/self-signed.js';
@@ -65,6 +66,17 @@ function brief(text) {
   });
 }
 
+// The one line that says the user can change the inventory: said once, first, with no project.
+const WARN = `-- inventory WARN ${CAN_CHANGE}`;
+
+// The lines of brief after the WARN line, which must be there once and first.
+function afterWarn(text) {
+  const lines = brief(text);
+  assert.equal(lines[0], WARN, text);
+  assert.equal(lines.filter((line) => line === WARN).length, 1, text);
+  return lines.slice(1);
+}
+
 const doctorFolders = (w) => (fs.existsSync(w.env[STATE_KEY]) ? fs.readdirSync(w.env[STATE_KEY]).filter((name) => name.startsWith('d-')) : []);
 
 test('doctor trusts the files of every project and of the flag once, says so in one line, then checks the targets', async () => {
@@ -81,6 +93,7 @@ test('doctor trusts the files of every project and of the flag once, says so in 
   assert.equal(r.code, 0, r.out + r.err);
   assert.equal(r.err, '');
   assert.deepEqual(brief(r.out), [
+    WARN,
     `-- shop inventory OK loaded ${shop}`,
     `-- ops inventory OK loaded ${ops}`,
     '-- shop session OK no session is running',
@@ -108,6 +121,7 @@ test('a system store that cannot be read is the FAIL line of the extra CAs, and 
   const r = await runDoctor(['--extra-ca-file', file], w, { tlsModule: fake });
   assert.equal(r.code, 1);
   assert.deepEqual(brief(r.out), [
+    WARN,
     `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
     '-- session OK no session is running',
     "-- extra CAs FAIL the system's CAs could not be read for the bundle of psql and mysql: the trust store could not be opened",
@@ -123,6 +137,7 @@ test('a bad extra CA file is a FAIL line of doctor, and then no target is checke
   const r = await runDoctor(['--extra-ca-file', missing], w, { tlsModule: fake });
   assert.equal(r.code, 1);
   assert.deepEqual(brief(r.out), [
+    WARN,
     `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
     '-- session OK no session is running',
     `-- extra CAs FAIL extra CA file ${missing}: cannot be read`,
@@ -155,7 +170,7 @@ test('an expired extra CA makes the extra CAs line FAIL, still named expired, wh
   const fake = fakeTls();
   const r = await runDoctor(['--extra-ca-file', old, '--extra-ca-file', soon], w, { tlsModule: fake, now: () => at });
   assert.equal(r.code, 1, r.out);
-  assert.deepEqual(brief(r.out).slice(2), [
+  assert.deepEqual(afterWarn(r.out).slice(2), [
     `-- extra CAs FAIL extra CA: Old Root CA, until 2029-12-01 (from ${old}), expired; ${soonText}`,
     'loc infra OK folder checks passed',
     '1 of 1 targets OK',
@@ -165,7 +180,7 @@ test('an expired extra CA makes the extra CAs line FAIL, still named expired, wh
   // A CA that only expires within 30 days is OK, with its warning.
   const second = await runDoctor(['--extra-ca-file', soon], w, { tlsModule: fakeTls(), now: () => at });
   assert.equal(second.code, 0, second.out);
-  assert.deepEqual(brief(second.out).slice(2), [`-- extra CAs OK ${soonText}`, 'loc infra OK folder checks passed', '1 of 1 targets OK']);
+  assert.deepEqual(afterWarn(second.out).slice(2), [`-- extra CAs OK ${soonText}`, 'loc infra OK folder checks passed', '1 of 1 targets OK']);
 });
 
 test('doctor protects a file of --extra-ca-file from local targets, as start does', async () => {
@@ -174,7 +189,7 @@ test('doctor protects a file of --extra-ca-file from local targets, as start doe
   caFile(inside, 'Flag Root CA');
   const r = await runDoctor([`--extra-ca-file=${inside}`], w, { tlsModule: fakeTls() });
   assert.equal(r.code, 1);
-  assert.deepEqual(brief(r.out).slice(2), [
+  assert.deepEqual(afterWarn(r.out).slice(2), [
     `-- extra CAs OK ${trustText('Flag Root CA', inside)}`,
     `loc infra SKIPPED ${HOLDS}`,
     `loc infra FAIL ${HOLDS}`,

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { logOptionsFor } from './audit.js';
 import { makeDoctorFolder, reapDoctorFolders } from './doctor-folder.js';
 import { hideSecrets } from './kinds/engines/http.js';
+import { CAN_CHANGE, checkAccess, refusalText } from './inventory-access.js';
 import { credentialVariables, tunnelRoute } from './inventory.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { secretSources } from './secret-sources.js';
@@ -52,6 +53,8 @@ const FATAL = ['uncaughtException', 'unhandledRejection'];
 
 // The name of a line that belongs to the whole run, not to a project: the printers give each line of a target its own name.
 const RUN = Symbol('run');
+// The name of the check of the permissions of the inventory files: the one of a project's inventory.
+const PERMISSIONS = 'inventory';
 
 const runningText = (project, pid) => `a session of project ${nameOf(project)} is running (pid ${pid}): start would stop here; see ksproxy status`;
 
@@ -450,6 +453,13 @@ export async function doctor(plan, env, host) {
   for (const [name, handler] of handlers) proc.on(name, handler);
   proc.stdout.on('error', onOutputError);
   try {
+    // Who can change the inventory files, before anything is read or opened: a file that others can change fails the run.
+    const access = checkAccess(plan.projects, env, host.access);
+    if (access.refusal !== null) {
+      setNames([{ name: PERMISSIONS }]);
+      report(RUN, false, { message: refusalText(access.problems) }, [], PERMISSIONS);
+      return 1;
+    }
     let { projects } = plan;
     const skipped = [];
     if (everyProject) {
@@ -476,6 +486,7 @@ export async function doctor(plan, env, host) {
         ...(picks[i]?.selection === undefined ? [] : chosenNames(project, picks[i].selection)),
       ]),
     ]);
+    if (access.warn) show(RUN, { event: 'target_warn', message: CAN_CHANGE }, [], PERMISSIONS);
     for (const { project, pid } of skipped) {
       show(project, { event: 'target_skipped', message: `already running (pid ${pid})` }, [], 'session');
     }

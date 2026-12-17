@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { WEB_NEEDS_TERMINAL, main } from '../src/cli.js';
+import { CAN_CHANGE } from '../src/inventory-access.js';
 import { WEB_ENDED, openWebPage, webFailed, webLine } from '../src/start.js';
 import {
   cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 
 const ADDRESS = `http://127.0.0.1:52144/#k=${'ab'.repeat(32)}`;
+const WARN = `WARN ${CAN_CHANGE}`;
 const LINE = 'Web page: http://127.0.0.1:52144/#k=' + `${'ab'.repeat(32)}   (only on this machine, ends with this start)`;
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
@@ -98,8 +100,9 @@ test('start --web: the line is said before the picker and the first question, th
   }));
   await ready(run);
   const at = (text) => events.findIndex((event) => event.includes(text));
-  assert.equal(events[0], 'open');
-  assert.equal(events[1], `err ${LINE}`);
+  assert.equal(events[0], `err ${WARN}`);
+  assert.equal(events[1], 'open');
+  assert.equal(events[2], `err ${LINE}`);
   assert.ok(at('pick Which ssh targets?') > 1);
   assert.ok(at('send {"project":null}') > at('pick Which ssh targets?'));
   assert.ok(at('send {"project":null}') < at('UP'), events.join('\n'));
@@ -133,7 +136,7 @@ test('each early end ends the page exactly once: nothing chosen, a name that is 
   let proc = terminalProcess(events);
   let run = launch(world, { web: true }, { process: proc, openPage: page.openPage, checkbox: async () => null });
   assert.equal(await run.done, 1);
-  assert.equal(proc.stderr.text, `${LINE}\nnothing selected\n`);
+  assert.equal(proc.stderr.text, `${WARN}\n${LINE}\nnothing selected\n`);
   assert.deepEqual([page.opened, page.closed, page.sent], [1, 1, []]);
 
   // A name that the inventory does not have.
@@ -167,7 +170,7 @@ test('the page cannot start: the WARN, and start goes on and works', async () =>
   const page = fakePage({ failed: 'no address within 5 s' });
   const run = ownRuns(launch(world, { all: true, web: true }, { openPage: page.openPage }));
   await ready(run);
-  assert.ok(run.proc.stderr.text.startsWith('WARN the web page could not start: no address within 5 s\n'), run.proc.stderr.text);
+  assert.ok(run.proc.stderr.text.startsWith(`${WARN}\nWARN the web page could not start: no address within 5 s\n`), run.proc.stderr.text);
   assert.ok(!run.proc.stderr.text.includes('Web page:'));
   assert.equal(await stopWith(run), 0);
   assert.deepEqual(page.sent, []);
@@ -214,7 +217,7 @@ test('a stop during the wait for the address: no wait, no line, no question, and
   run.proc.emit('SIGINT');
   assert.equal(await within(run.done), 1);
   assert.deepEqual(asked, []);
-  assert.equal(run.proc.stderr.text, 'nothing selected\n');
+  assert.equal(run.proc.stderr.text, `${WARN}\nnothing selected\n`);
   assert.equal(page.signal.aborted, true);
   release();
   await waitFor(() => page.closed === 1, 5000, 'the late page to be closed');
@@ -269,7 +272,7 @@ test('the real page: the line of a real address on standard error, and the page 
   const world = await makeWorld();
   const run = ownRuns(launch(world, { all: true, web: true }));
   await ready(run);
-  assert.match(run.proc.stderr.text, /^Web page: http:\/\/127\.0\.0\.1:\d+\/#k=[0-9a-f]{64} {3}\(only on this machine, ends with this start\)\n/);
+  assert.match(run.proc.stderr.text, /^WARN you can change[^\n]*\nWeb page: http:\/\/127\.0\.0\.1:\d+\/#k=[0-9a-f]{64} {3}\(only on this machine, ends with this start\)\n/);
   assert.equal(await stopWith(run), 0);
 });
 
@@ -332,7 +335,9 @@ test('through main: --web with one project, and with a log format of json, the l
   const proc = terminalProcess(events);
   const done = main(['start', '--all', '--web', '--log-format', 'json'], world.env, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
   await waitFor(() => proc.stdout.text.includes('Leave this running'), 20000, 'the session to be ready');
-  assert.equal(events[1], `err ${LINE}`);
+  assert.equal(events[0], `err ${WARN}`);
+  assert.equal(events[1], 'open');
+  assert.equal(events[2], `err ${LINE}`);
   assert.ok(!proc.stdout.text.includes('Web page'));
   assert.ok(proc.stdout.text.split('\n').filter((l) => l.startsWith('{')).every((l) => JSON.parse(l)));
   proc.emit('SIGINT');
@@ -370,8 +375,10 @@ test('--web with several projects: one page, one line before everything, each pr
   const done = main(['start', '--project', 'shop,ops', '--all', '--web'], w.env, { process: proc, openPage: page.openPage, limits: { followMs: 50 } });
   await manyReady(proc, 2);
   assert.equal(page.opened, 1);
-  assert.equal(events[0], 'open');
-  assert.equal(events[1], `err ${LINE}`);
+  assert.equal(events[0], `err ${WARN}`);
+  assert.equal(events[1], 'open');
+  assert.equal(events[2], `err ${LINE}`);
+  assert.equal(countOf(proc.stderr.text.split('\n'), WARN), 1);
   assert.equal(countOf(proc.stderr.text.split('\n'), LINE), 1);
   assert.deepEqual(page.sent.filter((line) => 'project' in line).map((line) => line.project).sort(), ['ops', 'shop']);
   const firstUp = events.findIndex((event) => /\bUP\b/.test(event));
@@ -436,7 +443,7 @@ test('startMany: each early end ends the page exactly once', async () => {
   proc.stderr.isTTY = true;
   let code = await main(['start', '--project', 'shop,ops', '--web'], w.env, { process: proc, openPage: page.openPage });
   assert.equal(code, 1);
-  assert.equal(proc.stderr.text, `${LINE}\nseveral projects need --all when not running in a terminal\n`);
+  assert.equal(proc.stderr.text, `${WARN}\n${LINE}\nseveral projects need --all when not running in a terminal\n`);
   assert.deepEqual([page.opened, page.closed, page.sent], [1, 1, []]);
 
   // The picker is cancelled.

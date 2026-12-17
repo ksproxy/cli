@@ -7,8 +7,11 @@ import { main, runCli } from '../src/cli.js';
 import { appendAudit } from '../src/audit.js';
 import { writeSession } from '../src/session.js';
 import { sampleInventory } from '../src/inventory.js';
+import { CAN_CHANGE } from '../src/inventory-access.js';
 import { fakeProcess, fakeSsh, fakeKubectl, freePorts } from './start-helpers.js';
 import { tempDir } from './temp.js';
+
+const WARN = `WARN ${CAN_CHANGE}\n`;
 
 const SAMPLE_INVENTORY = sampleInventory();
 
@@ -99,13 +102,13 @@ test('start arguments are handed to start: lists are merged, trimmed and checked
   const { env } = world(INVENTORY);
   let r = await cli(['start', '--ssh', 'web1, nope', '--ssh=other'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stderr, 'unknown ssh target "nope"; known ssh targets: web1\n');
+  assert.equal(r.stderr, `${WARN}unknown ssh target "nope"; known ssh targets: web1\n`);
   r = await cli(['start', '--kube=lab', '--kube', 'ghost'], env);
-  assert.equal(r.stderr, 'unknown kube target "ghost"; known kube targets: lab\n');
+  assert.equal(r.stderr, `${WARN}unknown kube target "ghost"; known kube targets: lab\n`);
   const empty = world({ ssh: [], kubernetes: [] });
   r = await cli(['start', '-v', '--verbose', '--all'], empty.env);
   assert.equal(r.code, 1);
-  assert.equal(r.stderr, 'nothing selected\n');
+  assert.equal(r.stderr, `${WARN}nothing selected\n`);
 });
 
 test('log arguments are validated', async () => {

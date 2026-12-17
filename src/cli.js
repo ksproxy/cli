@@ -7,6 +7,7 @@ import { absolutePath, checkSecretVariable, targetWarnings } from './checks.js';
 import { claudeCommand, mcpConfig } from './agent-md.js';
 import { doctor } from './doctor.js';
 import { NOTHING_AFTER, interactive } from './interactive/index.js';
+import { unwritableText } from './inventory-access.js';
 import {
   InventoryError, loadInventory, sampleInventory, tunnelRoute,
 } from './inventory.js';
@@ -421,7 +422,7 @@ function showLog(options, env, { proc, out }) {
   return 0;
 }
 
-function init(env, { out }) {
+function init(env, { out, err }) {
   const file = inventoryPath(env);
   if (fs.existsSync(file)) {
     out(`already exists: ${file}`);
@@ -429,8 +430,17 @@ function init(env, { out }) {
   }
   // The ports of the sample are ones that no other inventory file or live session uses.
   const taken = new Set(usedPorts(env).used.keys());
-  ensureDir(path.dirname(file));
-  writeFileAtomic(file, `${JSON.stringify(sampleInventory(taken), null, 2)}\n`);
+  try {
+    // A folder that is there is left as it is: it may be root's, which the owner chose so that the inventory needs sudo
+    // to change. One that init makes is private, and the file in it too.
+    if (!fs.existsSync(path.dirname(file))) ensureDir(path.dirname(file));
+    writeFileAtomic(file, `${JSON.stringify(sampleInventory(taken), null, 2)}\n`);
+  } catch (e) {
+    const text = unwritableText(file, e);
+    if (text === null) throw e;
+    err(text);
+    return 1;
+  }
   out(`wrote ${file} — edit it, then run: ${startCommand(env)}`);
   return 0;
 }

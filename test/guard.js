@@ -29,6 +29,11 @@ mkdirSync(home);
 process.env.HOME = home;
 for (const name of ['KSPROXY_CONFIG_DIR', 'KSPROXY_STATE_DIR', 'XDG_CONFIG_HOME']) delete process.env[name];
 
+// The inventory files that tests write must pass the check of who can change them, whatever the umask of the machine is:
+// a umask of 002, which some systems give each user with a group of their own, would make every file and folder that a
+// test makes writable by its group.
+process.umask(0o022);
+
 // The test runner of Node sets FORCE_COLOR in its test processes when it runs in a terminal. Many tests build the
 // environment of a child from this one and set NO_COLOR, and Node prints a warning on stderr for a process that has both.
 delete process.env.FORCE_COLOR;

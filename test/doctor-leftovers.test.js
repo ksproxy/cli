@@ -6,6 +6,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from '../src/cli.js';
+import { CAN_CHANGE } from '../src/inventory-access.js';
 import { reapDoctorFolders } from '../src/doctor-folder.js';
 import { portListening } from '../src/kinds/kubernetes/cluster.js';
 import { processStartTime } from '../src/session.js';
@@ -57,6 +58,19 @@ function brief(text) {
   });
 }
 
+// The one line that says the user can change the inventory: said once, first. doctor shows it as a line of the log; start
+// says it on stderr, as it is, before everything else.
+const WARN = `-- inventory WARN ${CAN_CHANGE}`;
+const START_WARN = `WARN ${CAN_CHANGE}\n`;
+
+// The lines of brief after the WARN line, which must be there once and first.
+function afterWarn(text) {
+  const lines = brief(text);
+  assert.equal(lines[0], WARN, text);
+  assert.equal(lines.filter((line) => line === WARN).length, 1, text);
+  return lines.slice(1);
+}
+
 // The pid of a process that has ended.
 function deadPid() {
   return spawnSync(process.execPath, ['-e', '']).pid;
@@ -99,6 +113,7 @@ test('a doctor killed with SIGKILL leaves its short folder, its proxy and its ss
   const proc = fakeProcess();
   assert.equal(await main(['doctor', '--kube', 'lab'], w.env, { process: proc }), 0, proc.stdout.text);
   assert.deepEqual(brief(proc.stdout.text), [
+    WARN,
     `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
     '-- session OK no session is running',
     '-- leftovers OK closed 1 proxy process(es) left by an earlier run',
@@ -117,7 +132,9 @@ test('the next start stops what a killed doctor left with the line of its own cl
   const left = await killedDoctor(w);
   const run = launch(w, { all: true });
   await ready(run);
-  assert.match(run.proc.stderr.text, /^closed 1 proxy process\(es\) left by an earlier run\nKIND {2}STATUS +NAME +DESCRIPTION +ALLOWED\nssh +OPENING +web1 +web box\n/);
+  assert.ok(run.proc.stderr.text.startsWith(START_WARN), run.proc.stderr.text);
+  assert.equal(run.proc.stderr.text.split(START_WARN).length, 2, 'said once');
+  assert.match(run.proc.stderr.text.slice(START_WARN.length), /^closed 1 proxy process\(es\) left by an earlier run\nKIND {2}STATUS +NAME +DESCRIPTION +ALLOWED\nssh +OPENING +web1 +web box\n/);
   await waitFor(() => !alive(left.proxyPid), 10000, 'the stale proxy to be gone');
   assert.equal(staleExits(w, left.tunnel), 1, 'the master of the tunnel is closed');
   assert.deepEqual(doctorFolders(w), []);
@@ -182,7 +199,7 @@ test('a doctor folder is cleaned only when its owner record names a process that
   try {
     const proc = fakeProcess();
     assert.equal(await main(['doctor', '--ssh', 'web1'], w.env, { process: proc }), 0, proc.stdout.text);
-    assert.deepEqual(brief(proc.stdout.text).slice(1), ['-- session OK no session is running', 'ssh web1 OK connected', '1 of 1 targets OK']);
+    assert.deepEqual(afterWarn(proc.stdout.text).slice(1), ['-- session OK no session is running', 'ssh web1 OK connected', '1 of 1 targets OK']);
     // Left: a live owner, a folder without a record yet, a file, a link, a folder whose record cannot be replaced, one
     // that cannot be removed, which keeps the record of the run that took it over, and old folders without a record
     // that hold something else or cannot be removed. Removed: no JSON, a process that is gone, a pid that now names
@@ -203,7 +220,9 @@ test('a doctor folder is cleaned only when its owner record names a process that
     // start leaves the same folders, and prints nothing of them.
     const run = launch(w, { ssh: ['web1'] });
     await ready(run);
-    assert.match(run.proc.stderr.text, /^KIND {2}STATUS +NAME +DESCRIPTION +ALLOWED\nssh +OPENING +web1 +web box\n/);
+    assert.ok(run.proc.stderr.text.startsWith(START_WARN), run.proc.stderr.text);
+    assert.equal(run.proc.stderr.text.split(START_WARN).length, 2, 'said once');
+    assert.match(run.proc.stderr.text.slice(START_WARN.length), /^KIND {2}STATUS +NAME +DESCRIPTION +ALLOWED\nssh +OPENING +web1 +web box\n/);
     assert.deepEqual(doctorFolders(w), left);
     assert.equal(await stopWith(run), 0);
   } finally {

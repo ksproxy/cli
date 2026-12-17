@@ -7,6 +7,7 @@ import {
 import { agentMdText, connectHint, mcpConfig } from './agent-md.js';
 import { targetWarnings } from './checks.js';
 import { reapDoctorFolders } from './doctor-folder.js';
+import { CAN_CHANGE, checkAccess } from './inventory-access.js';
 import {
   InventoryError, credentialVariables, loadInventory, tunnelRoute,
 } from './inventory.js';
@@ -1600,6 +1601,16 @@ export async function start(options, startEnv = process.env, host = {}) {
       for (const one of origins()) toldOrigins.set(one.name, one);
       web.send({ secrets: { project, items: [...toldOrigins.values()] } });
     });
+    // Who can change the inventory is checked before anything else is read, asked or opened. A start of startMany, which
+    // checked every file of its projects and said the one WARN, does not say them again.
+    if (host.permissionsChecked !== true) {
+      const access = checkAccess([project], env, host.access);
+      if (access.refusal !== null) {
+        for (const line of access.refusal) say(line);
+        return 1;
+      }
+      if (access.warn) say(`WARN ${CAN_CHANGE}`);
+    }
     let inventory;
     try {
       inventory = loadInventory(inventoryPath(env), initCommand(env));

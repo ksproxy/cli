@@ -10,6 +10,7 @@ import { inventory as wholeInventory } from './inventory.js';
 import { leakChecks, folderText } from './leaks.js';
 import { listenScenario } from './listen.js';
 import { mcpHeadersScenario, mcpScenario } from './mcp.js';
+import { permissionsScenario } from './permissions.js';
 import { postgresScenario } from './postgres.js';
 import { mysqlScenario } from './mysql.js';
 import { redisScenario } from './redis.js';
@@ -237,6 +238,9 @@ if (group.tunnelled.length > 0) {
 const doctorText = await checks.step('doctor: the scenario ran to its end', () => doctorScenario({
   checks, env: ownerEnv, count: opened.length, httpsTargets: group.httpsTargets, tunnelled: group.tunnelled,
 }));
+// The inventory of the runner is its own, so start says the one WARN line; a config folder that the group can write is refused.
+checks.check('the terminal of start has the one WARN line that the owner can change the inventory', session.output().split('you can change the inventory').length === 2, session.output());
+const permissionsText = await checks.step('inventory permissions: the scenario ran to its end', () => permissionsScenario({ checks, env: ownerEnv }));
 // Targets without caFile, in a project of their own, through doctor and start; then the logs of the SQL servers.
 const tlsText = sqlTls ? await checks.step('sql tls: the scenario ran to its end', () => sqlTlsScenario({ checks, env: ownerEnv })) : [];
 // The routes of the tunnels that cannot work, in a project of their own, through start.
@@ -292,6 +296,7 @@ leakChecks(checks, {
   'the listener folder (only a hash of the token)': folderText(path.join(STATE, 'listen')),
   'the terminal output of start': session.output(),
   'the output of doctor': (doctorText ?? []).join('\n'),
+  'the output of the refused runs and of doctor for the inventory permissions': (permissionsText ?? []).join('\n'),
   ...(group.web === undefined ? {} : { 'the terminal output and the data of the page of start --web': (webText ?? []).join('\n') }),
   'the output of doctor and start for the targets without caFile': (tlsText ?? []).join('\n'),
   ...(group.tunnels ? { 'the output of start for the project tunnels': tunnelText ?? '' } : {}),

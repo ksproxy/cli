@@ -7,7 +7,10 @@ import { appendAudit } from '../src/audit.js';
 import { writeSession } from '../src/session.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { fakeProcess } from './start-helpers.js';
+import { CAN_CHANGE } from '../src/inventory-access.js';
 import { tempDir } from './temp.js';
+
+const WARN = `WARN ${CAN_CHANGE}\n`;
 
 const dirs = [];
 
@@ -52,7 +55,7 @@ test('start --local needs a list, and the list is handed to start and checked ag
   const { env } = world();
   r = await cli(['start', '--local', 'infra, nope', '--local=other'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stderr, 'unknown local target "nope"; known local targets: infra\n');
+  assert.equal(r.stderr, `${WARN}unknown local target "nope"; known local targets: infra\n`);
 });
 
 test('check local says whether a command would be allowed', async () => {
@@ -84,7 +87,7 @@ test('an inventory that carries allowOutsidePaths is an error naming it, for che
   assert.equal(check.stderr, message);
   const start = await cli(['start', '--all'], env);
   assert.equal(start.code, 1);
-  assert.equal(start.stderr, message);
+  assert.equal(start.stderr, `${WARN}${message}`);
 });
 
 test('check local allows exactly the outside file a literal rule names', async () => {
@@ -185,7 +188,7 @@ test('an inventory with "any" on a local target is an error for check and for st
   assert.equal(check.stderr, 'local "infra": allow: "any" is not supported for local targets; list the commands\n');
   const start = await cli(['start', '--all'], env);
   assert.equal(start.code, 1);
-  assert.equal(start.stderr, 'local "infra": allow: "any" is not supported for local targets; list the commands\n');
+  assert.equal(start.stderr, `${WARN}local "infra": allow: "any" is not supported for local targets; list the commands\n`);
 });
 
 test('status shows a loc row, up while the folder exists and down when it is gone', async () => {

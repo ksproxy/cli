@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
+import { CAN_CHANGE } from '../src/inventory-access.js';
 import { PROJECT_KEY, withProject } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
@@ -34,6 +35,8 @@ after(async () => {
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const trustLine = (name, written) => `[trust] extra CA: ${name}, until 2049-12-31 (from ${written})`;
+// The line of a start that the user can change the inventory of: the first line of stderr, before any [trust] line.
+const WARN_LINE = `WARN ${CAN_CHANGE}`;
 const OFF_LIMITS = "REFUSED (local infra): ksproxy's own files are off limits";
 
 const inventoryFile = (w, project = null) => (project === null
@@ -118,7 +121,7 @@ test('start trusts the extra CA files of the inventory once, says so before anyt
   await ready(run);
 
   const err = run.proc.stderr.text;
-  const first = `${trustLine('Proxy Root CA', root)}\n${trustLine('Home Root CA', '~/certs/start-root.pem')}\n`;
+  const first = `${WARN_LINE}\n${trustLine('Proxy Root CA', root)}\n${trustLine('Home Root CA', '~/certs/start-root.pem')}\n`;
   assert.ok(err.startsWith(first), err);
   assert.ok(err.indexOf('KIND  STATUS') === first.length, err);
   assert.ok(err.search(rowRe('loc', 'UP', 'infra', '.*')) > first.length, err);
@@ -147,7 +150,7 @@ test('start with --extra-ca-file trusts its files after those of the inventory, 
   const fake = fakeTls();
   const run = startCli(['--local', 'infra', '--extra-ca-file', flag, `--extra-ca-file=${w.certs}/./proxy-root.pem`], w, { tlsModule: fake });
   await ready(run);
-  assert.ok(run.proc.stderr.text.startsWith(`${trustLine('Proxy Root CA', root)}\n${trustLine('Flag Root CA', flag)}\n`), run.proc.stderr.text);
+  assert.ok(run.proc.stderr.text.startsWith(`${WARN_LINE}\n${trustLine('Proxy Root CA', root)}\n${trustLine('Flag Root CA', flag)}\n`), run.proc.stderr.text);
   assert.deepEqual(fake.sets, [['DEFAULT CA', pems.root, pems.flag]]);
   // The file of the flag is protected as the inventory's own are, and is never shown to the agent.
   assert.ok(readSession(w).targets[0].protected.includes(flag));
@@ -172,7 +175,7 @@ test('start cleans each [trust] line for the terminal: a control character in th
   const run = launch(w, { local: ['infra'] }, { tlsModule: fakeTls() });
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.ok(err.startsWith(`${trustLine(TRICKY_SHOWN, root)}\n`), err);
+  assert.ok(err.startsWith(`${WARN_LINE}\n${trustLine(TRICKY_SHOWN, root)}\n`), err);
   assert.equal(UNSAFE.test(err), false, err);
   assert.equal(await stopWith(run), 0);
 });
@@ -184,7 +187,7 @@ test('a bad extra CA file stops start before anything opens, with its text', asy
   const fake = fakeTls();
   const run = launch(w, { local: ['infra'] }, { tlsModule: fake });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `extra CA file ${missing}: cannot be read\n`);
+  assert.equal(run.proc.stderr.text, `${WARN_LINE}\nextra CA file ${missing}: cannot be read\n`);
   assert.equal(run.proc.stdout.text, '');
   assert.equal(fs.existsSync(w.env[STATE_KEY]), false, 'nothing of a session is written');
   assert.deepEqual(fake.sets, []);
@@ -197,7 +200,7 @@ test('a bad extra CA file stops start before anything opens, with its text', asy
   fs.writeFileSync(empty, '');
   const flagged = startCli(['--local', 'infra', '--extra-ca-file', empty], w, { tlsModule: fake });
   assert.equal(await flagged.done, 1);
-  assert.equal(flagged.proc.stderr.text, `extra CA file ${empty}: holds no certificate\n`);
+  assert.equal(flagged.proc.stderr.text, `${WARN_LINE}\nextra CA file ${empty}: holds no certificate\n`);
   assert.equal(fs.existsSync(w.env[STATE_KEY]), false);
   assert.deepEqual(fake.sets, []);
 });
@@ -209,7 +212,7 @@ test('a Node without setDefaultCACertificates stops start before anything opens,
   nameCas(w, [root]);
   const run = launch(w, { local: ['infra'] }, { tlsModule: { getCACertificates: () => [] } });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${trustLine('Proxy Root CA', root)}\nextra CA files need Node 24.5 or later\n`);
+  assert.equal(run.proc.stderr.text, `${WARN_LINE}\n${trustLine('Proxy Root CA', root)}\nextra CA files need Node 24.5 or later\n`);
   assert.equal(fs.existsSync(w.env[STATE_KEY]), false);
 });
 
@@ -228,7 +231,7 @@ test('a system store that cannot be read stops start before anything opens, afte
   assert.equal(await run.done, 1);
   assert.equal(
     run.proc.stderr.text,
-    `${trustLine('Proxy Root CA', root)}\nthe system's CAs could not be read for the bundle of psql and mysql: the trust store could not be opened\n`,
+    `${WARN_LINE}\n${trustLine('Proxy Root CA', root)}\nthe system's CAs could not be read for the bundle of psql and mysql: the trust store could not be opened\n`,
   );
   assert.equal(run.proc.stdout.text, '');
   assert.equal(fs.existsSync(w.env[STATE_KEY]), false, 'nothing of a session is written');
@@ -291,10 +294,10 @@ test('starts in one process with host.extraCasMore: a later start adds its CAs a
   const fake = fakeTls();
   const shop = screenStart(w, 'shop', fake);
   await ready(shop);
-  assert.ok(shop.proc.stderr.text.startsWith(lines(trustLine('shared CA', files.shared), trustLine('shop CA', files.shop), SCREEN_LINE)), shop.proc.stderr.text);
+  assert.ok(shop.proc.stderr.text.startsWith(lines(WARN_LINE, trustLine('shared CA', files.shared), trustLine('shop CA', files.shop), SCREEN_LINE)), shop.proc.stderr.text);
   const ops = screenStart(w, 'ops', fake);
   await ready(ops);
-  assert.ok(ops.proc.stderr.text.startsWith(lines(trustLine('shared CA', `${w.certs}/./shared-root.pem`), trustLine('ops CA', files.ops), SCREEN_LINE)), ops.proc.stderr.text);
+  assert.ok(ops.proc.stderr.text.startsWith(lines(WARN_LINE, trustLine('shared CA', `${w.certs}/./shared-root.pem`), trustLine('ops CA', files.ops), SCREEN_LINE)), ops.proc.stderr.text);
   // The shared CA is not added again, and that of ops comes after those of shop: both count for both projects now.
   assert.deepEqual(fake.sets, [['DEFAULT CA', pems.shared, pems.shop], ['DEFAULT CA', pems.shared, pems.shop, pems.ops]]);
   // Each bundle for psql and mysql is the one that a start of its project alone writes: the default CAs of before the
@@ -317,7 +320,7 @@ test('a later start with host.extraCasMore whose extra CA file is bad stops befo
   await ready(shop);
   const ops = screenStart(w, 'ops', fake);
   assert.equal(await ops.done, 1);
-  assert.equal(ops.proc.stderr.text, `extra CA file ${missing}: cannot be read\n`);
+  assert.equal(ops.proc.stderr.text, `${WARN_LINE}\nextra CA file ${missing}: cannot be read\n`);
   assert.equal(fs.existsSync(stateOf(w, 'ops')), false);
   assert.deepEqual(fake.sets, [['DEFAULT CA', pem]]);
   assert.deepEqual(fake.current, ['DEFAULT CA', pem]);
@@ -340,12 +343,12 @@ test('a start with host.extraCasMore whose read of the system CAs fails after it
   // start stops.
   const shop = screenStart(w, 'shop', fake);
   assert.equal(await shop.done, 1);
-  assert.equal(shop.proc.stderr.text, lines(trustLine('shop CA', files.shop), SCREEN_LINE, failed));
+  assert.equal(shop.proc.stderr.text, lines(WARN_LINE, trustLine('shop CA', files.shop), SCREEN_LINE, failed));
   assert.equal(fs.existsSync(stateOf(w, 'shop')), false);
   // A later step: the same, with its CAs added after those of the first.
   const ops = screenStart(w, 'ops', fake);
   assert.equal(await ops.done, 1);
-  assert.equal(ops.proc.stderr.text, lines(trustLine('ops CA', files.ops), SCREEN_LINE, failed));
+  assert.equal(ops.proc.stderr.text, lines(WARN_LINE, trustLine('ops CA', files.ops), SCREEN_LINE, failed));
   assert.equal(fs.existsSync(stateOf(w, 'ops')), false);
   assert.deepEqual(fake.sets, [['DEFAULT CA', pems.shop], ['DEFAULT CA', pems.shop, pems.ops]]);
 });
@@ -373,7 +376,7 @@ test('without host.extraCasMore a second start in one process still refuses a se
   assert.ok(!shop.proc.stderr.text.includes(SCREEN_LINE), shop.proc.stderr.text);
   const ops = launch({ env: withProject(w.env, 'ops') }, { local: ['infra'] }, { tlsModule: fake });
   assert.equal(await ops.done, 1);
-  assert.equal(ops.proc.stderr.text, lines(trustLine('ops CA', files.ops), 'extra CAs were already set'));
+  assert.equal(ops.proc.stderr.text, lines(WARN_LINE, trustLine('ops CA', files.ops), 'extra CAs were already set'));
   assert.equal(fs.existsSync(stateOf(w, 'ops')), false);
   assert.deepEqual(fake.sets, [['DEFAULT CA', pems.shop]]);
   assert.equal(await stopWith(shop), 0);
@@ -395,7 +398,9 @@ test('start --all trusts the files of every project and of the flag once, before
   const said = [
     trustLine('shared CA', files.shared), trustLine('shop CA', files.shop), trustLine('ops CA', files.ops), trustLine('flag CA', files.flag),
   ];
-  assert.deepEqual(lines.slice(0, 4), said);
+  assert.equal(lines[0], WARN_LINE);
+  assert.equal(lines.filter((l) => l === WARN_LINE).length, 1, 'the WARN line is said once for the whole start');
+  assert.deepEqual(lines.slice(1, 5), said);
   for (const line of said) assert.equal(lines.filter((l) => l.endsWith(line.slice('[trust] '.length))).length, 1, line);
 
   // Each project protects the files of both projects and of the flag, and shows none of them to the agent.
@@ -417,7 +422,7 @@ test('a start of several projects cleans each [trust] line for the terminal as s
   const run = startCli(['--project', 'shop,ops', '--all'], w, { tlsModule: fakeTls() });
   await waitFor(() => ['shop', 'ops'].every((name) => run.proc.stdout.text.includes(`[${name}] Leave this running`)), 20000, 'both sessions');
   const err = run.proc.stderr.text;
-  assert.ok(err.startsWith(`${trustLine(TRICKY_SHOWN, root)}\n`), err);
+  assert.ok(err.startsWith(`${WARN_LINE}\n${trustLine(TRICKY_SHOWN, root)}\n`), err);
   assert.equal(UNSAFE.test(err), false, err);
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
@@ -432,7 +437,7 @@ test('a bad extra CA file of one project stops start --all before any session op
   const fake = fakeTls();
   const run = startCli(['--project', 'shop,ops', '--all'], w, { tlsModule: fake });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `extra CA file ${missing}: cannot be read\n`);
+  assert.equal(run.proc.stderr.text, `${WARN_LINE}\nextra CA file ${missing}: cannot be read\n`);
   assert.equal(run.proc.stdout.text, '');
   assert.deepEqual(fake.sets, []);
   for (const project of ['shop', 'ops']) assert.equal(fs.existsSync(stateOf(w, project)), false, project);

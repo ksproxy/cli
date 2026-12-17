@@ -12,6 +12,7 @@ import { NODE_FLAGS, agentMdText, mcpConfig } from '../src/agent-md.js';
 import { handleMessage, instructionsFor } from '../src/mcp.js';
 import { PROJECT_KEY, PROJECT_RULE, withProject } from '../src/paths.js';
 import { processStartTime } from '../src/session.js';
+import { CAN_CHANGE } from '../src/inventory-access.js';
 import { start } from '../src/start.js';
 import { callTool, noSessionText } from '../src/tools.js';
 import {
@@ -307,7 +308,7 @@ test('4. a second start of a running project, or of the running default, is refu
     const before = tree(stateOf(main, project));
     const again = launch({ env: envOf(main, project) }, { all: true });
     assert.equal(await again.done, 1);
-    assert.equal(again.proc.stderr.text, `a session is already running (pid ${process.pid}); stop it with Ctrl-C in its terminal\n`);
+    assert.equal(again.proc.stderr.text, `WARN ${CAN_CHANGE}\na session is already running (pid ${process.pid}); stop it with Ctrl-C in its terminal\n`);
     assert.equal(again.proc.stdout.text, '');
     assert.equal(listenerTotal(again.proc), 0);
     assert.deepEqual(tree(stateOf(main, project)), before);
@@ -407,7 +408,7 @@ test('7. the stale-proxy cleanup of a project start only looks at its own folder
 
   const ops = launch({ env: envOf(w, 'ops') }, { all: true }, { limits: KUBE_LIMITS });
   await ready(ops);
-  assert.match(ops.proc.stderr.text, /^closed 1 proxy process\(es\) left by an earlier run\n/);
+  assert.ok(ops.proc.stderr.text.startsWith(`WARN ${CAN_CHANGE}\nclosed 1 proxy process(es) left by an earlier run\n`), ops.proc.stderr.text);
   await waitFor(() => !alive(left.pid), 10000, 'the leftover proxy to be gone');
   const own = launch({ env: envOf(w, null) }, { all: true }, { limits: KUBE_LIMITS });
   await ready(own);
