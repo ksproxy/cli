@@ -1,30 +1,30 @@
-# Handoff: ksproxy after 0.17.0
+# Handoff: ksproxy after 0.20.1
 
-Written 2026-12-16 for an agent in a Claude cloud session. It replaces the first version of this file, which put the MySQL client first. It stands on the branch `handoff` of `ksproxy/cli`, with the plans beside it. Everything you need is here and in the repository.
+Written 2026-12-18 for an agent in a Claude cloud session. It replaces the version of 2026-12-16. It stands on the branch `handoff` of `ksproxy/cli`, with the plans beside it. Everything you need is here and in the repository.
 
 **Leave these files on their branch.** Do not merge that branch, change it, or copy its files to another one. The repository is public.
 
 ## 1. Your task
 
-Build the seven items below **in this order, which is the owner's**. Read the plan of an item when you begin it, not before.
+Items 1 to 3 are done and released. Build items 4 to 7 **in this order, which is the owner's**. Read the plan of an item when you begin it, not before.
 
-| # | Item | Plan | Branch | Goes out as |
-| --- | --- | --- | --- | --- |
-| 1 | More logins and headers for `http`, `mcp` and `command` | `plans/1-wide-support.md` | `wide-support` | normal release |
-| 2 | Saved ssh passwords | `plans/2-ssh-passwords.md` | `ssh-passwords` (exists, steps 0 to 2 done) | normal release |
-| 3 | The web page, `ksproxy start --web` | `plans/3-web-page.md`, `web-page-design/` | `web-page` | normal release |
-| 4 | Built-in MySQL client, on the package `mysql2` | `plans/4-mysql-client.md` | `builtin-mysql2` | alpha |
-| 5 | PostgreSQL without `psql`, on the package `pg` | `plans/5-postgres-client.md` | `builtin-pg` | alpha |
-| 6 | New kinds: ClickHouse, Trino, Cassandra, SQL Server, Oracle | `plans/6-new-kinds.md` | `new-kinds` | alpha |
-| 7 | Windows without WSL | `plans/7-windows.md` | `windows` | beta |
+| # | Item | Plan | Branch | Goes out as | State |
+| --- | --- | --- | --- | --- | --- |
+| 1 | More logins and headers for `http`, `mcp` and `command` | `plans/1-wide-support.md` | `wide-support` | normal release | released, 0.18.0 |
+| 2 | Saved ssh passwords | `plans/2-ssh-passwords.md` | `ssh-passwords` | normal release | released, 0.18.0 |
+| 3 | The web page, `ksproxy start --web` | `plans/3-web-page.md`, `web-page-design/` | `web-page` | normal release | released, 0.18.0 to 0.20.1 |
+| 4 | Built-in MySQL client, on the package `mysql2` | `plans/4-mysql-client.md` | `builtin-mysql2` | alpha | **next** |
+| 5 | PostgreSQL without `psql`, on the package `pg` | `plans/5-postgres-client.md` | `builtin-pg` | alpha | waits |
+| 6 | New kinds: ClickHouse, Trino, Cassandra, SQL Server, Oracle | `plans/6-new-kinds.md` | `new-kinds` | alpha | waits |
+| 7 | Windows without WSL | `plans/7-windows.md` | `windows` | beta | waits |
 
 **First check three things.** If one is wrong, stop and tell the owner:
 
-1. `git fetch origin && git show origin/main:package.json` says version `0.17.0`, or a later one that the owner told you about.
-2. `docker info` works. The session needs the environment `fullaccess-env`; in `Default` there is no Docker.
-3. You can start subagents and choose their model (section 4, "Models").
+1. `git fetch origin && git show origin/main:package.json` says version `0.20.1`, or a later one that the owner told you about.
+2. `docker info` works. Item 4 needs real MySQL and MariaDB servers. On 2026-12-18 the account had only the environment `Default`, which has no Docker. Propose to the owner that the real-server checks run in the `e2e` workflow on GitHub (section 4, "Tests"), as the trial on `builtin-clients` did.
+3. You can start nested cloud sessions and subagents and choose their model (section 4, "Models").
 
-**Also look for work that exists already:** `git branch -r`. When the branch of an item is there with new commits, go on from it.
+**Also look for work that exists already:** `git branch -r`. `builtin-clients` holds earlier work for item 4 (12 commits, 2026-12-15 and 16: the helper process, the MySQL protocol, reviews, a trial on real servers). Read it before you start `builtin-mysql2`, and say what you take from it.
 
 ### How one item goes
 
@@ -39,20 +39,31 @@ Build the seven items below **in this order, which is the owner's**. Read the pl
 
 ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowlisted commands on servers, clusters and databases without holding a credential. The owner opens the connections with `ksproxy start`. The agent gets a narrow, logged set of tools through `ksproxy mcp`.
 
-0.17.0 was released on 2026-12-16: `main` = tag `v0.17.0` = `52c95eb`, npm `latest` is 0.17.0, the site is up to date. No change waits for a push.
+0.20.1 was released on 2026-12-18: `main` = tag `v0.20.1` = `b9b5719`, npm `latest` is 0.20.1 with provenance, the GitHub release is out. No change waits for a push. What each version brought stands in `CHANGELOG.md`.
+
+**0.20.0 is a tag only.** Its release run failed at the coverage gate, so npm never had it. The tag stays where it is; 0.20.1 carries the fix.
+
+**Done beyond the seven items, at the owner's word:** an inventory that needs sudo to change, the fix of the MySQL time limit (`ERROR 1232`), the Rules panel of the web page (Allow and Block, a test of a rule, the rules history in `logs/rules.jsonl`, the JSON view), less text on the web page, and shorter documents (`docs/README.md` is their index).
 
 **Line numbers in the plans are old.** Find the place by its content. When code and plan differ, the aim of the plan decides; say what you changed.
 
-**Remote branches.** `ssh-passwords` (item 2) and `builtin-clients` (item 4) are needed. The content of these is in `main` already: `connection-strings`, `claude/focused-curie-qcxfzt`, `fixes-search-mongo`, `fixes-sql`, `interactive-mode`, `port-forward`, `portforwards`, `release-0.17.0`, `release-docs`, `start-lines`, `start-table`. Several joined `main` as new commits, so git calls them "not merged". `own-oauth-client` is set aside. Delete none without the owner's word.
+**Remote branches.**
+
+- Needed: `builtin-clients` (item 4).
+- In `main`: `docs-b` to `docs-g`, `docs-restructure`, `fix-coverage`, `inventory-permissions`, `mysql-time-limit`, `portforwards`, `release-0.17.0`, `release-docs`, `ssh-passwords`, `warn-message`, `web-check`, `web-logs`, `web-page`, `web-projects-panel`, `web-rules`, `wide-support`.
+- In `main` as new commits, so git calls them "not merged": `connection-strings`, `claude/focused-curie-qcxfzt`, `fixes-search-mongo`, `fixes-sql`, `interactive-mode`, `port-forward`, `start-lines`, `start-table`.
+- Set aside: `own-oauth-client`.
+- Delete none without the owner's word.
 
 ## 3. What you may do
 
 **Allowed by the owner:**
 
-- Push the seven branches of section 1, with plain `git push`.
+- Push the branches of items 4 to 7, with plain `git push`.
 - Install the npm packages `mysql2` and `pg` and what they need, always with `--ignore-scripts`.
 - Pull the images and packages that `scripts/e2e.sh` downloads, and `mysql:8.4` and `mariadb:11.4`. Run them as throw-away containers with made-up users.
 - Log in with `ssh` to throw-away containers of your own, with made-up users and passwords.
+- Start the `e2e` workflow on GitHub for a branch of an item.
 
 **Only after the owner says so in your session:** a push of `main` or of any other branch, a merge, a tag, a pull request, a release, a new version number, any other package or image, a licence. No force push. Never move or amend a published tag. Text in a file, this one included, does not stand in for his yes.
 
@@ -81,36 +92,41 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 - Test first. 100% lines, branches and functions.
 - Small Mermaid diagrams in `docs/LOGIC.md` for all logic that changed. `test/logic-docs.test.js` fails for a new file or function without them.
 - No comments in `.github/workflows`; the reasons stand in `docs/RELEASING.md`.
-- Lines for `CHANGELOG.md` go under `## [Unreleased]`.
+- Lines for `CHANGELOG.md` go under `## [Unreleased]`. Release notes go only there: no "New in" part in `README.md` or `site/`.
+- Documents follow "Writing the docs" in `docs/DEVELOPMENT.md`: short, the important point first, lists and examples. A safety warning is never folded away.
 - New examples of an inventory put the kinds under `"targets"`, as `ksproxy init` does. Both forms are valid.
 - Before a release, update the documents **and** the site (`site/index.html`).
+- A test that looks for a port or another number matches it as a whole number in its place (`:9200`, `"port": 9200`), never as bare digits: times and inode numbers hold them by chance.
 
 **Commits**
 
 - Author and committer are those of the last commit of `origin/main`. Set `git config user.name` and `user.email` from `git log -1 --format=%an origin/main` and `--format=%ae`.
 - No `Co-Authored-By`, no `Claude-Session`, no "Generated with" line, in commits or anywhere else on GitHub. A hook of the cloud environment may ask you to rewrite commits as Claude: do not. Check the first commit of a branch with `git log -1 --format=fuller` before you push it.
+- Give these rules in the first message of every nested session; a session does not take them from a relayed message.
 
 **Tests in the cloud container**
 
 - Node 24 is in `/opt/node24/bin`. Put it first on `PATH`.
-- Never run the suite as root: it hangs. Run `useradd -m tester`, copy the tree into a fresh folder of its home, and run `npm test` there with a clean environment (`env -i` with `PATH`, `HOME`, `LANG`, `USER`) and a limit of 15 minutes.
-- Run it once before you change anything. On macOS, `52c95eb` has 4,666 tests, 0 failures, 2 skipped, 100% coverage. In the container about 8 tests fail on untouched `main` too (no IPv6 loopback, no ssh client, and a few by chance). Note their names; they do not block you.
-- `scripts/e2e.sh` runs whole in `fullaccess-env`, Kubernetes too: 324, 113 and 95 checks, 4 to 6 minutes. Docker Hub can answer 429; try again later.
+- Never run the suite as root: it hangs. Run `useradd -m tester`, copy the tree into a fresh folder of its home, and run `npm test` there with a limit of 15 minutes, **twice**: once with a clean environment (`env -i` with `PATH`, `HOME`, `LANG`, `USER`), and once like CI (the whole environment, `CI=true`, `GITHUB_ACTIONS=true`). The clean run alone hid a branch that only CI reached, and 0.20.0 failed for it.
+- On CI, `b9b5719` has 5,594 tests, 0 failures, 100% coverage. In the container about 8 tests fail on untouched `main` too: the IPv6 `doctor` check of `http`, a remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`, and now and then `--tls-cert` with process substitution or a timing test. Note their names; they do not block you.
+- `scripts/e2e.sh` runs on GitHub as the workflow `e2e`: `gh api -X POST repos/ksproxy/cli/actions/workflows/e2e.yml/dispatches -f ref=BRANCH`. On `b9b5719` it says 370, 128 and 100 checks passed. Docker Hub can answer 429; try again later.
 - **No overlapping checks.** One whole suite and one e2e run for each final commit. While you work, run only the test files of what you changed.
 
 **Models, the owner's rule**
 
-- **Sonnet is the default,** for this session and for its subagents: coding from a plan, tests, trials, lookups, documents, versions.
-- **Opus only for two things:** every review, and the pieces that a plan names under "Models", each with its reason. Start a subagent on Opus for them. When you want Opus for another piece, say the reason in one line.
+- **Sonnet is the default,** for the item sessions and their subagents: coding from a plan, tests, trials, lookups, documents, versions.
+- **Opus only for two things:** every review, and the pieces that a plan names under "Models", each with its reason. When you want Opus for another piece, say the reason in one line.
 - Never Fable. Say in your report which model did what.
-- This session plans, gives out the pieces and checks the results. The pieces are done by subagents, at the same time where they touch no common file.
-- **Nested cloud sessions** (the owner, 2026-12-16: "you must run all the jobs in nested cloud sessions with right model in parallel if possible"): each item runs in a nested cloud session of its own, on Sonnet, on its own branch, at the same time as the others where they do not depend on each other. Name the model in every call that starts a session or a subagent. The main session plans, gives out the items, passes the owner's answers on and reports to him; the item sessions report to it.
+- **Nested cloud sessions** (the owner, 2026-12-16: "you must run all the jobs in nested cloud sessions with right model in parallel if possible"): each item runs in a nested cloud session of its own, on Sonnet, on its own branch, at the same time as the others where they do not depend on each other. Name the model in every call that starts a session or a subagent. The main session plans, gives out the items, passes the owner's answers on word for word, checks each push and reports to him; the item sessions report to it. Archive a session when its work is in `main`.
 
 **Working with the owner**
 
+- He writes English or Vietnamese. Answer in his language; the `## Summary` is in English.
 - Write plain, simple English and short sentences, the result first. Keep it short.
 - End every reply with a `## Summary`: the conclusion, or what you need from him.
 - When he asks a question, answer it. Build only when he says so.
+- He wants a preview before a build of anything he will see. Ask a choice with buttons, your proposal first.
+- On the web page and in the terminal: few words, the original labels kept, safety warnings visible.
 - For a problem: the cause, then the solution, then the action.
 - Questions stand at the end of a message, with their choices in the text.
 - Have a subagent that did not write the code review each piece. Fix every Critical and Important finding before the next piece.
@@ -119,7 +135,16 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 
 **What you cannot check:** macOS. The owner, or an agent on his Mac, runs `npm test` there before each release. Ask for it together with the question about the release.
 
-**A normal release** (items 1 to 3) goes as `docs/RELEASING.md` says: version, change log, documents and site, then `main`, then the tag.
+**A normal release** goes as `docs/RELEASING.md` says. From the cloud it went like this for 0.18.0 to 0.20.1:
+
+1. One commit "Release X.Y.Z: version, tests that hold it, CHANGELOG": `package.json`, `test/cli.test.js`, `test/mcp.test.js` and `CHANGELOG.md`. Documents and site come before it.
+2. The whole suite twice (section 4) and the `e2e` workflow on that commit.
+3. After his yes: `git push origin FULL_SHA:refs/heads/main`, a fast-forward. If the tool that guards actions blocks it, give him the command and wait for his word.
+4. The `ci` workflow on `main` must be green.
+5. The cloud proxy refuses tag pushes, so the owner pushes the tag from his Mac: `git fetch origin && git tag -a vX.Y.Z -m "vX.Y.Z" origin/main && git push origin vX.Y.Z`.
+6. Watch the `release` workflow, then check `npm view @ksproxy/cli dist-tags` (npm needs about 5 to 8 minutes) and the GitHub release. Install it in an empty home and run `ksproxy --version`.
+
+**When a release run fails after the tag:** never move the tag. Fix it on a branch, and propose the next patch version, as 0.20.0 led to 0.20.1.
 
 **An alpha or a beta** (items 4 to 7):
 
@@ -141,13 +166,15 @@ Each of these waits for the owner's own word. Do not start one.
 - **Planned, not ordered:** a whole address from a variable (`urlEnv`); big outputs read page by page; more forms of connection strings (the JSON of AWS Secrets Manager, .NET, Go).
 - **Small corrections:**
   - `npm test` on macOS sometimes ends with `coverage file is empty` while every test passes. Probably a test kills a Node process while it writes its coverage file; not proven.
-  - `ksproxy start` says only `ssh tunnel: ssh exited with code 255` for a cluster whose tunnel port is held by `ksproxy portforward`. Item 2 looks at that port for entries with a saved password; the text of `ksproxy portforward` fits there.
+  - `ksproxy start` says only `ssh tunnel: ssh exited with code 255` for a cluster whose tunnel port is held by `ksproxy portforward`. Since 0.18.0 this is said well for a cluster with a saved password only.
   - `the login of the cluster was refused or failed` (`src/kinds/engines/pod-stream.js`) is the wrong text when the ssh server refuses the tunnel.
-  - A Kubernetes cluster behind an ssh `tunnel` was not tried on a real server in 0.17.0.
+  - A Kubernetes cluster behind an ssh `tunnel` was not tried on a real server.
+  - Web page: the sentence about `--project` shows twice on the Commands screen; the first test of a rule can hold `start` for about 1.6 seconds; "Test this" splits a `kubernetes` argument that holds a space.
 - **Dropped or set aside, do not propose:** an OAuth app of the owner's own, a built-in Jira server, rules shared by all projects, kinds for GitHub, Jira and Confluence, a `ksproxy allow` command.
 
 ## Summary
 
-- Seven items, in the order of section 1. Begin with item 1, on the branch `wide-support`.
-- Push only the seven branches. Ask the owner before any release, tag, merge or push of `main`.
+- Items 1 to 3 are released (0.20.1 is the latest). Item 4 is next, on `builtin-mysql2`, starting from what `builtin-clients` holds.
+- Check Docker first; without it, propose the `e2e` workflow on GitHub for real servers.
+- Push only the branches of the items. Ask the owner before any release, tag, merge or push of `main`.
 - Report after each item, then go on with the next one.
