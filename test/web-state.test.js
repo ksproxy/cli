@@ -791,7 +791,10 @@ test('the text an agent typed stands in its log line as typed, and nothing of th
   assert.equal(refusal.command, `${typed}  [option set by ksproxy]`);
   assert.equal(refusal.kind, 'kfk');
   assert.equal(ofType(lines, 'log').find((l) => l.target === 'es-prod').kind, 'es');
-  for (const piece of [BOOTSTRAP, 'kafka-broker-mark', HOST, 'es-host-mark', '9200']) assert.equal(texts.includes(piece), false, piece);
+  for (const piece of [BOOTSTRAP, 'kafka-broker-mark', HOST, 'es-host-mark']) assert.equal(texts.includes(piece), false, piece);
+  // The port is looked for where a connection could show it (after a colon, or as the value of a port key), never as bare digits:
+  // the picture holds times in ms, ids and offsets, and the start of an hour such as 1797559200000 holds 9200 by chance.
+  for (const pattern of [/:9200(?!\d)/, /"port":\s*"?9200(?!\d)/]) assert.doesNotMatch(texts, pattern, String(pattern));
 });
 
 test('records: a call whole with its detail, a line of no entry, and a place that is no line', () => {

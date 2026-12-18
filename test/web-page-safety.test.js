@@ -530,7 +530,10 @@ test('no screen holds a host, a port, a user, a database, a folder, a file, a pr
             ui.settingsView = view;
             ui.secret = [...store.secrets.values()].flatMap((s) => s.items.map((i) => `${s.project}\u0000${i.name}`))[0] ?? null;
             const text = JSON.stringify(shown(draw({ data: store, ui, now: Date.now() })));
-            for (const piece of NEVER) assert.ok(!text.includes(piece), `${hash} ${view}: ${piece}`);
+            // A piece of only digits (a port) is looked for as a whole number, outside the places dev:inode:offset and the clock
+            // times of the lines: the inode and device of a log file differ from run to run and can hold 6443 or 9200 by chance.
+            const plain = text.replace(/\d+:\d+:\d+/g, ' ');
+            for (const piece of NEVER) assert.ok(!(/^\d+$/.test(piece) ? new RegExp(`(?<!\\d)${piece}(?!\\d)`).test(plain) : text.includes(piece)), `${hash} ${view}: ${piece}`);
             screens += 1;
           }
           if (key !== null && hash !== '#/logs') break;
