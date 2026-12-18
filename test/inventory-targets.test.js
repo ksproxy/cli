@@ -43,7 +43,7 @@ const SETTINGS = ['reviewers', 'extraCaFiles', 'secrets', 'portforwards'];
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 // The pages that show a part of an inventory, or a whole one.
 const PAGES_WITH_EXAMPLES = [
-  'README.md', 'site/index.html', 'docs/EXAMPLES.md', 'docs/JUMPS.md', 'docs/KINDS.md', 'docs/MODEL-REVIEW.md', 'docs/RULES.md', 'docs/SECRETS.md', 'docs/TUNNELS.md',
+  'README.md', 'site/index.html', 'docs/EXAMPLES.md', 'docs/JUMPS.md', 'docs/KINDS.md', 'docs/MODEL-REVIEW.md', 'docs/PORTFORWARDS.md', 'docs/RULES.md', 'docs/SECRETS.md', 'docs/TUNNELS.md',
   ...KINDS.map((kind) => `docs/kinds/${kind.key}.md`),
 ];
 

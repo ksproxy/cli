@@ -12,6 +12,7 @@ npm test
 - [Coverage](#coverage)
 - [Stand-in programs](#stand-in-programs)
 - [End-to-end tests](#end-to-end-tests)
+- [Writing the docs](#writing-the-docs)
 
 ## The layout
 
@@ -98,3 +99,21 @@ scripts/e2e.sh
 - **Inventory permissions.** In every group the terminal of the session must hold the one `WARN` line that the owner can change the inventory (the runner owns its inventory). Once the session has stopped, `e2e/driver/permissions.js` makes the config folder writable by others and shows that `start --all` and `doctor` refuse it, name the folder and `chmod o-w`, give 1 and open nothing; three checks and the leak check of its output.
 - **The web page.** Group `b` has one `start --view` scenario (10 checks, `e2e/driver/web.js`): the page needs its key (401 without it or with a wrong one, 403 for a wrong `Host`), a call through `ksproxy mcp` comes as a log line, nothing the page sends holds a secret of the run or a host of the inventory, and after Ctrl-C no page process is left.
 - **On GitHub,** the workflow `e2e` runs `scripts/e2e.sh` when you start it by hand.
+
+## Writing the docs
+
+1. One idea per sentence, 20 words or fewer, in the reader's words ("you", "the agent"). No release notes in docs: they live in CHANGELOG.md.
+2. Open every page with one line of what it is for, then the `**Contents**` list (a test keeps it true).
+3. Bullets for facts, each starting with a bold lead of one to four words. Numbered steps for anything done in order, one action per step, the command in a code block.
+4. Safety and must-know points go in GitHub alerts: `> [!IMPORTANT]` (must know), `> [!WARNING]` (can cause harm or open a hole), `> [!TIP]` (a shortcut), `> [!NOTE]` (a side fact). A safety fact is never only in prose, and never inside a collapsed block.
+5. Tables for options: fields, tokens, messages. One row, one thing.
+6. Every section has at least one copy-paste example, with example names only: web1, db1, shop, 192.0.2.x, example.com.
+7. Every JSON example passes the real inventory validator, and every `ksproxy check` line shows the output the code gives. A test or a script runs them; nobody guesses.
+8. One fact, one home. The page that owns a fact states it; other pages link to it. No paraphrased copies.
+9. Exact texts (error, warning, refusal) in code format, so people can search for them.
+10. Same sections, same order on every kind page: In short, Set it up, The fields, how a call arrives, the parts of this kind, Block rules, Examples.
+11. Examples: `**Read-only:**`, `**Read and write:**`, then `**Another example:**`, each with Can do, Allowed, Refused and Safety lines (a test reads them).
+12. Shorter never means weaker. Never drop a number, a limit, or a sentence with "never", "only", "must", "refused". Move it to the page that owns it and link.
+13. Rare cases and exact message texts go last in their section, in a collapsed `<details>` block (blank line before `<details>` and after `<summary>`; never inside a list item), word for word. Aim for about half or less of the old words visible by default.
+14. Name things as the reader sees them, not as the code does. One word for one thing ("target", "rule", "call").
+15. Check before you commit: the doc tests, a validator on every JSON block, and a fact-check of old against new.

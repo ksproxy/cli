@@ -1,6 +1,6 @@
 # Works with
 
-This page lists tools and databases that ksproxy can serve with the kinds it has, and the kind to use for each. Each line is a tool that was tried on a real server.
+Tools and databases that ksproxy serves with the kinds it has, and the kind to use for each. Each line is a tool that was tried on a real server.
 
 - **Tried** means a real server, in one of two ways: the trial with ksproxy 0.15.0, or the end-to-end tests (`scripts/e2e.sh`), which run real servers in containers before each release.
 - **Only in the end-to-end tests:** Redis 7 (`redis:7-alpine`), Elasticsearch 8.19 (`elasticsearch:8.19.25`), RabbitMQ 3.10 (`rabbitmq:3.10.5-management`) and SQLite 3 (the `sqlite3` program of the test image). The other rows were tried in the 0.15.0 trial, and PostgreSQL 17, MariaDB 11.4 and MongoDB 7 are in the end-to-end tests too.
@@ -49,5 +49,9 @@ This page lists tools and databases that ksproxy can serve with the kinds it has
 - **Redis Cluster** needs one target for each node.
 - **PgBouncer** in statement mode never works.
 - **Materialize** and **RisingWave** do not work.
-- **A read-only header is a help, not the lock.** A header or a setting of a server that asks it to be read-only asks the server to hold back. The lock is the `allow` list, and the real boundary is the account behind the credential.
-- **Some commands print secrets of others** and should not be allowed: `docker inspect`, `helm get values`, `terraform state pull`, `aws secretsmanager` and `gcloud auth print-access-token`.
+
+> [!WARNING]
+> **A read-only header is a help, not the lock.** A header or a setting of a server that asks it to be read-only asks the server to hold back. The lock is the `allow` list, and the real boundary is the account behind the credential.
+
+> [!WARNING]
+> **Some commands print secrets of others** and should not be allowed: `docker inspect`, `helm get values`, `terraform state pull`, `aws secretsmanager` and `gcloud auth print-access-token`.

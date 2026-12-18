@@ -1,6 +1,6 @@
 # Let your agent propose a target
 
-You can ask an AI agent to write the inventory entry for a target, but the agent must not apply it. This page gives a prompt for that. With it, the agent answers with an entry, the checks that test its rules and the commands to run, and you read them and decide.
+Ask an AI agent to write the inventory entry for a target. It only proposes; you read, apply and start.
 
 **Contents**
 
@@ -14,17 +14,31 @@ You can ask an AI agent to write the inventory entry for a target, but the agent
 
 ## What this is
 
-You tell the agent what you want it to reach. It answers with one inventory entry, the `ksproxy check` lines that test the rules of that entry, and the `ksproxy doctor` and `ksproxy start` commands. You read them, edit the inventory yourself and start ksproxy in your own terminal. The agent proposes; you apply.
+You tell the agent what to reach. It answers with:
 
-If a session already runs, stop it with Ctrl-C in its terminal before you run `doctor`, then start again with every target you want, for example `ksproxy start --ssh web1 --pg shop-db`: `start` opens only the targets you name.
+1. **One entry** for your inventory.
+2. **`ksproxy check` lines** that test the rules of that entry.
+3. **The commands** `ksproxy doctor` and `ksproxy start`.
 
-While you connect a target again with `ksproxy reconnect`, a call of the agent to that target is refused with `this target is being connected again by the owner; try again in a moment`. The agent may try again a little later.
+You edit the inventory and start ksproxy in your own terminal.
+
+- **A session already runs?** Stop it with Ctrl-C before `doctor`, then start again with every target you want, for example `ksproxy start --ssh web1 --pg shop-db`: `start` opens only the targets you name.
+- **While you reconnect** a target (`ksproxy reconnect`), a call to it is refused with `this target is being connected again by the owner; try again in a moment`. The agent may try again later.
 
 ## The rules that keep you in control
 
-- **The agent never edits the inventory, or anything in the config folder or the state folder of ksproxy.** By default these are `~/.config/ksproxy` (the inventory and the project files are there) and `~/.ksproxy` (the sessions and the log). The variables `KSPROXY_CONFIG_DIR`, `XDG_CONFIG_HOME` (the folder is then `XDG_CONFIG_HOME/ksproxy`, and it counts only when `KSPROXY_CONFIG_DIR` is not set) and `KSPROXY_STATE_DIR` move them. An agent that could write its own rules would give itself access. ksproxy refuses a `local` target whose folder overlaps either folder and, on a local target, any wildcard argument that names them (see [kinds/local.md](kinds/local.md)). It does not check a path you write into a rule yourself, or what the program itself opens. And a shell of yours can still write there. So do not give the agent a shell of yours. Run it without a general shell, in a sandbox or as another user, as the README says: "Run the agent without a shell of yours, in a sandbox, or as another user." See [SECURITY.md](../SECURITY.md#hardening-the-agent).
-- **The agent never runs `ksproxy start`, and does not run `ksproxy doctor` either.** `start` runs in your terminal, holds the secrets and may ask you for a password there. `doctor` with no names opens every target with your keys and your environment.
-- **The agent never sees a secret.** It names an environment variable, for example `SHOP_DB_PASSWORD`, and you set the value before you start ksproxy.
+> [!IMPORTANT]
+> **The agent never edits the inventory, or anything in the config folder or the state folder of ksproxy.** An agent that could write its own rules would give itself access.
+
+- **The folders.** By default `~/.config/ksproxy` (the inventory and the project files) and `~/.ksproxy` (the sessions and the log). The variables `KSPROXY_CONFIG_DIR`, `XDG_CONFIG_HOME` (the folder is then `XDG_CONFIG_HOME/ksproxy`, and it counts only when `KSPROXY_CONFIG_DIR` is not set) and `KSPROXY_STATE_DIR` move them.
+- **Refused.** A `local` target whose folder overlaps either folder, and any wildcard argument of a local target that names them (see [kinds/local.md](kinds/local.md)).
+- **Not checked.** A path you write into a rule yourself, what the program itself opens, and a shell of yours, which can still write there.
+
+> [!WARNING]
+> Do not give the agent a shell of yours. Run it without a general shell, in a sandbox or as another user, as the README says: "Run the agent without a shell of yours, in a sandbox, or as another user." See [SECURITY.md](../SECURITY.md#hardening-the-agent).
+
+- **No start, no doctor.** The agent never runs `ksproxy start`, and does not run `ksproxy doctor` either. `start` runs in your terminal, holds the secrets and may ask you for a password there. `doctor` with no names opens every target with your keys and your environment.
+- **No secret.** The agent never sees a secret. It names an environment variable, for example `SHOP_DB_PASSWORD`, and you set the value before you start ksproxy.
 
 ## The prompt
 
@@ -105,15 +119,23 @@ Never run `ksproxy start`, `ksproxy doctor`, `ksproxy init` or
 running, tell me which `ksproxy start` command to run, and wait.
 ```
 
-In the prompt, every backslash of a regex is written twice, so a dot is `\\.`, the way the agent must write it inside the JSON of the inventory. The two pages are read from GitHub `main`, so they can describe a newer version than the one you installed.
+- **Backslashes.** Written twice in the prompt: a dot is `\\.`, as the agent writes it in the JSON.
+- **GitHub `main`.** The two pages are read from there and may describe a newer version than yours.
+- **A project.** If the target belongs to a project, tell the agent. The commands then get `--project NAME`:
 
-If the target belongs to a project, tell the agent so. Then the commands get `--project NAME`: `ksproxy check --project NAME ssh web1 ...`, `ksproxy doctor --project NAME --ssh web1` and `ksproxy start --project NAME --ssh web1`. In `check`, `--project NAME` comes before the kind. In an MCP entry for every project (`ksproxy mcp --all-projects`), the agent names a target `PROJECT/TARGET`, for example `shop/web1`. See [PROJECTS.md](PROJECTS.md).
+  ```text
+  ksproxy check --project NAME ssh web1 ...
+  ksproxy doctor --project NAME --ssh web1
+  ksproxy start --project NAME --ssh web1
+  ```
+
+  In `check`, `--project NAME` comes before the kind. In an MCP entry for every project (`ksproxy mcp --all-projects`), the agent names a target `PROJECT/TARGET`, for example `shop/web1`. See [PROJECTS.md](PROJECTS.md).
 
 ## Example: logs of a service on a server
 
 You ask: "Let me read the nginx logs on web1."
 
-A good answer. Put this entry in the `ssh` list of the inventory:
+**1. The entry.** A good answer puts this in the `ssh` list of the inventory:
 
 ```json
 {
@@ -127,32 +149,35 @@ A good answer. Put this entry in the `ssh` list of the inventory:
 }
 ```
 
-It is narrower than the entry of [docs/kinds/ssh.md](kinds/ssh.md#examples). The number of lines is limited to 999, and only one log file can be read. A `regex(` rule must match all the words of the call, joined by single spaces, and a `.` matches any character, a space too. So the dot of `error.log` is written `\\.` in the file. Without it, the call `tail -n 50 /var/log/nginx/error log` would be allowed, and it reads two files.
+It is narrower than the entry of [docs/kinds/ssh.md](kinds/ssh.md#examples):
 
-Add the entry to your inventory first: `ksproxy check` reads it from there. Then test the rules:
+- **Limited number.** At most 999 lines.
+- **One file.** Only `error.log`. A `regex(` rule must match all the words of the call, joined by single spaces. The dot is written `\\.`: a bare `.` matches any character, a space too, and `tail -n 50 /var/log/nginx/error log` would read two files.
+
+**2. Test the rules.** Add the entry to your inventory first: `ksproxy check` reads it from there.
 
 - **Allowed:** `ksproxy check ssh web1 journalctl -u nginx -n 200 --no-pager`
 - **Allowed:** `ksproxy check ssh web1 tail -n 50 /var/log/nginx/error.log`
-- **Refused:** `ksproxy check ssh web1 journalctl -u nginx -n 100000 --no-pager`: the number has more than 3 digits. ksproxy says a line that begins `DENIED: not on the allowlist for this target`.
-- **Refused:** `ksproxy check ssh web1 tail -n 50 /etc/shadow`: the rules name one file. ksproxy says a line that begins `DENIED: not on the allowlist for this target`.
-- **Refused:** `ksproxy check ssh web1 tail -n 50 /var/log/nginx/error log`: two files. ksproxy says a line that begins `DENIED: not on the allowlist for this target`.
+- **Refused:** `ksproxy check ssh web1 journalctl -u nginx -n 100000 --no-pager`: the number has more than 3 digits: `DENIED: not on the allowlist for this target`.
+- **Refused:** `ksproxy check ssh web1 tail -n 50 /etc/shadow`: the rules name one file: `DENIED: not on the allowlist for this target`.
+- **Refused:** `ksproxy check ssh web1 tail -n 50 /var/log/nginx/error log`: two files: `DENIED: not on the allowlist for this target`.
+- **Refused:** `ksproxy check ssh web1 sudo tail -n 50 /var/log/nginx/error.log`: `sudo` is no rule: `DENIED: not on the allowlist for this target`.
 
-If a session already runs, stop it with Ctrl-C in its terminal before you run `doctor`, then start again with every target you want, for example `ksproxy start --ssh web1 --pg shop-db`: `start` opens only the targets you name.
-
-Then run these two commands, the first one to find every problem and the second one to open the target:
+**3. Run it.** If a session already runs, stop it with Ctrl-C in its terminal before you run `doctor`, then start again with every target you want, for example `ksproxy start --ssh web1 --pg shop-db`: `start` opens only the targets you name. `doctor` finds every problem; `start` opens the target:
 
 ```text
 ksproxy doctor --ssh web1
 ksproxy start --ssh web1
 ```
 
-Warning from the agent: "Use a login without `sudo` rights on web1. The rules match words. The rights of the login are what really stops a change. This entry lets me read the nginx error log and the nginx messages of the journal, and both can show addresses and URLs of your visitors."
+> [!WARNING]
+> Warning from the agent: "Use a login without `sudo` rights on web1. The rules match words. The rights of the login are what really stops a change. This entry lets me read the nginx error log and the nginx messages of the journal, and both can show addresses and URLs of your visitors."
 
 ## Example: a database behind a bastion server
 
 You ask: "Let me read the orders table of the shop database. Only bastion1 can reach it."
 
-A good answer. Put this entry in the `postgres` list of the inventory:
+**1. The entry.** A good answer puts this in the `postgres` list of the inventory:
 
 ```json
 {
@@ -172,23 +197,21 @@ A good answer. Put this entry in the `postgres` list of the inventory:
 }
 ```
 
-Notes on the entry:
+- **`agent_ro`.** A database user that can only read the table `orders`. Create it first.
+- **`tunnel`.** `ksproxy start` reaches the database through `bastion1`. See [TUNNELS.md](TUNNELS.md).
+- **`*`.** One value: a number or a string in single quotes, never a name. The SQL star is written `\*`, in the file `\\*`. `id = *` reads one order by its id and nothing else.
+- **`"tls": "verify"`.** Checks the certificate against `caFile` (without it, the CAs of the system). Leave out both `tls` and `caFile`, and the target uses `prefer`.
 
-- `agent_ro` is a database user that can only read the table `orders`. Create it before you start.
-- `tunnel` with `host` makes `ksproxy start` reach the database through `bastion1`. See [TUNNELS.md](TUNNELS.md).
-- In a rule of this kind, `*` is one value: a number or a string in single quotes, never a name. The SQL star is written `\*`, and in the file `\\*`, as in `count(\\*)`. The rule with `id = *` reads one order by its id and nothing else.
-- `"tls": "verify"` checks the certificate of the service against `caFile` (without `caFile`, against the CAs of the system). It is your choice: leave out both `tls` and `caFile`, and the target uses `prefer`.
-
-Add the entry to your inventory first. Then test the rules:
+**2. Test the rules.** Add the entry to your inventory first.
 
 - **Allowed:** `ksproxy check pg shop-db "select id, status, total from orders where id = 42"`
 - **Allowed:** `ksproxy check pg shop-db "select count(*) from orders where status = 'open'"`
-- **Refused:** `ksproxy check pg shop-db "update orders set status = 'paid' where id = 42"`: ksproxy says a line that begins `DENIED: "update" can change data or the schema, and this target is read-only`.
-- **Refused:** `ksproxy check pg shop-db "select id, status, total from orders where id = 42 or 1 = 1"`: the statement has more words than the rule. ksproxy says a line that begins `DENIED: not on the allowlist for this target`.
+- **Refused:** `ksproxy check pg shop-db "update orders set status = 'paid' where id = 42"`: `DENIED: "update" can change data or the schema, and this target is read-only`.
+- **Refused:** `ksproxy check pg shop-db "delete from orders where id = 42"`: `DENIED: "delete" can change data or the schema, and this target is read-only`.
+- **Refused:** `ksproxy check pg shop-db "select id, status, total from orders where id = 42 or 1 = 1"`: the statement has more words than the rule: `DENIED: not on the allowlist for this target`.
+- **Refused:** `ksproxy check pg shop-db "select * from orders"`: the rules name three columns: `DENIED: not on the allowlist for this target`.
 
-If a session already runs, stop it with Ctrl-C in its terminal before you run `doctor`, then start again with every target you want, for example `ksproxy start --ssh web1 --pg shop-db`: `start` opens only the targets you name.
-
-Set the password in your own terminal, then run the two commands in the same terminal. `ksproxy start` may ask you for the ssh password of `bastion1` there:
+**3. Run it.** If a session already runs, stop it with Ctrl-C in its terminal before you run `doctor`, then start again with every target you want: `start` opens only the targets you name. Set the password in your own terminal and run both commands there. `ksproxy start` may ask for the ssh password of `bastion1`:
 
 ```text
 export SHOP_DB_PASSWORD='the password of agent_ro'
@@ -196,11 +219,15 @@ ksproxy doctor --pg shop-db
 ksproxy start --pg shop-db
 ```
 
-Warning from the agent: "If you leave out `tls`, the servers on the route can read and change the traffic, and ksproxy warns about it. I did not write the password: you set `SHOP_DB_PASSWORD`."
+> [!WARNING]
+> Warning from the agent: "If you leave out `tls`, the servers on the route can read and change the traffic, and ksproxy warns about it. I did not write the password: you set `SHOP_DB_PASSWORD`."
 
 ## Every kind
 
-The prompt works for every kind. This table says where the entry of each kind goes, how it is started, which secret you set, whether it may have a `tunnel`, and gives a request you could make. Each kind has its own page, `docs/kinds/LIST.md`, with its reference and at least two full examples: the last column links to its examples.
+The prompt works for every kind. Each row of the table gives the list, the flag of `start`, the secret, the `tunnel` and a sample request. Each kind has its own page, `docs/kinds/LIST.md`, with its reference and at least two full examples: the last column links to its examples.
+
+<details>
+<summary>The table of every kind</summary>
 
 | Kind | List in the inventory | Flag of `start` | Secret you set | `tunnel` | A request | Examples |
 |---|---|---|---|---|---|---|
@@ -219,26 +246,29 @@ The prompt works for every kind. This table says where the entry of each kind go
 | `kafka` | `"kafka"` | `--kafka` | none in the entry: the file named by `clientConfig` | no | "Let me see the lag of the consumer group billing." | [kafka](kinds/kafka.md#examples) |
 | `mcp` | `"mcp"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | each `fromEnv` in `env` for a local server, or `tokenEnv` (and `userEnv`) with `login` for a remote one, or none with `"login": "oauth"`: a login in your browser, kept in the store | no | "Let me read the issues of the Jira project SHOP." | [mcp](kinds/mcp.md#examples) |
 
-- **A route written once.** A `postgres`, `mysql` or `redis` target may name a `portforward` in place of its host and port, and an `http`, `elasticsearch`, `rabbitmq` or `mongodb` target beside its address, never with a `tunnel`: see [TUNNELS.md](TUNNELS.md#the-portforwards-section).
+</details>
+
+- **A route written once.** A `postgres`, `mysql` or `redis` target may name a `portforward` in place of its host and port, and an `http`, `elasticsearch`, `rabbitmq` or `mongodb` target beside its address, never with a `tunnel`: see [TUNNELS.md](PORTFORWARDS.md#in-short).
 - **The word for `ksproxy check`** is the flag without `--` (`kube`, `pg`, `mongo`, `es`, `mq`), or `mcp` or `sqlite`.
 - **A secret that is a file** (a kubeconfig, a Kafka client file) is named in the entry and is never written in it. Tell the agent that the file exists, and do not let it read the file.
 - **For `mcp`,** `ksproxy start` with no flag asks which targets to open (or use `ksproxy start --all`), and `ksproxy doctor` checks it by its name (`ksproxy doctor jira`) or with `--all`. `ksproxy doctor` does not print the names of the tools of an MCP server: it prints how many the server listed and how many the rules export, and it names any tool of the rules that the server does not list.
 
 ## Read the proposal before you use it
 
+> [!IMPORTANT]
+> The `ksproxy check` lines and your own reading are the control. The prompt only makes a good proposal more likely.
+
 Look for these before you copy an entry into your inventory:
 
-- **`"allow": "any"`.** It allows every call. A proposal for a read-only task has no reason for it.
-- **A `*` where a number or a file name should be fixed.** `head -n * FILE` lets the agent read the start of the file up to the output limit. `regex(head -n [1-9][0-9]? FILE)` limits it to 99 lines.
-- **`...` at the end of a rule.** It allows any words after it. `get pods -n shop ...` also allows `get pods -n shop -A` and `get pods -n shop -n kube-system`.
+- **`"allow": "any"`.** It allows every call. A read-only task has no reason for it.
+- **A `*` where a number or file name should be fixed.** `head -n * FILE` reads the start of the file up to the output limit. `regex(head -n [1-9][0-9]? FILE)` limits it to 99 lines.
+- **`...` at the end of a rule.** It allows any words after it: `get pods -n shop ...` also allows `get pods -n shop -A` and `get pods -n shop -n kube-system`.
 - **A namespace that is only in the words.** On a `kubernetes` target, a `-n shop` in a rule keeps other namespaces out only when nothing can follow it. The role behind the kubeconfig is the real limit.
-- **A wide `regex(`.** A pattern such as `.*` or `\S+` also matches an option, such as `-delete`.
+- **A wide `regex(`.** `.*` or `\S+` also matches an option, such as `-delete`.
 - **A `.` in a `regex(`.** The pattern must match the whole call, its words joined by single spaces. A `.` matches any character, a space too, so write `\\.` in the file for a dot. A class such as `[a-z0-9./-]+` also matches a flag, and `a/../../etc/shadow`. For a name that changes, use `[a-z0-9][a-z0-9_-]*`: it starts with a letter or digit and holds no `.` or `/`. Write any fixed part after it, as in `[a-z0-9][a-z0-9_-]*\\.log`, and write a dot inside a name as a fixed `\\.` between two such classes.
 - **`review` on the target.** A call that no rule allows can be sent to a model, which may allow it (see [MODEL-REVIEW.md](MODEL-REVIEW.md)).
 - **More than you asked for.** A proposal for "the keys of a cache" that also allows `GET *` lets the agent read every value. Ask for less.
 - **Write words on a read target.** Look for `update`, `delete`, `insert`, `restart`, `apply`, `sudo` and the like, and for `"readOnly": false` (postgres, mysql, sqlite), `"writes": true` (mongodb, kafka), `"joins": true` (mongodb: `$lookup` and the like read other collections), `manifestRoots` (kubernetes: allows `apply -f`), `fileRoots` (kubernetes: allows `create configmap --from-file`, which sends the files of those folders to the cluster, where the agent can read them back), and `programs` with `paths` on a local target.
 - **A login with more rights than the task needs.** The account behind the target is the real boundary. A rule only matches words.
-- **A connection string or a user name.** A proposal may write `uriEnv` or `userEnv` for a `postgres`, `mysql` or `redis` target. It names a variable, never a value. Look that no variable stands in two fields, and that `userEnv` and `passwordEnv` are not swapped: a password that goes to the client as the user name is shown on its command line and in its error.
-- **A password for an ssh server.** A proposal may write `passwordEnv` for an `ssh` target, the `tunnel` of a service or `kubernetes` target, or an entry under `portforwards`. It names a variable, never a value, and a key is the better way, so ask whether the owner can install one. Look that `options` has no `StrictHostKeyChecking` other than `yes`, `true` or `ask` (ksproxy refuses it with `passwordEnv`), and that no `jumps` entry holds a password: a jump has no field for one.
-
-The `ksproxy check` lines and your own reading are the control. The prompt only makes a good proposal more likely.
+- **A connection string or a user name.** A proposal may write `uriEnv` or `userEnv` for a `postgres`, `mysql` or `redis` target. `uriEnv`, `userEnv` and `passwordEnv` name a variable, never a value. Look that no variable stands in two fields, and that `userEnv` and `passwordEnv` are not swapped: a password that goes to the client as the user name is shown on its command line and in its error.
+- **A password for an ssh server.** A proposal may write `passwordEnv` for an `ssh` target, the `tunnel` of a service or `kubernetes` target, or an entry under `portforwards`. It names a variable, never a value, and a key is the better way: ask whether the owner can install one. Look that `options` has no `StrictHostKeyChecking` other than `yes`, `true` or `ask` (ksproxy refuses it with `passwordEnv`), and that no `jumps` entry holds a password: a jump has no field for one.
