@@ -7,11 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-18
+
+### Fixed
+
+- **The coverage gate of the test suite failed on GitHub's runners for `src/rules-history.js`** (one branch that only some environments reached), so 0.20.0 was tagged but never published to npm. 0.20.1 holds every change of 0.20.0 below, plus this fix.
+- The check that the rules history ends in a newline (`endsInNewline` in `src/rules-history.js`, before `start` adds records after a torn last line) no longer hides an error of reading the end of the file: a file that is missing or empty still counts as ending in a newline, but when the file exists and its end cannot be read, the check now throws, and `start` says one WARN and goes on, as it does for any failure to write the history. Nothing decides by the history.
+
 ### Changed
 
 - **The docs are shorter and restructured:** every page opens with what it is for and a contents list, uses short bullets, numbered steps, alerts for safety and more examples, and keeps rare cases and exact message texts in folded blocks. New pages: `docs/README.md` (the one index), `docs/COMMANDS.md` (every command and the log), `docs/LIMITS.md` (output and time limits), `docs/PORTFORWARDS.md` (split from `docs/TUNNELS.md`) and `docs/SQL-KINDS.md` (what postgres, mysql and sqlite share). `SECURITY.md` shows about 9,500 words, with the details in folded blocks. Nothing was removed from what ksproxy does.
 
 ## [0.20.0] - 2026-12-17
+
+Tagged, but not published to npm: see 0.20.1.
 
 ### Added
 
@@ -513,7 +522,8 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
-[0.20.0]: https://github.com/ksproxy/cli/releases/tag/v0.20.0
+[0.20.1]: https://github.com/ksproxy/cli/releases/tag/v0.20.1
+[0.20.0]: https://github.com/ksproxy/cli/tree/v0.20.0
 [0.19.1]: https://github.com/ksproxy/cli/releases/tag/v0.19.1
 [0.19.0]: https://github.com/ksproxy/cli/releases/tag/v0.19.0
 [0.18.0]: https://github.com/ksproxy/cli/releases/tag/v0.18.0
