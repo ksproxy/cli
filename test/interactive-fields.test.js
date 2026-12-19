@@ -42,7 +42,7 @@ const FULL_ROWS = {
   'kafka events': ['writes=true', 'description=events'],
   // A plain value of env is not shown, the variable of a fromEnv is.
   'mcp jira': ['description=tickets', 'timeoutSeconds=30', 'env.JIRA_URL=set', 'env.JIRA_TOKEN=JIRA_TOKEN'],
-  'mcp remote': ['tls=https', 'tokenEnv=MCP_TOKEN', 'userEnv=MCP_USER'],
+  'mcp remote': ['tls=https', 'tokenEnv=MCP_TOKEN', 'userEnv=MCP_USER', 'pingTimeoutSeconds=25'],
   'mcp oauth1': ['tls=http'],
 };
 
@@ -73,7 +73,7 @@ test('the list of fields: the description, the names of the credential variables
     sqlite: ['readOnly'],
     mongodb: ['uriEnv', 'writes'],
     kafka: ['writes'],
-    mcp: ['url', 'env', 'tokenEnv', 'userEnv', 'timeoutSeconds'],
+    mcp: ['url', 'env', 'tokenEnv', 'userEnv', 'timeoutSeconds', 'pingTimeoutSeconds'],
   });
 });
 
@@ -308,6 +308,7 @@ test('jsonOf: the fields that the table shows show as written; the credential va
   assert.equal(jira.allow[0], 'jira_get_issue');
   assert.ok(jira.allow[1].includes('jira_add_comment'));
   assert.deepEqual([tree('mcp', 'remote').tokenEnv, tree('mcp', 'remote').userEnv, tree('mcp', 'remote').url], ['MCP_TOKEN', 'MCP_USER', HIDDEN]);
+  assert.equal(tree('mcp', 'remote').pingTimeoutSeconds, 25);
 });
 
 test('jsonOf: allow any stays any; a value of the wrong type is hidden; a later field is hidden; a list is one value', () => {

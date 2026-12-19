@@ -205,7 +205,7 @@ export const FULL = {
       timeoutSeconds: 30,
     },
     {
-      name: 'remote', url: `https://web1.example.com:9443/${M(22)}?k=${M(23)}`, login: 'basic', tokenEnv: 'MCP_TOKEN', userEnv: 'MCP_USER', allow: ['search'],
+      name: 'remote', url: `https://web1.example.com:9443/${M(22)}?k=${M(23)}`, login: 'basic', tokenEnv: 'MCP_TOKEN', userEnv: 'MCP_USER', allow: ['search'], pingTimeoutSeconds: 25,
     },
     {
       name: 'oauth1', url: 'http://192.0.2.26/mcp', login: 'oauth', scopes: [M(24)], callbackPort: 40123, allow: ['search'],

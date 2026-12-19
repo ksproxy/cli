@@ -13546,7 +13546,7 @@ The screens show no connection. The fields that are shown are an allow-list: wha
 | `sqlite` | `readOnly` |
 | `mongodb` | `uriEnv`, `writes` |
 | `kafka` | `writes` |
-| `mcp` | `url` as the row `tls`, its scheme only; the `fromEnv` name of each variable in `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` (a limit) |
+| `mcp` | `url` as the row `tls`, its scheme only; the `fromEnv` name of each variable in `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` (a limit), `pingTimeoutSeconds` (a limit, only when set) |
 
 `namesTlsBesideString(name, target)` is true for the row `tls` of a target with `uriEnv` whose entry names `tls` (`tlsNamed`); `fieldsOf` then keeps the row also when it has its default.
 
@@ -20125,7 +20125,7 @@ flowchart TD
 
 The `mcp` kind: an MCP server that `ksproxy start` runs (`command`, over stdio) or reaches (`url`, over HTTP) with the credential it holds, and whose allowed tools the agent calls. It is brokered and has no `flag` (the owner's rule: no new flag): its names are `mcp` for the key, the label and the word, `MCP server` for the noun. `open` starts the server, lists its tools and keeps the live client in the opened entry (`extras.live`); `perform`, `probe`, `downMessage`, `refusedReason`, `close` and the `doctor` hook reach it there. Its tool `mcp_call { target, tool, arguments }` has `listed: false`: `toolDefinitions` never lists it, the agent sees each allowed tool as `TARGET__TOOL` from `mcp-tools.json` instead, and it still answers when called; a call of `TARGET__TOOL` is routed to it (`callDirect` in the `src/tools.js` section). `listFields` gives `list_targets` the exported tools of a target under the same names. The rules are in `src/kinds/mcp/rules.js`, the pinned-version check in `src/kinds/mcp/pin.js`, what is exported in `src/kinds/mcp/export.js` and the answer of a call in `src/kinds/mcp/answer.js`.
 
-`limits` holds the time limits and the size limits (`startMs` 120000 for a local start and its tools, `connectMs` 30000 for a remote one, `probeMs` 10000, `pingEveryMs` 300000, `maxMessageBytes` 16 MiB for one message, `maxListBytes` 16 MiB, `MAX_LIST_BYTES` of the engine, for all the pages of `tools/list`), and the limits of a browser login, `LOGIN_LIMITS` of `src/kinds/mcp/login.js` (`renewBeforeMs` 60000, `lockWaitMs` 30000, `lockStaleMs` 120000, `loginWaitMs` 300000), which `openLogin` gets as they are, so a test that changes one changes it for a login already open; `connectors` holds how a target reaches its server, `stdio` (`connectStdio` of the engine) and `http`, and `fetch`, the global `fetch`, which every request of a browser login and of its MCP server uses (tests set it to one that asks 127.0.0.1 only). Tests may change both. `connectors.http` is `connectHttp` of the engine. Both get `hiddenOf` the target as `hidden`, so the engine hides each secret in a server text before it clips it. The server's stderr never reaches the audit log: its last lines go to the terminal through `ctx.say`, each secret of the target hidden first (`sayTail`, `tailLines`).
+`limits` holds the time limits and the size limits (`startMs` 120000 for a local start and its tools, `connectMs` 30000 for a remote one, `probeMs` 10000, the wait of a ping when the target sets no `pingTimeoutSeconds`, `pingEveryMs` 300000, `maxMessageBytes` 16 MiB for one message, `maxListBytes` 16 MiB, `MAX_LIST_BYTES` of the engine, for all the pages of `tools/list`), and the limits of a browser login, `LOGIN_LIMITS` of `src/kinds/mcp/login.js` (`renewBeforeMs` 60000, `lockWaitMs` 30000, `lockStaleMs` 120000, `loginWaitMs` 300000), which `openLogin` gets as they are, so a test that changes one changes it for a login already open; `connectors` holds how a target reaches its server, `stdio` (`connectStdio` of the engine) and `http`, and `fetch`, the global `fetch`, which every request of a browser login and of its MCP server uses (tests set it to one that asks 127.0.0.1 only). Tests may change both. `connectors.http` is `connectHttp` of the engine. Both get `hiddenOf` the target as `hidden`, so the engine hides each secret in a server text before it clips it. The server's stderr never reaches the audit log: its last lines go to the terminal through `ctx.say`, each secret of the target hidden first (`sayTail`, `tailLines`).
 
 The sample of `ksproxy init` runs `uvx mcp-atlassian@0.24.8` with `JIRA_URL` `https://jira.example.com`, a reserved name, so a user who starts the sample unchanged with a token set sends it to no real site.
 
@@ -20133,14 +20133,14 @@ The sample of `ksproxy init` runs `uvx mcp-atlassian@0.24.8` with `JIRA_URL` `ht
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry"] --> V2["checkKeys: name, description, allow, block, review, command, env, url, login, tokenEnv, userEnv, scopes, callbackPort, headers, secretHeaders, arguments, timeoutSeconds"]
+    V1["validate of an entry"] --> V2["checkKeys: name, description, allow, block, review, command, env, url, login, tokenEnv, userEnv, scopes, callbackPort, headers, secretHeaders, arguments, timeoutSeconds, pingTimeoutSeconds"]
     V2 --> V3{"review given?"}
     V3 -->|"yes"| E1["ERROR: review is not supported"]
     V3 -->|"no"| V4{"exactly one of command and url?"}
     V4 -->|"no"| E2["ERROR: give exactly one of command and url"]
     V4 -->|"yes"| V5["allow: checkMcpAllow. block: checkMcpBlock, an empty list when absent.<br/>arguments: checkPinned. timeoutSeconds: 1 to 600, default 60"]
     V5 --> V6{"command?"}
-    V6 -->|"yes, with login, tokenEnv, userEnv, scopes, callbackPort, headers or secretHeaders"| E3["ERROR: NAME is only for a remote MCP server"]
+    V6 -->|"yes, with login, tokenEnv, userEnv, scopes, callbackPort, headers, secretHeaders or pingTimeoutSeconds"| E3["ERROR: NAME is only for a remote MCP server"]
     V6 -->|"yes"| C1["checkCommand: 1 to 50 words, each at most 1024 bytes, no control characters"]
     C1 -->|"no"| E4["ERROR: command must be a list of 1 to 50 words"]
     C1 -->|"yes"| C2["the program, word 0: checkProgram of the command kind, then pinProblem of the words"]
@@ -20429,7 +20429,7 @@ flowchart TD
     C3 --> C6["a remote one: every request ended, and DELETE of the session when there is one, within 2 seconds.<br/>None for a refused target: its header is not made, so nothing is sent"]
     C5 --> C4["removeFolder: the private folder removed, none for a remote server. A failure is ignored: the reapStale of the command kind removes the run folder at the next start"]
     C6 --> C4
-    R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, then command, or url, login, tokenEnv and userEnv (remoteRecord: the url is shownAddress of it, origin and path only,<br/>for login oauth url, login oauth and scopes, no tokenEnv or userEnv; then headerNames: the names of headers and secretHeaders, never a value),<br/>arguments, timeoutSeconds, tools, state up. No value of a secret, nothing of a login"]
+    R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, then command, or url, login, tokenEnv and userEnv (remoteRecord: the url is shownAddress of it, origin and path only,<br/>for login oauth url, login oauth and scopes, no tokenEnv or userEnv; then headerNames: the names of headers and secretHeaders, never a value; then pingWait: pingTimeoutSeconds, only when the entry sets it),<br/>arguments, timeoutSeconds, tools, state up. No value of a secret, nothing of a login"]
     R2 --> R3["tools is toolNames of the live object itself, the list sessionFiles may still shorten before session.json and AGENT.md are written"]
 ```
 
@@ -20495,7 +20495,7 @@ flowchart TD
     Q4 -->|"yes"| Q5["up: free, on every tick"]
     Q4 -->|"no"| Q6{"pinged less than pingEveryMs ago?"}
     Q6 -->|"yes"| Q7["the state of that ping"]
-    Q6 -->|"no"| Q8["ping with a limit of probeMs: up, down, refused or forbidden"]
+    Q6 -->|"no"| Q8["ping with a limit of pingTimeoutSeconds of the target, else probeMs: up, down, refused or forbidden"]
     Q8 -->|"pingRefusal gives a reason: a 401 that refusalOf refuses, or with secretHeaders a 401 or a 403"| Q9["refuse of live with the reason"]
     Q8 --> Q10["the state of the ping: up when the ping gave 'up', else down"]
     Q9 --> Q10
@@ -20507,6 +20507,20 @@ flowchart TD
     K1["doctor of the opened entry"] --> K2["OK: N tools listed, M exported. A local server adds:<br/>the credential is checked only by a call. Doctor never calls a tool"]
     X1["decide"] --> X2["decideCall of src/kinds/mcp/rules.js, on the recorded or the inventory target"]
     I1["checkInput of the words after the name"] --> I2["the first word is the tool. The rest, joined by spaces, as JSON for arguments, or the text when it is not JSON, which decide refuses"]
+```
+
+### The wait of a ping
+
+`pingTimeoutSeconds` is an optional field of a remote target. The health round of `start` asks its targets one after another, and skips a tick while the last round still runs, so a long wait delays the checks after it, and rounds never overlap.
+
+```mermaid
+flowchart TD
+    W1["validate: pingTimeoutSeconds of an entry"] --> W2{"with command?"}
+    W2 -->|"yes"| W3["ERROR: pingTimeoutSeconds: is only for a remote MCP server (url)"]
+    W2 -->|"no"| W4{"absent, or an integer from 1 to 60?"}
+    W4 -->|"no"| W5["ERROR: pingTimeoutSeconds: must be an integer from 1 to 60"]
+    W4 -->|"absent"| W6["no field in the target: probe waits probeMs, 10 s"]
+    W4 -->|"yes"| W7["the target holds it: probe waits that many seconds. Calls keep timeoutSeconds, the interval keeps pingEveryMs"]
 ```
 
 ### refuse, refusalOf and refusedReason

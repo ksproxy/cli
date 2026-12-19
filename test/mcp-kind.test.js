@@ -130,6 +130,9 @@ test('validate: a local and a remote target, with their defaults', () => {
   assert.deepEqual(validated({ url: 'https://api.example.com/mcp/x/issues/readonly?tools=all' }), {
     kind: 'mcp', name: 'jira', description: '', allow: ['get_issue'], block: [], arguments: {}, timeoutSeconds: 60, url: 'https://api.example.com/mcp/x/issues/readonly?tools=all', login: 'none', tokenEnv: null, userEnv: null,
   });
+  // A remote target keeps no pingTimeoutSeconds unless the entry sets it; the set value is kept as it is, from 1 to 60.
+  assert.equal(Object.hasOwn(validated({ url: 'https://api.example.com/mcp' }), 'pingTimeoutSeconds'), false);
+  assert.deepEqual([1, 25, 60].map((seconds) => validated({ url: 'https://api.example.com/mcp', pingTimeoutSeconds: seconds }).pingTimeoutSeconds), [1, 25, 60]);
   assert.deepEqual(validated({ url: 'http://127.0.0.1:8080/mcp', login: 'token', tokenEnv: 'GH_TOKEN' }).tokenEnv, 'GH_TOKEN');
   const basic = validated({
     url: 'http://localhost/mcp', login: 'basic', userEnv: 'JIRA_USER', tokenEnv: 'JIRA_TOKEN',
@@ -172,7 +175,8 @@ test('validate: every inventory error', () => {
   refused({ command: ['relative/x'] }, 'command[0]: program: must be an absolute path, a path that starts with "~/", or a program name of letters, digits and _ . + - that is looked up on PATH');
   refused({ command: ['npx', 'server'] }, 'command: npx runs server without an exact version; write the package as name@1.2.3 or @scope/name@1.2.3');
   refused({ command: ['/usr/local/bin/uvx', 'mcp-atlassian'] }, 'command: uvx runs mcp-atlassian without an exact version; write name@1.2.3, or --from \'name==1.2.3\' and the command');
-  for (const key of ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort']) refused({ command: ['x'], [key]: 'X' }, `${key}: is only for a remote MCP server (url)`);
+  for (const bad of [0, 61, 1.5, '10', null]) refused({ url: 'https://example.com/mcp', pingTimeoutSeconds: bad }, 'pingTimeoutSeconds: must be an integer from 1 to 60');
+  for (const key of ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'pingTimeoutSeconds']) refused({ command: ['x'], [key]: 'X' }, `${key}: is only for a remote MCP server (url)`);
   refused({ command: ['x'], env: [] }, 'env: must be an object of at most 50 variables, each a text or {"fromEnv": NAME}');
   refused({ command: ['x'], env: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`V${i}`, 'x'])) }, 'env: must be an object of at most 50 variables, each a text or {"fromEnv": NAME}');
   refused({ command: ['x'], env: { '1A': 'x' } }, 'env["1A"]: must be the name of an environment variable: letters, digits and "_", not starting with a digit');
@@ -265,6 +269,8 @@ test('the names, the secrets, their hidden forms, the warnings and the agent not
   const browser = validated({ url: 'https://mcp.example.com/mcp', login: 'oauth', scopes: ['user:read'], callbackPort: 8765 });
   assert.equal(mcp.openingMessage(browser), 'https://mcp.example.com/mcp, browser login');
   assert.deepEqual(mcp.secrets(browser), { env: [], files: [] });
+  const waited = validated({ url: 'https://mcp.example.com/mcp', login: 'oauth', pingTimeoutSeconds: 5 });
+  assert.equal(mcp.record({ target: waited, live: { toolNames: [] } }).pingTimeoutSeconds, 5);
   assert.deepEqual(mcp.record({ target: browser, live: { toolNames: [] } }), {
     kind: 'mcp',
     name: 'jira',
@@ -812,6 +818,39 @@ test('url targets: the connect gets the URL, the token header and the limits; ca
   connectors.http = none.connect;
   await openWith(validated({ url: 'https://api.example.com/mcp' }));
   assert.deepEqual(none.calls[0].connect.headers(), {});
+});
+
+test('url targets: the ping waits probeMs, or the pingTimeoutSeconds of the target, and the record shows only a set value', async (t) => {
+  const waits = [];
+  t.mock.method(AbortSignal, 'timeout', (ms) => {
+    waits.push(ms);
+    return new AbortController().signal;
+  });
+  limits.pingEveryMs = 0;
+  try {
+    for (const [extra, wanted] of [[{}, 10000], [{ pingTimeoutSeconds: 1 }, 1000], [{ pingTimeoutSeconds: 60 }, 60000]]) {
+      connectors.http = fakeHttp().connect;
+      const target = validated({ url: 'https://api.example.com/mcp', ...extra });
+      const { opened } = await openWith(target);
+      waits.length = 0;
+      assert.equal(await mcp.probe(target, { opened }), 'up');
+      assert.deepEqual(waits, [wanted]);
+      assert.equal(mcp.record(opened).pingTimeoutSeconds, extra.pingTimeoutSeconds);
+      await mcp.close(opened);
+    }
+    // A test lowers probeMs: a target without the field follows it.
+    limits.probeMs = 50;
+    connectors.http = fakeHttp().connect;
+    const plain = validated({ url: 'https://api.example.com/mcp' });
+    const plainOpened = (await openWith(plain)).opened;
+    waits.length = 0;
+    await mcp.probe(plain, { opened: plainOpened });
+    assert.deepEqual(waits, [50]);
+    await mcp.close(plainOpened);
+  } finally {
+    limits.pingEveryMs = 300000;
+    limits.probeMs = 10000;
+  }
 });
 
 test('url targets: a secret that cannot go in a header, a failed connect and a failed list skip the target, hidden', async () => {

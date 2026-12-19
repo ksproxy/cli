@@ -112,7 +112,7 @@ const KIND_FORMATS = {
   mongodb: { uriEnv: asText, writes: asText },
   kafka: { writes: asText },
   mcp: {
-    url: asScheme, env: asServerEnv, tokenEnv: asText, userEnv: asText, timeoutSeconds: asText,
+    url: asScheme, env: asServerEnv, tokenEnv: asText, userEnv: asText, timeoutSeconds: asText, pingTimeoutSeconds: asText,
   },
 };
 

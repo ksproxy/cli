@@ -36,9 +36,9 @@ import {
 
 const MCP_KEYS = [
   'name', 'description', 'allow', 'block', 'review', 'command', 'env', 'url', 'login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort',
-  'headers', 'secretHeaders', 'arguments', 'timeoutSeconds',
+  'headers', 'secretHeaders', 'arguments', 'timeoutSeconds', 'pingTimeoutSeconds',
 ];
-const REMOTE_KEYS = ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'headers', 'secretHeaders'];
+const REMOTE_KEYS = ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'headers', 'secretHeaders', 'pingTimeoutSeconds'];
 const LOGINS = ['none', 'token', 'basic', 'oauth'];
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const SECRET_LIKE = /TOKEN|PASSWORD|PASSWD|SECRET|KEY/i;
@@ -202,13 +202,16 @@ const headerNames = (target) => ({
   ...(target.secretHeaders === undefined ? {} : { secretHeaders: Object.keys(target.secretHeaders) }),
 });
 
+// The wait of a ping of a remote target, when the entry sets it, for its record.
+const pingWait = (target) => (target.pingTimeoutSeconds === undefined ? {} : { pingTimeoutSeconds: target.pingTimeoutSeconds });
+
 // The server part of a record of a remote target: an oauth one holds its scopes and no token variable; the names of its
-// headers, never their values.
+// headers, never their values; the wait of its ping when it sets one.
 function remoteRecord(target) {
   const url = shownAddress(target.url);
-  if (target.login === 'oauth') return { url, login: 'oauth', scopes: target.scopes, ...headerNames(target) };
+  if (target.login === 'oauth') return { url, login: 'oauth', scopes: target.scopes, ...headerNames(target), ...pingWait(target) };
   return {
-    url, login: target.login, tokenEnv: target.tokenEnv, userEnv: target.userEnv, ...headerNames(target),
+    url, login: target.login, tokenEnv: target.tokenEnv, userEnv: target.userEnv, ...headerNames(target), ...pingWait(target),
   };
 }
 
@@ -658,7 +661,11 @@ export default {
     }
     if (entry.env !== undefined) throw new InventoryError(`${where}: env: is only for a local MCP server (command)`);
     return {
-      ...common, url: checkUrl(entry.url, where), ...checkLogin(entry, where), ...checkHeaderFields(entry, where, { mcp: true }),
+      ...common,
+      url: checkUrl(entry.url, where),
+      ...checkLogin(entry, where),
+      ...checkHeaderFields(entry, where, { mcp: true }),
+      ...(entry.pingTimeoutSeconds === undefined ? {} : { pingTimeoutSeconds: checkInteger(entry.pingTimeoutSeconds, null, 1, 60, `${where}: pingTimeoutSeconds`) }),
     };
   },
   // A remote target: the variables of its login, then those of secretHeaders, each once.
@@ -762,14 +769,16 @@ export default {
   },
   backMessage: 'the MCP server answers again',
   // A refused target is down without any request; a local server is down once its program ended; a remote one is pinged
-  // at most every pingEveryMs, and a ping answered 401 or 403 that is a refusal (pingRefusal) refuses the target.
+  // at most every pingEveryMs, waiting pingTimeoutSeconds of the target or else probeMs, and a ping answered 401 or 403
+  // that is a refusal (pingRefusal) refuses the target.
   async probe(target, { opened }) {
     const { live } = opened;
     if (live.refused !== null || live.ended !== null) return 'down';
     if (opened.target.url === undefined) return 'up';
     if (Date.now() - live.pingedAt < limits.pingEveryMs) return live.pingState;
     live.pingedAt = Date.now();
-    const pinged = await live.client.ping({ signal: AbortSignal.timeout(limits.probeMs) });
+    const waitMs = opened.target.pingTimeoutSeconds === undefined ? limits.probeMs : opened.target.pingTimeoutSeconds * 1000;
+    const pinged = await live.client.ping({ signal: AbortSignal.timeout(waitMs) });
     const reason = pingRefusal(opened.target, live, pinged);
     if (reason !== null) refuse(live, reason);
     live.pingState = pinged === 'up' ? 'up' : 'down';

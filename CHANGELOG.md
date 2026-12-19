@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An `mcp` target with a `url` takes `pingTimeoutSeconds` (1 to 60, default 10): how long its health-check ping may wait for an answer.
+
 ## [0.20.1] - 2026-12-18
 
 ### Fixed
