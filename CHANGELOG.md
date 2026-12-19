@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-19
+
 ### Added
 
 - An `mcp` target with a `url` takes `pingTimeoutSeconds` (1 to 60, default 10): how long its health-check ping may wait for an answer.
@@ -526,6 +528,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.21.0]: https://github.com/ksproxy/cli/releases/tag/v0.21.0
 [0.20.1]: https://github.com/ksproxy/cli/releases/tag/v0.20.1
 [0.20.0]: https://github.com/ksproxy/cli/tree/v0.20.0
 [0.19.1]: https://github.com/ksproxy/cli/releases/tag/v0.19.1
