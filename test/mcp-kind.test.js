@@ -835,6 +835,7 @@ test('url targets: the ping waits probeMs, or the pingTimeoutSeconds of the targ
       waits.length = 0;
       assert.equal(await mcp.probe(target, { opened }), 'up');
       assert.deepEqual(waits, [wanted]);
+      assert.equal(Object.hasOwn(mcp.record(opened), 'pingTimeoutSeconds'), extra.pingTimeoutSeconds !== undefined);
       assert.equal(mcp.record(opened).pingTimeoutSeconds, extra.pingTimeoutSeconds);
       await mcp.close(opened);
     }

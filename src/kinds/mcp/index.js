@@ -660,12 +660,15 @@ export default {
       return { ...common, command: checkCommand(entry.command, where), env: checkServerEnv(entry.env, where) };
     }
     if (entry.env !== undefined) throw new InventoryError(`${where}: env: is only for a local MCP server (command)`);
+    const pingTimeoutSeconds = entry.pingTimeoutSeconds === undefined
+      ? undefined
+      : checkInteger(entry.pingTimeoutSeconds, null, 1, 60, `${where}: pingTimeoutSeconds`);
     return {
       ...common,
       url: checkUrl(entry.url, where),
       ...checkLogin(entry, where),
       ...checkHeaderFields(entry, where, { mcp: true }),
-      ...(entry.pingTimeoutSeconds === undefined ? {} : { pingTimeoutSeconds: checkInteger(entry.pingTimeoutSeconds, null, 1, 60, `${where}: pingTimeoutSeconds`) }),
+      ...(pingTimeoutSeconds === undefined ? {} : { pingTimeoutSeconds }),
     };
   },
   // A remote target: the variables of its login, then those of secretHeaders, each once.
