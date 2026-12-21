@@ -125,7 +125,7 @@ function piecesOf(parts, fields, widths, name) {
       pieces.push({ text: part.text });
       return;
     }
-    let value = fields[field] ?? '';
+    let value = fields[field];
     if (field === 'name') value = name ?? fitName(fields, widths.name);
     if (field === 'target') value = clip(value, widths.target);
     let padded = value;

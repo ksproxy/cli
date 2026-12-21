@@ -435,7 +435,7 @@ test('one project: each log line is cut at the width of its stream, read again f
   const world = await makeWorld({ extraEnv: { NO_COLOR: '1' } });
   const proc = fakeProcess();
   proc.stdout.isTTY = true;
-  proc.stdout.columns = 50;
+  proc.stdout.columns = 53;
   const run = launch(world, { all: true }, { process: proc });
   await ready(run);
   // The results, as the terminal shows them: each is written in the place of its STARTED row, past the cursor codes.
@@ -443,17 +443,17 @@ test('one project: each log line is cut at the width of its stream, read again f
     .filter((line) => / ssh {3}web1 {8}ok /.test(line));
   assert.equal((await callTool('ssh_exec', { server: 'web1', command: 'cat abcdefghij' }, world.env)).isError, false);
   await waitFor(() => calls().length === 1, 10000, 'the first call line');
-  proc.stdout.columns = 80;
+  proc.stdout.columns = 83;
   assert.equal((await callTool('ssh_exec', { server: 'web1', command: 'cat abcdefghij' }, world.env)).isError, false);
   await waitFor(() => calls().length === 2, 10000, 'the second call line');
   assert.equal(await stopWith(run), 0);
   const [narrow, wide] = calls();
-  assert.equal(narrow.length, 50);
-  // The id of the row, right-aligned in 5 places, is the first column: READY is row 1, the first call row 2, the second 3.
-  assert.match(narrow, /^ {4}2 {2}\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}[\d.]*…$/);
-  assert.match(wide, /^ {4}3 {2}\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}\d+\.\ds {2}cat abcdefghij$/);
-  // The READY line came while the stream was 50 wide, and the stderr, which is no terminal, is cut at 240 (its CLOSED line is whole).
-  assert.match(proc.stdout.text, /^ {4}1 {2}\d\d:\d\d:\d\d {2}-- {4}session {5}READY {9}…$/m);
+  assert.equal(narrow.length, 53);
+  // The id of the call, the first 8 characters of its callId, is the first column; READY is no call, so its column is blank.
+  assert.match(narrow, /^[0-9a-f]{8} {2}\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}[\d.]*…$/);
+  assert.match(wide, /^[0-9a-f]{8} {2}\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}\d+\.\ds {2}cat abcdefghij$/);
+  // The READY line came while the stream was 53 wide, and the stderr, which is no terminal, is cut at 240 (its CLOSED line is whole).
+  assert.match(proc.stdout.text, /^ {10}\d\d:\d\d:\d\d {2}-- {4}session {5}READY {9}…$/m);
   assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSED +2 calls: 2 ok, 0 failed, 0 denied$/m);
 });
 

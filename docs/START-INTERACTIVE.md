@@ -93,8 +93,8 @@ ksproxy start --all --interactive
 - **Following.** Off, the view stays still and the divider counts the new rows. On, it jumps to the newest row.
 - **Search.** `/ TEXT▌` shows on the bottom line. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off.
 - **In a search,** the match is highlighted and new matching rows come in live. `enter` keeps the search, so you can move and open rows in the results. `esc` clears it.
-- **Go to an id.** `g` shows `id: 3f9▌`. Type the first characters of an id, one or more (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. A search that hides the row gives the same message.
-- **The box of a row** has the title `ID  TIME  KIND  NAME`, the id being blank for a row that is no call. Its lines are in the table below. `↑` `↓` scroll it and `esc` closes it.
+- **Go to an id.** `g` shows `id: 3f9▌`. Type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. A search that hides the row gives the same message.
+- **The box of a row** has the title `ID  TIME  KIND  NAME`, with no id for a row that is no call. Its lines are in the table below. `↑` `↓` scroll it and `esc` closes it.
 - **A STARTED row in its box** updates when the call ends.
 - **Any other row** shows its whole text in the box.
 

@@ -102,7 +102,7 @@ export function makeScreen({
     redraw();
   };
 
-  // A row of the log from a line of text: a line start wrote with an id column, or a plain line that gets its own id.
+  // A row of the log from a line of text: a line start wrote with an id column, or a plain line that gets a blank id (and its own key).
   function addLine(line, info) {
     const text = plainOf(line);
     if (info !== null) {
@@ -402,7 +402,7 @@ export function makeScreen({
       goToId(mode.text);
     } else if (key === 'esc') s.mode = null;
     else if (key === 'backspace') mode.text = mode.text.slice(0, -1);
-    else if (/^[0-9a-f]$/i.test(key) && mode.text.length < 16) mode.text += key.toLowerCase();
+    else if (/^[0-9a-f]$/i.test(key) && mode.text.length < ID_WIDTH) mode.text += key.toLowerCase();
   }
 
   function onKey(key) {

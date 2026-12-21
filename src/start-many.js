@@ -318,7 +318,7 @@ export async function startMany(plan, env, host) {
   const { options, listen, everyProject = false } = plan;
   const { process: real } = host;
   // The rows of this start process (src/start-live.js): every write to the terminal goes through it, so that it can count
-  // the rows on the screen, and every project shares its counter of ids.
+  // the rows on the screen, and every project shares its counter of row keys.
   const rows = host.rows ?? makeRows({ stdout: real.stdout, stderr: real.stderr, env });
   const proc = {
     stdin: real.stdin,

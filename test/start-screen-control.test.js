@@ -247,7 +247,7 @@ test('g goes to the newest row whose id starts with the characters typed, and sa
   world.row(6, up('web1', 'ssh', '2 rules'), '14:20:02  ssh   web1    UP');
   world.key('g');
   assert.ok(world.text().includes(' id: ▌'));
-  // Only 0-9 and a-f, either case, up to the 16 characters of a callId.
+  // Only 0-9 and a-f, either case, up to the 8 characters of an id.
   world.key('x', '9', 'F', 'g', 'backspace', 'backspace', 'backspace', '3', 'F', '9', 'A', 'enter');
   assert.ok(world.text().includes('paused'));
   assert.match(selectedLine(world), /f9ab000 .*ls/, 'the newest row that starts with 3f9a');
@@ -260,9 +260,9 @@ test('g goes to the newest row whose id starts with the characters typed, and sa
   world.key('g', 'esc');
   world.key('g', 'enter');
   assert.ok(world.text().includes('↑↓ select'));
-  // The most that an id has: 16 characters; more are not taken.
-  world.key('g', ...'3f9a1c0b00000001'.split(''), '7', 'enter');
-  assert.match(selectedLine(world), /f9a1c0b .*uptime/);
+  // The most that an id shows: 8 characters; more are not taken.
+  world.key('g', ...'3f9ab000'.split(''), '7', 'enter');
+  assert.match(selectedLine(world), /f9ab000 .*ls/);
 });
 
 test('g with a search on: a row that the search hides is not found', () => {
