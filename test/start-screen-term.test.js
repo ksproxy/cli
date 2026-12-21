@@ -4,7 +4,7 @@ import { makeTerm, fitRow, DRAW_PACE_MS } from '../src/start-screen/term.js';
 import { ESC_WAIT_MS } from '../src/start-screen/keys.js';
 import {
   makeGrid, fakeInput, fakeProcess, fakeClock, listeners, until, cameBack,
-} from './screen-grid.js';
+} from './start-screen-grid.js';
 
 // A terminal on the model grid, what its caller was told, and the listeners before it was made.
 function setup({ columns = 40, rows = 5, clock = fakeClock() } = {}) {

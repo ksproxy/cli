@@ -690,3 +690,37 @@ test('the real driver and the real timers: the screen opens on the streams it is
   second.open();
   second.close();
 });
+
+test('a paste goes into a secret prompt or a search, and nowhere else', async () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.row(1, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  const answer = world.screen.terminal.ask('secret: ');
+  world.clock.flush();
+  world.key({ paste: 'pa ste' }, 'enter');
+  assert.deepEqual(await answer, { value: 'pa ste' });
+  const long = world.screen.terminal.ask('secret: ');
+  world.clock.flush();
+  world.key({ paste: 'x'.repeat(65536) }, { paste: 'y' }, 'enter');
+  assert.equal((await long).value.length, 65536);
+  world.key({ paste: 'q' });
+  assert.equal(world.term.state, 'full');
+  world.key('/', { paste: 'upt' });
+  assert.ok(world.text().includes('search "upt": 1 of 1 lines'));
+});
+
+test('while the screen shows, the terminal can always ask; a resize of the driver redraws', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  assert.equal(world.screen.terminal.canAsk, true);
+  world.term.handlers.onResize();
+  world.clock.flush();
+  assert.ok(world.text().includes('ksproxy'));
+});
+
+test('a question block that fails does not hold the next one', async () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  await assert.rejects(world.screen.terminal.exclusive(() => Promise.reject(new Error('failed'))), /failed/);
+  assert.equal(await world.screen.terminal.exclusive(() => 'next'), 'next');
+});

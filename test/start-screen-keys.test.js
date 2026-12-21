@@ -57,11 +57,11 @@ test('readKeys: the start of a sequence waits in the state, and nothing else', (
 test('flushKeys: a lone esc after the wait is esc, the start of a sequence is dropped', () => {
   assert.equal(ESC_WAIT_MS, 50);
   const lone = flushKeys(readKeys('\u001b').state);
-  assert.deepEqual(lone, { keys: ['esc'], state: { pending: '', paste: false } });
+  assert.deepEqual(lone, { keys: ['esc'], state: { pending: '', paste: false, text: '' } });
   assert.deepEqual(flushKeys(readKeys('\u001b[').state).keys, []);
   assert.deepEqual(flushKeys(readKeys('\u001bO').state).keys, []);
   assert.deepEqual(flushKeys(readKeys('\u001b[12;').state).keys, []);
-  assert.deepEqual(flushKeys(KEYS_START), { keys: [], state: { pending: '', paste: false } });
+  assert.deepEqual(flushKeys(KEYS_START), { keys: [], state: { pending: '', paste: false, text: '' } });
 });
 
 test('readKeys: two escs in a row: the first is esc, the second waits', () => {
@@ -111,41 +111,43 @@ test('readKeys: an unfinished sequence longer than the limit is dropped, and rea
   assert.ok(state.pending.length <= 32, state.pending.length);
 });
 
-test('readKeys: a paste gives no keys, also when its marks come in pieces', () => {
-  assert.deepEqual(keysOf('a\u001b[200~q\rx\u0003\u001b[A\u001b[201~b'), ['a', 'b']);
-  assert.deepEqual(keysOf('\u001b[20', '0~qq', '\u001b', '[201', '~j'), ['j']);
+test('readKeys: a paste gives one key with its text, no control sign, also when its marks come in pieces', () => {
+  assert.deepEqual(keysOf('a\u001b[200~q\rx\u0003\u001b[A\u001b[201~b'), ['a', { paste: 'qx' }, 'b']);
+  assert.deepEqual(keysOf('\u001b[20', '0~qq', '\u001b', '[201', '~j'), [{ paste: 'qq' }, 'j']);
   const inside = readAll(['\u001b[200~abc']).state;
   assert.equal(inside.paste, true);
-  // A second start mark inside a paste changes nothing, and an end mark outside a paste is dropped.
-  assert.deepEqual(keysOf('\u001b[200~\u001b[200~q\u001b[201~k\u001b[201~j'), ['k', 'j']);
-  // A lone esc inside a paste is no key, also after the wait.
+  assert.equal(inside.text, 'abc');
+  // A second start mark inside a paste starts the text anew, and an end mark outside a paste is dropped.
+  assert.deepEqual(keysOf('\u001b[200~\u001b[200~q\u001b[201~k\u001b[201~j'), [{ paste: 'q' }, 'k', 'j']);
+  // An empty paste gives nothing. A lone esc inside a paste is no key, also after the wait.
+  assert.deepEqual(keysOf('\u001b[200~\u001b[201~'), []);
   const read = readKeys('\u001b', inside);
   assert.deepEqual(read.keys, []);
-  assert.deepEqual(flushKeys(read.state), { keys: [], state: { pending: '', paste: true } });
+  assert.deepEqual(flushKeys(read.state), { keys: [], state: { pending: '', paste: true, text: 'abc' } });
 });
 
 test('readKeys: a chunk of one Ctrl-C alone ends a paste without its end mark, and is ctrl-c', () => {
   const open = readKeys('\u001b[200~abc').state;
-  assert.deepEqual(readKeys('\u0003', open), { keys: ['ctrl-c'], state: { pending: '', paste: false } });
+  assert.deepEqual(readKeys('\u0003', open), { keys: ['ctrl-c'], state: { pending: '', paste: false, text: '' } });
   const waiting = readKeys('\u001b[200~abc\u001b[2').state;
-  assert.deepEqual(waiting, { pending: '\u001b[2', paste: true });
-  assert.deepEqual(readKeys('\u0003', waiting), { keys: ['ctrl-c'], state: { pending: '', paste: false } });
+  assert.deepEqual(waiting, { pending: '\u001b[2', paste: true, text: 'abc' });
+  assert.deepEqual(readKeys('\u0003', waiting), { keys: ['ctrl-c'], state: { pending: '', paste: false, text: '' } });
   assert.deepEqual(keysOf('\u001b[200~abc', '\u0003', 'q'), ['ctrl-c', 'q']);
   // A Ctrl-C among other bytes is pasted text, as the bytes of a paste come with its marks.
-  assert.deepEqual(readKeys('a\u0003', open), { keys: [], state: { pending: '', paste: true } });
+  assert.deepEqual(readKeys('a\u0003', open), { keys: [], state: { pending: '', paste: true, text: 'abca' } });
   assert.deepEqual(readKeys('\u0003\u0003', open).keys, []);
 });
 
 test('readKeys and flushKeys do not change the state given', () => {
-  const state = { pending: '\u001b[', paste: false };
+  const state = { pending: '\u001b[', paste: false, text: '' };
   const copy = { ...state };
   readKeys('A', state);
   flushKeys(state);
   assert.deepEqual(state, copy);
-  assert.deepEqual(KEYS_START, { pending: '', paste: false });
+  assert.deepEqual(KEYS_START, { pending: '', paste: false, text: '' });
   assert.ok(Object.isFrozen(KEYS_START));
 });
 
 test('readKeys without a state starts from KEYS_START', () => {
-  assert.deepEqual(readKeys('\u001b[A'), { keys: ['up'], state: { pending: '', paste: false } });
+  assert.deepEqual(readKeys('\u001b[A'), { keys: ['up'], state: { pending: '', paste: false, text: '' } });
 });

@@ -19,7 +19,7 @@ const NOT_SET = /^([A-Za-z_][A-Za-z0-9_]*) is not set/;
 const QUIT = 'stop ksproxy and close every target? y/n';
 const BOX_WIDTH = 100;
 const PAGE = 10;
-const clean = (text) => sanitizeForTerminal(String(text ?? ''));
+const clean = (text) => sanitizeForTerminal(String(text));
 const idText = (id) => String(id).padStart(5);
 const realClock = {
   now: () => Date.now(),
@@ -177,6 +177,9 @@ export function makeScreen({
       s.mode = {
         type: 'prompt',
         bottom: ` ${clean(prompt)}`,
+        paste(text) {
+          if (Buffer.byteLength(value) + Buffer.byteLength(text) <= MAX_SECRET_BYTES) value += text;
+        },
         key(key) {
           if (key === 'enter') finish({ value });
           else if (key === 'esc' || key === 'ctrl-c') finish({ cancelled: true });
@@ -315,7 +318,9 @@ export function makeScreen({
     else if (key === 'v' && row !== undefined) openBox(boxOfRow(row.id));
     else if (key === '/') {
       s.mode = {
-        type: 'search', refresh() { this.bottom = ` / ${s.search.text}▌`; },
+        type: 'search',
+        paste(text) { s.search.text += text; },
+        refresh() { this.bottom = ` / ${s.search.text}▌`; },
       };
       s.search.editing = true;
     } else if (key === 'g') {
@@ -378,7 +383,9 @@ export function makeScreen({
       return;
     }
     s.note = '';
-    if (s.mode !== null) inMode(s.mode, key);
+    // A paste goes only where text is typed: a secret or a search; anywhere else it is nothing.
+    if (typeof key !== 'string') s.mode?.paste?.(key.paste);
+    else if (s.mode !== null) inMode(s.mode, key);
     else if (key === 'q') s.mode = { type: 'confirm', bottom: ` ${QUIT}`, yes: stopNow };
     else if (key === 't') state.toggleTable();
     else if (key === 'tab') state.focusNext();

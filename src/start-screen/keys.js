@@ -6,7 +6,7 @@ const CTRL_C = '\u0003';
 
 // The state before the first chunk: nothing waits, no paste is open. pending is the start of an escape sequence that
 // waits for its next sign; paste is true between the start and the end mark of a bracketed paste.
-export const KEYS_START = Object.freeze({ pending: '', paste: false });
+export const KEYS_START = Object.freeze({ pending: '', paste: false, text: '' });
 
 // A lone esc and the first sign of an arrow are the same: only this long a time without a next sign makes it esc.
 export const ESC_WAIT_MS = 50;
@@ -89,10 +89,10 @@ function keyOf(sign) {
 // the bytes of a paste together with its marks, so that Ctrl-C was typed. It ends a paste whose end mark never came,
 // so that no paste makes the screen deaf for ever. state is never changed: a new one is given.
 export function readKeys(text, state = KEYS_START) {
-  if (state.paste && text === CTRL_C) return { keys: ['ctrl-c'], state: { pending: '', paste: false } };
+  if (state.paste && text === CTRL_C) return { keys: ['ctrl-c'], state: { pending: '', paste: false, text: '' } };
   const all = state.pending + text;
   const keys = [];
-  let { paste } = state;
+  let { paste, text: pasted } = state;
   let pending = '';
   let at = 0;
   while (at < all.length) {
@@ -100,6 +100,7 @@ export function readKeys(text, state = KEYS_START) {
     if (sign !== ESC) {
       const key = keyOf(sign);
       if (key !== null && !paste) keys.push(key);
+      else if (paste && sign >= ' ' && !(sign >= '\u007f' && sign <= '\u009f')) pasted += sign;
       at += sign.length;
       continue;
     }
@@ -109,16 +110,20 @@ export function readKeys(text, state = KEYS_START) {
       if (all.length - at <= MAX_SEQUENCE) pending = all.slice(at);
       break;
     }
-    if (sequence.paste !== undefined) paste = sequence.paste === PASTE_START;
-    else if (sequence.key !== null && !paste) keys.push(sequence.key);
+    if (sequence.paste !== undefined) {
+      paste = sequence.paste === PASTE_START;
+      // The end of a paste gives its text, with no control sign, as one key { paste }; the start of one starts it anew.
+      if (!paste && pasted !== '') keys.push({ paste: pasted });
+      pasted = '';
+    } else if (sequence.key !== null && !paste) keys.push(sequence.key);
     at = sequence.end;
   }
-  return { keys, state: { pending, paste } };
+  return { keys, state: { pending, paste, text: pasted } };
 }
 
 // The end of the wait for a next sign: a lone esc that waits is esc, unless a paste is open; any other start of a
 // sequence is dropped. A paste stays open: only its end mark ends it.
 export function flushKeys(state) {
   const keys = state.pending === ESC && !state.paste ? ['esc'] : [];
-  return { keys, state: { pending: '', paste: state.paste } };
+  return { keys, state: { pending: '', paste: state.paste, text: state.text } };
 }

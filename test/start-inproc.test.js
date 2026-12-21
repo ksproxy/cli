@@ -404,8 +404,8 @@ test('a crash while the picker is open prints CLOSING and CLOSED through the pri
   for (const [logFormat, closing, closed] of [
     [undefined, 'TIME  --    session     CLOSING           error: boom', 'TIME  --    session     CLOSED            0 calls: 0 ok, 0 failed, 0 denied'],
     [parseLogFormat('{target} {status} {command}').format, 'session CLOSING  error: boom', 'session CLOSED   0 calls: 0 ok, 0 failed, 0 denied'],
-    [parseLogFormat('json').format, '{"project":"default","ts":"TS","event":"session_closing","message":"error: boom"}',
-      '{"project":"default","ts":"TS","event":"session_end","ok":0,"failed":0,"denied":0,"message":"0 calls: 0 ok, 0 failed, 0 denied"}'],
+    [parseLogFormat('json').format, '{"project":"default","id":1,"ts":"TS","event":"session_closing","message":"error: boom"}',
+      '{"project":"default","id":2,"ts":"TS","event":"session_end","ok":0,"failed":0,"denied":0,"message":"0 calls: 0 ok, 0 failed, 0 denied"}'],
   ]) {
     const world = await makeWorld({ local: [{}] });
     let asked = 0;
@@ -438,7 +438,9 @@ test('one project: each log line is cut at the width of its stream, read again f
   proc.stdout.columns = 50;
   const run = launch(world, { all: true }, { process: proc });
   await ready(run);
-  const calls = () => proc.stdout.text.split('\n').filter((line) => / ssh {3}web1 /.test(line));
+  // The results, as the terminal shows them: each is written in the place of its STARTED row, past the cursor codes.
+  const calls = () => proc.stdout.text.split(/\n|\u001b\[\d+B\r/).map((line) => line.replace(/\u001b\[[0-9;]*[A-Za-z]|\r/g, ''))
+    .filter((line) => / ssh {3}web1 {8}ok /.test(line));
   assert.equal((await callTool('ssh_exec', { server: 'web1', command: 'cat abcdefghij' }, world.env)).isError, false);
   await waitFor(() => calls().length === 1, 10000, 'the first call line');
   proc.stdout.columns = 80;
@@ -447,10 +449,11 @@ test('one project: each log line is cut at the width of its stream, read again f
   assert.equal(await stopWith(run), 0);
   const [narrow, wide] = calls();
   assert.equal(narrow.length, 50);
-  assert.match(narrow, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}\d+\.\ds {2}cat…$/);
-  assert.match(wide, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}\d+\.\ds {2}cat abcdefghij$/);
+  // The id of the row, right-aligned in 5 places, is the first column: READY is row 1, the first call row 2, the second 3.
+  assert.match(narrow, /^ {4}2 {2}\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}[\d.]*…$/);
+  assert.match(wide, /^ {4}3 {2}\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}\d+\.\ds {2}cat abcdefghij$/);
   // The READY line came while the stream was 50 wide, and the stderr, which is no terminal, is cut at 240 (its CLOSED line is whole).
-  assert.match(proc.stdout.text, /^\d\d:\d\d:\d\d {2}-- {4}session {5}READY {13}1 t…$/m);
+  assert.match(proc.stdout.text, /^ {4}1 {2}\d\d:\d\d:\d\d {2}-- {4}session {5}READY {9}…$/m);
   assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSED +2 calls: 2 ok, 0 failed, 0 denied$/m);
 });
 

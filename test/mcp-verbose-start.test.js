@@ -192,7 +192,7 @@ test('start -v under --log-format: the fields of the pattern, the request in {co
   await call(world, 'loc', { issue_key: 'A-1' });
   const said = errOf(json).split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line)).filter((item) => item.event === 'said');
   const called = said.find((item) => item.message.startsWith('tools/call get_issue'));
-  assert.deepEqual(Object.keys(called), ['project', 'ts', 'event', 'kind', 'target', 'message']);
+  assert.deepEqual(Object.keys(called), ['project', 'id', 'ts', 'event', 'kind', 'target', 'message']);
   assert.deepEqual([called.kind, called.target], ['mcp', 'loc']);
   assert.match(called.message, /^tools\/call get_issue +- +\d+ ms +answered$/);
   assert.ok(said.some((item) => /^tools\/list +- +\d+ ms +1 tool$/.test(item.message)));

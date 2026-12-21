@@ -5,7 +5,7 @@ import { makeState } from '../src/start-screen/state.js';
 import { screenLines, wrapText } from '../src/start-screen/view.js';
 import {
   CONNECTION, FULL, MARK, targetsOf,
-} from './interactive-fixtures.js';
+} from './web-fixtures.js';
 
 const TS = '2026-01-02T03:04:05.000Z';
 const call = (extra = {}) => ({
