@@ -79,6 +79,7 @@ How to read the diagrams:
 - [src/session-tools.js](#srcsession-toolsjs)
 - [src/kinds/ssh/master.js](#srckindssshmasterjs)
 - [src/kinds/ssh/askpass.js](#srckindssshaskpassjs)
+- [src/kinds/ssh/connection-words.js](#srckindsshconnection-wordsjs)
 - [src/kinds/ssh/login-texts.js](#srckindssshlogin-textsjs)
 - [src/kinds/ssh/password-login.js](#srckindssshpassword-loginjs)
 - [src/ssh-askpass.js](#srcssh-askpassjs)
@@ -10320,7 +10321,7 @@ Opens, checks and closes OpenSSH ControlMaster connections (`openMaster`, `check
 
 The shared connection runs with `-f`, so it is not a child of ksproxy, and its socket file is the only way to reach it. On a very busy machine the exit request can run out of time before it gets through: the time limit then ends only the small ssh that sent it. So `openMaster` keeps the pid that `ssh -O check` writes (`Master running (pid=N)`, read with `MASTER_PID_RE`), every caller keeps it with its connection, and `closeMaster` stops that process by its pid (`stopMaster`) before it removes the socket file. A pid is signalled only when the command line of its process held the socket path just before, so a pid that another process got since is not signalled; the only gap is the short time between the check and the signal, which can be longer on a very busy machine. `closeStaleSockets` knows no pid, and closes as before.
 
-`routeMasterStderr` names a function that gets each line that the ssh of a connection writes on its standard error. It is set only by `start --interactive` (`src/cli.js`), so that the ssh, which stays in the background after its open, never writes on the screen. With it, `openOnce` gives the ssh a file next to its socket for standard error (`stderrFile` of `run`, mode 0600) and starts `followErrors` before the ssh runs, from the end of the file at that moment: it reads the file every half second while the socket exists (or until 150 seconds without one), gives each non-empty line to the function, at most 50 lines and 65,536 bytes, then one line that more were not shown. A reader for a file ends the earlier one, so an open again never says an old line twice; `closeStaleSockets` leaves `.err` files alone. Without `routeMasterStderr` the ssh keeps the terminal as before.
+`routeMasterStderr` names a function that gets each line that the ssh of a connection writes on its standard error. It is set only by `start --interactive` (`src/cli.js`), so that the ssh, which stays in the background after its open, never writes on the screen. With it, `openOnce` gives the ssh a file next to its socket for standard error (`stderrFile` of `run`, mode 0600) and starts `followErrors` before the ssh runs, from the end of the file at that moment: it reads the file every half second while the socket exists (or until 150 seconds without one), gives each non-empty line, with the connection taken out by `connectionMask` (`src/kinds/ssh/connection-words.js`), to the function, at most 50 lines and 65,536 bytes, then one line that more were not shown. A reader for a file ends the earlier one, so an open again never says an old line twice; `closeStaleSockets` leaves `.err` files alone. Without `routeMasterStderr` the ssh keeps the terminal as before.
 
 ### openMaster and checkMaster
 
@@ -10688,6 +10689,19 @@ flowchart TD
     X3 --> X5{"jump?"}
     X5 -->|"no"| X4["the first line: ssh of TARGET, the last line ends with (hidden)"]
     X5 -->|"yes"| X6["the first line: ssh of a jump to TARGET, the last line ends with (hidden)"]
+```
+
+## src/kinds/ssh/connection-words.js
+
+Takes the connection out of a line that ssh wrote, for the screen of `start --interactive`, which never shows one. `connectionNames` collects, with `wordsOf` (which splits one value into its words, as `user@host:port`, a list of hops or a forward), the words that name it from the host of the target (`user@host`), the flags `-p`, `-l`, `-J`, `-L`, `-R`, `-D` and `-W` of the arguments that the kind adds, and the settings `HostName`, `User`, `Port`, `ProxyJump`, `ProxyCommand` and the forwards of the `-o` options, as words of the kind host, user or port. `connectionMask` gives the function that works on a line: each host or user word as plain text, in any case, the longest first, as `[host]` or `[user]`; a port only as a whole number, as `[port]`; then every IPv4 and IPv6 address as `[address]`. A line without them is unchanged.
+
+```mermaid
+flowchart TD
+    C1["connectionMask of host, extra and options"] --> C2["connectionNames: the words, each with its kind"]
+    C2 --> C3["a function of a line"]
+    C3 --> C4["each host or user word, longest first, any case: HOST_WORD or USER_WORD"]
+    C4 --> C5["each port as a whole number: PORT_WORD"]
+    C5 --> C6["every IPv6 and IPv4 address: ADDRESS_WORD"]
 ```
 
 ## src/kinds/ssh/login-texts.js

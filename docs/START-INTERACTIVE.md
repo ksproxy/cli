@@ -51,7 +51,7 @@ ksproxy start --all --interactive
 - **Divider.** `following`, `paused, N new lines`, or `search "TEXT": N of M lines`.
 - **Typed lines.** With `--listen`, plain `start` reads `new-token` typed in its terminal. With `--interactive` nothing reads typed lines for it: the screen owns the keys.
 - **Colour.** A status is in colour as in plain `start`, in the table and in the log, and not with `NO_COLOR`. The selected row stays in reverse video.
-- **Other programs.** What the ssh of a connection says on its standard error is a row of the log (`ssh: ...`), never text on the screen. The ssh keeps writing there for as long as its connection lives; a message that comes late shows as a row too, and the DOWN row of the target gives the reason. At most 50 lines of one connection show, then a row says that more were not shown. These rows are the text of ssh itself, so they can name the host, as plain `start` shows them too.
+- **Other programs.** What the ssh of a connection says on its standard error is a row of the log (`ssh: ...`), never text on the screen. The ssh keeps writing there for as long as its connection lives; a message that comes late shows as a row too, and the DOWN row of the target gives the reason. At most 50 lines of one connection show, then a row says that more were not shown. Each row has the connection taken out: the host, user and port of the target, of its jumps and of its forwards, as `[host]`, `[user]` and `[port]`, and any IP address as `[address]`.
 - **Keys bar.** It follows the part that holds the selection. `>` and reverse video mark it.
 
 | Key | What it does |

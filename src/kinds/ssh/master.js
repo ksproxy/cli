@@ -9,6 +9,7 @@ import {
   ASK_SOCKET_NAME, CALL_SOCKET_NAME, CONTROL_SOCKET_NAME, REVIEW_SOCKET_NAME, expandHome, sshBin,
 } from '../../paths.js';
 import { commandLine, pidGone } from '../../session.js';
+import { connectionMask } from './connection-words.js';
 
 export const MAX_JUMPS = 5;
 const JUMP_OPTIONS = ['-i', '-p', '-l', '-o', '-J'];
@@ -426,7 +427,9 @@ async function openOnce({
   if (password) sshEnv = askpass.env;
   // Under start --interactive: the standard error of the ssh goes to a file that is read from now on, so that a line that comes
   // before a question of the ssh is shown before it.
-  const follower = routed === null ? null : followErrors(`${socket}.err`, socket, routed);
+  const mask = routed === null ? null : connectionMask({ host, extra, options });
+  const route = routed;
+  const follower = route === null ? null : followErrors(`${socket}.err`, socket, (line) => route(mask(line)));
   const r = await run(sshBin(env), masterArgs(socket, host, extra, {
     identityFile, options, batch, password,
   }), {

@@ -163,3 +163,26 @@ test('an open again at once ends the reader of the open before it: nothing is sa
   assert.equal(lines.filter((line) => line === 'Warning: Permanently added a host').length, 2);
   await closeMaster({ socket, host: 'web1' }, env);
 });
+
+test('the lines of the ssh come without the connection: host, user, port, jump host and address are taken out', async () => {
+  const dir = folder();
+  const naming = path.join(dir, 'naming-ssh.js');
+  fs.writeFileSync(naming, [
+    '#!/usr/bin/env node',
+    "const { spawnSync } = require('node:child_process');",
+    "if (process.argv.includes('-M')) process.stderr.write(\"Warning: Permanently added 'web1.example.com' (192.0.2.5) as deploy on port 2222 via bastion1.example.com\\n\");",
+    `const done = spawnSync(process.execPath, [${JSON.stringify(fakeSsh)}, ...process.argv.slice(2)], { stdio: 'inherit' });`,
+    'process.exit(done.status);',
+    '',
+  ].join('\n'), { mode: 0o755 });
+  const lines = [];
+  routeMasterStderr((line) => lines.push(line));
+  const socket = path.join(dir, 's.sock');
+  const env = { ...process.env, KSPROXY_SSH: naming };
+  assert.equal((await openMaster({
+    socket, host: 'deploy@web1.example.com', extra: ['-p', '2222'], options: ['ProxyJump=bastion1.example.com'],
+  }, env)).ok, true);
+  routeMasterStderr(null);
+  assert.deepEqual(lines, ["Warning: Permanently added '[host]' ([address]) as [user] on port [port] via [host]"]);
+  await closeMaster({ socket, host: 'web1' }, env);
+});
