@@ -89,7 +89,7 @@ test('openForwardProxy starts kubectl proxy on a socket file, in a group of its 
     assert.equal(pidFile, path.join(w.env.KSPROXY_STATE_DIR, 's', 'fwd-k8s-dev.pid'));
     const record = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
     assert.equal(record.pid, child.pid);
-    // A later run that finds the proxy signals its group, as for a proxy of the interactive screen.
+    // A later run that finds the proxy signals its group, as for a proxy in a group.
     assert.equal(record.group, true);
     assert.equal(fs.statSync(path.dirname(socket)).mode & 0o777, 0o700);
     const [{ argv, env }] = w.logged();

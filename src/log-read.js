@@ -8,7 +8,7 @@ export function isCall(entry) {
   return entry.event === undefined || entry.event === 'call';
 }
 
-// An entry of the log as a screen shows it, the Log screen of --interactive and the web page: an OPENING line without
+// An entry of the log as the web page shows it: an OPENING line without
 // its text, which says where the target leads, so that the screen shows no connection, and a search does not find one.
 // Every other entry as it is. ksproxy log and the file keep the whole line.
 export function bare(entry) {

@@ -300,20 +300,6 @@ Leave this running. Ctrl-C closes every connection.
     <pre tabindex="0"><code>ksproxy log --log-format '{time} {status} {name} {command}'
 ksproxy log --log-format json</code></pre>
   </div>
-  <p>Or watch all your projects in one screen, start and stop them, and reconnect their targets from it:</p>
-  <div class="codeblock has-copy">
-    <pre tabindex="0"><code>ksproxy --interactive</code></pre>
-  </div>
-  <div class="codeblock">
-    <pre tabindex="0"><code> ksproxy                                                   3 projects, 2 running
- PROJECT      STATE                       TARGETS           CALLS  LAST CALL
-&gt;default      running elsewhere           5 up, 1 down        132  14:02:11
- billing      running here                3 up                 12  14:01:50
- shop         stopped                     4
-
- enter targets   s start   x stop   l log   d doctor   ? help   q quit</code></pre>
-  </div>
-  <p>More in <a href="https://github.com/ksproxy/cli/blob/main/docs/INTERACTIVE.md">the interactive screen</a>.</p>
   <p>Or open a page in your browser, only on this machine. It shows the projects, the targets, the logs as they grow and the secrets by name, with the text that connects an agent. It shows no host and no secret value, and it ends with <code>start</code>:</p>
   <div class="codeblock has-copy">
     <pre tabindex="0"><code>ksproxy start --all --view</code></pre>

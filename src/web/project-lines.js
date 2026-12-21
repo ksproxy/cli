@@ -1,10 +1,10 @@
 import { PROJECT_DEFAULT } from '../paths.js';
-import { WORDS, inventoryOf, writtenOf } from '../interactive/data.js';
+import { WORDS, inventoryOf, writtenOf } from './data.js';
 import { tunnelRoute } from '../inventory.js';
 import {
   FORWARD_KEY, forwardCluster, forwardsOf, newClusters,
 } from '../portforward.js';
-import { fieldsOf, jsonOf, rulesOf } from '../interactive/fields.js';
+import { fieldsOf, jsonOf, rulesOf } from './fields.js';
 import { kindByKey } from '../kinds/index.js';
 import { PORT_KIND } from '../audit.js';
 import {
@@ -13,7 +13,7 @@ import {
 
 // The lines of one project for the web page, from what the state holds of it (a Watched, see src/web/state.js) and what
 // start told: never from a raw entry of a file. Settings, rules and the JSON view come only from fieldsOf, rulesOf and jsonOf of
-// src/interactive/fields.js, the state of a target from session.json or the lines of the log, never a reason.
+// src/web/fields.js, the state of a target from session.json or the lines of the log, never a reason.
 
 // The words of a session that runs.
 const RUNNING = new Set([WORDS.here, WORDS.elsewhere, WORDS.noRequests, WORDS.closing]);

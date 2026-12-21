@@ -29,7 +29,7 @@ const itemsAt = (holder, key) => (isObject(holder) && Array.isArray(holder[key])
 // those of the list at each place that placesOf gives, the top level first. Every place is read when placesOf is not
 // given, the lists of the port forwards included: the file may mix the two forms, misspell "targets" or put
 // "portforwards" into it, which is not valid, and what it names must still be kept from the targets of other projects.
-// The screen, which shows the targets of a file, gives placesOfForms, which holds no port forward. Every reader of a raw
+// The web page, which shows the targets of a file, gives placesOfForms, which holds no port forward. Every reader of a raw
 // inventory takes its entries from here. It never throws, whatever the JSON holds, and gives a new list.
 export function rawItems(raw, key, placesOf = everyPlace) {
   return isObject(raw) ? placesOf(raw).flatMap((place) => itemsAt(place, key)) : [];

@@ -54,9 +54,9 @@ const syntaxOf = (entry) => (entry.section === 'Commands' ? `ksproxy ${entry.syn
 
 test('the help of the golden file is read in whole: its entries, with a description each', () => {
   const entries = helpEntries();
-  assert.equal(entries.length, 25);
+  assert.equal(entries.length, 24);
   assert.ok(entries.every((e) => e.description !== ''), JSON.stringify(entries.find((e) => e.description === '')));
-  assert.equal(entries.filter((e) => e.section === 'Options').length, 4);
+  assert.equal(entries.filter((e) => e.section === 'Options').length, 3);
   assert.equal(entries.find((e) => e.syntax.startsWith('check ')).syntax, 'check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp> <name> <command...>');
   assert.equal(entries.find((e) => e.syntax.startsWith('log [')).syntax, 'log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]');
 });
@@ -83,7 +83,7 @@ test('the options of each command are the flags of its syntax: none missing, non
     assert.ok(one.examples.length >= 1 && one.examples.length <= 2, one.id);
   }
   // The flags of the program that stand in the list of options of the help.
-  assert.deepEqual(COMMANDS.filter((one) => one.flag).map((one) => one.syntax), ['--interactive', '-h, --help', '--version', '--project NAME']);
+  assert.deepEqual(COMMANDS.filter((one) => one.flag).map((one) => one.syntax), ['-h, --help', '--version', '--project NAME']);
 });
 
 test('the groups: the order of the screen and what each holds', () => {
@@ -92,7 +92,7 @@ test('the groups: the order of the screen and what each holds', () => {
   assert.deepEqual(by('Set up'), ['init']);
   assert.deepEqual(by('Run').filter((n) => !n.startsWith('start ')), ['start', 'doctor', 'portforward', 'status', 'list', 'reconnect', 'check']);
   assert.deepEqual(by('Log'), ['log', 'log --log-format']);
-  assert.deepEqual(by('Agents'), ['mcp', 'mcp-template', '--interactive']);
+  assert.deepEqual(by('Agents'), ['mcp', 'mcp-template']);
   assert.deepEqual(by('Network'), ['token', 'token revoke', 'start --listen']);
   assert.deepEqual(by('Secrets'), ['secrets', 'secrets set', 'secrets forget']);
   assert.deepEqual(by('Global options'), ['--help', '--version', '--project']);

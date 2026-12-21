@@ -65,7 +65,6 @@ A target stops working while `start` runs, for example because its token was rep
 | A new token that the store keeps | `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET` |
 | The server is back | `ksproxy reconnect TARGET` |
 | A port for yourself (a port forward with a `localPort`) | `ksproxy reconnect web1-ui`: it closes the port, opens its route again and then the port |
-| The same from a screen | `r` on a target in `ksproxy --interactive`, also for a project of another terminal ([INTERACTIVE.md](INTERACTIVE.md)) |
 
 The ports of `ksproxy portforward` (without a start) have no reconnect: end it with Ctrl-C and run it again ([TUNNELS.md](PORTFORWARDS.md#ksproxy-portforward-your-ports-without-a-start)).
 

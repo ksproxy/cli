@@ -77,7 +77,7 @@ export function isLive(session) {
   return started === null || Math.abs(started - session.processStartedAt) <= 5000;
 }
 
-// live tells whether the session runs: isLive by default, which may run ps; the interactive screen gives a check of
+// live tells whether the session runs: isLive by default, which may run ps; a caller may give a check of
 // signal 0 alone (pidAlive), so that it never waits for ps.
 export function liveSession(dir, live = isLive) {
   const session = readSession(dir);

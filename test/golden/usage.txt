@@ -40,7 +40,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 --- stderr
 
@@ -88,7 +87,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### start --bogus
@@ -135,7 +133,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### start --ssh without a list
@@ -182,7 +179,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### start --kube without a list
@@ -229,7 +225,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### start --local without a list
@@ -276,7 +271,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### log -n 0
@@ -323,7 +317,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### reconnect without a target
@@ -370,7 +363,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### reconnect with two words
@@ -417,7 +409,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### check ssh web1 uptime
@@ -651,7 +642,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### check with an unknown kind
@@ -698,7 +688,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### check without a command
@@ -745,7 +734,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### status without a session
@@ -890,7 +878,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### list ssh kube
@@ -937,7 +924,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### list --all
@@ -984,7 +970,6 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### list --project nope

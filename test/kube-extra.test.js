@@ -138,7 +138,7 @@ test('closeCluster sends SIGKILL to a proxy that ignores SIGTERM', async () => {
 });
 
 test('closeCluster signals a proxy that stays up past the grace period with SIGTERM first, then SIGKILL', async () => {
-  // Also one of the screen (group) that leads no group, which only a test gives: this one has no pid, so the SIGKILL
+  // Also one in a group that leads no group, which only a test gives: this one has no pid, so the SIGKILL
   // to its group fails, and it gets the SIGKILL alone.
   for (const group of [undefined, true]) {
     const signals = [];
@@ -287,7 +287,7 @@ test('reapStaleProxies escalates to SIGKILL when SIGTERM does not end the proxy 
   }
 });
 
-test('reapStaleProxies: a proxy of the screen, whose record says group, gets SIGTERM alone and the SIGKILL with its group', async () => {
+test('reapStaleProxies: a proxy in a group, whose record says group, gets SIGTERM alone and the SIGKILL with its group', async () => {
   const dir = tmp();
   try {
     const child = matchingHelper();

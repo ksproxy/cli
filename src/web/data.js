@@ -11,15 +11,14 @@ import { isCall, lineSubjects } from '../log-read.js';
 import {
   auditLogPath, controlSocketPath, initCommand, inventoryPath, sessionDir, withProject,
 } from '../paths.js';
-import { forwardOfTarget, forwardsOf } from '../portforward.js';
+import { forwardOfTarget } from '../portforward.js';
 import { projectNames } from '../projects.js';
 import { placesOfForms, rawItems } from '../raw-inventory.js';
 import { SESSION_FILE, pidAlive } from '../session.js';
-import { startFollower } from '../log-follow.js';
 import { clip } from '../text.js';
 import { readLimitedFile } from '../trust.js';
 
-// The data of the interactive screen: what it shows, never text. No function here starts a program: whether a
+// The data of the web page: what it shows, never text. No function here starts a program: whether a
 // process lives is asked with signal 0 (pidAlive), never with ps or ssh, and the control socket of a start is asked
 // without a request that does anything. Every value of a file is untrusted: the views clean each text before it is
 // shown.
@@ -28,7 +27,7 @@ import { readLimitedFile } from '../trust.js';
 //   problem   null, or the text of a projects folder that cannot be read (inventory.json is still read)
 //   projects  one Project for inventory.json (name null, the default) when it exists, then one for each
 //             projects/NAME.json, in name order:
-//     { name, file, logFile, stamp, error, targets, ports }
+//     { name, file, logFile, stamp, error, targets }
 //     name      the project, null for the default
 //     file      its inventory file; logFile, the logs/audit.log of its state folder
 //     stamp     what stat said of the file (device, inode, size, times), or null when stat failed
@@ -44,14 +43,12 @@ import { readLimitedFile } from '../trust.js';
 //                 a cluster, which no start waits for before it opens the target, and for a raw entry. Never where the
 //                 tunnel leads
 //       forward   the name of the portforward entry that the target uses, or null; not there for a raw entry
-//     ports     the names of the ports of the owner (the portforward entries with a localPort), which are no targets:
-//               only for the columns of the log; none for a file that is not valid
 //   With last, the result of the call before, a file whose stamp did not change keeps its Project object, and when
 //   nothing changed last itself is given: the caller compares with ===.
 //
 // sessionView(env, project, { here, last, waitMs, askOnce }) gives a promise of a View; the caller asks every 2 seconds.
 //   project   a Project of readProjects
-//   here      the Set of the names of the projects that run in this screen
+//   here      the Set of the names of the projects that run in this start
 //   last      the View of the call before for this project: then only what is new in the log is read
 //   waitMs    how long the control socket may take to answer, CONTROL_WAIT_MS
 //   askOnce   true: the control socket is asked again only when the session file changed since last; while it did
@@ -70,22 +67,11 @@ import { readLimitedFile } from '../trust.js';
 //                   no longer has that target or is not valid; false for a skipped target, which runs no rules
 //     calls     the calls since the last session_start of the log, each once; lastCall, the ts of the last, or null
 //
-// followLogs(projects, onEntry, { intervalMs, onError }) reads the log of each Project once, then follows it every 0.5
-// seconds. It gives { of(name), all(), add(project), stop() }:
-//   of        a copy of the Items kept for one project, its last KEPT_ENTRIES
-//   all       the Items of every project, by time
-//   add       follows one more Project; stop ends every follower, and nothing is followed, kept or given after it
-//   Item: { project, entry, time }: the project's name, the entry as the log has it, and its time in ms (the time of
-//   the Item before it when the entry has none). onEntry gets each Item that comes after the first read. An error that
-//   onEntry throws goes to onError; without one it is thrown again outside the follower, as an uncaught error.
-//
 // Of a log file at most the last MAX_READ_BYTES are read at a time; the lines before them are left out.
 
 // The most targets kept of one session file, and of one inventory file that is not valid.
 export const MAX_TARGETS = 1000;
-// The entries of the log kept for each project.
-export const KEPT_ENTRIES = 2000;
-// How long the control socket may take to answer, and how often a log is read again, in ms.
+// How long the control socket may take to answer, and how often a log is read again by the web page, in ms.
 export const CONTROL_WAIT_MS = 1000;
 export const FOLLOW_MS = 500;
 // The most bytes read of one log file at a time: rotation keeps a log at 5 MiB.
@@ -146,7 +132,7 @@ function rawTargets(file) {
 }
 
 // The entry of a valid Target as the file has it, by Target: never part of the Target, as the validated inventory is not
-// (inventoryOf), so that nothing that shows a Target whole can show it. Only jsonOf of src/interactive/fields.js reads it.
+// (inventoryOf), so that nothing that shows a Target whole can show it. Only jsonOf of src/web/fields.js reads it.
 const WRITTEN = new WeakMap();
 const writtenKey = (kind, name) => `${kind}\u0000${name}`;
 // The entry of a Target as the file has it, or null when it is not known (a raw entry has it as raw).
@@ -166,9 +152,7 @@ function readProject(env, name, previous) {
   try {
     inventory = loadInventory(file, initCommand(own));
   } catch (err) {
-    return {
-      ...base, error: err.message, targets: rawTargets(file), ports: [],
-    };
+    return { ...base, error: err.message, targets: rawTargets(file) };
   }
   // The file is read once more for the entries as they are written (for the JSON view of the web page); an entry that is
   // not found there, as when the file changed in between, is none, and the page falls back to the validated target.
@@ -186,10 +170,7 @@ function readProject(env, name, previous) {
     WRITTEN.set(item, entries.get(writtenKey(kind.key, target.name)));
     return item;
   }));
-  const ports = forwardsOf(inventory).filter((forward) => forward.localPort !== null).map((forward) => forward.name);
-  const project = {
-    ...base, error: null, targets, ports,
-  };
+  const project = { ...base, error: null, targets };
   INVENTORIES.set(project, inventory);
   return project;
 }
@@ -504,7 +485,7 @@ function controlAnswers(own, waitMs) {
   });
 }
 
-// The word of a session: running here for a project of this screen; for a session that runs, closing after a CLOSING
+// The word of a session: running here for a project of this start; for a session that runs, closing after a CLOSING
 // line, else running elsewhere when its control socket answers, else running, takes no requests. A session file that
 // does not run is stopped. Without a session file the log tells: opening elsewhere after an OPENING line, unless every
 // target of that start was SKIPPED and it cannot be at the first servers of its tunnels; closing after a CLOSING line,
@@ -564,73 +545,4 @@ export async function sessionView(env, project, {
 export function sessionTargets(env, project) {
   const file = sessionFile(withProject(env, project.name), null);
   return file !== null && pidAlive(file.pid) ? targetsOf(file, freshTally(), project) : [];
-}
-
-// The first read of a log: the current file up to the last whole line of the size that it had, then older files,
-// newest first, while fewer than KEPT_ENTRIES were read. A call_start whose end was read is left out, as ksproxy log
-// leaves it out. { entries, end }: the last KEPT_ENTRIES, and where the follower starts: 0 when the file at the path
-// is no longer the one that was read, as when it was renamed since.
-function firstRead(file) {
-  const { current, entries } = readBack(file, (read) => read.length >= KEPT_ENTRIES);
-  const ends = entries.filter((entry) => isCall(entry) && typeof entry.callId === 'string');
-  const ended = new Set(ends.map((entry) => entry.callId));
-  const rows = entries.filter((entry) => entry.event !== 'call_start' || !ended.has(entry.callId));
-  return { entries: rows.slice(-KEPT_ENTRIES), end: sameFile(current, statOf(file)) ? current.end : 0 };
-}
-
-// Keeps one entry at the end of the list of its project, as an Item, and gives it: the call_start of a call whose end
-// this is goes, and the oldest Item goes once there are more than KEPT_ENTRIES.
-function keep(list, project, entry) {
-  if (isCall(entry) && typeof entry.callId === 'string') {
-    const at = list.findLastIndex((item) => item.entry.event === 'call_start' && item.entry.callId === entry.callId);
-    if (at !== -1) list.splice(at, 1);
-  }
-  const parsed = timeOf(entry);
-  let time = 0;
-  if (Number.isFinite(parsed)) time = parsed;
-  else if (list.length > 0) time = list[list.length - 1].time;
-  const item = { project, entry, time };
-  list.push(item);
-  if (list.length > KEPT_ENTRIES) list.shift();
-  return item;
-}
-
-// What followLogs does by default with an error of onEntry: it throws it again outside the follower, which would
-// swallow it, so that the process sees it as any error of the screen.
-const throwLater = (err) => queueMicrotask(() => {
-  throw err;
-});
-
-export function followLogs(projects, onEntry, { intervalMs = FOLLOW_MS, onError = throwLater } = {}) {
-  const lists = new Map();
-  const followers = [];
-  let stopped = false;
-  const add = (project) => {
-    if (stopped || lists.has(project.name)) return;
-    const list = [];
-    lists.set(project.name, list);
-    const first = firstRead(project.logFile);
-    for (const entry of first.entries) keep(list, project.name, entry);
-    // The follower starts where the first read ended, so no line is given twice. It gives what each line parses to, and
-    // also during its stop, when it reads a last time: what comes once stop was asked is dropped.
-    followers.push(startFollower(project.logFile, (entry) => {
-      if (stopped || !isObject(entry)) return;
-      const item = keep(list, project.name, entry);
-      try {
-        onEntry(item);
-      } catch (err) {
-        onError(err);
-      }
-    }, first.end, intervalMs));
-  };
-  for (const project of projects) add(project);
-  return {
-    of: (name) => [...(lists.get(name) ?? [])],
-    all: () => [...lists.values()].flat().sort((a, b) => a.time - b.time),
-    add,
-    stop() {
-      stopped = true;
-      for (const follower of followers.splice(0)) follower.stop();
-    },
-  };
 }

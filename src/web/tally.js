@@ -1,5 +1,5 @@
 import { isCall } from '../log-read.js';
-import { LINE_STATES } from '../interactive/data.js';
+import { LINE_STATES } from './data.js';
 import { describeRule } from '../kinds/mcp/rules.js';
 import { REVIEW_AT, ruleAtPlace } from '../rules-id.js';
 
@@ -95,7 +95,7 @@ export function feedTally(tally, entry, kind) {
   }
 }
 
-// The text of a rule as rulesOf of src/interactive/fields.js writes it, or null.
+// The text of a rule as rulesOf of src/web/fields.js writes it, or null.
 function ruleText(rule) {
   if (typeof rule === 'string') return rule;
   try {

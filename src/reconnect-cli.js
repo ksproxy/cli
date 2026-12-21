@@ -42,8 +42,8 @@ function findSession(project, named, name, env, isRunning) {
 // lines of the browser login, and given to the opener (openBrowser of a test, else the one of the browser login) with
 // the environment of env without any credential variable of any valid inventory file. The opener runs after this
 // returns and is never waited for: what it, or the making of its environment, throws or rejects is dropped. Plain
-// http is printed and opened: TLS is never required. quiet prints none of the three lines: the interactive screen
-// gives it for a start that runs in it, which says the same address on the same terminal itself, before its question.
+// http is printed and opened: TLS is never required. quiet prints none of the three lines: a host that runs
+// starts in one process gives it for a start that runs in it, which says the same address on the same terminal itself, before its question.
 function showLogin(address, env, ctx, openBrowser, quiet) {
   if (loginUrlProblem(address) !== null) return false;
   const { href } = new URL(address);
@@ -61,7 +61,7 @@ function showLogin(address, env, ctx, openBrowser, quiet) {
 // with every control character written out. A login address is shown and opened by showLogin, and the request goes
 // on, with no time limit, to its end; an address that showLogin refuses ends the request at once, as a start that
 // stopped. Exit 0 or 1 as the running start ends it; 1 for every problem found here. quietLogin: see showLogin. The
-// interactive screen alone gives live, a check of signal 0 that runs no ps, and signal, whose abort, a Ctrl-C there,
+// host that runs starts in one process gives live, a check of signal 0 that runs no ps, and signal, whose abort, a Ctrl-C there,
 // drops the connection and ends with 1 without a line.
 export async function reconnectCommand(taken, env, ctx, {
   openBrowser, quietLogin = false, live: isRunning, signal,

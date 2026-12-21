@@ -68,6 +68,11 @@ test('an unknown command is a usage error', async () => {
   assert.equal(r.code, 2);
   assert.ok(r.stderr.startsWith('unknown command: frobnicate\nUsage: ksproxy <command>'));
   assert.equal(r.stdout, '');
+  // The full-screen mode is gone: its flag is any other unknown first word.
+  const gone = await cli(['--interactive'], {});
+  assert.equal(gone.code, 2);
+  assert.ok(gone.stderr.startsWith('unknown command: --interactive\nUsage: ksproxy <command>'));
+  assert.equal(gone.stdout, '');
 });
 
 test('init writes the sample inventory once and never overwrites it', async () => {

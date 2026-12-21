@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- `ksproxy --interactive`, the full-screen view. It now gets the answer of any unknown command. `ksproxy start --view` stays.
+
 ## [0.21.0] - 2026-12-19
 
 ### Added

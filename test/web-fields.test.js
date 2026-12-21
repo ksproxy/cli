@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as fields from '../src/interactive/fields.js';
+import * as fields from '../src/web/fields.js';
 import { KINDS } from '../src/kinds/index.js';
 import {
   CONNECTION, FULL, MARK, MINIMAL, targetsOf,
-} from './interactive-fixtures.js';
+} from './web-fixtures.js';
 
 const {
   EVERY_KIND, SET, SHOWN, fieldsOf, rulesOf,
@@ -14,7 +14,7 @@ const rows = (item) => fieldsOf(item).map(({ name, value }) => `${name}=${value}
 const byName = (items, kind, name) => items.find((item) => item.kind === kind && item.name === name);
 
 // What each target of FULL shows: only the fields of the list, with their value, and no default. No host, port, user,
-// database, address, folder, file, program or tunnel: the screens show no connection.
+// database, address, folder, file, program or tunnel: the page shows no connection.
 const FULL_ROWS = {
   'ssh web1': ['description=web box', 'maxOutputKiB=2048'],
   'kubernetes kube1': ['description=lab cluster'],
@@ -227,7 +227,7 @@ test('the rules of a target, whole: allow any, word rules, mcp rules with argume
   assert.deepEqual(rulesOf(any[0]), { allow: ['any'], block: [] });
 });
 
-// The screen of one target shows no warning of ksproxy check: one can name the host of the target, as plain http does.
+// The page shows no warning of ksproxy check: one can name the host of the target, as plain http does.
 test('the fields give no warnings of ksproxy check', () => {
   assert.deepEqual(Object.keys(fields).sort(), ['EVERY_KIND', 'HIDDEN', 'SET', 'SHOWN', 'fieldsOf', 'jsonOf', 'rulesOf']);
   assert.equal(SET, 'set');

@@ -5,7 +5,7 @@ import { isObject } from '../checks.js';
 import { KINDS } from '../kinds/index.js';
 import {
   CONTROL_WAIT_MS, FOLLOW_MS, feedLogTally, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView,
-} from '../interactive/data.js';
+} from './data.js';
 import { readListener } from '../listen-status.js';
 import { startFollower } from '../log-follow.js';
 import { bare, isCall } from '../log-read.js';
@@ -46,7 +46,7 @@ import {
 //   {t:'hello', stopping}                                          first; again when start says it stops
 //   {t:'projects', names, problem}                                 problem: the projects folder cannot be read
 //   {t:'project', project, word, own, error, startedAt, calls, lastCall, more, targets:[{kind,name}], forwards:[name]}
-//       word one of WORDS of src/interactive/data.js or null while not known; own: this start runs it; error null,
+//       word one of WORDS of src/web/data.js or null while not known; own: this start runs it; error null,
 //       'cannot read the inventory' or 'not valid'; calls and lastCall of this session; more: targets not listed
 //   {t:'target', project, kind, name, description, state, since, otherRules, running, fields:[{name,value}],
 //       rules:{allow,block}|null, json}   state up, down, connecting, skipped or null; fields and rules as fieldsOf and rulesOf;

@@ -2,7 +2,7 @@ import { tunnelRoute, validateInventory } from '../src/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
 import { forwardOfTarget, forwardsOf } from '../src/portforward.js';
 
-// Made-up inventories for the tests of the screens of the interactive mode. Every value that a screen must never show
+// Made-up inventories for the tests of the web page and its readers. Every value that the page must never show
 // holds SECRET-MARK, so that a test can say that no line holds it.
 
 export const MARK = 'SECRET-MARK';
@@ -213,7 +213,7 @@ export const FULL = {
   ],
 };
 
-// Pieces of the connections of FULL: its hosts, ports, user, folders, files and programs. No screen shows one.
+// Pieces of the connections of FULL: its hosts, ports, user, folders, files and programs. The page shows none.
 export const CONNECTION = [
   'example.com', '192.0.2.', 'bastion', '/srv/', '/usr/local/', '/etc/ssl', '/home/someone', '/opt/', '18001', '18082', '16443', '6443', '6380',
   '5433', '3307', '9092', '9200', '9443', '15672', '40123', 'reader', 'mariadb', 'jira-mcp',
@@ -241,7 +241,7 @@ export const MINIMAL = {
   mcp: [{ name: 'jira', command: ['/usr/local/bin/jira-mcp'] }, { name: 'remote', url: 'https://web1.example.com/mcp' }],
 };
 
-// The Targets of a valid inventory as readProjects of src/interactive/data.js gives them: tunnel says whether it has
+// The Targets of a valid inventory as readProjects of src/web/data.js gives them: tunnel says whether it has
 // one, forward the name of its portforward entry or null.
 export function targetsOf(raw) {
   const inventory = validateInventory(raw);

@@ -427,7 +427,7 @@ Beyond a limit a connection is refused or closed.
 - **No connection is reused for http kinds.** Every call to an `http`, `elasticsearch` or `rabbitmq` target opens its own connection through the tunnel and closes it after the reply.
 
 > [!IMPORTANT]
-> **The agent learns nothing of the route.** It is not in `list_targets`, `AGENT.md`, `session.json`, a refusal or the entry of a call in the log. The terminal of `start`, `ksproxy doctor`, `ksproxy reconnect` and the interactive screen do not name the first server or a jump in their own texts; what ssh itself prints is shown as it is. The `OPENING` entry of the audit log file keeps the route, such as `through bastion1, then 1 jump`.
+> **The agent learns nothing of the route.** It is not in `list_targets`, `AGENT.md`, `session.json`, a refusal or the entry of a call in the log. The terminal of `start`, `ksproxy doctor` and `ksproxy reconnect` do not name the first server or a jump in their own texts; what ssh itself prints is shown as it is. The `OPENING` entry of the audit log file keeps the route, such as `through bastion1, then 1 jump`.
 
 > [!NOTE]
 > Two things can still reach the agent in an answer: the error text of a client program can name `127.0.0.1` and the loopback port, and the service can tell its client the address of the last server. Who can reach the loopback port and the shared connection's socket: see [SECURITY.md](../SECURITY.md#what-is-not-in-scope).

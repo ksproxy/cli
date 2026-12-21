@@ -126,7 +126,7 @@ const withNewline = (pem) => (pem.endsWith('\n') ? pem : `${pem}\n`);
 // are already there: Node's own, those of NODE_EXTRA_CA_CERTS, and the system's with --use-system-ca. With no
 // certificate nothing is called and it gives null; else it gives the default CAs of before, for the bundle of psql and
 // mysql. A Node without setDefaultCACertificates throws a TrustError, and so does a second call, unless it has more:
-// the interactive screen runs the starts of several projects in one process, and each adds the CAs of its own (addMore).
+// a host that runs the starts of several projects in one process, and each adds the CAs of its own (addMore).
 // An error of getCACertificates or of setDefaultCACertificates is not caught: it passes through as it is, and the list
 // is then not marked as set.
 export function trustExtraCas(certificates, tlsModule = tls, { more = false } = {}) {

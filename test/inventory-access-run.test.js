@@ -114,19 +114,6 @@ test('portforward refuses before it reads an inventory or asks anything', async 
   assert.equal(stateText(w), '');
 });
 
-test('--interactive refuses before the screen opens, naming every bad project file', async () => {
-  const w = await worldWithBadProject();
-  const proc = fakeProcess();
-  const tty = (stream) => Object.assign(stream, { isTTY: true });
-  proc.stdin = { isTTY: true, setRawMode() {}, on() {}, off() {} };
-  tty(proc.stdout);
-  tty(proc.stderr);
-  const code = await main(['--interactive'], { ...w.env, TERM: 'xterm' }, { process: proc });
-  assert.equal(code, 1);
-  assert.equal(proc.stderr.text.split('\n')[0], REFUSED);
-  assert.match(proc.stderr.text, /shop\.json: writable by others/);
-});
-
 test('init makes a private folder and file, leaves a folder that is there as it is, and says which file it could not write', async () => {
   const w = await makeWorld();
   const base = path.join(w.base, 'fresh');

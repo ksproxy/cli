@@ -448,7 +448,7 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 
 ## What is shown
 
-- **Names.** The screens of `start` and of the interactive screen, the log, `session.json`, `ksproxy doctor`, `ksproxy check` and `ksproxy list` show the name and the description of a port forward.
+- **Names.** The screens of `start`, the log, `session.json`, `ksproxy doctor`, `ksproxy check` and `ksproxy list` show the name and the description of a port forward.
 - **Never the route.** Their own rows and log entries never show its `host`, its kubeconfig or its route.
 - **Never the content.** The audit log has one `forward_connection` entry for each connection (time, name, `ms`, `bytesIn`, `bytesOut`), never what was sent. A failure shows a fixed reason, never the text of the cluster.
 - **`to`.** It shows only with a target that uses it: in the `OPENING` entry of that target in the log, and in `session.json`.
@@ -460,7 +460,6 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 
 - The `OPENING` entry ends with `, through portforward NAME`. For postgres, mysql and redis the `to` is the target's address.
 - The word after `to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from` and a few more is hidden too, and any word that is not a plain word.
-- The interactive screen does not show a port forward as a target.
 
 </details>
 

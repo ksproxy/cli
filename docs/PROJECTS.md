@@ -237,7 +237,7 @@ project shop
   ```
 
   It connects only `web1` of `shop` again.
-- **Screens:** `ksproxy --interactive` shows every project, its targets and its log on one screen, and starts, stops and reconnects from it: [INTERACTIVE.md](INTERACTIVE.md). `ksproxy start --view` adds a page in your browser, only on this machine: [WEB-PAGE.md](WEB-PAGE.md).
+- **Page:** `ksproxy start --view` adds a page in your browser, only on this machine: [WEB-PAGE.md](WEB-PAGE.md).
 
 > [!NOTE]
 > A reconnect of one project closes and opens nothing of another. See [RECONNECT.md](RECONNECT.md).

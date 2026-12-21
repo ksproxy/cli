@@ -317,7 +317,6 @@ test('the command line: --view needs a terminal on standard error, and is an unk
     [['start', '--all', '--view=yes'], 'unknown option for start: --view=yes'],
     [['start', '--all', '--view='], 'unknown option for start: --view='],
     [['doctor', '--all', '--view'], 'unknown option for doctor: --view'],
-    [['--interactive', '--view'], null],
   ]) {
     r = await cli(args, world.env, host);
     assert.equal(r.code, 2, args.join(' '));

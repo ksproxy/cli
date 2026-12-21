@@ -8,8 +8,8 @@ import { syncBuiltinESMExports } from 'node:module';
 import { main } from '../src/cli.js';
 import { startControlServer } from '../src/control.js';
 import {
-  CONTROL_WAIT_MS, FOLLOW_MS, KEPT_ENTRIES, LINE_STATES, MAX_READ_BYTES, MAX_TARGETS, WORDS, feedLogTally, followLogs, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView, writtenOf,
-} from '../src/interactive/data.js';
+  CONTROL_WAIT_MS, FOLLOW_MS, LINE_STATES, MAX_READ_BYTES, MAX_TARGETS, WORDS, feedLogTally, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView, writtenOf,
+} from '../src/web/data.js';
 import {
   auditLogPath, controlSocketPath, inventoryPath, logDir, sessionDir, socketDir, withProject,
 } from '../src/paths.js';
@@ -102,7 +102,7 @@ const viewOf = (env, name, options) => sessionView(env, projectOf(env, name), op
 const statesOf = (view) => Object.fromEntries(view.targets.map((t) => [t.name, t.state]));
 
 // A control socket of a running start, served by control.js on the project's path. handle records every request: the
-// screen must never send one that does something.
+// page must never send one that does something.
 async function controlServer(env, name) {
   fs.mkdirSync(socketDir(own(env, name)), { recursive: true });
   const asked = [];
@@ -143,7 +143,6 @@ const timers = () => process.getActiveResourcesInfo().filter((name) => name === 
 
 test('the limits and the words', () => {
   assert.equal(MAX_TARGETS, 1000);
-  assert.equal(KEPT_ENTRIES, 2000);
   assert.equal(CONTROL_WAIT_MS, 1000);
   assert.equal(FOLLOW_MS, 500);
   assert.equal(MAX_READ_BYTES, 8 * 1024 * 1024);
@@ -193,7 +192,7 @@ test('readProjects: every inventory file, with its targets and whether each has 
       kind: 'http', name: 'api', raw: null, tunnel: true,
     },
   ]);
-  // The target as validateInventory gives it, which the screens of a target read.
+  // The target as validateInventory gives it, which the page reads.
   assert.equal(shop.targets[0].target.host, 'web1.example.com');
   assert.deepEqual(shop.targets[0].target.block, []);
   assert.equal(shop.targets[1].target.baseUrl, 'https://web1.example.com/');
@@ -214,7 +213,7 @@ test('writtenOf: the entry of a valid target as the file has it, never part of t
   assert.equal(writtenOf(broken.targets[0]), null);
 });
 
-test('readProjects: a target with a portforward has its name and a tunnel; the entries are no targets, only the names of the ports of the owner are there', () => {
+test('readProjects: a target with a portforward has its name and a tunnel; the entries are no targets', () => {
   const env = world({
     shop: {
       portforwards: {
@@ -237,8 +236,8 @@ test('readProjects: a target with a portforward has its name and a tunnel; the e
   const { projects } = readProjects(env);
   const [old, shop] = projects;
   assert.deepEqual(shop.targets.map((t) => [t.kind, t.name, t.tunnel, t.forward]), [['ssh', 'web1', false, null], ['postgres', 'orders', true, 'shop-way']]);
-  assert.deepEqual(shop.ports, ['admin-ui', 'reports']);
-  assert.deepEqual([old.targets, old.ports], [[], []]);
+  assert.deepEqual(old.targets, []);
+  assert.ok(!('ports' in shop));
   for (const piece of ['bastion7', 'web7', '18080', 'reports7', 'web-way']) assert.ok(!JSON.stringify(projects).includes(piece), piece);
 });
 
@@ -408,7 +407,7 @@ test('sessionView: running here for a project of this screen, the default too', 
   assert.equal(view.project, null);
   assert.equal(view.word, WORDS.here);
   assert.deepEqual(statesOf(view), { web1: 'up' });
-  // A start of this screen that has not written its session file yet.
+  // A start of this process that has not written its session file yet.
   const opened = await viewOf(env, 'shop', { here: new Set(['shop', null]) });
   assert.equal(opened.word, WORDS.here);
   assert.deepEqual(opened.targets, []);
@@ -597,7 +596,7 @@ test('sessionView: closing without a session file is stopped once the process of
   assert.equal((await sessionView(env, project)).word, WORDS.stopped);
 });
 
-test('sessionView: a project that starts elsewhere while the screen is open', async () => {
+test('sessionView: a project that starts elsewhere while the page is open', async () => {
   const env = world();
   const project = projectOf(env, 'shop');
   appendLog(logOf(env, 'shop'), [ready(ago(9000)), call(ago(8500)), closing(ago(8000)), closed(ago(7000))]);
@@ -685,14 +684,6 @@ test('sessionView: a target that went down an hour ago, more than 2,000 entries 
   assert.deepEqual(statesOf(view), { web1: 'down', db1: 'up' });
   assert.equal(view.calls, 2601);
   assert.equal(view.lastCall, last);
-  // The log of the screen keeps the last 2,000 entries: the DOWN line is not among them.
-  const log = followLogs([projectOf(env, 'shop')], () => {});
-  try {
-    assert.equal(log.of('shop').length, KEPT_ENTRIES);
-    assert.ok(log.of('shop').every((item) => item.entry.event === undefined));
-  } finally {
-    log.stop();
-  }
 });
 
 test('sessionView: after a target_reconnect the session file counts again once it is newer', async () => {
@@ -829,7 +820,7 @@ test('sessionView: a session.json with wrong types, wrong names and 10,000 targe
   assert.equal((await sessionView(env, project)).word, WORDS.stopped);
 });
 
-test('sessionView and followLogs: values too deep for JSON.stringify do not throw', async () => {
+test('sessionView: values too deep for JSON.stringify do not throw', async () => {
   const env = world({ shop: { ssh: [web1, db1] } });
   const deep = `${'['.repeat(100000)}${']'.repeat(100000)}`;
   const records = `[${JSON.stringify(record('web1')).replace('["uptime"]', deep)}, ${JSON.stringify(record('db1', { block: ['rm *'] }))}]`;
@@ -851,13 +842,6 @@ test('sessionView and followLogs: values too deep for JSON.stringify do not thro
       kind: 'ssh', name: 'db1', state: 'up', otherRules: false,
     },
   ]);
-  const log = followLogs([projectOf(env, 'shop')], () => {});
-  try {
-    assert.deepEqual(log.of('shop').map((item) => item.entry.event), ['session_start', 'target_reconnect', 'target_reconnect', 'target_up']);
-    assert.equal(log.of('shop')[1].time, log.of('shop')[0].time);
-  } finally {
-    log.stop();
-  }
 });
 
 test('sessionView: a session with other rules than the file has', async () => {
@@ -883,246 +867,15 @@ test('sessionView: a session with other rules than the file has', async () => {
   assert.deepEqual((await viewOf(env, 'billing')).targets.map((t) => [t.name, t.otherRules]), [['web1', true], ['new1', false]]);
 });
 
-test('followLogs: read once, then followed; the last 2,000 entries of each project', async () => {
-  const env = world({ shop: { ssh: [web1] }, billing: { ssh: [web1] } });
-  const base = Date.now() - 100000;
-  const iso = (ms) => new Date(ms).toISOString();
-  const older = [];
-  for (let i = 0; i < 1000; i += 1) older.push(call(iso(base + 2 * i), { argv: [`older ${i}`] }));
-  appendLog(olderLog(env, 'shop'), older);
-  const current = [];
-  for (let i = 0; i < 1500; i += 1) current.push(call(iso(base + 2000 + 2 * i), { argv: [`current ${i}`] }));
-  appendLog(logOf(env, 'shop'), current);
-  // billing: lines between those of shop, one without a time, and lines that are no entry.
-  appendLog(logOf(env, 'billing'), [
-    call(iso(base + 2999), { argv: ['billing 1'] }), { tool: 'ssh_exec', target: 'web1', argv: ['billing 2'] },
-    '5\n', 'null\n', '[1]\n', 'not json\n', '\n',
-    call(iso(base + 4999), { argv: ['billing 3'] }),
-  ]);
-  appendLog(logOf(env, 'ops'), [call(iso(base), { argv: ['ops 1'] })]);
-  const seen = [];
-  const projects = readProjects(env).projects;
-  const log = followLogs(projects, (item) => seen.push(item), { intervalMs: 20 });
-  try {
-    const shop = log.of('shop');
-    assert.equal(shop.length, KEPT_ENTRIES);
-    assert.deepEqual(shop[0].entry.argv, ['older 500']);
-    assert.deepEqual(shop.at(-1).entry.argv, ['current 1499']);
-    assert.ok(shop.every((item) => item.project === 'shop'));
-    assert.deepEqual(log.of('billing').map((item) => item.entry.argv[0]), ['billing 1', 'billing 2', 'billing 3']);
-    // A line without a time keeps the time of the line before it.
-    assert.equal(log.of('billing')[1].time, base + 2999);
-    assert.deepEqual(log.of('ops'), []);
-    // All projects together, by time.
-    const all = log.all();
-    assert.equal(all.length, KEPT_ENTRIES + 3);
-    const names = all.map((item) => item.entry.argv[0]);
-    assert.ok(names.indexOf('billing 1') === names.indexOf('current 499') + 1);
-    assert.equal(names.at(-1), 'billing 3');
-    assert.ok(all.every((item, i) => i === 0 || all[i - 1].time <= item.time));
-    // A copy is given: changing it changes nothing kept.
-    log.of('shop').pop();
-    assert.equal(log.of('shop').length, KEPT_ENTRIES);
-    // New lines come to onEntry, with their project, and the oldest is dropped.
-    appendLog(logOf(env, 'shop'), [call(ago(5), { argv: ['new 1'] })]);
-    await waitFor(() => seen.length === 1, 5000, 'the new line');
-    assert.equal(seen[0].project, 'shop');
-    assert.deepEqual(seen[0].entry.argv, ['new 1']);
-    assert.equal(log.of('shop').length, KEPT_ENTRIES);
-    assert.deepEqual(log.of('shop')[0].entry.argv, ['older 501']);
-    assert.equal(log.of('shop').at(-1), seen[0]);
-    // Lines that are no entry are not given.
-    appendLog(logOf(env, 'billing'), ['7\n', '"text"\n', call(ago(1), { argv: ['billing 4'] })]);
-    await waitFor(() => seen.length === 2, 5000, 'the billing line');
-    assert.deepEqual(seen[1].entry.argv, ['billing 4']);
-  } finally {
-    log.stop();
-  }
-});
-
-test('followLogs: a call_start whose end was read is not kept, at the first read and later', async () => {
-  const env = world();
-  appendLog(olderLog(env, 'shop'), [call(ago(9000), { event: 'call_start', callId: 'c1', argv: ['c1 start'] })]);
-  // A newer name that is a folder is no log.
-  fs.mkdirSync(olderLog(env, 'shop', '20261215-100000'));
-  appendLog(logOf(env, 'shop'), [
-    call(ago(8000), { callId: 'c1', argv: ['c1 end'] }),
-    call(ago(7000), { event: 'call_start', callId: 'c2', argv: ['c2 start'] }),
-    call(ago(6000), { event: 'call_start', callId: 'c3', argv: ['c3 start'] }),
-    call(ago(5000), { event: 'call_start', argv: ['no id'] }),
-  ]);
-  const seen = [];
-  const log = followLogs([projectOf(env, 'shop')], (item) => seen.push(item), { intervalMs: 20 });
-  try {
-    assert.deepEqual(log.of('shop').map((item) => item.entry.argv[0]), ['c1 end', 'c2 start', 'c3 start', 'no id']);
-    appendLog(logOf(env, 'shop'), [call(ago(10), { callId: 'c2', argv: ['c2 end'] }), call(ago(5), { argv: ['no id end'] })]);
-    await waitFor(() => seen.length === 2, 5000, 'the end of c2');
-    assert.deepEqual(log.of('shop').map((item) => item.entry.argv[0]), ['c1 end', 'c3 start', 'no id', 'c2 end', 'no id end']);
-  } finally {
-    log.stop();
-  }
-});
-
-test('followLogs: a log that is renamed while it is followed is read again from the new file', async () => {
-  const env = world();
-  appendLog(logOf(env, 'shop'), [call(ago(9000), { argv: ['first'] })]);
-  const seen = [];
-  const log = followLogs([projectOf(env, 'shop')], (item) => seen.push(item), { intervalMs: 20 });
-  try {
-    appendLog(logOf(env, 'shop'), [call(ago(5000), { argv: ['before'] })]);
-    await waitFor(() => seen.length === 1, 5000, 'the line before the rename');
-    fs.renameSync(logOf(env, 'shop'), olderLog(env, 'shop'));
-    appendLog(logOf(env, 'shop'), [call(ago(10), { argv: ['after'] })]);
-    await waitFor(() => seen.length === 2, 5000, 'the line after the rename');
-    assert.deepEqual(log.of('shop').map((item) => item.entry.argv[0]), ['first', 'before', 'after']);
-  } finally {
-    log.stop();
-  }
-});
-
-test('followLogs: the first read ends at the last whole line, and the follower reads the rest', async () => {
-  const env = world();
-  const whole = call(ago(9000), { argv: ['whole'] });
-  const part = JSON.stringify(call(ago(8000), { argv: ['part'] }));
-  appendLog(logOf(env, 'shop'), [whole, part.slice(0, 20)]);
-  const seen = [];
-  const log = followLogs([projectOf(env, 'shop')], (item) => seen.push(item), { intervalMs: 20 });
-  try {
-    assert.deepEqual(log.of('shop').map((item) => item.entry.argv[0]), ['whole']);
-    appendLog(logOf(env, 'shop'), [`${part.slice(20)}\n`]);
-    await waitFor(() => seen.length === 1, 5000, 'the rest of the line');
-    assert.deepEqual(log.of('shop').map((item) => item.entry.argv[0]), ['whole', 'part']);
-  } finally {
-    log.stop();
-  }
-});
-
-test('followLogs: a project added later, once; and stop leaves no timer', async () => {
-  const env = world({ shop: { ssh: [web1] }, billing: { ssh: [web1] } });
-  appendLog(logOf(env, 'billing'), [call(ago(9000), { argv: ['billing 1'] })]);
-  const before = timers();
-  const seen = [];
-  const log = followLogs([projectOf(env, 'shop')], (item) => seen.push(item), { intervalMs: 20 });
-  assert.equal(timers(), before + 1);
-  log.add(projectOf(env, 'billing'));
-  log.add(projectOf(env, 'billing'));
-  assert.equal(timers(), before + 2);
-  assert.deepEqual(log.of('billing').map((item) => item.entry.argv[0]), ['billing 1']);
-  // The log of shop does not exist yet: it is followed from its start once it does.
-  appendLog(logOf(env, 'shop'), [call(ago(10), { argv: ['shop 1'] })]);
-  appendLog(logOf(env, 'billing'), [call(ago(5), { argv: ['billing 2'] })]);
-  await waitFor(() => seen.length === 2, 5000, 'a line of each project');
-  assert.deepEqual(seen.map((item) => item.entry.argv[0]).sort(), ['billing 2', 'shop 1']);
-  log.stop();
-  assert.equal(timers(), before);
-  log.add(projectOf(env, 'shop'));
-  log.stop();
-  assert.equal(timers(), before);
-  // The default project's log, with the default's name.
-  const main1 = world({ default: { ssh: [web1] } });
-  appendLog(logOf(main1, null), [call(ago(10), { argv: ['default 1'] })]);
-  const other = followLogs(readProjects(main1).projects, () => {});
-  assert.deepEqual(other.of(null).map((item) => [item.project, item.entry.argv[0]]), [[null, 'default 1']]);
-  other.stop();
-  assert.equal(timers(), before);
-});
-
-test('followLogs: an error of onEntry is not swallowed', async () => {
-  const env = world();
-  const errors = [];
-  const log = followLogs([projectOf(env, 'shop')], (item) => {
-    throw new Error(`the screen broke at ${item.entry.argv[0]}`);
-  }, { intervalMs: 20, onError: (err) => errors.push(err.message) });
-  try {
-    appendLog(logOf(env, 'shop'), [call(ago(20), { argv: ['one'] })]);
-    await waitFor(() => errors.length === 1, 5000, 'the first error');
-    // The follower goes on, and the line was kept.
-    appendLog(logOf(env, 'shop'), [call(ago(10), { argv: ['two'] })]);
-    await waitFor(() => errors.length === 2, 5000, 'the second error');
-    assert.deepEqual(errors, ['the screen broke at one', 'the screen broke at two']);
-    assert.deepEqual(log.of('shop').map((item) => item.entry.argv[0]), ['one', 'two']);
-  } finally {
-    log.stop();
-  }
-  // Without onError, the error is thrown again outside the follower, where the process sees it.
-  const caught = [];
-  process.setUncaughtExceptionCaptureCallback((err) => caught.push(err.message));
-  try {
-    const other = followLogs([projectOf(env, 'shop')], () => {
-      throw new Error('the screen broke');
-    }, { intervalMs: 20 });
-    try {
-      appendLog(logOf(env, 'shop'), [call(ago(5), { argv: ['three'] })]);
-      await waitFor(() => caught.length === 1, 5000, 'the error thrown again');
-    } finally {
-      other.stop();
-    }
-  } finally {
-    process.setUncaughtExceptionCaptureCallback(null);
-  }
-  assert.deepEqual(caught, ['the screen broke']);
-});
-
-test('followLogs: no entry is given or kept once stop was asked', () => {
-  const env = world();
-  appendLog(logOf(env, 'shop'), [call(ago(20), { argv: ['first'] })]);
-  const seen = [];
-  const log = followLogs([projectOf(env, 'shop')], (item) => seen.push(item), { intervalMs: 600000 });
-  // The last read of the follower, at its stop, finds this line.
-  appendLog(logOf(env, 'shop'), [call(ago(10), { argv: ['late'] })]);
-  log.stop();
-  assert.deepEqual(seen, []);
-  assert.deepEqual(log.of('shop').map((item) => item.entry.argv[0]), ['first']);
-});
-
-test('sessionView and followLogs: a log file seen under two names is read once', async () => {
+test('sessionView: a log file seen under two names is read once', async () => {
   const env = world();
   appendLog(logOf(env, 'shop'), [call(ago(30), { argv: ['one'] }), call(ago(20), { argv: ['two'] })]);
   // As when the log is renamed between the read of the current file and the list of the older ones.
   fs.linkSync(logOf(env, 'shop'), olderLog(env, 'shop'));
   assert.equal((await viewOf(env, 'shop')).calls, 2);
-  const log = followLogs([projectOf(env, 'shop')], () => {});
-  try {
-    assert.deepEqual(log.of('shop').map((item) => item.entry.argv[0]), ['one', 'two']);
-  } finally {
-    log.stop();
-  }
 });
 
-test('followLogs: a log renamed between the first read and the follow is followed from its start', async () => {
-  const env = world();
-  const file = logOf(env, 'shop');
-  appendLog(file, [call(ago(30), { argv: ['old'] })]);
-  const project = projectOf(env, 'shop');
-  const realStat = fs.statSync;
-  let renamed = false;
-  // A stand-in for another process that renames the log right after the first read: the new file is longer than the
-  // part of the old one that was read.
-  fs.statSync = (name, ...rest) => {
-    if (name === file && !renamed) {
-      renamed = true;
-      fs.renameSync(file, olderLog(env, 'shop'));
-      appendLog(file, [1, 2, 3].map((n) => call(ago(20), { argv: [`new ${n}`] })));
-    }
-    return realStat(name, ...rest);
-  };
-  const seen = [];
-  let log;
-  try {
-    log = followLogs([project], (item) => seen.push(item), { intervalMs: 20 });
-  } finally {
-    fs.statSync = realStat;
-  }
-  try {
-    assert.ok(renamed);
-    await waitFor(() => seen.length === 3, 5000, 'the lines of the new file');
-    assert.deepEqual(log.of('shop').map((item) => item.entry.argv[0]), ['old', 'new 1', 'new 2', 'new 3']);
-  } finally {
-    log?.stop();
-  }
-});
-
-test('sessionView and followLogs: only the last part of a large log file is read', async () => {
+test('sessionView: only the last part of a large log file is read', async () => {
   const env = world();
   // An older file with a session_start, and a current file over the limit whose session_start is cut away.
   appendLog(olderLog(env, 'shop'), [ready(ago(9000)), ...[1, 2, 3].map((n) => call(ago(8000), { argv: [`older ${n}`] }))]);
@@ -1143,12 +896,6 @@ test('sessionView and followLogs: only the last part of a large log file is read
     call(ago(3000), { argv: ['kept 3'] }),
   ]);
   assert.equal((await sessionView(env, project, { last: first })).calls, 3);
-  const log = followLogs([project], () => {});
-  try {
-    assert.deepEqual(log.of('shop').map((item) => item.entry.argv[0]), ['kept 3']);
-  } finally {
-    log.stop();
-  }
   // A file that cannot be read throws nothing out of these functions.
   const realRead = fs.readSync;
   fs.readSync = () => {
@@ -1157,9 +904,6 @@ test('sessionView and followLogs: only the last part of a large log file is read
   try {
     const view = await sessionView(env, project);
     assert.equal(view.calls, 0);
-    const broken = followLogs([project], () => {});
-    assert.deepEqual(broken.of('shop'), []);
-    broken.stop();
   } finally {
     fs.readSync = realRead;
   }
@@ -1193,11 +937,6 @@ test('no function starts a program: no ps, no ssh, nothing', async () => {
     for (const project of projects.projects) words.push((await sessionView(env, project, { waitMs: 50 })).word);
     words.push((await sessionView(env, projects.projects[0], { here: new Set(['billing']) })).word);
     assert.deepEqual(words, [WORDS.stopped, WORDS.opening, WORDS.elsewhere, WORDS.here]);
-    const seen = [];
-    const log = followLogs(projects.projects, (item) => seen.push(item), { intervalMs: 20 });
-    appendLog(logOf(env, 'shop'), [call()]);
-    await waitFor(() => seen.length === 1, 5000, 'a followed line');
-    log.stop();
   } finally {
     Object.assign(childProcess, saved);
     syncBuiltinESMExports();
@@ -1223,7 +962,7 @@ test('sessionView with askOnce: the control socket is asked again only when the 
     const second = await viewOf(env, 'shop', { askOnce: true, last: first });
     const third = await viewOf(env, 'shop', { askOnce: true, last: second });
     assert.deepEqual([first.word, second.word, third.word, connections], [WORDS.elsewhere, WORDS.elsewhere, WORDS.elsewhere, 1]);
-    // Without askOnce, as the interactive screen asks: every time.
+    // Without askOnce, as a caller that does not ask once: every time.
     await viewOf(env, 'shop', { last: third });
     assert.equal(connections, 2);
     writeSessionFile(env, 'shop', liveSession([record('web1')], { startedAt: ago(1) }));

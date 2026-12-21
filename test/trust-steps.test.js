@@ -10,7 +10,7 @@ import {
 import { testCertificate } from './fixtures/self-signed.js';
 import { tempDir } from './temp.js';
 
-// The extra CAs in more than one step, on the real tls module of this process, as the interactive screen will set them:
+// The extra CAs in more than one step, on the real tls module of this process, as a host that runs starts in one process sets them:
 // each start of a project adds the CAs of its files to those that are there. This file changes Node's default CA list
 // for real, in a process of its own, and puts it back at the end.
 const originalCAs = tls.getCACertificates('default');

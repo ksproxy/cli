@@ -2,8 +2,8 @@ import { DEFAULT_OUTPUT_KIB, isObject } from '../checks.js';
 import { describeRule } from '../kinds/mcp/rules.js';
 import { FORWARD_KEY } from '../portforward.js';
 
-// The settings of a target as the screen of one target shows them: what this file gives is data, never cleaned; the
-// views clean every text before it is shown. The screens show no connection: only the fields of the lists below are
+// The settings of a target as the page of one target shows them: what this file gives is data, never cleaned; the
+// views clean every text before it is shown. The page shows no connection: only the fields of the lists below are
 // shown, named as the validated target names them. They are what a target is and may do: its description, the names of
 // the variables that hold a credential, whether it may write, its TLS mode, its limits and the name of the portforward
 // entry that it uses. No host, port, user, database, address, URL, folder, file, program, tunnel or option, nothing of
@@ -151,8 +151,8 @@ function isDefault(value, given, owner) {
 // version does not know.
 const formatsOf = (kind) => ({ ...EVERY, ...own(KIND_FORMATS, kind) });
 
-// The fields of a Target of readProjects of src/interactive/data.js, in the order of the validated target, then its
-// portforward: { name, value }, value a text or SET, only for a field of the lists. kind, allow and block are not fields: the screen shows
+// The fields of a Target of readProjects of src/web/data.js, in the order of the validated target, then its
+// portforward: { name, value }, value a text or SET, only for a field of the lists. kind, allow and block are not fields: the page shows
 // the rules. An entry of a file that is not valid gives each field of the lists that it has as SET, by the name of its
 // row.
 export function fieldsOf(item) {

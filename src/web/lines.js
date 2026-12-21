@@ -1,6 +1,6 @@
 import { httpStatusOf, statusColor } from '../audit.js';
 import { isObject } from '../checks.js';
-import { HIDDEN } from '../interactive/fields.js';
+import { HIDDEN } from './fields.js';
 import { clip } from '../text.js';
 
 // The lines that leave the page process: each is built here, field by field, from values of known types. No function
@@ -59,11 +59,11 @@ export function projectLine(p) {
   };
 }
 
-// The rows of fieldsOf and the rules of rulesOf (src/interactive/fields.js), as they are given: texts only.
+// The rows of fieldsOf and the rules of rulesOf (src/web/fields.js), as they are given: texts only.
 const fieldRows = (fields) => fields.slice(0, MAX_ITEMS).map((row) => ({ name: text(row.name), value: text(row.value, RECORD_MAX) }));
 const ruleRows = (rules) => (rules === null ? null : { allow: texts(rules.allow, RECORD_MAX), block: texts(rules.block, RECORD_MAX) });
 
-// The tree of jsonOf (src/interactive/fields.js), built value by value: an object has its keys (at most JSON_KEYS in all, down
+// The tree of jsonOf (src/web/fields.js), built value by value: an object has its keys (at most JSON_KEYS in all, down
 // to JSON_DEPTH levels), a list has its texts (at most MAX_ITEMS), a text is cut to RECORD_MAX, a number that is finite and a
 // boolean stay, and any other value is HIDDEN. null when the tree is no object.
 const JSON_KEYS = 1000;
