@@ -1,4 +1,5 @@
 import { sanitizeForTerminal } from '../audit.js';
+import { idOf } from '../log-format.js';
 
 // What the screen of ksproxy start --interactive knows and what its keys do to it: the targets of the table, the rows of the
 // log (the last KEPT_ROWS), the selection, the search and the boxes. Pure: no terminal and no timer; view.js draws it.
@@ -35,8 +36,6 @@ export function makeState({ label, color = false }) {
     targets: [],
     byKey: new Map(),
     rows: [],
-    // The id that the next row of the log is expected to get at least, for "no id N yet".
-    newest: 0,
     focus: 'log',
     tableSel: 0,
     // The id of the selected row of the log; null follows the newest one.
@@ -116,7 +115,6 @@ export function makeState({ label, color = false }) {
         s.rows[at] = { ...s.rows[at], ...own };
         return;
       }
-      s.newest = Math.max(s.newest, own.id);
       s.rows.push(own);
       if (s.rows.length > KEPT_ROWS) s.rows.shift();
       const text = s.search.text.toLowerCase();
@@ -151,9 +149,10 @@ export function makeState({ label, color = false }) {
       return list[indexOfSel(list)];
     },
     selectedTarget: () => s.targets[s.tableSel],
-    // Selects the row with this id, in the list that the log shows now; false when it is not there.
-    selectId(id) {
-      const row = visible().find((one) => one.id === id);
+    // Selects the newest row, in the list that the log shows now, whose id (the first characters of its callId) starts with
+    // these characters; false when none does.
+    selectIdStart(start) {
+      const row = visible().findLast((one) => idOf(one.entry) !== '' && idOf(one.entry).startsWith(start));
       if (row === undefined) return false;
       s.sel = row.id;
       s.follow = false;

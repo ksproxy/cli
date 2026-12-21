@@ -120,16 +120,17 @@ test('the direct path writes call_start before the program runs, and the end ent
   assert.notEqual(again.callId, start.callId);
 });
 
-test('a refused call on the direct path writes no call_start and has no callId', async () => {
+test('a refused call on the direct path writes no call_start but has a callId of its own', async () => {
   const refused = await local('./other.js');
   assert.equal(refused.isError, true);
   const invalid = await callTool('local_exec', { target: 'infra', command: 5 }, env);
   assert.equal(invalid.isError, true);
   const denied = await local('ls', 'checked', { review: async () => ({ allowed: false, short: 'model refused: no' }) });
   assert.equal(denied.isError, true);
-  assert.deepEqual(entries().map((e) => [e.event, e.decision, Object.hasOwn(e, 'callId')]), [
-    ['call', 'refused', false], ['call', 'refused', false], ['call', 'refused', false],
-  ]);
+  const all = entries();
+  assert.deepEqual(all.map((e) => [e.event, e.decision]), [['call', 'refused'], ['call', 'refused'], ['call', 'refused']]);
+  for (const e of all) assert.match(e.callId, CALL_ID);
+  assert.equal(new Set(all.map((e) => e.callId)).size, 3, 'each call has its own');
 });
 
 test('the call_start of the direct path has the review, from and client, as the end entry has them', async () => {
@@ -311,7 +312,7 @@ test('the end entry of a brokered call carries httpStatus when the result has a 
   }
 });
 
-test('a refused brokered call, or one the session stopped before it ran, writes no call_start and has no callId', async () => {
+test('a refused brokered call, or one the session stopped before it ran, writes no call_start but has a callId of its own', async () => {
   await ask('write x');
   const stopped = new AbortController();
   stopped.abort();
@@ -329,9 +330,12 @@ test('a refused brokered call, or one the session stopped before it ran, writes 
   };
   assert.match((await ask()).text, /^REFUSED \(probe p1\): /);
   assert.equal(ran, false);
-  assert.deepEqual(entries().map((e) => [e.event, e.short, Object.hasOwn(e, 'callId')]), [
-    ['call', 'no', false], ['call', 'session stopped', false], ['call', 'call failed', false], ['call', 'call failed', false],
+  const all = entries();
+  assert.deepEqual(all.map((e) => [e.event, e.short]), [
+    ['call', 'no'], ['call', 'session stopped'], ['call', 'call failed'], ['call', 'call failed'],
   ]);
+  for (const e of all) assert.match(e.callId, CALL_ID);
+  assert.equal(new Set(all.map((e) => e.callId)).size, 4, 'each call has its own');
 });
 
 test('the call_start of the brokered path has the review, from and client', async () => {

@@ -4,13 +4,13 @@ import { placesOf } from './log-format.js';
 // The rows that ksproxy start prints after its targets table, on a plain terminal: the id of each row, and the rewriting
 // of a STARTED row in place when its call ends. All of it is here, so that start.js only asks.
 //
-// ids: one counter for the whole start process (every project of it), from 1. Every row has an id, also on a stream that
-// is no terminal; only a terminal gets the column.
+// keys: one counter for the whole start process (every project of it), from 1. Every row has a key, which only the screen
+// of start --interactive uses to tell its rows apart; it is never shown. The id that a terminal shows is the call id.
 //
 // in place: a STARTED row is rewritten only while that is sure, by counting every terminal row written to the same
 // terminal since (a wrapped line by its display width against the columns): it must still be on the screen; the window
 // must not have been resized since; and nothing else may have written to that terminal since. Anything not sure
-// makes the row final ("frozen"), and the result is printed as a new row with the same id.
+// makes the row final ("frozen"), and the result is printed as a new row with the same key and the same call id.
 
 const ESC = '\u001b';
 const CSI = `${ESC}[`;
@@ -115,7 +115,7 @@ export function makeRows({
   }
 
   return {
-    // The next id: every row has one, from 1.
+    // The next key: every row has one, from 1.
     id() {
       counter += 1;
       return counter;

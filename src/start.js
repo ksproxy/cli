@@ -1174,7 +1174,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     const id = tableRows() ? undefined : rows.id();
     const line = id === undefined
       ? table.said(said, { project: ownProject, width })
-      : printer.said({ ts, ...said }, { width, id, showId: rows.isTerminal('stderr') });
+      : printer.said({ ts, ...said }, { width, showId: rows.isTerminal('stderr') });
     if (id !== undefined) rows.record({ id, said: { ts, ...said }, project: ownProject });
     write('stderr', `${line}\n`, true);
   };
@@ -1272,7 +1272,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     const id = asRow ? undefined : given ?? rows.id();
     const line = asRow
       ? table.row(full, { project: ownProject, ...shape })
-      : printer.line(full, { ...shape, id, showId: rows.isTerminal(stream) });
+      : printer.line(full, { ...shape, showId: rows.isTerminal(stream) });
     rows.record({
       id, entry: full, project: ownProject, stream,
     });
@@ -1323,7 +1323,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   const showStarted = (entry) => {
     if (!rows.isTerminal('stdout') || options?.logFormat?.json === true || typeof entry.callId !== 'string') return;
     const id = rows.id();
-    const text = printer.line(entry, { ...logOptionsFor(shaped('stdout'), env), id, showId: true });
+    const text = printer.line(entry, { ...logOptionsFor(shaped('stdout'), env), showId: true });
     rows.record({
       id, entry, project: ownProject, stream: 'stdout',
     });
@@ -1339,7 +1339,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       show(entry, 'stdout');
       return;
     }
-    const text = printer.line({ ...entry, ts: slot.ts }, { ...logOptionsFor(shaped('stdout'), env), id: slot.id, showId: true });
+    const text = printer.line({ ...entry, ts: slot.ts }, { ...logOptionsFor(shaped('stdout'), env), showId: true });
     rows.record({
       id: slot.id, entry, project: ownProject, stream: 'stdout',
     });

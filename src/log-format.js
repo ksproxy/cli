@@ -14,14 +14,22 @@ const FLAG = '--log-format';
 export const FIELDS = ['id', 'time', 'date', 'kind', 'project', 'target', 'name', 'status', 'duration', 'command'];
 const FIELD_LIST = `the fields are ${FIELDS.slice(0, -1).map((field) => `{${field}}`).join(', ')} and {${FIELDS.at(-1)}}`;
 // The width that a field is padded to when another field follows it; project, target and name get theirs from
-// setNames, and command is never padded. duration and id are set to the right.
+// setNames, and command is never padded. duration is set to the right.
+export const ID_WIDTH = 8;
 const FIXED = {
-  id: 5, time: 8, date: 10, kind: 4, status: 8, duration: 6, command: 0,
+  id: ID_WIDTH, time: 8, date: 10, kind: 4, status: 8, duration: 6, command: 0,
 };
 const MIN_NAME = 10;
 const MAX_NAME = 40;
 // The smallest width of the target field, so that the lines of agent and session line up with short targets.
 const MIN_TARGET = 7;
+
+// The id of a call as it is shown: the first ID_WIDTH characters of its callId (16 lower-case hex characters), else empty:
+// a row that is no call, or an old entry without a callId.
+export function idOf(entry) {
+  const id = entry?.callId;
+  return typeof id === 'string' && /^[0-9a-f]{16}$/.test(id) ? id.slice(0, ID_WIDTH) : '';
+}
 
 function failed(text) {
   return { error: `${FLAG}: ${text}` };
@@ -68,8 +76,8 @@ export function parseLogFormat(text) {
 const DEFAULT_PATTERN = '{time}  {kind}  {name}  {status}  {duration}  {command}';
 const freezeParts = (pattern) => Object.freeze(parseLogFormat(pattern).format.parts.map((part) => Object.freeze(part)));
 export const DEFAULT_FORMAT = Object.freeze({ parts: freezeParts(DEFAULT_PATTERN) });
-// The default lines of a terminal, with the id of the row first: only ksproxy start gives an id, and only the default
-// layout gets the column on its own; a pattern shows an id where it names {id}.
+// The default lines of a terminal, with the id of the call first (blank for a row that is no call): ksproxy start and
+// ksproxy log give it, and only the default layout gets the column on its own; a pattern shows an id where it names {id}.
 const ID_PARTS = freezeParts(`{id}  ${DEFAULT_PATTERN}`);
 const partsFor = (parts, withId) => (withId && parts === DEFAULT_FORMAT.parts ? ID_PARTS : parts);
 
@@ -121,7 +129,7 @@ function piecesOf(parts, fields, widths, name) {
     if (field === 'name') value = name ?? fitName(fields, widths.name);
     if (field === 'target') value = clip(value, widths.target);
     let padded = value;
-    if (i !== last) padded = field === 'duration' || field === 'id' ? value.padStart(FIXED[field]) : value.padEnd(FIXED[field] ?? widths[field]);
+    if (i !== last) padded = field === 'duration' ? value.padStart(FIXED[field]) : value.padEnd(FIXED[field] ?? widths[field]);
     if (field === 'status') pieces.push({ text: value, status: true }, { text: padded.slice(value.length) });
     else pieces.push({ text: padded });
   });
@@ -180,10 +188,10 @@ export function render(pieces, max, color) {
 
 // One JSON line: the project first, once, then the rest of the entry; the finished line cleaned by sanitizeForTerminal,
 // as ksproxy log --json cleans the line of the file, so that a value reads back as it was.
-function jsonLine(owner, entry, id) {
+function jsonLine(owner, entry) {
   const rest = { ...entry };
   delete rest.project;
-  return sanitizeForTerminal(JSON.stringify({ project: owner, ...(id === undefined ? {} : { id }), ...rest }));
+  return sanitizeForTerminal(JSON.stringify({ project: owner, ...rest }));
 }
 
 // A printer of log lines for one project (null for the default), of a run with several projects or one. setNames gives
@@ -207,28 +215,28 @@ export function makeLogPrinter({
       widths = widthsOf(list, several, maxName);
     },
     line(entry, {
-      width, color = false, name, id, showId = false,
+      width, color = false, name, showId = false,
     } = {}) {
-      const fields = logFields(entry, { ...options, id });
+      const fields = logFields(entry, { ...options, id: idOf(entry) });
       if (fields === null) return null;
-      if (format.json) return jsonLine(owner, clipEntry(entry), id);
+      if (format.json) return jsonLine(owner, clipEntry(entry));
       const max = Number.isInteger(width) && width >= 2 ? width : DEFAULT_WIDTH;
       const given = name === undefined || name === null ? undefined : sanitizeForTerminal(name);
-      return render(piecesOf(partsFor(format.parts, showId && id !== undefined), fields, widths, given), max, color);
+      return render(piecesOf(partsFor(format.parts, showId), fields, widths, given), max, color);
     },
     said({
       ts, kind, target, text,
-    }, { width, id, showId = false } = {}) {
+    }, { width, showId = false } = {}) {
       if (format.json) {
         return jsonLine(owner, {
           ts, event: 'said', kind, target, message: String(text),
-        }, id);
+        });
       }
       const fields = logFields({
         ts, kind, target, text,
-      }, { ...options, said: true, id });
+      }, { ...options, said: true, id: '' });
       const parts = format.parts.some((part) => part.field === 'command') ? format.parts : DEFAULT_FORMAT.parts;
-      return render(piecesOf(partsFor(parts, showId && id !== undefined), fields, widths, undefined), width ?? Infinity, false);
+      return render(piecesOf(partsFor(parts, showId), fields, widths, undefined), width ?? Infinity, false);
     },
   };
 }

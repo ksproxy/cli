@@ -427,8 +427,10 @@ function showLog(options, env, { proc, out }) {
   const shown = rows.slice(-options.count);
   printer.setNames(shown.map(({ entry }) => ({ project, target: entry.target })));
   const look = logOptionsFor(proc.stdout, env);
+  // The id column of the call, on a terminal only, as start does.
+  const showId = proc.stdout.isTTY === true && env.TERM !== 'dumb';
   // The newest entry first, as ksproxy log shows it; --json in the same order.
-  for (const { entry, raw } of shown.reverse()) out(options.json ? sanitizeForTerminal(raw) : printer.line(entry, look));
+  for (const { entry, raw } of shown.reverse()) out(options.json ? sanitizeForTerminal(raw) : printer.line(entry, { ...look, showId }));
   return 0;
 }
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { logFields } from '../src/audit.js';
 import {
-  DEFAULT_FORMAT, FIELDS, makeLogPrinter, parseLogFormat,
+  DEFAULT_FORMAT, FIELDS, ID_WIDTH, idOf, makeLogPrinter, parseLogFormat,
 } from '../src/log-format.js';
 
 const at = (h, m, s) => new Date(2026, 11, 14, h, m, s).toISOString();
@@ -827,63 +827,69 @@ test('the target as the last field is cut to its width as well, and not padded',
   assert.equal(p.line({ ...REFUSED, target: '中\u{1F600}' }), 'DENIED   \\u4e2d…');
 });
 
-test('{id}: the id of a row, right-aligned in 5 places when a field follows it, whole when it is last, empty when no id is given', () => {
-  const line = (text, options, entry = OK) => makeLogPrinter({ format: pattern(text), project: 'shop', several: true }).line(entry, options);
-  assert.equal(line('{id}|{status}', { id: 7 }), '    7|ok');
-  assert.equal(line('{id}|{status}', { id: 12345 }), '12345|ok');
-  assert.equal(line('{id}|{status}', { id: 1234567 }), '1234567|ok', 'a wider id is never cut');
-  assert.equal(line('{status} {id}', { id: 7 }), 'ok       7');
-  assert.equal(line('{status}  {id}  {id}', { id: 7 }), 'ok            7  7');
-  assert.equal(line('{id}|{status}'), '     |ok', 'a row with no id has an empty field, padded as every field');
-  assert.equal(line('{id}|{status}', { id: 7, showId: true }), '    7|ok', 'showId adds no column to a pattern');
-  assert.equal(line('{time} {status}', { id: 7, showId: true }), '19:00:59 ok', 'a pattern without {id} has no id column');
-  // The id of a refused call, and of the line of an event that has no line (null).
-  assert.match(line('{id} {status} {command}', { id: 3 }, REFUSED), /^ {4}3 DENIED {3}reboot/);
-  assert.equal(line('{id}', { id: 3 }, { ts: TS, event: 'mystery' }), null);
+const CALL_ID = '3f9a1c0b7d2e4a65';
+const WITH_ID = { ...OK, callId: CALL_ID };
+
+test('idOf: the first 8 characters of a callId of 16 lower-case hex characters, else empty', () => {
+  assert.equal(ID_WIDTH, 8);
+  assert.equal(idOf(WITH_ID), '3f9a1c0b');
+  assert.equal(idOf(OK), '', 'an old entry has none');
+  assert.equal(idOf(undefined), '', 'a row that is no call has none');
+  assert.equal(idOf({ callId: 7 }), '');
+  assert.equal(idOf({ callId: '3F9A1C0B7D2E4A65' }), '', 'upper case is no callId');
+  assert.equal(idOf({ callId: '3f9a1c0b' }), '', 'too short');
+  assert.equal(idOf({ callId: `${CALL_ID}0` }), '', 'too long');
+  assert.equal(idOf({ callId: '3f9a\u001b[31m1c0b7d2e4a65' }), '', 'a sign that is no hex digit');
 });
 
-test('{id}: the default layout of a terminal has the column first, any other row of the default layout has none', () => {
+test('{id}: the 8 characters of the callId, as wide as 8 when a field follows it, whole when it is last, empty for a row without one', () => {
+  const line = (text, options, entry = WITH_ID) => makeLogPrinter({ format: pattern(text), project: 'shop', several: true }).line(entry, options);
+  assert.equal(line('{id}|{status}'), '3f9a1c0b|ok');
+  assert.equal(line('{status} {id}'), 'ok       3f9a1c0b');
+  assert.equal(line('{status}  {id}  {id}'), 'ok        3f9a1c0b  3f9a1c0b');
+  assert.equal(line('{id}|{status}', undefined, OK), '        |ok', 'a row with no id has an empty field, padded as every field');
+  assert.equal(line('{id}|{status}', { showId: true }), '3f9a1c0b|ok', 'showId adds no column to a pattern');
+  assert.equal(line('{time} {status}', { showId: true }), '19:00:59 ok', 'a pattern without {id} has no id column');
+  assert.match(line('{id} {status} {command}', undefined, { ...REFUSED, callId: CALL_ID }), /^3f9a1c0b DENIED {3}reboot/, 'a refused call has one');
+  assert.equal(line('{id}', undefined, { ts: TS, event: 'mystery', callId: CALL_ID }), null);
+});
+
+test('{id}: the default layout of a terminal has the column first, blank for a row that is no call', () => {
   const p = printer({ project: 'shop', several: true });
   p.setNames([{ project: 'shop', target: 'web1' }]);
   const plain = p.line(OK);
   assert.equal(plain, '19:00:59  ssh   shop/web1   ok          0.1s  uptime');
-  assert.equal(p.line(OK, { id: 7 }), plain, 'an id alone shows nothing');
-  assert.equal(p.line(OK, { showId: true }), plain, 'showId without an id shows nothing');
-  assert.equal(p.line(OK, { id: 7, showId: true }), `    7  ${plain}`);
-  assert.equal(p.line(OK, { id: 123456, showId: true }), `123456  ${plain}`);
-  assert.equal(p.line(OK, { id: 7, showId: true, width: 30 }), '    7  19:00:59  ssh   shop/w…', 'the id counts for the width');
-  assert.equal(p.line(REFUSED, { id: 8, showId: true }), `    8  ${p.line(REFUSED)}`);
-  assert.match(p.line(OK, { id: 7, showId: true, name: 'given' }), /^ {4}7 {2}19:00:59 {2}ssh {3}given {7}ok /);
+  assert.equal(p.line(WITH_ID), plain, 'without showId there is no column');
+  assert.equal(p.line(WITH_ID, { showId: true }), `3f9a1c0b  ${plain}`);
+  assert.equal(p.line(OK, { showId: true }), `          ${plain}`, 'an old entry: a blank column of the same width');
+  assert.equal(p.line(WITH_ID, { showId: true, width: 30 }), '3f9a1c0b  19:00:59  ssh   sho…', 'the id counts for the width');
+  assert.equal(p.line({ ...REFUSED, callId: 'ffeeddccbbaa9988' }, { showId: true }), `ffeeddcc  ${p.line(REFUSED)}`);
+  assert.match(p.line(WITH_ID, { showId: true, name: 'given' }), /^3f9a1c0b {2}19:00:59 {2}ssh {3}given {7}ok /);
   // The colour of the status stays where it stands.
-  assert.equal(p.line(OK, { id: 7, showId: true, color: true }), `    7  ${p.line(OK, { color: true })}`);
-  // A line that a target says.
+  assert.equal(p.line(WITH_ID, { showId: true, color: true }), `3f9a1c0b  ${p.line(OK, { color: true })}`);
+  // A line that a target says has no id.
   const said = {
     ts: TS, kind: 'mcp', target: 'jira', text: 'open',
   };
   assert.equal(p.said(said), '19:00:59  mcp   shop/jira                     open');
-  assert.equal(p.said(said, { id: 4 }), p.said(said));
-  assert.equal(p.said(said, { id: 4, showId: true }), `    4  ${p.said(said)}`);
+  assert.equal(p.said(said, { showId: true }), `          ${p.said(said)}`);
   const custom = makeLogPrinter({ format: pattern('{id} {command}'), project: 'shop' });
-  assert.equal(custom.said(said, { id: 4 }), '    4 open');
-  assert.equal(custom.said(said), '      open', 'no id, an empty field');
-  assert.equal(custom.said(said, { id: 4, showId: true }), '    4 open');
+  assert.equal(custom.said(said), '         open', 'no id, an empty field');
+  assert.equal(custom.said(said, { showId: true }), '         open');
 });
 
-test('{id}: json lines have "id" right after "project", also for a line that a target says; none when no id is given', () => {
+test('json lines have no "id": the callId of the entry stays whole, also for a line that a target says', () => {
   const shop = makeLogPrinter({ format: pattern('json'), project: 'shop', several: true });
-  const withId = shop.line(OK, { id: 12, showId: true });
-  assert.deepEqual(Object.keys(JSON.parse(withId)).slice(0, 3), ['project', 'id', 'ts']);
-  assert.equal(JSON.parse(withId).id, 12);
-  assert.deepEqual(Object.keys(JSON.parse(shop.line(OK))).slice(0, 2), ['project', 'ts']);
+  const parsed = JSON.parse(shop.line(WITH_ID, { showId: true }));
+  assert.equal('id' in parsed, false);
+  assert.equal(parsed.callId, CALL_ID);
+  assert.deepEqual(Object.keys(parsed).slice(0, 2), ['project', 'ts']);
   const said = shop.said({
     ts: TS, kind: 'mcp', target: 'jira', text: 'open',
-  }, { id: 5 });
+  }, { showId: true });
   assert.deepEqual(JSON.parse(said), {
-    project: 'shop', id: 5, ts: TS, event: 'said', kind: 'mcp', target: 'jira', message: 'open',
+    project: 'shop', ts: TS, event: 'said', kind: 'mcp', target: 'jira', message: 'open',
   });
-  assert.equal('id' in JSON.parse(shop.said({
-    ts: TS, kind: 'mcp', target: 'jira', text: 'open',
-  })), false);
 });
 
 test('logFields: the id is the first field, as text, only when it is given', () => {

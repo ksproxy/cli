@@ -557,12 +557,17 @@ function ruleFields(entry, fields, step) {
   Object.assign(entry, fields, step.reviewed ? { ruleAt: REVIEW_AT } : {});
 }
 
-// Just before an allowed call runs: a new callId, 16 lower-case hex characters from 8 random bytes, goes on the entry
+// A new callId: 16 lower-case hex characters from 8 random bytes. It goes in the audit log only, never in an answer.
+function newCallId() {
+  return crypto.randomBytes(8).toString('hex');
+}
+
+// Just before an allowed call runs: a new callId goes on the entry
 // of the call, so that every entry that ends the call, allowed or refused, carries it, and the call_start entry is
 // written with it. So a call cut off by a killed process still has a line in the log. A failed write is reported as
 // any other, and the call still runs.
 function auditStart(env, entry, reviewed, stderr) {
-  entry.callId = crypto.randomBytes(8).toString('hex');
+  entry.callId = newCallId();
   audit(env, { ...entry, event: 'call_start', ...allowedFields(reviewed) }, stderr);
 }
 
@@ -699,6 +704,7 @@ async function execTool(tool, args, session, dir, env, {
   // Every refusal made on this side is audited here, for every kind. A brokered call that is forwarded is audited
   // by start, which decides it, and not here.
   const refuse = (text, short, reason = text) => {
+    entry.callId ??= newCallId();
     audit(env, {
       ...entry, decision: 'refused', reason, short,
     }, stderr);
@@ -895,6 +901,7 @@ export async function answerCall(request, {
     event: 'call', tool: tool.name, kind: logKind, target: clip(name, 64), [tool.detailKey]: detail, ...checkedOriginFields(request.origin),
   };
   const refuse = (text, short, reason = text) => {
+    entry.callId ??= newCallId();
     audit(env, {
       ...entry, decision: 'refused', reason, short,
     }, stderr);

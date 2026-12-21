@@ -191,11 +191,11 @@ test('log cuts the lines at the width of a terminal and colours the status, read
   put(logs, 'audit.log', [call('web1', 'a-command-that-is-long-enough-to-be-cut-at-the-edge')]);
   const proc = fakeProcess();
   proc.stdout.isTTY = true;
-  proc.stdout.columns = 40;
+  proc.stdout.columns = 50;
   const code = await main(['log'], { ...env, TERM: 'xterm' }, { process: proc });
   assert.equal(code, 0);
-  const [line] = proc.stdout.text.trim().split('\n');
-  assert.equal([...line.replace(/\u001b\[\d+m/g, '')].length, 40);
+  const [line] = proc.stdout.text.split('\n');
+  assert.equal([...line.replace(/\u001b\[\d+m/g, '')].length, 50);
   assert.ok(line.endsWith('…'), line);
   assert.ok(line.includes('\u001b[32mok\u001b[0m'), JSON.stringify(line));
 });
@@ -210,4 +210,36 @@ test('log at 80 columns: a made-up target with a fake status inside keeps the re
   const code = await main(['log'], { ...env, TERM: 'dumb' }, { process: proc });
   assert.equal(code, 0);
   assert.equal(proc.stdout.text, `${time}  ssh   web1\\u002…  DENIED            reboot  [not on allowlist]\n`);
+});
+
+test('log on a terminal: the id of the call first (8 characters of its callId), blank for an entry without one; a pipe has no id column', async () => {
+  const { env, logs } = world();
+  put(logs, 'audit.log', [
+    call('web1', 'uptime', { callId: '3f9a1c0b7d2e4a65' }),
+    call('web1', 'reboot', { decision: 'refused', short: 'not on allowlist', callId: 'c51b8f3e00112233' }),
+    call('web1', 'df -h'),
+    { ts: TS, event: 'list' },
+  ]);
+  const proc = fakeProcess();
+  proc.stdout.isTTY = true;
+  proc.stdout.columns = 100;
+  assert.equal(await main(['log'], { ...env, TERM: 'xterm', NO_COLOR: '1' }, { process: proc }), 0);
+  assert.equal(proc.stdout.text, [
+    `          ${time}  --    agent       LIST              list_targets`,
+    `          ${time}  ssh   web1        ok          0.1s  df -h  (rule: x)`,
+    `c51b8f3e  ${time}  ssh   web1        DENIED            reboot  [not on allowlist]`,
+    `3f9a1c0b  ${time}  ssh   web1        ok          0.1s  uptime  (rule: x)`,
+    '',
+  ].join('\n'));
+  const plain = await cli(['log'], env);
+  assert.equal(plain.stdout.includes('3f9a1c0b'), false);
+  assert.match(plain.stdout, new RegExp(`^${time}  `));
+  const dumb = fakeProcess();
+  dumb.stdout.isTTY = true;
+  assert.equal(await main(['log'], { ...env, TERM: 'dumb' }, { process: dumb }), 0);
+  assert.equal(dumb.stdout.text, plain.stdout);
+  const piped = await cli(['log', '--log-format', '{id}|{status}', '-n', '4'], env);
+  assert.equal(piped.stdout, '        |LIST\n        |ok\nc51b8f3e|DENIED\n3f9a1c0b|ok\n');
+  const json = await cli(['log', '--log-format', 'json', '-n', '4'], env);
+  for (const one of json.stdout.split('\n').filter(Boolean)) assert.equal('id' in JSON.parse(one), false);
 });

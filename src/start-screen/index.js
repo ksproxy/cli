@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { sanitizeForTerminal } from '../audit.js';
+import { ID_WIDTH, idOf } from '../log-format.js';
 import { makeRows } from '../start-live.js';
 import { rowBox, targetBox } from './boxes.js';
 import { makeState } from './state.js';
@@ -28,7 +29,8 @@ const BOX_WIDTH = 100;
 const MAX_SEARCH = 200;
 const PAGE = 10;
 const clean = (text) => sanitizeForTerminal(String(text));
-const idText = (id) => String(id).padStart(5);
+// The id column of a row that is no call: blank, as wide as an id and its two spaces.
+const NO_ID = ' '.repeat(ID_WIDTH);
 const realClock = {
   now: () => Date.now(),
   setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -108,22 +110,22 @@ export function makeScreen({
     }
     if (text.trim() === '') return;
     const id = rows.id();
-    state.addRow({ id, text: `${idText(id)}  ${text}`, project: null });
+    state.addRow({ id, text: `${NO_ID}  ${text}`, project: null });
   }
 
-  // What start told of the row with this id, if it is the latest: taken once.
-  function takeSeen(id) {
-    const info = seen !== null && seen.id === id ? seen : null;
+  // What start told of the row with this key, if it is the latest (of any row when no key is given: a line that start wrote
+  // whole follows the row that it told of at once): taken once.
+  function takeSeen(key) {
+    const info = seen !== null && (key === undefined || seen.id === key) ? seen : null;
     seen = null;
     return info;
   }
-  const idOf = (line) => Number(/^\s*(\d+)\s/.exec(line)?.[1] ?? NaN);
 
   const sink = {
     text(name, text, whole) {
       const lines = `${buffers[name]}${text}`.split('\n');
       buffers[name] = lines.pop();
-      for (const line of lines) addLine(line, whole ? takeSeen(idOf(line)) : null);
+      for (const line of lines) addLine(line, whole ? takeSeen() : null);
       redraw();
     },
     started({
@@ -275,7 +277,7 @@ export function makeScreen({
 
   const boxOfRow = (id) => () => {
     const row = state.rowOf(id);
-    return row === undefined ? { title: String(id), lines: ['this row is no longer kept'] } : rowBox(row, { several, ruleText: registered({ project: row.project })?.ruleText });
+    return row === undefined ? { title: 'row', lines: ['this row is no longer kept'] } : rowBox(row, { several, ruleText: registered({ project: row.project })?.ruleText });
   };
 
   // Reconnects a target through the handle of its start, as ksproxy reconnect does: the rows of it come through the log.
@@ -357,11 +359,8 @@ export function makeScreen({
   }
 
   function goToId(text) {
-    const id = Number(text);
     if (text === '') return;
-    if (id > s.newest) note(`no id ${id} yet`);
-    else if (s.rows.length > 0 && id < s.rows[0].id) note(`id ${id} is no longer kept`);
-    else if (!state.selectId(id)) note(`no row with id ${id} in this list`);
+    if (!state.selectIdStart(text)) note(`no row with an id that starts with ${text}`);
   }
 
   function inMode(mode, key) {
@@ -400,7 +399,7 @@ export function makeScreen({
       goToId(mode.text);
     } else if (key === 'esc') s.mode = null;
     else if (key === 'backspace') mode.text = mode.text.slice(0, -1);
-    else if (/^[0-9]$/.test(key) && mode.text.length < 9) mode.text += key;
+    else if (/^[0-9a-f]$/i.test(key) && mode.text.length < 16) mode.text += key.toLowerCase();
   }
 
   function onKey(key) {

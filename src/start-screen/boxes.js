@@ -1,4 +1,5 @@
 import { logFields, ruleShown, sanitizeForTerminal } from '../audit.js';
+import { idOf } from '../log-format.js';
 import { fieldsOf, rulesOf } from '../web/fields.js';
 
 // The text of the two boxes of the screen of ksproxy start --interactive, as lines { title, lines }: the box of a row of the
@@ -11,14 +12,14 @@ const bytes = (value) => (Number.isFinite(value) ? `${value}B` : null);
 // "name: value" lines, empty values left out.
 const field = (name, value) => (value === null || value === undefined || value === '' ? [] : [`${name}: ${clean(value)}`]);
 
-// The box of a row: its id, time, kind and name as the title; for a call its status (word, exit code, duration), command,
+// The box of a row: its id (the first characters of its callId, blank for a row that is no call), time, kind and name as the title; for a call its status (word, exit code, duration), command,
 // rule, review reason, refusal reason and sizes; for any other row its whole text. A STARTED row shows what it has so far.
 export function rowBox(row, { several = false, ruleText } = {}) {
   const source = row.entry ?? (row.said === undefined ? null : row.said);
   const fields = source === null ? null : logFields(source, {
     project: row.project, several, plain: true, said: row.entry === undefined, ruleText,
   });
-  const title = fields === null ? `${row.id}` : `${row.id}  ${fields.time}  ${fields.kind}  ${fields.name}`;
+  const title = fields === null ? 'row' : `${idOf(row.entry)}  ${fields.time}  ${fields.kind}  ${fields.name}`.trim();
   const entry = row.entry;
   const isCall = entry !== undefined && (entry.event === undefined || entry.event === 'call' || entry.event === 'call_start');
   if (!isCall) return { title, lines: [clean(row.text).trim()] };
