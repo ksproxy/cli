@@ -387,7 +387,7 @@ async function finishOpen(target, client, {
     closing: false,
     pingedAt: Date.now(),
     pingState: 'up',
-    // The last health check that was not up: the step sent and the HTTP status of its answer, or null.
+    // The last health check: the step sent and the HTTP status of its answer, or null; read for the reason of a down target.
     pingDown: { step: client.era === MODERN_VERSION ? 'server/discover' : 'ping', status: null },
     signal,
     refused: null,

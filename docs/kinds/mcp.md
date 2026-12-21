@@ -237,7 +237,7 @@ mcp   UP       jira  Jira of jira.example.com  3 of 41 tools
 
 ### The health check
 
-`start` checks a remote server every 5 minutes. A server of the 2026-07-28 version gets `server/discover`, as at the open, because that version has no `ping`. An older server gets `ping`. Any answer, a JSON-RPC error and `429` too, counts as up; `401` and `403` are refusals as above; anything else is down. The content of the answer is not used.
+`start` checks a remote server every 5 minutes. A server of the 2026-07-28 version gets `server/discover`, as at the open, because that version has no `ping`. An older server gets `ping`. Any answer, a JSON-RPC error and `429` too, counts as up; `401` and `403` are refusals as above where they refuse the target, and down where they do not; anything else is down. The content of the answer is not used.
 
 A down target says why, in one of these fixed texts (never a text from the server):
 

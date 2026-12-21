@@ -1000,7 +1000,7 @@ test('health, 2026-07-28: server/discover is sent in place of ping, which the se
   assert.equal(methodsOf(server).includes('ping'), false);
   for (const [status, state] of [[429, 'up'], [401, 'refused'], [403, 'forbidden'], [404, 'down'], [500, 'down']]) {
     server.options.status = status;
-    assert.deepEqual(await client.health(), { state, step: 'server/discover', status: status === 429 ? 429 : status }, String(status));
+    assert.deepEqual(await client.health(), { state, step: 'server/discover', status }, String(status));
   }
   delete server.options.status;
   server.options.hang = ['server/discover'];
