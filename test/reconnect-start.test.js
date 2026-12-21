@@ -8,6 +8,7 @@ import { againControl, againKind } from './fixtures/kind-again.js';
 import { KINDS } from '../src/kinds/index.js';
 import { askCall } from '../src/broker.js';
 import { askControl, startControlServer } from '../src/control.js';
+import { reconnectCommand } from '../src/reconnect-cli.js';
 import { stopSignals } from '../src/start.js';
 import { callTool } from '../src/tools.js';
 import {
@@ -375,6 +376,24 @@ test('reconnect: a target that left the record after a failed reconnect is passe
   const rounds = probesOf('a3') + 3;
   await waitFor(() => probesOf('a3') >= rounds, 20000, 'three health rounds');
   assert.equal(probesOf('a1'), probed);
+  assert.equal(await stopWith(run), 0);
+});
+
+test('reconnectCommand: the abort of its signal while the open waits ends it with 1 and no line, and the open goes on', LIMIT, async () => {
+  const w = await world([target('a1')]);
+  const run = begin(w);
+  await readyAll(run, w);
+  againControl.slow.add('a1');
+  const controller = new AbortController();
+  const lines = [];
+  const ctx = { out: (text) => lines.push(text), err: (text) => lines.push(text) };
+  const first = reconnectCommand({ project: null, named: false, rest: ['a1'] }, w.env, ctx, { signal: controller.signal });
+  await openWaits('a1');
+  controller.abort();
+  assert.equal(await first, 1);
+  assert.deepEqual(lines, []);
+  againControl.letOpen();
+  await waitFor(() => recordOf(w, 'a1')?.state === 'up', 20000, 'the open that the abort left going on');
   assert.equal(await stopWith(run), 0);
 });
 

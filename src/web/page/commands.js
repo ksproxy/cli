@@ -138,10 +138,6 @@ export const COMMANDS = Object.freeze([
     options: [PROJECT_OPTION, option('--all-projects', 'Every project that has an inventory file.')],
     examples: ['ksproxy mcp-template claude', 'ksproxy mcp-template json --all-projects'],
   }),
-  command('interactive', 'Agents', '--interactive', '--interactive', 'Shows projects, targets and the log in one screen, and lets you act on them.', {
-    flag: true,
-    examples: ['ksproxy --interactive'],
-  }),
   command('token', 'Network', 'token', 'token', 'Shows when the network token was made, when it ends and when it was last used.', {
     examples: ['ksproxy token'],
   }),

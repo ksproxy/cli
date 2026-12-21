@@ -146,7 +146,7 @@ function answerOf(line) {
 // Sends the request and gives each valid answer message to onMessage, until { end } or until the connection is gone.
 // No time limit: a reconnect can wait for a login. A line that is not one of the five shapes, or is too long, ends it,
 // and so does an onMessage that gives false (the command takes the message as one it must not go on after). signal,
-// which only the interactive screen gives: its abort drops the connection at once and ends with { gone: 'aborted' },
+// which only a host that runs starts in one process gives: its abort drops the connection at once and ends with { gone: 'aborted' },
 // and a signal aborted before connects nothing.
 export function askControl(socket, name, onMessage, { signal } = {}) {
   return new Promise((resolve) => {

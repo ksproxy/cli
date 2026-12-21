@@ -1,5 +1,5 @@
 import { logFields, ruleShown, sanitizeForTerminal } from '../audit.js';
-import { fieldsOf, rulesOf } from './fields.js';
+import { fieldsOf, rulesOf } from '../web/fields.js';
 
 // The text of the two boxes of the screen of ksproxy start --interactive, as lines { title, lines }: the box of a row of the
 // log (v in the log) and the box of a target (v in the table). Every text is cleaned here. A box shows never the answer of

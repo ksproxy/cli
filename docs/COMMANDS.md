@@ -22,7 +22,6 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | `ksproxy portforward [--all \| NAME...]` | Open only your [ports for yourself](PORTFORWARDS.md#ksproxy-portforward-your-ports-without-a-start), without `start`, without targets and without anything for an agent. It stays in the foreground until Ctrl-C. |
 | `ksproxy reconnect [--project NAME] TARGET` | Ask the running `start` to close one target and open it again ([RECONNECT.md](RECONNECT.md)). |
 | `ksproxy log [-n N] [--denied] [--json \| --log-format FORMAT] [--from ADDRESS]` | The history of calls and events, the newest first. |
-| `ksproxy --interactive` | One full-screen view of the projects, their targets and the access log. Start, stop, reconnect and doctor from it. A flag, not a command: nothing may follow it ([INTERACTIVE.md](INTERACTIVE.md)). |
 | `ksproxy start --view` | The same `start`, and a page in your browser, only on this machine: projects, targets, logs as they grow, secrets by name and the text to connect an agent. It only shows and copies ([WEB-PAGE.md](WEB-PAGE.md)). |
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
 | `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]`, `ksproxy secrets forget NAME` | List (with a hint of each value in a terminal), set (typed hidden, or given as VALUE, which then stays in your shell history) and forget the credentials that the store remembers ([SECRETS.md](SECRETS.md)). |

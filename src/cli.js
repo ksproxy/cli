@@ -6,7 +6,6 @@ import {
 import { absolutePath, checkSecretVariable, targetWarnings } from './checks.js';
 import { claudeCommand, mcpConfig } from './agent-md.js';
 import { doctor } from './doctor.js';
-import { NOTHING_AFTER, interactive } from './interactive/index.js';
 import { checkAccess, unwritableText } from './inventory-access.js';
 import {
   InventoryError, loadInventory, sampleInventory, tunnelRoute,
@@ -132,7 +131,6 @@ ${DESCRIPTION_INDENT}print the command or the JSON that adds ksproxy to your age
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 `;
 
@@ -428,7 +426,7 @@ function showLog(options, env, { proc, out }) {
   const shown = rows.slice(-options.count);
   printer.setNames(shown.map(({ entry }) => ({ project, target: entry.target })));
   const look = logOptionsFor(proc.stdout, env);
-  // The newest entry first, as the screen of --interactive shows it; --json in the same order.
+  // The newest entry first, as ksproxy log shows it; --json in the same order.
   for (const { entry, raw } of shown.reverse()) out(options.json ? sanitizeForTerminal(raw) : printer.line(entry, look));
   return 0;
 }
@@ -686,14 +684,6 @@ export async function main(argv, env = process.env, host = {}) {
   if (command === '--version') {
     ctx.out(SERVER_INFO.version);
     return 0;
-  }
-  // The flag counts only as the first word, and nothing may follow it.
-  if (command === '--interactive') {
-    if (args.length > 0) {
-      ctx.err(NOTHING_AFTER);
-      return 2;
-    }
-    return interactive(withProject(env, null), host);
   }
   if (command === 'token') return token(args, withProject(env, null), ctx);
   if (command === 'secrets') {

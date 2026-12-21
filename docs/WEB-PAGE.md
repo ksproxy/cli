@@ -48,7 +48,6 @@ ksproxy start --all-projects --all --view
 | `ksproxy start --view=anything` | The error of an unknown option, exit code 2. |
 | `ksproxy doctor --view` | The error of an unknown option, exit code 2. |
 | `ksproxy portforward --view` | `--view is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`, exit code 2. |
-| `ksproxy --interactive` | No `--view`: it takes no options. See [INTERACTIVE.md](INTERACTIVE.md). |
 
 </details>
 
@@ -76,8 +75,19 @@ When `start` ends by itself (an error, or nothing was opened), the tab says it h
 <details>
 <summary>Words, layout rules and counts</summary>
 
-- **Settings and rules** are the same as on the [interactive screen](INTERACTIVE.md#what-a-target-shows): the names of the inventory, such as `readOnly` and `maxOutputKiB`.
-- **A project** has the words of the CLI: `running here`, `running elsewhere`, `stopped` and so on ([the words for a session](INTERACTIVE.md#the-words-for-a-session)).
+- **Settings and rules.** A target shows its `description`, `maxOutputKiB`, the name of its port forward, and a few settings of its kind: the scheme of a URL as `tls` (`https` or `http`), `readOnly`, `writes`, and the names of the variables that hold a credential, a plain value as `set`. A setting that has its default is left out. Never a field of a connection, never a credential, and no field that a later version adds. The rules are shown whole, as the agent sees them.
+- **A project** has one word for its session:
+
+  | Word | Means |
+  | --- | --- |
+  | `running here` | This `start` runs it. |
+  | `running elsewhere` | A session of another terminal. |
+  | `running, takes no requests` | The process lives, but its control socket does not answer. |
+  | `opening elsewhere` | Another terminal writes `OPENING` and no `READY` yet. |
+  | `closing` | After a `CLOSING` line. |
+  | `stopped` | No session. |
+
+  The state of a target comes from `session.json` and from the `target_*` lines of the log. The page runs no `ps`: a process id that another program took over reads as `running, takes no requests`.
 - For a project that another terminal runs, the page does not know the source and date of a secret: it says `not known here`.
 - **No narrow right column.** On every screen the main area has the full width. On a phone, Overview shows the projects, then the lanes and the log, then the port forwards and the listener; Targets shows the list, then the target, its calls and its log, then the rules and the settings.
 - **Headings with counts.** A count is a number with its noun, such as `114 calls`, in the muted colour, on the line of the heading. A count above 0 that needs care (`denied`, `down`, `missing`) is in colour; 0 never is. Logs, Overview and Agents have no counts. Commands counts the commands that match its filter.
@@ -158,7 +168,7 @@ The header is one row of 56 px: the title at the left, and at the right the swit
 
 ## Commands
 
-The Commands screen (`#/commands`, the last entry of the menu, with a terminal icon beside its word) is a read-only help in the page. It lists every command and option that `ksproxy --help` lists, and the heading says `25 commands`.
+The Commands screen (`#/commands`, the last entry of the menu, with a terminal icon beside its word) is a read-only help in the page. It lists every command and option that `ksproxy --help` lists, and the heading says `24 commands`.
 
 <details>
 <summary>The groups of commands</summary>
@@ -168,7 +178,7 @@ The Commands screen (`#/commands`, the last entry of the menu, with a terminal i
 | Set up | `init` |
 | Run | `start`, `doctor`, `portforward`, `status`, `list`, `reconnect`, `check` |
 | Log | `log` |
-| Agents | `mcp`, `mcp-template`, `--interactive` |
+| Agents | `mcp`, `mcp-template` |
 | Network | `token`, `token revoke`, `start ... --listen` |
 | Secrets | `secrets`, `secrets set`, `secrets forget` |
 | Global options | `--help`, `--version`, `--project` |
@@ -610,4 +620,4 @@ The page does not show:
 - the certificate of `--listen`;
 - the end date of a CA file.
 
-It has no button that reconnects, stops or changes anything. Use the commands for that ([RECONNECT.md](RECONNECT.md), [INTERACTIVE.md](INTERACTIVE.md)). It needs a browser on the same machine as `start`.
+It has no button that reconnects, stops or changes anything. Use the commands for that ([RECONNECT.md](RECONNECT.md)). It needs a browser on the same machine as `start`.

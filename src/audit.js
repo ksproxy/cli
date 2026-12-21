@@ -251,7 +251,7 @@ export function httpStatusOf(entry) {
 
 // The word of the status column of a call: DENIED, ERROR, TIMEOUT, then the code of a web answer when the exit code agrees
 // with it (2xx with 0, any other with 1; an answer that was cut off has exit code 1), then ok or exit N. The one place
-// that makes it: ksproxy log, the terminal of start, the interactive screen and the web page all come here.
+// that makes it: ksproxy log, the terminal of start and the web page all come here.
 function callStatus(entry) {
   if (entry.decision === 'refused') return 'DENIED';
   if (entry.spawnError !== undefined && entry.spawnError !== null) return 'ERROR';

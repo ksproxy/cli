@@ -15,9 +15,9 @@ import {
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
 
-// Inside the interactive screen, the proxy of a cluster runs in a process group of its own, so that a Ctrl-C meant for
+// In a host that runs starts in one process (the host option inScreen), the proxy of a cluster runs in a process group of its own, so that a Ctrl-C meant for
 // something else never reaches it: several starts run in one process there, and a Ctrl-C at the terminal goes to the
-// group of that process. The screen is played by test/fixtures/screen-start.js, which runs start inside itself, in a
+// group of that process. That host is played by test/fixtures/screen-start.js, which runs start inside itself, in a
 // group of its own. A plain ksproxy start runs its proxy in its own group, with its terminal, as before. No test signals
 // the group of this process.
 

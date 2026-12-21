@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from '../src/cli.js';
-import { readProjects } from '../src/interactive/data.js';
+import { readProjects } from '../src/web/data.js';
 import {
   InventoryError, credentialVariables, loadInventory, routeKeyFiles, sampleInventory, tunnelRoute, validateInventory,
 } from '../src/inventory.js';
@@ -19,10 +19,7 @@ import {
 import {
   forwardItems, placesOfForms, rawItems, repeatedKeyProblem,
 } from '../src/raw-inventory.js';
-import { FULL, MINIMAL } from './interactive-fixtures.js';
-import {
-  ENTER, choose, closeScreens, openScreen, showing, shown, type,
-} from './interactive-run.js';
+import { FULL, MINIMAL } from './web-fixtures.js';
 import { rowRe } from './start-rows.js';
 import {
   cleanupAll, escaped, fakeProcess, launch, makeWorld, ready, registerRun, stopWith,
@@ -34,7 +31,6 @@ import {
 // them: else a local target could reach a key file of another project without a message.
 
 after(async () => {
-  await closeScreens();
   cleanupAll();
 });
 
@@ -692,9 +688,9 @@ test('a command of "secrets" gets no credential variable of another project whos
   for (const name of [...Object.keys(others), 'OWN_TOKEN']) assert.ok(!given.includes(name), name);
 });
 
-// The interactive screen.
+// The projects as the web page reads them.
 
-test('the screen reads a valid file in the new form as one in the older form, and the entries of a file that is not valid in each form', async () => {
+test('the page reads a valid file in the new form as one in the older form, and the entries of a file that is not valid in each form', async () => {
   const w = await world();
   const web1 = { name: 'web1', host: 'web1.example.com', allow: ['uptime'] };
   const app1 = { name: 'app1', host: '192.0.2.11', allow: ['uptime'] };
@@ -726,7 +722,7 @@ test('the screen reads a valid file in the new form as one in the older form, an
   }
 });
 
-test('the screen says why a file with a key twice is refused and shows the entries that are left of it, and none of another object than "targets"', async () => {
+test('the page says why a file with a key twice is refused and shows the entries that are left of it, and none of another object than "targets"', async () => {
   const w = await world();
   const list = (...names) => names.map((name) => ({ name, host: `${name}.example.com` }));
   const read = (text) => {
@@ -739,36 +735,11 @@ test('the screen says why a file with a key twice is refused and shows the entri
   assert.deepEqual(read(`{"targets": {"ssh": ${two}},\n"targets": {"ssh": ${one}}}`), { error: refused(AGAIN('targets', '', 2, 1)), names: ['ssh web3'] });
   assert.deepEqual(read(`{"ssh": ${two},\n"ssh": ${one}}`), { error: refused(AGAIN('ssh', '', 2, 1)), names: ['ssh web3'] });
   for (const [text, problem] of REPEATED) assert.equal(read(text).error, refused(problem), text.slice(0, 80));
-  // Only the places of the two forms hold targets for the screen; the other readers look into every object of the file.
+  // Only the places of the two forms hold targets for the page; the other readers look into every object of the file.
   assert.deepEqual(read(JSON.stringify({ target: { ssh: list('web1') }, targets: { ssh: list('web2') }, ssh: list('web3') })), {
     error: 'inventory: unknown key "target"', names: ['ssh web3', 'ssh web2'],
   });
   assert.deepEqual(read(JSON.stringify({ target: { ssh: list('web1') } })), { error: 'inventory: unknown key "target"', names: [] });
-});
-
-test('ksproxy --interactive shows the targets of a file in the new form, and the error and the entries of one that mixes the forms', async () => {
-  const w = await world();
-  const ssh = (name, description) => ({
-    name, host: `${name}.example.com`, description, allow: ['uptime'],
-  });
-  writeInventory(w, 'newer', { targets: { ssh: [ssh('web1', 'web box')] } });
-  writeInventory(w, 'mixed', { ssh: [ssh('web2', 'left behind')], targets: { ssh: [ssh('web3', 'moved')] } });
-  const t = openScreen(w.env, { viaMain: true, size: { columns: 160, rows: 24 } });
-  await showing(t, BOTH('ssh'));
-  await choose(t, 'newer');
-  type(t, ENTER);
-  await showing(t, 'web box');
-  assert.ok(shown(t).includes('web1'), shown(t));
-  type(t, '\u001b');
-  await showing(t, 'PROJECT');
-  await choose(t, 'mixed');
-  type(t, ENTER);
-  await showing(t, 'web2');
-  assert.ok(shown(t).includes('web3'), shown(t));
-  assert.ok(shown(t).includes(BOTH('ssh')), shown(t));
-  assert.ok(!shown(t).includes('example.com'), shown(t));
-  type(t, 'q');
-  assert.equal(await t.done, 0);
 });
 
 // init, then the commands on what it wrote.

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { logFields } from '../src/audit.js';
 import { bare } from '../src/log-read.js';
-import { WORDS as PROJECT_WORDS, readProjects } from '../src/interactive/data.js';
+import { WORDS as PROJECT_WORDS, readProjects } from '../src/web/data.js';
 import { listenDir, auditLogPath, inventoryPath, sessionDir, withProject } from '../src/paths.js';
 import { newToken } from '../src/token.js';
 import { PAGE_DIR, PAGE_TYPES, VENDOR_FILE, pageFiles } from '../src/web/page-process.js';
@@ -15,7 +15,7 @@ import { apply, newStore, release, targetKey } from '../src/web/page/store.js';
 import { newUi } from '../src/web/page/run.js';
 import { routeOf } from '../src/web/page/views.js';
 import { logEntries, portEntries } from './golden-entries.js';
-import { CONNECTION, FULL, MARK } from './interactive-fixtures.js';
+import { CONNECTION, FULL, MARK } from './web-fixtures.js';
 import { waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { FakeDocument, nodesWhere, texts } from './page-dom.js';
@@ -257,7 +257,7 @@ test('every word of the list is used on some screen, and every word of the table
     'Copy', 'Copy JSON', 'Pause', 'Resume', 'Page', 'Close', 'No logs', 'No secrets', 'Commands', 'No commands', 'Syntax', 'Options', 'Examples'];
   const listed = allWords().join('\n').toLowerCase();
   for (const word of planned) assert.ok(listed.includes(word.toLowerCase()), `the plan has "${word}"`);
-  // DENIED is a status, and the words of a project are those of the interactive screen: they come with the data.
+  // DENIED is a status, and the words of a project are those of src/web/data.js: they come with the data.
   assert.ok(all.includes('DENIED'));
   for (const word of [PROJECT_WORDS.here, PROJECT_WORDS.elsewhere, PROJECT_WORDS.stopped]) assert.ok(all.includes(word), word);
   // The words that the plan forbids are not in the list.

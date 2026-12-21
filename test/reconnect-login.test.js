@@ -333,7 +333,7 @@ test('a login whose renewal was refused: start logs in again through the address
   assert.doesNotMatch(run.proc.stderr.text, /CLOSING/);
 });
 
-test('quietLogin, for a start of the interactive screen that shows the address itself: the browser opens, no line of the login is printed', LIMIT, async () => {
+test('quietLogin, for a start of a host that runs starts in one process that shows the address itself: the browser opens, no line of the login is printed', LIMIT, async () => {
   const w = await world();
   const { run } = await endedInRun(w);
   const theOpener = opener();

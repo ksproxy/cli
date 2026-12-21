@@ -138,7 +138,7 @@ async function rawCheckbox({
       signals.once('SIGHUP', onSignal);
     });
   } finally {
-    // Every listener goes, the one of an error too: the interactive screen runs many pickers on one input.
+    // Every listener goes, the one of an error too: a host may run many pickers on one input.
     if (onData) {
       input.off('data', onData);
       input.off('error', onError);

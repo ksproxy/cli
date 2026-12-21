@@ -165,7 +165,7 @@ Every field and what each token matches on each kind: [docs/RULES.md](docs/RULES
 <details>
 <summary>The main commands</summary>
 
-The main commands: `init`, `start` (add `--view` for a page in your browser, or `--interactive` for a [full screen](docs/START-INTERACTIVE.md)), `doctor`, `check`, `status`, `list`, `log`, `reconnect`, `secrets`, `mcp`, `mcp-template`, `portforward`, `token` and `--interactive`. Every option, the log columns and `--log-format`: [docs/COMMANDS.md](docs/COMMANDS.md). Every command but `token` and `secrets` takes `--project NAME`.
+The main commands: `init`, `start` (add `--view` for a page in your browser, or `--interactive` for a [full screen](docs/START-INTERACTIVE.md)), `doctor`, `check`, `status`, `list`, `log`, `reconnect`, `secrets`, `mcp`, `mcp-template`, `portforward` and `token`. Every option, the log columns and `--log-format`: [docs/COMMANDS.md](docs/COMMANDS.md). Every command but `token` and `secrets` takes `--project NAME`.
 
 </details>
 
@@ -199,7 +199,7 @@ The agent never holds a credential; the allow list is a second lock.
 > - **A `local` target is the riskiest kind:** its commands run as you, on the machine that holds your keys. Keep its list short, and never list a shell, an interpreter or another program that can act as you ([docs/kinds/local.md](docs/kinds/local.md#in-short)).
 > - **A local MCP server is third-party code that runs as you,** and a rule cannot limit what a query (JQL, a search) reads ([docs/kinds/mcp.md](docs/kinds/mcp.md#in-short), [SECURITY.md](SECURITY.md#what-the-mcp-server-changes)).
 
-- **Who can change the inventory is checked:** [Inventory permissions](#inventory-permissions). `start`, `doctor`, `portforward`, `--interactive`, `secrets` and `reconnect` refuse a bad inventory before they open anything.
+- **Who can change the inventory is checked:** [Inventory permissions](#inventory-permissions). `start`, `doctor`, `portforward`, `secrets` and `reconnect` refuse a bad inventory before they open anything.
 - **Harden the agent:** no general shell, or a shell in a sandbox or as another user. [SECURITY.md](SECURITY.md#hardening-the-agent) has deny rules for Claude Code.
 
 Every limit, and how to report a vulnerability: [SECURITY.md](SECURITY.md).

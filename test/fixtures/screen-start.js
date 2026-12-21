@@ -4,9 +4,9 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { start } from '../../src/start.js';
 
-// A stand-in for the screen of ksproxy --interactive, for the tests of the process group of a cluster proxy: one
-// process that runs start inside itself, as the screen does, with a stand-in process for that start and the host option
-// inScreen that the screen gives. The test starts it
+// A stand-in for a host that runs starts in one process, for the tests of the process group of a cluster proxy: one
+// process that runs start inside itself, with a stand-in process for that start and the host option
+// inScreen that such a host gives. The test starts it
 // in a process group of its own, as a terminal starts a job. A SIGINT to that group, a Ctrl-C at the terminal, is the
 // screen's own: it writes sigint and goes to no start. The lines on stdout: proxy PID once the cluster lab is UP, the pid
 // of its proxy; ready once the session is ready; sigint; exit N when start has ended. The line stop on stdin stops the

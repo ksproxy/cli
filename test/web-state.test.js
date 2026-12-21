@@ -5,8 +5,8 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { kindByKey } from '../src/kinds/index.js';
-import { readProjects, writtenOf } from '../src/interactive/data.js';
-import { fieldsOf, jsonOf, rulesOf } from '../src/interactive/fields.js';
+import { readProjects, writtenOf } from '../src/web/data.js';
+import { fieldsOf, jsonOf, rulesOf } from '../src/web/fields.js';
 import {
   auditLogPath, controlSocketPath, inventoryPath, listenDir, logDir, sessionDir, socketDir, withProject,
 } from '../src/paths.js';
@@ -18,7 +18,7 @@ import {
 } from '../src/web/state.js';
 import { CANNOT_READ, NOT_VALID } from '../src/web/project-lines.js';
 import { CELL_MAX } from '../src/web/lines.js';
-import { CONNECTION, FULL, MARK } from './interactive-fixtures.js';
+import { CONNECTION, FULL, MARK } from './web-fixtures.js';
 import { waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

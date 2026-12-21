@@ -52,7 +52,7 @@ What the service kinds share: [SERVICES.md](SERVICES.md).
 - [NETWORK-ACCESS.md](NETWORK-ACCESS.md): serve agents on your local network.
 - [DOCTOR.md](DOCTOR.md): check every target without a session.
 - [RECONNECT.md](RECONNECT.md): open one target again while `start` runs.
-- [INTERACTIVE.md](INTERACTIVE.md), [START-INTERACTIVE.md](START-INTERACTIVE.md) and [WEB-PAGE.md](WEB-PAGE.md): the full-screen view of your projects, the full screen of `start --interactive` and the page in your browser.
+- [START-INTERACTIVE.md](START-INTERACTIVE.md) and [WEB-PAGE.md](WEB-PAGE.md): the full screen of `start --interactive` and the page in your browser.
 - [SESSION-AND-LOG.md](SESSION-AND-LOG.md): the session files and the log.
 
 ## Security

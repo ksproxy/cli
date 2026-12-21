@@ -114,7 +114,7 @@ test('checkbox on a terminal: keys select, enter confirms, raw mode is restored'
   assert.ok(text().endsWith('\u001b[?25h'));
 });
 
-test('checkbox on a terminal leaves no listener on the input or the signals, as a screen runs many pickers on one input', async () => {
+test('checkbox on a terminal leaves no listener on the input or the signals, as a host may run many pickers on one input', async () => {
   const input = fakeTty();
   const signals = new EventEmitter();
   const before = input.eventNames().map((name) => [name, input.listenerCount(name)]);

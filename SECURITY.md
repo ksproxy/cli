@@ -16,7 +16,6 @@ What ksproxy protects, what each feature changes, what it does not protect again
 - [What the network listener changes](#what-the-network-listener-changes)
 - [What the encrypted store changes](#what-the-encrypted-store-changes)
 - [What one MCP entry for every project changes](#what-one-mcp-entry-for-every-project-changes)
-- [What the interactive mode changes](#what-the-interactive-mode-changes)
 - [What the web page changes](#what-the-web-page-changes)
 - [What a portforward through a cluster changes](#what-a-portforward-through-a-cluster-changes)
 - [What `ksproxy portforward` changes](#what-ksproxy-portforward-changes)
@@ -51,7 +50,7 @@ Do these, in this order:
 | `--listen` | [network listener](#what-the-network-listener-changes) |
 | saved secrets | [encrypted store](#what-the-encrypted-store-changes) |
 | `--all-projects` | [one MCP entry](#what-one-mcp-entry-for-every-project-changes) |
-| `--interactive`, `--view` | [interactive](#what-the-interactive-mode-changes), [web page](#what-the-web-page-changes) |
+| `--view` | [web page](#what-the-web-page-changes) |
 | a port forward | [through a cluster](#what-a-portforward-through-a-cluster-changes), [`ksproxy portforward`](#what-ksproxy-portforward-changes) |
 | an ssh password | [saved ssh password](#what-a-saved-ssh-password-changes) |
 
@@ -546,27 +545,6 @@ The token file keeps the dates it was made, expires (one year later) and was rev
 
 </details>
 
-## What the interactive mode changes
-
-**Who:** you, the owner, if you use `ksproxy --interactive`, a full-screen view (see [docs/INTERACTIVE.md](docs/INTERACTIVE.md)).
-
-- **No new power for an agent:** each action exists as a command or Ctrl-C; it changes no rule or inventory file and sets or forgets no secret or token.
-- **It is no tool of `ksproxy mcp`,** and the listener of `--listen` cannot open it.
-- **Text an agent wrote is shown cleaned.** Names, commands, reasons and `session.json` can hold it; no text can move the cursor, colour a cell or write over the next row.
-
-> [!WARNING]
-> **The check for a terminal is no wall.** A program can make a terminal, so an agent with a shell of the user who runs ksproxy could open the screen, as it could run the commands. The agent must not have such a shell ([Hardening the agent](#hardening-the-agent)).
-
-> [!WARNING]
-> **Extra CA files:** one process runs every project in the screen, so once a later project adds its extra CA files, every TLS connection of the process trusts them, also those of projects that started earlier. Start such projects with `ksproxy start` if that matters. See [Trust and extra CA files](docs/INTERACTIVE.md#trust-and-extra-ca-files).
-
-<details>
-<summary>More of the points above</summary>
-
-- **No new power for an agent.** Nothing in it widens access; each action (start, stop, reconnect, doctor, quit) exists as a command or Ctrl-C. It changes no rule or inventory file and has no action that sets or forgets a secret or makes or revokes a token. A start in it remembers a typed value, as `ksproxy start` does.
-
-</details>
-
 ## What the web page changes
 
 **Who:** anyone who runs `ksproxy start --view` (see [docs/WEB-PAGE.md](docs/WEB-PAGE.md)). The page only shows and copies: it has no button that acts and no tool for an agent. It runs in a process of its own that `start` begins and ends. Nothing on it widens access, and it cannot change anything.
@@ -586,7 +564,7 @@ The token file keeps the dates it was made, expires (one year later) and was rev
 > **The permission switch** limits the page to reading the named folders, but it follows a symlink placed inside an allowed folder: do not let an agent put a symlink in your session, log or inventory folders. A program of your user can still signal the page.
 
 - **A stopped page:** when `start` dies, also by `kill -9`, the page ends by itself. Only a page stopped with `SIGSTOP` at that moment outlives `start`; it holds no secret.
-- **What never leaves:** the value of a secret, and the host, port, address, URL, user, database, folder, file, program, tunnel or jump of a target. Some log lines (`WARN`, `SKIPPED`, `DOWN`) can still name a host or a file, as on the log screen of `ksproxy --interactive`; that is accepted in the log table (Overview, Logs, a target), with its Command column, and nowhere else.
+- **What never leaves:** the value of a secret, and the host, port, address, URL, user, database, folder, file, program, tunnel or jump of a target. Some log lines (`WARN`, `SKIPPED`, `DOWN`) can still name a host or a file, as in `ksproxy log`; that is accepted in the log table (Overview, Logs, a target), with its Command column, and nowhere else.
 
 **Do:** keep the key to yourself; do not put a host in a description if the page is shown to others; let no agent put a symlink in your session, log or inventory folders.
 
@@ -618,7 +596,7 @@ The token file keeps the dates it was made, expires (one year later) and was rev
 
 - **Two cookies,** same site only (`SameSite=Strict`), one year, never read by ksproxy: `ksproxy-theme` (`light` or `dark`) and `ksproxy-panels` (the names of the panels you folded and a short hash of each folded project name).
 
-- **What may leave the process:** names and states of projects and targets; descriptions (as the owner wrote them: a host written in a description shows on the page); the settings and rules that the interactive screen shows (in the JSON view of a target, the entry as written with every value outside that list replaced by `[hidden]` before it leaves the process); log lines after the text of an `OPENING` line (which holds the host and the route) is taken out; the names of secrets with their source and date.
+- **What may leave the process:** names and states of projects and targets; descriptions (as the owner wrote them: a host written in a description shows on the page); the settings and rules of the lists in `src/web/fields.js` (in the JSON view of a target, the entry as written with every value outside that list replaced by `[hidden]` before it leaves the process); log lines after the text of an `OPENING` line (which holds the host and the route) is taken out; the names of secrets with their source and date.
 
 </details>
 
@@ -799,7 +777,7 @@ Its `--accept-paths` let through only, for a service entry, a GET of the service
 - **A sticky folder:** a folder others may write is accepted above the file when root owns it and it has the sticky bit, as `/tmp` has: no other user can rename or replace what is not theirs there. The file itself has no exception.
 - **Links:** the path as you gave it and its real path are checked, and the links on the way. The owner of a link must be you or root, and the path it names is checked too.
 
-**When it fails,** `start`, `doctor`, `portforward`, `secrets`, `reconnect` and `--interactive` stop before they run a secret command or open anything. The message names each file or folder, why, and the fix, such as `chmod g-w /home/alice/.config/ksproxy`.
+**When it fails,** `start`, `doctor`, `portforward`, `secrets` and `reconnect` stop before they run a secret command or open anything. The message names each file or folder, why, and the fix, such as `chmod g-w /home/alice/.config/ksproxy`.
 
 - With every project, every project file is checked first, and one bad file refuses the whole start.
 - `doctor` says it as a `FAIL` line, opens no target and exits with a code that is not 0.
@@ -856,7 +834,7 @@ Inside your home the folders above the file are yours, so the only way is a conf
 
 - **Local files only.** Users and groups must come from the local files only (`/etc/nsswitch.conf` names only `files`, `compat` or `systemd`), since a group from LDAP or sssd could hold another user and is not in the files. If `/etc/passwd`, `/etc/group` or `/etc/nsswitch.conf` cannot be read, if a gid is listed twice, or if a file has a `+` or `-` line, the group does not count.
 
-**When it fails.** `ksproxy start` (one project, a list, `--all-projects`, `--view`), `ksproxy --interactive`, `doctor`, `portforward`, `secrets` and `reconnect` stop before they run a secret command, ask the keychain, open a tunnel or listen. The message names each file or folder that fails, why (owned by another user, writable by its group, writable by others) and the command that fixes it, for example `chmod g-w /home/alice/.config/ksproxy` (with `sudo` when someone else owns it).
+**When it fails.** `ksproxy start` (one project, a list, `--all-projects`, `--view`), `doctor`, `portforward`, `secrets` and `reconnect` stop before they run a secret command, ask the keychain, open a tunnel or listen. The message names each file or folder that fails, why (owned by another user, writable by its group, writable by others) and the command that fixes it, for example `chmod g-w /home/alice/.config/ksproxy` (with `sudo` when someone else owns it).
 
 **Files the inventory names.** The extra CA files (`extraCaFiles`) and the known hosts files named by the options of ssh targets, tunnels and port forwards are held to the same rule when `start`, `doctor` and `portforward` use them: a CA that others can change could make every TLS target trust a key of theirs. A file that is not there yet is held to the rule through the nearest folder above it that is there (with no sticky exemption, since anyone can make a new name in `/tmp`). The message names the file or folder and says nothing of a `WARN`. A known hosts value that holds `%` or is not an absolute path (after `~`) is not checked.
 

@@ -4,7 +4,7 @@ import { WORDS } from './words.js';
 // text of JSON.stringify (2 spaces), cut into parts of [text, kind]: kind k for a key, s for a string value, hid for the text
 // [hidden] and null for the rest. The page draws the parts as text nodes and spans (textContent only), and the copy button
 // copies jsonText, which is the parts joined: the text that is copied is the text that is shown. The server has hidden every
-// value that is not shown (jsonOf of src/interactive/fields.js): nothing here knows a field.
+// value that is not shown (jsonOf of src/web/fields.js): nothing here knows a field.
 
 const INDENT = '  ';
 

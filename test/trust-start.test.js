@@ -279,7 +279,7 @@ function twoProjects(w, cas) {
   }
 }
 
-// The interactive screen runs the start of each project in its one process, at different times, with host.extraCasMore:
+// A host that runs starts in one process runs the start of each project in it, at different times, with host.extraCasMore:
 // each adds the CAs of its own files to those that are there, which then count for every project that runs in it.
 const SCREEN_LINE = '[trust] these CAs count for every project that runs in this screen';
 const screenStart = (w, project, fake) => launch({ env: withProject(w.env, project) }, { local: ['infra'] }, { tlsModule: fake, extraCasMore: true });
@@ -327,7 +327,7 @@ test('a later start with host.extraCasMore whose extra CA file is bad stops befo
   assert.equal(await stopWith(shop), 0);
 });
 
-test('a start with host.extraCasMore whose read of the system CAs fails after its CAs were added says the [trust] line of the screen, then the reason, and stops', async () => {
+test('a start with host.extraCasMore whose read of the system CAs fails after its CAs were added says the [trust] line of such a host, then the reason, and stops', async () => {
   const w = await caWorld();
   const files = Object.fromEntries(['shop', 'ops'].map((name) => [name, path.join(w.certs, `${name}-root.pem`)]));
   const pems = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, caFile(file, `${name} CA`)]));

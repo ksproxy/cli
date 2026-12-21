@@ -8,7 +8,7 @@ import {
 } from './start-helpers.js';
 import { rowRe } from './start-rows.js';
 
-// host.said, which only the interactive screen gives: each line a target says through ctx.say is told to it, as
+// host.said, which only a host that runs starts in one process gives: each line a target says through ctx.say is told to it, as
 // { ts, kind, target, text }, and is still written as before. Without the hook nothing changes.
 
 after(cleanupAll);

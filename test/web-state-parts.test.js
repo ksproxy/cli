@@ -6,7 +6,7 @@ import {
   CELL_MAX, countsLine, listenerLine, logLine, projectLine, recordLine, rememberedLine, secretsLine, targetLine,
 } from '../src/web/lines.js';
 import { spawnSync } from 'node:child_process';
-import { readProjects } from '../src/interactive/data.js';
+import { readProjects } from '../src/web/data.js';
 import { listenDir } from '../src/paths.js';
 import { newToken, tokenPath } from '../src/token.js';
 import { itemsOf, secretsLineOf } from '../src/web/project-lines.js';
