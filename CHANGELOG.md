@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-21
+
+### Fixed
+
+- **The health check of a 2026-07-28 MCP server.** That version has no `ping`, so such a target showed `DOWN` although its calls worked. `start` now sends `server/discover` to it; older servers still get `ping`. `start -v` shows the step.
+- **The reason of a down `mcp` target** says what happened: `the MCP server did not answer a ping` (or `server/discover`) when there was no answer, and `the MCP server answered the ping with HTTP N` (or `server/discover`) for a status that is not 2xx.
+
+### Added
+
+- `ksproxy start -i`, the short form of `--interactive`.
+
 ## [0.22.0] - 2026-12-21
 
 ### Added
@@ -544,6 +555,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.22.1]: https://github.com/ksproxy/cli/releases/tag/v0.22.1
 [0.22.0]: https://github.com/ksproxy/cli/releases/tag/v0.22.0
 [0.21.0]: https://github.com/ksproxy/cli/releases/tag/v0.21.0
 [0.20.1]: https://github.com/ksproxy/cli/releases/tag/v0.20.1
