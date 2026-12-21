@@ -18,6 +18,7 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NOT_SET = /^([A-Za-z_][A-Za-z0-9_]*) is not set/;
 const QUIT = 'stop ksproxy and close every target? y/n';
 const BOX_WIDTH = 100;
+const MAX_SEARCH = 200;
 const PAGE = 10;
 const clean = (text) => sanitizeForTerminal(String(text));
 const idText = (id) => String(id).padStart(5);
@@ -130,7 +131,8 @@ export function makeScreen({
       if (id === undefined) return null;
       calls.delete(callId);
       const row = state.rowOf(id);
-      if (row === undefined) return null;
+      // A row that is no longer kept: the result is a new row with its id.
+      if (row === undefined) return { id, ts: undefined, replace: () => false };
       return {
         id,
         ts: row.entry?.ts,
@@ -319,7 +321,7 @@ export function makeScreen({
     else if (key === '/') {
       s.mode = {
         type: 'search',
-        paste(text) { s.search.text += text; },
+        paste(text) { s.search.text = `${s.search.text}${text}`.slice(0, MAX_SEARCH); },
         refresh() { this.bottom = ` / ${s.search.text}▌`; },
       };
       s.search.editing = true;
@@ -364,8 +366,8 @@ export function makeScreen({
         s.search = { text: '', editing: false };
         s.mode = null;
       } else if (key === 'backspace') s.search.text = [...s.search.text].slice(0, -1).join('');
-      else if (key === 'space') s.search.text += ' ';
-      else if ([...key].length === 1) s.search.text += key;
+      else if (key === 'space') s.search.text = `${s.search.text} `.slice(0, MAX_SEARCH);
+      else if ([...key].length === 1) s.search.text = `${s.search.text}${key}`.slice(0, MAX_SEARCH);
       return;
     }
     // the id of a row to go to

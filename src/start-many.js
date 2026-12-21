@@ -705,7 +705,14 @@ export async function startMany(plan, env, host) {
         }
       }
       // The screen of --interactive opens once every project is ready and the listener is up.
-      if (!stopping && opened.length > 0) host.screen?.open();
+      if (!stopping && opened.length > 0) {
+        try {
+          host.screen?.open();
+        } catch (err) {
+          failed = true;
+          stopAll(`error: ${err.message}`);
+        }
+      }
       const codes = await Promise.all(sessions);
       await closeListener();
       return !failed && codes.every((code) => code === 0) ? 0 : 1;

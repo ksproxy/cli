@@ -23,6 +23,9 @@ const COLOUR = /\u001b\[[0-9;]*m/g;
 // Any other control sign than a newline (and the colour codes, taken away first): the cursor may move, so no count holds.
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
+// Signs whose width on a terminal is certain: ASCII, Latin letters and the ellipsis. Any other sign (a wide one, an emoji, a
+// box drawing sign) may take another number of places than placesOf says, so a line with one cannot be counted.
+const CERTAIN = /^[\u0020-\u007e\u00a0-\u024f\u2026\n]*$/;
 
 const sizeOr = (value, fallback) => (Number.isInteger(value) && value > 0 ? value : fallback);
 
@@ -52,7 +55,7 @@ function terminalKey(stream) {
 export function rowsOf(text, columns) {
   if (!text.endsWith('\n')) return null;
   const plain = text.replace(COLOUR, '');
-  if (CONTROL.test(plain.slice(0, -1))) return null;
+  if (CONTROL.test(plain.slice(0, -1)) || !CERTAIN.test(plain)) return null;
   let rows = 0;
   for (const line of plain.slice(0, -1).split('\n')) rows += Math.max(1, Math.ceil(placesIn(line) / columns));
   return rows;
@@ -72,6 +75,8 @@ export function makeRows({
   // The screen of start --interactive, once it is open: it takes every row, as { text, started, take }; observe is told of each row.
   let sink = null;
   const views = new Map();
+  // The questions and programs that hold the terminal now (guard): what they write is not counted, so no row is rewritten.
+  let busy = 0;
 
   const placeOf = (name) => {
     const key = terminalKey(streams[name]);
@@ -102,7 +107,7 @@ export function makeRows({
   function count(name, text) {
     const place = placeOf(name);
     const rows = rowsOf(text, columnsOf(name));
-    if (rows === null) {
+    if (rows === null || busy > 0) {
       place.epoch += 1;
       return;
     }
@@ -137,10 +142,12 @@ export function makeRows({
     // (exclusive with line) is none of them.
     guard(terminal) {
       const around = (fn) => async (...args) => {
+        busy += 1;
         barrier();
         try {
           return await fn(...args);
         } finally {
+          busy -= 1;
           barrier();
         }
       };
@@ -154,7 +161,7 @@ export function makeRows({
           if (prop === 'ask' || prop === 'note') {
             return (...args) => {
               barrier();
-              return value.apply(target, args);
+              return around((...given) => value.apply(target, given))(...args);
             };
           }
           return value.bind(target);
@@ -219,7 +226,7 @@ export function makeRows({
       this.text(name, `${text}\n`);
       const place = placeOf(name);
       place.pending.set(callId, {
-        at: place.written, epoch: place.epoch, id, ts, name,
+        at: place.written, epoch: busy > 0 ? -1 : place.epoch, id, ts, name,
       });
       callIds.set(callId, place);
     },

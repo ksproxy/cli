@@ -1697,3 +1697,15 @@ test('the real program with --all-projects: one project runs elsewhere, one cann
   assert.equal(await exited, 0);
   children.delete(child);
 });
+
+test('a screen that cannot open stops every project and ends the start with an error, nothing left running', async () => {
+  const world = await makeWorld();
+  const proc = fakeProcess();
+  proc.stdout.isTTY = true;
+  const screen = {
+    targets() {}, register() {}, close() {}, open() { throw new Error('no terminal here'); },
+  };
+  const done = main(['start', '--all', '--listen', `127.0.0.1:${(await freePorts(1))[0]}`], world.env, { process: proc, screen });
+  assert.equal(await done, 1);
+  assert.ok(proc.stderr.text.includes('no terminal here'), proc.stderr.text);
+});

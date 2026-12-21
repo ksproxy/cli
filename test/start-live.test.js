@@ -37,11 +37,10 @@ test('rowsOf: one row per short line, a wrapped line by its width, an empty line
   assert.equal(rowsOf(`${'x'.repeat(25)}\nb\n`, 10), 4);
 });
 
-test('rowsOf: a wide sign takes two places, a combining mark none, colour codes none', () => {
-  assert.equal(rowsOf('日本\n', 4), 1);
-  assert.equal(rowsOf('日本語\n', 4), 2);
-  assert.equal(rowsOf('日本\n', 3), 2);
-  assert.equal(rowsOf(`${'e\u0301'.repeat(10)}\n`, 10), 1, 'a combining accent takes no place');
+test('rowsOf: a sign whose width is not certain (wide, combining, emoji, box drawing) cannot be counted; colour codes take no place', () => {
+  for (const text of ['日本', `${'e\u0301'}`, '★', '─'.repeat(5), '\u2139\ufe0f']) assert.equal(rowsOf(`${text}\n`, 10), null, text);
+  assert.equal(rowsOf(`${'é'.repeat(10)}\n`, 10), 1);
+  assert.equal(rowsOf(`${'x'.repeat(9)}…\n`, 10), 1);
   assert.equal(rowsOf(`${ESC}[32mok${ESC}[0m${'x'.repeat(8)}\n`, 10), 1, 'colour codes take no place');
   assert.equal(rowsOf(`${ESC}[32m${'x'.repeat(11)}${ESC}[0m\n`, 10), 2);
 });
@@ -439,4 +438,25 @@ test('record: tells the observer of each row, and does nothing without one', () 
   rows.record({ id: 1, said: { text: 'x' } });
   assert.deepEqual(seen, [{ id: 1, said: { text: 'x' } }]);
   assert.doesNotThrow(() => rowsOn().rows.record({ id: 2 }));
+});
+
+test('guard: a row printed while a question holds the terminal keeps its id but is never rewritten', async () => {
+  let release;
+  const waiting = new Promise((resolve) => { release = resolve; });
+  const terminal = { async exclusive(fn) { return fn(); }, async ask() { await waiting; return 'x'; } };
+  const { rows, out } = rowsOn();
+  const guarded = rows.guard(terminal);
+  const asked = guarded.exclusive(() => guarded.ask('Password: '));
+  await new Promise((resolve) => { setImmediate(resolve); });
+  rows.started('stdout', START('b1', 7));
+  rows.text('stdout', 'a later line\n');
+  const slot = rows.take('b1');
+  assert.equal(slot.id, 7);
+  const before = out.text;
+  assert.equal(slot.replace('result'), false);
+  assert.equal(out.text, before);
+  release();
+  await asked;
+  rows.started('stdout', START('b2', 8));
+  assert.equal(rows.take('b2').replace('ok'), true);
 });

@@ -14,6 +14,8 @@ export const ESC_WAIT_MS = 50;
 // The longest start of a sequence that waits for its end. A longer one is dropped, so that no sequence that never ends
 // swallows the input for ever.
 const MAX_SEQUENCE = 32;
+// The most of a paste that is kept: a secret may be long, but a paste that never ends cannot fill the memory.
+const MAX_PASTE = 70000;
 
 const NAMED = {
   '\r': 'enter',
@@ -100,7 +102,7 @@ export function readKeys(text, state = KEYS_START) {
     if (sign !== ESC) {
       const key = keyOf(sign);
       if (key !== null && !paste) keys.push(key);
-      else if (paste && sign >= ' ' && !(sign >= '\u007f' && sign <= '\u009f')) pasted += sign;
+      else if (paste && pasted.length < MAX_PASTE && sign >= ' ' && !(sign >= '\u007f' && sign <= '\u009f')) pasted += sign;
       at += sign.length;
       continue;
     }

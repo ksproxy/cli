@@ -624,7 +624,9 @@ test('the rows of the stream views count as lines of the screen too, and a call 
     callId: 'cccccccccccccccc', id: 9, text: `${PAD(9)}  x`, ts: NOW,
   });
   world.screen.state.s.rows.length = 0;
-  assert.equal(world.screen.rows.take('cccccccccccccccc'), null);
+  const gone = world.screen.rows.take('cccccccccccccccc');
+  assert.equal(gone.id, 9);
+  assert.equal(gone.replace('x'), false);
 });
 
 test('a start that is still opening: the table follows, and nothing is drawn before the screen is open', () => {
@@ -723,4 +725,11 @@ test('a question block that fails does not hold the next one', async () => {
   ready(world);
   await assert.rejects(world.screen.terminal.exclusive(() => Promise.reject(new Error('failed'))), /failed/);
   assert.equal(await world.screen.terminal.exclusive(() => 'next'), 'next');
+});
+
+test('a search is cut at 200 signs, typed or pasted', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.key('/', { paste: 'a'.repeat(300) }, 'b', 'space');
+  assert.equal(world.screen.state.s.search.text.length, 200);
 });

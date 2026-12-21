@@ -151,3 +151,8 @@ test('readKeys and flushKeys do not change the state given', () => {
 test('readKeys without a state starts from KEYS_START', () => {
   assert.deepEqual(readKeys('\u001b[A'), { keys: ['up'], state: { pending: '', paste: false, text: '' } });
 });
+
+test('readKeys: a paste that never ends keeps only its first 70000 signs', () => {
+  const read = readKeys(`\u001b[200~${'a'.repeat(80000)}`);
+  assert.equal(read.state.text.length, 70000);
+});

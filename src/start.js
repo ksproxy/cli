@@ -1125,7 +1125,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     if (stopping) return;
     stopping = true;
     // The screen of --interactive gives the terminal back first: CLOSING and the rows after it are lines on the screen.
-    host.screen?.close();
+    if (!ended) host.screen?.close();
     signals.fire();
     // A stop ends the table without a summary: every line after it is a log line. A run that ended on its own leaves it
     // to the other projects of startMany; its clean-up finishes its own part (finishTable).
@@ -1310,6 +1310,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   const announceClosing = () => {
     if (closingShown) return;
     closingShown = true;
+    if (host.several !== true) host.screen?.close();
     lifecycle({ event: 'session_closing', message: closeReason });
   };
   const announceClosed = () => {
