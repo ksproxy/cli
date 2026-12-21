@@ -1,6 +1,9 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fakeSsh } from './start-helpers.js';
 import { main } from '../src/cli.js';
 import { appendAudit } from '../src/audit.js';
 import {
@@ -42,10 +45,22 @@ test('--interactive with --log-format is a usage error, and so is a start withou
 
 test('start --interactive: the normal screen first, the full screen once ready, the terminal given back at Ctrl-C, CLOSING after it', async () => {
   const world = await makeWorld();
+  // An ssh that says a line on standard error: it is a line of the normal screen, never written by the ssh itself.
+  const noisy = path.join(world.base, 'noisy-ssh.js');
+  fs.writeFileSync(noisy, [
+    '#!/usr/bin/env node',
+    "const { spawnSync } = require('node:child_process');",
+    "if (process.argv.includes('-M')) process.stderr.write('Warning: from the ssh of web1\\n');",
+    `const done = spawnSync(process.execPath, [${JSON.stringify(fakeSsh)}, ...process.argv.slice(2)], { stdio: 'inherit' });`,
+    'process.exit(done.status);',
+    '',
+  ].join('\n'), { mode: 0o755 });
+  world.env.KSPROXY_SSH = noisy;
   const proc = terminalProcess();
   const done = main(['start', '--all', '--interactive'], world.env, { process: proc });
   await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
   assert.ok(proc.stdout.text.includes('Leave this running'));
+  assert.ok(proc.stderr.text.includes('ssh: Warning: from the ssh of web1\n'));
   assert.ok(proc.stderr.text.includes('web1'));
   appendAudit(world.auditLog, {
     ts: new Date().toISOString(), kind: 'ssh', target: 'web1', decision: 'allowed', callId: 'eeeeeeeeeeeeeeee', command: 'uptime', event: 'call_start',
