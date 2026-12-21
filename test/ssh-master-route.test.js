@@ -149,3 +149,17 @@ test('a reader ends when its file is removed, and a left-over .err file is no st
   const asked = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
   assert.ok(!asked.includes('old.sock.err'));
 });
+
+test('an open again at once ends the reader of the open before it: nothing is said twice', async () => {
+  const dir = folder();
+  const env = { ...process.env, KSPROXY_SSH: noisySsh(dir) };
+  const socket = path.join(dir, 's.sock');
+  const lines = [];
+  routeMasterStderr((line) => lines.push(line));
+  assert.equal((await openMaster({ socket, host: 'web1' }, env)).ok, true);
+  assert.equal((await openMaster({ socket, host: 'web1' }, env)).ok, true);
+  await until(() => lines.filter((line) => line === 'Timeout, server not responding').length >= 1, 'a late line');
+  routeMasterStderr(null);
+  assert.equal(lines.filter((line) => line === 'Warning: Permanently added a host').length, 2);
+  await closeMaster({ socket, host: 'web1' }, env);
+});
