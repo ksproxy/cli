@@ -36,6 +36,7 @@ import { fileURLToPath } from 'node:url';
 export const MODERN = '2026-07-28';
 const VERSION_KEY = 'io.modelcontextprotocol/protocolVersion';
 const INFO = { name: 'stand-in', version: '1.0.0' };
+const REMOVED = ['ping', 'logging/setLevel', 'notifications/roots/list_changed'];
 const KNOWN = ['initialize', 'ping', 'tools/list', 'tools/call'];
 
 export function toolList(count) {
@@ -170,8 +171,8 @@ export function createStandIn(options, io) {
       if (method === 'initialize') return legacyInitialize(id);
       if (!initialized) return error(id, -32002, 'Server not initialized');
     }
-    if (method === 'ping' && era === 'modern') return error(id, -32601, 'Method not found');
-    if (method === 'ping') return ping(id);
+    // A 2026-07-28 server has no ping, logging/setLevel or roots/list_changed: they fall to the unknown method below.
+    if (method === 'ping' && era !== 'modern') return ping(id);
     if (method === 'tools/list') {
       if (options.slowListMs) setTimeout(() => list(id, params), options.slowListMs);
       else list(id, params);
@@ -477,8 +478,8 @@ export async function startHttpStandIn(options = {}) {
     if (options.oauth !== undefined && oauthAnswer(req, plain)) return undefined;
     if (req.url !== '/mcp') return plain(404, {}, ERROR_BODY);
     if ((options.hang ?? []).includes(what)) return undefined;
-    // 2026-07-28 removed ping: such a server does not know it.
-    if (!legacy && what === 'ping') return plain(404, {}, ERROR_BODY);
+    // 2026-07-28 removed ping, logging/setLevel and notifications/roots/list_changed: such a server answers HTTP 404, as GitHub does.
+    if (!legacy && REMOVED.includes(what)) return plain(404, {}, ERROR_BODY);
     if (options.redirect) return plain(307, { location: `${base}/elsewhere` }, ERROR_BODY);
     if (req.method === 'DELETE') {
       known.delete(req.headers['mcp-session-id']);

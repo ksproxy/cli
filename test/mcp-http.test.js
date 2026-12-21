@@ -1016,3 +1016,25 @@ test('health, older era: ping, with the session renewed on a 404', { timeout: 30
   assert.equal(methodsOf(server).includes('server/discover'), true);
   assert.equal(posts(server).at(-1).message.method, 'ping');
 });
+
+test('the 2026-07-28 stand-in: ping, logging/setLevel and roots/list_changed are 404, and no session id is given; the older stand-in is as before', { timeout: 30000 }, async (t) => {
+  const modern = await serve(t, {});
+  const send = (server, method, id) => fetch(server.url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json', accept: ACCEPT, authorization: AUTH, 'mcp-protocol-version': MODERN_VERSION, 'mcp-method': method,
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0', ...(id === undefined ? {} : { id }), method, params: { _meta: MODERN_META },
+    }),
+  });
+  for (const method of ['ping', 'logging/setLevel', 'notifications/roots/list_changed']) {
+    const answer = await send(modern, method, method.startsWith('notifications/') ? undefined : 1);
+    assert.equal(answer.status, 404, method);
+  }
+  const found = await send(modern, 'server/discover', 2);
+  assert.equal(found.status, 200);
+  assert.equal(found.headers.get('mcp-session-id'), null);
+  const { client } = await open(t, { era: 'legacy' });
+  assert.equal(await client.ping(), 'up');
+});
