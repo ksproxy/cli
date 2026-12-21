@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-21
+
 ### Added
 
 - **`ksproxy start --interactive`:** a full screen for a running `start`: the targets, the log with an id on each row, and keys to search, open a row, reconnect a target and set a missing secret. It needs a terminal and refuses `--log-format`. See [docs/START-INTERACTIVE.md](docs/START-INTERACTIVE.md).
@@ -542,6 +544,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.22.0]: https://github.com/ksproxy/cli/releases/tag/v0.22.0
 [0.21.0]: https://github.com/ksproxy/cli/releases/tag/v0.21.0
 [0.20.1]: https://github.com/ksproxy/cli/releases/tag/v0.20.1
 [0.20.0]: https://github.com/ksproxy/cli/tree/v0.20.0
