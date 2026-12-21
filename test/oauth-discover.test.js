@@ -333,7 +333,7 @@ test('no request of the login follows a redirect', async () => {
   // A redirect of step 1, and of a POST.
   const moving = await mcpServer({ redirect: true });
   assert.deepEqual(await discover(moving.url, { fetchImpl: loopbackFetch }), { error: REDIRECT });
-  assert.deepEqual(await askJson(moving.url, { method: 'POST', json: { jsonrpc: '2.0', id: 1, method: 'ping' }, fetchImpl: loopbackFetch }), { error: REDIRECT });
+  assert.deepEqual(await askJson(moving.url, { method: 'POST', json: { jsonrpc: '2.0', id: 1, method: 'tools/list' }, fetchImpl: loopbackFetch }), { error: REDIRECT });
   assert.deepEqual(moving.requests().map((request) => `${request.method} ${request.path}`), ['POST /mcp', 'POST /mcp']);
 });
 
