@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closeMaster, openMaster, routeMasterStderr } from '../src/kinds/ssh/master.js';
+import {
+  closeMaster, closeStaleSockets, openMaster, routeMasterStderr,
+} from '../src/kinds/ssh/master.js';
 import { run } from '../src/exec.js';
 import { tempDir } from './temp.js';
 
@@ -36,7 +38,15 @@ function noisySsh(dir) {
   return file;
 }
 
-test('routeMasterStderr: the standard error of the ssh of a connection goes to the function, line by line, not to the terminal', async () => {
+const until = async (check, what) => {
+  const end = Date.now() + 8000;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => { setTimeout(resolve, 30); });
+  }
+};
+
+test('routeMasterStderr: the standard error of the ssh of a connection goes to the function, line by line, and the later words of the background connection too, each once', async () => {
   const dir = folder();
   const env = { ...process.env, KSPROXY_SSH: noisySsh(dir) };
   const socket = path.join(dir, 's.sock');
@@ -44,26 +54,69 @@ test('routeMasterStderr: the standard error of the ssh of a connection goes to t
   routeMasterStderr((line) => lines.push(line));
   const opened = await openMaster({ socket, host: 'web1' }, env);
   assert.equal(opened.ok, true);
-  assert.deepEqual(lines, ['Warning: Permanently added a host', '\u001b[2Jtwo']);
-  // The later line of the background connection comes too, for as long as its socket is there; an open again reads on.
+  assert.deepEqual(lines.slice(0, 2), ['Warning: Permanently added a host', '\u001b[2Jtwo']);
+  await until(() => lines.includes('Timeout, server not responding'), 'the late line');
+  await closeMaster({ socket, host: 'web1' }, env);
+  // The reader of the first connection ends with its socket; an open again says only what is new.
+  await new Promise((resolve) => { setTimeout(resolve, 1200); });
   const again = await openMaster({ socket, host: 'web1' }, env);
   assert.equal(again.ok, true);
-  const end = Date.now() + 5000;
-  while (!lines.includes('Timeout, server not responding') && Date.now() < end) await new Promise((resolve) => { setTimeout(resolve, 50); });
+  await until(() => lines.filter((line) => line === 'Timeout, server not responding').length === 2, 'the second late line');
   routeMasterStderr(null);
-  assert.equal(lines.filter((line) => line === 'Timeout, server not responding').length >= 1, true);
-  // Each start of the ssh says its lines once, whoever reads: the later reads never say a line twice.
-  const warnings = lines.filter((line) => line === 'Warning: Permanently added a host').length;
-  assert.equal(lines.filter((line) => line === '\u001b[2Jtwo').length, warnings);
+  assert.deepEqual(lines, [
+    'Warning: Permanently added a host', '\u001b[2Jtwo', 'Timeout, server not responding',
+    'Warning: Permanently added a host', '\u001b[2Jtwo', 'Timeout, server not responding',
+  ]);
   await closeMaster({ socket, host: 'web1' }, env);
 });
 
-test('without routeMasterStderr nothing is collected: the ssh keeps the terminal as before', async () => {
+test('routeMasterStderr: at most 50 lines of a connection are given, then one line says that more were not shown', async () => {
+  const dir = folder();
+  const flood = path.join(dir, 'flood-ssh.js');
+  fs.writeFileSync(flood, [
+    '#!/usr/bin/env node',
+    "const { spawnSync } = require('node:child_process');",
+    "if (process.argv.includes('-M')) process.stderr.write(`${'banner line\\n'.repeat(80)}${'x'.repeat(70000)}\\n`);",
+    `const done = spawnSync(process.execPath, [${JSON.stringify(fakeSsh)}, ...process.argv.slice(2)], { stdio: 'inherit' });`,
+    'process.exit(done.status);',
+    '',
+  ].join('\n'), { mode: 0o755 });
+  const env = { ...process.env, KSPROXY_SSH: flood };
+  const socket = path.join(dir, 's.sock');
+  const lines = [];
+  routeMasterStderr((line) => lines.push(line));
+  assert.equal((await openMaster({ socket, host: 'web1' }, env)).ok, true);
+  await closeMaster({ socket, host: 'web1' }, env);
+  await until(() => lines.includes('more lines of the ssh were not shown'), 'the end of the reader');
+  routeMasterStderr(null);
+  assert.equal(lines.length, 51);
+  assert.equal(lines.at(-1), 'more lines of the ssh were not shown');
+});
+
+test('a failed open leaves no reader and no line is lost: what the ssh said before it failed is given', async () => {
+  const dir = folder();
+  const failing = path.join(dir, 'failing-ssh.js');
+  fs.writeFileSync(failing, [
+    '#!/usr/bin/env node',
+    "if (process.argv.includes('-M')) { process.stderr.write('Permission denied (publickey)\\n'); process.exit(255); }",
+    'process.exit(0);',
+    '',
+  ].join('\n'), { mode: 0o755 });
+  const lines = [];
+  routeMasterStderr((line) => lines.push(line));
+  const opened = await openMaster({ socket: path.join(dir, 's.sock'), host: 'web1' }, { ...process.env, KSPROXY_SSH: failing });
+  routeMasterStderr(null);
+  assert.equal(opened.ok, false);
+  assert.deepEqual(lines, ['Permission denied (publickey)']);
+});
+
+test('without routeMasterStderr nothing is collected: the ssh keeps the terminal as before, and no file is made', async () => {
   const dir = folder();
   const env = { ...process.env, KSPROXY_SSH: noisySsh(dir) };
   const socket = path.join(dir, 's.sock');
   const opened = await openMaster({ socket, host: 'web1' }, env);
   assert.equal(opened.ok, true);
+  assert.equal(fs.existsSync(`${socket}.err`), false);
   await closeMaster({ socket, host: 'web1' }, env);
 });
 
@@ -77,4 +130,22 @@ test('run with inherit and stderrFile: standard error is appended to the file, s
   assert.equal((fs.statSync(file).mode & 0o777).toString(8), '600');
   const bad = await run(process.execPath, ['-e', ''], { inherit: true, stderrFile: path.join(dir, 'missing', 'err.txt') });
   assert.ok(bad.spawnError);
+});
+
+test('a reader ends when its file is removed, and a left-over .err file is no stale connection', async () => {
+  const dir = folder();
+  const log = path.join(dir, 'ssh.log');
+  const env = { ...process.env, KSPROXY_SSH: noisySsh(dir), KSPROXY_FAKE_SSH_LOG: log };
+  const socket = path.join(dir, 's.sock');
+  routeMasterStderr(() => {});
+  assert.equal((await openMaster({ socket, host: 'web1' }, env)).ok, true);
+  fs.rmSync(`${socket}.err`);
+  await new Promise((resolve) => { setTimeout(resolve, 1200); });
+  routeMasterStderr(null);
+  await closeMaster({ socket, host: 'web1' }, env);
+  fs.writeFileSync(path.join(dir, 'old.sock.err'), 'left over\n');
+  fs.rmSync(log, { force: true });
+  await closeStaleSockets(dir, env);
+  const asked = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+  assert.ok(!asked.includes('old.sock.err'));
 });

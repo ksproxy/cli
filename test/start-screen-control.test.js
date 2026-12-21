@@ -787,3 +787,26 @@ test('colours: the status of a row of the log and of the table is written in col
   plain.row(1, call(), `14:19:58  ssh   web1    ${green('ok')}          0.4s  uptime`);
   assert.ok(!plain.text().includes('\u001b[32m'));
 });
+
+test('a scope that already ended counts for nothing, and a stop that fired before the first question is not told as a wait', async () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  const told = [];
+  let later;
+  await world.screen.terminal.ctrlCCancels(async () => {
+    later = new Promise((resolve) => {
+      setTimeout(() => resolve(world.screen.terminal.ask('late: ')), 5);
+    });
+  }, { beforeBlock: () => told.push('scope') });
+  world.clock.flush();
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  world.clock.flush();
+  world.key('a', 'enter');
+  assert.deepEqual(await later, { value: 'a' });
+  assert.deepEqual(told, []);
+  const stop = new AbortController();
+  stop.abort();
+  const cancelled = await world.screen.terminal.ctrlCCancels(() => world.screen.terminal.ask('x: '), { stop: stop.signal, beforeBlock: () => told.push('aborted') });
+  assert.deepEqual(cancelled, { cancelled: true });
+  assert.deepEqual(told, []);
+});

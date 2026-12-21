@@ -221,16 +221,22 @@ export function makeScreen({
     },
     ask(prompt, options) {
       if (!showing()) return real.ask(prompt, options);
-      const scope = scopes.getStore();
-      if (scope !== undefined && !scope.told) {
+      const found = scopes.getStore();
+      // A scope that has ended (a timer made inside it, asking later) counts for nothing.
+      const scope = found?.active === true ? found : undefined;
+      const stops = [options?.stop, scope?.stop].filter((one) => one !== undefined);
+      if (scope !== undefined && !scope.told && !stops.some((one) => one.aborted)) {
         scope.told = true;
         scope.beforeBlock?.();
       }
-      const stops = [options?.stop, scope?.stop].filter((one) => one !== undefined);
       return askBottom(prompt, stops.length === 0 ? undefined : AbortSignal.any(stops));
     },
     ctrlCCancels(fn, options) {
-      return showing() ? scopes.run({ stop: options?.stop, beforeBlock: options?.beforeBlock, told: false }, fn) : real.ctrlCCancels(fn, options);
+      if (!showing()) return real.ctrlCCancels(fn, options);
+      const scope = {
+        stop: options?.stop, beforeBlock: options?.beforeBlock, told: false, active: true,
+      };
+      return Promise.resolve(scopes.run(scope, fn)).finally(() => { scope.active = false; });
     },
     lendInput(holder) {
       real?.lendInput(holder);

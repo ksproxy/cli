@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { SAFE_TOKEN, tokenizeSshCommand } from '../../allowlist.js';
 import { HOST_RE, InventoryError } from '../../checks.js';
 import { run } from '../../exec.js';
@@ -330,27 +331,54 @@ export function routeMasterStderr(fn) {
   routed = fn;
 }
 const MAX_ERROR_BYTES = 65536;
+const MAX_ERROR_LINES = 50;
 const ERROR_POLL_MS = 500;
+// How long a reader waits for the socket to appear (the open may ask a question first), more than the limit of an open.
+const SOCKET_WAIT_MS = 150000;
 const followers = new Map();
 
-// Gives each new line of the file to say, now and then every ERROR_POLL_MS while the socket exists. One reader for each file:
-// an open again of the same connection reads on from where the first one was.
+// Gives each new line of the file, from its end at this moment, to say: now and then every ERROR_POLL_MS for as long as the
+// socket exists (or until it has not come in SOCKET_WAIT_MS). At most MAX_ERROR_BYTES and MAX_ERROR_LINES of one reader are
+// given, then one line says that more were not shown: a server cannot fill the log with its banner. A reader for a file ends
+// the earlier one of that file, so an open again never says an old line twice.
 function followErrors(file, socket, say) {
-  if (followers.has(file)) {
-    followers.get(file)();
-    return;
-  }
+  followers.get(file)?.stop();
   let offset = 0;
+  try {
+    offset = fs.statSync(file).size;
+  } catch {
+    // a first open: the file is made by the ssh
+  }
+  const began = Date.now();
+  const decoder = new StringDecoder('utf8');
+  let taken = 0;
+  let lines = 0;
+  let capped = false;
   let rest = '';
+  let seen = false;
+  let timer = null;
+  const give = (line) => {
+    if (line.trim() === '') return;
+    if (lines < MAX_ERROR_LINES) {
+      lines += 1;
+      say(line.replace(/\r$/, ''));
+    } else capped = true;
+  };
+  const stop = () => {
+    clearInterval(timer);
+    if (followers.get(file) === me) followers.delete(file);
+  };
   const read = () => {
     let size;
     try {
       size = fs.statSync(file).size;
     } catch {
-      return false;
+      stop();
+      return;
     }
-    if (size > offset && offset < MAX_ERROR_BYTES) {
-      const want = Math.min(size, MAX_ERROR_BYTES) - offset;
+    if (size > offset && taken >= MAX_ERROR_BYTES) capped = true;
+    if (size > offset && taken < MAX_ERROR_BYTES) {
+      const want = Math.min(size - offset, MAX_ERROR_BYTES - taken);
       const buffer = Buffer.alloc(want);
       const fd = fs.openSync(file, 'r');
       try {
@@ -359,21 +387,22 @@ function followErrors(file, socket, say) {
         fs.closeSync(fd);
       }
       offset += want;
-      const lines = `${rest}${buffer.toString('utf8')}`.split('\n');
-      rest = lines.pop();
-      for (const line of lines) if (line.trim() !== '') say(line.replace(/\r$/, ''));
+      taken += want;
+      const parts = `${rest}${decoder.write(buffer)}`.split('\n');
+      rest = parts.pop();
+      for (const line of parts) give(line);
     }
-    return fs.existsSync(socket);
+    if (fs.existsSync(socket)) seen = true;
+    else if (seen || Date.now() - began > SOCKET_WAIT_MS) {
+      stop();
+      if (capped) say('more lines of the ssh were not shown');
+    }
   };
-  followers.set(file, read);
-  read();
-  const timer = setInterval(() => {
-    if (!read()) {
-      clearInterval(timer);
-      followers.delete(file);
-    }
-  }, ERROR_POLL_MS);
+  const me = { stop, read };
+  followers.set(file, me);
+  timer = setInterval(read, ERROR_POLL_MS);
   timer.unref();
+  return me;
 }
 
 // The open of openMaster, without the end of the login.
@@ -395,12 +424,18 @@ async function openOnce({
   }
   let sshEnv = batch ? noQuestionEnv(env) : env;
   if (password) sshEnv = askpass.env;
+  // Under start --interactive: the standard error of the ssh goes to a file that is read from now on, so that a line that comes
+  // before a question of the ssh is shown before it.
+  const follower = routed === null ? null : followErrors(`${socket}.err`, socket, routed);
   const r = await run(sshBin(env), masterArgs(socket, host, extra, {
     identityFile, options, batch, password,
   }), {
     inherit: true, stderrFile: routed === null ? undefined : `${socket}.err`, timeoutMs, env: sshEnv, signal: stops, onSpawn: askpass?.started,
   });
-  if (routed !== null) followErrors(`${socket}.err`, socket, routed);
+  if (follower !== null) {
+    follower.read();
+    if (!fs.existsSync(socket)) follower.stop();
+  }
   // With a saved password: whether the login ended during the ssh, and whether a question was open, then its end, at
   // once, so that a question still in the terminal stops with the ssh, before any clean-up.
   const ended = password && askpass.signal.aborted;
@@ -455,7 +490,7 @@ export async function closeStaleSockets(dir, env) {
     return;
   }
   for (const name of names) {
-    if (name.endsWith('.pid') || name === REVIEW_SOCKET_NAME
+    if (name.endsWith('.pid') || name.endsWith('.err') || name === REVIEW_SOCKET_NAME
       || name === CALL_SOCKET_NAME || name === CONTROL_SOCKET_NAME || name === ASK_SOCKET_NAME) continue;
     await closeMaster({ socket: path.join(dir, name), host: 'stale' }, env);
   }
