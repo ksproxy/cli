@@ -1,0 +1,415 @@
+import { sanitizeForTerminal } from '../audit.js';
+import { makeRows } from '../start-live.js';
+import { rowBox, targetBox } from './boxes.js';
+import { makeState } from './state.js';
+import { makeTerm } from './term.js';
+import {
+  boxOver, screenLines, wrapText,
+} from './view.js';
+
+// The screen of ksproxy start --interactive: it opens once start is ready (everything that start asks before it serves is
+// asked as ever, on the normal screen), takes every row that start prints from then on, and gives the terminal back on every
+// way out. See docs/START-INTERACTIVE.md. Nothing the agent sends reaches a key or a prompt: every text of a target, a
+// server or the agent is cleaned by sanitizeForTerminal before it is kept, and a row is only ever drawn through fitRow.
+
+const COLOUR = /\u001b\[[0-9;]*m/g;
+const MAX_SECRET_BYTES = 65536;
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const NOT_SET = /^([A-Za-z_][A-Za-z0-9_]*) is not set/;
+const QUIT = 'stop ksproxy and close every target? y/n';
+const BOX_WIDTH = 100;
+const PAGE = 10;
+const clean = (text) => sanitizeForTerminal(String(text ?? ''));
+const idText = (id) => String(id).padStart(5);
+const realClock = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (timer) => clearTimeout(timer) };
+
+// The variable of a secret that a target was SKIPPED for, or null: only a target that start skipped for a missing secret.
+export function secretVarOf(target) {
+  if (target === undefined || target.status !== 'SKIPPED') return null;
+  const found = NOT_SET.exec(target.reason);
+  return found !== null && NAME.test(found[1]) ? found[1] : null;
+}
+
+// The controller of the screen. proc is the real process; label what the header says of the projects; several says that
+// the names are PROJECT/TARGET; makeTerminal makes the real terminal of the questions before the screen opens;
+// term and clock are given by a test. Gives { rows, terminal, targets, register, open, close }, which start and startMany take as host.rows,
+// host.terminal and host.screen.
+export function makeScreen({
+  process: proc, env, label, several = false, clock = realClock, makeTerminal, term: given,
+}) {
+  const state = makeState({ label });
+  const { s } = state;
+  const registry = new Map();
+  const calls = new Map();
+  const buffers = { stdout: '', stderr: '' };
+  let seen = null;
+  let opened = false;
+  let closed = false;
+  let drawTimer = null;
+  let rows = null;
+  let real = null;
+  const term = given ?? makeTerm({
+    input: proc.stdin, output: proc.stderr, process: proc, clock,
+  });
+
+  const registered = (target) => registry.get(JSON.stringify(target.project ?? null));
+  state.canSecret = () => s.focus === 'table' && secretVarOf(state.selectedTarget()) !== null;
+
+  // The lines of the screen now, with the box or the question over them.
+  function compose() {
+    const size = term.size;
+    s.mode?.refresh?.();
+    let lines = screenLines(state, size);
+    if (s.mode?.type === 'box') {
+      const inner = Math.min(size.columns, BOX_WIDTH) - 4;
+      const { title, lines: raw } = s.mode.make();
+      const wrapped = raw.flatMap((line) => wrapText(line, inner));
+      const room = Math.max(1, size.rows - 4);
+      s.mode.scroll = Math.max(0, Math.min(s.mode.scroll, wrapped.length - room));
+      lines = boxOver(lines, { title, lines: wrapped, scroll: s.mode.scroll }, size);
+    }
+    return lines;
+  }
+
+  // A draw is asked for at most once for each turn of the loop: many rows in a row make one.
+  function redraw() {
+    if (closed || !opened || drawTimer !== null) return;
+    drawTimer = clock.setTimeout(() => {
+      drawTimer = null;
+      if (!closed) term.draw(compose());
+    }, 0);
+  }
+
+  const note = (text) => {
+    s.note = clean(text);
+    redraw();
+  };
+
+  // A row of the log from a line of text: a line start wrote with an id column, or a plain line that gets its own id.
+  function addLine(line, info) {
+    const text = line.replace(COLOUR, '');
+    if (info !== null) {
+      state.addRow({
+        id: info.id, text, entry: info.entry, said: info.said, project: info.project,
+      });
+      return;
+    }
+    if (text.trim() === '') return;
+    const id = rows.id();
+    state.addRow({ id, text: `${idText(id)}  ${text}`, project: null });
+  }
+
+  const sink = {
+    text(name, text, whole) {
+      const lines = `${buffers[name]}${text}`.split('\n');
+      buffers[name] = lines.pop();
+      for (const line of lines) {
+        const info = whole && seen !== null ? seen : null;
+        if (info !== null) seen = null;
+        addLine(line, info);
+      }
+      redraw();
+    },
+    started({
+      callId, id, text, ts,
+    }) {
+      const info = seen;
+      seen = null;
+      calls.set(callId, id);
+      addLine(text, info ?? { id, project: null });
+      redraw();
+      return ts;
+    },
+    take(callId) {
+      const id = calls.get(callId);
+      if (id === undefined) return null;
+      calls.delete(callId);
+      const row = state.rowOf(id);
+      if (row === undefined) return null;
+      return {
+        id,
+        ts: row.entry?.ts,
+        replace(text) {
+          const info = seen;
+          seen = null;
+          state.addRow({
+            id, text: text.replace(COLOUR, ''), entry: info?.entry ?? row.entry, said: row.said, project: row.project,
+          });
+          redraw();
+          return true;
+        },
+      };
+    },
+  };
+
+  // What start tells of each row: the table follows the entries of the targets; the row itself comes next, to text or
+  // started, which pair it with this.
+  function observe(info) {
+    if (info.entry !== undefined) state.applyEntry(info.entry, info.project);
+    seen = info.id === undefined ? null : info;
+    redraw();
+  }
+
+  rows = makeRows({
+    stdout: proc.stdout, stderr: proc.stderr, env, observe,
+  });
+
+  real = makeTerminal?.(rows) ?? null;
+
+  // The question on the bottom line, typed hidden: { value } or { cancelled: true }.
+  function askBottom(prompt, stop) {
+    if (stop?.aborted) return Promise.resolve({ cancelled: true });
+    return new Promise((resolve) => {
+      const previous = s.mode;
+      const finish = (result) => {
+        stop?.removeEventListener('abort', onStop);
+        s.mode = previous;
+        resolve(result);
+        redraw();
+      };
+      const onStop = () => finish({ cancelled: true });
+      stop?.addEventListener('abort', onStop, { once: true });
+      let value = '';
+      s.mode = {
+        type: 'prompt',
+        bottom: ` ${clean(prompt)}`,
+        key(key) {
+          if (key === 'enter') finish({ value });
+          else if (key === 'esc' || key === 'ctrl-c') finish({ cancelled: true });
+          else if (key === 'backspace') value = [...value].slice(0, -1).join('');
+          else if (key === 'space') value += ' ';
+          else if ([...key].length === 1 && Buffer.byteLength(value) + Buffer.byteLength(key) <= MAX_SECRET_BYTES) value += key;
+        },
+      };
+      redraw();
+    });
+  }
+
+  // The terminal that start asks its questions through: the real one until the screen is open, then the bottom line. One
+  // question at a time, as the real terminal holds it.
+  let tail = Promise.resolve();
+  const terminal = {
+    get canAsk() {
+      return opened ? true : real?.canAsk === true;
+    },
+    exclusive(fn, options) {
+      if (!opened) return real.exclusive(fn, options);
+      const run = tail.then(() => fn());
+      tail = run.then(() => {}, () => {});
+      return run;
+    },
+    ask(prompt, options) {
+      return opened ? askBottom(prompt, options?.stop) : real.ask(prompt, options);
+    },
+    ctrlCCancels(fn, options) {
+      return opened ? fn() : real.ctrlCCancels(fn, options);
+    },
+    lendInput(holder) {
+      real?.lendInput(holder);
+    },
+    stop() {
+      real?.stop();
+    },
+    get stopped() {
+      return real?.stopped === true;
+    },
+    note(text) {
+      if (opened) sink.text('stderr', `${text}\n`, false);
+      else real.note(text);
+    },
+  };
+
+  // The way out: the terminal is given back, then the rows go to the normal screen again.
+  function leave() {
+    if (closed) return;
+    closed = true;
+    if (drawTimer !== null) clock.clearTimeout(drawTimer);
+    drawTimer = null;
+    term.close();
+    rows.detach();
+  }
+
+  function stopNow() {
+    leave();
+    proc.emit('SIGINT');
+  }
+
+  function openBox(make) {
+    s.mode = { type: 'box', make, scroll: 0 };
+  }
+
+  const boxOfRow = (id) => () => {
+    const row = state.rowOf(id);
+    return row === undefined ? { title: String(id), lines: ['this row is no longer kept'] } : rowBox(row, { several, ruleText: registered({ project: row.project })?.ruleText });
+  };
+
+  // Reconnects a target through the handle of its start, as ksproxy reconnect does: the rows of it come through the log.
+  function reconnect(target) {
+    const reg = registered(target);
+    if (reg === undefined) {
+      note('this target cannot be reconnected now');
+      return Promise.resolve();
+    }
+    const send = (message) => {
+      if (typeof message.line === 'string') addLine(clean(message.line), null);
+      else if (typeof message.error === 'string') addLine(clean(message.error), null);
+      else if (Object.hasOwn(message, 'wait')) addLine('waiting for the passphrase of the store', null);
+      redraw();
+      return true;
+    };
+    return reg.reconnect(target.name, send).catch(() => note('the reconnect failed'));
+  }
+
+  async function secretFlow(target) {
+    const name = secretVarOf(target);
+    const answer = await askBottom(`${name} (typed hidden): `);
+    if (answer.cancelled || answer.value === undefined || answer.value === '') {
+      note('nothing changed');
+      return;
+    }
+    const written = await registered(target).vault.write('secret', name, answer.value);
+    answer.value = '';
+    if (written.error) {
+      note(written.error);
+      return;
+    }
+    note(`remembered ${name}`);
+    await reconnect(target);
+  }
+
+  function inTable(key) {
+    const target = state.selectedTarget();
+    if (key === 'up') state.moveTable(-1);
+    else if (key === 'down') state.moveTable(1);
+    else if (target === undefined) return;
+    else if (key === 'v') openBox(() => targetBox(target, registered(target)?.item(target.name) ?? null));
+    else if (key === 'r') {
+      if (target.status === 'UP') {
+        s.mode = {
+          type: 'confirm', bottom: ` ${target.name} is up: reconnect? y/n`, yes: () => reconnect(target),
+        };
+      } else reconnect(target);
+    } else if (key === 's' && secretVarOf(target) !== null) secretFlow(target);
+  }
+
+  function inLog(key) {
+    const row = state.selectedRow();
+    if (key === 'up') state.moveLog(-1);
+    else if (key === 'down') state.moveLog(1);
+    else if (key === 'pageup') state.moveLog(-PAGE);
+    else if (key === 'pagedown') state.moveLog(PAGE);
+    else if (key === 'home') state.moveLog(-Infinity);
+    else if (key === 'end') state.setFollow(true);
+    else if (key === 'f') state.setFollow(!s.follow);
+    else if (key === 'v' && row !== undefined) openBox(boxOfRow(row.id));
+    else if (key === '/') {
+      s.mode = {
+        type: 'search', refresh() { this.bottom = ` / ${s.search.text}▌`; },
+      };
+      s.search.editing = true;
+    } else if (key === 'g') {
+      s.mode = {
+        type: 'id', text: '', refresh() { this.bottom = ` id: ${this.text}▌`; },
+      };
+    } else if (key === 'esc' && s.search.text !== '') s.search.text = '';
+  }
+
+  function goToId(text) {
+    const id = Number(text);
+    if (text === '') return;
+    if (id > s.newest) note(`no id ${id} yet`);
+    else if (s.rows.length > 0 && id < s.rows[0].id) note(`id ${id} is no longer kept`);
+    else if (!state.selectId(id)) note(`no row with id ${id} in this list`);
+  }
+
+  function inMode(mode, key) {
+    if (mode.type === 'prompt') {
+      mode.key(key);
+      return;
+    }
+    if (mode.type === 'confirm') {
+      s.mode = null;
+      if (key === 'y') mode.yes();
+      return;
+    }
+    if (mode.type === 'box') {
+      if (key === 'esc') s.mode = null;
+      else if (key === 'up') mode.scroll = Math.max(0, mode.scroll - 1);
+      else if (key === 'down') mode.scroll += 1;
+      else if (key === 'pageup') mode.scroll = Math.max(0, mode.scroll - PAGE);
+      else if (key === 'pagedown') mode.scroll += PAGE;
+      return;
+    }
+    if (mode.type === 'search') {
+      if (key === 'enter') {
+        s.search.editing = false;
+        s.mode = null;
+      } else if (key === 'esc') {
+        s.search = { text: '', editing: false };
+        s.mode = null;
+      } else if (key === 'backspace') s.search.text = [...s.search.text].slice(0, -1).join('');
+      else if (key === 'space') s.search.text += ' ';
+      else if ([...key].length === 1) s.search.text += key;
+      return;
+    }
+    // the id of a row to go to
+    if (key === 'enter') {
+      s.mode = null;
+      goToId(mode.text);
+    } else if (key === 'esc') s.mode = null;
+    else if (key === 'backspace') mode.text = mode.text.slice(0, -1);
+    else if (/^[0-9]$/.test(key) && mode.text.length < 9) mode.text += key;
+  }
+
+  function onKey(key) {
+    if (key === 'ctrl-c') {
+      stopNow();
+      return;
+    }
+    s.note = '';
+    if (s.mode !== null) inMode(s.mode, key);
+    else if (key === 'q') s.mode = { type: 'confirm', bottom: ` ${QUIT}`, yes: stopNow };
+    else if (key === 't') state.toggleTable();
+    else if (key === 'tab') state.focusNext();
+    else if (s.focus === 'table') inTable(key);
+    else inLog(key);
+    redraw();
+  }
+
+  function open() {
+    if (opened || closed) return;
+    opened = true;
+    try {
+      term.open({
+        onKey,
+        onResize: () => redraw(),
+        onSignal: () => stopNow(),
+        onEnd: (reason) => {
+          leave();
+          if (typeof reason !== 'string' || reason === 'input ended') proc.emit('SIGHUP');
+        },
+      });
+    } catch (err) {
+      opened = false;
+      closed = true;
+      throw err;
+    }
+    rows.attach(sink);
+    redraw();
+  }
+
+  return {
+    rows,
+    terminal,
+    state,
+    targets: (list) => state.setTargets(list),
+    register(info) {
+      registry.set(JSON.stringify(info.project ?? null), info);
+    },
+    open,
+    close: leave,
+    get isOpen() {
+      return opened && !closed;
+    },
+  };
+}

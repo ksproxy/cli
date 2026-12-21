@@ -59,11 +59,12 @@ export const COMMANDS = Object.freeze([
     examples: ['ksproxy init', 'ksproxy init --project billing'],
   }),
   command('start', 'Run', 'start',
-    'start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--view] [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...',
+    'start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--view] [--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...',
     'Opens the targets you pick and stays in the foreground, so your agent can use them.', {
       options: [
         option('--all', 'Open every target, without the picker.'),
         option('-v, --verbose', 'Show more lines while it runs.'),
+        option('--interactive', 'Show a full screen: the targets, and the log with an id on each row. Needs a terminal; not with --log-format.'),
         option('--view', 'Print the address of a read-only page for your browser: the targets, the logs and the names of the secrets.'),
         PROJECT_OPTION,
         option('--extra-ca-file FILE', 'Trust the certificates in FILE too. You can give it more than once.'),

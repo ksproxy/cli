@@ -1,0 +1,62 @@
+import { logFields, ruleShown, sanitizeForTerminal } from '../audit.js';
+import { fieldsOf, rulesOf } from './fields.js';
+
+// The text of the two boxes of the screen of ksproxy start --interactive, as lines { title, lines }: the box of a row of the
+// log (v in the log) and the box of a target (v in the table). Every text is cleaned here. A box shows never the answer of
+// a call (the log does not keep it), never a connection and never a secret.
+
+const clean = (text) => sanitizeForTerminal(String(text ?? ''));
+const bytes = (value) => (Number.isFinite(value) ? `${value}B` : null);
+
+// "name: value" lines, empty values left out.
+const field = (name, value) => (value === null || value === undefined || value === '' ? [] : [`${name}: ${clean(value)}`]);
+
+// The box of a row: its id, time, kind and name as the title; for a call its status (word, exit code, duration), command,
+// rule, review reason, refusal reason and sizes; for any other row its whole text. A STARTED row shows what it has so far.
+export function rowBox(row, { several = false, ruleText } = {}) {
+  const source = row.entry ?? (row.said === undefined ? null : row.said);
+  const fields = source === null ? null : logFields(source, {
+    project: row.project, several, plain: true, said: row.entry === undefined, ruleText,
+  });
+  const title = fields === null ? `${row.id}` : `${row.id}  ${fields.time}  ${fields.kind}  ${fields.name}`;
+  const entry = row.entry;
+  const isCall = entry !== undefined && (entry.event === undefined || entry.event === 'call' || entry.event === 'call_start');
+  if (!isCall) return { title, lines: [clean(row.text).trim()] };
+  const exit = entry.event === 'call_start' || entry.exitCode === undefined || entry.exitCode === null ? null : `exit ${clean(entry.exitCode)}`;
+  const status = [fields.status, exit, fields.duration === '' ? null : fields.duration].filter((part) => part !== null && part !== '').join(', ');
+  const review = entry.review !== null && typeof entry.review === 'object' ? clean(entry.review.reason ?? 'model approved') : null;
+  const sizes = [bytes(entry.stdoutBytes) && `out ${bytes(entry.stdoutBytes)}`, bytes(entry.stderrBytes) && `err ${bytes(entry.stderrBytes)}`].filter(Boolean).join(', ');
+  const rule = ruleShown(entry, ruleText);
+  return {
+    title,
+    lines: [
+      ...field('status', status),
+      ...field('command', fields.command),
+      ...field('rule', rule),
+      ...field('review', review),
+      ...field('reason', entry.decision === 'refused' ? entry.reason : null),
+      ...field('size', sizes),
+    ],
+  };
+}
+
+// The box of a target of the table: its status and the reason of it, the description, what it allows, the fields that the
+// web page shows for it, and its allow and block rules as texts. item is { kind, target, raw } or null for a target that
+// is not known any more.
+export function targetBox(target, item) {
+  const lines = [
+    ...field('status', target.status ?? 'not opened'),
+    ...field('reason', target.reason),
+    ...field('description', target.description),
+    ...field('allowed', target.count),
+  ];
+  if (item !== null) {
+    for (const { name, value } of fieldsOf({ ...item, forward: undefined })) lines.push(...field(name, value));
+    const rules = rulesOf({ ...item, forward: undefined });
+    if (rules !== null) {
+      lines.push('', 'allow:', ...rules.allow.map((rule) => `  ${clean(rule)}`));
+      lines.push('block:', ...(rules.block.length === 0 ? ['  none'] : rules.block.map((rule) => `  ${clean(rule)}`)));
+    }
+  }
+  return { title: `${target.kind}  ${target.name}`, lines };
+}

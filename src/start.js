@@ -48,6 +48,7 @@ import {
 import { startReviewServer } from './review.js';
 import { secretSources } from './secret-sources.js';
 import { checkbox } from './select.js';
+import { makeRows } from './start-live.js';
 import { makeStartTable, shownDescription } from './start-table.js';
 import {
   clearSession, liveSession, processStartTime, writeSession,
@@ -1082,6 +1083,9 @@ export async function start(options, startEnv = process.env, host = {}) {
   // startMany: several, and logNames, the chosen targets of every project of the start, known before any of them
   // starts; a start of its own sets the names of its own targets once it has chosen them (setNames, in the run).
   const ownProject = projectOf(startEnv);
+  // The rows of this start process: the ids, and the STARTED rows that become their result (src/start-live.js); startMany
+  // makes one for all its projects.
+  const rows = host.rows ?? makeRows({ stdout: proc.stdout, stderr: proc.stderr, env: startEnv });
   const printer = makeLogPrinter({
     format: options?.logFormat ?? DEFAULT_FORMAT, project: ownProject, several: host.several === true, verbose, ruleText: ruleLookup(startEnv),
   });
@@ -1110,7 +1114,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   const signals = stopSignals();
   // The terminal of the questions: startMany gives the one its projects share, else this start makes its own. A stop
   // tells it, so that nothing is asked after it.
-  const terminal = host.terminal ?? makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
+  const terminal = host.terminal ?? rows.guard(makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc }));
   // ended is true when the run ended on its own and only its clean-up asks the stop: the terminal, which startMany shares,
   // is not stopped then, so another project at a question hears its own stop before that question ends. host.ended,
   // which only startMany gives, is called then, before the clean-up runs, so that every other project stops at once. It
@@ -1120,6 +1124,8 @@ export async function start(options, startEnv = process.env, host = {}) {
     if (reason !== undefined && closeReason === null) closeReason = reason;
     if (stopping) return;
     stopping = true;
+    // The screen of --interactive gives the terminal back first: CLOSING and the rows after it are lines on the screen.
+    host.screen?.close();
     signals.fire();
     // A stop ends the table without a summary: every line after it is a log line. A run that ended on its own leaves it
     // to the other projects of startMany; its clean-up finishes its own part (finishTable).
@@ -1135,17 +1141,25 @@ export async function start(options, startEnv = process.env, host = {}) {
   // A write that throws stops the run: its output is closed. A log line, whole true, goes to the stream as one whole
   // line: to a LineStream of startMany through its writeWhole, past the prefix of the project, as the line names the
   // project itself; any other line gets the prefix.
-  const write = (name, text, whole = false) => {
-    if (!alive[name]) return;
+  // The stream that a line is written through, and whose width and colour it takes: the stream of the process, or, for a
+  // start of a plain process, the one of the rows, which counts what is written to it. A stream of startMany (a LineStream)
+  // already writes through the rows of startMany.
+  const shaped = (name) => (typeof proc[name].writeWhole === 'function' ? proc[name] : rows.stream(name));
+  // fn runs unless the stream is closed; a throw closes it and stops the run. Gives what fn gave, else false.
+  const attempt = (name, fn) => {
+    if (!alive[name]) return false;
     try {
-      const stream = proc[name];
-      if (whole && stream.writeWhole !== undefined) stream.writeWhole(text);
-      else stream.write(text);
+      return fn();
     } catch {
       alive[name] = false;
       requestStop('output closed');
+      return false;
     }
   };
+  const write = (name, text, whole = false) => attempt(name, () => {
+    if (whole) rows.text(name, text);
+    else shaped(name).write(text);
+  });
   const say = (text) => write('stderr', `${text}\n`);
   const out = (text) => write('stdout', text);
   // The lines of this project are rows of the table while it runs and until this project has opened its targets; with
@@ -1163,8 +1177,12 @@ export async function start(options, startEnv = process.env, host = {}) {
     const said = { kind: kind.label, target: t.name, text };
     const ts = new Date().toISOString();
     host.said?.({ ts, ...said });
-    const width = how?.output === true && table?.running === true ? logOptionsFor(proc.stderr, env).width : undefined;
-    const line = tableRows() ? table.said(said, { project: ownProject, width }) : printer.said({ ts, ...said }, { width });
+    const width = how?.output === true && table?.running === true ? logOptionsFor(shaped('stderr'), env).width : undefined;
+    const id = tableRows() ? undefined : rows.id();
+    const line = id === undefined
+      ? table.said(said, { project: ownProject, width })
+      : printer.said({ ts, ...said }, { width, id, showId: rows.isTerminal('stderr') });
+    if (id !== undefined) rows.record({ id, said: { ts, ...said }, project: ownProject });
     write('stderr', `${line}\n`, true);
   };
 
@@ -1255,12 +1273,18 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
   // The line of an entry, as wide and coloured as the stream it goes to allows, read for each line: a row of the table
   // while it runs, for a line of a target, else a log line.
-  const show = (full, stream = 'stderr') => {
-    const shape = logOptionsFor(proc[stream], env);
-    const line = tableRows() && TABLE_EVENTS.has(full.event)
+  const show = (full, stream = 'stderr', given) => {
+    const shape = logOptionsFor(shaped(stream), env);
+    const asRow = tableRows() && TABLE_EVENTS.has(full.event);
+    const id = asRow ? undefined : given ?? rows.id();
+    const line = asRow
       ? table.row(full, { project: ownProject, ...shape })
-      : printer.line(full, shape);
-    if (line !== null) write(stream, `${line}\n`, true);
+      : printer.line(full, { ...shape, id, showId: rows.isTerminal(stream) });
+    if (line === null) return;
+    rows.record({
+      id, entry: full, project: ownProject, stream,
+    });
+    write(stream, `${line}\n`, true);
   };
   // The OPENING entry goes to the log file only: its line on the screen is the one of openTarget's opening.
   const lifecycle = (entry, stream = 'stderr') => {
@@ -1301,16 +1325,47 @@ export async function start(options, startEnv = process.env, host = {}) {
     });
   };
 
+  // The STARTED row of a call, at once on a terminal and in no other output: it takes an id that the row of the result
+  // keeps, and the row of the result takes its place when that is sure.
+  const showStarted = (entry) => {
+    if (!rows.isTerminal('stdout') || options?.logFormat?.json === true || typeof entry.callId !== 'string') return;
+    const id = rows.id();
+    const text = printer.line(entry, { ...logOptionsFor(shaped('stdout'), env), id, showId: true });
+    rows.record({
+      id, entry, project: ownProject, stream: 'stdout',
+    });
+    attempt('stdout', () => rows.started('stdout', {
+      callId: entry.callId, id, text, ts: entry.ts,
+    }));
+  };
+  // The result of a call: in the place of its STARTED row, with the time of its start, when that is sure; else a new
+  // row with the id of the call.
+  const showResult = (entry) => {
+    const slot = typeof entry.callId === 'string' ? rows.take(entry.callId) : null;
+    if (slot === null) {
+      show(entry, 'stdout');
+      return;
+    }
+    const text = printer.line({ ...entry, ts: slot.ts }, { ...logOptionsFor(shaped('stdout'), env), id: slot.id, showId: true });
+    rows.record({
+      id: slot.id, entry, project: ownProject, stream: 'stdout',
+    });
+    if (alive.stdout && !attempt('stdout', () => slot.replace(text))) show(entry, 'stdout', slot.id);
+  };
   const onEntry = (entry) => {
     if (entry.event === 'list') {
       show(entry, 'stdout');
+      return;
+    }
+    if (entry.event === 'call_start') {
+      showStarted(entry);
       return;
     }
     if (entry.event !== undefined && entry.event !== 'call') return;
     if (entry.decision === 'refused') counts.denied += 1;
     else if ((entry.spawnError ?? null) !== null || entry.timedOut === true || entry.exitCode !== 0) counts.failed += 1;
     else counts.ok += 1;
-    show(entry, 'stdout');
+    showResult(entry);
   };
 
   // One opened target of a kind that has close, bounded by the kind's closeMs unless host.limits names the kind's closeLimit.
@@ -1703,6 +1758,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     // The widths of the log lines: the names that startMany gave stay, else those of the targets chosen here.
     if (host.logNames === undefined) printer.setNames(chosenNames(project, selection));
     if (tabled && table === null) table = makeStartTable({ targets: chosenNames(project, selection), projects: [project] });
+    host.screen?.targets(chosenNames(project, selection));
     // Every other inventory file is read once, before any target opens: for the files that hold credentials in each of
     // them, and with every other live session for the ports.
     const inventories = otherInventories(env);
@@ -1940,7 +1996,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         env, sessionDir, terminal, selection, routes, clusters: clustersOf(inventory, routes),
       });
       askpassRun = await askpassStart;
-      const header = table?.header(logOptionsFor(proc.stderr, env)) ?? null;
+      const header = table?.header(logOptionsFor(shaped('stderr'), env)) ?? null;
       if (header !== null) write('stderr', `${header}\n`, true);
       for (const slot of slots) {
         if (stopping) break;
@@ -2563,10 +2619,23 @@ export async function start(options, startEnv = process.env, host = {}) {
       };
       // The control socket of the owner's reconnect requests, once the session is ready. When it cannot be opened, start
       // says so and runs on without it.
+      // The screen of --interactive reconnects through the same handle, and reads the validated target of a slot to show it.
+      host.screen?.register({
+        project: ownProject,
+        reconnect: reconnectRequest,
+        vault,
+        ruleText: ruleLookup(startEnv),
+        item: (name) => {
+          const slot = byName.get(name);
+          return slot === undefined ? null : { kind: slot.kind.key, target: slot.target, raw: slot.target };
+        },
+      });
       controlStart = Promise.resolve().then(() => openControl({ socket: controlSocketPath(env), handle: reconnectRequest }));
       if (!(await controlStart.then(() => true, () => false))) say(CONTROL_OFF);
       // startMany starts its listener once every session it runs has come this far, its last lines printed.
       await lastLines;
+      // A start of its own opens the screen of --interactive now; startMany opens it once every project is ready.
+      if (host.everyReady === undefined) host.screen?.open();
       if (host.ready !== undefined) host.ready();
       await stopRequested;
       announceClosing();

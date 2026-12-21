@@ -362,7 +362,7 @@ export function plainAscii(text) {
 // event field plays no part in it, and an entry that names the event said gives null as any other unknown event.
 // ruleText finds the text of the rule of a newer line, with verbose (ruleShown).
 export function logFields(entry, {
-  project = null, several = false, verbose = false, said = false, plain = false, ruleText,
+  project = null, several = false, verbose = false, said = false, plain = false, ruleText, id,
 } = {}) {
   const columns = said ? saidColumns(entry) : entryColumns(entry, verbose, plain, ruleText);
   if (columns === null) return null;
@@ -371,6 +371,7 @@ export function logFields(entry, {
   let name = target;
   if (several) name = columns.ofTarget && target !== '' ? `${owner}/${target}` : owner;
   return {
+    ...(id === undefined ? {} : { id: String(id) }),
     time: clock(entry.ts),
     date: day(entry.ts),
     kind: columns.kind,

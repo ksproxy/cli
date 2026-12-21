@@ -37,6 +37,7 @@ import {
 } from './projects.js';
 import { BIN_PATH, start, withoutVariables } from './start.js';
 import { startMany } from './start-many.js';
+import { makeScreen } from './start-screen/index.js';
 import { makeTerminal } from './terminal.js';
 import { vaultAccess } from './vault-access.js';
 import {
@@ -52,6 +53,7 @@ const PROJECT_USAGE = '[--project NAME]';
 const EXTRA_CA_USAGE = '[--extra-ca-file FILE]...';
 const DESCRIPTION_INDENT = ' '.repeat(44);
 const ALL_PROJECTS = '--all-projects';
+const INTERACTIVE_NEEDS_TERMINAL = '--interactive needs a terminal';
 // The lines of the usage that name what start can do beyond one project: several projects, every one, and the listener.
 const START_MANY_USAGE = `${'  start ... --project a,b'.padEnd(DESCRIPTION_INDENT.length)}run several projects in one start`;
 const START_EVERY_USAGE = `${`  start ... ${ALL_PROJECTS}`.padEnd(DESCRIPTION_INDENT.length)}run every project in one start`;
@@ -78,7 +80,7 @@ const ALL_AND_ONE = `${ALL_PROJECTS} and --project cannot be given together`;
 function startUsage() {
   const shown = flaggedKinds().map((kind, i) => ({ brokered: kind.brokered === true, text: `[--${kind.flag} ${i % 2 === 0 ? 'a,b' : 'x,y'}]` }));
   const first = shown.filter((s) => !s.brokered).map((s) => s.text);
-  const lines = [`  start ${[...first, '[--all]', '[-v|--verbose]', '[--view]'].join(' ')}`];
+  const lines = [`  start ${[...first, '[--all]', '[-v|--verbose]', '[--view]', '[--interactive]'].join(' ')}`];
   let line = '';
   for (const text of [...shown.filter((s) => s.brokered).map((s) => s.text), `[--${FORWARD_KEY} a,b]`, PROJECT_USAGE, EXTRA_CA_USAGE]) {
     if (line !== '' && START_INDENT.length + line.length + 1 + text.length > USAGE_WIDTH) {
@@ -277,6 +279,10 @@ function parseStartArgs(args, count, command = 'start') {
       options.web = true;
       continue;
     }
+    if (arg === '--interactive' && command === 'start') {
+      options.interactive = true;
+      continue;
+    }
     if (arg === '--new-token') {
       newToken = true;
       continue;
@@ -324,6 +330,7 @@ function parseStartArgs(args, count, command = 'start') {
     options[key] = [...(options[key] ?? []), ...names];
   }
   const { '--tls-cert': cert, '--tls-key': key } = files;
+  if (options.interactive === true && options.logFormat !== undefined) return { error: '--interactive cannot be used with --log-format' };
   if (listen.length === 0 && (newToken || cert !== null || key !== null)) {
     return { error: '--new-token, --tls-cert and --tls-key work only with --listen' };
   }
@@ -720,14 +727,31 @@ export async function main(argv, env = process.env, host = {}) {
         ctx.err(WEB_NEEDS_TERMINAL);
         return 1;
       }
-      // One project without --listen runs exactly as before, with the files of --extra-ca-file; anything more, and
-      // --all-projects always, runs through startMany.
-      if (taken.projects.length === 1 && parsed.listen.length === 0) {
-        return start(parsed.options, projectEnv, { ...host, extraCaFiles: parsed.extraCaFiles });
+      // The screen of --interactive needs a terminal on standard input and error: it is the one place that shows the rows.
+      let screen = null;
+      if (parsed.options.interactive === true) {
+        if (proc.stdin.isTTY !== true || proc.stderr.isTTY !== true || env.TERM === 'dumb') return usageError(ctx, INTERACTIVE_NEEDS_TERMINAL);
+        screen = makeScreen({
+          process: proc,
+          env,
+          label: taken.allProjects || taken.projects.length > 1 ? 'all projects' : (taken.projects[0] ?? PROJECT_DEFAULT),
+          several: taken.allProjects === true || taken.projects.length > 1,
+          makeTerminal: (rows) => rows.guard(makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc })),
+        });
       }
-      const chosen = projectsOf(taken, env, ctx);
-      if (chosen.code !== undefined) return chosen.code;
-      return startMany({ ...chosen, ...parsed }, withProject(env, null), { ...host, process: proc });
+      const withScreen = screen === null ? host : { ...host, screen, rows: screen.rows, terminal: screen.terminal };
+      try {
+        // One project without --listen runs exactly as before, with the files of --extra-ca-file; anything more, and
+        // --all-projects always, runs through startMany.
+        if (taken.projects.length === 1 && parsed.listen.length === 0) {
+          return await start(parsed.options, projectEnv, { ...withScreen, extraCaFiles: parsed.extraCaFiles });
+        }
+        const chosen = projectsOf(taken, env, ctx);
+        if (chosen.code !== undefined) return chosen.code;
+        return await startMany({ ...chosen, ...parsed }, withProject(env, null), { ...withScreen, process: proc });
+      } finally {
+        screen?.close();
+      }
     }
     case 'doctor': {
       const parsed = parseStartArgs(taken.rest, projectCount(taken), command);

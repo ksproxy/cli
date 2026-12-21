@@ -17,6 +17,7 @@ import { checkbox } from './select.js';
 import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
 import { makeTestRouter } from './rule-tester.js';
+import { makeRows } from './start-live.js';
 import { makeStartTable } from './start-table.js';
 import {
   chooseTargets, chosenNames, namesByKind, openWebPage, start, trustCas, withoutVariables,
@@ -315,7 +316,21 @@ async function chooseAll(entries, options, proc, pick, label, leaveOut) {
 // that was skipped or left out does not count, but one at least must have opened a target or a port of the owner.
 export async function startMany(plan, env, host) {
   const { options, listen, everyProject = false } = plan;
-  const { process: proc } = host;
+  const { process: real } = host;
+  // The rows of this start process (src/start-live.js): every write to the terminal goes through it, so that it can count
+  // the rows on the screen, and every project shares its counter of ids.
+  const rows = host.rows ?? makeRows({ stdout: real.stdout, stderr: real.stderr, env });
+  const proc = {
+    stdin: real.stdin,
+    pid: real.pid,
+    execPath: real.execPath,
+    stdout: rows.stream('stdout'),
+    stderr: rows.stream('stderr'),
+    on: (...args) => real.on(...args),
+    once: (...args) => real.once(...args),
+    off: (...args) => real.off(...args),
+    emit: (...args) => real.emit(...args),
+  };
   const now = host.now ?? (() => new Date());
   const limits = { warnMs: DAY_MS, ...host.limits };
   const pick = host.checkbox ?? ((request) => checkbox({
@@ -412,7 +427,7 @@ export async function startMany(plan, env, host) {
     // as a LineStream would hold a question that has no line end; and the passphrase of the store asked once. A command
     // and a keychain program get no credential variable of any valid inventory file, of these projects or of another.
     const allCredentials = inventories.flatMap((inventory) => credentialVariables(inventory));
-    const sharedTerminal = makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
+    const sharedTerminal = host.terminal ?? rows.guard(makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc }));
     const sharedVault = vaultAccess({
       env: withoutVariables(env, [...allCredentials, ...everyCredential(env)]), terminal: sharedTerminal,
     });
@@ -627,6 +642,7 @@ export async function startMany(plan, env, host) {
           extraCaFiles: plan.extraCaFiles,
           extraCaResult: trusted.result,
           terminal: sharedTerminal,
+          rows,
           vault: sharedVault,
           terminalLabel: label(project),
           several,
@@ -688,6 +704,8 @@ export async function startMany(plan, env, host) {
           stopAll(NO_LISTENER);
         }
       }
+      // The screen of --interactive opens once every project is ready and the listener is up.
+      if (!stopping && opened.length > 0) host.screen?.open();
       const codes = await Promise.all(sessions);
       await closeListener();
       return !failed && codes.every((code) => code === 0) ? 0 : 1;
