@@ -79,7 +79,7 @@ How to read the diagrams:
 - [src/session-tools.js](#srcsession-toolsjs)
 - [src/kinds/ssh/master.js](#srckindssshmasterjs)
 - [src/kinds/ssh/askpass.js](#srckindssshaskpassjs)
-- [src/kinds/ssh/connection-words.js](#srckindsshconnection-wordsjs)
+- [src/kinds/ssh/connection-words.js](#srckindssshconnection-wordsjs)
 - [src/kinds/ssh/login-texts.js](#srckindssshlogin-textsjs)
 - [src/kinds/ssh/password-login.js](#srckindssshpassword-loginjs)
 - [src/ssh-askpass.js](#srcssh-askpassjs)
