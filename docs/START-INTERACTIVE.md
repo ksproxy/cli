@@ -1,0 +1,118 @@
+# The screen of start --interactive
+
+One full screen for a running `ksproxy start`: its targets, its log with an id on each row, and keys to look, search and reconnect.
+
+**Contents**
+
+- [The screen](#the-screen)
+- [Keys in the table](#keys-in-the-table)
+- [Keys in the log](#keys-in-the-log)
+- [What it never shows](#what-it-never-shows)
+- [Ids and STARTED rows](#ids-and-started-rows)
+
+## The screen
+
+Start it like any `start`. It takes the other options of `start`, but not `--log-format`.
+
+```
+ksproxy start --all --interactive
+```
+
+- **Not `ksproxy --interactive`.** That is another screen, for all your projects ([INTERACTIVE.md](INTERACTIVE.md)). This one is the `start` you already run.
+- **Questions first, on the normal screen.** `start` asks which targets to open, an ssh password and a secret as ever. The screen opens once `start` is ready.
+- **Questions later, on the bottom line.** A question after that, such as the passphrase of the store, shows there. You type it hidden.
+- **Every way out gives the terminal back.** That holds for `q`, Ctrl-C, an error and a signal. After the screen closes, the closing rows print as usual.
+- **A resize redraws it.**
+- **Options.** `--all`, the kind flags, `--project`, `--all-projects`, `-v`, `--view`, `--listen`, `--extra-ca-file` and `--portforward` all work. With several projects, the log names a target as `PROJECT/TARGET`.
+
+> [!NOTE]
+> An example. Names and numbers here are made up.
+
+```
+ ksproxy  default  running  4 targets: 3 up, 1 down
+ KIND  STATUS   NAME    DESCRIPTION        ALLOWED
+ ssh   UP       web1    web servers        2 rules
+ pg    UP       db1     orders database    1 rule
+ mcp   UP       github  GitHub, one repo   12 of 41 tools
+ mcp   DOWN     wiki    team wiki          5 of 9 tools
+ ──────────────────────────────────────────────────────────────────────────────
+  117  14:19:58  ssh   web1    ok          0.4s  uptime
+  118  14:20:03  mcp   wiki    DOWN              the MCP server did not answer …
+  119  14:20:05  pg    db1     ok          1.2s  select count(*) from orders
+  120  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/err…
+> 121  14:20:10  mcp   github  STARTED           push_files
+ ──────────────────────────────────────────────────────────────────── following
+ ↑↓ select  v open  / search  g id  f follow  tab switch  t hide table  q quit
+```
+
+- **Header.** The project (or `all projects`), `running`, and the targets counted by state.
+- **Table.** The columns and texts of the table of `start`. STATUS changes in place.
+- **Log.** One row per line of `start`, newest at the bottom. A row is cut with `…` at the window width, so there is no sideways scroll. The last 5,000 rows are kept.
+- **Divider.** `following`, `paused, N new lines`, or `search "TEXT": N of M lines`.
+- **Keys bar.** It follows the part that holds the selection. `>` and reverse video mark it.
+
+| Key | What it does |
+|---|---|
+| `tab` | Move the selection between the table and the log. |
+| `t` | Hide or show the table. |
+| `q` | Ask `stop ksproxy and close every target? y/n`. `y` stops, any other key cancels. |
+| Ctrl-C | Stop at once, without asking. |
+
+## Keys in the table
+
+| Key | What it does |
+|---|---|
+| `↑` `↓` | Select a target. |
+| `r` | Reconnect it, as `ksproxy reconnect NAME` does. The row shows `OPENING`, then its new state. |
+| `s` | Set the secret it was skipped for. |
+| `v` | Open a box with the target. |
+
+- **`r` on a target that is not up** reconnects at once.
+- **`r` on an `UP` target** asks `NAME is up: reconnect? y/n` first.
+- **`s` shows only for a target `SKIPPED` for a missing secret.** It asks `VAR (typed hidden): ` on the bottom line and echoes nothing. It saves the value in the store, as `ksproxy secrets set VAR` does ([SECRETS.md](SECRETS.md)). Then it reconnects the target.
+- **The box of a target** shows its status and reason, its description and how much it allows. It also shows the names of its credential variables, its limits, and its `allow` and `block` rules as texts.
+- **Scroll the box** with `↑` `↓`. `esc` closes it.
+
+## Keys in the log
+
+| Key | What it does |
+|---|---|
+| `↑` `↓`, `PgUp` `PgDn`, `Home` | Move the selection. Going up pauses the following. |
+| `End` | Jump to the newest row and follow. |
+| `f` | Follow on or off. |
+| `v` | Open a box with the selected row. |
+| `/` | Search. |
+| `g` | Go to the row with an id. |
+| `esc` | Clear the search. |
+
+- **Following.** Off, the view stays still and the divider counts the new rows. On, it jumps to the newest row.
+- **Search.** `/ TEXT▌` shows on the bottom line. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off.
+- **In a search,** the match is highlighted and new matching rows come in live. `enter` keeps the search, so you can move and open rows in the results. `esc` clears it.
+- **Go to an id.** `g` shows `id: 57▌`. `enter` opens that row and selects it. The messages are `no id 900 yet` and `id 12 is no longer kept`. A search that hides the row gives `no row with id 12 in this list`.
+- **The box of a row** has the title `ID  TIME  KIND  NAME`. Its lines are in the table below. `↑` `↓` scroll it and `esc` closes it.
+- **A STARTED row in its box** updates when the call ends.
+- **Any other row** shows its whole text in the box.
+
+| Line of the box | What it holds |
+|---|---|
+| `status` | The word, the exit code and the duration. |
+| `command` | The whole command, wrapped. |
+| `rule` | The rule that allowed it, as `-v` shows it. |
+| `review` | The reason of a model review. |
+| `reason` | The whole reason of a refusal. |
+| `size` | The output, as `out NB, err NB`. |
+
+## What it never shows
+
+> [!IMPORTANT]
+> The screen never shows the answer of a call, because the log does not keep it. It never shows a secret, and no box shows a connection: no host, port, user, database or URL.
+>
+> The value you type for `s` never appears in a row, a box, an error or any file but the store.
+>
+> What a program or a server says, such as the reason of a `DOWN` row, shows as `start` shows it. It can name a host.
+>
+> Nothing the agent sends can reach a key or a question: every text of the agent or of a server is cleaned as the lines of `start` are.
+
+## Ids and STARTED rows
+
+The screen shows what `start` prints on a terminal. [COMMANDS.md](COMMANDS.md#ids-and-started-rows) owns the facts about ids, STARTED rows and the `{id}` field.

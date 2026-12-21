@@ -33,6 +33,7 @@ const PAGES = {
   'docs/SERVICES.md': 2,
   'docs/SQL-KINDS.md': 2,
   'docs/SESSION-AND-LOG.md': 2,
+  'docs/START-INTERACTIVE.md': 2,
   'docs/TUNNELS.md': 2,
   'docs/WEB-PAGE.md': 2,
   'docs/kinds/command.md': 2,

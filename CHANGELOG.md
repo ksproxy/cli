@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`ksproxy start --interactive`:** a full screen for a running `start`: the targets, the log with an id on each row, and keys to search, open a row, reconnect a target and set a missing secret. It needs a terminal and refuses `--log-format`. See [docs/START-INTERACTIVE.md](docs/START-INTERACTIVE.md).
+
 ### Changed
 
+- **`ksproxy start` on a terminal shows a `STARTED` row** as soon as an allowed call begins. When the call ends, the row becomes the result in place, when that is sure, and else the result is a new row with the same id.
+- **Each row that `start` prints on a terminal has an id**, a number from 1 in the first column. `--log-format` has a new field `{id}`, and a json line has the key `"id"`. Without a terminal, the lines stay as before. See [docs/COMMANDS.md](docs/COMMANDS.md#ids-and-started-rows).
 - `ksproxy start -v` also shows each request that ksproxy makes to the server of an open `mcp` target: the step, the HTTP status, the milliseconds and a fixed outcome, in the `start` terminal only. See [docs/kinds/mcp.md](docs/kinds/mcp.md#see-the-requests--v).
 
 ## [0.21.0] - 2026-12-19

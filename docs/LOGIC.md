@@ -89,6 +89,15 @@ How to read the diagrams:
 - [src/start-table.js](#srcstart-tablejs)
 - [src/start-many.js](#srcstart-manyjs)
 - [src/terminal.js](#srcterminaljs)
+- [src/start-live.js](#srcstart-livejs)
+- [src/start-screen/index.js](#srcstart-screenindexjs)
+- [src/start-screen/state.js](#srcstart-screenstatejs)
+- [src/start-screen/view.js](#srcstart-screenviewjs)
+- [src/start-screen/boxes.js](#srcstart-screenboxesjs)
+- [src/start-screen/term.js](#srcstart-screentermjs)
+- [src/start-screen/places.js](#srcstart-screenplacesjs)
+- [src/start-screen/keys.js](#srcstart-screenkeysjs)
+- [src/start-screen/fields.js](#srcstart-screenfieldsjs)
 - [src/interactive/keys.js](#srcinteractivekeysjs)
 - [src/interactive/screen.js](#srcinteractivescreenjs)
 - [src/interactive/terminals.js](#srcinteractiveterminalsjs)
@@ -2474,6 +2483,8 @@ Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of e
 
 This diagram shows how one entry is clipped and appended.
 
+`logFields` takes an optional `id` and gives it as the field `id`.
+
 ```mermaid
 flowchart TD
     W1["appendAudit of file and entry"] --> W2["clipEntry, a copy: target 64, command 2000, first 50 args at 500 each,<br/>reason 500, short 120, message 2000, description 200 characters, using clip"]
@@ -2700,6 +2711,8 @@ The lines of the live log of `ksproxy start` and of `ksproxy log`, and the lines
 The printer has three methods. `setNames(list)` gives the widths of project, target and name; before it is called they are the smallest ones: 0, 7 and 10. An item of the list is a chosen target `{ project, target }`, project `null` for the default, or a name given whole `{ name }`, such as a check of a project in `ksproxy doctor`; only targets that pass the rule for target names count, so a made-up long name of a refused call does not widen every line. `line(entry, { width, color, name })` gives the line of an entry, or `null` for an event that has no line, cut at the width and with its status coloured; `name`, when given, is the text of the name column instead of the one built from the entry, cleaned, padded unless it is the last field of the pattern, and never cut. `said({ ts, kind, target, text }, { width })` gives the line that a target says, never coloured, so a colour given to it is not used, and never cut but at `width` when one is given: `start` gives one only for a line that repeats the output of another program while the table runs (see sayAbout). A JSON line is never cut.
 
 ### parseLogFormat, the checks
+
+`id` is the first field. `line` and `said` of `makeLogPrinter` take `id` and `showId`: with `showId` the default layout gets an id column in front, set to the right in 5 places; a pattern shows the id where it names `{id}`; a json line gets the key `id` after `project`. `freezeParts` makes the frozen parts of a pattern, and `partsFor` picks the default layout with the id column when the row asks for it.
 
 ```mermaid
 flowchart TD
@@ -3437,6 +3450,8 @@ Parses the command line and runs one command (`main`), and turns its result into
 `init` makes a folder that is not there private (0700) and writes the file in it (0600); a folder that is there is left as it is, since it may belong to root. When the write is refused it says `unwritableText` of `src/inventory-access.js` and gives 1.
 
 ### main
+
+`start --interactive`, only for `start`, sets `options.interactive`. With `--log-format` it is a usage error, `--interactive cannot be used with --log-format`. Without a terminal on standard input and error, or with `TERM=dumb`, `main` prints `--interactive needs a terminal` (`INTERACTIVE_NEEDS_TERMINAL`) and gives 2. Otherwise it makes the screen with `makeScreen` of `src/start-screen/index.js`, gives it to `start` or `startMany` as `host.screen`, `host.rows` and `host.terminal`, and closes it when they return.
 
 ```mermaid
 flowchart TD
@@ -11143,6 +11158,8 @@ The run walks `KINDS` and names no kind: what is particular to a kind sits in it
 
 Three steps of the run are functions of their own, so that `ksproxy doctor` (`src/doctor.js`) opens and closes a target with the very code of `start`: `prepareTargets` checks the socket paths of a selection (diagram 2a.3), `openTarget` opens one selected target and prints its lines (diagrams 2b and 2b, continued), and `closeTarget` closes one. `start` calls them where the same code stood before, with its own `lifecycle`, its `openGuarded` and an `onOpened` that gives the slot of the target its entry, its secrets, its stop signal and its refusal, so its lines, its audit entries and their order are as before. The parts `start` gives `openTarget` come from one function, `openOptions`, the session record is written by one function, `writeSessionFiles`, and the health item of a slot is made by one function, `healthItem` (see "The slots, openOptions and writeSessionFiles"). `reconnect`, the handle of the control socket, closes one target and opens it again with them, with its credentials looked up fresh by `credentialsOf` (the values in `kept`, which the exported `keptValues` makes from the slots and the variables read at start, then the commands, then the store) and its open run by `openFresh` inside `terminal.ctrlCCancels`; the exported `storeOfReconnect` is the store as a reconnect uses it (Part 1, diagram 9.4). `reviewerKeys` keeps, by the name of each reviewer, what the lookup of start gave for its key. `healthEvery` of the environment is the time between two health rounds: `KSPROXY_HEALTH_MS`, at least 200 ms, else 30 s (Part 1, diagram 5a); `ksproxy portforward` uses it too, with `chooseTargets`, `chosenNames`, `routesOf`, `checkRouteSockets` and `withoutVariables` (see the `src/portforward-cli.js` section).
 
+Each start has the rows of `makeRows` of `src/start-live.js`, or takes `host.rows`. Every log row gets an id from `rows.id()`. On a terminal a `call_start` entry is written at once as a `STARTED` row (`showStarted`), and the result of the call takes its place when `rows.take` says that is sure, else it is a new row with the same id (`showResult`). With `--log-format json` or without a terminal there is no `STARTED` row. `host.screen` of `--interactive` is told of the chosen targets and of the reconnect handle, and opens when a start of its own is ready.
+
 ```mermaid
 flowchart TD
     N1["for each kind of KINDS, in list order"] --> N2["the selection: one list under the kind's key"]
@@ -12089,6 +12106,8 @@ A list and `--all-projects` differ in what one project can do to the others. In 
 
 This diagram shows the checks that run before any session opens. The first failure is printed on stderr and `startMany` gives 1: no session folder, socket, listener or token is touched.
 
+`startMany` makes one `makeRows` of `src/start-live.js` for all its projects, or takes `host.rows`, so that the ids have one counter, and it writes through that rows object. The shared terminal goes through `rows.guard`. With `--interactive`, `host.screen` opens once every project is ready and the listener is up.
+
 ```mermaid
 flowchart TD
     A1["startMany of plan, env without a project, host with the real process: now is host.now, else the clock,<br/>limits.warnMs is DAY_MS unless host.limits names it, pick is host.checkbox, else the checkbox picker.<br/>With --all-projects checkEveryProject takes the place of checkProjects, see the next diagram"] --> A2["checkProjects, 1, loadProjects: loadProject of each project in order, loadInventory with its own initCommand"]
@@ -12514,6 +12533,201 @@ flowchart TD
     I7 --> I8
     I8 --> I9["when it ends, and the block is not done: the listeners of the block again,<br/>data into typed and the end of input as ended"]
     I9 --> I10["OK: the answer of readHidden, or THROW its error"]
+```
+
+## src/start-live.js
+
+The rows of one `ksproxy start` on a plain terminal: the id of each row, and the rewriting of a `STARTED` row in place when its call ends. `start` of `src/start.js` and `startMany` of `src/start-many.js` only ask it; the screen of `src/start-screen/index.js` takes the rows over. `makeRows` gives `id` (one counter for the whole process, from 1), `isTerminal`, `barrier`, `attach` and `detach` for the screen, `record`, `guard`, `stream`, `text`, `started` and `take`. `rowsOf` counts the terminal rows of a text that ends in a newline, a wrapped line by its display width, and gives null when the count cannot be trusted. The helpers are private: `sizeOr` takes a positive whole size or a default, `placesIn` counts the places of a text by `placesOf` of `src/log-format.js`, and `terminalKey` names the terminal of a stream, so that stdout and stderr of one terminal share a count.
+
+```mermaid
+flowchart TD
+    R1["rowsOf of text and columns"] --> R2{"the text ends in a newline?"}
+    R2 -->|"no"| R3["null"]
+    R2 -->|"yes"| R4{"a control sign other than a colour code in it?"}
+    R4 -->|"yes"| R3
+    R4 -->|"no"| R5["each line takes the ceiling of its places over the columns, at least 1: the sum"]
+    W1["a write through stream or text"] --> W2{"the screen attached?"}
+    W2 -->|"yes"| W3["to the screen: text of the sink"]
+    W2 -->|"no"| W4["to the real stream, then count: the rows added to the terminal"]
+    W4 --> W5{"rowsOf is null?"}
+    W5 -->|"yes"| W6["barrier: every row before is final"]
+    W5 -->|"no"| W7["written grows, a STARTED row that scrolled off or is final is forgotten"]
+```
+
+```mermaid
+flowchart TD
+    S1["started of callId, id, text and ts"] --> S2{"the screen attached?"}
+    S2 -->|"yes"| S3["started of the sink"]
+    S2 -->|"no"| S4["write the row, keep its place: rows written, the epoch"]
+    T1["take of callId"] --> T2{"the screen attached?"}
+    T2 -->|"yes"| T3["take of the sink"]
+    T2 -->|"no"| T4{"a STARTED row waits for this call?"}
+    T4 -->|"no"| T5["null"]
+    T4 -->|"yes"| T6["id, ts and replace of text"]
+    T6 --> T7{"a barrier or a resize came since, or the row is off the screen?"}
+    T7 -->|"yes"| T8["replace gives false: the caller writes a new row with the same id"]
+    T7 -->|"no"| T9["cursor up, clear the row, write, cursor down: true"]
+    G1["guard of the terminal"] --> G2["ask, note and exclusive of a question make a barrier before, and exclusive after"]
+```
+
+## src/start-screen/index.js
+
+The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `open`, `close` and `isOpen`. `secretVarOf` gives the variable of a target `SKIPPED` for a missing secret, else null. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. The helpers are private: `clean` and `idText` (the id set to the right in 5 places).
+
+```mermaid
+flowchart TD
+    K1["a key from the term"] --> K2{"ctrl-c?"}
+    K2 -->|"yes"| K3["leave: the terminal given back, then SIGINT to the process"]
+    K2 -->|"no"| K4{"a mode holds the keys: prompt, confirm, box, search or id?"}
+    K4 -->|"yes"| K5["the mode takes the key"]
+    K4 -->|"no"| K6{"which key?"}
+    K6 -->|"q"| K7["confirm: stop ksproxy and close every target? y/n"]
+    K6 -->|"t or tab"| K8["hide the table, or move the selection"]
+    K6 -->|"other"| K9{"the focus?"}
+    K9 -->|"table"| K10["up, down, v, r, s"]
+    K9 -->|"log"| K11["up, down, pageup, pagedown, home, end, f, v, slash, g, esc"]
+    K5 --> K12["redraw once for this turn of the loop"]
+    K7 --> K12
+    K8 --> K12
+    K10 --> K12
+    K11 --> K12
+```
+
+```mermaid
+flowchart TD
+    SE1["s on a target"] --> SE2{"secretVarOf: SKIPPED for a variable that is not set?"}
+    SE2 -->|"no"| SE3["nothing"]
+    SE2 -->|"yes"| SE4["ask VAR typed hidden on the bottom line: nothing echoed"]
+    SE4 --> SE5{"an empty value, or cancelled?"}
+    SE5 -->|"yes"| SE6["note: nothing changed"]
+    SE5 -->|"no"| SE7["write to the store with the vault of the project"]
+    SE7 --> SE8{"an error?"}
+    SE8 -->|"yes"| SE9["note: the error, never the value"]
+    SE8 -->|"no"| SE10["note: remembered VAR, then the reconnect of the target"]
+    O1["open"] --> O2["term open with the handlers, then attach the sink: what stands on the terminal is final"]
+    O2 --> O3["a resize redraws, a signal stops, the end of input or an error closes"]
+```
+
+## src/start-screen/state.js
+
+What the screen knows and what its keys do to it, with no terminal and no timer. `makeState` gives the state `s` and `visible`, `setTargets`, `applyEntry`, `addRow`, `rowOf`, `setFollow`, `moveLog`, `moveTable`, `selectedRow`, `selectedTarget`, `selectId`, `dividerText`, `windowFor`, `focusNext` and `toggleTable`. `KEPT_ROWS` (5000) is the number of rows the log keeps; the oldest goes first. `summaryOf` gives the counts of the header, such as `4 targets: 3 up, 1 down`. The helpers are private: `clean` cleans every text with `sanitizeForTerminal` before it is kept, and `keyOf` is the key of a target, its project and name.
+
+```mermaid
+flowchart TD
+    A1["applyEntry of an entry and its project"] --> A2{"an event of a target?"}
+    A2 -->|"no"| A3["nothing"]
+    A2 -->|"yes"| A4{"opening, reconnect, up, recovered, skipped or down?"}
+    A4 -->|"yes"| A5["the status is set, up clears the reason, skipped and down keep it"]
+    A4 -->|"no: warn or review"| A6{"the target has no word beyond opening yet?"}
+    A6 -->|"yes"| A7["warn sets WARN, both set the text"]
+    A6 -->|"no"| A3
+    B1["addRow of a row"] --> B2{"its id is kept already?"}
+    B2 -->|"yes"| B3["changed in place: a STARTED row becomes its result"]
+    B2 -->|"no"| B4["pushed, the oldest dropped over KEPT_ROWS, new counted while paused"]
+```
+
+```mermaid
+flowchart TD
+    M1["moveLog by delta"] --> M2["the selection moves in the visible rows, going up pauses the following"]
+    F1["setFollow on"] --> F2["the selection to the newest row, the new count to 0"]
+    D1["dividerText"] --> D2{"a search text?"}
+    D2 -->|"yes"| D3["search TEXT: N of M lines"]
+    D2 -->|"no"| D4{"following?"}
+    D4 -->|"yes"| D5["following"]
+    D4 -->|"no"| D6["paused, N new lines"]
+    V1["visible"] --> V2["all rows, or those that hold the text in any case over the whole row"]
+```
+
+## src/start-screen/view.js
+
+The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`; `boxOver` puts a box over the screen; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE`, `BAR_TABLE_SECRET` and `BAR_LOG` are the keys bars (`s` shows only for a target skipped for a missing secret), and `REVERSE` and `RESET` the only codes a row may hold. The helpers are private: `pad`, `cutPad`, `reverse` and `highlight`, which marks the places of the search in any case.
+
+```mermaid
+flowchart TD
+    L1["screenLines of the state and the size"] --> L2["the header: project, running, the counts of the targets"]
+    L2 --> L3{"the table shown and any target?"}
+    L3 -->|"yes"| L4["tableLines: at most half the rows, then N more targets"]
+    L3 -->|"no"| L5["the divider line"]
+    L4 --> L5
+    L5 --> L6["the log window: the newest rows when following, else the selection in view, each fit to the width, the search highlighted"]
+    L6 --> L7["the divider text at the right, then the bottom line: a question, a note, or the keys bar of the focus"]
+    X1["boxOver of the base, a box and the size"] --> X2["a frame at most 100 places wide, scrolled, over the rows under the header"]
+```
+
+## src/start-screen/boxes.js
+
+The two boxes of the screen, as a title and lines. `rowBox` is the box of a row of the log: the title is the id, time, kind and name; a call shows its status (the word, the exit code and the duration), command, rule as `-v` shows it, review reason, the whole reason of a refusal and the size (`out NB, err NB`); any other row shows its whole text. It never shows the answer of a call. `targetBox` is the box of a target: its status and reason, description, how much it allows, the fields that `fieldsOf` of `src/start-screen/fields.js` gives, and its allow and block rules as texts. It never shows a connection or a secret. The helpers are private: `clean`, `bytes` and `field`, which leaves out an empty value.
+
+```mermaid
+flowchart TD
+    RB1["rowBox of a row"] --> RB2{"a call or a call start entry?"}
+    RB2 -->|"no"| RB3["the whole text of the row"]
+    RB2 -->|"yes"| RB4["status, command, rule, review, reason of a refusal, size: each left out when empty"]
+    TB1["targetBox of a target and its item"] --> TB2["status, reason, description, allowed"]
+    TB2 --> TB3{"the item is known?"}
+    TB3 -->|"yes"| TB4["the fields of fieldsOf, then allow and block from rulesOf"]
+    TB3 -->|"no"| TB5["the lines so far"]
+```
+
+## src/start-screen/term.js
+
+The full screen on one terminal. `makeTerm` gives `open`, `draw`, `close`, `state` and `size`. `open` takes the handlers `onKey`, `onResize`, `onSignal` and `onEnd`, enters the alternate screen with the cursor hidden and bracketed paste on, and sets raw mode; `draw` paints at most every `DRAW_PACE_MS` (100) and writes only the rows that changed; `close` puts back everything it changed, each step on its own, on every way out. `fitRow` cuts one row to the width, lets only the reset and reverse codes through, and cleans every other sign with `sanitizeForTerminal`, so that no text can move the cursor. A resize paints again, `SIGCONT` writes the modes again, `SIGINT` goes to `onSignal`, `SIGTERM` and `SIGHUP` end the screen. The helper `sizeOr` takes the size of the output or a default.
+
+```mermaid
+flowchart TD
+    T1["open of handlers"] --> T2["listen: input, resize, signals, exit"]
+    T2 --> T3["write the alternate screen and the modes, raw mode on, input resumed"]
+    T3 --> T4{"a step threw?"}
+    T4 -->|"yes"| T5["close, then THROW the error"]
+    T4 -->|"no"| T6["a key chunk: readKeys, each key to onKey, a waiting escape flushed after ESC_WAIT_MS"]
+    C1["close"] --> C2["listeners off, the normal screen and the cursor back, raw mode off, input paused, each step in its own try"]
+    E1["end of input, an error, SIGTERM or SIGHUP"] --> E2["close, then onEnd of the reason"]
+    D1["draw of rows"] --> D2["paint now, or after DRAW_PACE_MS: only the rows that differ, each through fitRow"]
+```
+
+## src/start-screen/places.js
+
+The places that one sign takes on the full screen. `signPlaces` gives 1 for box drawing and block elements (U+2500 to U+259F), as on every terminal, and else the places of `placesOf` of `src/log-format.js`, which counts that range as wide so that a log line is cut early, which is safe there. `src/start-screen/view.js` and `src/start-screen/term.js` count the width of a row with it.
+
+```mermaid
+flowchart TD
+    P1["signPlaces of a sign"] --> P2{"in U+2500 to U+259F?"}
+    P2 -->|"yes"| P3["1 place"]
+    P2 -->|"no"| P4["placesOf of src/log-format.js"]
+```
+
+## src/start-screen/keys.js
+
+The keys of the screen, read from what the terminal sends in raw mode: pure, and the caller keeps the state between two chunks. `readKeys` gives the keys of a chunk and the new state; a key is a name (`up`, `down`, `home`, `end`, `pageup`, `pagedown`, `enter`, `esc`, `tab`, `backspace`, `space`, `ctrl-c`) or a typed sign. `flushKeys` turns a lone waiting escape into `esc` once `ESC_WAIT_MS` (50) passed with no next sign. `KEYS_START` is the state before the first chunk. Inside a bracketed paste nothing is a key, except one Ctrl-C alone. A sequence that waits longer than 32 signs is dropped. The helpers are private: `sequenceAt` reads one escape sequence, `keyOf` one sign, and `isPrintableAscii`, `inSequence` and `isFinal` sort the signs of a sequence.
+
+```mermaid
+flowchart TD
+    K1["readKeys of text and state"] --> K2{"in a paste and the text is one Ctrl-C?"}
+    K2 -->|"yes"| K3["ctrl-c, the paste ended"]
+    K2 -->|"no"| K4["each sign: not an escape gives keyOf, an escape gives sequenceAt"]
+    K4 --> K5{"sequenceAt?"}
+    K5 -->|"waits"| K6["kept as pending, or dropped when over 32 signs"]
+    K5 -->|"a paste mark"| K7["the paste opens or closes"]
+    K5 -->|"a key or null"| K8["pushed, unless in a paste"]
+    F1["flushKeys of state"] --> F2{"pending is one escape, no paste?"}
+    F2 -->|"yes"| F3["esc"]
+    F2 -->|"no"| F4["no key, the pending dropped"]
+```
+
+## src/start-screen/fields.js
+
+A copy of the field code of the web page, until the page code moves to its own place. It says which fields of a target the box of a target may show, and never a connection: `fieldsOf` gives the shown fields of an item, in the order of the validated target, as `{ name, value }`, with `SET` for a value that is no name and a field at its default left out; `rulesOf` gives its allow and block rules as texts; `jsonOf` gives the entry as written, each key not in the lists as `HIDDEN`. `SHOWN` lists the shown fields of each kind and `EVERY_KIND` those of every kind. Of a URL only its scheme shows, as `tls`. The helpers are private: `isText`, `own`, `asSet`, `withJson`, `takeKeys`, `hide`, `textOrHidden`, `asText`, `asParts`, `fromEnvJson`, `isFromEnv`, `sqlTls`, `namesTlsBesideString`, `isDefault`, `formatsOf` and `ruleText`.
+
+```mermaid
+flowchart TD
+    FI1["fieldsOf of an item"] --> FI2{"the target is valid?"}
+    FI2 -->|"no"| FI3["each field of the lists that the entry has, as SET"]
+    FI2 -->|"yes"| FI4["each field of the lists, not at its default, in the format of its kind"]
+    FI4 --> FI5["a text shows, a variable shows its name, a URL shows only its scheme as tls"]
+    JO1["jsonOf of an item"] --> JO2["each key as written: name, allow and block whole, a field of the lists in its format, every other key HIDDEN"]
+    RU1["rulesOf of an item"] --> RU2{"the target is valid?"}
+    RU2 -->|"no"| RU3["null"]
+    RU2 -->|"yes"| RU4["allow any as the line any, else each rule as a text, then block"]
 ```
 
 ## src/interactive/keys.js

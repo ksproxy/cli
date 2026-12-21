@@ -1,6 +1,6 @@
 import { StringDecoder } from 'node:string_decoder';
 import { sanitizeForTerminal } from '../audit.js';
-import { placesOf } from '../log-format.js';
+import { signPlaces } from './places.js';
 import {
   readKeys, flushKeys, KEYS_START, ESC_WAIT_MS,
 } from './keys.js';
@@ -40,7 +40,7 @@ export function fitRow(line, columns) {
       continue;
     }
     for (const sign of sanitizeForTerminal(parts[i])) {
-      places += sign === EMOJI_FORM ? 1 : placesOf(sign);
+      places += sign === EMOJI_FORM ? 1 : signPlaces(sign);
       if (places > columns) return row;
       row += sign;
     }

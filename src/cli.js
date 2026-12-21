@@ -80,9 +80,9 @@ const ALL_AND_ONE = `${ALL_PROJECTS} and --project cannot be given together`;
 function startUsage() {
   const shown = flaggedKinds().map((kind, i) => ({ brokered: kind.brokered === true, text: `[--${kind.flag} ${i % 2 === 0 ? 'a,b' : 'x,y'}]` }));
   const first = shown.filter((s) => !s.brokered).map((s) => s.text);
-  const lines = [`  start ${[...first, '[--all]', '[-v|--verbose]', '[--view]', '[--interactive]'].join(' ')}`];
+  const lines = [`  start ${[...first, '[--all]', '[-v|--verbose]', '[--view]'].join(' ')}`];
   let line = '';
-  for (const text of [...shown.filter((s) => s.brokered).map((s) => s.text), `[--${FORWARD_KEY} a,b]`, PROJECT_USAGE, EXTRA_CA_USAGE]) {
+  for (const text of ['[--interactive]', ...shown.filter((s) => s.brokered).map((s) => s.text), `[--${FORWARD_KEY} a,b]`, PROJECT_USAGE, EXTRA_CA_USAGE]) {
     if (line !== '' && START_INDENT.length + line.length + 1 + text.length > USAGE_WIDTH) {
       lines.push(START_INDENT + line);
       line = '';

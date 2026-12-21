@@ -314,6 +314,11 @@ ksproxy log --log-format json</code></pre>
  enter targets   s start   x stop   l log   d doctor   ? help   q quit</code></pre>
   </div>
   <p>More in <a href="https://github.com/ksproxy/cli/blob/main/docs/INTERACTIVE.md">the interactive screen</a>.</p>
+  <p>Or give a running <code>start</code> a full screen, with an id on each log row, search, and a reconnect key for each target:</p>
+  <div class="codeblock has-copy">
+    <pre tabindex="0"><code>ksproxy start --all --interactive</code></pre>
+  </div>
+  <p>More in <a href="https://github.com/ksproxy/cli/blob/main/docs/START-INTERACTIVE.md">the screen of start</a>.</p>
   <p>Or open a page in your browser, only on this machine. It shows the projects, the targets, the logs as they grow and the secrets by name, with the text that connects an agent. It shows no host and no secret value, and it ends with <code>start</code>:</p>
   <div class="codeblock has-copy">
     <pre tabindex="0"><code>ksproxy start --all --view</code></pre>

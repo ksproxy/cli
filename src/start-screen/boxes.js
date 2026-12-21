@@ -22,7 +22,7 @@ export function rowBox(row, { several = false, ruleText } = {}) {
   const entry = row.entry;
   const isCall = entry !== undefined && (entry.event === undefined || entry.event === 'call' || entry.event === 'call_start');
   if (!isCall) return { title, lines: [clean(row.text).trim()] };
-  const exit = entry.event === 'call_start' || entry.exitCode === undefined || entry.exitCode === null ? null : `exit ${clean(entry.exitCode)}`;
+  const exit = entry.event === 'call_start' || entry.exitCode === undefined || entry.exitCode === null || fields.status.startsWith('exit ') ? null : `exit ${clean(entry.exitCode)}`;
   const status = [fields.status, exit, fields.duration === '' ? null : fields.duration].filter((part) => part !== null && part !== '').join(', ');
   const review = entry.review !== null && typeof entry.review === 'object' ? clean(entry.review.reason ?? 'model approved') : null;
   const sizes = [bytes(entry.stdoutBytes) && `out ${bytes(entry.stdoutBytes)}`, bytes(entry.stderrBytes) && `err ${bytes(entry.stderrBytes)}`].filter(Boolean).join(', ');
@@ -51,12 +51,14 @@ export function targetBox(target, item) {
     ...field('allowed', target.count),
   ];
   if (item !== null) {
-    for (const { name, value } of fieldsOf({ ...item, forward: undefined })) lines.push(...field(name, value));
+    for (const { name, value } of fieldsOf({ ...item, forward: undefined })) {
+      if (name !== 'description') lines.push(...field(name, value));
+    }
     const rules = rulesOf({ ...item, forward: undefined });
     if (rules !== null) {
       lines.push('', 'allow:', ...rules.allow.map((rule) => `  ${clean(rule)}`));
       lines.push('block:', ...(rules.block.length === 0 ? ['  none'] : rules.block.map((rule) => `  ${clean(rule)}`)));
     }
   }
-  return { title: `${target.kind}  ${target.name}`, lines };
+  return { title: `${clean(target.kind)}  ${clean(target.name)}`, lines };
 }

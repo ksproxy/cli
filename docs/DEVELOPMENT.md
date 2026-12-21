@@ -25,6 +25,8 @@ src/kinds/<name>/index.js   one kind: ssh, kubernetes, local or one of the servi
 src/kinds/<name>/*.js       the mechanics of that kind (master.js, cluster.js, folder.js)
 src/kinds/engines/*.js      what several kinds share, such as http, command, sql, connection-string, tunnel and doctor
 src/interactive/*.js        the screen of ksproxy --interactive (see INTERACTIVE.md)
+src/start-live.js           the ids of the rows of start and the STARTED rows that become their result
+src/start-screen/*.js       the screen of ksproxy start --interactive (see START-INTERACTIVE.md)
 src/web/*.js                the web page of ksproxy start --view: process, server and state (see WEB-PAGE.md)
 src/web/page/*              the files that the browser loads
 src/*.js                    the core: inventory, start, tools, review, audit, cli

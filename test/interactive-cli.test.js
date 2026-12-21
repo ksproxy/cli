@@ -76,11 +76,11 @@ test('anything after --interactive is refused with 2, before the terminal is loo
   }
 });
 
-test('the flag counts only as the first word: start --interactive and --project shop --interactive give the errors of today', async () => {
+test('the flag counts only as the first word: start --interactive needs a terminal; --project shop --interactive and doctor --interactive give the errors of today', async () => {
   const world = await makeWorld();
   const start = await cli(['start', '--interactive'], world.env);
   assert.equal(start.code, 2);
-  assert.ok(start.stderr.startsWith('unknown option for start: --interactive\nUsage: ksproxy <command>'), start.stderr);
+  assert.ok(start.stderr.startsWith(`${NEEDS}Usage: ksproxy <command>`), start.stderr);
   const project = await cli(['--project', 'shop', '--interactive'], world.env);
   assert.equal(project.code, 2);
   assert.ok(project.stderr.startsWith('unknown command: --project\nUsage: ksproxy <command>'), project.stderr);

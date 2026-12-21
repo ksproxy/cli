@@ -108,7 +108,7 @@ export function makeState({ label }) {
     },
     // A row of the log: { id, text, entry?, said?, project }. A row that is kept already (its id) is changed in place.
     addRow(row) {
-      const own = { ...row, text: clean(row.text).replace(/\n/g, ' ') };
+      const own = { ...row, text: clean(String(row.text ?? '').replace(/\n/g, ' ')) };
       const at = s.rows.findIndex((kept) => kept.id === own.id);
       if (at !== -1) {
         s.rows[at] = { ...s.rows[at], ...own };

@@ -1,4 +1,4 @@
-import { placesOf } from '../log-format.js';
+import { signPlaces } from './places.js';
 import { summaryOf } from './state.js';
 
 // The rows of the screen of ksproxy start --interactive, from the state of state.js and the size of the terminal: pure.
@@ -17,7 +17,7 @@ const STATUS_WIDTH = 8;
 
 export function placesIn(text) {
   let places = 0;
-  for (const sign of text) places += placesOf(sign);
+  for (const sign of text) places += signPlaces(sign);
   return places;
 }
 
@@ -28,9 +28,9 @@ export function fit(text, max) {
   let kept = '';
   let places = 0;
   for (const sign of text) {
-    if (places + placesOf(sign) > max - 1) break;
+    if (places + signPlaces(sign) > max - 1) break;
     kept += sign;
-    places += placesOf(sign);
+    places += signPlaces(sign);
   }
   return `${kept}…`;
 }
@@ -41,9 +41,9 @@ function cutPad(text, width) {
   let kept = '';
   let places = 0;
   for (const sign of text) {
-    if (places + placesOf(sign) > width) break;
+    if (places + signPlaces(sign) > width) break;
     kept += sign;
-    places += placesOf(sign);
+    places += signPlaces(sign);
   }
   return pad(kept, width);
 }
@@ -130,7 +130,6 @@ export function boxOver(base, { title, lines, scroll }, { columns, rows }) {
     `${left}┌${heading}${'─'.repeat(Math.max(0, width - 2 - placesIn(heading)))}┐`,
     ...lines.slice(start, start + room).map(frame),
   ];
-  while (box.length < height - 1) box.push(frame(''));
   box.push(`${left}└${'─'.repeat(width - 2)}┘`);
   const out = [...base];
   box.forEach((line, i) => { out[1 + i] = line; });
@@ -144,7 +143,7 @@ export function wrapText(text, width) {
     let line = '';
     let places = 0;
     for (const sign of part) {
-      const size = placesOf(sign);
+      const size = signPlaces(sign);
       if (places + size > width) {
         lines.push(line);
         line = '';

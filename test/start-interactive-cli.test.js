@@ -1,0 +1,81 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { main } from '../src/cli.js';
+import { appendAudit } from '../src/audit.js';
+import {
+  cleanupAll, fakeProcess, freePorts, makeWorld, waitFor,
+} from './start-helpers.js';
+
+after(cleanupAll);
+
+const FULL = '\u001b[?1049h';
+const LEAVE = '\u001b[?1049l';
+
+// A process whose input and error are terminals: raw mode and resume are no-ops, data is what the test types.
+function terminalProcess() {
+  const proc = fakeProcess();
+  proc.stdin = Object.assign(new EventEmitter(), {
+    isTTY: true, setRawMode() {}, resume() {}, pause() {},
+  });
+  Object.assign(proc.stderr, { isTTY: true, columns: 100, rows: 20 });
+  Object.assign(proc.stdout, { isTTY: true, columns: 100, rows: 20 });
+  return proc;
+}
+
+test('--interactive with --log-format is a usage error, and so is a start without a terminal or with TERM=dumb', async () => {
+  const world = await makeWorld();
+  const flat = fakeProcess();
+  assert.equal(await main(['start', '--all', '--interactive', '--log-format', 'json'], world.env, { process: flat }), 2);
+  assert.ok(flat.stderr.text.includes('--interactive cannot be used with --log-format'));
+  const plain = fakeProcess();
+  assert.equal(await main(['start', '--all', '--interactive'], world.env, { process: plain }), 2);
+  assert.ok(plain.stderr.text.startsWith('--interactive needs a terminal\n'));
+  const dumb = terminalProcess();
+  assert.equal(await main(['start', '--all', '--interactive'], { ...world.env, TERM: 'dumb' }, { process: dumb }), 2);
+  assert.ok(dumb.stderr.text.startsWith('--interactive needs a terminal\n'));
+  assert.ok(!dumb.stderr.text.includes(FULL));
+  const help = fakeProcess();
+  await main(['--help'], world.env, { process: help });
+  assert.ok(`${help.stdout.text}${help.stderr.text}`.includes('[--interactive]'));
+});
+
+test('start --interactive: the normal screen first, the full screen once ready, the terminal given back at Ctrl-C, CLOSING after it', async () => {
+  const world = await makeWorld();
+  const proc = terminalProcess();
+  const done = main(['start', '--all', '--interactive'], world.env, { process: proc });
+  await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+  assert.ok(proc.stdout.text.includes('Leave this running'));
+  assert.ok(proc.stderr.text.includes('web1'));
+  appendAudit(world.auditLog, {
+    ts: new Date().toISOString(), kind: 'ssh', target: 'web1', decision: 'allowed', callId: 'eeeeeeeeeeeeeeee', command: 'uptime', event: 'call_start',
+  });
+  await waitFor(() => proc.stderr.text.includes('STARTED'), 5000, 'a STARTED row on the screen');
+  proc.stdin.emit('data', Buffer.from('\u0003'));
+  assert.equal(await done, 0);
+  assert.ok(proc.stderr.text.includes(LEAVE));
+  assert.ok(proc.stderr.text.indexOf(LEAVE) < proc.stderr.text.lastIndexOf('CLOSING'));
+  assert.ok(!proc.stderr.text.includes('tail'));
+});
+
+test('start --interactive through startMany: one listener, the screen opens once, q then y stops it', async () => {
+  const world = await makeWorld();
+  const [port] = await freePorts(1);
+  const proc = terminalProcess();
+  const done = main(['start', '--all', '--interactive', '--listen', `127.0.0.1:${port}`], world.env, { process: proc });
+  await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+  assert.equal(proc.stderr.text.split(FULL).length, 2);
+  proc.stdin.emit('data', Buffer.from('q'));
+  proc.stdin.emit('data', Buffer.from('y'));
+  assert.equal(await done, 0);
+  assert.ok(proc.stderr.text.includes(LEAVE));
+});
+
+test('a terminal that cannot be used makes start end with the reason and exit 1', async () => {
+  const world = await makeWorld();
+  const proc = terminalProcess();
+  proc.stdin.setRawMode = () => { throw new Error('no raw mode'); };
+  assert.equal(await main(['start', '--all', '--interactive'], world.env, { process: proc }), 1);
+  assert.ok(proc.stderr.text.includes('error: no raw mode'));
+  assert.ok(!proc.stderr.text.includes(FULL) || proc.stderr.text.includes(LEAVE));
+});

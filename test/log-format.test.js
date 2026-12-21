@@ -273,7 +273,7 @@ test('{{ and }} give a brace, and other text stays as it is', () => {
   assert.deepEqual(pattern('{time}{kind}').parts, [{ field: 'time' }, { field: 'kind' }]);
 });
 
-const FIELD_LIST = 'the fields are {time}, {date}, {kind}, {project}, {target}, {name}, {status}, {duration} and {command}';
+const FIELD_LIST = 'the fields are {id}, {time}, {date}, {kind}, {project}, {target}, {name}, {status}, {duration} and {command}';
 
 test('each error of a pattern', () => {
   const errors = [

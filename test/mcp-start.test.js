@@ -222,7 +222,7 @@ test('a remote server over plain http to another host: start says a WARN line be
     const slow = 'allow[1].arguments.body: this pattern can be very slow on some inputs';
     const run = start(world);
     await ready(run);
-    const lines = run.proc.stderr.text.split('\n');
+    const lines = run.proc.stderr.text.split('\n'); console.error('DBG', JSON.stringify(lines));
     const at = (pattern) => lines.findIndex((line) => pattern.test(line));
     const warned = lines.findIndex((line) => /^mcp +WARN +far +/.test(line) && line.endsWith(plain));
     assert.ok(warned >= 0, run.proc.stderr.text);

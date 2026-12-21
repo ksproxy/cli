@@ -81,10 +81,13 @@ export function makeRows({
         written: 0, epoch: 0, pending: new Map(),
       };
       places.set(key, place);
-      if (typeof streams[name].on === 'function') streams[name].on('resize', () => { place.epoch += 1; });
     }
     return place;
   };
+  // A resize: what was written before it may have been wrapped again, so every row of that terminal is final.
+  for (const name of Object.keys(streams)) {
+    if (typeof streams[name].on === 'function') streams[name].on('resize', () => { placeOf(name).epoch += 1; });
+  }
   const isTerminal = (name) => sink !== null || (streams[name].isTTY === true && env.TERM !== 'dumb');
   const columnsOf = (name) => sizeOr(streams[name].columns, DEFAULT_COLUMNS);
   const heightOf = (name) => sizeOr(streams[name].rows, DEFAULT_ROWS);

@@ -21,7 +21,11 @@ const BOX_WIDTH = 100;
 const PAGE = 10;
 const clean = (text) => sanitizeForTerminal(String(text ?? ''));
 const idText = (id) => String(id).padStart(5);
-const realClock = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (timer) => clearTimeout(timer) };
+const realClock = {
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (timer) => clearTimeout(timer),
+};
 
 // The variable of a secret that a target was SKIPPED for, or null: only a target that start skipped for a missing secret.
 export function secretVarOf(target) {
@@ -99,26 +103,27 @@ export function makeScreen({
     state.addRow({ id, text: `${idText(id)}  ${text}`, project: null });
   }
 
+  // What start told of the row with this id, if it is the latest: taken once.
+  function takeSeen(id) {
+    const info = seen !== null && seen.id === id ? seen : null;
+    seen = null;
+    return info;
+  }
+  const idOf = (line) => Number(/^\s*(\d+)\s/.exec(line)?.[1] ?? NaN);
+
   const sink = {
     text(name, text, whole) {
       const lines = `${buffers[name]}${text}`.split('\n');
       buffers[name] = lines.pop();
-      for (const line of lines) {
-        const info = whole && seen !== null ? seen : null;
-        if (info !== null) seen = null;
-        addLine(line, info);
-      }
+      for (const line of lines) addLine(line, whole ? takeSeen(idOf(line)) : null);
       redraw();
     },
     started({
-      callId, id, text, ts,
+      callId, id, text,
     }) {
-      const info = seen;
-      seen = null;
       calls.set(callId, id);
-      addLine(text, info ?? { id, project: null });
+      addLine(text, takeSeen(id) ?? { id, project: null });
       redraw();
-      return ts;
     },
     take(callId) {
       const id = calls.get(callId);
@@ -130,8 +135,7 @@ export function makeScreen({
         id,
         ts: row.entry?.ts,
         replace(text) {
-          const info = seen;
-          seen = null;
+          const info = takeSeen(id);
           state.addRow({
             id, text: text.replace(COLOUR, ''), entry: info?.entry ?? row.entry, said: row.said, project: row.project,
           });
@@ -188,21 +192,22 @@ export function makeScreen({
   // The terminal that start asks its questions through: the real one until the screen is open, then the bottom line. One
   // question at a time, as the real terminal holds it.
   let tail = Promise.resolve();
+  const showing = () => opened && !closed;
   const terminal = {
     get canAsk() {
-      return opened ? true : real?.canAsk === true;
+      return showing() ? true : real?.canAsk === true;
     },
     exclusive(fn, options) {
-      if (!opened) return real.exclusive(fn, options);
+      if (!showing()) return real.exclusive(fn, options);
       const run = tail.then(() => fn());
       tail = run.then(() => {}, () => {});
       return run;
     },
     ask(prompt, options) {
-      return opened ? askBottom(prompt, options?.stop) : real.ask(prompt, options);
+      return showing() ? askBottom(prompt, options?.stop) : real.ask(prompt, options);
     },
     ctrlCCancels(fn, options) {
-      return opened ? fn() : real.ctrlCCancels(fn, options);
+      return showing() ? fn() : real.ctrlCCancels(fn, options);
     },
     lendInput(holder) {
       real?.lendInput(holder);
@@ -214,7 +219,7 @@ export function makeScreen({
       return real?.stopped === true;
     },
     note(text) {
-      if (opened) sink.text('stderr', `${text}\n`, false);
+      if (showing()) sink.text('stderr', `${text}\n`, false);
       else real.note(text);
     },
   };
@@ -223,6 +228,7 @@ export function makeScreen({
   function leave() {
     if (closed) return;
     closed = true;
+    if (s.mode?.type === 'prompt') s.mode.key('esc');
     if (drawTimer !== null) clock.clearTimeout(drawTimer);
     drawTimer = null;
     term.close();
@@ -262,12 +268,17 @@ export function makeScreen({
 
   async function secretFlow(target) {
     const name = secretVarOf(target);
+    const reg = registered(target);
+    if (reg === undefined) {
+      note('this target cannot be changed now');
+      return;
+    }
     const answer = await askBottom(`${name} (typed hidden): `);
     if (answer.cancelled || answer.value === undefined || answer.value === '') {
       note('nothing changed');
       return;
     }
-    const written = await registered(target).vault.write('secret', name, answer.value);
+    const written = await reg.vault.write('secret', name, answer.value);
     answer.value = '';
     if (written.error) {
       note(written.error);
@@ -394,6 +405,7 @@ export function makeScreen({
       closed = true;
       throw err;
     }
+    seen = null;
     rows.attach(sink);
     redraw();
   }

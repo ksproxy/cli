@@ -1,0 +1,692 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { makeScreen, secretVarOf } from '../src/start-screen/index.js';
+import { fakeProcess } from './start-helpers.js';
+
+// The controller of the screen of start --interactive, driven through the rows that start gives it (rows.record and
+// rows.text), with a fake terminal driver and a clock that only moves when the test says.
+
+const PAD = (id) => String(id).padStart(5);
+const NOW = '2026-11-20T14:20:10.000Z';
+const REVERSE = '\u001b[7m';
+
+function fakeClock() {
+  const timers = [];
+  return {
+    setTimeout: (fn) => { timers.push(fn); return fn; },
+    clearTimeout: (timer) => { const at = timers.indexOf(timer); if (at !== -1) timers.splice(at, 1); },
+    flush() { while (timers.length > 0) timers.shift()(); },
+  };
+}
+
+function fakeTerm(columns, rows) {
+  return {
+    size: { columns, rows },
+    lines: [],
+    handlers: null,
+    state: 'new',
+    open(handlers) {
+      if (this.failOpen) throw new Error('no terminal');
+      this.handlers = handlers;
+      this.state = 'full';
+    },
+    draw(lines) { this.lines = lines; },
+    close() { this.state = 'closed'; },
+  };
+}
+
+// A real terminal stand-in for the questions before the screen opens.
+function fakeReal() {
+  const log = [];
+  return {
+    log,
+    canAsk: true,
+    exclusive(fn, options) { log.push(['exclusive', options]); return fn(); },
+    ask(prompt) { log.push(['ask', prompt]); return Promise.resolve({ value: 'before' }); },
+    ctrlCCancels(fn) { log.push(['ctrlCCancels']); return fn(); },
+    lendInput(holder) { log.push(['lend', holder]); },
+    stop() { log.push(['stop']); },
+    stopped: false,
+    note(text) { log.push(['note', text]); },
+  };
+}
+
+function fixture({ columns = 80, rows = 16, targets = [], real = fakeReal() } = {}) {
+  const proc = fakeProcess();
+  proc.stdout.isTTY = true;
+  proc.stderr.isTTY = true;
+  const clock = fakeClock();
+  const term = fakeTerm(columns, rows);
+  const screen = makeScreen({
+    process: proc, env: {}, label: 'default', term, clock, makeTerminal: () => real,
+  });
+  screen.targets(targets);
+  const api = {
+    proc,
+    clock,
+    term,
+    screen,
+    real,
+    sent: [],
+    stored: [],
+    open() {
+      screen.open();
+      clock.flush();
+    },
+    key(...keys) {
+      for (const key of keys) term.handlers.onKey(key);
+      clock.flush();
+    },
+    // A row as show of start.js gives it: its entry first, then its text.
+    row(id, entry, text, project = null) {
+      screen.rows.record({
+        id, entry, project, stream: 'stdout',
+      });
+      screen.rows.text('stdout', `${PAD(id)}  ${text}\n`, true);
+      clock.flush();
+    },
+    lines: () => term.lines,
+    text: () => term.lines.join('\n'),
+    register(over = {}) {
+      screen.register({
+        project: null,
+        reconnect: (name, send) => {
+          api.sent.push(name);
+          send({ line: `ssh ${name} UP` });
+          send({ error: 'WARN slow' });
+          send({ wait: true });
+          send({ login: 'x' });
+          return Promise.resolve();
+        },
+        item: () => null,
+        vault: { write: (type, name, value) => { api.stored.push([type, name, value]); return Promise.resolve({}); } },
+        ruleText: () => null,
+        ...over,
+      });
+    },
+  };
+  return api;
+}
+
+const TARGETS = [
+  {
+    project: null, target: 'web1', kind: 'ssh', description: 'web servers',
+  },
+  {
+    project: null, target: 'db1', kind: 'pg', description: 'orders database',
+  },
+];
+const up = (target, kind, count) => ({
+  ts: NOW, event: 'target_up', kind, target, count,
+});
+const call = (extra = {}) => ({
+  ts: NOW, event: 'call', kind: 'ssh', target: 'web1', decision: 'allowed', command: 'uptime', exitCode: 0, durationMs: 400, ...extra,
+});
+
+function ready(world) {
+  world.screen.rows.record({ entry: up('web1', 'ssh', '2 rules'), project: null });
+  world.screen.rows.record({ entry: up('db1', 'pg', '1 rule'), project: null });
+  world.open();
+}
+
+test('the main screen: header, table, divider, log rows with the newest selected, the divider text and the keys', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.row(1, call(), '14:19:58  ssh   web1    ok          0.4s  uptime');
+  world.row(2, call({ command: 'ls' }), '14:20:03  ssh   web1    ok          0.1s  ls');
+  assert.equal(world.text(), [
+    ' ksproxy  default  running  2 targets: 2 up',
+    ' KIND  STATUS    NAME  DESCRIPTION      ALLOWED',
+    ' ssh   UP        web1  web servers      2 rules',
+    ' pg    UP        db1   orders database  1 rule',
+    '─'.repeat(80),
+    '    1  14:19:58  ssh   web1    ok          0.4s  uptime',
+    `${REVERSE}>   2  14:20:03  ssh   web1    ok          0.1s  ls\u001b[0m`,
+    '', '', '', '', '', '', '',
+    `${'─'.repeat(70)} following`,
+    ' ↑↓ select  v open  / search  g id  f follow  tab switch  t hide table  q quit',
+  ].join('\n').replace('ALLOWED', 'ALLOWED'));
+});
+
+test('a row longer than the window is cut with an ellipsis, and the screen redraws at the new size', () => {
+  const world = fixture({ columns: 40, targets: TARGETS });
+  ready(world);
+  world.row(1, call(), '14:19:58  ssh   web1    ok          0.4s  a very long command that does not fit the window');
+  assert.ok(world.lines().some((line) => line.includes('…') && line.length <= 60));
+  world.term.size = { columns: 100, rows: 16 };
+  world.term.handlers.onResize({ columns: 100, rows: 16 });
+  world.clock.flush();
+  assert.ok(world.text().includes('does not fit the window'));
+});
+
+test('tab moves the selection between the table and the log, each with its bar; the secret key shows only for a missing secret', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.key('tab');
+  assert.ok(world.text().includes('↑↓ select  r reconnect  v open  tab switch  t hide table  q quit'));
+  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>ssh`)));
+  world.key('down');
+  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>pg`)));
+  world.screen.rows.record({ entry: { ts: NOW, event: 'target_skipped', kind: 'pg', target: 'db1', message: 'DB_PASSWORD is not set' }, project: null });
+  world.clock.flush();
+  world.key('tab', 'tab');
+  assert.ok(world.text().includes('r reconnect  s secret  v open'));
+  world.key('tab');
+  assert.ok(world.text().includes('/ search'));
+});
+
+test('t hides and shows the table; with it hidden tab does nothing', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.key('t');
+  assert.ok(!world.text().includes('KIND'));
+  world.key('tab');
+  assert.ok(world.text().includes('/ search'));
+  world.key('t');
+  assert.ok(world.text().includes('KIND'));
+});
+
+test('up pauses the log and counts the new rows; f and End follow again; PgUp, PgDn and Home move', () => {
+  const world = fixture({ rows: 10, targets: TARGETS });
+  ready(world);
+  for (let id = 1; id <= 12; id += 1) world.row(id, call({ command: `c${id}` }), `14:20:00  ssh   web1    ok  0.4s  c${id}`);
+  world.key('up');
+  assert.ok(world.text().includes('paused, 0 new lines'));
+  world.row(13, call({ command: 'c13' }), '14:20:00  ssh   web1    ok  0.4s  c13');
+  assert.ok(world.text().includes('paused, 1 new line'));
+  world.key('f');
+  assert.ok(world.text().includes('following'));
+  world.key('f');
+  assert.ok(world.text().includes('paused'));
+  world.key('end');
+  assert.ok(world.text().includes('following'));
+  world.key('pageup');
+  assert.ok(world.text().includes('paused'));
+  world.key('home');
+  assert.ok(world.text().includes('c1'));
+  world.key('pagedown');
+  world.key('down');
+  assert.ok(world.text().includes('paused'));
+});
+
+test('search: only rows that contain the text, any case, over the whole row, with the match marked; enter keeps it, esc clears it', () => {
+  const world = fixture({ columns: 60, targets: TARGETS });
+  ready(world);
+  world.row(1, call({ command: 'uptime' }), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  world.row(2, call({ command: 'df -h' }), '14:20:01  ssh   web1    ok  0.4s  df -h  and a long tail with PushFiles beyond the width of this window');
+  world.key('/');
+  assert.ok(world.text().includes(' / ▌'));
+  world.key('p', 'u', 's', 'h', 'f', 'i', 'backspace', 'i', 'l', 'space', 'x', 'backspace');
+  assert.ok(world.text().includes(' / pushfil ▌') || world.text().includes('/ pushfil'));
+  world.key('backspace', 'e');
+  assert.ok(world.text().includes('search "pushfile": 1 of 2 lines'));
+  world.key('enter');
+  assert.ok(world.text().includes('search "pushfile": 1 of 2 lines'));
+  assert.ok(world.text().includes('↑↓ select'));
+  world.row(3, call(), '14:20:02  ssh   web1    ok  0.4s  PUSHFILE again');
+  assert.ok(world.text().includes('search "pushfile": 2 of 3 lines'));
+  world.key('up');
+  assert.ok(world.lines().some((line) => line.includes(`${REVERSE}PUSHFILE`)), JSON.stringify(world.lines()));
+  world.key('esc');
+  assert.ok(world.text().includes('paused'));
+  world.key('/', 'z', 'esc');
+  assert.ok(world.text().includes('paused'));
+});
+
+test('g goes to a row by its id, and says when there is none', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.screen.rows.text('stdout', 'a note nobody asked for\n', false);
+  world.row(2, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  world.row(5, call(), '14:20:01  ssh   web1    ok  0.4s  ls');
+  world.key('g');
+  assert.ok(world.text().includes(' id: ▌'));
+  world.key('x', '9', '0', '0', 'backspace', '0', 'enter');
+  assert.ok(world.text().includes('no id 900 yet'));
+  world.key('g', '4', 'enter');
+  assert.ok(world.text().includes('no row with id 4'));
+  world.key('g', '2', 'enter');
+  assert.ok(world.text().includes('paused'));
+  world.key('g', 'esc');
+  world.key('g', 'enter');
+  assert.ok(world.text().includes('↑↓ select'));
+});
+
+test('the log keeps the last 5000 rows and says when an id is gone', () => {
+  const world = fixture({ targets: [] });
+  world.open();
+  for (let id = 1; id <= 5002; id += 1) world.row(id, call(), `14:20:00  ssh   web1    ok  0.4s  c${id}`);
+  world.key('g', '1', 'enter');
+  assert.ok(world.text().includes('id 1 is no longer kept'));
+});
+
+test('v on a log row opens a box with the call, scrolls, closes with esc, and a STARTED row updates in it', () => {
+  const world = fixture({ rows: 12, targets: TARGETS });
+  ready(world);
+  const started = call({
+    event: 'call_start', callId: 'aaaaaaaaaaaaaaaa', rule: 'uptime', command: 'uptime',
+  });
+  world.screen.rows.record({
+    id: 7, entry: started, project: null, stream: 'stdout',
+  });
+  world.screen.rows.started('stdout', {
+    callId: 'aaaaaaaaaaaaaaaa', id: 7, text: `${PAD(7)}  14:20:10  ssh   web1    STARTED           uptime`, ts: NOW,
+  });
+  world.clock.flush();
+  assert.ok(world.text().includes('STARTED'));
+  world.key('v');
+  assert.ok(world.text().includes('status: STARTED'));
+  // The call ends: the box shows the result.
+  const slot = world.screen.rows.take('aaaaaaaaaaaaaaaa');
+  assert.equal(slot.id, 7);
+  assert.equal(slot.ts, NOW);
+  world.screen.rows.record({
+    id: 7, entry: call({ stdoutBytes: 10, stderrBytes: 0, review: { certainty: 'high', reason: 'looks fine' }, rule: 'uptime' }), project: null, stream: 'stdout',
+  });
+  assert.equal(slot.replace(`${PAD(7)}  14:20:10  ssh   web1    ok          0.4s  uptime`), true);
+  world.clock.flush();
+  assert.ok(world.text().includes('status: ok, exit 0, 0.4s'));
+  assert.ok(world.text().includes('size: out 10B'));
+  assert.ok(world.text().includes('review: looks fine'));
+  world.key('down', 'down', 'pagedown', 'up', 'pageup');
+  world.key('esc');
+  assert.ok(world.text().includes('/ search'));
+});
+
+test('v on a row that is no longer kept says so; v on an empty log does nothing', () => {
+  const world = fixture({ targets: [] });
+  world.open();
+  world.key('v');
+  assert.ok(!world.text().includes('┌'));
+  world.row(1, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  world.key('v');
+  assert.ok(world.text().includes('┌'));
+  world.screen.state.s.rows.length = 0;
+  world.clock.flush();
+  world.key('down');
+  assert.ok(world.text().includes('this row is no longer kept'));
+});
+
+test('v on a target opens its box: the status and reason, never a connection', () => {
+  const world = fixture({ targets: TARGETS });
+  world.register({
+    item: () => ({
+      kind: 'ssh',
+      target: {
+        name: 'web1', kind: 'ssh', host: 'web1.example.com', allow: ['uptime'], block: ['rm *'], description: 'web servers', readOnly: undefined,
+      },
+      raw: {},
+    }),
+  });
+  ready(world);
+  world.screen.rows.record({ entry: { ts: NOW, event: 'target_down', kind: 'ssh', target: 'web1', message: 'the connection closed' }, project: null });
+  world.key('tab', 'v');
+  assert.ok(world.text().includes('status: DOWN'));
+  assert.ok(world.text().includes('reason: the connection closed'));
+  assert.ok(world.text().includes('  uptime'));
+  assert.ok(!world.text().includes('web1.example.com'));
+  world.key('esc');
+  world.key('down', 'v');
+  assert.ok(world.text().includes('status: UP'));
+});
+
+test('r reconnects a target that is down at once, asks for one that is up, and shows what the command answers', async () => {
+  const world = fixture({ targets: TARGETS });
+  world.register();
+  ready(world);
+  world.screen.rows.record({ entry: { ts: NOW, event: 'target_down', kind: 'ssh', target: 'web1', message: 'down' }, project: null });
+  world.key('tab', 'r');
+  await new Promise((resolve) => { setImmediate(resolve); });
+  world.clock.flush();
+  assert.deepEqual(world.sent, ['web1']);
+  assert.ok(world.text().includes('ssh web1 UP'));
+  assert.ok(world.text().includes('WARN slow'));
+  assert.ok(world.text().includes('waiting for the passphrase of the store'));
+  world.key('down', 'r');
+  assert.ok(world.text().includes('db1 is up: reconnect? y/n'));
+  world.key('n');
+  assert.deepEqual(world.sent, ['web1']);
+  world.key('r', 'y');
+  assert.deepEqual(world.sent, ['web1', 'db1']);
+});
+
+test('r says so when the project of the target has no running start, and when the reconnect throws', async () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.key('tab', 'r', 'y');
+  assert.ok(world.text().includes('this target cannot be reconnected now'));
+  world.register({ reconnect: () => Promise.reject(new Error('boom')) });
+  world.key('r', 'y');
+  await new Promise((resolve) => { setImmediate(resolve); });
+  world.clock.flush();
+  assert.ok(world.text().includes('the reconnect failed'));
+});
+
+test('s asks for the secret on the bottom line, typed hidden, saves it, reconnects, and the value is nowhere', async () => {
+  const world = fixture({ targets: TARGETS });
+  world.register();
+  ready(world);
+  world.screen.rows.record({ entry: { ts: NOW, event: 'target_skipped', kind: 'pg', target: 'db1', message: 'DB_PASSWORD is not set' }, project: null });
+  world.clock.flush();
+  world.key('tab', 's');
+  world.key('down');
+  world.key('s');
+  assert.ok(world.text().includes('DB_PASSWORD (typed hidden): '));
+  world.key('h', 'u', 'n', 't', 'e', 'r', '2', 'backspace', 'space', 'enter');
+  await new Promise((resolve) => { setImmediate(resolve); });
+  await new Promise((resolve) => { setImmediate(resolve); });
+  world.clock.flush();
+  assert.deepEqual(world.stored, [['secret', 'DB_PASSWORD', 'hunter ']]);
+  assert.deepEqual(world.sent, ['db1']);
+  assert.ok(!world.text().includes('hunter'));
+  assert.ok(!JSON.stringify(world.screen.state.s).includes('hunter'));
+  assert.ok(world.text().includes('remembered DB_PASSWORD'));
+});
+
+test('s: an empty answer, a cancelled one and an error of the store change nothing and say why', async () => {
+  const world = fixture({ targets: TARGETS });
+  world.register({ vault: { write: () => Promise.resolve({ error: 'the store is locked' }) } });
+  ready(world);
+  world.screen.rows.record({ entry: { ts: NOW, event: 'target_skipped', kind: 'pg', target: 'db1', message: 'DB_PASSWORD is not set' }, project: null });
+  world.key('tab', 'down', 's', 'enter');
+  await new Promise((resolve) => { setImmediate(resolve); });
+  world.clock.flush();
+  assert.ok(world.text().includes('nothing changed'));
+  world.key('s', 'esc');
+  await new Promise((resolve) => { setImmediate(resolve); });
+  world.clock.flush();
+  assert.ok(world.text().includes('nothing changed'));
+  world.key('s', 'x', 'enter');
+  await new Promise((resolve) => { setImmediate(resolve); });
+  world.clock.flush();
+  assert.ok(world.text().includes('the store is locked'));
+  world.key('s', 'ctrl-c');
+});
+
+test('s without a start behind the target says so and asks nothing', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.screen.rows.record({ entry: { ts: NOW, event: 'target_skipped', kind: 'pg', target: 'db1', message: 'DB_PASSWORD is not set' }, project: null });
+  world.key('tab', 'down', 's');
+  assert.ok(world.text().includes('this target cannot be changed now'));
+});
+
+test('secretVarOf: only a target skipped for a missing secret with a plain name', () => {
+  assert.equal(secretVarOf(undefined), null);
+  assert.equal(secretVarOf({ status: 'UP', reason: '' }), null);
+  assert.equal(secretVarOf({ status: 'SKIPPED', reason: 'the host is down' }), null);
+  assert.equal(secretVarOf({ status: 'SKIPPED', reason: 'a b is not set' }), null);
+  assert.equal(secretVarOf({ status: 'SKIPPED', reason: 'DB_PASSWORD is not set' }), 'DB_PASSWORD');
+});
+
+test('q asks before it stops; y gives the terminal back and stops start as Ctrl-C does; n and any other key go on', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  const stops = [];
+  world.proc.on('SIGINT', () => stops.push('SIGINT'));
+  world.key('q');
+  assert.ok(world.text().includes('stop ksproxy and close every target? y/n'));
+  world.key('n');
+  assert.deepEqual(stops, []);
+  assert.equal(world.term.state, 'full');
+  world.key('q', 'y');
+  assert.deepEqual(stops, ['SIGINT']);
+  assert.equal(world.term.state, 'closed');
+  assert.equal(world.screen.isOpen, false);
+});
+
+test('Ctrl-C stops at once from any mode, and the signal of the driver does the same', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  const stops = [];
+  world.proc.on('SIGINT', () => stops.push('SIGINT'));
+  world.key('/', 'ctrl-c');
+  assert.deepEqual(stops, ['SIGINT']);
+  const second = fixture({ targets: TARGETS });
+  ready(second);
+  second.proc.on('SIGINT', () => stops.push('again'));
+  second.term.handlers.onSignal('SIGINT');
+  assert.deepEqual(stops, ['SIGINT', 'again']);
+});
+
+test('the terminal ends on its own: the screen closes and start is told, but for a signal that start hears itself', () => {
+  const stops = [];
+  const first = fixture({ targets: TARGETS });
+  first.proc.on('SIGHUP', () => stops.push('input'));
+  ready(first);
+  first.term.handlers.onEnd('input ended');
+  const second = fixture({ targets: TARGETS });
+  second.proc.on('SIGHUP', () => stops.push('error'));
+  ready(second);
+  second.term.handlers.onEnd(new Error('write failed'));
+  const third = fixture({ targets: TARGETS });
+  third.proc.on('SIGHUP', () => stops.push('signal'));
+  ready(third);
+  third.term.handlers.onEnd('SIGTERM');
+  assert.deepEqual(stops, ['input', 'error']);
+  for (const world of [first, second, third]) assert.equal(world.screen.isOpen, false);
+});
+
+test('a terminal that cannot be opened is an error, and nothing is left open', () => {
+  const world = fixture({ targets: TARGETS });
+  world.term.failOpen = true;
+  assert.throws(() => world.screen.open(), /no terminal/);
+  assert.equal(world.screen.isOpen, false);
+  world.screen.open();
+  assert.equal(world.term.state, 'new');
+});
+
+test('open twice opens once; close twice closes once, and the rows go to the normal screen again', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.screen.open();
+  world.screen.close();
+  world.screen.close();
+  assert.equal(world.term.state, 'closed');
+  world.screen.rows.text('stdout', 'on the normal screen\n');
+  assert.equal(world.proc.stdout.text, 'on the normal screen\n');
+});
+
+test('the terminal of the questions: the real one before the screen opens, the bottom line while it shows, the real one again after', async () => {
+  const world = fixture({ targets: TARGETS });
+  const { terminal } = world.screen;
+  assert.equal(terminal.canAsk, true);
+  assert.deepEqual(await terminal.ask('before: '), { value: 'before' });
+  assert.equal(await terminal.exclusive(() => 'ran', { hidden: true }), 'ran');
+  assert.equal(await terminal.ctrlCCancels(() => 'c'), 'c');
+  terminal.lendInput({});
+  terminal.note('a note');
+  terminal.stop();
+  assert.equal(terminal.stopped, false);
+  assert.deepEqual(world.real.log.map(([name]) => name), ['ask', 'exclusive', 'ctrlCCancels', 'lend', 'note', 'stop']);
+  ready(world);
+  const answered = terminal.exclusive(() => terminal.ask('passphrase: '));
+  await new Promise((resolve) => { setImmediate(resolve); });
+  world.clock.flush();
+  assert.ok(world.text().includes('passphrase: '));
+  world.key('a', 'b', 'enter');
+  assert.deepEqual(await answered, { value: 'ab' });
+  assert.ok(!world.text().includes('ab\n'));
+  assert.equal(await terminal.ctrlCCancels(() => 'inside'), 'inside');
+  terminal.note('shown in the log');
+  world.clock.flush();
+  assert.ok(world.text().includes('shown in the log'));
+  const stop = new AbortController();
+  const second = terminal.ask('again: ', { stop: stop.signal });
+  stop.abort();
+  assert.deepEqual(await second, { cancelled: true });
+  assert.deepEqual(await terminal.ask('aborted: ', { stop: stop.signal }), { cancelled: true });
+  const third = terminal.ask('pending: ');
+  world.screen.close();
+  assert.deepEqual(await third, { cancelled: true });
+  assert.deepEqual(await terminal.ask('after: '), { value: 'before' });
+  assert.equal(terminal.canAsk, true);
+});
+
+test('a question that no real terminal can ask: canAsk is false and stopped too', () => {
+  const proc = fakeProcess();
+  const screen = makeScreen({
+    process: proc, env: {}, label: 'x', term: fakeTerm(80, 10), clock: fakeClock(),
+  });
+  assert.equal(screen.terminal.canAsk, false);
+  assert.equal(screen.terminal.stopped, false);
+  screen.terminal.lendInput({});
+  screen.terminal.stop();
+});
+
+test('a prompt holds only its text: a long secret is cut at the limit and never shown', async () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  const answer = world.screen.terminal.ask('secret: ');
+  world.clock.flush();
+  for (let i = 0; i < 700; i += 1) world.term.handlers.onKey('x'.repeat(100).length === 100 ? 'é' : 'x');
+  world.key('left', 'enter');
+  const got = await answer;
+  assert.ok(Buffer.byteLength(got.value) <= 65536);
+  assert.ok(!world.text().includes('é'));
+});
+
+test('the table follows the entries: opening, up with its count, warn and review, skipped, down, recovered, a target of no list', () => {
+  const world = fixture({ targets: TARGETS });
+  const rows = world.screen.rows;
+  rows.record({ entry: { ts: NOW, event: 'target_opening', kind: 'ssh', target: 'web1' }, project: null });
+  rows.record({ entry: { ts: NOW, event: 'target_warn', kind: 'ssh', target: 'web1', message: 'slow' }, project: null });
+  rows.record({ entry: { ts: NOW, event: 'target_review', kind: 'pg', target: 'db1', message: 'a reviewer is needed' }, project: null });
+  rows.record({ entry: { ts: NOW, event: 'target_up', kind: 'ssh', target: 'web1', count: '2 rules' }, project: null });
+  rows.record({ entry: { ts: NOW, event: 'target_warn', kind: 'ssh', target: 'web1', message: 'late' }, project: null });
+  rows.record({ entry: { ts: NOW, event: 'target_down', kind: 'ssh', target: 'web1', message: 'gone' }, project: null });
+  rows.record({ entry: { ts: NOW, event: 'target_reconnect', kind: 'ssh', target: 'web1' }, project: null });
+  rows.record({ entry: { ts: NOW, event: 'target_recovered', kind: 'ssh', target: 'web1', count: '3 rules' }, project: null });
+  rows.record({ entry: { ts: NOW, event: 'target_up', kind: 'redis', target: 'cache1' }, project: 'acme' });
+  rows.record({ entry: { ts: NOW, event: 'session_start', target: 'x' }, project: null });
+  rows.record({ entry: { ts: NOW, event: 'call', target: 'ghost' }, project: null });
+  rows.record({ entry: { ts: NOW, event: 'target_warn', kind: 'ssh', target: 'new1', message: 'w' }, project: null });
+  rows.record({ entry: { ts: NOW }, project: null });
+  rows.record({ said: { text: 'x' }, project: null });
+  world.open();
+  assert.ok(world.text().includes('4 targets: 2 up, 1 with a warning'));
+  assert.ok(world.text().includes('3 rules'));
+});
+
+test('a leak test: a target with a URL, host and token, and agent text with escape codes: none of it is shown raw', async () => {
+  const world = fixture({ targets: [{ project: null, target: 'wiki', kind: 'mcp', description: 'wiki \u001b[2J\u001b]0;pwned\u0007' }] });
+  world.register({
+    item: () => ({
+      kind: 'mcp',
+      target: {
+        name: 'wiki', kind: 'mcp', url: 'https://wiki.example.com/mcp?token=SECRET-TOKEN', tokenEnv: 'WIKI_TOKEN', allow: ['any'], block: [], env: { TOKEN: 'SECRET-TOKEN' },
+      },
+      raw: {},
+    }),
+  });
+  world.screen.rows.record({ entry: { ts: NOW, event: 'target_up', kind: 'mcp', target: 'wiki', count: '1 of 2 tools' }, project: null });
+  world.open();
+  const bad = call({
+    kind: 'mcp', target: 'wiki', command: 'x\u001b[2Jy\rz', decision: 'refused', reason: 'no\u001b]0;t\u0007', exitCode: 1,
+  });
+  world.row(1, bad, '14:20:00  mcp   wiki    DENIED        a\u001b[2Jb\rc\u001b]0;t\u0007');
+  world.key('v');
+  const screen = world.text();
+  world.key('esc', 'tab', 'v');
+  const box = world.text();
+  for (const text of [screen, box]) {
+    assert.ok(!text.includes('SECRET-TOKEN'));
+    assert.ok(!text.includes('wiki.example.com'));
+    assert.ok(!/\u001b\](?!\[)/.test(text.replaceAll('\u001b[7m', '').replaceAll('\u001b[0m', '')));
+    assert.ok(!text.includes('\u001b[2J'));
+    assert.ok(!text.includes('\r'));
+    assert.ok(!text.includes('\u0007'));
+  }
+  assert.ok(box.includes('WIKI_TOKEN'));
+});
+
+test('the screen is only for lines: a note without a newline waits for its end, and an empty line is dropped', () => {
+  const world = fixture({ targets: [] });
+  world.open();
+  world.screen.rows.text('stderr', 'half', false);
+  assert.equal(world.screen.state.s.rows.length, 0);
+  world.screen.rows.text('stderr', ' done\n\n', false);
+  world.screen.rows.text('stderr', '\n', true);
+  world.clock.flush();
+  assert.equal(world.screen.state.s.rows.length, 1);
+  assert.ok(world.text().includes('half done'));
+});
+
+test('the rows of the stream views count as lines of the screen too, and a call that ended long ago has no STARTED row to take', () => {
+  const world = fixture({ targets: [] });
+  world.open();
+  world.screen.rows.stream('stdout').write('[acme] a prefixed line\n');
+  world.clock.flush();
+  assert.ok(world.text().includes('[acme] a prefixed line'));
+  assert.equal(world.screen.rows.take('bbbbbbbbbbbbbbbb'), null);
+  world.screen.rows.started('stdout', {
+    callId: 'cccccccccccccccc', id: 9, text: `${PAD(9)}  x`, ts: NOW,
+  });
+  world.screen.state.s.rows.length = 0;
+  assert.equal(world.screen.rows.take('cccccccccccccccc'), null);
+});
+
+test('a start that is still opening: the table follows, and nothing is drawn before the screen is open', () => {
+  const world = fixture({ targets: TARGETS });
+  world.screen.rows.record({ entry: up('web1', 'ssh', '2 rules'), project: null });
+  world.clock.flush();
+  assert.deepEqual(world.lines(), []);
+  assert.ok(new EventEmitter());
+});
+
+test('an empty table: its keys do nothing; up moves back; the box of a target that has no start behind it still shows its status', () => {
+  const world = fixture({ targets: [] });
+  world.open();
+  world.key('tab', 'r', 'v', 'up', 'down');
+  const other = fixture({ targets: TARGETS });
+  ready(other);
+  other.key('tab', 'down', 'up', 'v');
+  assert.ok(other.text().includes('status: UP'));
+  assert.ok(other.text().includes('allowed: 2 rules'));
+  other.key('esc');
+  // an entry whose texts are missing
+  other.screen.rows.record({ entry: { ts: NOW, event: 'target_down', kind: 'ssh', target: 'web1' }, project: null });
+  other.screen.rows.text('stdout', 'a line with no entry behind it\n', true);
+  other.clock.flush();
+  assert.ok(other.text().includes('a line with no entry behind it'));
+});
+
+test('a result that comes without an entry of its own keeps the entry of the STARTED row', () => {
+  const world = fixture({ targets: [] });
+  world.open();
+  world.screen.rows.record({
+    id: 3, entry: call({ event: 'call_start' }), project: null, stream: 'stdout',
+  });
+  world.screen.rows.started('stdout', {
+    callId: 'dddddddddddddddd', id: 3, text: `${PAD(3)}  x STARTED`, ts: NOW,
+  });
+  const slot = world.screen.rows.take('dddddddddddddddd');
+  assert.equal(slot.replace(`${PAD(3)}  x ok`), true);
+  assert.equal(world.screen.state.rowOf(3).entry.event, 'call_start');
+});
+
+test('the real driver and the real timers: the screen opens on the streams it is given and q then y stops start', async () => {
+  const proc = fakeProcess();
+  const written = [];
+  proc.stdin = Object.assign(new EventEmitter(), {
+    isTTY: true, setRawMode() {}, resume() {}, pause() {},
+  });
+  proc.stderr = Object.assign(new EventEmitter(), {
+    isTTY: true, columns: 80, rows: 10, write: (text) => { written.push(text); return true; },
+  });
+  const screen = makeScreen({ process: proc, env: {}, label: 'default' });
+  screen.open();
+  await new Promise((resolve) => { setTimeout(resolve, 150); });
+  assert.ok(written.join('').includes('\u001b[?1049h'));
+  assert.ok(written.join('').includes('ksproxy'));
+  const stops = [];
+  proc.on('SIGINT', () => stops.push('SIGINT'));
+  proc.stdin.emit('data', Buffer.from('q'));
+  proc.stdin.emit('data', Buffer.from('y'));
+  assert.deepEqual(stops, ['SIGINT']);
+  assert.ok(written.join('').includes('\u001b[?1049l'));
+  const second = makeScreen({ process: proc, env: {}, label: 'default' });
+  second.open();
+  second.close();
+});
