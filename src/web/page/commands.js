@@ -64,7 +64,7 @@ export const COMMANDS = Object.freeze([
       options: [
         option('--all', 'Open every target, without the picker.'),
         option('-v, --verbose', 'Show more lines while it runs.'),
-        option('-i, --interactive', 'Show a full screen: the targets, and the log with an id on each row. Needs a terminal; not with --log-format.'),
+        option('-i, --interactive', 'Show a full screen: the targets, and the log with the id of each call. Needs a terminal; not with --log-format.'),
         option('--view', 'Print the address of a read-only page for your browser: the targets, the logs and the names of the secrets.'),
         PROJECT_OPTION,
         option('--extra-ca-file FILE', 'Trust the certificates in FILE too. You can give it more than once.'),
