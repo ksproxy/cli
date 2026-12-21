@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `ksproxy start -v` also shows each request that ksproxy makes to the server of an open `mcp` target: the step, the HTTP status, the milliseconds and a fixed outcome, in the `start` terminal only. See [docs/kinds/mcp.md](docs/kinds/mcp.md#see-the-requests--v).
+
 ## [0.21.0] - 2026-12-19
 
 ### Added

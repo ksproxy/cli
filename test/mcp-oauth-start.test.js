@@ -240,6 +240,20 @@ test('the first start logs in through the browser and remembers the login; a sec
   assert.equal(await stop(again), 0);
 });
 
+test('start -v: the requests of an oauth target are lines of the terminal, and none holds a token or the address', LIMIT, async () => {
+  const w = await world();
+  const run = launch(w, player(), { argv: ['start', '--all', '-v'] });
+  await ready(run);
+  await call(w);
+  const err = run.proc.stderr.text;
+  assert.match(err, /(?:^|\n)mcp +cloudflare +tools\/list +HTTP 200 +\d+ ms +1 tool\n/);
+  assert.match(err, /(?:^|\n)\d\d:\d\d:\d\d +mcp +cloudflare +tools\/call get_issue +HTTP 200 +\d+ ms +answered\n/);
+  const requestLines = err.split('\n').filter((line) => / ms /.test(line)).join('\n');
+  for (const token of w.auth.issued()) assert.ok(!requestLines.includes(token));
+  assert.ok(!requestLines.includes(w.mcp.url) && !requestLines.includes('Bearer'));
+  assert.equal(await stop(run), 0);
+});
+
 test('while the table runs, a line of the login that the owner acts on is never cut, also on a narrow terminal', LIMIT, async () => {
   const w = await world();
   const first = player();

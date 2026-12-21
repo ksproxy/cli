@@ -13,7 +13,7 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | Command | What it does |
 |---|---|
 | `ksproxy init` | Write a sample inventory. |
-| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)), `-v`, `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`. |
+| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)), `-v` (more on each line: [what it shows](#the-log)), `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`. |
 | `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format` or `--portforward`), without opening a session. |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
 | `ksproxy status` | Live sessions and the state of each target. |
@@ -62,6 +62,11 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 ```
 
 `ksproxy log` shows one project at a time, so its name is the target alone.
+
+`start -v` adds to those lines:
+
+- **A call line** ends with the rule that allowed it and the bytes of its output.
+- **A line for each request to an MCP server** of an open `mcp` target: the step, the HTTP status, the milliseconds and the outcome. It shows in the `start` terminal only. See [the requests of an `mcp` target](kinds/mcp.md#see-the-requests--v).
 
 `--log-format` takes a pattern of fields, for example `--log-format '{time} {status} {name} {duration} {command}'`, or the word `json`.
 

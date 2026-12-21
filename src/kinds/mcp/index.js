@@ -23,6 +23,7 @@ import {
 import { LOGIN_ENDED, LOGIN_LIMITS, openLogin } from './login.js';
 import { MIN_HIDDEN, SCOPE_RE } from './oauth-http.js';
 import { pinProblem } from './pin.js';
+import { activityOf } from './activity.js';
 import {
   allowingRule, blockOf, blockedCall, checkMcpAllow, checkMcpBlock, checkPinned, decideCall, describeRules, mcpBlockWarnings, readCall,
   regexWarnings, sortedJson,
@@ -106,6 +107,13 @@ export const limits = {
 // How a target reaches its server: stdio for command, http for url, and fetch, every request of a browser login and of
 // its MCP server. Tests may replace each; they set fetch to one that asks 127.0.0.1 only.
 export const connectors = { stdio: connectStdio, http: connectHttp, fetch: globalThis.fetch };
+
+// The onActivity of a connect, as an option to spread, only with -v (ctx.verbose): without it the engine gets nothing
+// and builds nothing. hiddenNow gives the texts to hide as they are now (a login adds its tokens).
+function activityOption(verbose, say, hiddenNow) {
+  const callback = activityOf(verbose, say, hiddenNow);
+  return callback === undefined ? {} : { onActivity: callback };
+}
 
 // The command of a local server: the program, checked as the command kind checks its program, then its words. A
 // runner that downloads a package must pin it.
@@ -353,7 +361,7 @@ async function finishOpen(target, client, {
   const wait = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]);
   let listed;
   try {
-    listed = await client.listTools({ signal: wait });
+    listed = await client.listTools({ signal: wait, limitMs: Math.max(1, deadline - Date.now()) });
   } catch (err) {
     await closeQuietly(client);
     removeFolder(cwd);
@@ -391,7 +399,7 @@ async function finishOpen(target, client, {
 }
 
 async function openLocal(target, {
-  env, secrets, signal, say, onRefused,
+  env, secrets, signal, say, onRefused, verbose,
 }, hidden) {
   const resolved = resolveProgram(target.command[0], env);
   if (resolved.error !== undefined) return { ok: false, error: resolved.error };
@@ -414,6 +422,7 @@ async function openLocal(target, {
       maxMessageBytes: limits.maxMessageBytes,
       maxListBytes: limits.maxListBytes,
       hidden,
+      ...activityOption(verbose, say, () => hidden),
     });
   } catch (err) {
     removeFolder(cwd);
@@ -466,7 +475,7 @@ function refuse(live, reason) {
 }
 
 async function openRemote(target, {
-  secrets, signal, say, onRefused,
+  secrets, signal, say, onRefused, verbose,
 }, hidden) {
   const auth = engineAuth(target);
   const problem = authProblem(auth, secrets) ?? secretHeadersProblem(target.secretHeaders, secrets);
@@ -486,6 +495,7 @@ async function openRemote(target, {
       maxMessageBytes: limits.maxMessageBytes,
       maxListBytes: limits.maxListBytes,
       hidden,
+      ...activityOption(verbose, say, () => hidden),
     });
   } catch (err) {
     return failure(err, {
@@ -504,7 +514,7 @@ async function openRemote(target, {
 // login is not sent), one renewal on a 401, the fetch of the kind, and the texts of the login hidden. Once the
 // target is refused, no header is made and no renewal is asked: before the header, after it (a renewal under way may
 // end after the refusal), and at a 401 (an onUnauthorized that throws gives false to the engine).
-function connectLogin(target, login, { signal, secrets }, holder) {
+function connectLogin(target, login, { signal, secrets }, holder, activity) {
   return connectors.http({
     url: target.url,
     headers: async () => {
@@ -524,6 +534,7 @@ function connectLogin(target, login, { signal, secrets }, holder) {
     maxMessageBytes: limits.maxMessageBytes,
     maxListBytes: limits.maxListBytes,
     hidden: login.hidden,
+    ...activity,
   });
 }
 
@@ -542,6 +553,7 @@ async function openOauth(target, ctx) {
   if (problem !== null) return { ok: false, error: problem };
   let hidden = hiddenOf(target, secrets);
   const say = (text, how) => ctx.say(hideSecrets(text, hidden), how);
+  const activity = activityOption(ctx.verbose, say, () => hidden);
   const secret = target.secretHeaders !== undefined;
   const options = {
     ...ctx.login, env: ctx.env, fetchImpl: connectors.fetch, signal, say, limits, serverHeaders: extraHeaders(target, secrets), hidden: headerHidden(target, secrets),
@@ -561,7 +573,7 @@ async function openOauth(target, ctx) {
   let deadline = Date.now() + limits.connectMs;
   let client;
   try {
-    client = await connectLogin(target, made.login, { signal, secrets }, holder);
+    client = await connectLogin(target, made.login, { signal, secrets }, holder, activity);
   } catch (err) {
     // A renewal that failed without a refusal, then a 401 or a connect out of time (its header may never have been
     // ready, as it waited for the renewal): the login is still good, only its renewal could not be done now.
@@ -579,7 +591,7 @@ async function openOauth(target, ctx) {
     if (made.error !== undefined) return { ok: false, error: made.error };
     deadline = Date.now() + limits.connectMs;
     try {
-      client = await connectLogin(target, made.login, { signal, secrets }, holder);
+      client = await connectLogin(target, made.login, { signal, secrets }, holder, activity);
     } catch (again) {
       return failure(again, {
         signal, say, hidden, local: false, secret,
@@ -781,7 +793,7 @@ export default {
     if (Date.now() - live.pingedAt < limits.pingEveryMs) return live.pingState;
     live.pingedAt = Date.now();
     const waitMs = opened.target.pingTimeoutSeconds === undefined ? limits.probeMs : opened.target.pingTimeoutSeconds * 1000;
-    const pinged = await live.client.ping({ signal: AbortSignal.timeout(waitMs) });
+    const pinged = await live.client.ping({ signal: AbortSignal.timeout(waitMs), limitMs: waitMs });
     const reason = pingRefusal(opened.target, live, pinged);
     if (reason !== null) refuse(live, reason);
     live.pingState = pinged === 'up' ? 'up' : 'down';

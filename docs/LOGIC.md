@@ -131,6 +131,7 @@ How to read the diagrams:
 - [src/kinds/sqlite/index.js](#srckindssqliteindexjs)
 - [src/kinds/engines/mcp-client.js](#srckindsenginesmcp-clientjs)
 - [src/kinds/mcp/index.js](#srckindsmcpindexjs)
+- [src/kinds/mcp/activity.js](#srckindsmcpactivityjs)
 - [src/kinds/mcp/rules.js](#srckindsmcprulesjs)
 - [src/kinds/mcp/pin.js](#srckindsmcppinjs)
 - [src/kinds/mcp/export.js](#srckindsmcpexportjs)
@@ -20121,6 +20122,20 @@ flowchart TD
     C10 --> C11
 ```
 
+
+### onActivity: one report for each request, for `start -v`
+
+`connectStdio` and `connectHttp` take an optional `onActivity`. It is given only when `start` runs with `-v` (the kind builds it, see `src/kinds/mcp/activity.js`); without it no record is made and nothing is measured. The engine knows no terminal: it reports `{ step, tool, again, status, ms, outcome }` for each request that ksproxy sends, once. `step` is the method or `DELETE`; `tool` is the name of a `tools/call`; `again` is `renew` (the `initialize` of a session renewal after a 404) or `resend` (the request sent once more after a 401 renewal or a session renewal); `status` is the HTTP status or null; `ms` runs from the send to the outcome. The outcome is a kind only, never a text of the server: `answered`, `tools` (with the count of one page), `rpc` (with the code), `http`, `timeout` (with the limit), `cutOff`, `tooLarge`, `notJson`, `unreachable` (with the fixed reason of `reachReason`, or none) or `none`. `timeoutSeen` tells a wait that ended at its limit from one that a stop ended. `reporter` makes a callback that never throws; `beginReport` makes the record of one request; `conclude` tells the callback once, and tells it nothing for a request that was never sent (a header that could not be made); `outcomeKind` maps an outcome of the engine to the kind.
+
+```mermaid
+flowchart TD
+    A1["a request is sent: beginReport makes its record, only when onActivity is given"] --> A2["the answer, an error, or the end of the wait gives the outcome"]
+    A2 --> A3{"the request was sent"}
+    A3 -->|"no"| A4["nothing is reported"]
+    A3 -->|"yes"| A5["conclude: outcomeKind of the outcome, the status, the ms; told once to reporter's callback, which never throws"]
+    A6["a wait that ends at its limit: timeoutSeen says so, and the record is concluded before the request is dropped"] --> A5
+```
+
 ## src/kinds/mcp/index.js
 
 The `mcp` kind: an MCP server that `ksproxy start` runs (`command`, over stdio) or reaches (`url`, over HTTP) with the credential it holds, and whose allowed tools the agent calls. It is brokered and has no `flag` (the owner's rule: no new flag): its names are `mcp` for the key, the label and the word, `MCP server` for the noun. `open` starts the server, lists its tools and keeps the live client in the opened entry (`extras.live`); `perform`, `probe`, `downMessage`, `refusedReason`, `close` and the `doctor` hook reach it there. Its tool `mcp_call { target, tool, arguments }` has `listed: false`: `toolDefinitions` never lists it, the agent sees each allowed tool as `TARGET__TOOL` from `mcp-tools.json` instead, and it still answers when called; a call of `TARGET__TOOL` is routed to it (`callDirect` in the `src/tools.js` section). `listFields` gives `list_targets` the exported tools of a target under the same names. The rules are in `src/kinds/mcp/rules.js`, the pinned-version check in `src/kinds/mcp/pin.js`, what is exported in `src/kinds/mcp/export.js` and the answer of a call in `src/kinds/mcp/answer.js`.
@@ -20573,6 +20588,33 @@ flowchart TD
     A3 --> A4["that a rule on a query argument does not limit what the query reads, that answers are text, the time limit"]
     A1 --> A5["toolBullet: TARGET__TOOL, and mcp_call reaches the same tools"]
     F1["listFields of the recorded target, for list_targets"] --> F2["tools: each text of its tools, none when it has no list, as TARGET__TOOL, the names of the tool list and of AGENT.md"]
+```
+
+
+### activityOption
+
+`activityOption(verbose, say, hiddenNow)` gives `{ onActivity }` for the connect of a target, or nothing: only when `ctx.verbose` is true (`start -v`), through `activityOf` of `src/kinds/mcp/activity.js`. `openLocal`, `openRemote` and `openOauth` spread it into the arguments of the engine, so without `-v` the engine gets no property and builds nothing. The lines go through `say`, the `ctx.say` of the open, so a reconnect says them as it says its other lines.
+
+```mermaid
+flowchart TD
+    B1["activityOption of verbose, say, hiddenNow"] --> B2{"verbose is true"}
+    B2 -->|"no"| B3["nothing: the engine gets no onActivity"]
+    B2 -->|"yes"| B4["onActivity: each report becomes one line by activityText, said through ctx.say"]
+```
+
+
+## src/kinds/mcp/activity.js
+
+The line of `ksproxy start -v` for one request that ksproxy made to an MCP server, and the callback that says it. `activityText(info, hidden)` builds the text after the target: the step (a tool name of a `tools/call` is the server's text, so it is cleaned, clipped to 64 characters and hidden), the HTTP status or `-`, the milliseconds, and the outcome from a fixed list (`outcomeText`): `answered`, `N tools`, `JSON-RPC error CODE`, `HTTP N`, `no answer within N s`, `answer cut off`, `answer too large`, `answer not JSON`, a fixed reason of `reachReason`, or `no response`. The whole line is hidden once more with the texts of the target. It holds no address, header, argument, answer or server error text. `activityOf(verbose, say, hiddenNow)` gives the callback, or nothing without `-v`.
+
+```mermaid
+flowchart TD
+    T1["activityText of info, hidden"] --> T2["the step, with the tool name cleaned, clipped and hidden for a tools/call, and renew or resend in brackets"]
+    T2 --> T3["the status HTTP N or a dash, the ms, and outcomeText of a fixed list"]
+    T3 --> T4["the columns joined, then hideSecrets of the whole line with hidden"]
+    O1["activityOf of verbose, say, hiddenNow"] --> O2{"verbose is true"}
+    O2 -->|"no"| O3["nothing is made"]
+    O2 -->|"yes"| O4["a callback: say of activityText of the report with the hidden texts as they are now"]
 ```
 
 ## src/kinds/mcp/rules.js

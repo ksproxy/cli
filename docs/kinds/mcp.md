@@ -17,6 +17,7 @@ Use the tools of an MCP server, local or remote, without holding its credential.
 - [The parts of this kind](#the-parts-of-this-kind)
   - [Pinning](#pinning)
   - [What you see at `ksproxy start`](#what-you-see-at-ksproxy-start)
+  - [See the requests: `-v`](#see-the-requests--v)
   - [`ksproxy check` and `ksproxy doctor`](#ksproxy-check-and-ksproxy-doctor)
   - [After a reconnect](#after-a-reconnect)
   - [The OAuth login in a browser](#the-oauth-login-in-a-browser)
@@ -232,6 +233,29 @@ mcp   UP       jira  Jira of jira.example.com  3 of 41 tools
 **A token refused while `start` runs.** When the server of a remote target with `login` `token` or `basic` answers `401` to a call or a ping after the target opened, ksproxy gets no new token and sends nothing more to that server for the target, not even the end of its session at the stop. The call that met the refusal answers `the target TARGET is not available: its login must be renewed by the owner`, and every later call is refused at once with `REFUSED (mcp TARGET): the target TARGET is not available: its login must be renewed by the owner`, without a request. The `start` terminal and the audit log get one `DOWN` line with `the server refused the token` at once, and the target is `down` in `session.json` with that reason; the health check passes over it, so no other `DOWN` line and no `UP` follow. ksproxy gets no new token by itself: it does not run the command again, ask in the terminal or read the store. To connect again, give the new value where it comes from (the source of its command, or `ksproxy secrets set NAME` for a value kept in the store), then run `ksproxy reconnect TARGET` (see [RECONNECT.md](../RECONNECT.md)). A value that a variable gives needs a stop of `start` and a new start with the new value. A `401` when the target opens still skips it, and a target with `login` `none` keeps the answer `the MCP server answered HTTP 401`.
 
 </details>
+
+### See the requests: `-v`
+
+`ksproxy start -v` prints one line for each request that ksproxy makes to the server of an open `mcp` target. Use it to see why a ping failed. The line shows the time, the kind, the target, the step, the HTTP status, the milliseconds from the send to the outcome, and the outcome.
+
+An example (not real output):
+
+```text
+14:15:03  mcp  github-acme  initialize             HTTP 200    210 ms  answered
+14:20:03  mcp  github-acme  ping                   HTTP 502     95 ms  HTTP 502
+14:26:40  mcp  github-acme  tools/call push_files  HTTP 200   1830 ms  answered
+14:31:12  mcp  github-acme  ping                   -         10000 ms  no answer within 10 s
+```
+
+- **Steps.** `server/discover`, `initialize`, `tools/list` (each page), `ping`, `tools/call TOOL`, the `initialize (renew)` of a session that expired, a request sent again (`(resend)`, after a renewal or a renewed token), and the `DELETE` that ends a session at the stop. Notifications have no line.
+- **Status.** `HTTP 200` and so on for a remote server. `-` for a local server, and when no response came.
+- **Outcome.** One of: `answered`, `N tools` (a page of `tools/list`), `JSON-RPC error CODE`, `HTTP N`, `no answer within N s`, `answer cut off`, `answer too large`, `answer not JSON`, a reason such as `the connection was refused`, or `no response`. It is never a text from the server.
+- **Reconnect.** `ksproxy reconnect` of a target while `start -v` runs prints its requests in the `start` terminal as well.
+
+> [!IMPORTANT]
+> The lines go to the `start` terminal only: never to the audit log, `session.json`, the web page, `ksproxy log`, the listener or the agent. They hold no address, header, token, tool argument, answer or server error text. Without `-v` nothing is printed.
+
+Under `--log-format`, the step, status, time and outcome are in `{command}`. With `json` each line is one object with `"event":"said"` and the same text as `message`.
 
 ### `ksproxy check` and `ksproxy doctor`
 

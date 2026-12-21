@@ -61,8 +61,64 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 const isId = (value) => typeof value === 'string' || typeof value === 'number';
 const ignore = () => {};
 
+// What onActivity of connectStdio and connectHttp is told, one report for each request ksproxy sends, for the owner's
+// terminal only: { step, tool?, again?, status, ms, outcome }. step is the method, or DELETE; tool the name of a
+// tools/call; again is renew (the initialize of a session renewal) or resend (a request sent once more); status is the
+// HTTP status, or null (stdio, or no response); ms runs from the send to the outcome. outcome never holds a text of the
+// server: { kind } is answered, tools (with count), rpc (with code, a whole number or null), http (the status is
+// status), timeout (with limitMs), cutOff, tooLarge, notJson, unreachable (with reason, a fixed text of reachReason,
+// or none) or none. Nothing is built without a callback, and a callback that throws changes nothing.
+const timeoutSeen = (reason) => reason?.name === 'TimeoutError' || reason?.timedOut === true;
+
+function reporter(onActivity) {
+  if (onActivity === undefined) return undefined;
+  return (info) => {
+    try {
+      onActivity(info);
+    } catch {
+      // the caller's own fault
+    }
+  };
+}
+
+// The kind of an outcome of the engine, for a report. byTimeout: the wait ended at its limit, not at a stop.
+function outcomeKind(outcome, step, { byTimeout, limitMs }) {
+  if (outcome.result !== undefined) {
+    return step === 'tools/list' && Array.isArray(outcome.result.tools) ? { kind: 'tools', count: outcome.result.tools.length } : { kind: 'answered' };
+  }
+  if (outcome.rpcError !== undefined) return { kind: 'rpc', code: outcome.rpcError.code };
+  if (outcome.httpError !== undefined) return { kind: 'http' };
+  if ((outcome.timedOut === true || outcome.unreachable === true) && byTimeout && limitMs !== undefined) return { kind: 'timeout', limitMs };
+  if (outcome.tooLarge === true) return { kind: 'tooLarge' };
+  if (outcome.notJson === true) return { kind: 'notJson' };
+  if (outcome.cutOff === true) return { kind: 'cutOff' };
+  if (outcome.unreachable === true) return outcome.reason === undefined ? { kind: 'unreachable' } : { kind: 'unreachable', reason: outcome.reason };
+  return { kind: 'none' };
+}
+
+// A record of one request that is sent, once; null without a callback. conclude tells the callback once.
+function beginReport(report, step, { tool, again, limitMs }) {
+  if (report === undefined) return null;
+  return {
+    report, step, tool, again, limitMs, at: Date.now(), status: null, done: false,
+  };
+}
+
+function conclude(rec, outcome, { byTimeout = false, status = rec?.status } = {}) {
+  if (rec === null || rec.done) return;
+  rec.done = true;
+  if (outcome.notSent === true) return;
+  const info = { step: rec.step };
+  if (typeof rec.tool === 'string') info.tool = rec.tool;
+  if (rec.again !== undefined) info.again = rec.again;
+  info.status = status;
+  info.ms = Math.max(0, Date.now() - rec.at);
+  info.outcome = outcomeKind(outcome, rec.step, { byTimeout, limitMs: rec.limitMs });
+  rec.report(info);
+}
+
 // One line of the server's text without terminal escapes, control characters or direction marks; a tab is a space.
-function cleanLine(text) {
+export function cleanLine(text) {
   return text.replace(ESCAPES, '').replace(/\t/g, ' ').replace(CONTROLS, '');
 }
 
@@ -184,7 +240,10 @@ function watchEnd() {
 // line it skipped (too large) or could not read (not JSON) with fault, and the end of the server with end, once. Queued
 // requests run one at a time, so the request in flight, current, owns a line the transport could not hand back; a ping
 // does not queue. The second argument holds maxMessageBytes, maxListBytes and the hidden texts.
-function createSession({ send, answer }, { maxMessageBytes, maxListBytes, hidden }) {
+function createSession({ send, answer }, {
+  maxMessageBytes, maxListBytes, hidden, onActivity,
+}) {
+  const report = reporter(onActivity);
   const pending = new Map();
   const waiting = [];
   const ends = watchEnd();
@@ -196,10 +255,13 @@ function createSession({ send, answer }, { maxMessageBytes, maxListBytes, hidden
     if (ended !== null || current !== null || waiting.length === 0) return;
     current = waiting.shift();
     pending.set(current.id, current);
+    if (current.rec !== null) current.rec.at = Date.now();
     send(current.line);
   };
-  const finish = (entry, outcome) => {
-    if (!pending.delete(entry.id)) waiting.splice(waiting.indexOf(entry), 1);
+  const finish = (entry, outcome, byTimeout = false) => {
+    const sent = pending.delete(entry.id);
+    if (!sent) waiting.splice(waiting.indexOf(entry), 1);
+    if (sent) conclude(entry.rec, outcome, { byTimeout });
     if (entry === current) current = null;
     clearTimeout(entry.timer);
     entry.signal?.removeEventListener('abort', entry.onAbort);
@@ -207,15 +269,15 @@ function createSession({ send, answer }, { maxMessageBytes, maxListBytes, hidden
     pump();
   };
   // A call that was sent and is no longer waited for is cancelled, so the server can stop its work.
-  const abandon = (entry, outcome) => {
+  const abandon = (entry, outcome, byTimeout = false) => {
     if (entry.call && pending.has(entry.id)) {
       send(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: entry.id, reason: CANCEL_REASON } }));
     }
-    finish(entry, outcome);
+    finish(entry, outcome, byTimeout);
   };
 
   const request = (method, params, {
-    signal, timeoutMs, call = false, queued = true,
+    signal, timeoutMs, call = false, queued = true, limitMs,
   } = {}) => new Promise((resolve) => {
     if (ended !== null) {
       resolve({ ended });
@@ -228,11 +290,11 @@ function createSession({ send, answer }, { maxMessageBytes, maxListBytes, hidden
     const id = nextId;
     nextId += 1;
     const entry = {
-      id, line: JSON.stringify({ jsonrpc: '2.0', id, method, params }), call, resolve, signal,
+      id, line: JSON.stringify({ jsonrpc: '2.0', id, method, params }), call, resolve, signal, rec: beginReport(report, method, { tool: method === 'tools/call' ? params?.name : undefined, limitMs: timeoutMs ?? limitMs }),
     };
-    if (timeoutMs !== undefined) entry.timer = setTimeout(() => abandon(entry, { timedOut: true }), timeoutMs);
+    if (timeoutMs !== undefined) entry.timer = setTimeout(() => abandon(entry, { timedOut: true }, true), timeoutMs);
     if (signal !== undefined) {
-      entry.onAbort = () => abandon(entry, { timedOut: true });
+      entry.onAbort = () => abandon(entry, { timedOut: true }, timeoutSeen(signal.reason));
       signal.addEventListener('abort', entry.onAbort, { once: true });
     }
     if (queued) {
@@ -240,6 +302,7 @@ function createSession({ send, answer }, { maxMessageBytes, maxListBytes, hidden
       pump();
     } else {
       pending.set(id, entry);
+      if (entry.rec !== null) entry.rec.at = Date.now();
       send(entry.line);
     }
   });
@@ -281,16 +344,16 @@ function versionOf(result) {
 
 // initialize first, asking 2025-11-25; only a JSON-RPC error to it leads to server/discover in the 2026-07-28 form.
 // Older servers may stop on a method they do not know before initialize, so nothing else is tried first.
-async function negotiate(session, signal) {
+async function negotiate(session, signal, limitMs) {
   const params = { protocolVersion: LEGACY_VERSION, capabilities: {}, clientInfo: CLIENT_INFO };
-  const init = await session.request('initialize', params, { signal });
+  const init = await session.request('initialize', params, { signal, limitMs });
   if (init.result !== undefined) {
     const era = versionOf(init.result);
     session.notify('notifications/initialized');
     return { era, info: init.result.serverInfo };
   }
   if (init.rpcError === undefined) throw new Error(failure('initialize', init, session));
-  const found = await session.request('server/discover', { _meta: MODERN_META }, { signal });
+  const found = await session.request('server/discover', { _meta: MODERN_META }, { signal, limitMs });
   if (found.result === undefined) throw new Error(failure('server/discover', found, session));
   return { era: MODERN_VERSION, info: found.result.serverInfo };
 }
@@ -298,13 +361,13 @@ async function negotiate(session, signal) {
 // Every page of tools/list, at most MAX_TOOLS tools, and at most maxListBytes of pages in all, each counted as it was
 // received. A page without tools, or without a text cursor, is the last. A page refused throws a plain sentence whose
 // status is the HTTP status of the refusal, or null when the refusal was not HTTP.
-async function listEveryTool({ session, meta }, signal) {
+async function listEveryTool({ session, meta }, signal, limitMs) {
   const tools = [];
   let bytes = 0;
   let cursor;
   for (;;) {
     const params = cursor === undefined ? { ...meta } : { cursor, ...meta };
-    const outcome = await session.request('tools/list', params, { signal });
+    const outcome = await session.request('tools/list', params, { signal, limitMs });
     if (outcome.result === undefined) throw Object.assign(new Error(failure('tools/list', outcome, session)), { status: outcome.httpError?.status ?? null });
     bytes += outcome.bytes;
     if (bytes > session.maxListBytes) {
@@ -375,8 +438,8 @@ function makeClient(session, { era, info }) {
   return {
     era,
     serverInfo: { name: infoText(info?.name, session.hidden), version: infoText(info?.version, session.hidden) },
-    async listTools({ signal } = {}) {
-      const listed = await listEveryTool(context, signal);
+    async listTools({ signal, limitMs } = {}) {
+      const listed = await listEveryTool(context, signal, limitMs);
       session.learn(listed.tools);
       return listed;
     },
@@ -384,8 +447,8 @@ function makeClient(session, { era, info }) {
     // 'up' for any answer, as it shows the server is there, and over HTTP for a 429 too, as the server is only busy;
     // 'refused' for a 401, the server's refusal of the credential; 'forbidden' for a 403, which the kind may take as the
     // refusal of a secret header; 'down' for anything else.
-    async ping({ signal } = {}) {
-      const outcome = await session.request('ping', { ...context.meta }, { signal, queued: false });
+    async ping({ signal, limitMs } = {}) {
+      const outcome = await session.request('ping', { ...context.meta }, { signal, queued: false, limitMs });
       if (outcome.httpError?.status === 401) return 'refused';
       if (outcome.httpError?.status === 403) return 'forbidden';
       return outcome.result !== undefined || outcome.rpcError !== undefined || outcome.httpError?.status === 429 ? 'up' : 'down';
@@ -523,13 +586,13 @@ function startStdio({ argv, env, cwd }, session) {
 // rejects with a plain sentence, an error that carries stderrTail(lines) of the program when it was started. env is the
 // whole environment the program gets; hidden, the texts hidden in every server text the engine shows.
 export async function connectStdio({
-  argv, env, cwd, signal, limitMs = START_LIMIT_MS, maxMessageBytes = MAX_MESSAGE_BYTES, maxListBytes = MAX_LIST_BYTES, hidden = [],
+  argv, env, cwd, signal, limitMs = START_LIMIT_MS, maxMessageBytes = MAX_MESSAGE_BYTES, maxListBytes = MAX_LIST_BYTES, hidden = [], onActivity,
 }) {
   if (signal?.aborted) throw new Error(STOPPED);
   let transport;
   const session = createSession(
     { send: (line) => transport.send(line), answer: (line) => transport.answer(line) },
-    { maxMessageBytes, maxListBytes, hidden },
+    { maxMessageBytes, maxListBytes, hidden, onActivity },
   );
   try {
     transport = startStdio({ argv, env, cwd }, session);
@@ -537,12 +600,12 @@ export async function connectStdio({
     throw new Error(`could not start the MCP server: ${err.message}`);
   }
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(new Error(`the MCP server was not ready within ${limitMs / 1000} seconds`)), limitMs);
+  const timer = setTimeout(() => stop.abort(Object.assign(new Error(`the MCP server was not ready within ${limitMs / 1000} seconds`), { timedOut: true })), limitMs);
   const onAbort = () => stop.abort(new Error(STOPPED));
   signal?.addEventListener('abort', onAbort, { once: true });
   let found;
   try {
-    found = await negotiate(session, stop.signal);
+    found = await negotiate(session, stop.signal, limitMs);
   } catch (err) {
     await transport.kill();
     let failed = stop.signal.aborted ? stop.signal.reason : err;
@@ -615,8 +678,9 @@ function callHeaders({ name, arguments: args }, marks, hidden) {
 // read for that request's id only, so requests run at the same time. A 2025-11-25 session id is kept, sent and
 // renewed; close aborts everything and ends the session with DELETE. Nothing here rejects.
 function createHttpSession({
-  url, headers, onUnauthorized, fetchImpl, limitMs, maxMessageBytes, maxListBytes, hidden,
+  url, headers, onUnauthorized, fetchImpl, limitMs, maxMessageBytes, maxListBytes, hidden, onActivity,
 }) {
+  const report = reporter(onActivity);
   const closing = new AbortController();
   const live = new Set();
   const marks = new Map();
@@ -655,24 +719,28 @@ function createHttpSession({
   // that cannot be sent, headers that threw, a stop; no text of the error is kept, only reason, from the code of the
   // error, or undefined). sent is the Authorization header the request carried, or null. unmade is true when headers()
   // threw or its headers could not be made: then nothing at all was sent. done releases what was not read.
-  const fetchOnce = async (init, signals) => {
+  const fetchOnce = async (init, signals, rec = null) => {
     const own = new AbortController();
     let response = null;
     let reason;
     let sent = null;
     let unmade = true;
+    let byTimeout = false;
     try {
       const all = await headersFor(init.headers);
       unmade = false;
       sent = all.get('authorization');
+      if (rec !== null) rec.at = Date.now();
       response = await fetchImpl(url, {
         ...init, headers: all, redirect: 'manual', signal: AbortSignal.any([...signals, own.signal]),
       });
+      if (rec !== null) rec.status = response.status;
     } catch (err) {
       reason = reachReason(err);
+      byTimeout = rec !== null && signals.some((one) => one.aborted && timeoutSeen(one.reason));
     }
     return {
-      response, reason, sent, unmade, done: () => own.abort(),
+      response, reason, sent, unmade, byTimeout, done: () => own.abort(),
     };
   };
 
@@ -800,18 +868,23 @@ function createHttpSession({
   // entry.sentAuthorization keeps the Authorization header the POST carried. A 401 or a 403 also gives the challenge of
   // its WWW-Authenticate header (parseChallenge), or null. A request whose headers could not be made is unreachable and
   // marked notSent: it never left this process.
-  const post = async (entry, signal) => {
+  const post = async (entry, signal, again) => {
     const named = era === MODERN_VERSION && entry.message.method === 'tools/call' ? callHeaders(entry.message.params, marks, hidden) : {};
     if (typeof named === 'string') return { rpcError: { code: -32602, message: named } };
+    const rec = beginReport(report, entry.message.method, {
+      tool: entry.message.method === 'tools/call' ? entry.message.params?.name : undefined, again, limitMs: entry.limitMs,
+    });
+    entry.rec = rec;
     const {
-      response, reason, sent, unmade, done,
+      response, reason, sent, unmade, byTimeout, done,
     } = await fetchOnce({
       method: 'POST', headers: { ...ownHeaders(entry.message), ...named }, body: entry.body,
-    }, [closing.signal, signal]);
+    }, [closing.signal, signal], rec);
     entry.sentAuthorization = sent;
     if (response === null) {
-      if (unmade) return { unreachable: true, notSent: true };
-      return reason === undefined ? { unreachable: true } : { unreachable: true, reason };
+      const missed = unmade ? { unreachable: true, notSent: true } : { unreachable: true, ...(reason === undefined ? {} : { reason }) };
+      conclude(rec, missed, { byTimeout });
+      return missed;
     }
     entry.sessionHeader = response.headers.get('mcp-session-id');
     let outcome;
@@ -823,19 +896,20 @@ function createHttpSession({
       outcome = { httpError };
     }
     done();
+    conclude(rec, outcome);
     return outcome;
   };
 
   // A POST, and on a 401 with onUnauthorized given: onUnauthorized(the Authorization header it carried), once; when it
   // gives true, the POST is sent once more, and its outcome is the answer. A false, or a rejection, keeps the 401, and
   // so does a resend marked notSent (its header could not be made): the request did go out once, and was refused.
-  const authorized = async (entry, signal) => {
-    const first = await post(entry, signal);
+  const authorized = async (entry, signal, again) => {
+    const first = await post(entry, signal, again);
     if (onUnauthorized === undefined || first.httpError?.status !== 401) return first;
     const renewed = await Promise.resolve().then(() => onUnauthorized(entry.sentAuthorization)).catch(() => false);
     if (renewed !== true) return first;
-    const again = await post(entry, signal);
-    return again.notSent === true ? first : again;
+    const second = await post(entry, signal, 'resend');
+    return second.notSent === true ? first : second;
   };
 
   const entryOf = (method, params) => {
@@ -845,15 +919,16 @@ function createHttpSession({
       jsonrpc: '2.0', id, method, params,
     };
     return {
-      id, message, body: JSON.stringify(message), sessionHeader: null,
+      id, message, body: JSON.stringify(message), sessionHeader: null, rec: null,
     };
   };
 
   // initialize asking LEGACY_VERSION, then notifications/initialized, both within the signal. The era is the version
   // answered, the session the id given, if any. Throws a plain sentence, or the signal's reason.
-  const initialize = async (signal) => {
+  const initialize = async (signal, again) => {
     const entry = entryOf('initialize', { protocolVersion: LEGACY_VERSION, capabilities: {}, clientInfo: CLIENT_INFO });
-    const init = await authorized(entry, signal);
+    entry.limitMs = limitMs;
+    const init = await authorized(entry, signal, again);
     if (init.result === undefined) {
       throw Object.assign(new Error(failure('initialize', init, { maxMessageBytes, hidden })), { status: init.httpError?.status ?? null });
     }
@@ -870,7 +945,7 @@ function createHttpSession({
   // the request was sent. Its failure is not thrown: the request is repeated and gets its own answer.
   const renew = (sent) => {
     if (renewing === null && sessionId === sent) {
-      renewing = initialize(AbortSignal.timeout(limitMs)).then(ignore, ignore).then(() => {
+      renewing = initialize(AbortSignal.timeout(limitMs), 'renew').then(ignore, ignore).then(() => {
         renewing = null;
       });
     }
@@ -885,10 +960,12 @@ function createHttpSession({
     const first = await authorized(entry, signal);
     if (sent === null || first.httpError === undefined || first.httpError.status !== 404) return first;
     await renew(sent);
-    return authorized(entry, signal);
+    return authorized(entry, signal, 'resend');
   };
 
-  const request = (method, params, { signal, timeoutMs, call = false } = {}) => new Promise((resolve) => {
+  const request = (method, params, {
+    signal, timeoutMs, call = false, limitMs: label,
+  } = {}) => new Promise((resolve) => {
     if (ended !== null) {
       resolve({ ended });
       return;
@@ -898,6 +975,7 @@ function createHttpSession({
       return;
     }
     const entry = entryOf(method, params);
+    entry.limitMs = timeoutMs ?? label;
     const stop = new AbortController();
     let timer;
     const settle = (outcome) => {
@@ -908,29 +986,36 @@ function createHttpSession({
       resolve(outcome);
     };
     // The answer will not be read: a call of the older era is cancelled, as closing its stream does not cancel it.
-    const leave = (outcome) => {
+    const leave = (outcome, byTimeout) => {
+      conclude(entry.rec, outcome, { byTimeout });
       if (call && era !== MODERN_VERSION && live.has(settle)) cancel(entry.id);
       settle(outcome);
     };
-    const onAbort = () => leave({ timedOut: true });
+    const onAbort = () => leave({ timedOut: true }, signal !== undefined && timeoutSeen(signal.reason));
     live.add(settle);
-    if (timeoutMs !== undefined) timer = setTimeout(onAbort, timeoutMs);
+    if (timeoutMs !== undefined) timer = setTimeout(() => leave({ timedOut: true }, true), timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
     exchange(entry, stop.signal).then((outcome) => (unanswered(outcome) ? leave(outcome) : settle(outcome)));
   });
 
   const endSession = async () => {
     if (sessionId === null) return;
-    const { done } = await fetchOnce({
+    const rec = beginReport(report, 'DELETE', { limitMs: NOTE_LIMIT_MS });
+    const {
+      response, reason, unmade, byTimeout, done,
+    } = await fetchOnce({
       method: 'DELETE', headers: { 'mcp-protocol-version': era, 'mcp-session-id': sessionId },
-    }, [AbortSignal.timeout(NOTE_LIMIT_MS)]);
+    }, [AbortSignal.timeout(NOTE_LIMIT_MS)], rec);
     done();
+    if (response === null) conclude(rec, { unreachable: true, notSent: unmade, ...(reason === undefined ? {} : { reason }) }, { byTimeout });
+    else conclude(rec, response.ok ? { result: {} } : { httpError: { status: response.status } });
   };
 
   return {
     maxMessageBytes,
     maxListBytes,
     hidden,
+    limitMs,
     request,
     initialize,
     learn(tools) {
@@ -957,7 +1042,7 @@ function createHttpSession({
 
 // server/discover first, as the specification says for HTTP; an HTTP error or a JSON-RPC error to it leads to initialize.
 async function negotiateHttp(session, signal) {
-  const found = await session.request('server/discover', { _meta: MODERN_META }, { signal });
+  const found = await session.request('server/discover', { _meta: MODERN_META }, { signal, limitMs: session.limitMs });
   if (found.result !== undefined) return { era: MODERN_VERSION, info: found.result.serverInfo };
   if (found.httpError === undefined && found.rpcError === undefined) throw new Error(failure('server/discover', found, session));
   return session.initialize(signal);
@@ -971,11 +1056,11 @@ async function negotiateHttp(session, signal) {
 // connectStdio.
 export async function connectHttp({
   url, headers = () => ({}), onUnauthorized, fetchImpl = fetch, signal, limitMs = CONNECT_LIMIT_MS, maxMessageBytes = MAX_MESSAGE_BYTES,
-  maxListBytes = MAX_LIST_BYTES, hidden = [],
+  maxListBytes = MAX_LIST_BYTES, hidden = [], onActivity,
 }) {
   if (signal?.aborted) throw new Error(CONNECT_STOPPED);
   const session = createHttpSession({
-    url, headers, onUnauthorized, fetchImpl, limitMs, maxMessageBytes, maxListBytes, hidden,
+    url, headers, onUnauthorized, fetchImpl, limitMs, maxMessageBytes, maxListBytes, hidden, onActivity,
   });
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(Object.assign(new Error(`the MCP server did not answer within ${limitMs / 1000} seconds`), { timedOut: true })), limitMs);
