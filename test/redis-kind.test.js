@@ -455,7 +455,7 @@ test('tools/list, AGENT.md and the usage name the redis kind', async () => {
   assert.ok(notes.includes('- `redis_command { target, command, timeout_seconds? }` - run one Redis command on a redis target.\n'));
   assert.ok(notes.includes('### redis target `cache`'));
   const help = await cli(['--help'], {});
-  assert.ok(help.stdout.includes('        [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]\n'), help.stdout);
+  assert.ok(help.stdout.includes('[--mq a,b]\n        [--redis x,y] [--pg a,b]'), help.stdout);
   const run = launch(world, {});
   assert.equal(await run.done, 1);
   assert.equal(run.proc.stderr.text, `WARN ${CAN_CHANGE}\nno targets selected: use --ssh, --kube, --local, --redis or --all when not running in a terminal\n`);

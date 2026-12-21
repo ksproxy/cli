@@ -164,23 +164,25 @@ test('started, take, replace: two calls in turn, each goes up by the rows writte
   assert.equal(out.text, `STARTED c1\nSTARTED c2\n${UP(2)}R1${DOWN(2)}${UP(1)}R2${DOWN(1)}`);
 });
 
-test('a row that scrolled off the screen is not rewritten, with the height given or the default of 24', () => {
+test('a row that scrolled off the screen is not rewritten, with the height given or the default of 24; it keeps its id', () => {
   for (const [height, limit] of [[10, 10], [24, 24], [undefined, 24], [0, 24], ['tall', 24], [1.5, 24]]) {
     const out = tty({ rows: height });
     if (height === undefined) delete out.rows;
     const { rows } = rowsOn({ out });
     // The last row of the screen is the cursor's: a row survives while limit - 2 rows follow it.
     const survives = limit - 2;
-    rows.started('stdout', START('keep'));
-    rows.started('stdout', START('lose'));
+    rows.started('stdout', START('keep', 5));
+    rows.started('stdout', START('lose', 6));
     for (let i = 0; i < survives; i += 1) rows.text('stdout', 'x\n');
     const lose = rows.take('lose');
-    assert.notEqual(lose, null, `${height}: still on the screen`);
-    assert.equal(lose.replace('R'), true);
-    assert.equal(rows.take('keep'), null, `${height}: one row more and it scrolled off`);
+    assert.equal(lose.replace('R'), true, `${height}: still on the screen`);
+    const keep = rows.take('keep');
+    assert.equal(keep.id, 5, `${height}: the id stays`);
+    assert.equal(keep.replace('R'), false, `${height}: one row more and it scrolled off`);
     rows.started('stdout', START('edge'));
     for (let i = 0; i < survives + 1; i += 1) rows.text('stdout', 'x\n');
-    assert.equal(rows.take('edge'), null, `${height}: it is gone`);
+    assert.equal(rows.take('edge').replace('R'), false, `${height}: it is gone`);
+    assert.equal(out.text.endsWith('x\n'), true, 'nothing was written by a refused rewrite');
   }
 });
 
@@ -191,9 +193,8 @@ test('a row still counted when the call ends, but whose terminal has fewer rows 
   for (let i = 0; i < 4; i += 1) rows.text('stdout', 'x\n');
   out.rows = 5;
   const slot = rows.take('c1');
-  assert.notEqual(slot, null, 'no row was counted after the shrink');
   assert.equal(slot.replace('R'), false);
-  assert.equal(out.text.includes('R'), false, 'nothing was written');
+  assert.equal(out.text.includes(ESC), false, 'nothing was written');
 });
 
 test('wrapped rows count by their width: a line of 100 places on 40 columns is three rows', () => {
@@ -213,10 +214,12 @@ test('wrapped rows count by their width: a line of 100 places on 40 columns is t
 });
 
 test('a wrapped row that pushes the STARTED row off the screen makes the result a new row', () => {
-  const { rows } = rowsOn({ out: tty({ columns: 10, rows: 6 }) });
+  const { rows } = rowsOn({ out: tty({ columns: 10, rows: 5 }) });
   rows.started('stdout', START('c1'));
   rows.text('stdout', `${'x'.repeat(40)}\n`);
-  assert.equal(rows.take('c1'), null, 'four rows plus its own are more than the five rows that fit');
+  const slot = rows.take('c1');
+  assert.equal(slot.id, 1);
+  assert.equal(slot.replace('R'), false, 'four rows plus its own are more than the four rows above the cursor');
 });
 
 test('a resize makes every earlier row final, on either stream of a terminal', () => {
@@ -259,12 +262,14 @@ test('a row started after a barrier can be rewritten again', () => {
   assert.equal(rows.take('c1').replace('R'), true);
 });
 
-test('a frozen row is forgotten at the next counted row: take gives null', () => {
+test('a frozen row keeps its id after later rows: the result is a new row with it', () => {
   const { rows } = rowsOn();
-  rows.started('stdout', START('c1'));
+  rows.started('stdout', START('c1', 4));
   rows.stream('stdout').write('partial');
   rows.text('stdout', 'x\n');
-  assert.equal(rows.take('c1'), null);
+  const slot = rows.take('c1');
+  assert.equal(slot.id, 4);
+  assert.equal(slot.replace('R'), false);
 });
 
 test('stdout and stderr on the same terminal count each other\'s rows; on another terminal they do not', () => {
@@ -376,7 +381,7 @@ test('guard: a question of the terminal is a barrier before and after, a line of
   // A line of start (exclusive with line) is no barrier, and its function is not wrapped.
   rows.started('stdout', START('c3'));
   const direct = await guarded.exclusive((x) => x, { line: true });
-  assert.equal(direct, undefined, 'the function is called as it is: no argument');
+  assert.equal(direct, 'arg', 'the function goes through as it is');
   assert.deepEqual(log.pop(), ['exclusive', { line: true }]);
   assert.equal(rows.take('c3').replace('R'), true);
 });

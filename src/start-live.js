@@ -97,8 +97,8 @@ export function makeRows({
     for (const place of places.values()) place.epoch += 1;
   }
 
-  // The rows of an own write, counted; a write that cannot be counted is a barrier. A row that scrolled off the top is
-  // forgotten.
+  // The rows of an own write, counted; a write that cannot be counted is a barrier. A STARTED row that scrolled off the
+  // top or was frozen keeps its id until its call ends: replace then says no, and the result is a new row with that id.
   function count(name, text) {
     const place = placeOf(name);
     const rows = rowsOf(text, columnsOf(name));
@@ -107,12 +107,6 @@ export function makeRows({
       return;
     }
     place.written += rows;
-    for (const [callId, slot] of place.pending) {
-      if (slot.epoch !== place.epoch || place.written - slot.at + 1 > heightOf(name) - 1) {
-        place.pending.delete(callId);
-        callIds.delete(callId);
-      }
-    }
   }
 
   return {
@@ -238,7 +232,6 @@ export function makeRows({
       callIds.delete(callId);
       const slot = place.pending.get(callId);
       place.pending.delete(callId);
-      if (slot === undefined) return null;
       return {
         id: slot.id,
         ts: slot.ts,

@@ -31,7 +31,7 @@ const CHECK_KINDS = Object.freeze({
 
 // The fields of a log format (the same as the fields of src/log-format.js) and the word json.
 const FORMATS = Object.freeze({
-  fields: Object.freeze(['time', 'date', 'kind', 'project', 'target', 'name', 'status', 'duration', 'command']),
+  fields: Object.freeze(['id', 'time', 'date', 'kind', 'project', 'target', 'name', 'status', 'duration', 'command']),
   word: 'json',
 });
 

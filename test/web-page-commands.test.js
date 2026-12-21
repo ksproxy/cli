@@ -126,7 +126,7 @@ test('the fields of --log-format are the fields of src/log-format.js, and the wo
     assert.deepEqual(one.formats.fields, FIELDS, one.id);
     assert.equal(one.formats.word, 'json');
   }
-  assert.deepEqual(FIELDS, ['time', 'date', 'kind', 'project', 'target', 'name', 'status', 'duration', 'command']);
+  assert.deepEqual(FIELDS, ['id', 'time', 'date', 'kind', 'project', 'target', 'name', 'status', 'duration', 'command']);
   assert.equal(COMMANDS.filter((one) => one.options.some((o) => o.flag.startsWith('--log-format'))).length, 2);
 });
 

@@ -136,10 +136,11 @@ async function listening(run) {
 const linesOf = (text) => text.split('\n').filter((line) => line !== '');
 // A log line of a session: the time, then two spaces, as the default format writes it. It has no prefix: it names its
 // project in its name column.
-const LOG_LINE = /^\d\d:\d\d:\d\d {2}\S/;
+// On a terminal the row starts with its id, right-aligned in 5 places.
+const LOG_LINE = /^(?: *\d+ {2})?\d\d:\d\d:\d\d {2}\S/;
 const logLines = (text) => linesOf(text).filter((line) => LOG_LINE.test(line));
 // A log line of the default format with several projects: the kind, the name column, its status, then the rest.
-const logLine = (kind, name, status, rest = '') => new RegExp(`^\\d\\d:\\d\\d:\\d\\d  ${escaped(kind.padEnd(4))}  ${escaped(name)} +${status}${rest}$`, 'm');
+const logLine = (kind, name, status, rest = '') => new RegExp(`^(?: *\\d+  )?\\d\\d:\\d\\d:\\d\\d  ${escaped(kind.padEnd(4))}  ${escaped(name)} +${status}${rest}$`, 'm');
 // The lines startMany prints itself: those of no session, neither with the prefix of a project nor a log line.
 // The opening part of start is one table on stderr, with no time and no prefix: a line of it is its header, a row
 // (kind, status, name) or its summary.
@@ -323,7 +324,7 @@ test('the command line: lists, the listen options and the kind flags of several 
   }
 });
 
-const FIELD_LIST = 'the fields are {time}, {date}, {kind}, {project}, {target}, {name}, {status}, {duration} and {command}';
+const FIELD_LIST = 'the fields are {id}, {time}, {date}, {kind}, {project}, {target}, {name}, {status}, {duration} and {command}';
 
 test('--log-format: without a value, given twice, a pattern it cannot read, or on doctor, each a usage error before anything opens', async () => {
   const w = await world();
@@ -476,10 +477,10 @@ test('each log line is cut at the width of the stream it goes to and coloured as
   const logs = logLines(proc.stderr.text);
   const closed = logs.filter((line) => line.includes('CLOSED'));
   assert.equal(closed.length, 2, logs.join('\n'));
-  // Either project closes first: its line is cut at 60, the other is whole.
-  assert.match(closed[0], /^\d\d:\d\d:\d\d {2}-- {4}(?:ops {9}|shop {8})CLOSED {12}\d calls: \d ok…$/);
-  assert.ok([...plain(closed[0])].length <= 60, closed[0]);
-  assert.match(closed[1], /^\d\d:\d\d:\d\d {2}-- {4}(?:ops {9}|shop {8})CLOSED {12}\d calls: \d ok, 0 failed, 0 denied$/);
+  // Either project closes first: its line is cut at 60, the other is whole. stderr is a terminal, so each row has its id.
+  assert.match(closed[0], /^ *\d+ {2}\d\d:\d\d:\d\d {2}-- {4}(?:ops {9}|shop {8})CLOSED {12}\d[^\n]*…$/);
+  assert.equal([...plain(closed[0])].length, 60, closed[0]);
+  assert.match(closed[1], /^ *\d+ {2}\d\d:\d\d:\d\d {2}-- {4}(?:ops {9}|shop {8})CLOSED {12}\d calls: \d ok, 0 failed, 0 denied$/);
   // The file: no colour, and the call line whole, 220 characters.
   assert.ok(!proc.stdout.text.includes('\u001b'), proc.stdout.text);
   assert.match(proc.stdout.text, new RegExp(`^\\d\\d:\\d\\d:\\d\\d  ssh   ops/web1    ok +\\d+\\.\\ds  ${long}$`, 'm'));
@@ -503,7 +504,7 @@ test('--log-format json with two projects: each log line is one JSON object, its
         continue;
       }
       const entry = JSON.parse(line);
-      assert.deepEqual(Object.keys(entry).slice(0, 2), ['project', 'ts'], line);
+      assert.deepEqual(Object.keys(entry).slice(0, 3), ['project', 'id', 'ts'], line);
       objects[name].push(entry);
     }
   }
@@ -641,7 +642,8 @@ test('one token serves both projects: the lines, calls through each URL, the eve
   const wrong = `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`;
   assert.equal((await rpc(port, wrong, PING, { target: '/p/ops/mcp' })).status, 401);
   await waitFor(() => proc.stdout.text.includes('[listen] refused 1 wrong token from 127.0.0.1\n'), 5000, 'the refused line');
-  await waitFor(() => logLine('vlt', 'shop/v1', 'ok', '.*read a').test(proc.stdout.text), 10000, 'the brokered call line of shop');
+  // On a terminal the result takes the place of its STARTED row: it follows the cursor codes of the rewriting, with its id.
+  await waitFor(() => /(?:^|\n|\u001b\[2K) *\d+ {2}\d\d:\d\d:\d\d {2}vlt {3}shop\/v1 +ok +.*read a/.test(proc.stdout.text), 10000, 'the brokered call line of shop');
 
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);
