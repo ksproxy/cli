@@ -9,7 +9,7 @@ export function isCall(entry) {
 }
 
 // An entry of the log as the web page shows it: an OPENING line without
-// its text, which says where the target leads, so that the screen shows no connection, and a search does not find one.
+// its text, which says where the target leads, so that the page shows no connection, and a search does not find one.
 // Every other entry as it is. ksproxy log and the file keep the whole line.
 export function bare(entry) {
   if (entry.event !== 'target_opening') return entry;

@@ -76,7 +76,6 @@ When `start` ends by itself (an error, or nothing was opened), the tab says it h
 <summary>Words, layout rules and counts</summary>
 
 - **Settings and rules.** A target shows its `description`, `maxOutputKiB`, the name of its port forward, and a few settings of its kind: the scheme of a URL as `tls` (`https` or `http`), `readOnly`, `writes`, and the names of the variables that hold a credential, a plain value as `set`. A setting that has its default is left out. Never a field of a connection, never a credential, and no field that a later version adds. The rules are shown whole, as the agent sees them.
-- **When the running session has other rules than the file,** the target says so: `The running session has other rules. Stop and start the project to use these.`
 - **A project** has one word for its session:
 
   | Word | Means |
