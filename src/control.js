@@ -145,15 +145,9 @@ function answerOf(line) {
 
 // Sends the request and gives each valid answer message to onMessage, until { end } or until the connection is gone.
 // No time limit: a reconnect can wait for a login. A line that is not one of the five shapes, or is too long, ends it,
-// and so does an onMessage that gives false (the command takes the message as one it must not go on after). signal,
-// no caller gives it now: its abort drops the connection at once and ends with { gone: 'aborted' },
-// and a signal aborted before connects nothing.
-export function askControl(socket, name, onMessage, { signal } = {}) {
+// and so does an onMessage that gives false (the command takes the message as one it must not go on after).
+export function askControl(socket, name, onMessage) {
   return new Promise((resolve) => {
-    if (signal?.aborted) {
-      resolve({ gone: 'aborted' });
-      return;
-    }
     const conn = net.connect(socket);
     let connected = false;
     let settled = false;
@@ -162,14 +156,9 @@ export function askControl(socket, name, onMessage, { signal } = {}) {
     const finish = (result) => {
       if (settled) return;
       settled = true;
-      signal?.removeEventListener('abort', onAbort);
       conn.destroy();
       resolve(result);
     };
-    function onAbort() {
-      finish({ gone: 'aborted' });
-    }
-    signal?.addEventListener('abort', onAbort, { once: true });
     // Nothing listening is a close before the connect.
     conn.on('error', ignore);
     conn.on('close', () => finish({ gone: connected ? 'closed' : 'refused' }));

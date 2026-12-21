@@ -4049,10 +4049,7 @@ A message that is not sent is not written in pieces and is not kept: the caller 
 
 ```mermaid
 flowchart TD
-    A1["askControl of socket, name, onMessage and signal, which no command gives today"] --> AS{"signal aborted already?"}
-    AS -->|"yes"| AT["gone aborted: nothing connects"]
-    AS -->|"no"| A2["connect, and once connected write the request line: the JSON of reconnect and the name, a newline"]
-    A2 -->|"the abort of signal, at any time before the end"| AT2["gone aborted: destroy the connection at once, the start sees it close"]
+    A1["askControl of socket, name and onMessage"] --> A2["connect, and once connected write the request line: the JSON of reconnect and the name, a newline"]
     A2 --> A3["read: each whole line is checked by answerOf"]
     A3 --> A4{"the line over 16384 bytes with its newline, or not one of the five shapes?"}
     A4 -->|"yes"| A5["gone closed: destroy the connection"]
@@ -4070,7 +4067,7 @@ flowchart TD
     O2 -->|"no"| O4["null"]
 ```
 
-`askControl` has no time limit of its own, because a reconnect can wait for a login. A command of the terminal ends with its process; a host that runs reconnects inside its own process gives `signal` and aborts it at a Ctrl-C: a start that waits without limit, as for a passphrase typed in its own terminal, then keeps no connection of that host open, and the host can end. The listener of the abort goes at the end of every request. An error of a connection, on either side, goes to `ignore`, which does nothing, as a close always follows it; the close decides: `refused` before the connection was made (nothing listens, or an old file is left), `closed` after. The caller's `onMessage` is called from the socket's event, so it must not throw.
+`askControl` has no time limit of its own, because a reconnect can wait for a login. A command of the terminal ends with its process. An error of a connection, on either side, goes to `ignore`, which does nothing, as a close always follows it; the close decides: `refused` before the connection was made (nothing listens, or an old file is left), `closed` after. The caller's `onMessage` is called from the socket's event, so it must not throw.
 
 ## src/doctor-folder.js
 
@@ -10323,7 +10320,7 @@ Opens, checks and closes OpenSSH ControlMaster connections (`openMaster`, `check
 
 The shared connection runs with `-f`, so it is not a child of ksproxy, and its socket file is the only way to reach it. On a very busy machine the exit request can run out of time before it gets through: the time limit then ends only the small ssh that sent it. So `openMaster` keeps the pid that `ssh -O check` writes (`Master running (pid=N)`, read with `MASTER_PID_RE`), every caller keeps it with its connection, and `closeMaster` stops that process by its pid (`stopMaster`) before it removes the socket file. A pid is signalled only when the command line of its process held the socket path just before, so a pid that another process got since is not signalled; the only gap is the short time between the check and the signal, which can be longer on a very busy machine. `closeStaleSockets` knows no pid, and closes as before.
 
-`routeMasterStderr` names a function that gets each line that the ssh of a connection writes on its standard error. It is set only by `start --interactive` (`src/cli.js`), so that the ssh, which stays in the background after its open, never writes on the screen. With it, `openOnce` collects the standard error of the ssh (`stderrPipe` of `run`) and gives each non-empty line to it; without it the ssh keeps the terminal as before.
+`routeMasterStderr` names a function that gets each line that the ssh of a connection writes on its standard error. It is set only by `start --interactive` (`src/cli.js`), so that the ssh, which stays in the background after its open, never writes on the screen. With it, `openOnce` gives the ssh a file next to its socket for standard error (`stderrFile` of `run`, mode 0600), and `followErrors` reads that file at once and then every half second while the socket exists, at most 65,536 bytes, giving each non-empty line to the function; one reader serves a file, so an open again reads on. Without it the ssh keeps the terminal as before.
 
 ### openMaster and checkMaster
 

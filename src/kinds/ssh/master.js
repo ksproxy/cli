@@ -322,10 +322,58 @@ function passwordEnd(askpass, r, open) {
 
 // Where the lines that the ssh of a connection writes on its standard error go, when the terminal is a screen that must not
 // be written over (start --interactive): the function is called with each line, else the ssh writes on the terminal as ever.
-// The ssh stays in the background after its open (-f) and keeps its standard error, so it is a pipe, never the terminal.
+// The ssh stays in the background after its open (-f) and keeps its standard error for as long as it lives, so that is a
+// file next to its socket, never the terminal (ssh ignores SIGPIPE, ssh.c main, so a pipe that closed would be no harm
+// either). The file is read again every half second while the socket is there, at most MAX_ERROR_BYTES in all.
 let routed = null;
 export function routeMasterStderr(fn) {
   routed = fn;
+}
+const MAX_ERROR_BYTES = 65536;
+const ERROR_POLL_MS = 500;
+const followers = new Map();
+
+// Gives each new line of the file to say, now and then every ERROR_POLL_MS while the socket exists. One reader for each file:
+// an open again of the same connection reads on from where the first one was.
+function followErrors(file, socket, say) {
+  if (followers.has(file)) {
+    followers.get(file)();
+    return;
+  }
+  let offset = 0;
+  let rest = '';
+  const read = () => {
+    let size;
+    try {
+      size = fs.statSync(file).size;
+    } catch {
+      return false;
+    }
+    if (size > offset && offset < MAX_ERROR_BYTES) {
+      const want = Math.min(size, MAX_ERROR_BYTES) - offset;
+      const buffer = Buffer.alloc(want);
+      const fd = fs.openSync(file, 'r');
+      try {
+        fs.readSync(fd, buffer, 0, want, offset);
+      } finally {
+        fs.closeSync(fd);
+      }
+      offset += want;
+      const lines = `${rest}${buffer.toString('utf8')}`.split('\n');
+      rest = lines.pop();
+      for (const line of lines) if (line.trim() !== '') say(line.replace(/\r$/, ''));
+    }
+    return fs.existsSync(socket);
+  };
+  followers.set(file, read);
+  read();
+  const timer = setInterval(() => {
+    if (!read()) {
+      clearInterval(timer);
+      followers.delete(file);
+    }
+  }, ERROR_POLL_MS);
+  timer.unref();
 }
 
 // The open of openMaster, without the end of the login.
@@ -350,11 +398,9 @@ async function openOnce({
   const r = await run(sshBin(env), masterArgs(socket, host, extra, {
     identityFile, options, batch, password,
   }), {
-    inherit: true, stderrPipe: routed !== null, timeoutMs, env: sshEnv, signal: stops, onSpawn: askpass?.started,
+    inherit: true, stderrFile: routed === null ? undefined : `${socket}.err`, timeoutMs, env: sshEnv, signal: stops, onSpawn: askpass?.started,
   });
-  if (routed !== null) {
-    for (const line of r.stderr.split('\n')) if (line.trim() !== '') routed(line);
-  }
+  if (routed !== null) followErrors(`${socket}.err`, socket, routed);
   // With a saved password: whether the login ended during the ssh, and whether a question was open, then its end, at
   // once, so that a question still in the terminal stops with the ssh, before any clean-up.
   const ended = password && askpass.signal.aborted;

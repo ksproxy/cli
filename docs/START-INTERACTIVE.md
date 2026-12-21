@@ -49,8 +49,9 @@ ksproxy start --all --interactive
 - **Table.** The columns and texts of the table of `start`. STATUS changes in place.
 - **Log.** One row per line of `start`, newest at the bottom. A row is cut with `…` at the window width, so there is no sideways scroll. The last 5,000 rows are kept.
 - **Divider.** `following`, `paused, N new lines`, or `search "TEXT": N of M lines`.
+- **Typed lines.** With `--listen`, plain `start` reads `new-token` typed in its terminal. With `--interactive` nothing reads typed lines for it: the screen owns the keys.
 - **Colour.** A status is in colour as in plain `start`, in the table and in the log, and not with `NO_COLOR`. The selected row stays in reverse video.
-- **Other programs.** What the ssh of a connection says on its standard error is a row of the log (`ssh: ...`), never text on the screen.
+- **Other programs.** What the ssh of a connection says on its standard error is a row of the log (`ssh: ...`), never text on the screen. The ssh keeps writing there for as long as its connection lives; a message that comes late shows as a row too, and the DOWN row of the target gives the reason.
 - **Keys bar.** It follows the part that holds the selection. `>` and reverse video mark it.
 
 | Key | What it does |

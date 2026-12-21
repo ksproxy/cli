@@ -584,7 +584,8 @@ export async function startMany(plan, env, host) {
         warn();
         warnTimer = setInterval(warn, limits.warnMs);
         warnTimer.unref();
-        if (proc.stdin.isTTY) {
+        // Under --interactive the screen owns the input: no line of it may reach this reader, so there is none.
+        if (proc.stdin.isTTY && options.interactive !== true) {
           const onTyped = onLine(bound);
           const read = () => {
             typed = readline.createInterface({ input: proc.stdin, terminal: false });

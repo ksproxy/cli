@@ -117,3 +117,19 @@ test('what start tells the screen: the validated target of a name it has, nothin
   assert.equal(await done, 0);
   assert.ok(seen.closed >= 1);
 });
+
+test('--listen with --interactive: no reader of typed lines exists, so Enter, a search and the keys of the screen never reach new-token', async () => {
+  const world = await makeWorld();
+  const [port] = await freePorts(1);
+  const proc = terminalProcess();
+  const done = main(['start', '--all', '--interactive', '--listen', `127.0.0.1:${port}`], world.env, { process: proc });
+  await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+  for (const key of ['/', 'n', 'e', 'w', '\r', '\u001b', 'g', '1', '\r', '\r', 'new-token\r']) proc.stdin.emit('data', Buffer.from(key));
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  const all = `${proc.stdout.text}${proc.stderr.text}`;
+  assert.ok(!all.includes('type new-token to replace the token'));
+  assert.ok(!all.includes('a new token was made', all.indexOf(FULL)));
+  assert.equal(proc.stdin.listenerCount('data'), 1);
+  proc.stdin.emit('data', Buffer.from('\u0003'));
+  assert.equal(await done, 0);
+});

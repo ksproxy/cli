@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 
 // The last size bytes written to it, in one buffer of that size: write(chunk) adds a chunk, bytes() gives them in order.
 function lastBytes(size) {
@@ -22,7 +23,7 @@ function lastBytes(size) {
 // tailBytes: keep the last tailBytes bytes of each stream, whatever maxBytes kept, as stdoutTail and stderrTail.
 // input: a string written whole to the child's standard input, a pipe that is then ended. Without it standard input
 // is /dev/null; with inherit it is the terminal and input is not used. Without them run behaves as it always did.
-// stderrPipe: with inherit, only standard error is collected (not the terminal's).
+// stderrFile: with inherit, standard error is appended to this file and not the terminal's.
 // terminal: for a credential command that may ask a question; standard input and standard error are those of this
 // process, standard output is collected, and the child stays in this process group, as a child in its own group cannot
 // read the terminal (and Ctrl-C reaches it with ksproxy); inherit and input are not used then. The result gains
@@ -33,7 +34,7 @@ function lastBytes(size) {
 // writing): the streams were destroyed there, so they did not end on their own.
 export function run(file, args, {
   timeoutMs = 60000, maxBytes = 262144, env = process.env, inherit = false, cwd, graceMs = 500, signal, stopAtLimit = false,
-  tailBytes = 0, input, terminal = false, keepStdout = false, onSpawn, stderrPipe = false,
+  tailBytes = 0, input, terminal = false, keepStdout = false, onSpawn, stderrFile,
 } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -77,23 +78,29 @@ export function run(file, args, {
     };
 
     // shared: the whole terminal. grouped: the child's own process group, with every stream piped or ignored.
-    // With stderrPipe, inherit leaves standard input and output to the terminal and collects standard error: a program
-    // that leaves a process behind (ssh -f) then cannot write on the terminal later, and what it said is the result's stderr.
-    const mixed = inherit && stderrPipe && !terminal;
+    // With stderrFile, inherit leaves standard input and output to the terminal, and standard error goes to that file
+    // (appended, mode 0600): a program that leaves a process behind (ssh -f) then never writes on the terminal later.
+    const mixed = inherit && stderrFile !== undefined && !terminal;
     const shared = inherit && !terminal && !mixed;
     const grouped = !inherit && !terminal;
     const piped = grouped && typeof input === 'string';
     let stdio = [piped ? 'pipe' : 'ignore', 'pipe', 'pipe'];
     if (terminal) stdio = ['inherit', 'pipe', 'inherit'];
-    else if (mixed) stdio = ['inherit', 'inherit', 'pipe'];
     else if (shared) stdio = 'inherit';
     let child;
+    let errFd = null;
     try {
+      if (mixed) {
+        errFd = fs.openSync(stderrFile, 'a', 0o600);
+        stdio = ['inherit', 'inherit', errFd];
+      }
       child = spawn(file, args, { env, cwd, stdio, detached: grouped });
     } catch (err) {
       result.spawnError = err.message;
       finish();
       return;
+    } finally {
+      if (errFd !== null) fs.closeSync(errFd);
     }
     if (onSpawn !== undefined && Number.isInteger(child.pid)) onSpawn(child.pid);
 
@@ -145,7 +152,6 @@ export function run(file, args, {
     };
     let streams = [];
     if (terminal) streams = [['stdout', child.stdout]];
-    else if (mixed) streams = [['stderr', child.stderr]];
     else if (grouped) streams = [['stdout', child.stdout], ['stderr', child.stderr]];
     for (const [name, stream] of streams) {
       open += 1;
