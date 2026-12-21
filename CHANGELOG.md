@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The id of a row is the id of a call.** `ksproxy start` on a terminal showed a counter that began at 1 in every start. It now shows the first 8 characters of the `callId` of the call, the same in every session, in `ksproxy log` and in the audit log. Rows that are no call (`UP`, `DOWN`, `SKIPPED`, `LIST`, `-v` MCP rows, `ssh:` lines, lines a target says) and old entries without a `callId` show a blank column. `{id}` in `--log-format` is that id. The key `"id"` of a json line is removed; `"callId"` stays.
+- **A refused call gets a `callId` too.** Every call that was decided, `DENIED` and refused by a reviewer included, has a `callId` in the audit log. The agent never gets it.
+- **`ksproxy log` shows the id column** on a terminal, as `start` does. A pipe or a file gets the lines as before.
+- **`start -i`:** rows show the same id. `g` takes the first characters of an id and goes to the newest row that starts with them.
+
 ## [0.22.1] - 2026-12-21
 
 ### Fixed

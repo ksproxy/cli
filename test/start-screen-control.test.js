@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { makeScreen, secretVarOf } from '../src/start-screen/index.js';
+import { idOf } from '../src/log-format.js';
 import { fakeProcess } from './start-helpers.js';
 
 // The controller of the screen of start --interactive, driven through the rows that start gives it (rows.record and
 // rows.text), with a fake terminal driver and a clock that only moves when the test says.
 
+const selectedLine = (world) => world.lines().map((line) => line.replace(/\u001b\[[0-9;]*m/g, '')).find((line) => line.startsWith('>'));
 const PAD = (id) => String(id).padStart(5);
 const NOW = '2026-11-20T14:20:10.000Z';
 const REVERSE = '\u001b[7m';
@@ -85,7 +87,7 @@ function fixture({
       screen.rows.record({
         id, entry, project, stream: 'stdout',
       });
-      screen.rows.text('stdout', `${PAD(id)}  ${text}\n`, true);
+      screen.rows.text('stdout', `${idOf(entry).padEnd(8)}  ${text}\n`, true);
       clock.flush();
     },
     lines: () => term.lines,
@@ -135,16 +137,16 @@ function ready(world) {
 test('the main screen: header, table, divider, log rows with the newest selected, the divider text and the keys', () => {
   const world = fixture({ targets: TARGETS });
   ready(world);
-  world.row(1, call(), '14:19:58  ssh   web1    ok          0.4s  uptime');
-  world.row(2, call({ command: 'ls' }), '14:20:03  ssh   web1    ok          0.1s  ls');
+  world.row(1, call({ callId: '3f9a1c0b00000001' }), '14:19:58  ssh   web1    ok          0.4s  uptime');
+  world.row(2, call({ command: 'ls', callId: 'c51b8f3e00000002' }), '14:20:03  ssh   web1    ok          0.1s  ls');
   assert.equal(world.text(), [
     ' ksproxy  default  running  2 targets: 2 up',
     ' KIND  STATUS    NAME  DESCRIPTION      ALLOWED',
     ' ssh   UP        web1  web servers      2 rules',
     ' pg    UP        db1   orders database  1 rule',
     '─'.repeat(80),
-    '    1  14:19:58  ssh   web1    ok          0.4s  uptime',
-    `${REVERSE}>   2  14:20:03  ssh   web1    ok          0.1s  ls\u001b[0m`,
+    '  3f9a1c0b  14:19:58  ssh   web1    ok          0.4s  uptime',
+    `${REVERSE}> c51b8f3e  14:20:03  ssh   web1    ok          0.1s  ls\u001b[0m`,
     '', '', '', '', '', '', '',
     `${'─'.repeat(70)} following`,
     ' ↑↓ select  v open  / search  g id  f follow  tab switch  t hide table  q quit',
@@ -156,8 +158,8 @@ test('a row longer than the window is cut with an ellipsis, and the screen redra
   ready(world);
   world.row(1, call(), '14:19:58  ssh   web1    ok          0.4s  a very long command that does not fit the window');
   assert.ok(world.lines().some((line) => line.includes('…') && line.length <= 60));
-  world.term.size = { columns: 100, rows: 16 };
-  world.term.handlers.onResize({ columns: 100, rows: 16 });
+  world.term.size = { columns: 130, rows: 16 };
+  world.term.handlers.onResize({ columns: 130, rows: 16 });
   world.clock.flush();
   assert.ok(world.text().includes('does not fit the window'));
 });
@@ -236,31 +238,54 @@ test('search: only rows that contain the text, any case, over the whole row, wit
   assert.ok(world.text().includes('paused'));
 });
 
-test('g goes to a row by its id, and says when there is none', () => {
+test('g goes to the newest row whose id starts with the characters typed, and says when there is none', () => {
   const world = fixture({ targets: TARGETS });
   ready(world);
   world.screen.rows.text('stdout', 'a note nobody asked for\n', false);
-  world.row(2, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
-  world.row(5, call(), '14:20:01  ssh   web1    ok  0.4s  ls');
+  world.row(2, call({ callId: '3f9a1c0b00000001' }), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  world.row(5, call({ callId: '3f9ab00000000002' }), '14:20:01  ssh   web1    ok  0.4s  ls');
+  world.row(6, up('web1', 'ssh', '2 rules'), '14:20:02  ssh   web1    UP');
   world.key('g');
   assert.ok(world.text().includes(' id: ▌'));
-  world.key('x', '9', '0', '0', 'backspace', '0', 'enter');
-  assert.ok(world.text().includes('no id 900 yet'));
-  world.key('g', '4', 'enter');
-  assert.ok(world.text().includes('no row with id 4'));
-  world.key('g', '2', 'enter');
+  // Only 0-9 and a-f, either case, up to the 16 characters of a callId.
+  world.key('x', '9', 'F', 'g', 'backspace', 'backspace', 'backspace', '3', 'F', '9', 'A', 'enter');
   assert.ok(world.text().includes('paused'));
+  assert.match(selectedLine(world), /f9ab000 .*ls/, 'the newest row that starts with 3f9a');
+  world.key('g', '3', 'f', '9', 'a', '1', 'enter');
+  assert.match(selectedLine(world), /f9a1c0b .*uptime/);
+  world.key('g', '4', 'enter');
+  assert.ok(world.text().includes('no row with an id that starts with 4'));
+  world.key('g', '3', 'f', '9', 'a', '2', 'enter');
+  assert.ok(world.text().includes('no row with an id that starts with 3f9a2'));
   world.key('g', 'esc');
   world.key('g', 'enter');
   assert.ok(world.text().includes('↑↓ select'));
+  // The most that an id has: 16 characters; more are not taken.
+  world.key('g', ...'3f9a1c0b00000001'.split(''), '7', 'enter');
+  assert.match(selectedLine(world), /f9a1c0b .*uptime/);
 });
 
-test('the log keeps the last 5000 rows and says when an id is gone', () => {
+test('g with a search on: a row that the search hides is not found', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.row(2, call({ callId: '3f9a1c0b00000001' }), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  world.row(3, call({ callId: '8e21d0f400000002' }), '14:20:01  ssh   web1    ok  0.4s  ls');
+  world.key('/', 'l', 's', 'enter');
+  world.key('g', '3', 'f', 'enter');
+  assert.ok(world.text().includes('no row with an id that starts with 3f'));
+  world.key('g', '8', 'e', 'enter');
+  assert.match(selectedLine(world), /e21d0f4 .*ls/);
+});
+
+test('the log keeps the last 5000 rows: the id of a row that is gone is not found', () => {
   const world = fixture({ targets: [] });
   world.open();
-  for (let id = 1; id <= 5002; id += 1) world.row(id, call(), `14:20:00  ssh   web1    ok  0.4s  c${id}`);
-  world.key('g', '1', 'enter');
-  assert.ok(world.text().includes('id 1 is no longer kept'));
+  const hex = (n) => `${n.toString(16).padStart(8, '0')}00000000`;
+  for (let id = 1; id <= 5002; id += 1) world.row(id, call({ callId: hex(id) }), `14:20:00  ssh   web1    ok  0.4s  c${id}`);
+  world.key('g', '0', '0', '0', '0', '0', '0', '0', '1', 'enter');
+  assert.ok(world.text().includes('no row with an id that starts with 00000001'));
+  world.key('g', '0', '0', '0', '0', '1', '3', '8', 'a', 'enter');
+  assert.ok(world.text().includes('paused'));
 });
 
 test('v on a log row opens a box with the call, scrolls, closes with esc, and a STARTED row updates in it', () => {

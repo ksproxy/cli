@@ -483,7 +483,7 @@ test('a call whose entry a reconnect cut while the reviewer was asked is refused
   const entry = auditEntries().at(-1);
   assert.equal(entry.decision, 'refused');
   assert.equal(entry.short, 'target reconnecting');
-  assert.equal(entry.callId, undefined);
+  assert.match(entry.callId, /^[0-9a-f]{16}$/, 'a refusal has a callId of its own');
 });
 
 test('a call whose audited form cannot be made is refused and still audited', async () => {

@@ -122,12 +122,10 @@ test('addRow: rows are kept in order, cleaned, one line; a row with a kept id is
   api.addRow(row(1, 'one'));
   api.addRow(row(2, 'two\nlines\u001b[2J', { said: { text: 'x' } }));
   assert.deepEqual(api.s.rows.map((one) => one.text), [' one', ' two lines\\u001b[2J']);
-  assert.equal(api.s.newest, 2);
   api.addRow(row(1, 'one: finished', { entry: { event: 'call' } }));
   assert.equal(api.s.rows.length, 2);
   assert.equal(api.s.rows[0].text, ' one: finished');
   assert.deepEqual(api.s.rows[0].entry, { event: 'call' });
-  assert.equal(api.s.newest, 2);
   assert.equal(api.rowOf(2).text, ' two lines\\u001b[2J');
   assert.equal(api.rowOf(99), undefined);
   api.addRow({ id: 3, text: undefined });
@@ -237,18 +235,32 @@ test('search: any case, over the whole row; empty shows all', () => {
   assert.equal(api.dividerText(), 'search "ssh": 2 of 3 lines');
 });
 
-test('selectId: selects a visible row and pauses; false for a row that is not shown', () => {
+// The selection of a row by its key, as selectIdStart leaves it.
+const select = (api, id) => {
+  api.s.sel = id;
+  api.s.follow = false;
+};
+const call = (id, callId) => row(id, `call ${id}`, { entry: { event: 'call', callId } });
+
+test('selectIdStart: the newest visible row whose id starts with the characters, and it pauses; false when none', () => {
   const api = makeState({ label: 'default' });
-  api.addRow(row(1, 'web1'));
-  api.addRow(row(2, 'db1'));
-  assert.equal(api.selectId(1), true);
-  assert.equal(api.s.sel, 1);
+  api.addRow(call(1, '3f9a1c0b00000001'));
+  api.addRow(call(2, '3f9a1c0b00000002'));
+  api.addRow(call(3, '8e21d0f400000003'));
+  api.addRow(row(4, 'a row that is no call'));
+  api.addRow(row(5, 'an old entry', { entry: { event: 'call' } }));
+  assert.equal(api.selectIdStart('3f9a'), true);
+  assert.equal(api.s.sel, 2, 'the newest of two');
   assert.equal(api.s.follow, false);
-  assert.equal(api.selectId(9), false);
-  api.s.search.text = 'db1';
-  assert.equal(api.selectId(1), false);
-  assert.equal(api.s.sel, 1);
-  assert.equal(api.selectId(2), true);
+  assert.equal(api.selectIdStart('8e'), true);
+  assert.equal(api.s.sel, 3);
+  assert.equal(api.selectIdStart('3f9a1c0b'), true, 'the whole id');
+  assert.equal(api.s.sel, 2);
+  assert.equal(api.selectIdStart('9'), false);
+  assert.equal(api.selectIdStart('3f9a1c0b00000001'), false, 'more than the id shown never matches');
+  api.s.search.text = 'call 3';
+  assert.equal(api.selectIdStart('3f9a'), false, 'a row that the search hides');
+  assert.equal(api.selectIdStart('8e21'), true);
 });
 
 test('windowFor: follows the end while following, else keeps the selection in view', () => {
@@ -257,19 +269,19 @@ test('windowFor: follows the end while following, else keeps the selection in vi
   let win = api.windowFor(4);
   assert.deepEqual([win.top, win.at, win.list.length], [6, 9, 10]);
   assert.deepEqual(api.windowFor(20).top, 0);
-  api.selectId(9);
+  select(api, 9);
   win = api.windowFor(4);
   assert.deepEqual([win.top, win.at], [5, 8]);
-  api.selectId(2);
+  select(api, 2);
   win = api.windowFor(4);
   assert.deepEqual([win.top, win.at], [1, 1]);
-  api.selectId(3);
+  select(api, 3);
   win = api.windowFor(4);
   assert.deepEqual([win.top, win.at], [1, 2]);
-  api.selectId(6);
+  select(api, 6);
   win = api.windowFor(4);
   assert.deepEqual([win.top, win.at], [2, 5]);
-  api.selectId(7);
+  select(api, 7);
   win = api.windowFor(4);
   assert.deepEqual([win.top, win.at], [3, 6]);
   // A window that grows again is kept inside the list.

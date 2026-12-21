@@ -172,7 +172,8 @@ test('an allowed call runs and an unlisted one is refused, each audited once and
 
   const [denied] = callsOf(world, 'write x');
   assert.equal(callsOf(world, 'write x').length, 1);
-  assert.deepEqual(Object.keys(denied).sort(), ['command', 'decision', 'event', 'kind', 'reason', 'ruleAt', 'rulesVersion', 'short', 'target', 'tool', 'ts']);
+  assert.deepEqual(Object.keys(denied).sort(), ['callId', 'command', 'decision', 'event', 'kind', 'reason', 'ruleAt', 'rulesVersion', 'short', 'target', 'tool', 'ts']);
+  assert.match(denied.callId, /^[0-9a-f]{16}$/, 'a refused call has a callId, and no call_start');
   assert.equal(denied.ruleAt, 'none');
   assert.equal(denied.rulesVersion, rulesId('vault', ALLOW, []));
   assert.equal(denied.kind, 'vlt');

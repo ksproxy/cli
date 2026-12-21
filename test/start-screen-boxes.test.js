@@ -23,7 +23,7 @@ test('rowBox: a finished call, with its status, exit code, duration, command, ru
     exitCode: 0, durationMs: 1200, stdoutBytes: 10, stderrBytes: 0, ruleAt: 'allow[0]', rule: 'uptime', review: { reason: 'looks fine' },
   })));
   assert.deepEqual(box, {
-    title: '7  03:04:05  ssh  web1',
+    title: 'aaaaaaaa  03:04:05  ssh  web1',
     lines: ['status: ok, exit 0, 1.2s', 'command: uptime', 'rule: allow[0]', 'review: looks fine', 'size: out 10B, err 0B'],
   });
 });
@@ -40,18 +40,18 @@ test('rowBox: the rule text comes from ruleText; a rule without ruleAt shows as 
       return 'df *';
     },
   });
-  assert.equal(box.title, '1  03:04:05  ssh  default/web1');
+  assert.equal(box.title, 'aaaaaaaa  03:04:05  ssh  default/web1');
   assert.ok(box.lines.includes('rule: allow[1] df *'));
   assert.equal(seen.length, 1);
   assert.equal(seen[0][1], 'web1');
   const named = rowBox(rowOf(2, call({ exitCode: 0, rule: 'uptime' }), { project: 'acme' }), { several: true });
-  assert.equal(named.title, '2  03:04:05  ssh  acme/web1');
+  assert.equal(named.title, 'aaaaaaaa  03:04:05  ssh  acme/web1');
   assert.ok(named.lines.includes('rule: uptime'));
 });
 
 test('rowBox: a STARTED row shows what it has so far: no exit, no duration, no sizes', () => {
   assert.deepEqual(rowBox(rowOf(8, call({ event: 'call_start', exitCode: 0 }))), {
-    title: '8  03:04:05  ssh  web1', lines: ['status: STARTED', 'command: uptime'],
+    title: 'aaaaaaaa  03:04:05  ssh  web1', lines: ['status: STARTED', 'command: uptime'],
   });
 });
 
@@ -79,11 +79,11 @@ test('rowBox: an exit code that is not 0 is shown with the status; no exit code 
 
 test('rowBox: an event without a call (a log line that is no call) shows its whole text', () => {
   const box = rowBox(rowOf(10, { ts: TS, event: 'session_start' }, { text: ' session started, all of it   ' }));
-  assert.deepEqual(box, { title: '10  03:04:05  --  session', lines: ['session started, all of it'] });
+  assert.deepEqual(box, { title: '03:04:05  --  session', lines: ['session started, all of it'] });
   const target = rowBox(rowOf(11, {
     ts: TS, event: 'target_down', kind: 'ssh', target: 'web1', message: 'connection lost',
   }, { text: ' web1 is down: connection lost' }));
-  assert.equal(target.title, '11  03:04:05  ssh  web1');
+  assert.equal(target.title, '03:04:05  ssh  web1');
   assert.deepEqual(target.lines, ['web1 is down: connection lost']);
 });
 
@@ -91,11 +91,11 @@ test('rowBox: a line that a target said, and a row without an entry', () => {
   const said = rowBox({
     id: 12, text: ' hello from web1', project: null, said: { ts: TS, kind: 'ssh', target: 'web1', text: 'hello from web1' },
   });
-  assert.deepEqual(said, { title: '12  03:04:05  ssh  web1', lines: ['hello from web1'] });
-  assert.deepEqual(rowBox({ id: 13, text: ' just text ', project: null }), { title: '13', lines: ['just text'] });
-  assert.deepEqual(rowBox({ id: 15, project: null }), { title: '15', lines: [''] });
-  // An event that has no line has no fields: the id is the title.
-  assert.deepEqual(rowBox(rowOf(14, { ts: TS, event: 'nothing_known' }, { text: ' ?' })), { title: '14', lines: ['?'] });
+  assert.deepEqual(said, { title: '03:04:05  ssh  web1', lines: ['hello from web1'] });
+  assert.deepEqual(rowBox({ id: 13, text: ' just text ', project: null }), { title: 'row', lines: ['just text'] });
+  assert.deepEqual(rowBox({ id: 15, project: null }), { title: 'row', lines: [''] });
+  // An event that has no line has no fields: the title is row.
+  assert.deepEqual(rowBox(rowOf(14, { ts: TS, event: 'nothing_known' }, { text: ' ?' })), { title: 'row', lines: ['?'] });
 });
 
 test('rowBox: a text with escape codes never shows raw, not in the title, the command, the reason or the review', () => {

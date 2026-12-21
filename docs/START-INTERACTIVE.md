@@ -1,6 +1,6 @@
 # The screen of start --interactive
 
-One full screen for a running `ksproxy start`: its targets, its log with an id on each row, and keys to look, search and reconnect.
+One full screen for a running `ksproxy start`: its targets, its log with the id of each call, and keys to look, search and reconnect.
 
 **Contents**
 
@@ -38,11 +38,11 @@ ksproxy start --all --interactive
  mcp   UP       github  GitHub, one repo   12 of 41 tools
  mcp   DOWN     wiki    team wiki          5 of 9 tools
  ──────────────────────────────────────────────────────────────────────────────
-  117  14:19:58  ssh   web1    ok          0.4s  uptime
-  118  14:20:03  mcp   wiki    DOWN              the MCP server did not answer …
-  119  14:20:05  pg    db1     ok          1.2s  select count(*) from orders
-  120  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/err…
-> 121  14:20:10  mcp   github  STARTED           push_files
+  3f9a1c0b  14:19:58  ssh   web1    ok          0.4s  uptime
+            14:20:03  mcp   wiki    DOWN              the MCP server did not answer …
+  8e21d0f4  14:20:05  pg    db1     ok          1.2s  select count(*) from orders
+  9d04e7a2  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/err…
+> c51b8f3e  14:20:10  mcp   github  STARTED           push_files
  ──────────────────────────────────────────────────────────────────── following
  ↑↓ select  v open  / search  g id  f follow  tab switch  t hide table  q quit
 ```
@@ -87,14 +87,14 @@ ksproxy start --all --interactive
 | `f` | Follow on or off. |
 | `v` | Open a box with the selected row. |
 | `/` | Search. |
-| `g` | Go to the row with an id. |
+| `g` | Go to the newest row whose id starts with the characters you type. |
 | `esc` | Clear the search. |
 
 - **Following.** Off, the view stays still and the divider counts the new rows. On, it jumps to the newest row.
 - **Search.** `/ TEXT▌` shows on the bottom line. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off.
 - **In a search,** the match is highlighted and new matching rows come in live. `enter` keeps the search, so you can move and open rows in the results. `esc` clears it.
-- **Go to an id.** `g` shows `id: 57▌`. `enter` opens that row and selects it. The messages are `no id 900 yet` and `id 12 is no longer kept`. A search that hides the row gives `no row with id 12 in this list`.
-- **The box of a row** has the title `ID  TIME  KIND  NAME`. Its lines are in the table below. `↑` `↓` scroll it and `esc` closes it.
+- **Go to an id.** `g` shows `id: 3f9▌`. Type the first characters of an id, one or more (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. A search that hides the row gives the same message.
+- **The box of a row** has the title `ID  TIME  KIND  NAME`, the id being blank for a row that is no call. Its lines are in the table below. `↑` `↓` scroll it and `esc` closes it.
 - **A STARTED row in its box** updates when the call ends.
 - **Any other row** shows its whole text in the box.
 

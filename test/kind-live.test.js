@@ -228,8 +228,8 @@ test('ctx.signal ends an open that waits when Ctrl-C arrives, and ctx.say writes
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);
   assert.deepEqual(control.aborted, ['h1']);
-  assert.match(proc.stderr.text, /live {2}h1 +SKIPPED +stopped\n/);
-  assert.match(proc.stderr.text, /CLOSING +Ctrl-C\n/);
+  assert.match(proc.stderr.text, /^ {10}\d\d:\d\d:\d\d {2}live {2}h1 +SKIPPED +sto…\n/m, 'a row that is no call has a blank id column');
+  assert.match(proc.stderr.text, /CLOSING +Ctr…\n/);
   const audit = fs.readFileSync(world.auditLog, 'utf8');
   assert.ok(!audit.includes('the server says'), 'a said line is never in the audit log');
   assert.ok(audit.includes('"event":"target_opening","kind":"live","target":"h1"'), audit);

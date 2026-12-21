@@ -177,7 +177,9 @@ test('with a view the answer for an unknown target shows its names, and the log 
   assert.deepEqual([withView.target, withView.short, withView.reason], ['nope', 'unknown target', 'unknown ssh server "nope". Open targets: web1']);
   assert.equal((await callTool('ssh_exec', args, env)).text, 'unknown ssh server "nope". Open targets: web1');
   const without = auditEntries().at(-1);
-  assert.deepEqual({ ...withView, ts: '' }, { ...without, ts: '' }, 'the entry is the same with a view and without');
+  assert.match(withView.callId, /^[0-9a-f]{16}$/);
+  assert.notEqual(withView.callId, without.callId);
+  assert.deepEqual({ ...withView, ts: '', callId: '' }, { ...without, ts: '', callId: '' }, 'the entry is the same with a view and without');
   assert.equal(await shown('kubectl', { cluster: 'lab', args: ['get', 'pods'] }), 'unknown cluster "shop/lab". Open targets: none');
   assert.equal(auditEntries().at(-1).reason, 'unknown cluster "lab". Open targets: none');
   // A long name is cut to 64 characters, the project with it.

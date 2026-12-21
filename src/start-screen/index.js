@@ -17,9 +17,12 @@ import {
 const COLOUR = /\u001b\[[0-9;]*m/g;
 // The status that start wrote in colour in a line: where it stands in the line without codes, its length and its colour code.
 const PAINTED = /\u001b\[(3[123])m([^\u001b]*)\u001b\[0m/;
+// Every row of the log starts with two blanks, where the selection draws its > and a space.
+const LEAD = '  ';
+const plainOf = (line) => `${LEAD}${line.replace(COLOUR, '')}`;
 function paintOf(line) {
   const found = PAINTED.exec(line);
-  return found === null ? undefined : { at: line.slice(0, found.index).replace(COLOUR, '').length, len: found[2].length, code: found[1] };
+  return found === null ? undefined : { at: LEAD.length + line.slice(0, found.index).replace(COLOUR, '').length, len: found[2].length, code: found[1] };
 }
 const MAX_SECRET_BYTES = 65536;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -101,7 +104,7 @@ export function makeScreen({
 
   // A row of the log from a line of text: a line start wrote with an id column, or a plain line that gets its own id.
   function addLine(line, info) {
-    const text = line.replace(COLOUR, '');
+    const text = plainOf(line);
     if (info !== null) {
       state.addRow({
         id: info.id, text, entry: info.entry, said: info.said, project: info.project, paint: paintOf(line),
@@ -110,7 +113,7 @@ export function makeScreen({
     }
     if (text.trim() === '') return;
     const id = rows.id();
-    state.addRow({ id, text: `${NO_ID}  ${text}`, project: null });
+    state.addRow({ id, text: `${LEAD}${NO_ID}  ${text.slice(LEAD.length)}`, project: null });
   }
 
   // What start told of the row with this key, if it is the latest (of any row when no key is given: a line that start wrote
@@ -148,7 +151,7 @@ export function makeScreen({
         replace(text) {
           const info = takeSeen(id);
           state.addRow({
-            id, text: text.replace(COLOUR, ''), entry: info?.entry ?? row.entry, said: row.said, project: row.project, paint: paintOf(text),
+            id, text: plainOf(text), entry: info?.entry ?? row.entry, said: row.said, project: row.project, paint: paintOf(text),
           });
           redraw();
           return true;

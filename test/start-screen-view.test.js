@@ -165,7 +165,8 @@ test('screenLines: a table of many targets takes at most half of the rows, follo
 
 test('screenLines: the log scrolls to keep the selected row, with its > and reverse video', () => {
   const api = build({ rows: Array.from({ length: 20 }, (_, i) => `row ${i + 1}`) });
-  api.selectId(5);
+  api.s.sel = 5;
+  api.s.follow = false;
   const lines = screenLines(api, { columns: 40, rows: 8 });
   assert.deepEqual(lines.slice(2, 6).map(plain), [' row 2', ' row 3', ' row 4', '>row 5']);
   assert.equal(lines[5], `${REVERSE}>row 5${RESET}`);

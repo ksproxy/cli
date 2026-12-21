@@ -993,7 +993,7 @@ flowchart TD
     C6 -->|"yes"| C7["decide of the kind with the target as recorded in memory"]
     C7 -->|"throws"| R5["REFUSE: call failed, the audit entry has null for the call when auditedDetailOf threw"]
     C7 --> Z0["continues in: the next diagram, the review"]
-    R3 --> AU["each REFUSE is audited by start with decision refused, reason and short, and no callId: the call never ran, so it has no call_start"]
+    R3 --> AU["each REFUSE is audited by start with decision refused, reason, short and a new callId of its own (newCallId): the call never ran, so it has no call_start"]
     R4 --> AU
     R5 --> AU
 ```
@@ -1011,7 +1011,7 @@ flowchart TD
     C9 -->|"no"| C9c{"the cut of the calls entry fired while the reviewer was asked: a reconnect cut the entry?"}
     C9c -->|"yes"| R8["REFUSE: target reconnecting, with the text of a connecting target, perform is not called"]
     C9c -->|"no"| Z1["continues in: 8.3, perform and the answer, after the check of the tunnel and of a refused target, see keepTunnel, tunnelControl and holdTunnel in the src/tools.js section"]
-    R6 --> AU["each REFUSE is audited by start with decision refused, reason and short, and no callId: the call never ran, so it has no call_start"]
+    R6 --> AU["each REFUSE is audited by start with decision refused, reason, short and a new callId of its own (newCallId): the call never ran, so it has no call_start"]
     R7 --> AU
     R8 --> AU
 ```
@@ -2703,7 +2703,7 @@ The printer has three methods. `setNames(list)` gives the widths of project, tar
 
 ### parseLogFormat, the checks
 
-`id` is the first field. `line` and `said` of `makeLogPrinter` take `id` and `showId`: with `showId` the default layout gets an id column in front, set to the right in 5 places; a pattern shows the id where it names `{id}`; a json line gets the key `id` after `project`. `freezeParts` makes the frozen parts of a pattern, and `partsFor` picks the default layout with the id column when the row asks for it.
+`id` is the first field. `idOf` gives the id of an entry: the first `ID_WIDTH` (8) characters of its `callId` when that is 16 lower-case hex characters, else empty (a row that is no call, an old entry). `line` and `said` of `makeLogPrinter` take `showId`: with `showId` the default layout gets an id column in front, 8 wide and blank for a row without an id (a line that a target says has none); a pattern shows the id where it names `{id}`; a json line has no key `id`, its `callId` stays whole. `freezeParts` makes the frozen parts of a pattern, and `partsFor` picks the default layout with the id column when the row asks for it.
 
 ```mermaid
 flowchart TD
@@ -3761,8 +3761,8 @@ flowchart TD
     L16 --> L15
     L15 -->|"no"| L17["shown: the last count rows"]
     L17 --> L18["setNames of the printer: the project and the target of each shown entry, so only the names that pass the rule for target names count"]
-    L18 --> L19["logOptionsFor of stdout: width and colour, read once"]
-    L19 --> L14["OK: print each shown row newest first, 0: with --json the raw line sanitized, else the line of the printer with that width and colour"]
+    L18 --> L19["logOptionsFor of stdout: width and colour, read once; showId when stdout is a terminal and TERM is not dumb"]
+    L19 --> L14["OK: print each shown row newest first, 0: with --json the raw line sanitized, else the line of the printer with that width, colour and showId (the id of the call first)"]
 ```
 
 ### nameOfSet
@@ -11155,7 +11155,7 @@ The run walks `KINDS` and names no kind: what is particular to a kind sits in it
 
 Three steps of the run are functions of their own, so that `ksproxy doctor` (`src/doctor.js`) opens and closes a target with the very code of `start`: `prepareTargets` checks the socket paths of a selection (diagram 2a.3), `openTarget` opens one selected target and prints its lines (diagrams 2b and 2b, continued), and `closeTarget` closes one. `start` calls them where the same code stood before, with its own `lifecycle`, its `openGuarded` and an `onOpened` that gives the slot of the target its entry, its secrets, its stop signal and its refusal, so its lines, its audit entries and their order are as before. The parts `start` gives `openTarget` come from one function, `openOptions`, the session record is written by one function, `writeSessionFiles`, and the health item of a slot is made by one function, `healthItem` (see "The slots, openOptions and writeSessionFiles"). `reconnect`, the handle of the control socket, closes one target and opens it again with them, with its credentials looked up fresh by `credentialsOf` (the values in `kept`, which the exported `keptValues` makes from the slots and the variables read at start, then the commands, then the store) and its open run by `openFresh` inside `terminal.ctrlCCancels`; the exported `storeOfReconnect` is the store as a reconnect uses it (Part 1, diagram 9.4). `reviewerKeys` keeps, by the name of each reviewer, what the lookup of start gave for its key. `healthEvery` of the environment is the time between two health rounds: `KSPROXY_HEALTH_MS`, at least 200 ms, else 30 s (Part 1, diagram 5a); `ksproxy portforward` uses it too, with `chooseTargets`, `chosenNames`, `routesOf`, `checkRouteSockets` and `withoutVariables` (see the `src/portforward-cli.js` section).
 
-Each start has the rows of `makeRows` of `src/start-live.js`, or takes `host.rows`. Every log row gets an id from `rows.id()`. On a terminal a `call_start` entry is written at once as a `STARTED` row (`showStarted`), and the result of the call takes its place when `rows.take` says that is sure, else it is a new row with the same id (`showResult`). With `--log-format json` or without a terminal there is no `STARTED` row. `host.screen` of `--interactive` is told of the chosen targets and of the reconnect handle, and opens when a start of its own is ready.
+Each start has the rows of `makeRows` of `src/start-live.js`, or takes `host.rows`. Every log row gets a key from `rows.id()`, which only the screen uses; the id that a row shows is the `callId` of its call (`idOf` of `src/log-format.js`). On a terminal a `call_start` entry is written at once as a `STARTED` row (`showStarted`), and the result of the call takes its place when `rows.take` says that is sure, else it is a new row with the same id (`showResult`). With `--log-format json` or without a terminal there is no `STARTED` row. `host.screen` of `--interactive` is told of the chosen targets and of the reconnect handle, and opens when a start of its own is ready.
 
 ```mermaid
 flowchart TD
@@ -12103,7 +12103,7 @@ A list and `--all-projects` differ in what one project can do to the others. In 
 
 This diagram shows the checks that run before any session opens. The first failure is printed on stderr and `startMany` gives 1: no session folder, socket, listener or token is touched.
 
-`startMany` makes one `makeRows` of `src/start-live.js` for all its projects, or takes `host.rows`, so that the ids have one counter, and it writes through that rows object. The shared terminal goes through `rows.guard`. With `--interactive`, `host.screen` opens once every project is ready and the listener is up.
+`startMany` makes one `makeRows` of `src/start-live.js` for all its projects, or takes `host.rows`, so that the keys have one counter, and it writes through that rows object. The shared terminal goes through `rows.guard`. With `--interactive`, `host.screen` opens once every project is ready and the listener is up.
 
 ```mermaid
 flowchart TD
@@ -12534,7 +12534,7 @@ flowchart TD
 
 ## src/start-live.js
 
-The rows of one `ksproxy start` on a plain terminal: the id of each row, and the rewriting of a `STARTED` row in place when its call ends. `start` of `src/start.js` and `startMany` of `src/start-many.js` only ask it; the screen of `src/start-screen/index.js` takes the rows over. `makeRows` gives `id` (one counter for the whole process, from 1), `isTerminal`, `barrier`, `attach` and `detach` for the screen, `record`, `guard`, `stream`, `text`, `started` and `take`. `rowsOf` counts the terminal rows of a text that ends in a newline, a wrapped line by its display width, and gives null when the count cannot be trusted. The helpers are private: `sizeOr` takes a positive whole size or a default, `placesIn` counts the places of a text by `placesOf` of `src/log-format.js`, and `terminalKey` names the terminal of a stream, so that stdout and stderr of one terminal share a count.
+The rows of one `ksproxy start` on a plain terminal: the id of each row, and the rewriting of a `STARTED` row in place when its call ends. `start` of `src/start.js` and `startMany` of `src/start-many.js` only ask it; the screen of `src/start-screen/index.js` takes the rows over. `makeRows` gives `id` (the key of a row: one counter for the whole process, from 1, never shown), `isTerminal`, `barrier`, `attach` and `detach` for the screen, `record`, `guard`, `stream`, `text`, `started` and `take`. `rowsOf` counts the terminal rows of a text that ends in a newline, a wrapped line by its display width, and gives null when the count cannot be trusted. The helpers are private: `sizeOr` takes a positive whole size or a default, `placesIn` counts the places of a text by `placesOf` of `src/log-format.js`, and `terminalKey` names the terminal of a stream, so that stdout and stderr of one terminal share a count.
 
 ```mermaid
 flowchart TD
@@ -12571,7 +12571,7 @@ flowchart TD
 
 `paintOf` finds the status that `start` wrote in colour in a line (its place in the line without codes, its length and its code), so that the screen can write it in colour again after it has cut the row to its own width. `say` is a line of a program that is not ksproxy, the ssh of a connection: a row of the log while the screen shows, else a line of the normal screen.
 
-The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `open`, `close` and `isOpen`. `secretVarOf` gives the variable of a target `SKIPPED` for a missing secret, else null. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. The helpers are private: `clean` and `idText` (the id set to the right in 5 places).
+The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `open`, `close` and `isOpen`. `secretVarOf` gives the variable of a target `SKIPPED` for a missing secret, else null. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. The helpers are private: `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
 
 ```mermaid
 flowchart TD
@@ -12609,7 +12609,7 @@ flowchart TD
 
 ## src/start-screen/state.js
 
-What the screen knows and what its keys do to it, with no terminal and no timer. `makeState` gives the state `s` and `visible`, `setTargets`, `applyEntry`, `addRow`, `rowOf`, `setFollow`, `moveLog`, `moveTable`, `selectedRow`, `selectedTarget`, `selectId`, `dividerText`, `windowFor`, `focusNext` and `toggleTable`. `KEPT_ROWS` (5000) is the number of rows the log keeps; the oldest goes first. `summaryOf` gives the counts of the header, such as `4 targets: 3 up, 1 down`. The helpers are private: `clean` cleans every text with `sanitizeForTerminal` before it is kept, and `keyOf` is the key of a target, its project and name.
+What the screen knows and what its keys do to it, with no terminal and no timer. `makeState` gives the state `s` and `visible`, `setTargets`, `applyEntry`, `addRow`, `rowOf`, `setFollow`, `moveLog`, `moveTable`, `selectedRow`, `selectedTarget`, `selectIdStart` (the newest row of the log whose id starts with the characters typed after `g`), `dividerText`, `windowFor`, `focusNext` and `toggleTable`. `KEPT_ROWS` (5000) is the number of rows the log keeps; the oldest goes first. `summaryOf` gives the counts of the header, such as `4 targets: 3 up, 1 down`. The helpers are private: `clean` cleans every text with `sanitizeForTerminal` before it is kept, and `keyOf` is the key of a target, its project and name.
 
 ```mermaid
 flowchart TD
@@ -12876,7 +12876,7 @@ The real warning has a semicolon after the day: `the token expires on DAY; type 
 
 ## src/tools.js
 
-The MCP tools: `toolDefinitions` (`list_targets` first, then the tool of each kind in list order that is listed, built when called, then the tools of the live session that `directTools` gives), `callTool` and its exec path, `callDirect` (a tool of the session routed to `mcp_call`, `ROUTED_TOOL`) with `sessionTools`, `listedTargets` (the targets of one session as `list_targets` shows them, and the log entry of that call), `listFieldsOf` (what the kind of a target adds there), `detailOf` (the call among the arguments), `reviewRoute` and `reviewWordsProblem` for what may go to the reviewer, `targetState`, `scrubOutput` with `scrubFolders` and `dropCutFolder`, and `noSessionText`, the answer while no session is live. `callTool` takes a `view`, `{ target, noSession }`, which says how the agent is shown the name of a target in the answer for an unknown target, and the answer while no session is live; `plainView` is the view when none is given. The exec path shares five helpers with `answerCall`, the handler of a brokered call inside `ksproxy start`: `detailProblem` (the type of the call), `auditedDetailOf` (the call as the audit entry records it), `reviewStep` (the review route, the reviewer and the refusal texts), `auditStart` (the `call_start` entry and the `callId` of an allowed call, just before it runs) and `allowedFields` (the fields of an allowed call in its `call_start` and its end entry). `answerCall` uses `performWithin` and `validResult` for the run; both paths shape each stream with the visible limit of the target from `visibleLimit` and the read limit from `readLimit` (the visible limit, the fixed `OUTPUT_MARGIN`, and more for a long hidden text), and write the answer with `streamsText`: `fitOf` gives the fit of a call (with `dropCutFolder`, which uses `dropCutStart`, for a stream of ssh, kubernetes or local that did not end on its own), `fitStreams` finds a stdout that its reader stopped, `fittedStream` fits a stream of ssh, kubernetes or local with `fitCounted` (with `dropLast` and `capBytes`) and one of a brokered call with `fitBrokered` (with `hideSecrets`, `cutRoom`, `firstBytes` and `capBytes`), `fitEnd` and `lastLines` make the end part of ssh, kubernetes and local from the last `END_RING` bytes that `run` keeps, `shownStream`, `showingOf` and `sizeOf` write each stream and its cut line, and `formatResult` puts the first line, the cut lines, the hint of the kind and the streams together (`outputFailed` when the hiding or the scrub throws); `CONNECTING_WHY` is the fixed reason, `this target is being connected again by the owner; try again in a moment`, of the refusal of a call to a target whose record says `connecting` (`execTool` and `answerCall`); `answerLimit` gives the longest answer line of a brokered call; `callSocketOrNull` and `brokeredState` serve the mcp side of a brokered kind.
+The MCP tools: `toolDefinitions` (`list_targets` first, then the tool of each kind in list order that is listed, built when called, then the tools of the live session that `directTools` gives), `callTool` and its exec path, `callDirect` (a tool of the session routed to `mcp_call`, `ROUTED_TOOL`) with `sessionTools`, `listedTargets` (the targets of one session as `list_targets` shows them, and the log entry of that call), `listFieldsOf` (what the kind of a target adds there), `detailOf` (the call among the arguments), `reviewRoute` and `reviewWordsProblem` for what may go to the reviewer, `targetState`, `scrubOutput` with `scrubFolders` and `dropCutFolder`, and `noSessionText`, the answer while no session is live. `callTool` takes a `view`, `{ target, noSession }`, which says how the agent is shown the name of a target in the answer for an unknown target, and the answer while no session is live; `plainView` is the view when none is given. The exec path shares five helpers with `answerCall`, the handler of a brokered call inside `ksproxy start`: `detailProblem` (the type of the call), `auditedDetailOf` (the call as the audit entry records it), `reviewStep` (the review route, the reviewer and the refusal texts), `auditStart` (the `call_start` entry and the `callId` of an allowed call, just before it runs), `newCallId` (a new `callId`, also for a refusal) and `allowedFields` (the fields of an allowed call in its `call_start` and its end entry). `answerCall` uses `performWithin` and `validResult` for the run; both paths shape each stream with the visible limit of the target from `visibleLimit` and the read limit from `readLimit` (the visible limit, the fixed `OUTPUT_MARGIN`, and more for a long hidden text), and write the answer with `streamsText`: `fitOf` gives the fit of a call (with `dropCutFolder`, which uses `dropCutStart`, for a stream of ssh, kubernetes or local that did not end on its own), `fitStreams` finds a stdout that its reader stopped, `fittedStream` fits a stream of ssh, kubernetes or local with `fitCounted` (with `dropLast` and `capBytes`) and one of a brokered call with `fitBrokered` (with `hideSecrets`, `cutRoom`, `firstBytes` and `capBytes`), `fitEnd` and `lastLines` make the end part of ssh, kubernetes and local from the last `END_RING` bytes that `run` keeps, `shownStream`, `showingOf` and `sizeOf` write each stream and its cut line, and `formatResult` puts the first line, the cut lines, the hint of the kind and the streams together (`outputFailed` when the hiding or the scrub throws); `CONNECTING_WHY` is the fixed reason, `this target is being connected again by the owner; try again in a moment`, of the refusal of a call to a target whose record says `connecting` (`execTool` and `answerCall`); `answerLimit` gives the longest answer line of a brokered call; `callSocketOrNull` and `brokeredState` serve the mcp side of a brokered kind.
 
 The decisions, the commands, the state checks and the output rewrites of each kind live in the kind objects (`src/kinds/ssh/index.js`, `src/kinds/kubernetes/index.js`, `src/kinds/local/index.js`). This file finds the kind with `kindByTool` or `kindByKey` and calls it. It imports nothing under `src/kinds/` except the list.
 
@@ -12926,7 +12926,7 @@ The session folder, the sockets and the log of a call all come from the env, so 
 ```mermaid
 flowchart TD
     F1["refuseConnecting of the refuse function of the caller, the word of the kind and the name"] --> F2["the text: REFUSED, the word and the name, and CONNECTING_WHY"]
-    F2 --> F3["refuse with that text, the short reason target reconnecting and the reason CONNECTING_WHY:<br/>the audit entry with decision refused and no callId, and the answer isError true"]
+    F2 --> F3["refuse with that text, the short reason target reconnecting and the reason CONNECTING_WHY:<br/>the audit entry with decision refused and a callId of its own, and the answer isError true"]
 ```
 
 | Part | Text |
@@ -13096,7 +13096,7 @@ This diagram shows what every refusal of execTool does before the answer is retu
 
 ```mermaid
 flowchart TD
-    Y1["comes from: execTool, checking the arguments and the target, invalid arguments, unknown target, a connecting target,<br/>a call socket path that cannot be used, or an answer of askCall marked notSent, for every kind, brokered or not"] --> A1["every refusal: audit with decision refused, reason and short, and no callId, as nothing ran, answer isError.<br/>A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
+    Y1["comes from: execTool, checking the arguments and the target, invalid arguments, unknown target, a connecting target,<br/>a call socket path that cannot be used, or an answer of askCall marked notSent, for every kind, brokered or not"] --> A1["every refusal: a new callId (newCallId) on the entry unless it has one, then audit with decision refused, reason and short, no call_start as nothing ran, answer isError.<br/>A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
     Y2["comes from: execTool, the decision and the review, refused by the rules or by the reviewer"] --> A1
 ```
 
@@ -13118,11 +13118,11 @@ flowchart TD
 
 ### auditStart and allowedFields
 
-An allowed call is audited twice: a `call_start` entry just before it runs, and the entry that ends it. Both carry the same `callId`, so `ksproxy log` can tell a call that ended from one that was cut off when `ksproxy mcp` or `ksproxy start` was killed during it. `execTool` calls `auditStart` right before `run`, after the decision, the review and every refusal check; `answerCall` calls it right before `performWithin`, after `hiddenTexts` and the read limit, so that nothing that can fail before the run comes after it. A call refused before that point has no `call_start` and no `callId`.
+An allowed call is audited twice: a `call_start` entry just before it runs, and the entry that ends it. Both carry the same `callId`, so `ksproxy log` can tell a call that ended from one that was cut off when `ksproxy mcp` or `ksproxy start` was killed during it. `execTool` calls `auditStart` right before `run`, after the decision, the review and every refusal check; `answerCall` calls it right before `performWithin`, after `hiddenTexts` and the read limit, so that nothing that can fail before the run comes after it. A call refused before that point has no `call_start`, but every refusal gives its entry a `callId` of its own (`newCallId`), so that every call that was decided has one; a refusal after the start has the `callId` of its `call_start`. The agent never gets a `callId`: no answer of a tool carries it.
 
 ```mermaid
 flowchart TD
-    S1["auditStart of env, the entry of the call, the reviewer's answer or null, stderr"] --> S2["callId: crypto.randomBytes of 8 bytes as 16 lower-case hex characters, new for each call"]
+    S1["auditStart of env, the entry of the call, the reviewer's answer or null, stderr"] --> S2["callId: newCallId, crypto.randomBytes of 8 bytes as 16 lower-case hex characters, new for each call"]
     S2 --> S3["the callId goes on the entry of the call itself, so every entry written from it later carries it:<br/>the allowed end entry, and a refusal after the start, such as call failed or the session stopped during the call"]
     S3 --> S4["audit of the entry with event call_start and allowedFields: tool, kind, target, the call, from and client when there, ruleAt, rulesVersion, callId, decision, review"]
     S4 --> S5{"the write failed?"}

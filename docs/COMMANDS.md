@@ -63,14 +63,14 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 
 `ksproxy log` shows one project at a time, so its name is the target alone.
 
-On a terminal, `start` puts an id before each row and shows a call at once ([ids and STARTED rows](#ids-and-started-rows)). The lines above are what a pipe or a file gets.
+On a terminal, `start` and `ksproxy log` put the id of the call before each row, and `start` shows a call at once ([ids and STARTED rows](#ids-and-started-rows)). The lines above are what a pipe or a file gets.
 
 `start -v` adds to those lines:
 
 - **A call line** ends with the rule that allowed it and the bytes of its output.
 - **A line for each request to an MCP server** of an open `mcp` target: the step, the HTTP status, the milliseconds and the outcome. It shows in the `start` terminal only. See [the requests of an `mcp` target](kinds/mcp.md#see-the-requests--v).
 
-`--log-format` takes a pattern of fields, for example `--log-format '{time} {status} {name} {duration} {command}'`, or the word `json`. The fields are `{id}`, `{time}`, `{date}`, `{kind}`, `{project}`, `{target}`, `{name}`, `{status}`, `{duration}` and `{command}`. `{id}` is set by `start` only ([ids](#ids-and-started-rows)): it is empty in `ksproxy log`.
+`--log-format` takes a pattern of fields, for example `--log-format '{time} {status} {name} {duration} {command}'`, or the word `json`. The fields are `{id}`, `{time}`, `{date}`, `{kind}`, `{project}`, `{target}`, `{name}`, `{status}`, `{duration}` and `{command}`. `{id}` is the id of the call ([ids](#ids-and-started-rows)), in `start` and in `ksproxy log`; it is empty for a row that is no call.
 
 > [!WARNING]
 > Put `{status}` before `{command}`. The agent writes the command, so a long one can push the status off the line, or hold a false one.
@@ -79,36 +79,37 @@ A program should read `ksproxy log --log-format json` (the last 50 entries; `-n`
 
 ## Ids and STARTED rows
 
-On a terminal, `start` gives every row an id. It shows a call at once, as a `STARTED` row that becomes its result.
+On a terminal, `start` and `ksproxy log` show the id of each call in the first column. `start` shows a call at once, as a `STARTED` row that becomes its result.
 
 ```text
-   56  14:20:05  pg    db1     ok          1.2s  select count(*) from orders
-   57  14:20:09  ssh   web1    STARTED           tail -n 200 /var/log/nginx/error.log
-   58  14:20:10  mcp   github  STARTED           push_files
+3f9a1c0b  14:20:05  pg    db1     ok          1.2s  select count(*) from orders
+9d04e7a2  14:20:09  ssh   web1    STARTED           tail -n 200 /var/log/nginx/error.log
+c51b8f3e  14:20:11  ssh   web1    DENIED            reboot  [not on allowlist]
+          14:20:30  mcp   github  DOWN              the MCP server did not answer server/discover
 ```
 
-Row 57 then becomes, in place:
+The `STARTED` row of `9d04e7a2` then becomes, in place:
 
 ```text
-   57  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/error.log
+9d04e7a2  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/error.log
 ```
 
+- **The id is the call id.** Every call that was decided gets a `callId`: 16 lower-case hex characters, chosen at random. That covers an allowed call, a `DENIED` one, one that a reviewer refused and any other end. The audit log holds it in the field `callId`. The id shown is its first 8 characters, the same in every session, in `start`, in `ksproxy log` and in the audit log.
+- **Rows that are no call have no id.** `UP`, `DOWN`, `SKIPPED`, `LIST`, a `-v` MCP row, an `ssh:` line and a line that a target says show a blank column of the same width. So does an old log entry that has no `callId`.
 - **STARTED row.** An allowed call shows a `STARTED` row when it begins, with no duration. A refused call has none.
 - **In place.** When the call ends, `start` rewrites its `STARTED` row with the result and keeps the start time.
 - **Else a new row.** When the rewrite is not sure, the result is a new row with the same id.
-- **Ids.** Each row that `start` prints after its targets table has an id. It is a number from 1, right-aligned in the first column.
-- **One counter.** It counts all projects of one `start`. A `STARTED` row and its result share an id. Every other row has its own id. That covers a refused call, a target row such as `DOWN`, `UP` or `SKIPPED`, a `LIST` row, a `-v` MCP row and a line that a target says.
-- **`{id}` and `"id"`.** `--log-format` takes the field `{id}`, and a json line gets the key `"id"`.
+- **`{id}` and `"id"`.** `--log-format` takes the field `{id}`: the 8 characters, empty for a row without one. A json line has no `"id"`; it has `"callId"`, the whole 16 characters, for a call.
 
-| `start` outputs | Rows |
+| `start` and `ksproxy log` output | Rows |
 |---|---|
-| A terminal, default layout | `STARTED` rows, rewritten in place, and an id column. |
-| Not a terminal: stdout is a pipe or a file, `--log-format json`, or `TERM=dumb` | No `STARTED` row, no rewriting and no id column. The lines are as before, plus `{id}` where a pattern names it, and the `"id"` key in json. |
+| A terminal, default layout | The id column. In `start`, `STARTED` rows rewritten in place. |
+| Not a terminal: stdout is a pipe or a file, `--log-format json`, or `TERM=dumb` | No `STARTED` row, no rewriting and no id column. The lines are as before, plus `{id}` where a pattern names it. |
 
 > [!NOTE]
 > A row is rewritten only while that is sure. It must still be on the screen, and the window must not have been resized since. Nothing else may have written to that terminal since. A question, such as an ssh password or a hidden secret, freezes every row before it. Only the lines of the same terminal count, stdout and stderr together.
 
 > [!IMPORTANT]
-> Ids live only in that `start`. They are not in the audit log, `session.json`, `ksproxy log`, the web page or the listener. The agent never receives them.
+> The agent never receives a call id. No answer of a tool carries it.
 
 `start -i` (or `--interactive`) takes the same rows into a [full screen](START-INTERACTIVE.md). It refuses `--log-format` with `--interactive cannot be used with --log-format`. A missing terminal or `TERM=dumb` gives `--interactive needs a terminal`. Both exit with 2.
