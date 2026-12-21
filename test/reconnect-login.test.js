@@ -333,25 +333,6 @@ test('a login whose renewal was refused: start logs in again through the address
   assert.doesNotMatch(run.proc.stderr.text, /CLOSING/);
 });
 
-test('quietLogin, for a start of a host that runs starts in one process that shows the address itself: the browser opens, no line of the login is printed', LIMIT, async () => {
-  const w = await world();
-  const { run } = await endedInRun(w);
-  const theOpener = opener();
-  const out = [];
-  const err = [];
-  const code = await reconnectCommand({ project: null, named: true, rest: ['cloudflare'] }, w.env, {
-    out: (text) => out.push(text), err: (text) => err.push(text), usage: () => 2,
-  }, { openBrowser: theOpener.open, quietLogin: true });
-  assert.equal(code, 0);
-  assert.deepEqual(out, ['mcp cloudflare UP']);
-  assert.deepEqual(err, []);
-  assert.equal(theOpener.opened.length, 1);
-  assert.deepEqual(run.sent(), [{ login: theOpener.opened[0] }, { line: 'mcp cloudflare UP' }, { end: 0 }]);
-  // start itself said the address, before its paste question.
-  const said = run.proc.stderr.text.lastIndexOf(theOpener.opened[0]);
-  assert.ok(said !== -1 && said < run.proc.stderr.text.lastIndexOf(PASTE));
-});
-
 test('start without a terminal: the address of ksproxy reconnect is the way, and no paste question is asked', LIMIT, async () => {
   const w = await world();
   const first = launch(w);

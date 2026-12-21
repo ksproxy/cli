@@ -22,6 +22,7 @@ function lastBytes(size) {
 // tailBytes: keep the last tailBytes bytes of each stream, whatever maxBytes kept, as stdoutTail and stderrTail.
 // input: a string written whole to the child's standard input, a pipe that is then ended. Without it standard input
 // is /dev/null; with inherit it is the terminal and input is not used. Without them run behaves as it always did.
+// stderrPipe: with inherit, only standard error is collected (not the terminal's).
 // terminal: for a credential command that may ask a question; standard input and standard error are those of this
 // process, standard output is collected, and the child stays in this process group, as a child in its own group cannot
 // read the terminal (and Ctrl-C reaches it with ksproxy); inherit and input are not used then. The result gains
@@ -32,7 +33,7 @@ function lastBytes(size) {
 // writing): the streams were destroyed there, so they did not end on their own.
 export function run(file, args, {
   timeoutMs = 60000, maxBytes = 262144, env = process.env, inherit = false, cwd, graceMs = 500, signal, stopAtLimit = false,
-  tailBytes = 0, input, terminal = false, keepStdout = false, onSpawn,
+  tailBytes = 0, input, terminal = false, keepStdout = false, onSpawn, stderrPipe = false,
 } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -76,11 +77,15 @@ export function run(file, args, {
     };
 
     // shared: the whole terminal. grouped: the child's own process group, with every stream piped or ignored.
-    const shared = inherit && !terminal;
+    // With stderrPipe, inherit leaves standard input and output to the terminal and collects standard error: a program
+    // that leaves a process behind (ssh -f) then cannot write on the terminal later, and what it said is the result's stderr.
+    const mixed = inherit && stderrPipe && !terminal;
+    const shared = inherit && !terminal && !mixed;
     const grouped = !inherit && !terminal;
     const piped = grouped && typeof input === 'string';
     let stdio = [piped ? 'pipe' : 'ignore', 'pipe', 'pipe'];
     if (terminal) stdio = ['inherit', 'pipe', 'inherit'];
+    else if (mixed) stdio = ['inherit', 'inherit', 'pipe'];
     else if (shared) stdio = 'inherit';
     let child;
     try {
@@ -140,6 +145,7 @@ export function run(file, args, {
     };
     let streams = [];
     if (terminal) streams = [['stdout', child.stdout]];
+    else if (mixed) streams = [['stderr', child.stderr]];
     else if (grouped) streams = [['stdout', child.stdout], ['stderr', child.stderr]];
     for (const [name, stream] of streams) {
       open += 1;

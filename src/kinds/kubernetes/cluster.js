@@ -1211,7 +1211,7 @@ function waitForExit(child, ms) {
   });
 }
 
-// A signal to a proxy that runs in a group (a host that runs starts in one process) and to what it started, such as the credential plugin of a kubeconfig:
+// A signal to a proxy that runs in a group (the screen of start --interactive) and to what it started, such as the credential plugin of a kubeconfig:
 // to the process group of its own that openCluster gave it. A child that leads no group, which only a test gives, gets
 // the signal alone.
 function signalProxy(child, signal) {
@@ -1223,7 +1223,7 @@ function signalProxy(child, signal) {
 }
 
 // The SIGKILL of a proxy, at the end of closeCluster and at the close limit of the kind (onCloseTimeout). A proxy of the
-// host that runs starts in one process (group) gets it with its process group, so that what it started ends with it. A proxy of ksproxy
+// screen of start --interactive (group) gets it with its process group, so that what it started ends with it. A proxy of ksproxy
 // start gets it alone, as before.
 export function killProxy({ child, group }) {
   if (group === true) signalProxy(child, 'SIGKILL');
@@ -1337,7 +1337,7 @@ export async function reapStaleProxies(socketDir, {
 export const tunnelPortInUse = (port) => `port ${port} of its tunnel is already in use`;
 
 // signal and batch, at a reconnect and for the key alone, go to openMaster of the tunnel: a stop ends that ssh at once, and it cannot
-// ask a question. group and stop, only for a host that runs starts in one process: the proxy runs in a process group of its own,
+// ask a question. group and stop, only in the screen of start --interactive: the proxy runs in a process group of its own,
 // and stop, the stop signal of the run, ends it while open waits for its port or its probe.
 // password, for a tunnel with passwordEnv: { askpass, way, value, reconnect }, one login of the helper of the run for
 // its ssh (savedPasswordLogin), with signal, never batch. The port of the tunnel is looked at first, as the proxy port
@@ -1387,8 +1387,8 @@ export async function openCluster(target, {
     const logName = `kube-${target.name}.log`;
     const logFd = fs.openSync(path.join(sessionDir, logName), 'a', 0o600);
     try {
-      // With group, in a process group of its own, as a tunnel and an mcp server: a Ctrl-C at the terminal of a host
-      // that runs every start in one process, never reaches it. It has no terminal then, so a credential step that asks
+      // With group, in a process group of its own, as a tunnel and an mcp server: a Ctrl-C at the terminal of the screen of
+      // start --interactive, which runs every start in one process, never reaches it. It has no terminal then, so a credential step that asks
       // in the terminal cannot ask. Without group, as before: in the group of ksproxy start, with its terminal.
       child = spawn(kubectlBin(env), proxyArgs(target.kubeconfig, target.proxyPort, rejectPaths(target.allow, target.block)), {
         stdio: ['ignore', logFd, logFd],

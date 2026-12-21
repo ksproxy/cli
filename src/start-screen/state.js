@@ -27,9 +27,11 @@ export function summaryOf(targets) {
 }
 
 // A new state. label is what the header says of the project: its name, or the count of projects.
-export function makeState({ label }) {
+export function makeState({ label, color = false }) {
   const s = {
     label,
+    // Whether the statuses are written in colour, as plain start writes them (no NO_COLOR).
+    color,
     targets: [],
     byKey: new Map(),
     rows: [],

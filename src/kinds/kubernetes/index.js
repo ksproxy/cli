@@ -249,7 +249,7 @@ export default {
     const missing = missingSecrets?.[name];
     const saved = name !== undefined && askpass !== undefined && missing === undefined;
     // At a reconnect the stop signal of the open goes to the ssh of its tunnel, which cannot ask a question, as for an
-    // ssh target. In a host that runs starts in one process (inScreen) the proxy runs in a process group of its own, and the stop
+    // ssh target. In the screen of start --interactive (inScreen) the proxy runs in a process group of its own, and the stop
     // signal ends it while open waits for it (stop). In ksproxy start it runs as before, with the terminal.
     const password = saved ? {
       askpass, way: { ...t.tunnel, name: t.name }, value: secrets[name], reconnect: reconnect === true,

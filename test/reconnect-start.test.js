@@ -379,24 +379,6 @@ test('reconnect: a target that left the record after a failed reconnect is passe
   assert.equal(await stopWith(run), 0);
 });
 
-test('reconnectCommand: the abort of its signal while the open waits ends it with 1 and no line, and the open goes on', LIMIT, async () => {
-  const w = await world([target('a1')]);
-  const run = begin(w);
-  await readyAll(run, w);
-  againControl.slow.add('a1');
-  const controller = new AbortController();
-  const lines = [];
-  const ctx = { out: (text) => lines.push(text), err: (text) => lines.push(text) };
-  const first = reconnectCommand({ project: null, named: false, rest: ['a1'] }, w.env, ctx, { signal: controller.signal });
-  await openWaits('a1');
-  controller.abort();
-  assert.equal(await first, 1);
-  assert.deepEqual(lines, []);
-  againControl.letOpen();
-  await waitFor(() => recordOf(w, 'a1')?.state === 'up', 20000, 'the open that the abort left going on');
-  assert.equal(await stopWith(run), 0);
-});
-
 test('reconnect: a name that is not selected is refused, and nothing is opened or closed', LIMIT, async () => {
   const w = await world([target('a1'), target('a2')]);
   const run = tracked(launch(w, { named: { ssh: ['web1'], agn: ['a1'] } }, { limits: { followMs: 50 } }));

@@ -101,8 +101,6 @@ const RECONNECT_STOP_MS = 30000;
 const CALLS_OFF = 'calls are off: could not start the call service';
 const REVIEW_NOT_RUNNING = 'review is off: the review service is not running';
 const noReviewerKey = (name) => `review is off: the running start holds no key of the reviewer ${name}`;
-// The last [trust] line of a start of a host that runs starts in one process that trusted extra CA files (host.extraCasMore).
-const SCREEN_TRUST = 'these CAs count for every project that runs in this screen';
 
 export function bounded(promise, ms, onTimeout) {
   return new Promise((resolve) => {
@@ -972,15 +970,14 @@ export async function openTarget(kind, t, {
 }
 
 // The extra CA files of start, startMany and doctor: applyExtraCas of entries, the extra CA files of the inventories
-// and of --extra-ca-file, with tlsModule, say for each line, now, and more, which only a start of such a host
-// gives. Gives { result }, what applyExtraCas gave, null with no entry, or { error, added }, the text of a TrustError and
+// and of --extra-ca-file, with tlsModule, say for each line and now. Gives { result }, what applyExtraCas gave, null with no entry, or { error, added }, the text of a TrustError and
 // whether the CAs were added to the default list before it came. Any other error is thrown.
 export function trustCas(entries, {
-  tlsModule, say, now, more,
+  tlsModule, say, now,
 }) {
   try {
     const result = applyExtraCas(entries, {
-      tlsModule, say, now, more,
+      tlsModule, say, now,
     });
     return { result };
   } catch (err) {
@@ -1091,9 +1088,8 @@ export async function start(options, startEnv = process.env, host = {}) {
   });
   if (host.logNames !== undefined) printer.setNames(host.logNames);
   // The table of the opening part, only in the default format (no --log-format): the one of startMany, shared by its
-  // projects, else one of this start, made once its targets are chosen. null with --log-format and in a host that runs starts in one
-  // process (host.inScreen), which shows log lines: no table then, and each line is a log line.
-  const tabled = options?.logFormat === undefined && host.inScreen !== true;
+  // projects, else one of this start, made once its targets are chosen. null with --log-format: no table then, and each line is a log line.
+  const tabled = options?.logFormat === undefined;
   let table = tabled ? host.table ?? null : null;
   const alive = { stdout: true, stderr: true };
   let stopping = false;
@@ -1167,16 +1163,13 @@ export async function start(options, startEnv = process.env, host = {}) {
   let ownRowsDone = false;
   const tableRows = () => table?.running === true && !ownRowsDone;
   // ctx.say of the open of one target: a line about it on stderr, said of the printer, never clipped and never in the
-  // audit log. The kind may keep it and call it later. host.said, which only a host that runs starts in one process gives, is told each
-  // such line first and whole, as { ts, kind, target, text }: the host keeps the last ones of each project for its
-  // log view. While the table runs, also for the other projects of startMany once the rows of this one are done, a line
+  // audit log. The kind may keep it and call it later. While the table runs, also for the other projects of startMany once the rows of this one are done, a line
   // that the kind marks as the output of another program (how.output, such as the stderr of an MCP server) is cut at the
   // width of stderr, so that it cannot wrap among the rows; every other line, which the owner may have to act on, is
   // never cut.
   const sayAbout = (kind, t) => (text, how) => {
     const said = { kind: kind.label, target: t.name, text };
     const ts = new Date().toISOString();
-    host.said?.({ ts, ...said });
     const width = how?.output === true && table?.running === true ? logOptionsFor(shaped('stderr'), env).width : undefined;
     const id = tableRows() ? undefined : rows.id();
     const line = id === undefined
@@ -1280,7 +1273,6 @@ export async function start(options, startEnv = process.env, host = {}) {
     const line = asRow
       ? table.row(full, { project: ownProject, ...shape })
       : printer.line(full, { ...shape, id, showId: rows.isTerminal(stream) });
-    if (line === null) return;
     rows.record({
       id, entry: full, project: ownProject, stream,
     });
@@ -1293,7 +1285,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
   // opening of openTarget: the OPENING line of a target on the screen, as a row of the table or a log line, its time
   // the time it is shown, never in the log file; exclusive keeps it out of a question of the terminal, with line, so that
-  // a host that runs starts in one process does not step aside for it (any other terminal ignores it). The
+  // the screen of start --interactive does not step aside for it (any other terminal ignores it). The
   // stop signal of the open ends its notice: no OPENING line after a stop, also at a reconnect.
   const opening = {
     show: (entry) => show({ ts: new Date().toISOString(), ...entry }),
@@ -1711,19 +1703,15 @@ export async function start(options, startEnv = process.env, host = {}) {
     // touched, each line said as [trust] LINE, cleaned by sanitizeForTerminal: the name of a certificate comes from its
     // file. startMany has already trusted those of all its projects once, and gives the result as host.extraCaResult.
     // trusted.result is null without any file, else the default CAs of before, the system's CAs and the certificates
-    // added. host.extraCasMore, which only a host that runs starts in one process gives: its starts run in one process at different
-    // times, and each adds the CAs of its files to those that are there, which then count for every project that runs
-    // in the screen, as a last [trust] line says. It is said also when a later step fails, the read of the system's
-    // CAs, since the CAs were added all the same; then the error.
+    // added.It is said also when a later step fails, the read of the
+    // system's CAs, since the CAs were added all the same; then the error.
     const extraCaFiles = host.extraCaFiles ?? [];
-    const more = host.extraCasApplied !== true && host.extraCasMore === true;
     const trusted = host.extraCasApplied === true ? { result: host.extraCaResult } : trustCas(
       [...inventory.extraCaFiles, ...extraCaFiles],
       {
-        tlsModule: host.tlsModule, say: (line) => say(`[trust] ${sanitizeForTerminal(line)}`), now: new Date(), more,
+        tlsModule: host.tlsModule, say: (line) => say(`[trust] ${sanitizeForTerminal(line)}`), now: new Date(),
       },
     );
-    if (more && (trusted.added || trusted.result != null)) say(`[trust] ${SCREEN_TRUST}`);
     if (trusted.error !== undefined) {
       say(trusted.error);
       return 1;
@@ -1959,9 +1947,9 @@ export async function start(options, startEnv = process.env, host = {}) {
           ...(reconnecting ? { reconnect: true } : {}),
           // Only with -v: a kind may then say each request it makes to a server (the mcp kind does), to this terminal only.
           ...(verbose ? { verbose: true } : {}),
-          // Only in a host that runs starts in one process (host.inScreen): a kind may then run a program apart from the terminal,
+          // Only in the screen of start --interactive (host.screen): a kind may then run a program apart from the terminal,
           // as kubernetes runs its proxy in a process group of its own.
-          ...(host.inScreen === true ? { inScreen: true } : {}),
+          ...(host.screen !== undefined ? { inScreen: true } : {}),
         },
         lifecycle: reconnecting ? reconnectLine : lifecycle,
         opening,
@@ -2235,7 +2223,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         out([
           `Session folder: ${sessionDir}`,
           // startMany says one hint for all its projects; a start of such a host says its own.
-          ...(host.several === true && host.inScreen !== true ? [] : [connectHint({ project })]),
+          ...(host.several === true ? [] : [connectHint({ project })]),
           '',
           'Leave this running. Ctrl-C closes every connection.',
           '',

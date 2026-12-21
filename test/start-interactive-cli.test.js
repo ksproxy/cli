@@ -79,3 +79,26 @@ test('a terminal that cannot be used makes start end with the reason and exit 1'
   assert.ok(proc.stderr.text.includes('error: no raw mode'));
   assert.ok(!proc.stderr.text.includes(FULL) || proc.stderr.text.includes(LEAVE));
 });
+
+test('what start tells the screen: the validated target of a name it has, nothing for one it has not, and the reconnect handle', async () => {
+  const world = await makeWorld();
+  const proc = fakeProcess();
+  const seen = { targets: [], registered: null, opened: 0, closed: 0 };
+  const screen = {
+    targets: (list) => seen.targets.push(list),
+    register: (info) => { seen.registered = info; },
+    open: () => { seen.opened += 1; },
+    close: () => { seen.closed += 1; },
+  };
+  const done = main(['start', '--all'], world.env, { process: proc, screen });
+  await waitFor(() => seen.opened === 1, 20000, 'the screen to be opened');
+  assert.equal(seen.registered.project, null);
+  assert.equal(seen.registered.item('web1').kind, 'ssh');
+  assert.equal(seen.registered.item('nobody'), null);
+  assert.equal(typeof seen.registered.reconnect, 'function');
+  assert.equal(typeof seen.registered.ruleText, 'function');
+  assert.deepEqual(seen.targets.flat().map((item) => item.target), ['web1']);
+  proc.emit('SIGINT');
+  assert.equal(await done, 0);
+  assert.ok(seen.closed >= 1);
+});

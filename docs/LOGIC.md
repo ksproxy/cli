@@ -314,17 +314,14 @@ flowchart TD
     A8 -->|"yes"| A9["print: a session is already running (pid N), stop it with Ctrl-C in its terminal, exit 1"]
     A8 -->|"no"| T1{"host.extraCasApplied: startMany trusted the extra CA files of all its projects once already?"}
     T1 -->|"yes"| T2["trusted: host.extraCaResult, nothing is read or set here,<br/>undefined when a caller sets only the flag, which writeBundle takes as no bundle"]
-    T1 -->|"no"| T3["trustCas of the extraCaFiles of the inventory, then host.extraCaFiles, those of --extra-ca-file, none when not given,<br/>each line cleaned by sanitizeForTerminal and printed as [trust] LINE, with host.tlsModule, the real node:tls when not given, the clock,<br/>and more when host.extraCasMore is true, which only a host that runs starts in one process gives"]
-    T3 --> T6{"more, and the CAs were added: a result that is not null, or an error marked added,<br/>which only a failed read of the system's CAs gives, after the CAs were added?"}
-    T6 -->|"yes"| T7["print [trust] these CAs count for every project that runs in this screen"]
-    T6 -->|"no"| T4{"an error?"}
-    T7 --> T4
+    T1 -->|"no"| T3["trustCas of the extraCaFiles of the inventory, then host.extraCaFiles, those of --extra-ca-file, none when not given,<br/>each line cleaned by sanitizeForTerminal and printed as [trust] LINE, with host.tlsModule, the real node:tls when not given, the clock"]
+    T3 --> T4{"an error?"}
     T4 -->|"yes"| T5["print it, such as extra CA file PATH: cannot be read, exit 1, nothing to clean, nothing opened"]
     T4 -->|"no: trusted, null without any file, else the default CAs of before, the system's CAs and the certificates"| Z1["continues in: 2a.2, clearing the stale state"]
     T2 --> Z1
 ```
 
-Without any extra CA file, neither in the inventory nor on the command line, `trustCas` touches nothing and prints nothing, so a start runs as before. `host.extraCasMore` is for a host that runs starts in one process, which runs the start of each project in it, at different times: each start adds the CAs of its own files to those that are there (see `trustExtraCas` in `src/trust.js`), and since the process trusts them all, they count for every project that runs in that process, which the last `[trust]` line says. Its bundle for psql and mysql holds the CAs of its own files only, as that of a start of the project alone. A bad file of such a start stops it as any other, and leaves the CAs that are there as they were. A store of the system that cannot be read stops it too, but only after its CAs were added: they count all the same, so the last `[trust]` line comes first, then the error. Without the flag, as for `ksproxy start`, a second start in one process that names extra CA files is refused with `extra CAs were already set`, as before; `startMany` trusts once for all its projects and gives `host.extraCasApplied`, which wins. A file named in both places is read once, under the text the inventory gives. The lines say what is trusted until when, such as `[trust] extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`, with `, expired` or `, expires within 30 days` at the end when it applies: see `trustLines` in `src/trust.js`. Each line goes through `sanitizeForTerminal` of `src/audit.js` first, since the name of a certificate comes from its file: a control character or a bidi mark in it, such as U+009B or U+202E, is shown as its code, `\u009b` or `\u202e`. Any other error than a `TrustError`, such as one of the `tls` module, is not caught: start rejects, as for an error that is not an `InventoryError` above.
+Without any extra CA file, neither in the inventory nor on the command line, `trustCas` touches nothing and prints nothing, so a start runs as before. A store of the system that cannot be read stops it, but only after its CAs were added: they count all the same, so the error is printed after the lines of the CAs. A second start in one process that names extra CA files is refused with `extra CAs were already set`; `startMany` trusts once for all its projects and gives `host.extraCasApplied`, which wins. A file named in both places is read once, under the text the inventory gives. The lines say what is trusted until when, such as `[trust] extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`, with `, expired` or `, expires within 30 days` at the end when it applies: see `trustLines` in `src/trust.js`. Each line goes through `sanitizeForTerminal` of `src/audit.js` first, since the name of a certificate comes from its file: a control character or a bidi mark in it, such as U+009B or U+202E, is shown as its code, `\u009b` or `\u202e`. Any other error than a `TrustError`, such as one of the `tls` module, is not caught: start rejects, as for an error that is not an `InventoryError` above.
 
 #### 2a.2 Clearing the stale state
 
@@ -536,7 +533,7 @@ flowchart TD
     W10 --> W11["record session_start in logs/audit.log, with project NAME for a project only, not printed yet"]
     W11 --> W12["mcp.json atomically, then writeSessionFiles with every kind of KINDS: sessionFiles of each kind in list order that has it,<br/>given the entries of its open slots, also none: ssh_config, then kubeconfig, then AGENT.md, each atomically"]
     W12 --> W13["session.json last, so its presence means ready, then firstWritten.<br/>A stop asked by now: writeSessionFiles writes nothing"]
-    W13 --> W14["lastLines, once the table is finished, the summary written, and with no stop: on stdout the session folder, connectHint,<br/>with --project NAME for a project, none when host.several but in a host that runs starts in one process, an empty line, leave this running, READY, then the DOWN line of each refusal kept, whose entry WK wrote"]
+    W13 --> W14["lastLines, once the table is finished, the summary written, and with no stop: on stdout the session folder, connectHint,<br/>with --project NAME for a project, none when host.several, an empty line, leave this running, READY, then the DOWN line of each refusal kept, whose entry WK wrote"]
     W14 --> W16["at once, not waiting for lastLines: start the audit follower: new call and list lines print live"]
     W16 --> W17["startHealth, diagram 5"]
     W17 --> WD["sessionLive: from now on a refusal is shown and written at once. When stale, a record made down after the first write,<br/>writeSessionFiles with no kind writes AGENT.md and session.json again, see refusalFor"]
@@ -4052,7 +4049,7 @@ A message that is not sent is not written in pieces and is not kept: the caller 
 
 ```mermaid
 flowchart TD
-    A1["askControl of socket, name, onMessage and signal, which only a host that runs starts in one process gives"] --> AS{"signal aborted already?"}
+    A1["askControl of socket, name, onMessage and signal, which no command gives today"] --> AS{"signal aborted already?"}
     AS -->|"yes"| AT["gone aborted: nothing connects"]
     AS -->|"no"| A2["connect, and once connected write the request line: the JSON of reconnect and the name, a newline"]
     A2 -->|"the abort of signal, at any time before the end"| AT2["gone aborted: destroy the connection at once, the start sees it close"]
@@ -4539,7 +4536,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["start, startMany, doctor, portforward, secrets, reconnect and a host that runs starts in one process call checkAccess of their projects before they read, ask or open anything"] --> C2{"any problem?"}
+    C1["start, startMany, doctor, portforward, secrets, reconnect and the screen of start --interactive call checkAccess of their projects before they read, ask or open anything"] --> C2{"any problem?"}
     C2 -->|"yes"| C3["refuse: refusalLines on stderr and exit 1; doctor a FAIL line of refusalText, no target opened"]
     C2 -->|"no"| C4{"warn?"}
     C4 -->|"yes"| C5["one WARN line with CAN_CHANGE, once for each command: start, startMany and doctor say it, and the starts of startMany do not; the starts in the screen say it each"]
@@ -5674,7 +5671,7 @@ flowchart TD
     P3 -->|"no"| P5["OK: nothing prepared"]
     M1["openingMessage of a target"] --> M2["port PORT"]
     C1["close of an opened cluster, closeLimit kubeCloseMs, closeMs 20000"] --> C2["closeCluster of the handle"]
-    C3["onCloseTimeout of an opened cluster, when its limit passes"] --> C4["killProxy of the handle: SIGKILL to the proxy, with its group in a host that sets inScreen"]
+    C3["onCloseTimeout of an opened cluster, when its limit passes"] --> C4["killProxy of the handle: SIGKILL to the proxy, with its group in the screen of start --interactive"]
     D1["record of an opened cluster, see the diagram below"]
     F1["sessionFiles of the opened clusters"] --> F2["kubeconfig: kubeconfigText of their names and proxy ports, also when there are none"]
     H1["downMessage of a target and a state"] --> H2{"state?"}
@@ -6558,7 +6555,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O1["openCluster of target, sessionDir, signal and batch, only at a reconnect or for the key alone, or signal and password for a tunnel with passwordEnv,<br/>and group and stop, the stop signal of the run, only for a host that runs starts in one process"] --> O2{"kubeconfig file exists?"}
+    O1["openCluster of target, sessionDir, signal and batch, only at a reconnect or for the key alone, or signal and password for a tunnel with passwordEnv,<br/>and group and stop, the stop signal of the run, only in the screen of start --interactive"] --> O2{"kubeconfig file exists?"}
     O2 -->|"no"| X1["FAIL: kubeconfig not found: PATH"]
     O2 -->|"yes"| O3{"portListening on the proxy port already?"}
     O3 -->|"yes"| X2["FAIL: port PORT is already in use"]
@@ -6631,7 +6628,7 @@ flowchart TD
     K2 -->|"no, a proxy of ksproxy start"| K4["SIGKILL to the child alone, as before"]
 ```
 
-In a host that runs several starts in one process (the host option `inScreen`; no command gives it today) the proxy runs in a process group of its own (`group`, which makes it `detached`), as a tunnel and an `mcp` server do: a Ctrl-C at the terminal goes to the group of the host and never reaches it, so a Ctrl-C meant for one start must not end the cluster of another. The host tells `start` so with `inScreen`, `start` gives it to the open of each target, and the kind passes `group` and `stop` (the open of `src/kinds/kubernetes/index.js`). A proxy in a group of its own has no terminal, so a credential step of a kubeconfig that asks in the terminal fails there. In a plain `ksproxy start` the proxy runs as before: in the group of ksproxy, with its terminal, and a Ctrl-C at the terminal reaches it.
+In the screen of `start --interactive`, which runs several starts in one process (the host option `screen`, which makes `start` give `inScreen` to the kinds) the proxy runs in a process group of its own (`group`, which makes it `detached`), as a tunnel and an `mcp` server do: a Ctrl-C at the terminal goes to the group of the host and never reaches it, so a Ctrl-C meant for one start must not end the cluster of another. `start` gives `inScreen` to the open of each target, and the kind passes `group` and `stop` (the open of `src/kinds/kubernetes/index.js`). A proxy in a group of its own has no terminal, so a credential step of a kubeconfig that asks in the terminal fails there. In a plain `ksproxy start` the proxy runs as before: in the group of ksproxy, with its terminal, and a Ctrl-C at the terminal reaches it.
 
 `closeCluster` ends the proxy at the stop of its start, at a start that fails after it opened, at a reconnect and at an open that fails after the spawn. Its SIGTERM goes to the proxy alone, so a browser that a login opened lives on; the SIGKILL after `graceMs` goes as `killProxy` sends it: with the group for a proxy in a group, so that what it started ends with it, and to the proxy alone for one of `ksproxy start`, as before. A close that takes longer than its limit kills the proxy the same way (`onCloseTimeout` in `src/kinds/kubernetes/index.js`). A ksproxy that is killed leaves it running, as before; the next start finds it by its pid file and stops it (`reapStaleProxies` below).
 
@@ -9426,10 +9423,10 @@ flowchart TD
     L2 --> L3{"the folder can be read?"}
     L3 -->|"no"| L4["no project names"]
     L3 -->|"yes"| L5["keep the entries that are folders themselves, a link to a folder is not one and is never followed,<br/>whose names match PROJECT_RE and are not default, PROJECT_DEFAULT, sorted"]
-    L0["liveSessions of the environment and live: projectFolders of it"] --> L6["the default first, then each name in order"]
+    L0["liveSessions of the environment: projectFolders of it"] --> L6["the default first, then each name in order"]
     L4 --> L6
     L5 --> L6
-    L6 --> L7["next: withProject and that project, liveSession of its session folder with live,<br/>isLive when not given, signal 0 alone when the caller gives live"]
+    L6 --> L7["next: withProject and that project, liveSession of its session folder, with isLive"]
     L7 --> L8{"live, and its targets are a list?"}
     L8 -->|"yes"| L9["add the project, the session and its environment"]
     L8 -->|"no"| L10["skip it"]
@@ -9688,13 +9685,13 @@ A write that throws marks its stream as closed and asks the stop with the reason
 
 ## src/reconnect-cli.js
 
-Runs `ksproxy reconnect [--project NAME] TARGET` (`reconnectCommand`), for the owner's terminal only. It finds the one running session that the request is for (`findSession`), sends one request on the control socket of that session (`askControl` of `src/control.js`, at `controlSocketPath`) and prints the answer. It reads `selected` and `forwards` of `session.json` and nothing else of the session file, and sends only the name of the target. It reads no inventory and no secret and talks only to that local socket. `main` of `src/cli.js` calls it with the result of `takeProject` (with `named`), the environment without a project, the writers and a `usage` function, and with the host's `openBrowser`, the opener of a test, undefined in a real run. A `login` message of a browser login that `start` does again is shown and opened by `showLogin`: it reads the inventory files only to know the credential variables that the opener must not get (`everyCredential` of `src/projects.js`). `RECONNECT_USAGE`, `NO_REQUESTS`, `STOPPED`, `WAITING`, `SHOW_LOGIN` and `WAIT_LOGIN` are its fixed texts. A host that runs starts in one process may call it with `live`, a check of signal 0 alone, so that it never stands still for `ps`, with `signal`, which a Ctrl-C aborts, so that no connection stays open to a start that waits, and with `quietLogin` true for a project that runs in it: that start says the address of its login on the same terminal, before its paste question, so the three lines of the login would only come twice, the second time in the middle of that question.
+Runs `ksproxy reconnect [--project NAME] TARGET` (`reconnectCommand`), for the owner's terminal only. It finds the one running session that the request is for (`findSession`), sends one request on the control socket of that session (`askControl` of `src/control.js`, at `controlSocketPath`) and prints the answer. It reads `selected` and `forwards` of `session.json` and nothing else of the session file, and sends only the name of the target. It reads no inventory and no secret and talks only to that local socket. `main` of `src/cli.js` calls it with the result of `takeProject` (with `named`), the environment without a project, the writers and a `usage` function, and with the host's `openBrowser`, the opener of a test, undefined in a real run. A `login` message of a browser login that `start` does again is shown and opened by `showLogin`: it reads the inventory files only to know the credential variables that the opener must not get (`everyCredential` of `src/projects.js`). `RECONNECT_USAGE`, `NO_REQUESTS`, `STOPPED`, `WAITING`, `SHOW_LOGIN` and `WAIT_LOGIN` are its fixed texts. 
 
 ### selects and findSession
 
 ```mermaid
 flowchart TD
-    F1["findSession of project, named, name, env and isRunning"] --> F2["liveSessions of env and isRunning: the default first, then each project by name,<br/>live by isLive, which may run ps, unless the caller gives signal 0 alone"]
+    F1["findSession of project, named, name and env"] --> F2["liveSessions of env: the default first, then each project by name,<br/>live by isLive, which may run ps"]
     F2 --> F3{"named?"}
     F3 -->|"yes"| F4["the pool is the live sessions of that project"]
     F3 -->|"no"| F5["the pool is every live session"]
@@ -9718,14 +9715,14 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["reconnectCommand of taken, env, ctx and the host options: openBrowser, and quietLogin, live and signal, when the caller gives them"] --> C2{"exactly one word left after takeProject, and it matches NAME_RE?"}
+    C1["reconnectCommand of taken, env, ctx and the host option openBrowser, when the caller gives it"] --> C2{"exactly one word left after takeProject, and it matches NAME_RE?"}
     C2 -->|"no"| C3["usage error, 2: RECONNECT_USAGE and then the usage of ksproxy, nothing is sent"]
-    C2 -->|"yes"| C4["findSession of the project, named, the word and isRunning, the option live"]
+    C2 -->|"yes"| C4["findSession of the project, named and the word"]
     C4 --> C5{"a problem?"}
     C5 -->|"yes"| C6["ERROR: the problem text on stderr, 1, nothing is sent"]
     C5 -->|"no"| C8{"controlSocketPath of the environment of that session: is the path too long?"}
     C8 -->|"yes"| C9["ERROR: NO_REQUESTS on stderr, 1"]
-    C8 -->|"no"| C10["askControl of the socket, the name and signal, which sends one request line"]
+    C8 -->|"no"| C10["askControl of the socket and the name, which sends one request line"]
     C10 --> C11{"each message of the answer"}
     C11 -->|"line"| C12["print the text on stdout with each control character written out"]
     C11 -->|"error"| C13["print the text on stderr with each control character written out"]
@@ -9737,21 +9734,17 @@ flowchart TD
     C16 -->|"the end message, 0 or 1"| C17["OK: that number is the exit code"]
     C16 -->|"nothing listens on the socket"| C18["ERROR: NO_REQUESTS on stderr, 1"]
     C16 -->|"the connection closed first, or a line was not understood"| C19["ERROR: STOPPED on stderr, 1"]
-    C16 -->|"the abort of signal: a Ctrl-C of the caller"| C20["1, no line: the caller said nothing more of it since the Ctrl-C"]
 ```
 
 A text of the answer, a `line` or an `error`, goes through `sanitizeForTerminal` of `src/audit.js` before it is printed; see the section `src/audit.js`. The command has no time limit of its own. The function that handles a message calls `ctx.out` and `ctx.err`, and `showLogin` starts the opener after it returns, so nothing the opener does can throw there; `askControl` does not catch a throw of the handler.
 
 ```mermaid
 flowchart TD
-    S1["showLogin of the address of a login message, env, ctx, openBrowser and quiet, the quietLogin of the options"] --> S2{"loginUrlProblem of the address: not an absolute http or https address of printable ASCII,<br/>or one with a user, a password or a fragment?"}
+    S1["showLogin of the address of a login message, env, ctx and openBrowser"] --> S2{"loginUrlProblem of the address: not an absolute http or https address of printable ASCII,<br/>or one with a user, a password or a fragment?"}
     S2 -->|"yes"| S3["false: nothing is printed or opened, and askControl ends the request as closed, so STOPPED"]
-    S2 -->|"no"| SQ{"quiet?"}
-    SQ -->|"no"| S4["the href of new URL of the address: SHOW_LOGIN, the href, on stderr"]
-    SQ -->|"yes: a host that runs the start in its process and says the address itself"| SR["no line of the login is printed"]
+    S2 -->|"no"| S4["the href of new URL of the address: SHOW_LOGIN, the href, on stderr"]
     S4 --> S5["after this returns: the opener, openBrowser of the host, else openBrowser of the browser login,<br/>with the href alone and env without everyCredential of env, never waited for, what it throws is dropped"]
-    SR --> S5
-    S5 --> S6["WAIT_LOGIN on stderr unless quiet, then true: the request goes on. Plain http is printed and opened, TLS is never required"]
+    S5 --> S6["WAIT_LOGIN on stderr, then true: the request goes on. Plain http is printed and opened, TLS is never required"]
 ```
 
 | Text | Where |
@@ -10329,6 +10322,8 @@ flowchart TD
 Opens, checks and closes OpenSSH ControlMaster connections (`openMaster`, `checkMaster`, `closeMaster`, with `stopMaster` and `masterPid`) and builds ssh arguments and the session ssh_config (`masterArgs`, `controlArgs`, `execArgs`, `sshConfigText`), and the environment of an ssh that may not ask a question (`noQuestionEnv`, for a reconnect). It also checks the jumps of a target (`parseJump`, `HOST_RE`, `MAX_JUMPS`, the accepted `-o` keys `JUMP_SETTINGS`, the word rule `zshEqualsWord`) and builds the words of one jump (`jumpWords`, which the service tunnels use too) and the text that goes before the agent's command (`jumpPrefix`). `knownHostsFiles` gives the known hosts files that its `UserKnownHostsFile` settings name, for the files kept from local targets. `OPTION_SETTINGS` is the list of keys that `options` of a connection may hold: those of `JUMP_SETTINGS` but `IdentityFile`, and `WarnWeakCrypto`. `checkSshOptions` checks the optional `options` of an ssh target, of a Kubernetes tunnel and of the tunnel of a service target, at most `MAX_SSH_OPTIONS`; it lives here, next to `checkSetting`, because `src/checks.js` cannot import this file without an import cycle.
 
 The shared connection runs with `-f`, so it is not a child of ksproxy, and its socket file is the only way to reach it. On a very busy machine the exit request can run out of time before it gets through: the time limit then ends only the small ssh that sent it. So `openMaster` keeps the pid that `ssh -O check` writes (`Master running (pid=N)`, read with `MASTER_PID_RE`), every caller keeps it with its connection, and `closeMaster` stops that process by its pid (`stopMaster`) before it removes the socket file. A pid is signalled only when the command line of its process held the socket path just before, so a pid that another process got since is not signalled; the only gap is the short time between the check and the signal, which can be longer on a very busy machine. `closeStaleSockets` knows no pid, and closes as before.
+
+`routeMasterStderr` names a function that gets each line that the ssh of a connection writes on its standard error. It is set only by `start --interactive` (`src/cli.js`), so that the ssh, which stays in the background after its open, never writes on the screen. With it, `openOnce` collects the standard error of the ssh (`stderrPipe` of `run`) and gives each non-empty line to it; without it the ssh keeps the terminal as before.
 
 ### openMaster and checkMaster
 
@@ -11139,7 +11134,7 @@ flowchart TD
 
 ## src/start.js
 
-Runs `ksproxy start`: `start` sets up the session around the run drawn in Part 1 (diagrams 2a to 2d, 3, 5 and 8), with the helpers `bounded`, `emptyDirectory`, `fileSize`, `startFollower` of `src/log-follow.js` (its own file, so that the web page does not load all of `start`), `ensureStateDir` for the state folder of the default or of a project, and `withoutVariables` and `readSecrets` for the credentials (`credentialVariables` is in `src/inventory.js`). The call service of the brokered kinds (`startCallServer` of `src/broker.js`, with `answerCall` of `src/tools.js` as its handler) is drawn in 2d.2b, its closing in 3b. `logKind` gives the log label of a kind from its key (`kindByKey` of the key, then its label); every log line of a lifecycle event uses it. `chooseTargets`, `namesByKind`, `withoutVariables` and `BIN_PATH`, the path of `bin/ksproxy.js`, are exported for `startMany` in `src/start-many.js`, which runs the picker before any session opens and builds the env of its listener without any credential; `stopSignals` is exported for `src/doctor.js`. `chosenNames` is exported for `startMany` too: it gives the chosen targets of a selection as the printer of the log lines takes them (see "The printer of the log lines"). `trustCas` is exported for both: it trusts the extra CA files of a run through `applyExtraCas` of `src/trust.js` and turns a `TrustError` into a text (diagram 2a.1 and "trustCas" below), so `start`, `startMany` and `doctor` trust in one way, and each of them at most once; the starts of a host that runs them in one process add theirs in more than one step (`host.extraCasMore`). `withOutputLimit` adds the `maxOutputKiB` of the inventory entry to the record of each opened target that has one (diagram 2d.2): the session file carries it for `ksproxy mcp`, and the call service uses the record in memory. A raised limit prints no line in the terminal: no setting of a target has a WARN line of its own, and settings such as read-write are named only in the opening line that a kind writes.
+Runs `ksproxy start`: `start` sets up the session around the run drawn in Part 1 (diagrams 2a to 2d, 3, 5 and 8), with the helpers `bounded`, `emptyDirectory`, `fileSize`, `startFollower` of `src/log-follow.js` (its own file, so that the web page does not load all of `start`), `ensureStateDir` for the state folder of the default or of a project, and `withoutVariables` and `readSecrets` for the credentials (`credentialVariables` is in `src/inventory.js`). The call service of the brokered kinds (`startCallServer` of `src/broker.js`, with `answerCall` of `src/tools.js` as its handler) is drawn in 2d.2b, its closing in 3b. `logKind` gives the log label of a kind from its key (`kindByKey` of the key, then its label); every log line of a lifecycle event uses it. `chooseTargets`, `namesByKind`, `withoutVariables` and `BIN_PATH`, the path of `bin/ksproxy.js`, are exported for `startMany` in `src/start-many.js`, which runs the picker before any session opens and builds the env of its listener without any credential; `stopSignals` is exported for `src/doctor.js`. `chosenNames` is exported for `startMany` too: it gives the chosen targets of a selection as the printer of the log lines takes them (see "The printer of the log lines"). `trustCas` is exported for both: it trusts the extra CA files of a run through `applyExtraCas` of `src/trust.js` and turns a `TrustError` into a text (diagram 2a.1 and "trustCas" below), so `start`, `startMany` and `doctor` trust in one way, and each of them at most once. `withOutputLimit` adds the `maxOutputKiB` of the inventory entry to the record of each opened target that has one (diagram 2d.2): the session file carries it for `ksproxy mcp`, and the call service uses the record in memory. A raised limit prints no line in the terminal: no setting of a target has a WARN line of its own, and settings such as read-write are named only in the opening line that a kind writes.
 
 After the inventory is read, `checkNamed` of `src/inventory-access.js` holds the files that it names (extra CA files, known hosts files) to the same rule, and a refusal is said line by line with exit 1, before any credential is read.
 
@@ -11216,11 +11211,11 @@ flowchart TD
 
 ### The table of the opening part
 
-With the default format, `start` shows the opening part as a table (`makeStartTable` of `src/start-table.js`): the one of `startMany`, `host.table`, else its own, made once `chooseTargets` has chosen. With `--log-format` there is no table, and none in a host that runs starts in one process (`host.inScreen`): every line of a start there is a log line.
+With the default format, `start` shows the opening part as a table (`makeStartTable` of `src/start-table.js`): the one of `startMany`, `host.table`, else its own, made once `chooseTargets` has chosen. With `--log-format` there is no table, so every line is a log line.
 
 ```mermaid
 flowchart TD
-    T1["the table: host.table, else one made after the choice from chosenNames, for the project alone. None with --log-format, and none with host.inScreen"] --> T2["before the first target opens: header of the table, written once for every project"]
+    T1["the table: host.table, else one made after the choice from chosenNames, for the project alone. None with --log-format"] --> T2["before the first target opens: header of the table, written once for every project"]
     T2 --> T3["show of an entry: tableRows, the table runs and this project has not opened its targets yet: a line of TABLE_EVENTS,<br/>a target opening, up, skipped, warn or review, is a row of the table with the project and logOptionsFor. Else a log line"]
     T3 --> T4["lifecycle: record, then show, but for target_opening, which goes to the log file only"]
     T4 --> T5["opening, of openTarget: show of the entry with the time it is shown, ms from limits.openingMs,<br/>exclusive of the terminal with line. The stop signal of each open ends its notice, at the begin and at a reconnect"]
@@ -11268,16 +11263,16 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T1["trustCas of entries, the extra CA files of the inventories and of --extra-ca-file in order, and tlsModule, say, now and more"] --> T2["applyExtraCas of src/trust.js with the entries, tlsModule, say, now and more"]
+    T1["trustCas of entries, the extra CA files of the inventories and of --extra-ca-file in order, and tlsModule, say and now"] --> T2["applyExtraCas of src/trust.js with the entries, tlsModule, say and now"]
     T2 -->|"gives null without any entry, or before, the system's CAs and the certificates"| T3["OK: result, what it gave"]
     T2 -->|"throws a TrustError"| T4["error: its text, such as extra CA file PATH: cannot be read,<br/>and added: true when the error is marked added, the CAs were added before it came, else false"]
     T2 -->|"throws any other error"| T5["rethrown: the caller rejects with it"]
-    C1["the callers"] --> C2["start, diagram 2a.1: say prints [trust] LINE on stderr, LINE cleaned by sanitizeForTerminal,<br/>now is the clock, more only with host.extraCasMore, an error is printed, exit 1"]
+    C1["the callers"] --> C2["start, diagram 2a.1: say prints [trust] LINE on stderr, LINE cleaned by sanitizeForTerminal,<br/>now is the clock, an error is printed, exit 1"]
     C1 --> C3["startMany: the same lines, cleaned the same way, once for all its projects, without a prefix,<br/>an error is refused, see src/start-many.js"]
     C1 --> C4["doctor: say keeps the lines for one line extra CAs, OK or FAIL, see src/doctor.js"]
 ```
 
-Each caller calls it at most once per run, before any target opens, and a `start` that `startMany` runs does not call it at all: `trustExtraCas` refuses a second call of the same `setDefaultCACertificates`, and the tests prove that none of the three makes one. Only the starts of a host that runs them in one process give `more` (`host.extraCasMore`): there each start of a project calls it once, and a later one adds its CAs to those that are there.
+Each caller calls it at most once per run, before any target opens, and a `start` that `startMany` runs does not call it at all: `trustExtraCas` refuses a second call of the same `setDefaultCACertificates`, and the tests prove that none of the three makes one.
 
 ### The page of --view: openWebPage
 
@@ -11556,7 +11551,7 @@ flowchart TD
     G1 --> G3["fire: remembers that it fired and aborts every controller kept"]
     G1 --> GD["drop of a signal: its controller is no longer kept, so fire leaves it alone"]
     G3 --> G4["start calls it in requestStop, doctor in its own requestStop, each at the first stop only"]
-    A1["sayAbout of kind and target, given to open as say"] --> AH["say of a text and how: host.said, which only a host that runs starts in one process gives, is told ts, kind, target and the whole text first,<br/>so that the host keeps the last lines of each project"]
+    A1["sayAbout of kind and target, given to open as say"] --> AH["say of a text and how: the time of the line is now"]
     AH --> A2["the width of logOptionsFor of stderr when how.output is true and the table runs,<br/>also for the other projects of startMany once the rows of this one are done; else none, never cut.<br/>While the table runs for this project, said of the table with the project and that width;<br/>else said of the printer with that width, see The printer of the log lines,<br/>with now, the label of the kind, the name of the target and the text"]
     A2 --> A3["written to stderr with a newline through write, as a log line, so a dead stream drops it, never recorded in the audit log,<br/>never clipped but a line of output while the table runs, cut at the width so that it cannot wrap into a row"]
     A3 --> A4["the kind may keep say and call it later, after open, for this target"]
@@ -11627,7 +11622,7 @@ flowchart TD
     U2 --> U3["count: countOf of src/kinds/index.js with those entries"]
 ```
 
-In `start`, the parts come from `openOptions` of the slot of the target: `open` is `openGuarded` with `closeOne` for a kind that has `close`, `onOpened` gives the slot the entry, its secrets, its stop signal and its refusal (the open loop, or a reconnect, then makes the slot open), the `lookup` is the one the caller of `openOptions` gave, and `lifecycle` records the entry in the audit log and prints it; a late result leaves the open loop. Every entry carries the kind's label and the target's name. The context that the caller gives holds `signal` and `say` for the target (see namesByKind, stopSignals and sayAbout), `extraCaBundle`, the path of the bundle of the extra CAs or null, which only the `postgres` and `mysql` kinds read, and `inScreen`, true only for a start of a host that runs starts in one process (`host.inScreen`), which only the `kubernetes` kind reads: it runs its proxy in a process group of its own there; every other kind's `openingMessage` takes the target alone and leaves the context. The opened entry, with the extras of `open`, goes on to `close`, `record`, `sessionFiles`, `probe`, `downMessage` and `perform`; the core never writes it to a file. Its `tunnel` is not enumerable, so no spread and no JSON of the entry carries it, and it is set after the extras, so no `open` can replace it.
+In `start`, the parts come from `openOptions` of the slot of the target: `open` is `openGuarded` with `closeOne` for a kind that has `close`, `onOpened` gives the slot the entry, its secrets, its stop signal and its refusal (the open loop, or a reconnect, then makes the slot open), the `lookup` is the one the caller of `openOptions` gave, and `lifecycle` records the entry in the audit log and prints it; a late result leaves the open loop. Every entry carries the kind's label and the target's name. The context that the caller gives holds `signal` and `say` for the target (see namesByKind, stopSignals and sayAbout), `extraCaBundle`, the path of the bundle of the extra CAs or null, which only the `postgres` and `mysql` kinds read, and `inScreen`, true only for a start in the screen of `start --interactive` (`host.screen` is given), which only the `kubernetes` kind reads: it runs its proxy in a process group of its own there; every other kind's `openingMessage` takes the target alone and leaves the context. The opened entry, with the extras of `open`, goes on to `close`, `record`, `sessionFiles`, `probe`, `downMessage` and `perform`; the core never writes it to a file. Its `tunnel` is not enumerable, so no spread and no JSON of the entry carries it, and it is set after the extras, so no `open` can replace it.
 
 ### prepareTargets, openGuarded, closeOne and closeTarget
 
@@ -11839,7 +11834,7 @@ flowchart TD
     L3 --> O1["openOptions of the slot and a lookup: a new refusal from refusalFor of the kind and the target, a new signal of stopSignals"]
     O1 --> O2["tunnel: the route, the shared connections and tunnelStepMs, only when the slot has a route"]
     O2 --> O3["lookup: the one the caller gave, none for a reconnect. ports: the used ports"]
-    O3 --> O4["context: env, the session folder, the secret files and their problem, extraCaBundle, what prepare gave,<br/>the new signal, sayAbout of the kind and the target, login, and onRefused of the new refusal,<br/>reconnect true only for a reconnect, and inScreen true only when host.inScreen is true"]
+    O3 --> O4["context: env, the session folder, the secret files and their problem, extraCaBundle, what prepare gave,<br/>the new signal, sayAbout of the kind and the target, login, and onRefused of the new refusal,<br/>reconnect true only for a reconnect, and inScreen true only when host.screen is given"]
     O4 --> O5["lifecycle of the run, or reconnectLine for a reconnect, and open through openGuarded,<br/>with closeOne for a kind that has close. For a reconnect only: an open that failed once the new signal fired is not ok, late,<br/>whatever its error, so no SKIPPED line comes for it. In the open loop a failed open keeps its error, also at a stop"]
     O5 --> O5c["countEntries of the new entry: the opened entries of the open slots of its kind in selection order, the new entry in the place of this slot.<br/>What the next write of the files of the kind holds, so at a reconnect the other open slots count"]
     O5c --> O6["onOpened of the entry and its secrets: the slot gets the entry, the secrets, the new signal and the new refusal"]
@@ -12563,6 +12558,8 @@ flowchart TD
 
 ## src/start-screen/index.js
 
+`paintOf` finds the status that `start` wrote in colour in a line (its place in the line without codes, its length and its code), so that the screen can write it in colour again after it has cut the row to its own width. `say` is a line of a program that is not ksproxy, the ssh of a connection: a row of the log while the screen shows, else a line of the normal screen.
+
 The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `open`, `close` and `isOpen`. `secretVarOf` gives the variable of a target `SKIPPED` for a missing secret, else null. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. The helpers are private: `clean` and `idText` (the id set to the right in 5 places).
 
 ```mermaid
@@ -12630,6 +12627,8 @@ flowchart TD
 ```
 
 ## src/start-screen/view.js
+
+`paintWord` writes the status word of a cut row, or of a row of the table, in its colour when the cut left the whole word. A row with the selection or a search match is never in colour.
 
 The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`; `boxOver` puts a box over the screen; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE`, `BAR_TABLE_SECRET` and `BAR_LOG` are the keys bars (`s` shows only for a target skipped for a missing secret), and `REVERSE` and `RESET` the only codes a row may hold. The helpers are private: `pad`, `cutPad`, `reverse` and `highlight`, which marks the places of the search in any case.
 
@@ -13489,7 +13488,7 @@ The state folder hidden is the root, not the `stateDir` of the session, so a pat
 
 ## src/trust.js
 
-The extra CA files of the inventory (`extraCaFiles`, checked by `checkExtraCaFiles` in `src/inventory.js`): the root CA of a proxy that signs TLS with its own certificates, trusted by every TLS connection of the process on top of the usual CAs. This module is the one place that changes what the process trusts. It imports no kind, and it takes the file read and the `tls` module as arguments, so that a test can give its own and leave the real list of CAs alone. `readExtraCas` reads and parses the files, `trustExtraCas` adds the certificates to the default CAs of the process once, or, with `more`, in more than one step (`addMore`), `trustLines` gives the lines that tell the owner what is trusted until when, and `bundleText` gives the text of a CA file for a client program such as psql or mysql: the default CAs of before, the system's CAs and the extra CAs, each once. `applyExtraCas` puts the first three together and reads the system's CAs with `systemCas`: it is what `start`, `startMany` and `doctor` call, through `trustCas` of `src/start.js`, with the extra CA files of the inventories and of `--extra-ca-file`. `writeBundle` writes the text of `bundleText` into a session folder as `BUNDLE_FILE`, `extra-ca-bundle.pem`, and `removeBundle` removes it again. `hasExpired` is the one test of an expired certificate, for `trustLines` and the `extra CAs` line of `doctor`. Every refusal is a `TrustError`, which names the file as written, says that the Node is too old or that the CAs were set already, or says that the system's CAs could not be read. An error of the `tls` module that is not a refusal, from `getCACertificates` of the default list or from `setDefaultCACertificates`, is not one: it passes through as it is. `readLimitedFile` is the one reader of ksproxy's own files that are not its state: the extra CA files, the inventory (`loadInventory` of `src/inventory.js`), the inventories of other projects (`otherInventories` of `src/projects.js`) and the `--tls-cert` and `--tls-key` files of `--listen` (`readTls` of `src/start-many.js`). It reads only a regular file, at most `MAX_FILE_BYTES` (4 MiB) and one byte of it whatever size it says it has, refuses a file that gives that byte, and opens it without waiting so that a named pipe never blocks. With `pipes`, which only `readTls` gives, since only a TLS file can have a path that a process substitution gives, it also reads a pipe whose path is `/dev/fd/N` or `/proc/self/fd/N` (`SUBSTITUTION_RE`), what a process substitution such as `<(pass show ...)` gives on Linux and macOS: that pipe has a program that writes it, so it is opened with waiting and read with the same limit. Any other pipe, a named pipe made with `mkfifo`, is refused at once. It takes `fsModule` so that a test can give a file that grows. `FileProblem` is the error that gives its reason, `is not a regular file` or `is larger than 4 MiB`, and is exported so that each caller can put it after the file's name. The helpers: `readCaText` reads an extra CA file as UTF-8 with `readLimitedFile` without pipes, and `MAX_CA_FILE_BYTES` is `MAX_FILE_BYTES`; `nameOf` gives the name of a certificate, `systemCas` reads the CAs of the operating system's store, `BLOCK_RE` finds the certificate blocks of a PEM text of every sort that ends in `CERTIFICATE`, none of which runs past another begin line, `PLAIN_BEGIN` is the begin line of the one sort that is read, `-----BEGIN CERTIFICATE-----`, `SOON_MS` is 30 days in milliseconds, `done` is the `WeakMap` of the `setDefaultCACertificates` functions already called, each with the default CAs of before its first call, and `withNewline` gives a PEM text that ends with a newline, so that two texts of one CA are equal. `tls.setDefaultCACertificates` came in Node 24.5.0 (Node's documentation: "Added in: v24.5.0, v22.19.0").
+The extra CA files of the inventory (`extraCaFiles`, checked by `checkExtraCaFiles` in `src/inventory.js`): the root CA of a proxy that signs TLS with its own certificates, trusted by every TLS connection of the process on top of the usual CAs. This module is the one place that changes what the process trusts. It imports no kind, and it takes the file read and the `tls` module as arguments, so that a test can give its own and leave the real list of CAs alone. `readExtraCas` reads and parses the files, `trustExtraCas` adds the certificates to the default CAs of the process once, `trustLines` gives the lines that tell the owner what is trusted until when, and `bundleText` gives the text of a CA file for a client program such as psql or mysql: the default CAs of before, the system's CAs and the extra CAs, each once. `applyExtraCas` puts the first three together and reads the system's CAs with `systemCas`: it is what `start`, `startMany` and `doctor` call, through `trustCas` of `src/start.js`, with the extra CA files of the inventories and of `--extra-ca-file`. `writeBundle` writes the text of `bundleText` into a session folder as `BUNDLE_FILE`, `extra-ca-bundle.pem`, and `removeBundle` removes it again. `hasExpired` is the one test of an expired certificate, for `trustLines` and the `extra CAs` line of `doctor`. Every refusal is a `TrustError`, which names the file as written, says that the Node is too old or that the CAs were set already, or says that the system's CAs could not be read. An error of the `tls` module that is not a refusal, from `getCACertificates` of the default list or from `setDefaultCACertificates`, is not one: it passes through as it is. `readLimitedFile` is the one reader of ksproxy's own files that are not its state: the extra CA files, the inventory (`loadInventory` of `src/inventory.js`), the inventories of other projects (`otherInventories` of `src/projects.js`) and the `--tls-cert` and `--tls-key` files of `--listen` (`readTls` of `src/start-many.js`). It reads only a regular file, at most `MAX_FILE_BYTES` (4 MiB) and one byte of it whatever size it says it has, refuses a file that gives that byte, and opens it without waiting so that a named pipe never blocks. With `pipes`, which only `readTls` gives, since only a TLS file can have a path that a process substitution gives, it also reads a pipe whose path is `/dev/fd/N` or `/proc/self/fd/N` (`SUBSTITUTION_RE`), what a process substitution such as `<(pass show ...)` gives on Linux and macOS: that pipe has a program that writes it, so it is opened with waiting and read with the same limit. Any other pipe, a named pipe made with `mkfifo`, is refused at once. It takes `fsModule` so that a test can give a file that grows. `FileProblem` is the error that gives its reason, `is not a regular file` or `is larger than 4 MiB`, and is exported so that each caller can put it after the file's name. The helpers: `readCaText` reads an extra CA file as UTF-8 with `readLimitedFile` without pipes, and `MAX_CA_FILE_BYTES` is `MAX_FILE_BYTES`; `nameOf` gives the name of a certificate, `systemCas` reads the CAs of the operating system's store, `BLOCK_RE` finds the certificate blocks of a PEM text of every sort that ends in `CERTIFICATE`, none of which runs past another begin line, `PLAIN_BEGIN` is the begin line of the one sort that is read, `-----BEGIN CERTIFICATE-----`, `SOON_MS` is 30 days in milliseconds, `done` is the `WeakMap` of the `setDefaultCACertificates` functions already called, each with the default CAs of before its first call, and `withNewline` gives a PEM text that ends with a newline, so that two texts of one CA are equal. `tls.setDefaultCACertificates` came in Node 24.5.0 (Node's documentation: "Added in: v24.5.0, v22.19.0").
 
 ### readExtraCas and nameOf
 
@@ -13561,14 +13560,12 @@ The first file that fails stops it all: nothing is trusted from a list that hold
 
 ```mermaid
 flowchart TD
-    T1["trustExtraCas of certificates, tlsModule, the real node:tls when not given, and more, false when not given"] --> T2{"no certificate?"}
+    T1["trustExtraCas of certificates, tlsModule, the real node:tls when not given"] --> T2{"no certificate?"}
     T2 -->|"yes"| T3["OK: null, nothing is called and nothing changes"]
     T2 -->|"no"| T5{"setDefaultCACertificates of tlsModule is a function?"}
     T5 -->|"no, a Node before 24.5.0"| E2["THROWS TrustError: extra CA files need Node 24.5 or later"]
     T5 -->|"yes"| T4{"done holds that function: it was called already, from this object or any other that holds it?"}
-    T4 -->|"yes"| TM{"more?"}
-    TM -->|"no"| E1["THROWS TrustError: extra CAs were already set, a mistake of the caller"]
-    TM -->|"yes, a start of a host that runs starts in one process"| TA["addMore, next diagram"]
+    T4 -->|"yes"| E1["THROWS TrustError: extra CAs were already set, a mistake of the caller"]
     T4 -->|"no"| T6["before: getCACertificates of default, which holds Node's own CAs, those of NODE_EXTRA_CA_CERTS,<br/>and the system's when Node runs with --use-system-ca"]
     T6 --> T7["setDefaultCACertificates of before, then the pem of each certificate, so those CAs keep working"]
     T6 -->|"throws"| E3["THROWS that error as it is, not a TrustError: nothing set, done unchanged"]
@@ -13577,21 +13574,7 @@ flowchart TD
     T8 --> T9["OK: before, the default CAs as they were, for bundleText"]
 ```
 
-```mermaid
-flowchart TD
-    M1["addMore of certificates, tlsModule and first, the default CAs of before the first call, kept in done"] --> M2["current: getCACertificates of default, the extra CAs of the earlier calls among them,<br/>in the order and the text that Node gives"]
-    M2 -->|"throws"| M7["THROWS that error as it is: nothing set, the list stays as it was"]
-    M2 --> M3["for each certificate in order: is its pem, with withNewline, in current, or added already?"]
-    M3 -->|"yes"| M4["left out: a CA is never added twice"]
-    M3 -->|"no"| M5["added"]
-    M4 & M5 --> M6{"any added?"}
-    M6 -->|"yes"| M8["setDefaultCACertificates of current, then those added, so the CAs that are there keep working"]
-    M6 -->|"no"| M9["nothing is set"]
-    M8 -->|"throws"| M7
-    M8 & M9 --> M10["OK: first, for bundleText: the bundle of this step holds the default CAs of before,<br/>the system's CAs and every certificate of its own files, as a start of its project alone"]
-```
-
-A refused call sets nothing, so it does not count as the one call; nor does a call whose `getCACertificates` or `setDefaultCACertificates` throws, and that error reaches the caller as it is: `trustCas` of `src/start.js` throws it again, so `start`, `startMany` and `doctor` reject. The guard is the function, not the object that holds it: the default import of `node:tls`, a namespace import and any copy of either hold the same real function, so together they set the real list once per process, while a test that gives its own function has a list of its own. Every TLS connection that names no CA of its own then trusts the extra certificates as well. After the call Node gives the list back in its own order and its own PEM text, which is why the CAs of before are kept from before the call. With `more`, which only the starts of a host that runs them in one process give, a later call is no mistake: each start of a project adds the CAs of its files, and the process then trusts them for every project that runs in that process. A later call gives the CAs of before the first call, not the list as it is: the bundle of psql and mysql of each project then holds the CAs that it names and no CA of another project, as when it is started alone, also when another project named the same CA first. A bad file of a later step is refused by `readExtraCas` before this is called, so the list stays as it was.
+A refused call sets nothing, so it does not count as the one call; nor does a call whose `getCACertificates` or `setDefaultCACertificates` throws, and that error reaches the caller as it is: `trustCas` of `src/start.js` throws it again, so `start`, `startMany` and `doctor` reject. The guard is the function, not the object that holds it: the default import of `node:tls`, a namespace import and any copy of either hold the same real function, so together they set the real list once per process, while a test that gives its own function has a list of its own. Every TLS connection that names no CA of its own then trusts the extra certificates as well. After the call Node gives the list back in its own order and its own PEM text, which is why the CAs of before are kept from before the call.
 
 ### trustLines
 
@@ -13632,15 +13615,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A1["applyExtraCas of entries, each written and path, and read, tlsModule, the real node:tls when not given, say, now and more"] --> A2{"no entry?"}
+    A1["applyExtraCas of entries, each written and path, and read, tlsModule, the real node:tls when not given, say and now"] --> A2{"no entry?"}
     A2 -->|"yes"| A3["OK: null, nothing read, said or set, and the system's CAs are not read"]
     A2 -->|"no"| A4["readExtraCas of the entries with read, readCaText when not given"]
     A4 -->|"throws a TrustError: a file that is not a regular file, is larger than 4 MiB, cannot be read, holds no certificate, or holds one that cannot be read"| E1["THROWS it: nothing said and nothing set"]
     A4 -->|"OK: the certificates, a file named twice read once, under the text first written"| A5["say each line of trustLines of the certificates and now, in order"]
-    A5 --> A6["trustExtraCas of the certificates, tlsModule and more"]
-    A6 -->|"throws a TrustError: a Node before 24.5.0, or a second call without more"| E2["THROWS it: the lines are said already, nothing set"]
+    A5 --> A6["trustExtraCas of the certificates and tlsModule"]
+    A6 -->|"throws a TrustError: a Node before 24.5.0, or a second call"| E2["THROWS it: the lines are said already, nothing set"]
     A6 -->|"throws another error, of getCACertificates or setDefaultCACertificates"| E4["THROWS it as it is: the lines are said already"]
-    A6 -->|"OK: before, that of the first call with more"| S1["systemCas of tlsModule: getCACertificates of system, once, after the default list was set,<br/>the CAs of the operating system's store, such as the macOS keychain or /etc/ssl/certs, read only"]
+    A6 -->|"OK: before"| S1["systemCas of tlsModule: getCACertificates of system, once, after the default list was set,<br/>the CAs of the operating system's store, such as the macOS keychain or /etc/ssl/certs, read only"]
     S1 -->|"throws"| E3["THROWS TrustError: the system's CAs could not be read for the bundle of psql and mysql: REASON,<br/>REASON the message of the error, which is its cause, marked added: the default list stays set"]
     S1 -->|"OK: system"| A7["OK: before, the default CAs as they were, system, and the certificates, for the bundle of psql and mysql"]
 ```

@@ -13,8 +13,8 @@ const ENTER_FULL = `${CSI}?1049h${FULL_MODES}`;
 // The normal screen again: colours reset, bracketed paste off, wrapping on, the cursor shown, the normal screen.
 const LEAVE_FULL = `${CSI}0m${CSI}?2004l${CSI}?7h${CSI}?25h${CSI}?1049l`;
 const CSI_CODE = /(\u001b\[[0-?]*[ -/]*[@-~])/;
-// The only codes that a row may hold: the reset and reverse video. Any other CSI is dropped whole.
-const CODES = new Set([`${CSI}0m`, `${CSI}7m`]);
+// The only codes that a row may hold: the reset, reverse video and the three colours of a status (statusColor of src/audit.js). Any other CSI is dropped whole.
+const CODES = new Set(['0', '7', '31', '32', '33'].map((code) => `${CSI}${code}m`));
 const EMOJI_FORM = '\ufe0f';
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 // A draw writes at most once in this time: at most ten times a second.

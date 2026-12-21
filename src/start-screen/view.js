@@ -1,3 +1,4 @@
+import { statusColor } from '../audit.js';
 import { signPlaces } from './places.js';
 import { summaryOf } from './state.js';
 
@@ -49,9 +50,15 @@ function cutPad(text, width) {
 }
 const reverse = (text) => `${REVERSE}${text}${RESET}`;
 
+// The word at [at, at + len) of an already cut text in the colour code, when the cut left the whole word.
+function paintWord(text, at, len, code) {
+  const kept = text.endsWith('…') ? text.length - 1 : text.length;
+  if (code === undefined || at + len > kept) return text;
+  return `${text.slice(0, at)}${CSI}${code}m${text.slice(at, at + len)}${RESET}${text.slice(at + len)}`;
+}
+
 // The text with every place of `needle` (any case) in reverse video.
 function highlight(text, needle) {
-  if (needle === '') return text;
   const low = text.toLowerCase();
   const find = needle.toLowerCase();
   // A change of case that changes the length would move the places: such a row is shown without the highlight.
@@ -67,7 +74,7 @@ function highlight(text, needle) {
 
 // The table: its header and one row per target. The columns are as wide as their longest text (the name and the description
 // at most 40), the last column is never padded.
-export function tableLines(targets, selected, columns) {
+export function tableLines(targets, selected, columns, color = false) {
   const kind = Math.max(4, ...targets.map((t) => placesIn(t.kind)));
   const name = Math.min(MAX_NAME, Math.max(4, ...targets.map((t) => placesIn(t.name))));
   const description = Math.min(MAX_DESCRIPTION, Math.max(11, ...targets.map((t) => placesIn(t.description))));
@@ -76,7 +83,8 @@ export function tableLines(targets, selected, columns) {
   const lines = [fit(line(' ', 'KIND', 'STATUS', 'NAME', 'DESCRIPTION', 'ALLOWED'), columns)];
   targets.forEach((t, i) => {
     const text = fit(line(i === selected ? '>' : ' ', t.kind, t.status ?? '', t.name, t.description, t.text !== '' ? t.text : t.count), columns);
-    lines.push(i === selected ? reverse(text) : text);
+    const code = color && t.status !== undefined ? statusColor(t.status) : undefined;
+    lines.push(i === selected ? reverse(text) : paintWord(text, 1 + kind + GAP.length, (t.status ?? '').length, code));
   });
   return lines;
 }
@@ -94,7 +102,7 @@ export function screenLines(api, { columns, rows }) {
     const room = Math.max(2, Math.floor((rows - 4) / 2));
     const size = s.targets.length > room ? room - 1 : s.targets.length;
     const first = Math.max(0, Math.min(s.tableSel - size + 1, s.targets.length - size));
-    out.push(...tableLines(s.targets.slice(first, first + size), s.focus === 'table' ? s.tableSel - first : -1, columns));
+    out.push(...tableLines(s.targets.slice(first, first + size), s.focus === 'table' ? s.tableSel - first : -1, columns, s.color));
     if (size < s.targets.length) out.push(fit(`   … ${s.targets.length - size} more targets`, columns));
   }
   out.push('─'.repeat(columns));
@@ -104,7 +112,9 @@ export function screenLines(api, { columns, rows }) {
   for (let i = top; i < Math.min(list.length, top + height); i += 1) {
     const marked = s.focus === 'log' && i === at;
     const text = fit(marked ? `>${list[i].text.slice(1)}` : list[i].text, columns);
-    out.push(marked ? reverse(text) : highlight(text, needle));
+    if (marked) out.push(reverse(text));
+    else if (needle !== '') out.push(highlight(text, needle));
+    else out.push(s.color && list[i].paint !== undefined ? paintWord(text, list[i].paint.at, list[i].paint.len, list[i].paint.code) : text);
   }
   while (out.length < rows - 2) out.push('');
   const divider = api.dividerText();

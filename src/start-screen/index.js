@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { sanitizeForTerminal } from '../audit.js';
 import { makeRows } from '../start-live.js';
 import { rowBox, targetBox } from './boxes.js';
@@ -13,6 +14,12 @@ import {
 // server or the agent is cleaned by sanitizeForTerminal before it is kept, and a row is only ever drawn through fitRow.
 
 const COLOUR = /\u001b\[[0-9;]*m/g;
+// The status that start wrote in colour in a line: where it stands in the line without codes, its length and its colour code.
+const PAINTED = /\u001b\[(3[123])m([^\u001b]*)\u001b\[0m/;
+function paintOf(line) {
+  const found = PAINTED.exec(line);
+  return found === null ? undefined : { at: line.slice(0, found.index).replace(COLOUR, '').length, len: found[2].length, code: found[1] };
+}
 const MAX_SECRET_BYTES = 65536;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NOT_SET = /^([A-Za-z_][A-Za-z0-9_]*) is not set/;
@@ -42,7 +49,7 @@ export function secretVarOf(target) {
 export function makeScreen({
   process: proc, env, label, several = false, clock = realClock, makeTerminal, term: given,
 }) {
-  const state = makeState({ label });
+  const state = makeState({ label, color: env.NO_COLOR === undefined && env.TERM !== 'dumb' });
   const { s } = state;
   const registry = new Map();
   const calls = new Map();
@@ -95,7 +102,7 @@ export function makeScreen({
     const text = line.replace(COLOUR, '');
     if (info !== null) {
       state.addRow({
-        id: info.id, text, entry: info.entry, said: info.said, project: info.project,
+        id: info.id, text, entry: info.entry, said: info.said, project: info.project, paint: paintOf(line),
       });
       return;
     }
@@ -139,7 +146,7 @@ export function makeScreen({
         replace(text) {
           const info = takeSeen(id);
           state.addRow({
-            id, text: text.replace(COLOUR, ''), entry: info?.entry ?? row.entry, said: row.said, project: row.project,
+            id, text: text.replace(COLOUR, ''), entry: info?.entry ?? row.entry, said: row.said, project: row.project, paint: paintOf(text),
           });
           redraw();
           return true;
@@ -197,6 +204,10 @@ export function makeScreen({
   // The terminal that start asks its questions through: the real one until the screen is open, then the bottom line. One
   // question at a time, as the real terminal holds it.
   let tail = Promise.resolve();
+  // The scope of ctrlCCancels that a question is asked in: its stop ends the question, and its beforeBlock is told once,
+  // when the first question of the scope is shown on the bottom line (the owner who asked for a reconnect is then told to
+  // look at the terminal).
+  const scopes = new AsyncLocalStorage();
   const showing = () => opened && !closed;
   const terminal = {
     get canAsk() {
@@ -209,10 +220,17 @@ export function makeScreen({
       return run;
     },
     ask(prompt, options) {
-      return showing() ? askBottom(prompt, options?.stop) : real.ask(prompt, options);
+      if (!showing()) return real.ask(prompt, options);
+      const scope = scopes.getStore();
+      if (scope !== undefined && !scope.told) {
+        scope.told = true;
+        scope.beforeBlock?.();
+      }
+      const stops = [options?.stop, scope?.stop].filter((one) => one !== undefined);
+      return askBottom(prompt, stops.length === 0 ? undefined : AbortSignal.any(stops));
     },
     ctrlCCancels(fn, options) {
-      return showing() ? fn() : real.ctrlCCancels(fn, options);
+      return showing() ? scopes.run({ stop: options?.stop, beforeBlock: options?.beforeBlock, told: false }, fn) : real.ctrlCCancels(fn, options);
     },
     lendInput(holder) {
       real?.lendInput(holder);
@@ -426,6 +444,15 @@ export function makeScreen({
     targets: (list) => state.setTargets(list),
     register(info) {
       registry.set(JSON.stringify(info.project ?? null), info);
+    },
+    // A line that a program wrote on its own (the ssh of a connection): a row of the log while the screen shows, else a line
+    // on the normal screen, cleaned either way.
+    say(text) {
+      const line = `ssh: ${clean(text)}`;
+      if (showing()) {
+        addLine(line, null);
+        redraw();
+      } else rows.stream('stderr').write(`${line}\n`);
     },
     open,
     close: leave,

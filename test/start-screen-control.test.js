@@ -52,14 +52,16 @@ function fakeReal() {
   };
 }
 
-function fixture({ columns = 80, rows = 16, targets = [], real = fakeReal() } = {}) {
+function fixture({
+  columns = 80, rows = 16, targets = [], real = fakeReal(), env = { NO_COLOR: '1' },
+} = {}) {
   const proc = fakeProcess();
   proc.stdout.isTTY = true;
   proc.stderr.isTTY = true;
   const clock = fakeClock();
   const term = fakeTerm(columns, rows);
   const screen = makeScreen({
-    process: proc, env: {}, label: 'default', term, clock, makeTerminal: () => real,
+    process: proc, env, label: 'default', term, clock, makeTerminal: () => real,
   });
   screen.targets(targets);
   const api = {
@@ -732,4 +734,56 @@ test('a search is cut at 200 signs, typed or pasted', () => {
   ready(world);
   world.key('/', { paste: 'a'.repeat(300) }, 'b', 'space');
   assert.equal(world.screen.state.s.search.text.length, 200);
+});
+
+test('a question inside ctrlCCancels: beforeBlock is told once at the first question, and the stop of the scope cancels it', async () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  const told = [];
+  const stop = new AbortController();
+  const answers = world.screen.terminal.ctrlCCancels(async () => {
+    const first = world.screen.terminal.ask('one: ');
+    world.clock.flush();
+    world.key('a', 'enter');
+    const a = await first;
+    const second = world.screen.terminal.ask('two: ');
+    world.clock.flush();
+    stop.abort();
+    return [a, await second];
+  }, { stop: stop.signal, beforeBlock: () => told.push('told') });
+  assert.deepEqual(await answers, [{ value: 'a' }, { cancelled: true }]);
+  assert.deepEqual(told, ['told']);
+});
+
+test('say: a line of a program is a row of the log while the screen shows, a line of the normal screen before, cleaned', () => {
+  const world = fixture({ targets: TARGETS });
+  world.screen.say('before \u001b[2J');
+  assert.ok(world.proc.stderr.text.includes('ssh: before \\u001b[2J\n'));
+  ready(world);
+  world.screen.say('Timeout, server not responding\u0007');
+  world.clock.flush();
+  assert.ok(world.text().includes('ssh: Timeout, server not responding\\u0007'));
+});
+
+test('colours: the status of a row of the log and of the table is written in colour as plain start writes it, but not with NO_COLOR; the selected row stays reverse', () => {
+  const world = fixture({ targets: TARGETS, env: {} });
+  ready(world);
+  const green = (word) => `\u001b[32m${word}\u001b[0m`;
+  world.row(1, call(), `14:19:58  ssh   web1    ${green('ok')}          0.4s  uptime`);
+  world.row(2, call(), `14:19:59  ssh   web1    ${green('ok')}          0.4s  ls`);
+  assert.ok(world.text().includes(`web1    ${green('ok')}`));
+  assert.ok(world.text().includes(`ssh   ${green('UP')}`));
+  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>`) && !line.includes('\u001b[32m')));
+  world.key('tab', 'down');
+  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>pg`)));
+  world.screen.rows.started('stdout', {
+    callId: 'ffffffffffffffff', id: 3, text: `${PAD(3)}  14:20:00  ssh   web1    STARTED           x`, ts: NOW,
+  });
+  world.screen.rows.take('ffffffffffffffff').replace(`${PAD(3)}  14:20:00  ssh   web1    ${green('ok')}          0.1s  x`);
+  world.clock.flush();
+  assert.ok(world.text().includes(`web1    ${green('ok')}          0.1s`));
+  const plain = fixture({ targets: TARGETS });
+  ready(plain);
+  plain.row(1, call(), `14:19:58  ssh   web1    ${green('ok')}          0.4s  uptime`);
+  assert.ok(!plain.text().includes('\u001b[32m'));
 });

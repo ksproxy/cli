@@ -36,6 +36,7 @@ import {
 } from './projects.js';
 import { BIN_PATH, start, withoutVariables } from './start.js';
 import { startMany } from './start-many.js';
+import { routeMasterStderr } from './kinds/ssh/master.js';
 import { makeScreen } from './start-screen/index.js';
 import { makeTerminal } from './terminal.js';
 import { vaultAccess } from './vault-access.js';
@@ -730,6 +731,7 @@ export async function main(argv, env = process.env, host = {}) {
         });
       }
       const withScreen = screen === null ? host : { ...host, screen, rows: screen.rows, terminal: screen.terminal };
+      if (screen !== null) routeMasterStderr((line) => screen.say(line));
       try {
         // One project without --listen runs exactly as before, with the files of --extra-ca-file; anything more, and
         // --all-projects always, runs through startMany.
@@ -740,6 +742,7 @@ export async function main(argv, env = process.env, host = {}) {
         if (chosen.code !== undefined) return chosen.code;
         return await startMany({ ...chosen, ...parsed }, withProject(env, null), { ...withScreen, process: proc });
       } finally {
+        if (screen !== null) routeMasterStderr(null);
         screen?.close();
       }
     }

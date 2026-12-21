@@ -41,7 +41,8 @@ test('fitRow: cut at the columns, only reverse and reset kept, other codes dropp
   assert.equal(fitRow('abcdef', 4), 'abcd');
   assert.equal(fitRow('abc', 10), 'abc');
   assert.equal(fitRow('\u001b[7mab\u001b[0m', 2), '\u001b[7mab\u001b[0m');
-  assert.equal(fitRow('a\u001b[2Jb\u001b[31mc', 10), 'abc');
+  assert.equal(fitRow('a\u001b[2Jb\u001b[34mc', 10), 'abc');
+  assert.equal(fitRow('\u001b[32mUP\u001b[0m \u001b[33mW\u001b[31mD\u001b[0m', 10), '\u001b[32mUP\u001b[0m \u001b[33mW\u001b[31mD\u001b[0m');
   assert.equal(fitRow(42, 10), '42');
   // A wide sign that does not fit whole ends the row.
   assert.equal(fitRow('ab\u4e2d', 3), 'ab');

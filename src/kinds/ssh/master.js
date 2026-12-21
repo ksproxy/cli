@@ -320,6 +320,14 @@ function passwordEnd(askpass, r, open) {
   return endText(askpass.result(), askpass.name, r.exitCode);
 }
 
+// Where the lines that the ssh of a connection writes on its standard error go, when the terminal is a screen that must not
+// be written over (start --interactive): the function is called with each line, else the ssh writes on the terminal as ever.
+// The ssh stays in the background after its open (-f) and keeps its standard error, so it is a pipe, never the terminal.
+let routed = null;
+export function routeMasterStderr(fn) {
+  routed = fn;
+}
+
 // The open of openMaster, without the end of the login.
 async function openOnce({
   socket, host, extra, identityFile, options, signal, batch, askpass, timeoutMs,
@@ -342,8 +350,11 @@ async function openOnce({
   const r = await run(sshBin(env), masterArgs(socket, host, extra, {
     identityFile, options, batch, password,
   }), {
-    inherit: true, timeoutMs, env: sshEnv, signal: stops, onSpawn: askpass?.started,
+    inherit: true, stderrPipe: routed !== null, timeoutMs, env: sshEnv, signal: stops, onSpawn: askpass?.started,
   });
+  if (routed !== null) {
+    for (const line of r.stderr.split('\n')) if (line.trim() !== '') routed(line);
+  }
   // With a saved password: whether the login ended during the ssh, and whether a question was open, then its end, at
   // once, so that a question still in the terminal stops with the ssh, before any clean-up.
   const ended = password && askpass.signal.aborted;
