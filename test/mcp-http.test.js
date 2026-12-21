@@ -5,7 +5,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import {
-  LEGACY_VERSION, MODERN_VERSION, connectHttp,
+  LEGACY_VERSION, MODERN_META, MODERN_VERSION, connectHttp,
 } from '../src/kinds/engines/mcp-client.js';
 import { reachReason } from '../src/kinds/engines/http.js';
 import { ERROR_BODY, startHttpStandIn } from './fixtures/mcp-server.js';
@@ -83,7 +83,7 @@ test('modern, JSON: server/discover finds the era, and every request carries the
 
   const requests = server.requests();
   assert.deepEqual(requests.map((request) => request.method), ['POST', 'POST', 'POST', 'POST'], 'no DELETE without a session');
-  assert.deepEqual(methodsOf(server), ['server/discover', 'tools/list', 'tools/call', 'ping']);
+  assert.deepEqual(methodsOf(server), ['server/discover', 'tools/list', 'tools/call', 'server/discover']);
   for (const { headers, message, path } of requests) {
     assert.equal(path, '/mcp');
     assert.equal(headers.authorization, AUTH);
@@ -506,7 +506,7 @@ test('the token from headers() goes on every request, ksproxy\'s own headers win
 });
 
 test('ping: up for a result, a JSON-RPC error or a 429; refused for a 401; down for another HTTP error, no answer or a stopped wait', { timeout: 30000 }, async (t) => {
-  const { server, client } = await open(t, { pingError: true });
+  const { server, client } = await open(t, { pingError: true, era: 'legacy' });
   assert.equal(await client.ping(), 'up');
   delete server.options.pingError;
   assert.equal(await client.ping(), 'up');
@@ -988,4 +988,31 @@ test('a caller without onUnauthorized: a 401 is given at once with its challenge
     httpError: { status: 401, retryAfter: null, challenge: { error: 'invalid_token', scope: null, resourceMetadata: null } },
   });
   assert.equal(callsOf(server).length - before, 1);
+});
+
+test('health, 2026-07-28: server/discover is sent in place of ping, which the server answers 404; the content is not used', { timeout: 30000 }, async (t) => {
+  const { server, client } = await open(t, {});
+  assert.deepEqual(await client.health(), { state: 'up', step: 'server/discover', status: null });
+  const sent = posts(server).at(-1);
+  assert.equal(sent.message.method, 'server/discover');
+  assert.equal(sent.headers['mcp-method'], 'server/discover');
+  assert.deepEqual(sent.message.params, { _meta: MODERN_META });
+  assert.equal(methodsOf(server).includes('ping'), false);
+  for (const [status, state] of [[429, 'up'], [401, 'refused'], [403, 'forbidden'], [404, 'down'], [500, 'down']]) {
+    server.options.status = status;
+    assert.deepEqual(await client.health(), { state, step: 'server/discover', status: status === 429 ? 429 : status }, String(status));
+  }
+  delete server.options.status;
+  server.options.hang = ['server/discover'];
+  assert.deepEqual(await client.health({ signal: AbortSignal.timeout(200) }), { state: 'down', step: 'server/discover', status: null });
+});
+
+test('health, older era: ping, with the session renewed on a 404', { timeout: 30000 }, async (t) => {
+  const { server, client } = await open(t, { era: 'legacy' });
+  assert.deepEqual(await client.health(), { state: 'up', step: 'ping', status: null });
+  server.options.status = 404;
+  assert.deepEqual(await client.health(), { state: 'down', step: 'ping', status: 404 });
+  assert.equal(methodsOf(server).filter((method) => method === 'initialize').length, 2, 'the session was renewed once');
+  assert.equal(methodsOf(server).includes('server/discover'), true);
+  assert.equal(posts(server).at(-1).message.method, 'ping');
 });

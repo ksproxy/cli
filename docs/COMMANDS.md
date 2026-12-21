@@ -14,7 +14,7 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | Command | What it does |
 |---|---|
 | `ksproxy init` | Write a sample inventory. |
-| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)), `-v` (more on each line: [what it shows](#the-log)), `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`, `--interactive` (a [full screen](START-INTERACTIVE.md), no short form, not with `--log-format`). |
+| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)), `-v` (more on each line: [what it shows](#the-log)), `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`, `-i` or `--interactive` (a [full screen](START-INTERACTIVE.md), not with `--log-format`). |
 | `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format` or `--portforward`), without opening a session. |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
 | `ksproxy status` | Live sessions and the state of each target. |
@@ -111,4 +111,4 @@ Row 57 then becomes, in place:
 > [!IMPORTANT]
 > Ids live only in that `start`. They are not in the audit log, `session.json`, `ksproxy log`, the web page or the listener. The agent never receives them.
 
-`start --interactive` takes the same rows into a [full screen](START-INTERACTIVE.md). It refuses `--log-format` with `--interactive cannot be used with --log-format`. A missing terminal or `TERM=dumb` gives `--interactive needs a terminal`. Both exit with 2.
+`start -i` (or `--interactive`) takes the same rows into a [full screen](START-INTERACTIVE.md). It refuses `--log-format` with `--interactive cannot be used with --log-format`. A missing terminal or `TERM=dumb` gives `--interactive needs a terminal`. Both exit with 2.

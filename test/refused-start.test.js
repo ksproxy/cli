@@ -110,12 +110,12 @@ const downs = (w, name) => auditOf(w).filter((entry) => entry.event === 'target_
 const backs = (w, name) => auditOf(w).filter((entry) => entry.event === 'target_recovered' && entry.target === name);
 const lineCount = (text, pattern) => text.split('\n').filter((line) => pattern.test(line)).length;
 const sessionOf = (w) => JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
-const pings = (server) => server.requests().filter((request) => request.message?.method === 'ping').length;
+const pings = (server) => server.requests().filter((request) => request.message?.method === 'server/discover').length;
 const ok = (args = {}) => ({ text: `exit code: 0\n--- stdout ---\ncalled tool_1 with ${JSON.stringify(args)}`, isError: false });
 const metRefusal = (name) => ({ text: `exit code: 1\n--- stderr ---\n${notAvailable(name)}`, isError: true });
 const refusedAtOnce = (name, word = 'mcp') => ({ text: `REFUSED (${word} ${name}): ${notAvailable(name)}`, isError: true });
 
-// Waits for count more health rounds: the pings that the target of server answers, one each round.
+// Waits for count more health rounds: the server/discover requests that the target of server answers, one each round.
 async function rounds(server, count) {
   limits.pingEveryMs = 0;
   const from = pings(server);
@@ -238,7 +238,7 @@ test('a ping that meets the refusal: one DOWN line, also when the target was alr
   // First the server fails: a ping that is not answered makes the target down for that reason.
   server.options.status = 503;
   await waitFor(() => downs(w, 'cloudflare').length === 1, 20000, 'the DOWN line of the failed ping');
-  assert.equal(downs(w, 'cloudflare')[0].message, 'the MCP server did not answer a ping');
+  assert.equal(downs(w, 'cloudflare')[0].message, 'the MCP server answered server/discover with HTTP 503');
   // Then the server refuses the token: the reason changed, so one more DOWN line says it.
   delete server.options.status;
   state.refusing = true;

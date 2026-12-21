@@ -40,7 +40,26 @@ test('--interactive with --log-format is a usage error, and so is a start withou
   assert.ok(!dumb.stderr.text.includes(FULL));
   const help = fakeProcess();
   await main(['--help'], world.env, { process: help });
-  assert.ok(`${help.stdout.text}${help.stderr.text}`.includes('[--interactive]'));
+  assert.ok(`${help.stdout.text}${help.stderr.text}`.includes('[-i|--interactive]'));
+});
+
+test('-i is the short form of --interactive, for start only: the same answers, and the other commands answer -i as before', async () => {
+  const world = await makeWorld();
+  const answer = async (args, env = world.env, proc = fakeProcess()) => ({ code: await main(args, env, { process: proc }), err: proc.stderr.text });
+  for (const [long, short] of [
+    [['start', '--all', '--interactive', '--log-format', 'json'], ['start', '--all', '-i', '--log-format', 'json']],
+    [['start', '--all', '--interactive'], ['start', '--all', '-i']],
+  ]) assert.deepEqual(await answer(short), await answer(long));
+  assert.equal((await answer(['start', '--all', '-i', '--log-format', 'json'])).err.split('\n')[0], '--interactive cannot be used with --log-format');
+  const dumb = (args) => answer(args, { ...world.env, TERM: 'dumb' }, terminalProcess());
+  assert.deepEqual(await dumb(['start', '--all', '-i']), await dumb(['start', '--all', '--interactive']));
+  for (const command of ['doctor', 'status', 'list', 'check']) {
+    const long = await answer([command, '--interactive']);
+    const short = await answer([command, '-i']);
+    assert.equal(short.code, long.code, command);
+    assert.equal(short.err.split('\n')[0], long.err.split('\n')[0].replace('--interactive', '-i'), command);
+  }
+  assert.match((await answer(['doctor', '-i'])).err, /^unknown option for doctor: -i\n/);
 });
 
 test('start --interactive: the normal screen first, the full screen once ready, the terminal given back at Ctrl-C, CLOSING after it', async () => {

@@ -18,6 +18,8 @@ Start it like any `start`. It takes the other options of `start`, but not `--log
 ksproxy start --all --interactive
 ```
 
+`-i` is the short form: `ksproxy start --all -i`. Only `start` has it.
+
 - **Not `ksproxy --interactive`.** That is another screen, for all your projects ([INTERACTIVE.md](INTERACTIVE.md)). This one is the `start` you already run.
 - **Questions first, on the normal screen.** `start` asks which targets to open, an ssh password and a secret as ever. The screen opens once `start` is ready.
 - **Questions later, on the bottom line.** A question after that, such as the passphrase of the store, shows there. You type it hidden.

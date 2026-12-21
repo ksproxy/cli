@@ -737,9 +737,9 @@ function fakeHttp(behaviour = {}) {
       calls.push({ name, args, timeoutMs: options.timeoutMs });
       return behaviour.call ?? { result: { content: [{ type: 'text', text: `remote ${name}` }] }, truncated: false };
     },
-    ping: async () => {
+    health: async () => {
       calls.push({ ping: true });
-      return behaviour.ping ?? 'up';
+      return behaviour.health ?? { state: 'up', step: 'ping', status: null };
     },
     onEnd: () => {},
     close: async () => {
@@ -796,11 +796,23 @@ test('url targets: the connect gets the URL, the token header and the limits; ca
     assert.deepEqual(await perform(outcome), { exitCode: 1, stdout: '', stderr });
   }
   assert.equal(await mcp.probe(target, { opened }), 'up');
-  fake.client.ping = async () => 'down';
+  fake.client.health = async () => ({ state: 'down', step: 'ping', status: null });
   assert.equal(await mcp.probe(target, { opened }), 'down');
   assert.equal(mcp.downMessage(target, 'down', opened), 'the MCP server did not answer a ping');
+  // The reason says what happened, as a fixed text, for each step.
+  for (const [step, status, wanted] of [
+    ['ping', null, 'the MCP server did not answer a ping'],
+    ['server/discover', null, 'the MCP server did not answer server/discover'],
+    ['ping', 404, 'the MCP server answered the ping with HTTP 404'],
+    ['server/discover', 503, 'the MCP server answered server/discover with HTTP 503'],
+  ]) {
+    fake.client.health = async () => ({ state: 'down', step, status });
+    limits.pingEveryMs = 0;
+    assert.equal(await mcp.probe(target, { opened }), 'down');
+    assert.equal(mcp.downMessage(target, 'down', opened), wanted);
+  }
   limits.pingEveryMs = 300000;
-  fake.client.ping = async () => assert.fail('pinged within five minutes');
+  fake.client.health = async () => assert.fail('pinged within five minutes');
   assert.equal(await mcp.probe(target, { opened }), 'down');
   assert.deepEqual(mcp.doctor(opened), { ok: true, detail: '4 tools listed, 1 exported' });
   await mcp.close(opened);
@@ -962,7 +974,7 @@ test('a refused target: probe says down without a ping, downMessage gives the re
   const target = validated({ url: 'https://api.example.com/mcp', login: 'token', tokenEnv: 'GH_TOKEN' });
   const { opened } = await openWith(target, { secrets: { GH_TOKEN: SECRET } });
   assert.equal(mcp.hiddenNow(opened), opened.live.hidden);
-  fake.client.ping = async () => assert.fail('pinged after the refusal');
+  fake.client.health = async () => assert.fail('pinged after the refusal');
   fake.client.callTool = async () => assert.fail('a call sent after the refusal');
   limits.pingEveryMs = 300000;
   assert.equal(await mcp.probe(target, { opened }), 'up');

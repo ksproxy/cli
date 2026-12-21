@@ -95,6 +95,27 @@ test('start -v: a line for each request to a remote and to a local server, with 
   }
 });
 
+test('start -v, 2026-07-28 server: the health check is server/discover, and a 404 to it is a DOWN row that says the HTTP status', async () => {
+  const server = await startHttpStandIn({ tools: TOOLS });
+  try {
+    limits.pingEveryMs = 0;
+    const world = await mcpWorld([remote('rem', server)]);
+    const run = begin(world, { verbose: true });
+    await ready(run);
+    server.options.status = 404;
+    const down = new RegExp(`(?:^|\\n)${TIME} {2}mcp +rem +DOWN +the MCP server answered server/discover with HTTP 404\\n`);
+    await waitFor(() => down.test(errOf(run)), 10000, 'the DOWN row');
+    assert.match(errOf(run), lineRe('rem', 'server/discover', 'HTTP 404', 'HTTP 404'));
+    assert.doesNotMatch(errOf(run), / ping /);
+    delete server.options.status;
+    await waitFor(() => /\n\d\d:\d\d:\d\d {2}mcp +rem +UP +the MCP server answers again\n/.test(errOf(run)), 10000, 'the UP row');
+    assert.equal(server.requests().some((request) => request.message?.method === 'ping'), false, 'ping is never sent');
+    await stopped(run);
+  } finally {
+    await server.close();
+  }
+});
+
 test('start without -v prints no line of a request, and the engine is given no callback', async () => {
   const server = await startHttpStandIn({ tools: TOOLS, era: 'legacy' });
   try {

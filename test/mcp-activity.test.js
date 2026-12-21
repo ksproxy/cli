@@ -59,7 +59,7 @@ test('http, modern: discover, each page of tools/list, a call and a ping, with t
     { step: 'tools/list', status: 200, outcome: { kind: 'tools', count: 2 } },
     { step: 'tools/list', status: 200, outcome: { kind: 'tools', count: 1 } },
     { step: 'tools/call', tool: 'tool_1', status: 200, outcome: answered },
-    { step: 'ping', status: 200, outcome: answered },
+    { step: 'server/discover', status: 200, outcome: answered },
   ]);
 });
 
@@ -144,7 +144,8 @@ test('http: a request that got no response gives the fixed reason when there is 
 });
 
 test('http: the wait ends at its limit (timeoutMs, a signal that times out, the limit of the connect) or at a stop', async (t) => {
-  const { client, log, server } = await http(t, { slowCallMs: 60000, hang: ['ping'] });
+  const { client, log, server } = await http(t, { slowCallMs: 60000 });
+  server.options.hang = ['server/discover'];
   await client.callTool('tool_1', {}, { timeoutMs: 150 });
   assert.equal(await client.ping({ signal: AbortSignal.timeout(150), limitMs: 150 }), 'down');
   assert.equal(await client.ping({ signal: AbortSignal.timeout(150) }), 'down');
@@ -155,8 +156,8 @@ test('http: the wait ends at its limit (timeoutMs, a signal that times out, the 
   await pending;
   assert.deepEqual(shape(log.seen).slice(1), [
     { step: 'tools/call', tool: 'tool_1', status: null, outcome: { kind: 'timeout', limitMs: 150 } },
-    { step: 'ping', status: null, outcome: { kind: 'timeout', limitMs: 150 } },
-    { step: 'ping', status: null, outcome: { kind: 'none' } },
+    { step: 'server/discover', status: null, outcome: { kind: 'timeout', limitMs: 150 } },
+    { step: 'server/discover', status: null, outcome: { kind: 'none' } },
     { step: 'tools/call', tool: 'tool_1', status: null, outcome: { kind: 'none' } },
   ]);
 
@@ -220,7 +221,7 @@ test('a callback that throws changes nothing, and without one nothing is built',
 });
 
 test('stdio: initialize or discover, tools/list, a call and a ping, with no HTTP status', async (t) => {
-  const { client, log } = await stdio(t, { pingError: true });
+  const { client, log } = await stdio(t);
   await client.listTools();
   await client.callTool('tool_1', {}, { timeoutMs: 10000 });
   await client.ping();
@@ -229,7 +230,7 @@ test('stdio: initialize or discover, tools/list, a call and a ping, with no HTTP
     { step: 'server/discover', status: null, outcome: answered },
     { step: 'tools/list', status: null, outcome: { kind: 'tools', count: 3 } },
     { step: 'tools/call', tool: 'tool_1', status: null, outcome: answered },
-    { step: 'ping', status: null, outcome: { kind: 'rpc', code: -32603 } },
+    { step: 'server/discover', status: null, outcome: answered },
   ]);
   const older = await stdio(t, { era: 'legacy' });
   assert.deepEqual(shape(older.log.seen), [{ step: 'initialize', status: null, outcome: answered }]);

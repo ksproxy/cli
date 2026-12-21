@@ -444,14 +444,23 @@ function makeClient(session, { era, info }) {
       return listed;
     },
     callTool: (name, args, options) => callOne(context, name, args, options),
-    // 'up' for any answer, as it shows the server is there, and over HTTP for a 429 too, as the server is only busy;
-    // 'refused' for a 401, the server's refusal of the credential; 'forbidden' for a 403, which the kind may take as the
-    // refusal of a secret header; 'down' for anything else.
-    async ping({ signal, limitMs } = {}) {
-      const outcome = await session.request('ping', { ...context.meta }, { signal, queued: false, limitMs });
-      if (outcome.httpError?.status === 401) return 'refused';
-      if (outcome.httpError?.status === 403) return 'forbidden';
-      return outcome.result !== undefined || outcome.rpcError !== undefined || outcome.httpError?.status === 429 ? 'up' : 'down';
+    // The health check: ping, or server/discover in the 2026-07-28 era, which removed ping. state is 'up' for any
+    // answer, as it shows the server is there, and over HTTP for a 429 too, as the server is only busy; 'refused' for a
+    // 401, the server's refusal of the credential; 'forbidden' for a 403, which the kind may take as the refusal of a
+    // secret header; 'down' for anything else. step is the method sent; status the HTTP status of a response that was
+    // not 2xx, or null. The content of the answer is not used.
+    async health({ signal, limitMs } = {}) {
+      const step = modern ? 'server/discover' : 'ping';
+      const outcome = await session.request(step, { ...context.meta }, { signal, queued: false, limitMs });
+      const status = outcome.httpError?.status ?? null;
+      let state = 'down';
+      if (status === 401) state = 'refused';
+      else if (status === 403) state = 'forbidden';
+      else if (outcome.result !== undefined || outcome.rpcError !== undefined || status === 429) state = 'up';
+      return { state, step, status };
+    },
+    async ping(options) {
+      return (await this.health(options)).state;
     },
     onEnd: session.onEnd,
   };

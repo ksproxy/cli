@@ -82,7 +82,7 @@ function startUsage() {
   const first = shown.filter((s) => !s.brokered).map((s) => s.text);
   const lines = [`  start ${[...first, '[--all]', '[-v|--verbose]', '[--view]'].join(' ')}`];
   let line = '';
-  for (const text of ['[--interactive]', ...shown.filter((s) => s.brokered).map((s) => s.text), `[--${FORWARD_KEY} a,b]`, PROJECT_USAGE, EXTRA_CA_USAGE]) {
+  for (const text of ['[-i|--interactive]', ...shown.filter((s) => s.brokered).map((s) => s.text), `[--${FORWARD_KEY} a,b]`, PROJECT_USAGE, EXTRA_CA_USAGE]) {
     if (line !== '' && START_INDENT.length + line.length + 1 + text.length > USAGE_WIDTH) {
       lines.push(START_INDENT + line);
       line = '';
@@ -278,7 +278,7 @@ function parseStartArgs(args, count, command = 'start') {
       options.web = true;
       continue;
     }
-    if (arg === '--interactive' && command === 'start') {
+    if ((arg === '--interactive' || arg === '-i') && command === 'start') {
       options.interactive = true;
       continue;
     }

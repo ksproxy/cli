@@ -14,7 +14,7 @@ import {
   authHeader, authProblem, authSecrets, encodedForms, extraHeaders, hideSecrets, secretHeadersProblem, trimmedForms,
 } from '../engines/http.js';
 import {
-  MAX_LIST_BYTES, MAX_MESSAGE_BYTES, MAX_TOOLS, STOPPED, connectHttp, connectStdio,
+  MAX_LIST_BYTES, MAX_MESSAGE_BYTES, MAX_TOOLS, MODERN_VERSION, STOPPED, connectHttp, connectStdio,
 } from '../engines/mcp-client.js';
 import { answerOf, endText } from './answer.js';
 import {
@@ -73,7 +73,9 @@ const written = new WeakSet();
 const keeps = (entry) => written.has(entry.live);
 const UNREACHED = 'the MCP server could not be reached; the reason is in the start terminal';
 const NO_FOLDER = 'could not make the private folder of the MCP server';
-const NO_PING = 'the MCP server did not answer a ping';
+// The reasons of a remote target that is down, fixed texts: step is ping or server/discover (2026-07-28 era).
+const noAnswer = (step) => `the MCP server did not answer ${step === 'ping' ? 'a ping' : step}`;
+const httpAnswer = (step, status) => `the MCP server answered ${step === 'ping' ? 'the ping' : step} with HTTP ${status}`;
 const TOKEN_REFUSED = 'the server refused the token';
 // The skip text of a target with secretHeaders whose open the server answered 401 or 403.
 const openRefused = (status) => `the server refused the credential (HTTP ${status})`;
@@ -385,6 +387,8 @@ async function finishOpen(target, client, {
     closing: false,
     pingedAt: Date.now(),
     pingState: 'up',
+    // The last health check that was not up: the step sent and the HTTP status of its answer, or null.
+    pingDown: { step: client.era === MODERN_VERSION ? 'server/discover' : 'ping', status: null },
     signal,
     refused: null,
     onRefused,
@@ -780,7 +784,9 @@ export default {
   downMessage(target, state, opened) {
     const { live } = opened;
     if (live.refused !== null) return live.refused;
-    return live.ended === null ? NO_PING : endText(live.ended);
+    if (live.ended !== null) return endText(live.ended);
+    const { step, status } = live.pingDown;
+    return status === null ? noAnswer(step) : httpAnswer(step, status);
   },
   backMessage: 'the MCP server answers again',
   // A refused target is down without any request; a local server is down once its program ended; a remote one is pinged
@@ -793,10 +799,11 @@ export default {
     if (Date.now() - live.pingedAt < limits.pingEveryMs) return live.pingState;
     live.pingedAt = Date.now();
     const waitMs = opened.target.pingTimeoutSeconds === undefined ? limits.probeMs : opened.target.pingTimeoutSeconds * 1000;
-    const pinged = await live.client.ping({ signal: AbortSignal.timeout(waitMs), limitMs: waitMs });
-    const reason = pingRefusal(opened.target, live, pinged);
+    const pinged = await live.client.health({ signal: AbortSignal.timeout(waitMs), limitMs: waitMs });
+    const reason = pingRefusal(opened.target, live, pinged.state);
     if (reason !== null) refuse(live, reason);
-    live.pingState = pinged === 'up' ? 'up' : 'down';
+    live.pingState = pinged.state === 'up' ? 'up' : 'down';
+    live.pingDown = pinged;
     return live.pingState;
   },
   // The reason of a refused target, one of REFUSED_REASONS, or null while it is not refused.

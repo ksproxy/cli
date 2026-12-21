@@ -100,7 +100,7 @@ test('modern: initialize is refused, server/discover finds the era, and every la
   assert.deepEqual(await client.close(), { code: 0, signal: null });
 
   const got = server.got();
-  assert.deepEqual(got.map((message) => message.method), ['initialize', 'server/discover', 'tools/list', 'tools/call', 'ping']);
+  assert.deepEqual(got.map((message) => message.method), ['initialize', 'server/discover', 'tools/list', 'tools/call', 'server/discover']);
   assert.deepEqual(got[0].params, {
     protocolVersion: LEGACY_VERSION, capabilities: {}, clientInfo: { name: 'ksproxy', version: PKG.version },
   });
@@ -359,7 +359,7 @@ test('the signal ends a call as timed out; a signal already aborted sends nothin
 });
 
 test('a ping answered with an error still shows the server is there', async (t) => {
-  const { client } = await open(t, { pingError: true });
+  const { client } = await open(t, { pingError: true, era: 'legacy' });
   assert.equal(await client.ping({ signal: AbortSignal.timeout(10000) }), 'up');
 });
 

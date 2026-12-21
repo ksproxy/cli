@@ -790,7 +790,7 @@ The texts of the health loop, by kind: `backMessage` for the `UP` line, `downMes
 | `local` | `folder is back` | `folder is gone` |
 | `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `the call service is back` | `the call service is not answering` |
 | `sqlite` | `select 1 answers again` | `select 1 did not answer` for the state `down`, else the state itself |
-| `mcp` | `the MCP server answers again` | the reason of a refused credential, the end of its server, or `the MCP server did not answer a ping` |
+| `mcp` | `the MCP server answers again` | the reason of a refused credential, the end of its server, or the fixed text of the failed health check: `the MCP server did not answer a ping` or `the MCP server did not answer server/discover` (no answer), `the MCP server answered the ping with HTTP N` or `the MCP server answered server/discover with HTTP N` (a status that is not 2xx); a 2026-07-28 server gets `server/discover`, which that version has in place of `ping` |
 
 ## 6. The MCP message loop
 
@@ -3442,7 +3442,7 @@ Parses the command line and runs one command (`main`), and turns its result into
 
 ### main
 
-`start --interactive`, only for `start`, sets `options.interactive`. With `--log-format` it is a usage error, `--interactive cannot be used with --log-format`. Without a terminal on standard input and error, or with `TERM=dumb`, `main` prints `--interactive needs a terminal` (`INTERACTIVE_NEEDS_TERMINAL`) and gives 2. Otherwise it makes the screen with `makeScreen` of `src/start-screen/index.js`, gives it to `start` or `startMany` as `host.screen`, `host.rows` and `host.terminal`, and closes it when they return.
+`start --interactive` or `start -i`, only for `start`, sets `options.interactive`; any other command answers `-i` as an unknown option. With `--log-format` it is a usage error, `--interactive cannot be used with --log-format`. Without a terminal on standard input and error, or with `TERM=dumb`, `main` prints `--interactive needs a terminal` (`INTERACTIVE_NEEDS_TERMINAL`) and gives 2. Otherwise it makes the screen with `makeScreen` of `src/start-screen/index.js`, gives it to `start` or `startMany` as `host.screen`, `host.rows` and `host.terminal`, and closes it when they return.
 
 ```mermaid
 flowchart TD
@@ -18282,7 +18282,7 @@ Both take `hidden`, the texts the caller hides (the kind gives the secret values
 
 The client it gives: `era` (the version in use), `serverInfo` (`name` and `version`), `listTools({ signal })` giving `{ tools, capped }`, `callTool(name, args, { timeoutMs, maxBytes, signal })` giving one of `{ result, truncated }`, `{ rpcError: { code, message } }`, `{ inputRequired: true }`, `{ timedOut: true }`, `{ tooLarge: true }` or `{ ended: { code, signal } }`, `ping({ signal })` giving `'up'` or `'down'` (over HTTP also `'refused'` and `'forbidden'`), `stderrTail(lines)`, `onEnd(callback)` and `close()`, a promise of the end.
 
-`connectHttp({ url, headers, onUnauthorized, fetchImpl, signal, limitMs, maxMessageBytes })` gives the same client without `stderrTail`. Its `callTool` may also give `{ httpError: { status, retryAfter } }` (any status that is not 2xx, a redirect too; `retryAfter` in seconds or null; the body is never read; a 401 or a 403 also carries `challenge`, `parseChallenge` of its `WWW-Authenticate` header from `src/kinds/mcp/oauth-http.js`, or null), `{ unreachable: true }` or `{ unreachable: true, reason }` (fetch failed; `reason` is a fixed text chosen by the code of the error only, see `reachReason`) or `{ cutOff: true }` (the answer ended or broke before it came); a value the server wants in a header that cannot go there as it is gives `{ rpcError: { code: -32602, message } }` and nothing is sent. `ping` is `'up'` for a 429 too, `'refused'` for a 401, the server's refusal of the credential, and `'forbidden'` for a 403. The end comes only from `close`, with `code` and `signal` null. `headers()` is asked before every request, for the token, and waited for when it gives a promise; no error text holds what it gives, and a request whose `headers()` throws, or whose headers cannot be made, is not sent: it gives `{ unreachable: true, notSent: true }`, the only outcome with that mark, except for the resend after a `401`, which gives back that first `401` (see `authorized`). `onUnauthorized(sent)`, given only for a browser login, is told of a 401 with `sent`, the `Authorization` header that the request carried, and gives whether the request is sent once more (see `authorized`). A caller without it sees a 401 at once. A refused `initialize` rejects with an error whose `status` is the HTTP status of the refusal, or null when the refusal was not HTTP: the `mcp` kind reads it to tell a remembered login that the server refused.
+`connectHttp({ url, headers, onUnauthorized, fetchImpl, signal, limitMs, maxMessageBytes })` gives the same client without `stderrTail`. Its `callTool` may also give `{ httpError: { status, retryAfter } }` (any status that is not 2xx, a redirect too; `retryAfter` in seconds or null; the body is never read; a 401 or a 403 also carries `challenge`, `parseChallenge` of its `WWW-Authenticate` header from `src/kinds/mcp/oauth-http.js`, or null), `{ unreachable: true }` or `{ unreachable: true, reason }` (fetch failed; `reason` is a fixed text chosen by the code of the error only, see `reachReason`) or `{ cutOff: true }` (the answer ended or broke before it came); a value the server wants in a header that cannot go there as it is gives `{ rpcError: { code: -32602, message } }` and nothing is sent. `health` is the health check: `ping`, or `server/discover` in the 2026-07-28 era, which removed `ping`. It gives `{ state, step, status }`: `state` is `'up'` for a 429 too, `'refused'` for a 401, the server's refusal of the credential, `'forbidden'` for a 403, else `'down'`; `step` the method sent; `status` the HTTP status of a response that was not 2xx, or null. `ping` gives its `state`. The end comes only from `close`, with `code` and `signal` null. `headers()` is asked before every request, for the token, and waited for when it gives a promise; no error text holds what it gives, and a request whose `headers()` throws, or whose headers cannot be made, is not sent: it gives `{ unreachable: true, notSent: true }`, the only outcome with that mark, except for the resend after a `401`, which gives back that first `401` (see `authorized`). `onUnauthorized(sent)`, given only for a browser login, is told of a 401 with `sent`, the `Authorization` header that the request carried, and gives whether the request is sent once more (see `authorized`). A caller without it sees a 401 at once. A refused `initialize` rejects with an error whose `status` is the HTTP status of the refusal, or null when the refusal was not HTTP: the `mcp` kind reads it to tell a remembered login that the server refused.
 
 ### connectStdio
 
@@ -19302,13 +19302,13 @@ flowchart TD
     Q4 -->|"yes"| Q5["up: free, on every tick"]
     Q4 -->|"no"| Q6{"pinged less than pingEveryMs ago?"}
     Q6 -->|"yes"| Q7["the state of that ping"]
-    Q6 -->|"no"| Q8["ping with a limit of pingTimeoutSeconds of the target, else probeMs: up, down, refused or forbidden"]
+    Q6 -->|"no"| Q8["health of the client (ping, or server/discover in the 2026-07-28 era) with a limit of pingTimeoutSeconds of the target, else probeMs: up, down, refused or forbidden, and the step and the HTTP status of the answer"]
     Q8 -->|"pingRefusal gives a reason: a 401 that refusalOf refuses, or with secretHeaders a 401 or a 403"| Q9["refuse of live with the reason"]
-    Q8 --> Q10["the state of the ping: up when the ping gave 'up', else down"]
+    Q8 --> Q10["the state of the check: up when it gave 'up', else down; live.pingDown keeps its step and status"]
     Q9 --> Q10
     D1["downMessage"] --> D0{"the target refused?"}
     D0 -->|"yes"| D4["live.refused, one of REFUSED_REASONS"]
-    D0 -->|"no"| D2["the end text when the server ended, else: the MCP server did not answer a ping"]
+    D0 -->|"no"| D2["the end text when the server ended, else the fixed text of live.pingDown: noAnswer with no HTTP status (the MCP server did not answer a ping, or server/discover), httpAnswer with one (the MCP server answered the ping, or server/discover, with HTTP N)"]
     N1["hiddenNow of the opened entry, asked by the core at each call"] --> N2["live.hidden: the hidden texts of the open, for an oauth target the list of its login, which grows with each token"]
     D1 --> D3["backMessage: the MCP server answers again"]
     K1["doctor of the opened entry"] --> K2["OK: N tools listed, M exported. A local server adds:<br/>the credential is checked only by a call. Doctor never calls a tool"]

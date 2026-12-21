@@ -17,6 +17,7 @@ Use the tools of an MCP server, local or remote, without holding its credential.
 - [The parts of this kind](#the-parts-of-this-kind)
   - [Pinning](#pinning)
   - [What you see at `ksproxy start`](#what-you-see-at-ksproxy-start)
+  - [The health check](#the-health-check)
   - [See the requests: `-v`](#see-the-requests--v)
   - [`ksproxy check` and `ksproxy doctor`](#ksproxy-check-and-ksproxy-doctor)
   - [After a reconnect](#after-a-reconnect)
@@ -79,7 +80,7 @@ Each target has exactly one of `command` and `url`.
 | `url` | A remote server over HTTP. `https` or `http`, any host: TLS is your choice. Any other scheme, a user name or a password in it is refused. A query such as `?tools=all` is allowed. No redirect is followed. Plain `http` to a host other than `localhost`, `127.0.0.1` or `[::1]` gives a warning at `start` and `check`: anyone on the way can read the credential and every answer. |
 | `login` | With `url`: `none` (default), `token` (`tokenEnv`, sent as a bearer token), `basic` (`userEnv` and `tokenEnv`) or `oauth` ([a login in your browser](#the-oauth-login-in-a-browser); no `tokenEnv` or `userEnv`). |
 | `headers`, `secretHeaders` | Only with `url`, with any `login`. `headers`: 1 to 16 header names to a plain text. `secretHeaders`: 1 to 8 header names to variables, hidden everywhere. Details below. |
-| `pingTimeoutSeconds` | Only with `url`: 1 to 60, default 10. How long `start` waits for the answer to its health-check ping before it counts the ping as failed. The 5-minute ping interval and `timeoutSeconds` do not change. A long wait delays the health checks of the targets after it in that round. |
+| `pingTimeoutSeconds` | Only with `url`: 1 to 60, default 10. How long `start` waits for the answer of its [health check](#the-health-check) before it counts the check as failed. The 5-minute ping interval and `timeoutSeconds` do not change. A long wait delays the health checks of the targets after it in that round. |
 | `scopes` | Only with `login` `oauth`: 1 to 64 scope names, each 1 to 128 characters without spaces, double quotes or backslashes, such as `["user:read", "dns.read"]`. Left out, the login asks for the scopes the server names when it refuses the first request, else those its metadata lists, else none, and adds `offline_access` when the authorization server lists it. |
 | `callbackPort` | Only with `login` `oauth`: an integer from 1024 to 65535, the port on `127.0.0.1` where the browser's answer is waited for. Left out, a free port is used. |
 | `env` | With `command`: the server's environment variables. A plain string, or `{ "fromEnv": "NAME" }` for a value `ksproxy start` holds: it is a secret, hidden everywhere (also without the spaces and line ends at its ends, as a server that trims it shows it). A name that starts with `LD_` or `DYLD_` is refused, as for the `command` kind. |
@@ -234,9 +235,20 @@ mcp   UP       jira  Jira of jira.example.com  3 of 41 tools
 
 </details>
 
+### The health check
+
+`start` checks a remote server every 5 minutes. A server of the 2026-07-28 version gets `server/discover`, as at the open, because that version has no `ping`. An older server gets `ping`. Any answer, a JSON-RPC error and `429` too, counts as up; `401` and `403` are refusals as above; anything else is down. The content of the answer is not used.
+
+A down target says why, in one of these fixed texts (never a text from the server):
+
+- `the MCP server did not answer a ping` or `the MCP server did not answer server/discover`: no answer or no response.
+- `the MCP server answered the ping with HTTP N` or `the MCP server answered server/discover with HTTP N`: an HTTP status that is not 2xx.
+
+When it answers again, the row says `the MCP server answers again`.
+
 ### See the requests: `-v`
 
-`ksproxy start -v` prints one line for each request that ksproxy makes to the server of an open `mcp` target. Use it to see why a ping failed. The line shows the time, the kind, the target, the step, the HTTP status, the milliseconds from the send to the outcome, and the outcome.
+`ksproxy start -v` prints one line for each request that ksproxy makes to the server of an open `mcp` target. Use it to see why a health check failed. The line shows the time, the kind, the target, the step, the HTTP status, the milliseconds from the send to the outcome, and the outcome.
 
 An example (not real output):
 
@@ -247,7 +259,7 @@ An example (not real output):
 14:31:12  mcp  github-acme  ping                   -         10000 ms  no answer within 10 s
 ```
 
-- **Steps.** `server/discover`, `initialize`, `tools/list` (each page), `ping`, `tools/call TOOL`, the `initialize (renew)` of a session that expired, a request sent again (`(resend)`, after a renewal or a renewed token), and the `DELETE` that ends a session at the stop. Notifications have no line.
+- **Steps.** `server/discover`, `initialize`, `tools/list` (each page), `ping` (older servers; `server/discover` again for a 2026-07-28 server), `tools/call TOOL`, the `initialize (renew)` of a session that expired, a request sent again (`(resend)`, after a renewal or a renewed token), and the `DELETE` that ends a session at the stop. Notifications have no line.
 - **Status.** `HTTP 200` and so on for a remote server. `-` for a local server, and when no response came.
 - **Outcome.** One of: `answered`, `N tools` (a page of `tools/list`), `JSON-RPC error CODE`, `HTTP N`, `no answer within N s`, `answer cut off`, `answer too large`, `answer not JSON`, a reason such as `the connection was refused`, or `no response`. It is never a text from the server.
 - **Reconnect.** `ksproxy reconnect` of a target while `start -v` runs prints its requests in the `start` terminal as well.

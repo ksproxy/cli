@@ -1112,7 +1112,7 @@ test('a renewal that fails without a refusal refuses nothing: the 401 keeps its 
   // A ping answered 401 is down, not refused.
   limits.pingEveryMs = 0;
   assert.equal(await mcp.probe(opened.target, { opened }), 'down');
-  assert.equal(mcp.downMessage(opened.target, 'down', opened), 'the MCP server did not answer a ping');
+  assert.equal(mcp.downMessage(opened.target, 'down', opened), 'the MCP server answered server/discover with HTTP 401');
   assert.equal(opened.live.refused, null);
   assert.deepEqual(reasons, []);
   // The token address works again: the next call renews and works, and the ping is up.
@@ -1274,7 +1274,7 @@ test('start: after a browser login is refused nothing is renewed, asked, opened 
   const fromCloudflare = () => w.mcp.requests().filter(ofToken(cloudflare.accessToken)).length;
   const sent = fromCloudflare();
   limits.pingEveryMs = 0;
-  const jiraPings = () => w.mcp.requests().filter((request) => ofToken(jira.accessToken)(request) && request.message?.method === 'ping').length;
+  const jiraPings = () => w.mcp.requests().filter((request) => ofToken(jira.accessToken)(request) && request.message?.method === 'server/discover').length;
   const from = jiraPings();
   await waitFor(() => jiraPings() >= from + 3, 20000, 'three more health rounds');
   assert.equal(fromCloudflare(), sent, 'nothing more reached the MCP server for cloudflare');

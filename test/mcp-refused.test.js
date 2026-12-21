@@ -178,7 +178,7 @@ test('a target without a login is never refused: its 401 keeps the HTTP status, 
   assert.deepEqual(await call(opened), failed('the MCP server answered HTTP 401'));
   limits.pingEveryMs = 0;
   assert.equal(await mcp.probe(opened.target, { opened }), 'down');
-  assert.equal(mcp.downMessage(opened.target, 'down', opened), 'the MCP server did not answer a ping');
+  assert.equal(mcp.downMessage(opened.target, 'down', opened), 'the MCP server answered server/discover with HTTP 401');
   assert.equal(opened.live.refused, null);
   assert.deepEqual(refused, []);
 });

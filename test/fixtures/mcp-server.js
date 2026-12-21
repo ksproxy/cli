@@ -170,6 +170,7 @@ export function createStandIn(options, io) {
       if (method === 'initialize') return legacyInitialize(id);
       if (!initialized) return error(id, -32002, 'Server not initialized');
     }
+    if (method === 'ping' && era === 'modern') return error(id, -32601, 'Method not found');
     if (method === 'ping') return ping(id);
     if (method === 'tools/list') {
       if (options.slowListMs) setTimeout(() => list(id, params), options.slowListMs);
@@ -476,6 +477,8 @@ export async function startHttpStandIn(options = {}) {
     if (options.oauth !== undefined && oauthAnswer(req, plain)) return undefined;
     if (req.url !== '/mcp') return plain(404, {}, ERROR_BODY);
     if ((options.hang ?? []).includes(what)) return undefined;
+    // 2026-07-28 removed ping: such a server does not know it.
+    if (!legacy && what === 'ping') return plain(404, {}, ERROR_BODY);
     if (options.redirect) return plain(307, { location: `${base}/elsewhere` }, ERROR_BODY);
     if (req.method === 'DELETE') {
       known.delete(req.headers['mcp-session-id']);

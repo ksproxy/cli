@@ -254,7 +254,7 @@ test('on the wire: every request to the server carries the headers, the login ov
     limits.pingEveryMs = 300000;
   }
   await mcp.close(opened);
-  assert.deepEqual(seen.map((one) => one.message?.method), ['server/discover', 'tools/list', 'tools/call', 'ping']);
+  assert.deepEqual(seen.map((one) => one.message?.method), ['server/discover', 'tools/list', 'tools/call', 'server/discover']);
   for (const { headers } of seen) {
     assert.equal(headers['x-tenant-key'], S1);
     assert.equal(headers['x-app-key'], S2.trim());
