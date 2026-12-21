@@ -429,6 +429,19 @@ test('a start whose stdout fails while the STARTED row is written stops with out
   assert.equal(proc.stdout.text.match(/STARTED/g).length, 1, 'nothing is written after the failure');
 });
 
+test('an entry of a call without a callId (an old entry) is a row with a blank id', async () => {
+  const world = await worldOf();
+  const proc = tty();
+  const run = await begin(proc, world);
+  const mark = proc.stdout.text.length;
+  feed(world, { ...endOf('x', T(2), 'cat aa'), callId: undefined });
+  await showing(proc, 'cat aa');
+  assert.equal(proc.stdout.text.slice(mark), `${row({
+    id: '', ts: T(2), status: 'ok', duration: '1.2s', command: 'cat aa',
+  })}\n`);
+  await stopWith(run);
+});
+
 test('a call_start without a callId makes no STARTED row', async () => {
   const world = await worldOf();
   const proc = tty();
