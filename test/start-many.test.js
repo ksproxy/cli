@@ -140,7 +140,7 @@ const linesOf = (text) => text.split('\n').filter((line) => line !== '');
 const LOG_LINE = /^(?:(?:[0-9a-f]{8}| {8}) {2})?\d\d:\d\d:\d\d {2}\S/;
 const logLines = (text) => linesOf(text).filter((line) => LOG_LINE.test(line));
 // A log line of the default format with several projects: the kind, the name column, its status, then the rest.
-const logLine = (kind, name, status, rest = '') => new RegExp(`^(?: *\\d+  )?\\d\\d:\\d\\d:\\d\\d  ${escaped(kind.padEnd(4))}  ${escaped(name)} +${status}${rest}$`, 'm');
+const logLine = (kind, name, status, rest = '') => new RegExp(`^(?:(?:[0-9a-f]{8}| {8})  )?\\d\\d:\\d\\d:\\d\\d  ${escaped(kind.padEnd(4))}  ${escaped(name)} +${status}${rest}$`, 'm');
 // The lines startMany prints itself: those of no session, neither with the prefix of a project nor a log line.
 // The opening part of start is one table on stderr, with no time and no prefix: a line of it is its header, a row
 // (kind, status, name) or its summary.
