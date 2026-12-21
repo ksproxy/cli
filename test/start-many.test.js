@@ -504,7 +504,7 @@ test('--log-format json with two projects: each log line is one JSON object, its
         continue;
       }
       const entry = JSON.parse(line);
-      assert.deepEqual(Object.keys(entry).slice(0, 3), ['project', 'id', 'ts'], line);
+      assert.deepEqual(Object.keys(entry).slice(0, 2), ['project', 'ts'], line);
       objects[name].push(entry);
     }
   }

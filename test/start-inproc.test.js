@@ -404,8 +404,8 @@ test('a crash while the picker is open prints CLOSING and CLOSED through the pri
   for (const [logFormat, closing, closed] of [
     [undefined, 'TIME  --    session     CLOSING           error: boom', 'TIME  --    session     CLOSED            0 calls: 0 ok, 0 failed, 0 denied'],
     [parseLogFormat('{target} {status} {command}').format, 'session CLOSING  error: boom', 'session CLOSED   0 calls: 0 ok, 0 failed, 0 denied'],
-    [parseLogFormat('json').format, '{"project":"default","id":1,"ts":"TS","event":"session_closing","message":"error: boom"}',
-      '{"project":"default","id":2,"ts":"TS","event":"session_end","ok":0,"failed":0,"denied":0,"message":"0 calls: 0 ok, 0 failed, 0 denied"}'],
+    [parseLogFormat('json').format, '{"project":"default","ts":"TS","event":"session_closing","message":"error: boom"}',
+      '{"project":"default","ts":"TS","event":"session_end","ok":0,"failed":0,"denied":0,"message":"0 calls: 0 ok, 0 failed, 0 denied"}'],
   ]) {
     const world = await makeWorld({ local: [{}] });
     let asked = 0;
