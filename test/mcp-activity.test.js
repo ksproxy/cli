@@ -274,3 +274,32 @@ test('stdio: the start that is not ready in time reports a timeout, and a queued
   assert.deepEqual(server.log.seen.length, count + 1, 'the queued call, never sent, reports nothing; the one in flight reports its end');
   assert.equal(path.basename(STAND_IN), 'mcp-server.js');
 });
+
+test('http: a wait that ends while the login renews reports no resend, and a close ends the request in flight as none', async (t) => {
+  const log = recorder();
+  const server = await startHttpStandIn({ slowCallMs: 60000 });
+  t.after(() => server.close());
+  let refuse = false;
+  const fetchImpl = (url, init) => {
+    if (refuse && typeof init.body === 'string' && JSON.parse(init.body).method === 'tools/call') return Promise.resolve(new Response('', { status: 401 }));
+    return fetch(url, init);
+  };
+  const client = await connectHttp({
+    url: server.url,
+    fetchImpl,
+    onUnauthorized: () => new Promise((resolve) => { setTimeout(() => resolve(true), 400); }),
+    onActivity: log.onActivity,
+  });
+  refuse = true;
+  await client.callTool('tool_1', {}, { timeoutMs: 100 });
+  await new Promise((resolve) => { setTimeout(resolve, 600); });
+  assert.deepEqual(shape(log.seen).slice(-1), [{ step: 'tools/call', tool: 'tool_1', status: 401, outcome: { kind: 'http' } }]);
+
+  refuse = false;
+  const hanging = client.callTool('tool_1', {}, { timeoutMs: 60000 });
+  while (server.requests().filter((r) => r.message?.method === 'tools/call').length < 1) await new Promise((r) => { setTimeout(r, 10); });
+  await client.close();
+  await hanging;
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  assert.deepEqual(shape(log.seen).slice(-1), [{ step: 'tools/call', tool: 'tool_1', status: null, outcome: { kind: 'none' } }]);
+});

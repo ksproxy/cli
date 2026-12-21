@@ -871,7 +871,8 @@ function createHttpSession({
   const post = async (entry, signal, again) => {
     const named = era === MODERN_VERSION && entry.message.method === 'tools/call' ? callHeaders(entry.message.params, marks, hidden) : {};
     if (typeof named === 'string') return { rpcError: { code: -32602, message: named } };
-    const rec = beginReport(report, entry.message.method, {
+    // A wait that ended between two sends sends nothing more, and reports nothing more.
+    const rec = signal.aborted ? null : beginReport(report, entry.message.method, {
       tool: entry.message.method === 'tools/call' ? entry.message.params?.name : undefined, again, limitMs: entry.limitMs,
     });
     entry.rec = rec;
@@ -992,6 +993,7 @@ function createHttpSession({
       settle(outcome);
     };
     const onAbort = () => leave({ timedOut: true }, signal !== undefined && timeoutSeen(signal.reason));
+    settle.entry = entry;
     live.add(settle);
     if (timeoutMs !== undefined) timer = setTimeout(() => leave({ timedOut: true }, true), timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -1030,7 +1032,10 @@ function createHttpSession({
     close() {
       if (closed === null) {
         ended = END;
-        for (const settle of [...live]) settle({ ended: END });
+        for (const settle of [...live]) {
+          conclude(settle.entry.rec, { ended: END });
+          settle({ ended: END });
+        }
         closing.abort();
         ends.end(END);
         closed = endSession().then(() => END);
