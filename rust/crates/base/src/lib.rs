@@ -17,6 +17,7 @@ pub mod json_place;
 pub mod local_folder;
 pub mod opening_line;
 pub mod paths;
+pub mod refs;
 pub mod resp;
 pub mod rules_id;
 pub mod self_part;
@@ -30,3 +31,9 @@ pub mod string_target;
 pub mod text;
 pub mod traits;
 pub mod trust;
+
+/// An environment, as `process.env` of the JavaScript.
+pub type Env = std::collections::BTreeMap<String, String>;
+
+/// A JSON object that keeps the order of its keys: a target, a log entry, a record.
+pub type Object = serde_json::Map<String, serde_json::Value>;

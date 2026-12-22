@@ -115,6 +115,65 @@ pub fn object_order(object: Map<String, Value>) -> Map<String, Value> {
     first.into_iter().chain(rest).collect()
 }
 
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// `buffer.toString('base64')`.
+pub fn base64_encode(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() {
+                char::from(BASE64[(n >> (18 - 6 * i)) as usize & 63])
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+/// The bytes of base64 as Node writes it, with or without the `=`; None for any other character. Not the lenient
+/// reading of `Buffer.from`: a caller that needs it compares `base64_encode` of the result.
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let (mut out, mut n, mut bits) = (Vec::new(), 0u32, 0);
+    for c in text.trim_end_matches('=').bytes() {
+        n = n << 6 | u32::try_from(BASE64.iter().position(|&b| b == c)?).ok()?;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((n >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
+// Every byte that `keep` does not take becomes %XX, with capital letters.
+fn percent(text: &str, keep: impl Fn(u8) -> bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if keep(b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// `encodeURIComponent`.
+pub fn encode_uri_component(text: &str) -> String {
+    percent(text, |b| b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b))
+}
+
+/// The text as `URLSearchParams` writes a name or a value: form text, a space being `+`.
+pub fn encode_form(text: &str) -> String {
+    percent(text, |b| b.is_ascii_alphanumeric() || b"*-._ ".contains(&b)).replace(' ', "+")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,5 +276,20 @@ mod tests {
             assert_eq!(got, row[3].as_str().unwrap(), "{row}");
             assert_eq!(len(&got) as u64, row[4].as_u64().unwrap(), "{row}");
         }
+    }
+
+    #[test]
+    fn percent_and_form_encoding_are_those_of_node() {
+        for row in table(include_str!("../tests/data/js-encodings.json"))
+            .as_array()
+            .unwrap()
+        {
+            let text = row[0].as_str().unwrap();
+            assert_eq!(encode_uri_component(text), row[1].as_str().unwrap(), "{text:?}");
+            assert_eq!(encode_form(text), row[2].as_str().unwrap(), "{text:?}");
+            assert_eq!(base64_encode(text.as_bytes()), row[3].as_str().unwrap(), "{text:?}");
+            assert_eq!(base64_decode(row[3].as_str().unwrap()).unwrap(), text.as_bytes());
+        }
+        assert_eq!(base64_decode("ab!d"), None);
     }
 }
