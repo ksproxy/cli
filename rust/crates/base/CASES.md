@@ -78,3 +78,4 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/audit-rotate.test.js | old files (six tests) | `audit::the_logs_of_an_earlier_version_are_adopted` |
 | test/audit-extra.test.js | long strings in args; refused with and without reason; (invalid); verbose brackets; no exit code or target; lifecycle placeholders | `audit::a_line_shows_status_and_command`, `audit::a_line_is_appended_with_its_time_and_read_back` |
 | test/audit-extra.test.js | a width that is not a usable integer | the type: columns is a number or none; answers (`logOptionsFor`) |
+| test/kind-contract.js, test/kinds-echo.test.js | the names, the tool, the sample; the echo kind through validate, decide, command and record | `stand_ins::echo_keeps_the_contract`, `stand_ins::echo_validates_decides_and_runs`, `traits::a_kind_is_found_and_counted`; the way through the whole core is for the program crate |
