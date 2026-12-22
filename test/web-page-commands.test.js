@@ -54,7 +54,7 @@ const syntaxOf = (entry) => (entry.section === 'Commands' ? `ksproxy ${entry.syn
 
 test('the help of the golden file is read in whole: its entries, with a description each', () => {
   const entries = helpEntries();
-  assert.equal(entries.length, 24);
+  assert.equal(entries.length, 25);
   assert.ok(entries.every((e) => e.description !== ''), JSON.stringify(entries.find((e) => e.description === '')));
   assert.equal(entries.filter((e) => e.section === 'Options').length, 3);
   assert.equal(entries.find((e) => e.syntax.startsWith('check ')).syntax, 'check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp> <name> <command...>');
@@ -94,7 +94,7 @@ test('the groups: the order of the screen and what each holds', () => {
   assert.deepEqual(by('Log'), ['log', 'log --log-format']);
   assert.deepEqual(by('Agents'), ['mcp', 'mcp-template']);
   assert.deepEqual(by('Network'), ['token', 'token revoke', 'start --listen']);
-  assert.deepEqual(by('Secrets'), ['secrets', 'secrets set', 'secrets forget']);
+  assert.deepEqual(by('Secrets'), ['secrets', 'secrets set', 'secrets set --from-file', 'secrets forget']);
   assert.deepEqual(by('Global options'), ['--help', '--version', '--project']);
   assert.ok(COMMANDS.every((one) => GROUPS.includes(one.group)));
 });

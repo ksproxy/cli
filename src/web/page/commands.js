@@ -154,11 +154,15 @@ export const COMMANDS = Object.freeze([
       ],
       examples: ['ksproxy start --all --listen 127.0.0.1:8443', 'ksproxy start --all --listen 127.0.0.1:8443 --tls-cert cert.pem --tls-key key.pem'],
     }),
-  command('secrets', 'Secrets', 'secrets', 'secrets', 'Lists the names that the store remembers, with a hint of each value.', {
+  command('secrets', 'Secrets', 'secrets', 'secrets', 'Lists the names that the store remembers, with a hint or size of each.', {
     examples: ['ksproxy secrets'],
   }),
   command('secrets-set', 'Secrets', 'secrets set', 'secrets set NAME [VALUE]', 'Remembers VALUE for NAME, or asks you to type it, hidden.', {
     examples: ['ksproxy secrets set DB_PASSWORD'],
+  }),
+  command('secrets-set-file', 'Secrets', 'secrets set --from-file', 'secrets set NAME --from-file PATH', 'Remembers the content of the file PATH for NAME.', {
+    options: [option('--from-file PATH', 'A file of up to 64 KiB of text. It is kept as it is, and never deleted.')],
+    examples: ['ksproxy secrets set WEB1_KEY --from-file web1.pem'],
   }),
   command('secrets-forget', 'Secrets', 'secrets forget', 'secrets forget NAME', 'Forgets the remembered value of NAME.', {
     examples: ['ksproxy secrets forget DB_PASSWORD'],
