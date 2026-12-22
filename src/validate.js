@@ -16,19 +16,18 @@ import {
 } from './portforward.js';
 import { isSecretRef } from './secret-file.js';
 import { everyCredential } from './projects.js';
-import { sizeOf } from './secrets-cli.js';
 import { secretSources } from './secret-sources.js';
 import { loadProject, nameOf } from './start-many.js';
 import { stopSignals, withoutVariables } from './start.js';
 import { makeTerminal } from './terminal.js';
 import { vaultAccess } from './vault-access.js';
 
-// ksproxy validate: whether every credential is provided and the inventory file is well formed, without contacting
-// anything and without running a program of the inventory. The inventory of each project (an error is one FAIL line with
-// the text of start), then every credential of every target, reviewer, tunnel and new port forward: a secret
-// remembered, an env variable set, a file readable. A bash source and a command of secrets are not run: only start and
-// doctor run them. It writes nothing, asks for no missing value, and no line holds a value, a path of a file source or
-// the args of a bash source.
+// ksproxy validate: whether every value from a secret or a variable is provided and the inventory file is well formed,
+// without contacting anything, without running a program of the inventory and without reading a file of a credential.
+// The inventory of each project (an error is one FAIL line with the text of start), then every credential of every
+// target, reviewer, tunnel and new port forward: a secret remembered, an env variable set. A file, a bash source and a
+// command of secrets are only named: start and doctor use them. It writes nothing, asks for no missing value, and no
+// line holds a value, a path of a file source or the args of a bash source.
 
 const FORMAT = parseLogFormat('{kind}  {name}  {status}  {command}').format;
 // A line is never clipped: the reason can be long.
@@ -75,20 +74,6 @@ function itemsOf(kind, target) {
   ];
 }
 
-// What is wrong with a file of a path, or its size: the program reads it as it is, so it needs no more than that.
-function pathProblem(file) {
-  let stat;
-  try {
-    stat = fs.statSync(file);
-    if (!stat.isFile()) return { error: 'the file is not a regular file' };
-    if (stat.size === 0) return { error: 'the file is empty' };
-    fs.accessSync(file, fs.constants.R_OK);
-  } catch (err) {
-    return { error: `the file cannot be read (${err.code})` };
-  }
-  return { text: `file, ${sizeOf(stat.size)}` };
-}
-
 // Whether a bash that this user may run is in a folder of PATH.
 function hasBash(searched = '') {
   return searched.split(path.delimiter).filter((dir) => dir !== '').some((dir) => {
@@ -102,16 +87,14 @@ function hasBash(searched = '') {
   });
 }
 
-// A source that only a program gives: not run, so there is no value to check.
+// A source that only a program gives, or a file: not used here, so there is no value to check.
 const notRun = (label, what) => ({ text: `${label}: ${what}, not run (start and doctor run it)` });
+const notRead = (label) => ({ text: `${label}: file, not checked (start and doctor read it)` });
 
-// What a value that was read is, without the value: its source and name, or its size.
+// What a value that was read is, without the value: its source and name.
 function sourceText(got, name) {
-  const bytes = Buffer.byteLength(got.value);
   if (got.from === 'env') return `env ${name}, set`;
-  if (got.from === 'store') return `secret ${name}, remembered`;
-  if (got.from === 'plain') return 'plain';
-  return `file, ${sizeOf(bytes)}`;
+  return got.from === 'store' ? `secret ${name}, remembered` : 'plain';
 }
 
 // One credential: { text } or { error }, each with its label in front.
@@ -120,11 +103,9 @@ async function checkItem(item, {
 }) {
   const { label } = item;
   if (item.plain) return { text: `${label}: plain` };
-  if (item.path !== undefined) {
-    const got = pathProblem(item.path);
-    return got.error === undefined ? { text: `${label}: ${got.text}` } : { error: `${label}: ${got.error}` };
-  }
+  if (item.path !== undefined) return notRead(label);
   const ref = refs.get(item.name);
+  if (ref?.source.from === 'file') return notRead(label);
   if (ref?.source.from === 'bash') return hasBash(searched) ? notRun(label, 'bash') : { error: `${label}: bash: not found on PATH` };
   // An old field: its variable comes before its command, as at start.
   if (ref === undefined && !held.get(item.name) && Object.hasOwn(commands, item.name)) return notRun(label, `command ${item.name}`);

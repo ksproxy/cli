@@ -13999,9 +13999,9 @@ flowchart TD
 
 ## src/validate.js
 
-Runs `ksproxy validate`: whether every credential is provided and the inventory file is well formed, without contacting anything and without running a program of the inventory. `validate` checks who can change the inventory files (`checkAccess`), loads each project (`loadProject` of `src/start-many.js`) and the files it names (`checkNamed`), then one line for each entry: the reviewers, the targets in kind order, then each port forward with a new server or cluster. The lines are those of `doctor` without the time, built by a printer of `src/log-format.js` with the format `{kind}  {name}  {status}  {command}`, never clipped; with several projects a name is `PROJECT/NAME`, the inventory line `PROJECT inventory`. The last line is `N of M targets OK, K warnings`: the WARN about the folder is not counted. The exit code is 0 with no FAIL line, else 1.
+Runs `ksproxy validate`: whether every value from a secret or a variable is provided and the inventory file is well formed, without contacting anything, without running a program of the inventory and without reading a file of a credential. `validate` checks who can change the inventory files (`checkAccess`), loads each project (`loadProject` of `src/start-many.js`) and the files it names (`checkNamed`), then one line for each entry: the reviewers, the targets in kind order, then each port forward with a new server or cluster. The lines are those of `doctor` without the time, built by a printer of `src/log-format.js` with the format `{kind}  {name}  {status}  {command}`, never clipped; with several projects a name is `PROJECT/NAME`, the inventory line `PROJECT inventory`. The last line is `N of M targets OK, K warnings`: the WARN about the folder is not counted. The exit code is 0 with no FAIL line, else 1.
 
-`validate` writes nothing and asks for no missing value: the sources are read by `secretSources` with `ask` false. A `bash` source and a command of `secrets` are never run: `start` and `doctor` run them. A `bash` source is checked for `bash` on `PATH` (`hasBash`; its line was checked with the inventory), and `notRun` names it in an OK line. The store is opened as for `start`, which may ask its passphrase. A stop (Ctrl-C) ends the run with the line `stopped: REASON`.
+`validate` writes nothing and asks for no missing value: the sources are read by `secretSources` with `ask` false. A `file` source, and the path of an old field, is not read or looked at: `notRead` names it in an OK line. A `bash` source and a command of `secrets` are never run: `start` and `doctor` run them. A `bash` source is checked for `bash` on `PATH` (`hasBash`; its line was checked with the inventory), and `notRun` names it in an OK line. The store is opened as for `start`, which may ask its passphrase. A stop (Ctrl-C) ends the run with the line `stopped: REASON`.
 
 When every source of a target gave its value to `validate` (none is one that only a program gives), `valueProblem` of its kind, where it has one, says what `open` would refuse in the values before it connects: a character that a header cannot hold (`http`, `elasticsearch`, `rabbitmq`, a remote `mcp`), a connection string that cannot be read (`redis`, `postgres`, `mysql`, `mongodb`). It contacts nothing and its text names the source, never a value. A closed output, such as a pipe to `head`, stops the run.
 
@@ -14042,7 +14042,7 @@ One credential:
 flowchart TD
     C1["checkItem, the item of a whole file made by fileItem"] --> C2{"what is it"}
     C2 -->|"a plain user"| C3["user: plain"]
-    C2 -->|"a path"| C4["pathProblem: a regular file, not empty, readable;<br/>then file and its size"]
+    C2 -->|"a path or a file source"| C4["notRead: file, not checked"]
     C2 -->|"a bash source"| C10{"hasBash of PATH?"}
     C10 -->|"no"| C11["LABEL: bash: not found on PATH"]
     C10 -->|"yes"| C12["notRun: bash, not run"]
@@ -14051,7 +14051,7 @@ flowchart TD
     C5 -->|"error"| C6["LABEL: the error of the source"]
     C5 -->|"a value"| C7{"an ssh password that<br/>ssh cannot take?"}
     C7 -->|"yes"| C8["LABEL: cannot be an ssh password"]
-    C7 -->|"no"| C9["sourceText: env NAME set, secret NAME remembered,<br/>file and its size, or plain"]
+    C7 -->|"no"| C9["sourceText: env NAME set, secret NAME remembered,<br/>or plain"]
 ```
 
 ## src/vault.js

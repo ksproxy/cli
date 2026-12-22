@@ -95,10 +95,10 @@ test('validate: every source of a target, a reviewer and a tunnel is checked, an
   assert.deepEqual(lines(r.out), [
     '-- inventory OK loaded, 5 targets, 1 reviewer',
     '-- reviewer gpt OK apiKey: secret REVIEW_KEY, remembered',
-    'ssh web1 OK password: env WEB_PW, set; identityFile: file, 2.0 KiB',
+    'ssh web1 OK password: env WEB_PW, set; identityFile: file, not checked (start and doctor read it)',
     'http jira FAIL token: env JIRA_TOKEN is not set',
     'http grafana OK token: bash, not run (start and doctor run it)',
-    'http wiki OK headers[#1]: file, 16 B',
+    'http wiki OK headers[#1]: file, not checked (start and doctor read it)',
     'pg shop-db OK user: plain; password: secret SHOP_DB_PASSWORD, remembered',
     '4 of 5 targets OK, 0 warnings',
   ]);
@@ -109,7 +109,7 @@ test('validate: every source of a target, a reviewer and a tunnel is checked, an
   assert.deepEqual(vault.calls.map(([, , name]) => name).sort(), ['REVIEW_KEY', 'SHOP_DB_PASSWORD']);
 });
 
-test('validate: a missing secret, empty and unreadable files, a bad ssh password are FAIL lines, and a bash source is not run', async () => {
+test('validate: a missing secret and a bad ssh password are FAIL lines; no file is read and no bash source is run', async () => {
   const w = world({ default: {} }, { TWO: 'one\ntwo' });
   const empty = path.join(w.base, 'empty');
   fs.writeFileSync(empty, '');
@@ -133,30 +133,19 @@ test('validate: a missing secret, empty and unreadable files, a bad ssh password
   }));
   const r = await run(w);
   assert.deepEqual(lines(r.out).slice(1), [
-    'ssh a FAIL identityFile: the file is empty',
-    'ssh b FAIL identityFile: the file cannot be read (ENOENT)',
-    'ssh c FAIL identityFile: the file is not a regular file',
+    'ssh a OK identityFile: file, not checked (start and doctor read it)',
+    'ssh b OK identityFile: file, not checked (start and doctor read it)',
+    'ssh c OK identityFile: file, not checked (start and doctor read it)',
     'ssh d FAIL password: env cannot be an ssh password: it has a line end or is longer than 1023 bytes',
     'http e FAIL token: secrets NOPE is not set; run ksproxy secrets set NOPE',
     'http f OK token: bash, not run (start and doctor run it)',
     'http g OK token: bash, not run (start and doctor run it)',
-    'http h FAIL token: the file is empty',
-    '2 of 8 targets OK, 0 warnings',
+    'http h OK token: file, not checked (start and doctor read it)',
+    '6 of 8 targets OK, 0 warnings',
   ]);
   assert.equal(r.code, 1);
   assert.equal((r.out + r.err).includes('STDERR-MARK'), false);
   assert.equal((r.out + r.err).includes('$(('), false);
-});
-
-test('validate: a file that the owner may not read', { skip: process.getuid() === 0 }, async () => {
-  const w = world({ default: {} });
-  const locked = path.join(w.base, 'locked');
-  fs.writeFileSync(locked, 'x', { mode: 0o000 });
-  fs.writeFileSync(path.join(w.config, 'inventory.json'), JSON.stringify({
-    targets: { ssh: [{ name: 'a', host: 'a.example.com', allow: ['uptime'], identityFile: locked }] },
-  }));
-  const r = await run(w);
-  assert.equal(lines(r.out)[1], 'ssh a FAIL identityFile: the file cannot be read (EACCES)');
 });
 
 test('validate: old fields get a WARN with the new form, counted, and count as OK', async () => {
@@ -201,8 +190,8 @@ test('validate: an old field that fails is a FAIL line, one warning is one warni
   const r = await run(w);
   const got = lines(r.out);
   assert.equal(got[1], 'ssh web1 FAIL password: WEB_PW is not set');
-  assert.equal(got[2], 'ssh web2 FAIL identityFile: the file cannot be read (ENOENT)');
-  assert.equal(got.at(-1), '0 of 2 targets OK, 0 warnings');
+  assert.equal(got[2], 'ssh web2 WARN identityFile is old; write "credentials": { "identityFile": { "from": "file", "key": "..." } }');
+  assert.equal(got.at(-1), '1 of 2 targets OK, 1 warning');
 });
 
 test('validate: command and mcp variables, a tunnel, the port forwards and an entry with no credentials', async () => {
@@ -237,9 +226,9 @@ test('validate: command and mcp variables, a tunnel, the port forwards and an en
   assert.equal(got[3], 'rds cache OK tunnel.password: secret TUN_PW, remembered');
   assert.equal(got[4], 'mcp tools OK env.KEY: env PF_PW, set');
   assert.equal(got[5], 'fwd pf-db OK password: env PF_PW, set');
-  assert.equal(got[6], 'fwd pf-lab FAIL kubeconfig: the file cannot be read (ENOENT)');
-  assert.equal(got.at(-1), '4 of 4 targets OK, 1 warning');
-  assert.equal(r.code, 1);
+  assert.equal(got[6], 'fwd pf-lab WARN kubeconfig is old; write "credentials": { "kubeconfig": { "from": "file", "key": "..." } }');
+  assert.equal(got.at(-1), '4 of 4 targets OK, 2 warnings');
+  assert.equal(r.code, 0);
 });
 
 test('validate: a store that cannot be read fails the target, and one value is read once', async () => {

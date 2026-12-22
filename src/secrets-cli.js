@@ -41,9 +41,9 @@ export function hintOf(value) {
   return `${first}${second}***${last}`;
 }
 
-// The size of a value in bytes of UTF-8, or of a number of bytes: in B below 1 KiB, else in KiB with one decimal.
+// The size of a value in bytes of UTF-8: in B below 1 KiB, else in KiB with one decimal.
 export function sizeOf(value) {
-  const bytes = typeof value === 'number' ? value : Buffer.byteLength(value);
+  const bytes = Buffer.byteLength(value);
   return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`;
 }
 
