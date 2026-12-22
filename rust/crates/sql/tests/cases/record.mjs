@@ -5,7 +5,27 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 
-export const MODULES = ['kinds/engines/sql', 'kinds/engines/sql-connection'];
+export const MODULES = ['kinds/engines/sql', 'kinds/engines/sql-connection', 'kinds/postgres/index'];
+
+// The methods of a kind that are recorded, and the arguments that are kept of each: open, perform and doctor run
+// programs and have tests of their own.
+const first = (a) => [a[0]];
+const METHODS = {
+  decide: (a) => [a[0], a[1] ?? null],
+  validate: ([entry, where, ctx]) => [entry, where, { reviewers: ctx.reviewers }],
+  record: ([o, ctx]) => [{ kind: o.kind, target: o.target, program: o.program, ...(o.family === undefined ? {} : { family: o.family }), ...(o.server === undefined ? {} : { server: o.server }) }, { reviewed: ctx?.reviewed === true }],
+  openingMessage: ([t, ctx]) => (ctx?.extraCaBundle ? [t, ctx.extraCaBundle] : [t]),
+  agentSection: first,
+  ruleWarnings: first,
+  secrets: first,
+  shownSecrets: first,
+  tunnelChecksCertificate: first,
+  tunnelProblem: first,
+  wordPlaces: first,
+  tunnelTo: (a) => [a[0], a[1] ?? {}],
+  hiddenForms: (a) => [a[0], a[1]],
+  valueProblem: ([t, s, o]) => [t, s, { tunnel: o?.tunnel === true }],
+};
 
 const [command, from, to] = process.argv.slice(2);
 
@@ -18,8 +38,11 @@ async function wrap() {
     const lines = [
       `import * as real from '${real}';`,
       `export * from '${real}';`,
-      'const { wrapped } = globalThis.ksRecord ?? { wrapped: (m, f, fn) => fn };',
+      'const { wrapped, methods } = globalThis.ksRecord ?? { wrapped: (m, f, fn) => fn, methods: () => {} };',
     ];
+    if (exported.default !== undefined) {
+      lines.push(`import kind from '${real}';`, `methods('${name}', kind);`, 'export default kind;');
+    }
     for (const [f, value] of Object.entries(exported)) {
       if (typeof value === 'function' && f !== 'default' && !/^[A-Z]/.test(f)) {
         lines.push(`export const ${f} = wrapped('${name}', '${f}', real.${f});`);
@@ -59,7 +82,7 @@ if (command === 'wrap') await wrap();
 else if (command === 'pack') pack(from, to);
 else {
   const { beforeEach } = await import('node:test');
-  const { KSP_OUT: out } = process.env;
+  const { KSP_OUT: out, KSP_WORK: work } = process.env;
   let test = '';
   beforeEach((t) => { test = t.name; });
   const seen = new Set();
@@ -71,7 +94,8 @@ else {
     && (value === null || typeof value !== 'object'
       || (Array.isArray(value) ? value.every(plain) : Object.getPrototypeOf(value) === Object.prototype && Object.values(value).every(plain))));
   const write = (m, f, args, answer) => {
-    const line = JSON.stringify([f, args.map((a) => JSON.stringify(a)), JSON.stringify(answer)]);
+    const text = (value) => JSON.stringify(value)?.replaceAll(work, '@T');
+    const line = JSON.stringify([f, args.map(text), text(answer)]);
     const key = `${test}\n${m}\n${line}`;
     if (seen.has(key) || line.length > 100_000) return;
     seen.add(key);
@@ -81,7 +105,32 @@ else {
     if (count > most) return;
     fs.appendFileSync(out, `${JSON.stringify({ m, t: test, line })}\n`);
   };
+  // A method of a kind: the call is written with the arguments that METHODS keeps of it.
+  const method = (m, f, fn, shape) => function recorded(...args) {
+    const done = (answer, name) => {
+      let kept;
+      try {
+        kept = shape(args);
+      } catch {
+        return;
+      }
+      if (kept.every(plain) && !kept.includes(undefined)) write(m, name, kept, answer);
+    };
+    try {
+      const r = fn.apply(this, args);
+      done(r === undefined ? {} : { r }, r?.trace === undefined ? f : 'markedDecide');
+      return r;
+    } catch (err) {
+      done({ e: err.message }, f);
+      throw err;
+    }
+  };
   globalThis.ksRecord = {
+    methods: (m, kind) => {
+      for (const [f, shape] of Object.entries(METHODS)) {
+        if (typeof kind[f] === 'function') kind[f] = method(m, f, kind[f], shape);
+      }
+    },
     wrapped: (m, f, fn) => function recorded(...args) {
       if (!args.every(plain) || args.includes(undefined)) return fn.apply(this, args);
       try {

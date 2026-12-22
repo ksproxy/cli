@@ -1,4 +1,17 @@
-//! src/kinds/engines/sql-service.js: what postgres and mysql share.
+//! src/kinds/engines/sql-service.js: what postgres and mysql share: the inventory fields, the session, the decision and
+//! running the client.
+
+mod client;
+mod decide;
+mod kind;
+
+pub use client::{Failure, ServerAsked, tls_failure};
+pub use decide::{
+    Judgement, READ_ONLY_NEEDS, block_rule_warnings, blocked_line, blocked_statement, check_read_only, check_sql_allow,
+    check_sql_block, decide_statement, statement_field_warnings, writes_data,
+};
+pub use kind::{ClientCheck, Invocation, NOT_HELD, Run, SqlKind, SqlService};
+pub(crate) use kind::{read_only, shown, text};
 
 use ksp_base::checks::{Checked, InventoryError};
 use ksp_base::js;

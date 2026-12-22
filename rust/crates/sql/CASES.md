@@ -2,7 +2,13 @@
 
 `replay` is `tests/replay.rs`: every call that the JavaScript test makes to a module of this part, against what Node answered (`tests/cases/record.sh` records them; of one function, the first 600 different calls of a test). The number is how many different calls. What a test asserts beyond these calls is named in its row.
 
-`tests/answers_sql.rs` checks the recorded answers of `src/kinds/engines/sql.js`, and `tests/random_reader.rs` compares the reader with Node on texts made at random (`tests/random/reader.mjs`): 3 sets of 500,000 statements and more, for postgres, mysql and sqlite.
+The other tests:
+
+- `tests/answers_*.rs`: the recorded answers of the Node version, one file for each module of `src/`.
+- `tests/random_reader.rs`: the reader and the connection against Node on texts and targets made at random (`tests/random/reader.mjs`, `connection.mjs`): more than 500,000 statements for each of postgres, mysql and sqlite.
+- `tests/random_kinds.rs`: the kinds against Node on random entries, targets and statements (`tests/random/kinds.mjs`).
+- `tests/calls_*.rs`: `open`, `perform` and the doctor check with a stand-in client program.
+- `tests/contract.rs`: `test/kind-contract.js` and the fixed texts of each kind.
 
 ## test/sql-reader.test.js
 

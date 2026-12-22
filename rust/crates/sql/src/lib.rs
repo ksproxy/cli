@@ -2,3 +2,4 @@
 //! kinds postgres, mysql and sqlite.
 
 pub mod engines;
+pub mod postgres;
