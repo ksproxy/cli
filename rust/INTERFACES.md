@@ -202,6 +202,8 @@ pub struct LoginCtx {
     pub label: Option<String>,
     pub project: Option<String>,
     pub browser: bool,
+    /// The terminal of the run.
+    pub terminal: Arc<dyn OwnerTerminal>,
     pub open_browser: Option<Hook>,
     /// At a reconnect: gives the address to `ksproxy reconnect`; false when it could not be sent.
     pub show_address: Option<ShowAddress>,
@@ -657,6 +659,67 @@ pub struct CallOptions<'a> {
     pub leave: Option<Stop>,
 }
 
+/// The terminal of the owner (`makeTerminal` of src/terminal.js): written by the part secrets, used by ssh, mcpkind,
+/// secrets and start. Every question is asked in a `Turn`; `exclusive(fn, { line: true })` of the opening line is the
+/// supertrait `opening_line::Exclusive`.
+pub trait OwnerTerminal: Exclusive {
+    /// Whether it can ask: it is a terminal.
+    fn can_ask(&self) -> bool;
+
+    /// `terminal.exclusive`: waits for its turn, one at a time and in the order of the calls. The turn ends when it is
+    /// dropped. `hidden`: a block of hidden questions, which owns raw mode from its first question to its end, so that
+    /// nothing typed between two questions is echoed.
+    fn exclusive(&self, hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>>;
+
+    /// `terminal.exclusive(() => terminal.ask(prompt, { stop }))`: one hidden question.
+    fn ask_alone<'a>(&'a self, prompt: &'a str, stop: Stop) -> Boxed<'a, Typed> { ... }
+
+    /// A line on the terminal, outside a turn.
+    fn note(&self, text: &str);
+
+    /// `ctrlCCancels`: runs `work`, and while it runs a question that it asks ends as cancelled at Ctrl-C, without
+    /// SIGINT, and when `stop` turns true. It counts only for what `work` itself asks, not for a task that it spawns.
+    /// `before_block` is called once before each block of hidden questions of `work` takes the input.
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        stop: Option<Stop>,
+        before_block: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()>;
+
+    /// `lendInput`: the holder of the input is told `stop` before a question or a block takes it, and `again` after it
+    /// gave it back. A second holder takes the place of the first.
+    fn lend_input(&self, stop: Arc<dyn Fn() + Send + Sync>, again: Arc<dyn Fn() + Send + Sync>);
+
+    /// Ends a question in progress; from then on a question writes no prompt and gives `Cancelled`.
+    fn stop(&self);
+
+    /// Whether `stop` was called.
+    fn stopped(&self) -> bool;
+}
+
+/// One turn at the terminal. Its end is its drop: raw mode goes off then.
+pub trait Turn: Send {
+    /// A hidden question. `stop` ends it as cancelled.
+    fn ask<'a>(&'a mut self, prompt: &'a str, stop: Option<Stop>) -> Boxed<'a, Typed>;
+
+    /// A line on the terminal; nothing once the block was ended by a stop.
+    fn note(&mut self, text: &str);
+
+    /// A stop (of the terminal or of `ctrl_c_cancels`) ended the block: `exclusive` of the JavaScript throws
+    /// `QUESTIONS_STOPPED` then.
+    fn ended(&self) -> bool;
+}
+
+/// What was typed at a question. The text can be a password: `Debug` hides it.
+pub enum Typed {
+    Text(String),
+    /// Ctrl-C, the end of input or a stop.
+    Cancelled,
+    /// Past the limit of the value.
+    TooLong,
+}
+
 /// The helper of the saved ssh passwords (`ctx.askpass`): `askpassServer` of src/kinds/ssh/askpass.js and `loginMemory`
 /// of src/start.js. `way` is `{ name, host, options, passwordEnv }`.
 pub trait Askpass: Send + Sync {
@@ -890,6 +953,9 @@ pub const REVIEW_WAIT: Duration = Duration::from_millis(70_000);
 
 /// Ends when `stop` turns true, at once when it is true already; never for a sender that is gone.
 pub async fn stopped(stop: Stop);
+
+/// The text of the error of a block of questions that a stop ended.
+pub const QUESTIONS_STOPPED: &str = "the questions were stopped";
 ```
 
 The rules' answer and errors, in `allowlist` (`markedWith` of the JavaScript is the `trace` field with `allowlist::trace_when_marking`):
@@ -944,7 +1010,9 @@ pub struct InventoryError(pub String);
 pub type Checked<T> = Result<T, InventoryError>;
 ```
 
-`stand_ins` has for the tests of one part: `kinds()` (the 14 kinds with their real names, tools and log texts, and nothing else: each other function says as little as it can, and `local` is not the whole kind), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`.
+`stand_ins` has for the tests of one part: `kinds()` (the 14 kinds with their real names, tools and log texts, and nothing else: each other function says as little as it can, and `local` is not the whole kind), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`, `StandInTerminal::new(answers)`.
+
+**The owner's terminal** (`OwnerTerminal`): ask in a turn (`let mut turn = terminal.exclusive(true).await; turn.ask(prompt, stop).await; turn.note(text);`), one question alone with `ask_alone`. A turn ends when it is dropped, so keep it only as long as the block of questions. `turn.ended()` after a question tells a stop from a Ctrl-C.
 
 ## The tests of a part
 
@@ -1062,7 +1130,7 @@ pub struct Trace {
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
 - **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
 - The tunnel engine and the port forwards of a cluster are not behind a trait of their own: `ssh` has the engine, `start` builds `ctx.tunnel` with it.
-- The `vault` and `terminal` of a browser login (`LoginCtx`): the part `mcp` asks the main session for them.
+- The `vault` of a browser login (`LoginCtx`): the part `mcp` asks the main session for it.
 
 ## ksp-base
 
