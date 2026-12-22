@@ -60,3 +60,5 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/exec-extra.test.js | a timeout that fires after the process group is gone | not written: needs a program that leaves its group; the loop has one path for it |
 | test/exec-input.test.js | all | `exec::input_is_written_whole_to_a_pipe`, `exec::a_program_that_cannot_start_is_reported` |
 | test/exec-terminal.test.js | all | `exec::with_terminal_the_program_shares_the_group_and_the_streams`, `exec::a_stop_kills_the_program_before_or_during_the_run`, `exec::the_output_is_cut_at_the_limit_and_the_tail_is_kept`; keepStdout has no form: `stdout` is always the bytes |
+| test/rules-id.test.js | canonicalJson; ruleAtOf (two tests); ruleAtPlace | `rules_id::answers_as_node`, `rules_id::keys_are_sorted_as_javascript_sorts_them`, `rules_id::a_decision_names_its_rule`, `rules_id::a_rule_at_names_a_place` |
+| test/rules-id.test.js | rulesId; targetRulesId | not ported yet: they wait for a sha256 package |
