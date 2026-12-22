@@ -1,0 +1,43 @@
+# Only the trunk changes this file and Cargo.lock. A crate that needs a package asks for it.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Our copy of the regex engine is no member: it keeps its own settings.
+exclude = ["vendor"]
+
+[workspace.package]
+version = "0.26.0"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+ksp-base = { path = "crates/base" }
+ksp-ssh = { path = "crates/ssh" }
+ksp-kube = { path = "crates/kube" }
+ksp-http = { path = "crates/http" }
+ksp-sql = { path = "crates/sql" }
+ksp-data = { path = "crates/data" }
+ksp-mcpkind = { path = "crates/mcpkind" }
+ksp-local = { path = "crates/local" }
+ksp-secrets = { path = "crates/secrets" }
+ksp-inventory = { path = "crates/inventory" }
+ksp-wire = { path = "crates/wire" }
+ksp-agent = { path = "crates/agent" }
+ksp-start = { path = "crates/start" }
+ksp-commands = { path = "crates/commands" }
+ksp-screen = { path = "crates/screen" }
+ksp-web = { path = "crates/web" }
+
+flate2 = "1.1"
+libc = "0.2"
+regress = { path = "vendor/regress", default-features = false, features = ["std", "utf16", "prohibit-unsafe"] }
+serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"] }
+tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+
+# Without this a debug build runs into the time limit of 400 ms inside the engine.
+[profile.dev.package.regress]
+opt-level = 3
+
+# No profile sets `panic = "abort"`: the rule check catches a panic of the regex engine and then refuses the call.

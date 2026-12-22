@@ -13,6 +13,7 @@
   - [release.yml](#releaseyml)
   - [pages.yml](#pagesyml)
   - [e2e.yml](#e2eyml)
+  - [rust.yml](#rustyml)
 
 ## One-time setup
 
@@ -137,3 +138,14 @@ Builds the program file of each platform and tries it (`scripts/build-binary.mjs
 - With the input `program` (off by default) the job first builds the Linux program file, as `binaries.yml` does, and `E2E_PROGRAM` puts it in the runner in place of `node bin/ksproxy.js`: the same checks then try the file that a release holds, also the parts it starts itself (`ksproxy mcp`, the web page, `ssh-askpass`).
 - When the run fails, a last step prints the logs that `scripts/e2e.sh` saved in `e2e/logs/`. Every secret in them was made for that run only.
 - Those logs hold output of third-party code (the MCP server from npm, PostgreSQL), so workflow commands are paused with `::stop-commands::` and a random token while they are printed: a line in a log cannot set an output, a mask or a file.
+
+### rust.yml
+
+The checks of the Rust version (`rust/`), while it is built beside the Node version.
+
+- Starts on a push to the branch `rust` and to the branches `rust-node-*`. The branches of single parts are tested in their own containers, so they do not wait for a runner.
+- On Linux: `cargo fmt --check`, `cargo clippy` with warnings as errors, and `cargo test --workspace`.
+- On `macos-15` only for `rust`, as the few Apple silicon machines are asked for rarely: the release of 0.25.0 waited for one.
+- `rustup toolchain install` installs the version, `clippy` and `rustfmt` that `rust/rust-toolchain.toml` names. No action of another publisher is used for it.
+- `--locked`: a build that would change `rust/Cargo.lock` fails.
+- No coverage gate and no `cargo-deny` yet: both need a package that is not installed.

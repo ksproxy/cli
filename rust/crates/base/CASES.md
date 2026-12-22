@@ -1,0 +1,65 @@
+# Cases of the trunk
+
+Each test of the JavaScript files that the recorded answers do not cover, and the Rust test that does. A row "answers" is covered by the recorded function.
+
+| JavaScript | Test | Rust |
+| --- | --- | --- |
+| test/audit.test.js | clip cuts to the limit and marks the cut with an ellipsis | `text::clip_answers_as_node`, `text::clip_keeps_the_length` |
+| test/audit.test.js | sanitizeForTerminal escapes bidi marks, zero-width characters and the BOM | `text::sanitize_escapes_bidi_marks_zero_width_characters_and_the_bom` |
+| test/audit.test.js | sanitizeForTerminal escapes with lower-case four digit hex | the same |
+| test/cut-help.test.js | sizeText gives bytes below 1 KiB, one decimal below 10 of a unit, and no decimal from 10 up | `text::size_text_answers_as_node`, `text::size_text_gives_one_decimal_below_10_and_none_from_10_up` |
+| test/json-place.test.js | all from `a mistake on the first line` to `empty containers and nested documents are valid` | `json_place::json_error_place_answers_as_node` |
+| test/json-place.test.js | a text nested 200,000 deep does not throw | `json_place::a_deep_text_does_not_overflow` |
+| test/json-place.test.js | the answer holds numbers only, never text of the file | the type: `Place` holds two numbers |
+| test/json-place.test.js | the place is the written place, and the place that Node gives | `json_place::json_error_place_answers_as_node` |
+| test/json-place.test.js | repeatedKey gives the second place; gives null | `json_place::repeated_key_answers_as_node` |
+| test/json-place.test.js | repeatedKey goes through a text nested 200,000 deep | `json_place::repeated_key_goes_through_deep_and_wide_texts` |
+| test/json-place.test.js | repeatedKey never throws for a text that is not JSON | `json_place::a_text_cut_anywhere_does_not_panic` |
+| test/opening-line.test.js | the late OPENING line | `opening_line::the_late_line_is_shown_after_ms_and_never_after_the_end` |
+| test/opening-line.test.js | the line waits for a question of the terminal | `opening_line::an_open_that_ends_during_a_question_shows_nothing`; the part with the real terminal is for the crate that writes the terminal |
+| test/opening-line.test.js | a timer that fires while a question is open starts again | `opening_line::the_time_of_a_question_does_not_count` |
+| test/opening-line.test.js | the signal of the open | `opening_line::no_line_after_a_stop` |
+| test/opening-line.test.js | now: the line at once | `opening_line::now_shows_at_once_after_a_question_and_never_twice` |
+| test/self.test.js | runEntry inside a program file (three tests) | `self_part::the_part_is_taken_out_of_env`; the running of a part is for the program crate |
+| test/self.test.js | from npm and from the tree; ownFile; runEntry from npm; bin/ksproxy.js | not ported: the Rust program is always the program file and has no script files |
+| test/json-depth.test.js | all | `shared::too_deep_counts_every_object_and_array`, `shared::too_deep_does_not_recurse`; a cycle cannot be written in Rust |
+| test/escaped-forms.test.js | jsonForms, jsonBodyForms | `shared::json_forms_answer_as_node`, `shared::json_forms_only_where_they_differ`; the tests of the kinds are for their parts |
+| test/secret-like.test.js | echoForms | `shared::echo_forms_gives_the_token_the_key_and_the_encodings`; secretLike and the others are of `secret-sources`, not of this file |
+| test/server-change.test.js | serverAddressOf: the address, its host lower-cased | `server_change::a_host_is_written_as_node_writes_it` (a table of Node's URL) |
+| test/server-change.test.js | serverAddressOf: null without uriEnv | `server_change::an_address_is_kept_only_for_a_string_of_postgres_mysql_and_redis` |
+| test/server-change.test.js | serverMoved | `server_change::server_moved_answers_as_node` |
+| test/paths.test.js | expandHome; configDir and inventoryPath; state, session and socket dirs; the logs folder | `paths::functions_of_env_answer_as_node`, `paths::home_and_data_volume` |
+| test/paths.test.js | socketPath; reviewSocketPath, controlSocketPath, askSocketPath; sshBin and kubectlBin | the same, `paths::a_socket_path_that_is_too_long_says_so` |
+| test/paths.test.js | ensureDir; writeFileAtomic (two tests) | `paths::ensure_dir_makes_the_folders_with_mode_0700`, `paths::write_file_atomic_replaces_and_leaves_no_temporary_file` |
+| test/paths-extra.test.js | both | `paths::write_file_atomic_replaces_and_leaves_no_temporary_file`; a `keep` that throws cannot be written in Rust |
+| test/paths.test.js | the agent's side cannot reach the control socket | for the crate of the agent side |
+| test/session.test.js | write then read; readSession is null; liveSession; clearSession | `session::a_session_is_written_and_read` |
+| test/session.test.js | isLive; detects a reused pid; processStartTime | `session::a_session_lives_while_its_process_is_the_same` |
+| test/session-extra.test.js | JSON that is not an object | `session::a_session_is_written_and_read` |
+| test/session-extra.test.js | psEnv; parseLstart | `session::answers_as_node` |
+| test/session-extra.test.js | processStartTime is the same whatever TZ is | `ps_env` gives TZ and `parse_lstart` reads UTC without a time zone of the machine: nothing of the process's TZ is read |
+| test/session-extra.test.js | EPERM; commandLine (two tests); pidGone | `session::a_session_lives_while_its_process_is_the_same`, `session::a_command_line_is_given_whole`, `session::a_pid_is_gone_only_when_no_process_has_it` |
+| test/started.test.js | without a list noted writes nothing; the list of this process | `started::the_list_is_written_only_while_a_program_is_in_it` |
+| test/started.test.js | a list that cannot be written | `started::a_list_that_cannot_be_written_breaks_nothing` |
+| test/started.test.js | endListed | `started::end_kills_what_is_listed` |
+| test/started.test.js | process.exit; Ctrl-C and the signals with no listener; a signal after the last program | `started::the_listed_programs_end_with_the_process`, `started::a_claimed_signal_is_left_to_its_listener` |
+| test/started.test.js | an error that nothing caught | the guard of `open_list` runs while a panic unwinds |
+| test/started.test.js | a signal that another part hears | `started::a_claimed_signal_is_left_to_its_listener`; a signal emitted by hand has no form in Rust |
+| test/started.test.js | the leftovers; two clean-ups at once; taken over before ended; in two lists | `started::leftovers_are_ended_and_said_in_one_line`, `started::a_list_is_taken_over_and_a_program_ended_once` |
+| test/started.test.js | a kubectl proxy and a shared ssh connection | `started::a_program_without_a_group_is_proved_by_its_command_line` |
+| test/started.test.js | live owner; another program now; never the first process or this one | `started::what_is_not_proven_is_left_alone` |
+| test/started.test.js | a helper of a gone leader; SIGTERM ends a leader whose helper stays | `started::a_helper_of_a_gone_leader_is_said_and_not_ended` |
+| test/started.test.js | a broken file, another version, another computer | `started::only_a_list_of_this_version_and_machine_is_taken` |
+| test/started.test.js | born, and where no born can be read | `started::born_speaks_before_the_start_time` |
+| test/started.test.js | a file that cannot be taken over; a helper that ps cannot list; when ps cannot tell; the one that removes the old list has it | not written: they need a folder without write rights (the tests run as root) or a changed PATH or unlink of the whole process |
+| test/started.test.js | run of exec lists the group | `exec` tests |
+| test/started.test.js | tunnel, MCP server, ssh master, kubectl proxies, browser, local target, doctor, portforward, start | for the crates that start those programs |
+| test/exec.test.js | stdout, stderr and the exit code; maxBytes; arguments and no shell; spawn failure; onSpawn | `exec::output_and_the_exit_code_are_captured`, `exec::the_output_is_cut_at_the_limit_and_the_tail_is_kept`, `exec::a_program_that_cannot_start_is_reported`, `exec::on_spawn_gets_the_pid_in_every_mode` |
+| test/exec.test.js | cutOff; times out; the grandchildren (three tests) | `exec::a_held_output_is_left_after_the_grace`, `exec::the_group_of_a_program_ends_with_it` |
+| test/exec-extra.test.js | a spawn that throws; inherit; SIGKILL after the timeout; the grace period | `exec::a_program_that_cannot_start_is_reported`, `exec::a_time_limit_ends_a_program_that_ignores_sigterm`, `exec::a_held_output_is_left_after_the_grace` |
+| test/exec-extra.test.js | a timeout that fires after the process group is gone | not written: needs a program that leaves its group; the loop has one path for it |
+| test/exec-input.test.js | all | `exec::input_is_written_whole_to_a_pipe`, `exec::a_program_that_cannot_start_is_reported` |
+| test/exec-terminal.test.js | all | `exec::with_terminal_the_program_shares_the_group_and_the_streams`, `exec::a_stop_kills_the_program_before_or_during_the_run`, `exec::the_output_is_cut_at_the_limit_and_the_tail_is_kept`; keepStdout has no form: `stdout` is always the bytes |
+| test/rules-id.test.js | canonicalJson; ruleAtOf (two tests); ruleAtPlace | `rules_id::answers_as_node`, `rules_id::keys_are_sorted_as_javascript_sorts_them`, `rules_id::a_decision_names_its_rule`, `rules_id::a_rule_at_names_a_place` |
+| test/rules-id.test.js | rulesId; targetRulesId | not ported yet: they wait for a sha256 package |
+| (review of started and exec) | a started program has no terminal; the end while others start; a signal heard by another or claimed; raw mode | `started::a_listed_program_cannot_reach_the_terminal`, `started::no_program_stays_when_the_end_comes_while_others_start`, `started::a_signal_*`, `started::*raw*`, `started::a_process_in_the_background_of_its_terminal_still_ends` |
