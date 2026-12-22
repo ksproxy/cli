@@ -783,8 +783,14 @@ where
                     return error("Loop count limit exceeded");
                 }
                 self.loop_count += 1;
+                let loopee = make_cat(quantifee);
+                let mut quant = quant;
+                if quant.min > 0 && loopee.matches_only_nothing() {
+                    // One round is as good as all: Node takes it once too, and the count may be in the billions.
+                    (quant.min, quant.max) = (1, Some(1));
+                }
                 result.push(ir::Node::Loop {
-                    loopee: Box::new(make_cat(quantifee)),
+                    loopee: Box::new(loopee),
                     quant,
                     enclosed_groups: start_group..self.group_count,
                 });

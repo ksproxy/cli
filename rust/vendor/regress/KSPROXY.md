@@ -19,6 +19,7 @@ used with the features `utf16` and `prohibit-unsafe`.
 | Without the flag `u`, letter case is that of `toUpperCase` | `(?i:s)` on U+017F |
 | `\b+`, `\B?` and `[\k]` beside a named group are mistakes; names may hold characters outside the first plane | `\b+` |
 | Counts above 2147483647 are that number | `a{3000000000,2999999999}` |
+| A group that never takes a character goes round once, however often it must | `(){2147483647}` |
 | Alternatives form a tree that is halved again and again, and compile in linear time: a list of any length needs no deep stack | 60,000 words |
 | `Regex::from_ucs2`: a pattern of UTF-16 units, with the most groups inside each other as a number of the caller | |
 | `Regex::find_ucs2_within`: the first match, or `OverLimit` when the time is over or the ways to go back to take over 100 MB | `(a+)+$` |
@@ -31,5 +32,5 @@ flag `u`, and the texts of mistakes are the new ones.
 
 - Groups more than the given number deep are refused. Node takes thousands.
 - A pattern with more than 65,535 repeats is refused. Node takes it, and then every match fails.
-- A group that matches nothing and must do so millions of times, `(){2147483647}`, runs into the limit. Node sees at once that
-  nothing changes.
+- A part that may match nothing, but could take a character, and must go round billions of times, `(?:x?){3000000000,}`, runs
+  into the limit. Node answers no.

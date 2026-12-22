@@ -71,6 +71,20 @@ fn counts_past_the_largest_are_one_number() {
 }
 
 #[test]
+fn a_group_that_matches_nothing_goes_round_once() {
+    assert!(whole("(){2147483648,}<", "<"));
+    assert!(whole("((?:b){0}){3000000000,}a", "a"));
+    assert!(whole("(?:(?=a)|^|\\b){2147483647}a", "a"));
+    assert!(!whole("(?:(?!a)){2147483647}a", "a"));
+    let re = read("^(?:(b)|(){3000000000,}a)$").unwrap();
+    let found = re.find_from_ucs2(&units("a"), 0).next().unwrap();
+    assert_eq!(
+        found.groups().collect::<Vec<_>>(),
+        [Some(0..1), None, Some(0..0)]
+    );
+}
+
+#[test]
 fn groups_are_at_most_so_deep() {
     let deep = |n: usize| format!("{}a{}", "(".repeat(n), ")".repeat(n));
     let read = |n: usize| {

@@ -162,6 +162,23 @@ impl Node {
         }
     }
 
+    /// \return whether a match of this node never takes a character.
+    pub fn matches_only_nothing(&self) -> bool {
+        match self {
+            Node::Empty
+            | Node::Anchor { .. }
+            | Node::WordBoundary { .. }
+            | Node::LookaroundAssertion { .. } => true,
+            Node::Cat(nodes) => nodes.iter().all(Node::matches_only_nothing),
+            Node::Alt(left, right) => left.matches_only_nothing() && right.matches_only_nothing(),
+            Node::CaptureGroup { contents, .. } => contents.matches_only_nothing(),
+            Node::Loop { loopee, quant, .. } => {
+                quant.max == Some(0) || loopee.matches_only_nothing()
+            }
+            _ => false,
+        }
+    }
+
     /// \return true if this node will always fail to match.
     /// Note this is different than matching the empty string.
     /// For example, an empty bracket /[]/ tries to match one char
