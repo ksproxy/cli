@@ -236,7 +236,7 @@ impl Kind for Fake {
     fn validate(&self, entry: &Object, _place: &str, _ctx: &mut ValidateCtx<'_>) -> checks::Checked<Object> {
         Ok(entry.clone())
     }
-    fn opening_message(&self, _target: &Object) -> String {
+    fn opening_message(&self, _target: &Object, _extra_ca_bundle: Option<&str>) -> String {
         String::new()
     }
     fn open<'a>(&'a self, target: &'a Object, _ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {

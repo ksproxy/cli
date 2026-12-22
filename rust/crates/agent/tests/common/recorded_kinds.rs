@@ -68,8 +68,8 @@ impl Kind for Recorded {
     fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> checks::Checked<Object> {
         self.inner.validate(entry, place, ctx)
     }
-    fn opening_message(&self, target: &Object) -> String {
-        self.inner.opening_message(target)
+    fn opening_message(&self, target: &Object, extra_ca_bundle: Option<&str>) -> String {
+        self.inner.opening_message(target, extra_ca_bundle)
     }
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
         self.inner.open(target, ctx)
