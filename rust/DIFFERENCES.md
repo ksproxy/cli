@@ -89,3 +89,6 @@ A target name over 64 UTF-16 units is cut for the answer and the log. When the c
 ## rulesVersion in the log
 
 Until the SHA-256 package is there, a `call` and `call_start` entry has no `rulesVersion`. `ruleAt` is there. Nothing decides from either.
+## A `decide` that throws
+
+Where `decide` of a kind throws, as on a session file that was edited, Node gives the agent `internal error: ...` for a kind that is not brokered and writes no line in the log. Rust refuses the call, with a line in the log. This holds for every kind.

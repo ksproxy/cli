@@ -70,6 +70,14 @@ pub type Say = Arc<dyn Fn(&str, bool) + Send + Sync>;
 /// A function that takes one text: an address to open, or a reason.
 pub type Hook = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// Ends when `stop` turns true, at once when it is true already. A sender that is gone without having said true is no
+/// stop: the wait then never ends, so put it beside the work in `select!`.
+pub async fn stopped(mut stop: Stop) {
+    if stop.wait_for(|stop| *stop).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
 /// What `decide` of a kind answers: the answer of the rules, and what the kind keeps for `command` or `perform`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decided {
@@ -932,6 +940,8 @@ pub struct PlaceFile<'a> {
 /// The way from `ksproxy mcp` to the running session (`askCall` of src/broker.js, `askReview` of src/review.js):
 /// written by the part wire, used by the part agent. Neither fails: what went wrong is the answer.
 pub trait SessionLink: Send + Sync {
+    /// **Always await it to its end:** never race it, never drop it. A call that is dropped before its GO is run by nobody
+    /// and written in no log. To end the wait, use `CallOptions::leave`.
     fn call<'a>(
         &'a self,
         socket: &'a str,
@@ -939,14 +949,49 @@ pub trait SessionLink: Send + Sync {
         wait: Duration,
         options: CallOptions<'a>,
     ) -> Boxed<'a, CallAnswer>;
-    /// `leave` ends the wait at once.
+
+    /// Asks the reviewer; `wait` is `REVIEW_WAIT` where the caller has no other. `leave` ends it as that of a call,
+    /// without an approval.
     fn review<'a>(
         &'a self,
         socket: &'a str,
         subject: &'a Value,
         wait: Duration,
         leave: Option<Stop>,
-    ) -> Boxed<'a, Value>;
+    ) -> Boxed<'a, Reviewed>;
+}
+
+/// How long a review is waited for.
+pub const REVIEW_WAIT: Duration = Duration::from_millis(70_000);
+
+/// What a review gave. Only `Approved` lets a call run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reviewed {
+    Approved {
+        certainty: Certainty,
+        reason: String,
+    },
+    /// Refused, or no review could be had.
+    Not {
+        short: String,
+    },
+}
+
+/// How sure the reviewer is of an approval.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Certainty {
+    Sure,
+    Likely,
+}
+
+impl Certainty {
+    /// The word of the JavaScript, as the log records it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Certainty::Sure => "sure",
+            Certainty::Likely => "likely",
+        }
+    }
 }
 
 /// The options of one call.
@@ -956,7 +1001,8 @@ pub struct CallOptions<'a> {
     pub word: Option<&'a str>,
     /// The session acknowledges a call (`session.json` says `callGo`).
     pub acks: bool,
-    /// Of a caller that is about to end: it ends the wait at once, as a session that does not answer.
+    /// Of a caller that is about to end: it ends the wait at once, as a session that does not answer. True already:
+    /// nothing is sent. Wait for it with `stopped`: a sender that is gone is no stop.
     pub leave: Option<Stop>,
 }
 
@@ -1168,6 +1214,24 @@ mod tests {
             written(&ssh),
             r#"{"allowed":true,"rule":"ls","command":"ls","prefix":"sudo","run":{"a":1}}"#
         );
+    }
+
+    // A stop that is there already ends a wait at once; a sender that is gone is no stop.
+    #[tokio::test]
+    async fn a_wait_ends_only_for_a_stop() {
+        let soon = |stop: Stop| tokio::time::timeout(Duration::from_millis(50), stopped(stop));
+        let (send, stop) = watch::channel(true);
+        assert!(soon(stop.clone()).await.is_ok());
+        drop(send);
+        assert!(soon(stop).await.is_ok());
+        let (send, stop) = watch::channel(false);
+        assert!(soon(stop.clone()).await.is_err());
+        drop(send);
+        assert!(soon(stop).await.is_err());
+        let (send, stop) = watch::channel(false);
+        let wait = tokio::spawn(stopped(stop));
+        send.send(true).unwrap();
+        wait.await.unwrap();
     }
 
     #[test]
