@@ -170,7 +170,7 @@ pub fn clear_session(dir: &str) -> io::Result<()> {
 }
 
 // A `ps` with the PATH of this process.
-fn ps(args: &[&str]) -> Option<(Option<i32>, Vec<u8>)> {
+pub(crate) fn ps(args: &[&str]) -> Option<(Option<i32>, Vec<u8>)> {
     let path = std::env::var("PATH").ok();
     let env: Env = path.into_iter().map(|path| ("PATH".into(), path)).collect();
     exec::run_sync("ps", args, &ps_env(&env), PS_LIMIT)
