@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- With a `TZ` that is not the time zone of the machine, the start time of a process was read wrong by the difference, so a running `ksproxy start` could be taken for one that is gone.
-
 ## [0.24.0] - 2026-12-22
 
 ### Added
@@ -33,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a `command` and a `kubernetes` target, a word with a part in `/proc`, `/dev/fd` (also `/dev/stdin`) or `/sys` is refused unless a rule writes it (not the words after `--` of `kubectl exec`, `run` and `debug`, which name files in the container): under the rule `*`, `cat /proc/meminfo` needs a rule that writes `/proc/meminfo`. A path is read after its links, and a `file:` URL as its path. A word that holds too many paths to check is refused.
 - The password values of a Kafka client file (`clientConfig`) are hidden in what a call returns, whatever its source, the old field included. The file is read as a Java `.properties` file.
 - A command of `secrets` that is stopped or runs out of time ends every program it started, as a `bash` source does.
+
+### Fixed
+
+- The start time of a program is read right when `TZ` is set to another zone than the system's.
 
 ## [0.23.0] - 2026-12-21
 

@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { parseLstart, psEnv } from './session.js';
 
 // The last size bytes written to it, in one buffer of that size: write(chunk) adds a chunk, bytes() gives them in order.
 function lastBytes(size) {
@@ -29,7 +30,7 @@ const END_TURNS = 5;
 // ps of busybox has no lstart, and is asked again without it.
 function listPrograms(ps) {
   const ask = (columns) => spawnSync(ps, ['-A', ...columns.flatMap((column) => ['-o', `${column}=`])], {
-    encoding: 'utf8', env: { PATH: process.env.PATH, LC_ALL: 'C', TZ: 'UTC' }, timeout: 2000, maxBuffer: 16 * 1024 * 1024,
+    encoding: 'utf8', env: psEnv(), timeout: 2000, maxBuffer: 16 * 1024 * 1024,
   });
   let out = ask(['pid', 'ppid', 'lstart']);
   // status is null when ps could not start or took too long: it is not asked again then.
@@ -37,7 +38,7 @@ function listPrograms(ps) {
   if (out.status !== 0) return null;
   const rows = out.stdout.trim().split('\n').map((line) => {
     const [pid, parent, ...start] = line.trim().split(/\s+/);
-    return { pid: Number(pid), parent: Number(parent), start: Date.parse(`${start.join(' ')} UTC`) };
+    return { pid: Number(pid), parent: Number(parent), start: parseLstart(start.join(' ')) ?? NaN };
   });
   const own = rows.find((row) => row.pid === process.pid)?.start ?? NaN;
   return rows.map((row) => ({ ...row, start: row.start - own }));

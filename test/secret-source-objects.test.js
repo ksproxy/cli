@@ -424,6 +424,23 @@ test('programsBelow: a ps without lstart is asked again without it, and any star
   }
 });
 
+test('programsBelow: ps runs in UTC whatever TZ is, as the start of a process is read', { timeout: 20000 }, async () => {
+  const child = spawn('sleep', ['300'], { stdio: 'ignore' });
+  const before = process.env.TZ;
+  try {
+    process.env.TZ = 'Etc/GMT-14';
+    await withPs('[ "$TZ" = UTC0 ] || exit 1\nexec "$REAL" "$@"', async () => {
+      const start = programsBelow(new Map([[child.pid, NaN]])).get(child.pid);
+      // In milliseconds after the start of this process; ps gives whole seconds.
+      assert.ok(start >= -2000 && start <= process.uptime() * 1000 + 2000, `${start}`);
+    });
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+    child.kill('SIGKILL');
+  }
+});
+
 // The second program ignores SIGTERM. ps works for the first list only, or gives every later start an hour on.
 for (const [how, later] of [['fails', 'exit 1'], ['sees another clock', '"$REAL" "$@" | sed "s/ \\([0-9][0-9]*\\)\\(:[0-9][0-9]:\\)/ 23\\2/"']]) {
   test(`bash on the terminal: a listed program ends also when ps ${how} later`, { timeout: 30000 }, async () => {

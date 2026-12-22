@@ -36,8 +36,8 @@ test('readSession is null when the file holds JSON that is not an object', () =>
 });
 
 test('psEnv keeps the given PATH and falls back to the system directories without one', () => {
-  assert.deepEqual(psEnv({ PATH: '/opt/x' }), { PATH: '/opt/x', LC_ALL: 'C', TZ: 'UTC' });
-  assert.deepEqual(psEnv({}), { PATH: '/bin:/usr/bin', LC_ALL: 'C', TZ: 'UTC' });
+  assert.deepEqual(psEnv({ PATH: '/opt/x' }), { PATH: '/opt/x', LC_ALL: 'C', TZ: 'UTC0' });
+  assert.deepEqual(psEnv({}), { PATH: '/bin:/usr/bin', LC_ALL: 'C', TZ: 'UTC0' });
   assert.equal(psEnv().LC_ALL, 'C');
 });
 

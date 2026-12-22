@@ -4491,7 +4491,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    P1["listPrograms: ps -A with pid, ppid and lstart"] --> P2{"how did it end?"}
+    P1["listPrograms: ps -A with pid, ppid and lstart, with psEnv"] --> P2{"how did it end?"}
     P2 -->|"another exit code: a ps without lstart, such as that of busybox"| P3["ps -A with pid and ppid: no start is known"]
     P2 -->|"it could not start, or took over 2 s"| P4["null"]
     P3 -->|"fails"| P4
@@ -10553,7 +10553,7 @@ flowchart TD
     P5 --> P6{"Date.parse of the trimmed text, read as UTC, is a number?"}
     P6 -->|"yes"| P7["milliseconds"]
     P6 -->|"no"| P4
-    E1["psEnv"] --> E2["PATH from the environment, or /bin:/usr/bin, LC_ALL C and TZ UTC"]
+    E1["psEnv"] --> E2["PATH from the environment, or /bin:/usr/bin, LC_ALL C and TZ UTC0"]
 ```
 
 ### Reading and writing session.json
