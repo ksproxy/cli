@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { main } from '../src/cli.js';
+import { authProblem } from '../src/kinds/engines/http.js';
+import { secretSources } from '../src/secret-sources.js';
 import { sizeOf } from '../src/secrets-cli.js';
 import { vaultAccess } from '../src/vault-access.js';
 import { tempDir } from './temp.js';
@@ -240,4 +242,34 @@ test('the usage text of ksproxy names --from-file', async () => {
   const proc = fakeProcess();
   assert.equal(await main(['--help'], {}, { process: proc }), 0);
   assert.match(proc.stdout.text, /\n {2}secrets set NAME --from-file PATH {9}remember the content of the file PATH for NAME\n/);
+});
+
+// What an old field, such as passwordEnv or bearerEnv, gets for a name that the store holds.
+const oldField = (env, name) => secretSources({
+  held: new Map(), commands: {}, commandEnv: {}, vault: vaultOf(env, ['pw']), terminal: terminalOf(), ask: false,
+}).lookup(name, 'web1');
+
+test('an old field gets a value stored by --from-file without one final line end, and the store keeps the file', async () => {
+  for (const [content, value] of [['made-up-7q\n', 'made-up-7q'], ['made-up-7q\r\n', 'made-up-7q'], ['made-up-7q\n\n', 'made-up-7q\n'], ['made-up-7q', 'made-up-7q']]) {
+    const { env, read } = await store(content);
+    assert.equal(read.value, content);
+    assert.deepEqual(await oldField(env, NAME), { value, from: 'store' }, JSON.stringify(content));
+  }
+});
+
+test('a passwordEnv and a bearerEnv work with a token file that ends with a line end', async () => {
+  const { dir, env } = setup();
+  const file = path.join(dir, 'token');
+  fs.writeFileSync(file, 'made-up-token-7q\n');
+  for (const [name, answers] of [['WEB1_PASSWORD', ['pw', 'pw']], ['SHOP_TOKEN', ['pw']]]) {
+    assert.equal((await cli(['set', name, '--from-file', file], env, { vault: vaultOf(env, answers) })).code, 0);
+    assert.equal((await oldField(env, name)).value, 'made-up-token-7q');
+  }
+  const got = await oldField(env, 'SHOP_TOKEN');
+  assert.equal(authProblem({ bearerEnv: 'SHOP_TOKEN' }, { SHOP_TOKEN: got.value }), null);
+});
+
+test('an old field says that a stored line end alone is empty', async () => {
+  const { env } = await store('\n');
+  assert.deepEqual(await oldField(env, NAME), { error: `${NAME} is empty; replace it with ksproxy secrets set ${NAME}` });
 });

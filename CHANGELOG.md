@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`env` of a `command` target and of a local `mcp` server** takes such an object for a variable.
 - `kubeconfig`, `identityFile` and `clientConfig` take `"from": "file"` only, for now.
 - A `file` named as the source of a value is one that no local target may reach.
-- **`ksproxy secrets set NAME --from-file PATH`** remembers the content of a file, up to 64 KiB of text, as it is. `ksproxy secrets` shows a value of more than one line by its size.
+- **`ksproxy secrets set NAME --from-file PATH`** remembers the content of a file, up to 64 KiB of text, as it is. `ksproxy secrets` shows a value of more than one line by its size. A value from the store loses one final line end where it is used, in the old fields too.
 
 ### Changed
 

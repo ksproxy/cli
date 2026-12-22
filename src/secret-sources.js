@@ -164,12 +164,14 @@ export function secretSources({
     return got.unasked ? { error, unasked: true } : { error };
   }
 
-  // The four sources of an old field, in order.
+  // The four sources of an old field, in order. A value from the store loses one final line end, as a source object's
+  // does (usable): secrets set --from-file keeps the file whole.
   async function find(name, about, entry) {
     const value = held.get(name);
     if (value) return { value, from: 'env' };
     if (Object.hasOwn(commands, name)) return fromCommand(name, commands[name].command, 'command', notSet(name));
-    return storeOrQuestion(name, about, entry, notSet(name).error);
+    const got = await storeOrQuestion(name, about, entry, notSet(name).error);
+    return got.from === 'store' ? usable(Buffer.from(got.value), 'store', name, `; replace it with ksproxy secrets set ${name}`) : got;
   }
 
   // The one source of a source object. A variable that is set but empty is not set.

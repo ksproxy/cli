@@ -14404,7 +14404,7 @@ flowchart TD
     L27 --> L10["vault read of secret and the name, outside the lock"]
     L10 -->|"an error: locked or damaged"| L11["ERROR: the text of the store, nothing asked"]
     L10 -->|"a value"| L20{"a text that is not empty?"}
-    L20 -->|"yes"| L12["OK: the value, from store; the written date of the item is kept beside the entry for origins"]
+    L20 -->|"yes"| L12["OK: the value, from store; the written date of the item is kept beside the entry for origins.<br/>For lookup it goes on to: lookup, a stored value of an old field"]
     L20 -->|"no"| L21["ERROR: NAME: the remembered value cannot be read,<br/>replace it with ksproxy secrets set NAME. Nothing asked"]
     L10 -->|"missing"| L13{"ask and terminal canAsk?"}
     L13 -->|"no"| L28["ERROR: NAME is not set, marked unasked when no stop was asked: nothing could ask, so a key alone may be tried"]
@@ -14413,6 +14413,18 @@ flowchart TD
     L16 -->|"no"| L17["ask: LABEL NAME for ABOUT, hidden, Enter to skip"]
     L17 -->|"cancelled or empty"| L14
     L17 -->|"a value"| L18["OK: the value, from typed"]
+```
+
+#### lookup, a stored value of an old field
+
+`secrets set --from-file` keeps a file whole, its last line end too. An old field gets the value without one final line end, as a source object does. The store is not changed.
+
+```mermaid
+flowchart TD
+    E1["comes from: lookup, the store and the question, a value from store"] --> E2["usable of its bytes: one final LF or CR LF is taken off"]
+    E2 --> E3{"empty now, more than 64 KiB, a NUL or not UTF-8?"}
+    E3 -->|"yes"| E4["ERROR: NAME is empty, or holds that,<br/>replace it with ksproxy secrets set NAME"]
+    E3 -->|"no"| E5["OK: the value, from store"]
 ```
 
 ### remember and clear
