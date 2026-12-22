@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`install.sh` installs ksproxy without Node.js**: `curl -fsSL https://ksproxy.github.io/cli/install.sh | sh` takes the program file of the newest release, or of `KSPROXY_VERSION`, checks it against `SHA256SUMS`, and puts `ksproxy` in `~/.local/bin`, or `KSPROXY_INSTALL_DIR`. It changes no shell file.
+
 ## [0.24.0] - 2026-12-22
 
 ### Added
