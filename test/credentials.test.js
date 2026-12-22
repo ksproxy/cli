@@ -696,3 +696,21 @@ test('lines that start with many blanks are found fast, and still hidden, with a
   const short = 'first-line-of-a-key\n          }\n            \n';
   assert.equal(hideSecrets('x          } y            z', [short]), 'x[hidden] y            z');
 });
+
+test('an old field and credentials that name one variable for the two keys of one login are refused', () => {
+  const mixed = (kind, entry, first, second, what) => assert.throws(() => load({ [kind]: [entry] }), {
+    message: `${kind} "t": ${first} and ${second} use the same ${what}; each needs a source of its own`,
+  });
+  mixed('rabbitmq', service('t', { userEnv: 'X', credentials: { password: fromEnv('X') } }), 'userEnv', 'credentials.password', 'variable');
+  mixed('elasticsearch', service('t', { passwordEnv: 'X', credentials: { user: secret('X') } }), 'credentials.user', 'passwordEnv', 'secret');
+  mixed('redis', {
+    name: 't', host: 'db1', allow: ['get'], userEnv: 'X', credentials: { password: secret('X') },
+  }, 'userEnv', 'credentials.password', 'secret');
+  mixed('postgres', sql('t', { user: undefined, uriEnv: 'X', credentials: { password: secret('X') } }), 'uriEnv', 'credentials.password', 'secret');
+  mixed('mcp', {
+    name: 't', url: 'https://web1.example.com/mcp', login: 'basic', allow: ['a'], userEnv: 'X', credentials: { token: fromEnv('X') },
+  }, 'userEnv', 'credentials.token', 'variable');
+  // Two names are two, and old fields alone keep their rules.
+  assert.equal(load({ rabbitmq: [service('t', { userEnv: 'A', credentials: { password: secret('B') } })] }).rabbitmq.length, 1);
+  assert.equal(load({ rabbitmq: [service('t', { userEnv: 'X', passwordEnv: 'X' })] }).rabbitmq.length, 1);
+});

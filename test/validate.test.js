@@ -557,3 +557,18 @@ test('validate: a value that a kind refuses is named with its key', async () => 
   assert.match(got[2], /^rds cache FAIL uri: env URI does not hold a connection string/);
   assert.equal(r.out.includes('MARK'), false);
 });
+
+test('validate: an old field and credentials with one variable for user and password is the FAIL of start', async () => {
+  const w = world({
+    default: {
+      targets: {
+        rabbitmq: [{
+          name: 'queue', url: 'https://mq.example.com:15671', allow: ['GET /api/overview'], userEnv: 'X', credentials: { password: fromEnv('X') },
+        }],
+      },
+    },
+  });
+  const r = await run(w);
+  assert.equal(lines(r.out)[0], '-- inventory FAIL rabbitmq "queue": userEnv and credentials.password use the same variable; each needs a source of its own');
+  assert.equal(r.code, 1);
+});

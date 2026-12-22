@@ -43,6 +43,10 @@ const PAIRS = [['user', 'password'], ['user', 'token'], ['uri', 'password'], ['u
 const SOURCE_WORDS = {
   secret: 'secret', env: 'variable', file: 'file', bash: 'bash line',
 };
+// The old field of each part of a login that names a variable.
+const OLD_PARTS = {
+  user: 'userEnv', password: 'passwordEnv', uri: 'uriEnv', token: 'tokenEnv',
+};
 // The kinds whose user field holds a plain user name.
 const PLAIN_USER_KINDS = ['postgres', 'mysql'];
 // The names of a target and a route that hold the name of a variable, by the field of the entry that was written.
@@ -324,13 +328,28 @@ export function credentialRefs(commands = {}) {
     if (ENV_KINDS.includes(kind) && isObject(entry.env)) takeEnv();
     oneSourceEach();
 
-    // Refuses one source for the two keys of one login of the entry's own credentials.
+    // What gives one part of the entry's own login: a source of credentials, { name, source, variable }, variable the
+    // name of a secret or env source, or an old field, { name, variable }; undefined when the entry writes neither.
+    function partOf(key) {
+      const source = written.find((item) => !item.tunnel && item.key === key)?.source;
+      if (source !== undefined) {
+        return { name: `credentials.${key}`, source, variable: ['secret', 'env'].includes(source.from) ? source.key : undefined };
+      }
+      const field = OLD_PARTS[key];
+      return typeof raw[field] === 'string' ? { name: field, variable: raw[field] } : undefined;
+    }
+
+    // Refuses one source for the two parts of one login, when at least one of them is written in credentials: two equal
+    // sources, or a secret or env source with the variable of an old field. Two old fields keep the rules of their kind.
     function oneSourceEach() {
-      for (const [first, second] of PAIRS) {
-        const [one, other] = [first, second].map((key) => written.find((item) => !item.tunnel && item.key === key)?.source);
-        if (one !== undefined && JSON.stringify(one) === JSON.stringify(other)) {
-          throw new InventoryError(`${where}: credentials.${first} and credentials.${second} use the same ${SOURCE_WORDS[one.from]}; each needs a source of its own`);
-        }
+      for (const pair of PAIRS) {
+        const [one, other] = pair.map(partOf);
+        const [given, beside] = one?.source === undefined ? [other, one] : [one, other];
+        if (given?.source === undefined || beside === undefined) continue;
+        const same = beside.source === undefined
+          ? beside.variable === given.variable
+          : JSON.stringify(given.source) === JSON.stringify(beside.source);
+        if (same) throw new InventoryError(`${where}: ${one.name} and ${other.name} use the same ${SOURCE_WORDS[given.source.from]}; each needs a source of its own`);
       }
     }
 
