@@ -1,0 +1,30 @@
+// Gives the values of the recorded lines that change from run to run fixed ones, and writes all lines once, sorted,
+// into one file, so that the replay reads the same file after two recordings. Usage: rename.mjs RECORDED-DIR OUT-FILE
+import fs from 'node:fs';
+import path from 'node:path';
+
+const [from, to] = process.argv.slice(2);
+
+// A folder of mkdtemp: its prefix, then six letters and digits picked at random.
+const TEMP = /\/tmp\/(ksp?(?:-[a-z0-9]+)*-)([A-Za-z0-9]{6})(?![A-Za-z0-9_])/g;
+
+const lines = fs.readdirSync(from).flatMap((file) => fs.readFileSync(path.join(from, file), 'utf8').split('\n').filter(Boolean));
+
+// The names are collected from all lines first: a line may hold the name of a folder without /tmp/ before it.
+const temps = new Set(lines.flatMap((line) => [...line.matchAll(TEMP)].map((x) => x[1] + x[2])));
+const NAME = /(?<![A-Za-z0-9])ksp?(?:-[a-z0-9]+)*-[A-Za-z0-9]{6}(?![A-Za-z0-9_])/g;
+
+// The folders of one line are numbered as they appear, so that two different ones stay different. A new name is as long
+// as the old one, so that a text that was cut at a length is still cut at the same place.
+function rename(line) {
+  const given = new Map();
+  return line.replace(NAME, (name) => {
+    if (!temps.has(name)) return name;
+    if (!given.has(name)) given.set(name, `${name.slice(0, -6)}tmp${String(given.size + 1).padStart(3, '0')}`);
+    return given.get(name);
+  });
+}
+
+const all = [...new Set(lines.map(rename))].sort();
+fs.writeFileSync(to, `${all.join('\n')}\n`);
+console.log(`lines ${lines.length}, after renaming ${all.length}, temporary folders ${temps.size}`);
