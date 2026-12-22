@@ -16,3 +16,7 @@ JavaScript text can hold half of a pair (`"\ud800"`); Rust text cannot, and `ser
 ## A local target without a folder
 
 A target whose `cwd` is missing or empty allows no word: `the argument a.txt points outside this target's folder`. Node takes the folder that ksproxy runs in for an empty `cwd`. The inventory never gives such a target.
+
+## The words for a program that cannot be run with such an argument
+
+An argument or a path that holds the byte 0 cannot be handed to a program. Node and Rust both refuse it and report that the program did not start, with other words. Example: Node `The argument 'args[1]' must be a string without null bytes. Received ...` (which repeats the argument), Rust `spawn /bin/echo nul byte found in provided data`.
