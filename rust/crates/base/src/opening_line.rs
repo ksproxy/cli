@@ -99,6 +99,7 @@ enum Phase {
 }
 
 impl Notice {
+    /// The value with nothing set, or made from what is given.
     pub fn new(
         show: Box<dyn Fn() + Send + Sync>,
         ms: u64,

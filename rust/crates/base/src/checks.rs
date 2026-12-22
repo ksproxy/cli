@@ -33,18 +33,19 @@ pub const LOADER_PREFIXES: [&str; 2] = ["LD_", "DYLD_"];
 
 /// The output limit of a target, in KiB per stream: the default, and the most `maxOutputKiB` may set.
 pub const DEFAULT_OUTPUT_KIB: u64 = 256;
+/// The most `maxOutputKiB` may set.
 pub const MAX_OUTPUT_KIB: u64 = 4096;
 /// The end of a stream that a cut answer also shows when the whole stream was read, in KiB.
 pub const END_PART_KIB: u64 = 16;
 
-/// /^[A-Za-z0-9][A-Za-z0-9._@-]*$/: a host.
+/// A host: `^[A-Za-z0-9][A-Za-z0-9._@-]*$`.
 pub fn is_host(value: &str) -> bool {
     let mut bytes = value.bytes();
     let first = bytes.next().is_some_and(|b| b.is_ascii_alphanumeric());
     first && bytes.all(|b| b.is_ascii_alphanumeric() || b"._@-".contains(&b))
 }
 
-/// /^[a-z0-9][a-z0-9-]{0,30}$/: the name of a target.
+/// The name of a target: `^[a-z0-9][a-z0-9-]{0,30}$`.
 pub fn is_target_name(value: &str) -> bool {
     let lower = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
     let mut bytes = value.bytes();
@@ -84,6 +85,7 @@ pub fn check_secret_variable(value: &Value, at: &str, holds: &str) -> Checked<St
     Ok(name.into())
 }
 
+/// Refuses a key that is not in the list.
 pub fn check_keys(object: &Object, allowed: &[&str], place: &str) -> Checked<()> {
     match object.keys().find(|key| !allowed.contains(&key.as_str())) {
         Some(key) => Err(InventoryError(format!("{place}: unknown key \"{key}\""))),
@@ -91,12 +93,14 @@ pub fn check_keys(object: &Object, allowed: &[&str], place: &str) -> Checked<()>
     }
 }
 
+/// The error of a port that two entries name.
 pub fn port_used(place: &str, port: u16) -> InventoryError {
     InventoryError(format!(
         "{place}: port {port} is already used elsewhere in the inventory"
     ))
 }
 
+/// A port from 1024 to 65535 that no other entry names; it is added to `seen`.
 pub fn check_port(value: &Value, place: &str, seen: &mut BTreeSet<u16>) -> Checked<u16> {
     let port = value
         .as_u64()
@@ -113,6 +117,7 @@ pub fn check_port(value: &Value, place: &str, seen: &mut BTreeSet<u16>) -> Check
     Ok(port)
 }
 
+/// A host name, never one that starts with "-".
 pub fn check_host(value: &Value, place: &str) -> Checked<String> {
     match value.as_str().filter(|host| is_host(host)) {
         Some(host) => Ok(host.into()),

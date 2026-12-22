@@ -166,6 +166,7 @@ pub fn open_list(env: &Env) -> Result<Guard, String> {
     Ok(Guard)
 }
 
+/// Ends what is listed when it is dropped.
 pub struct Guard;
 
 impl Drop for Guard {
@@ -243,6 +244,7 @@ pub fn end_listed() {
 pub struct RawMode(());
 
 impl RawMode {
+    /// Sets raw mode; the guard takes it back.
     pub fn enter(fd: RawFd) -> io::Result<RawMode> {
         // SAFETY: termios is a plain C struct that tcgetattr fills; all zeros is a value of it.
         let mut before: libc::termios = unsafe { std::mem::zeroed() };
@@ -300,6 +302,7 @@ pub struct Claim;
 static CLAIMS: AtomicUsize = AtomicUsize::new(0);
 
 impl Claim {
+    /// Claims the stop signals while the guard lives.
     pub fn new() -> Claim {
         CLAIMS.fetch_add(1, Ordering::SeqCst);
         Claim

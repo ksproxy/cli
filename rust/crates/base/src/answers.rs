@@ -16,6 +16,7 @@ pub struct Thrown {
 }
 
 impl Thrown {
+    /// An error with its short text.
     pub fn with_short(message: impl Into<String>, short: impl Into<String>) -> Self {
         Thrown {
             message: message.into(),
@@ -128,6 +129,7 @@ pub fn undefined() -> Value {
     json!({"$": "undefined"})
 }
 
+/// Whether a recorded value is `undefined`.
 pub fn is_undefined(value: &Value) -> bool {
     value["$"] == "undefined"
 }

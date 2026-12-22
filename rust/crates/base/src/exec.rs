@@ -171,6 +171,7 @@ pub struct Options<'a> {
 }
 
 impl<'a> Options<'a> {
+    /// The defaults of `run`.
     pub fn new(env: &'a Env) -> Self {
         Options {
             env,

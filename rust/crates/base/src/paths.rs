@@ -6,11 +6,15 @@ use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
+/// The variable that names the project of a command.
 pub const PROJECT_KEY: &str = "KSPROXY_PROJECT";
+/// The message for a project name that breaks the rule.
 pub const PROJECT_RULE: &str = "--project: a project name is 1 to 24 characters: lower-case letters, digits, \"-\" and \"_\", starting with a letter or a digit";
 /// The name that means the default inventory wherever --project is taken: it is never the name of a project.
 pub const PROJECT_DEFAULT: &str = "default";
+/// The file of the review socket.
 pub const REVIEW_SOCKET_NAME: &str = "review-sock";
+/// The file of the call socket.
 pub const CALL_SOCKET_NAME: &str = "call-sock";
 /// The private socket of the owner's own commands to the running `ksproxy start`; the agent's side never uses it.
 pub const CONTROL_SOCKET_NAME: &str = "ctl-sock";
@@ -27,6 +31,7 @@ const SSH_MASTERS: [&str; 3] = ["ssh", "tun", "tnl"];
 /// `process.platform` of the machine this runs on.
 pub const PLATFORM: &str = if cfg!(target_os = "macos") { "darwin" } else { "linux" };
 
+/// Whether file names of the platform differ only by case.
 pub fn is_case_insensitive(platform: &str) -> bool {
     matches!(platform, "darwin" | "win32")
 }
@@ -48,6 +53,7 @@ pub fn home_dir() -> Result<String, String> {
         .ok_or_else(|| "A system error occurred: uv_os_homedir returned ENOENT (no such file or directory)".into())
 }
 
+/// A leading `~` or `~/` as the home folder.
 pub fn expand_home(p: &str) -> Result<String, String> {
     Ok(match p.strip_prefix("~/") {
         Some(rest) => path::join(&[&home_dir()?, rest]),
@@ -56,6 +62,7 @@ pub fn expand_home(p: &str) -> Result<String, String> {
     })
 }
 
+/// The folder of the inventory.
 pub fn config_dir(env: &Env) -> Result<String, String> {
     if let Some(dir) = set(env, "KSPROXY_CONFIG_DIR") {
         return Ok(dir.into());
@@ -101,10 +108,12 @@ pub fn with_project(env: &Env, name: Option<&str>) -> Env {
     out
 }
 
+/// The folder of the inventories of the projects.
 pub fn projects_dir(env: &Env) -> Result<String, String> {
     Ok(path::join(&[&config_dir(env)?, "projects"]))
 }
 
+/// The inventory of this project, or the default one.
 pub fn inventory_path(env: &Env) -> Result<String, String> {
     Ok(match project_of(env)? {
         None => path::join(&[&config_dir(env)?, "inventory.json"]),
@@ -141,30 +150,37 @@ pub fn state_dir(env: &Env) -> Result<String, String> {
     })
 }
 
+/// `ksproxy init`, for this project.
 pub fn init_command(env: &Env) -> Result<String, String> {
     for_project(env, "ksproxy init")
 }
 
+/// `ksproxy start`, for this project.
 pub fn start_command(env: &Env) -> Result<String, String> {
     for_project(env, "ksproxy start")
 }
 
+/// `ksproxy check`, for this project.
 pub fn check_command(env: &Env) -> Result<String, String> {
     for_project(env, "ksproxy check")
 }
 
+/// The folder of the running session.
 pub fn session_dir(env: &Env) -> Result<String, String> {
     in_state(env, "session")
 }
 
+/// The folder of the logs.
 pub fn log_dir(env: &Env) -> Result<String, String> {
     in_state(env, "logs")
 }
 
+/// The audit log.
 pub fn audit_log_path(env: &Env) -> Result<String, String> {
     Ok(path::join(&[&log_dir(env)?, "audit.log"]))
 }
 
+/// The folder of the sockets.
 pub fn socket_dir(env: &Env) -> Result<String, String> {
     in_state(env, "s")
 }
@@ -191,18 +207,22 @@ pub fn socket_path(kind: &str, name: &str, env: &Env) -> Result<String, String> 
     Ok(socket)
 }
 
+/// The socket of the reviewer.
 pub fn review_socket_path(env: &Env) -> Result<String, String> {
     socket_path("review", "sock", env)
 }
 
+/// The socket of the brokered calls.
 pub fn call_socket_path(env: &Env) -> Result<String, String> {
     socket_path("call", "sock", env)
 }
 
+/// The socket of the owner commands.
 pub fn control_socket_path(env: &Env) -> Result<String, String> {
     socket_path("ctl", "sock", env)
 }
 
+/// The socket of the password helper.
 pub fn ask_socket_path(env: &Env) -> Result<String, String> {
     socket_path("ask", "sock", env)
 }
@@ -212,18 +232,22 @@ fn program(env: &Env, key: &str, name: &str) -> String {
     set(env, key).unwrap_or(name).into()
 }
 
+/// `KSPROXY_SSH` or `ssh`.
 pub fn ssh_bin(env: &Env) -> String {
     program(env, "KSPROXY_SSH", "ssh")
 }
 
+/// `KSPROXY_KUBECTL` or `kubectl`.
 pub fn kubectl_bin(env: &Env) -> String {
     program(env, "KSPROXY_KUBECTL", "kubectl")
 }
 
+/// `KSPROXY_MONGOSH` or `mongosh`.
 pub fn mongosh_bin(env: &Env) -> String {
     program(env, "KSPROXY_MONGOSH", "mongosh")
 }
 
+/// `KSPROXY_PSQL` or `psql`.
 pub fn psql_bin(env: &Env) -> String {
     program(env, "KSPROXY_PSQL", "psql")
 }
@@ -238,10 +262,12 @@ pub fn sqlite3_bin(env: &Env) -> String {
     program(env, "KSPROXY_SQLITE3", "sqlite3")
 }
 
+/// `KSPROXY_SECURITY` or `security` (macOS).
 pub fn security_bin(env: &Env) -> String {
     program(env, "KSPROXY_SECURITY", "security")
 }
 
+/// `KSPROXY_SECRET_TOOL` or `secret-tool` (Linux).
 pub fn secret_tool_bin(env: &Env) -> String {
     program(env, "KSPROXY_SECRET_TOOL", "secret-tool")
 }

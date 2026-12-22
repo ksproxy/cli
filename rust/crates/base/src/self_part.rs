@@ -3,6 +3,7 @@
 
 use crate::Env;
 
+/// The variable that names the part of ksproxy that a process is.
 pub const PART_VARIABLE: &str = "KSPROXY_PART";
 
 /// A part that a process of ksproxy can be in place of the command line.

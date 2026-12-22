@@ -3,12 +3,18 @@
 
 use crate::refs::secret_name_of;
 
+/// How a login ends: the question was not answered.
 pub const NOT_ANSWERED: &str = "the question of ssh was not answered";
+/// How a login ends: a question that cannot be shown.
 pub const CANNOT_SHOW: &str = "ssh asked a question that ksproxy cannot show";
+/// How a login ends: the helper gave no answer.
 pub const HELPER_NO_ANSWER: &str = "the ssh helper gave no answer";
+/// How a login ends: a question and no terminal.
 pub const NO_TERMINAL: &str = "ssh asked a question, and ksproxy start has no terminal";
+/// How a login ends: a question at a reconnect.
 pub const RECONNECT_CANNOT: &str = "ssh asked a question that a reconnect cannot answer";
 
+/// The text for what was refused.
 pub fn refused_text(name: &str) -> String {
     format!("the server refused {name}")
 }

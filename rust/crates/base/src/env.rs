@@ -12,6 +12,7 @@ pub struct Env {
 }
 
 impl Env {
+    /// The value with nothing set, or made from what is given.
     pub fn new() -> Self {
         Self::default()
     }
@@ -33,6 +34,7 @@ impl Env {
         }
     }
 
+    /// The state folder of this run, when it has one of its own.
     pub fn state_folder(&self) -> Option<&str> {
         self.state_folder.as_deref()
     }

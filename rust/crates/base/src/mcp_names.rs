@@ -8,7 +8,9 @@ pub const SESSION_BUDGET: usize = 1024 * 1024;
 /// The file of the session that holds them.
 pub const TOOLS_FILE: &str = "mcp-tools.json";
 
+/// The reason of a refused token.
 pub const TOKEN_REFUSED: &str = "the server refused the token";
+/// The reason of an ended browser login.
 pub const LOGIN_ENDED: &str = "the login ended: log in again";
 /// The closed list of the reasons of a target whose credential the server refused after the open.
 pub const REFUSED_REASONS: [&str; 2] = [TOKEN_REFUSED, LOGIN_ENDED];
