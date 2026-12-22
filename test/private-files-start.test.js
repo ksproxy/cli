@@ -237,3 +237,27 @@ test('reconnect of a cluster opens its forwards again with a kubeconfig from a s
   assert.equal(await stopWith(run), 0);
   assert.equal(fs.existsSync(w.private), false);
 });
+
+test('the password values of a kafka client file given as a path are hidden in the answers', async () => {
+  const w = await world({});
+  const bin = path.join(w.base, 'kafka-bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'kafka-topics'), '#!/bin/sh\necho "Invalid value made-up-client-password for sasl.password"\n', { mode: 0o755 });
+  const file = path.join(w.base, 'client.properties');
+  fs.writeFileSync(file, `${CLIENT}\n`);
+  const target = (name, more) => ({
+    name, bootstrap: 'kafka1:9092', binDir: bin, allow: ['topics --list'], ...more,
+  });
+  fs.writeFileSync(path.join(w.env.KSPROXY_CONFIG_DIR, 'inventory.json'), JSON.stringify({
+    targets: { kafka: [target('new', { credentials: { clientConfig: { from: 'file', key: file } } }), target('old', { clientConfig: file })] },
+  }));
+  const run = launch(w, { all: true });
+  await ready(run);
+  for (const name of ['new', 'old']) {
+    const answer = await askCall(callSocketPath(w.env), {
+      kind: 'kafka', name, input: 'topics --list', timeoutSeconds: 20,
+    }, 30000, 'kafka');
+    assert.match(answer.text, /Invalid value \[hidden\] for sasl\.password/, `${name}: ${answer.text}`);
+  }
+  assert.equal(await stopWith(run), 0);
+});

@@ -6,6 +6,7 @@ import {
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import { isSecretRef } from '../../secret-file.js';
+import { readLimitedFile } from '../../trust.js';
 import {
   InventoryError, absolutePath, checkAllow, checkBlock, checkKeys, checkReview,
 } from '../../checks.js';
@@ -28,6 +29,8 @@ const PROGRAMS = new Map([
   ['broker-api-versions', 'kafka-broker-api-versions'],
 ]);
 const FIRST_WORDS = [...PROGRAMS.keys()].join(', ');
+// The most of a client file that is read for its password values.
+const CLIENT_FILE_MAX_BYTES = 1024 * 1024;
 const HOST_PORT = /^([A-Za-z0-9.][A-Za-z0-9.-]{0,252}):([1-9][0-9]{0,4})$/;
 const MAX_PORT = 65535;
 // The options of the Kafka clients whose value is a server, a file, a configuration or a property. A start of one of
@@ -152,6 +155,17 @@ function propertySecrets(text) {
   });
   const quoted = [...text.matchAll(/(?:password|secret|token)\s*=\s*"([^"]+)"/gi)].map((found) => found[1]);
   return [...values, ...quoted];
+}
+
+// propertySecrets of the client file at file: none without a file, or for one that cannot be read, which the client
+// cannot use either.
+function filePasswords(file) {
+  if (file === null) return [];
+  try {
+    return propertySecrets(readLimitedFile(file, { maxBytes: CLIENT_FILE_MAX_BYTES }).toString('utf8'));
+  } catch {
+    return [];
+  }
 }
 
 // What the target needs on this machine: { programs, missing } or { error }. programs maps a first word to a path.
@@ -465,13 +479,11 @@ export default {
       notes: found.missing.map((name) => `${name} was not found: calls that need it are refused`),
     };
   },
-  // A client names one property in an error, not its whole line: the values of the secret ones of a client file from a
-  // source are hidden alone too, such as sasl.password and the password of sasl.jaas.config.
-  hiddenForms(target, secrets) {
-    return Object.values(secrets).flatMap(propertySecrets);
-  },
+  // A client may name one property, not its whole line: the password values of the client file are hidden alone, such as
+  // sasl.password and the password of sasl.jaas.config, whatever the source of the file. The file is read at each call,
+  // as the client reads it.
   hiddenNow(opened) {
-    return opened?.privatePaths ?? [];
+    return [...(opened?.privatePaths ?? []), ...filePasswords(opened?.target.clientConfig ?? null)];
   },
   record(opened, { reviewed }) {
     const { target } = opened;
@@ -531,7 +543,7 @@ export default {
         const count = text.split('\n').filter((line) => line.trim() !== '').length;
         return `${count} ${count === 1 ? 'topic' : 'topics'}`;
       },
-      hidden: hiddenOf(secrets, [...privatePaths, ...Object.values(secrets).flatMap(propertySecrets)]),
+      hidden: hiddenOf(secrets, [...privatePaths, ...filePasswords(target.clientConfig)]),
       signal,
     });
   },

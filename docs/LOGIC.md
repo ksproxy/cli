@@ -16197,7 +16197,7 @@ flowchart TD
     K4 -->|"a path"| K6["the programs, the target with that path, privatePaths"]
 ```
 
-`propertySecrets` gives the values of the properties of a client file from a source that hold a secret (a name with password, secret or token) and each quoted password of a JAAS line; `hiddenForms` and `doctor` hide them alone too.
+`propertySecrets` gives the password values of a client file: the values of the properties whose name holds password, secret or token, and each quoted password of a JAAS line. `filePasswords` reads them from the file, whatever its source, at each call (`hiddenNow`) and for `doctor`, and they are hidden alone too.
 
 ### kafka entries: validate and checkBootstrap
 

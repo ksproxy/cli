@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { sharedMasters } from '../src/kinds/engines/tunnel.js';
 import kafkaKind from '../src/kinds/kafka/index.js';
@@ -55,23 +56,28 @@ test('an open again of the forwards without a lookup gives the proxy none', asyn
   await forwards.closeAll();
 });
 
-test('a kafka client file from a source: an empty value is refused; a password of a JAAS line is hidden alone', () => {
-  const files = secretFiles(tempDir('ks-pf-'));
-  const target = {
-    name: 'logs', clientConfig: 'env C', binDir: null, allow: ['topics --list'],
-  };
+test('a kafka client file from a source: an empty value is refused', () => {
   const bin = tempDir('ks-pf-');
-  const got = kafkaKind.open({ ...target, binDir: bin }, { env: {}, secrets: {}, privateFiles: files });
+  const got = kafkaKind.open({
+    name: 'logs', clientConfig: 'env C', binDir: bin, allow: ['topics --list'],
+  }, { env: {}, secrets: {}, privateFiles: secretFiles(tempDir('ks-pf-')) });
   assert.equal(got.ok, false);
-  const jaas = 'sasl.jaas.config=org.example.Login required username="report" password="made-up-pw-1";';
-  const forms = kafkaKind.hiddenForms(target, { 'env C': `${jaas}\nssl.key.password: made-up-pw-2\n` });
-  assert.ok(forms.includes('made-up-pw-1'), forms.join(' | '));
-  assert.ok(forms.includes('made-up-pw-2'), forms.join(' | '));
-  assert.ok(path.isAbsolute(files.folder));
 });
 
-test('a kafka open that cannot write its private file gives that error', async () => {
-  const fs = await import('node:fs');
+test('the password values of a kafka client file are hidden whatever its source', () => {
+  const file = path.join(tempDir('ks-pf-'), 'client.properties');
+  const jaas = 'sasl.jaas.config=org.example.Login required username="report" password="made-up-pw-1";';
+  fs.writeFileSync(file, `security.protocol=SASL_SSL\n${jaas}\nssl.key.password: made-up-pw-2\n`);
+  const now = (clientConfig) => kafkaKind.hiddenNow({ target: { clientConfig } });
+  assert.ok(now(file).includes('made-up-pw-1'), now(file).join(' | '));
+  assert.ok(now(file).includes('made-up-pw-2'), now(file).join(' | '));
+  assert.ok(!now(file).includes('SASL_SSL'));
+  assert.deepEqual(now(null), []);
+  assert.deepEqual(now('/no/such/file'), []);
+  assert.deepEqual(kafkaKind.hiddenNow(undefined), []);
+});
+
+test('a kafka open that cannot write its private file gives that error', () => {
   const bin = tempDir('ks-pf-');
   fs.writeFileSync(path.join(bin, 'kafka-topics'), '#!/bin/sh\n', { mode: 0o755 });
   const got = kafkaKind.open({
