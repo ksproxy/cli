@@ -136,7 +136,7 @@ fn decoded_key(value: &str) -> Option<String> {
         return None;
     }
     let normal = plain.replace('-', "+").replace('_', "/");
-    let text = String::from_utf8(js::base64_decode(&normal)?).ok()?;
+    let text = String::from_utf8(js::base64_decode(&normal)).ok()?;
     let printable = text.bytes().all(|b| (b' '..=b'~').contains(&b))
         && text.contains(':')
         && !text.starts_with(':')

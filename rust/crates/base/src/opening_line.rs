@@ -157,6 +157,13 @@ impl Notice {
     }
 }
 
+/// As the `finally` of the JavaScript: an open that is dropped (a time limit, `select!`) ends its notice.
+impl Drop for Notice {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
 /// What `start` gives to show the line: `opening` of the JavaScript.
 pub struct Opening {
     pub show: Arc<dyn Fn(Value) + Send + Sync>,
@@ -393,5 +400,16 @@ mod tests {
         assert_eq!(shown.lock().unwrap().len(), 3);
         wait(2).await;
         assert_eq!(shown.lock().unwrap().len(), 4);
+    }
+
+    // As the `finally` of the JavaScript: a dropped open ends its notice.
+    #[tokio::test(start_paused = true)]
+    async fn a_notice_that_is_dropped_shows_nothing_more() {
+        let (shown, show) = lines();
+        let notice = Notice::new(show("late"), 10, free(), never());
+        notice.start();
+        drop(notice);
+        wait(100).await;
+        assert!(shown.lock().unwrap().is_empty());
     }
 }

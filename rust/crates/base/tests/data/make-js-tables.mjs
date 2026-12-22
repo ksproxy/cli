@@ -122,3 +122,9 @@ out('js-units.json', {
   pad: units.flatMap((t) => [['', 5], [' ', 5], ['ab', 6], ['😀', 4], ['x', 0], ['x', 1]].map(([f, n]) => [t, n, f, t.padStart(n, f).toWellFormed(), t.padEnd(n, f).toWellFormed()])),
   sorted: [...units].sort(),
 });
+
+// What Buffer.from reads as base64, for texts that are no base64 too.
+const odd = ['', 'Y', 'YQ', 'YQ=', 'Y===', 'YQ==Yg==', 'YQ=Yg', 'Y Q\nY', 'ab!d', 'é YWI', 'YW-_', '=YWI', 'Y=WI', 'YW=I', 'YWJjZA', 'YĀQ', 'YŁQ==', 'Zm9v\r\n', '😀Zm9v'];
+const signs = [...'AaQz09+/-_= \n!é'];
+for (let i = 0; i < 600; i += 1) odd.push(Array.from({ length: Number(next() % 12n) }, () => signs[Number(next() % BigInt(signs.length))]).join(''));
+out('js-base64.json', odd.map((t) => [t, Buffer.from(t, 'base64').toString('hex'), Buffer.from(t, 'base64').toString('base64') === t]));
