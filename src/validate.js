@@ -177,8 +177,8 @@ export async function validate(plan, env, host) {
       const refused = refuses(Object.fromEntries(values));
       if (refused !== null) {
         // The kind names the source; the line names the key too: that of the longest name of the text.
-        const [at] = items.filter((item) => item.name !== undefined && refused.includes(item.name)).sort((a, b) => b.name.length - a.name.length);
-        errors.push(at === undefined ? refused : `${at.label}: ${refused}`);
+        const named = items.filter((item) => item.name !== undefined && refused.includes(item.name)).sort((a, b) => b.name.length - a.name.length);
+        errors.push([...named.slice(0, 1).map((item) => item.label), refused].join(': '));
       }
     }
     let status = 'OK';
