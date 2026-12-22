@@ -37,6 +37,13 @@ What a session that writes one part needs. It may change only its own crate and 
 - Recorded files hold no home folder, no path and no user name of your machine; the tests also run with another `HOME` and not as root.
 - After a push, send the main session the commit and end the turn, so that its messages are seen.
 
+## What changed, for a part that merges
+
+- `Kind::opening_message` takes a third argument, `extra_ca_bundle: Option<&str>`, as `openingMessage(target, context)` of start.js. A kind that does not use it names it `_`.
+- `OpenCtx::ssh` and `OpenCtx::files` are `Arc<dyn ...>` (were borrowed): keep a clone in `held` for `close`, or for a `hide` that lives on.
+- `MasterOpen::hide` is a `traits::Hide` (an `Arc`): `Arc::new(move |text: &str| files.hide(text))` with a clone of `ctx.files`.
+- `login_texts::end_text` and `after_it_got_text` take the exit code as `Option<i32>`; None is written "null", a program that a signal ended.
+
 ## Where the shared functions go
 
 Crates cannot import each other in a circle. In `src/`, `start` and `commands` do, and `web` reaches into `commands`. Three files go elsewhere than the table of the plan says, and then the order is `web` < `start` < `screen` < `commands` (each may use those before it, and all of wave 1).
@@ -222,8 +229,10 @@ pub struct OpenCtx<'a> {
     pub secrets: &'a Env,
     pub stop: Stop,
     pub say: Say,
-    pub ssh: &'a dyn SshConnections,
-    pub files: &'a dyn SecretFiles,
+    /// Shared: a kind that closes a connection later keeps it in `held`.
+    pub ssh: Arc<dyn SshConnections>,
+    /// Shared: what reads the lines of a program later keeps it for `hide`.
+    pub files: Arc<dyn SecretFiles>,
     pub tunnel: Option<Arc<dyn Tunnel>>,
     pub login: Option<LoginCtx>,
     /// `ctx.onRefused`: the server refused the credential after the target opened.
@@ -390,8 +399,8 @@ pub trait Kind: Send + Sync {
     /// Data for `open`, by target name.
     fn prepare(&self, targets: &[Object], env: &Env) -> Result<BTreeMap<String, Value>, String> { ... }
 
-    /// Where the target leads, for the OPENING entry of the log.
-    fn opening_message(&self, target: &Object) -> String;
+    /// Where the target leads, for the OPENING entry of the log. `extra_ca_bundle`: as `OpenCtx` has it.
+    fn opening_message(&self, target: &Object, extra_ca_bundle: Option<&str>) -> String;
 
     /// `{ name, host, options, passwordEnv }` of a login with a saved password.
     fn password_way(&self, target: &Object) -> Option<Object> { ... }
@@ -548,6 +557,9 @@ pub trait SshConnections: Send + Sync {
     fn check_master<'a>(&'a self, socket: &'a str, host: &'a str, env: &'a Env) -> Boxed<'a, bool>;
 }
 
+/// Takes a text and gives it with each path of a private file hidden (`privateFiles.hide`).
+pub type Hide = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 /// What `open_master` opens.
 pub struct MasterOpen<'a> {
     pub socket: &'a str,
@@ -562,7 +574,8 @@ pub struct MasterOpen<'a> {
     /// A login with a saved password, through the helper (`savedPasswordLogin`).
     pub login: Option<PasswordLogin<'a>>,
     /// `privateFiles.hide`: for each text that may hold the path of a private key.
-    pub hide: &'a (dyn Fn(&str) -> String + Send + Sync),
+    /// What reads the lines of ssh lives as long as the connection and calls it for every line.
+    pub hide: Hide,
 }
 
 /// The saved password of one login.
@@ -919,8 +932,8 @@ mod tests {
 
         assert_eq!(OpenFailed::from("x".to_owned()).gave_secret, None);
         let say: Say = Arc::new(|_, _| {});
-        let ssh = crate::stand_ins::StandInSsh::default();
-        let files = crate::stand_ins::StandInFiles::default();
+        let ssh = Arc::new(crate::stand_ins::StandInSsh::default());
+        let files = Arc::new(crate::stand_ins::StandInFiles::default());
         let (_send, stop) = watch::channel(false);
         let open = OpenCtx {
             env: &env,
@@ -931,8 +944,8 @@ mod tests {
             secrets: &env,
             stop,
             say,
-            ssh: &ssh,
-            files: &files,
+            ssh,
+            files,
             tunnel: None,
             login: None,
             on_refused: None,
@@ -1479,8 +1492,8 @@ src/kinds/ssh/login-texts.js and the texts of src/kinds/ssh/password-login.js: h
 - `const NO_TERMINAL: &str`: How a login ends: a question and no terminal.
 - `const RECONNECT_CANNOT: &str`: How a login ends: a question at a reconnect.
 - `fn refused_text(name: &str) -> String`: The text for what was refused.
-- `fn after_it_got_text(code: i32, name: &str) -> String`: For openMaster: ssh failed after this login gave it the value.
-- `fn end_text(error: Option<&str>, given: bool, name: &str, code: i32) -> String`: The text of a login whose ssh exited with `code`: the login's own error first, then the value it gave, then the code.
+- `fn after_it_got_text(code: Option<i32>, name: &str) -> String`: For openMaster: ssh failed after this login gave it the value.
+- `fn end_text(error: Option<&str>, given: bool, name: &str, code: Option<i32>) -> String`: The text of a login whose ssh exited with `code`: the login's own error first, then the value it gave, then the code.
 - `fn way_out_of(reference: &str, from: &str) -> String`: The line that tells how to replace a secret that a server refused, by where its value came from: "file", "bash", "env", "command", or else the store.
 - `fn refused_by_server(error: &str, name: &str) -> bool`: Whether the error of a failed login is one of the two that say the server may have refused the value it got.
 - `fn key_alone_text(error: &str, missing: &str) -> String`: The error of an open that tried the key alone, as the value was not found.

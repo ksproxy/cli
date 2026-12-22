@@ -145,7 +145,7 @@ The checks of the Rust version (`rust/`), while it is built beside the Node vers
 
 - Starts on a push to the branch `rust` and to the branches `rust-node-*`. The branches of single parts are tested in their own containers, so they do not wait for a runner.
 - On Linux: `cargo fmt --check`, `cargo clippy` with warnings as errors, and `cargo test --workspace`.
-- On `macos-15` only for `rust`, as the few Apple silicon machines are asked for rarely: the release of 0.25.0 waited for one.
+- On macOS only for `rust`, and on `macos-15-intel`: the Apple silicon machines are short, and four runs in a row got none. The program files are still built and tried on both.
 - `rustup toolchain install` installs the version, `clippy` and `rustfmt` that `rust/rust-toolchain.toml` names. No action of another publisher is used for it.
 - `--locked`: a build that would change `rust/Cargo.lock` fails.
 - No coverage gate and no `cargo-deny` yet: both need a package that is not installed.

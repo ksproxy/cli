@@ -54,7 +54,7 @@ impl Kind for StandIn {
         Ok(entry.clone())
     }
 
-    fn opening_message(&self, _target: &Object) -> String {
+    fn opening_message(&self, _target: &Object, _extra_ca_bundle: Option<&str>) -> String {
         String::new()
     }
 
@@ -345,7 +345,7 @@ impl Kind for EchoKind {
         Ok(target)
     }
 
-    fn opening_message(&self, target: &Object) -> String {
+    fn opening_message(&self, target: &Object, _extra_ca_bundle: Option<&str>) -> String {
         format!("prints the words of {}", shown(target, "name"))
     }
 
@@ -645,7 +645,7 @@ mod tests {
             stop: None,
             batch: false,
             login: None,
-            hide: &str::to_owned,
+            hide: Arc::new(str::to_owned),
         };
         assert_eq!(ssh.open_master(open, &env).await, Ok(Master::default()));
         assert!(ssh.check_master("s", "web1", &env).await);
@@ -710,7 +710,7 @@ mod tests {
                 .0
                 .starts_with("echo \"say\"")
         );
-        assert_eq!(EchoKind.opening_message(&target), "prints the words of say");
+        assert_eq!(EchoKind.opening_message(&target, None), "prints the words of say");
         let env: Env = [("PATH".to_owned(), "/usr/bin:/bin".to_owned())].into_iter().collect();
         let decided = EchoKind.decide(&target, &json!("say  hello"), &env);
         assert!(decided.is_allowed());
@@ -770,7 +770,7 @@ mod tests {
                 seen_ports: &mut ports,
             };
             assert_eq!(kind.validate(&target, "a", ctx), Ok(target.clone()));
-            assert!(kind.sample().is_empty() && kind.opening_message(&target).is_empty());
+            assert!(kind.sample().is_empty() && kind.opening_message(&target, None).is_empty());
             let opened = Opened {
                 target: target.clone(),
                 ..Opened::default()
@@ -829,7 +829,7 @@ mod tests {
         assert_eq!(mcp.detail_text(&object(json!({"tool": "t"}))).as_deref(), Some("t"));
         assert_eq!(EchoKind.detail_text(&Object::new()), None);
         let (env, say): (Env, crate::traits::Say) = (Env::default(), Arc::new(|_, _| {}));
-        let (ssh, files) = (StandInSsh::default(), StandInFiles::default());
+        let (ssh, files) = (Arc::new(StandInSsh::default()), Arc::new(StandInFiles::default()));
         let (_send, stop) = tokio::sync::watch::channel(false);
         let ctx = OpenCtx {
             env: &env,
@@ -840,8 +840,8 @@ mod tests {
             secrets: &env,
             stop,
             say,
-            ssh: &ssh,
-            files: &files,
+            ssh,
+            files,
             tunnel: None,
             login: None,
             on_refused: None,
