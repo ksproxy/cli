@@ -1,5 +1,9 @@
-import { InventoryError, SECRET_VARIABLE_RE, absolutePath, isObject, sessionVariable } from './checks.js';
-import { UNUSABLE_VALUE, runSecretCommand, valueOf } from './secret-command.js';
+import {
+  InventoryError, absolutePath, isObject, isSecretName, sessionVariable,
+} from './checks.js';
+import {
+  SECRET_MAX_BYTES, UNUSABLE_VALUE, runSecretCommand, valueOf,
+} from './secret-command.js';
 import { FileProblem, readLimitedFile } from './trust.js';
 
 // The field beside from in a source object of the inventory, by the word of from.
@@ -8,6 +12,8 @@ const SOURCE_FIELDS = {
 };
 // A line end or a NUL character, for the one line of bash; any control character, for a path.
 const NOT_ONE_LINE = /[\r\n\u0000]/;
+// Variables that make bash run a file first, or trace its commands with their values: a bash source never gets them.
+const BASH_SETTINGS = ['BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS', 'BASH_XTRACEFD'];
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 // The check of a source object of the inventory: { from: "secret" | "env" | "file", key } or { from: "bash", args },
@@ -38,7 +44,7 @@ export function checkSource(raw, at, holds = 'value') {
     if (CONTROL.test(file)) throw new InventoryError(`${at}: key: may not contain a control character`);
     return Object.freeze({ from, key: file });
   }
-  if (typeof text !== 'string' || !SECRET_VARIABLE_RE.test(text) || text.startsWith('KSPROXY_') || sessionVariable(text)) {
+  if (!isSecretName(text) || sessionVariable(text)) {
     throw new InventoryError(`${at}: key: must be a name of capitals, digits and "_", at most 64, that does not start with a digit or KSPROXY_ and is not a variable the session needs, such as PATH`);
   }
   return Object.freeze({ from, key: text });
@@ -58,7 +64,8 @@ function usable(bytes, from, what, more = '') {
 function fromFile(file) {
   let bytes;
   try {
-    bytes = readLimitedFile(file);
+    // Room for a line end of two bytes, as for a command.
+    bytes = readLimitedFile(file, { maxBytes: SECRET_MAX_BYTES + 2 });
   } catch (err) {
     return { error: err instanceof FileProblem ? `the file ${err.message}` : `the file cannot be read (${err.code})` };
   }
@@ -90,6 +97,7 @@ export function secretSources({
 }) {
   // By the name of an old field, or by the text of a source object: never the same key for both.
   const cache = new Map();
+  const bashEnv = Object.fromEntries(Object.entries(commandEnv).filter(([name]) => !BASH_SETTINGS.includes(name)));
   // What the store or the question gave, by name, for both.
   const kept = new Map();
   const notSet = (name) => ({ error: `${name} is not set` });
@@ -97,13 +105,13 @@ export function secretSources({
 
   // On the terminal, the command runs inside the terminal lock, as it may ask a question there; without it, outside
   // the lock, as it cannot ask. Its error text is given unchanged. After a stop was asked, also while it waited for the
-  // lock, it runs nothing and gives stopped.
-  async function fromCommand(name, command, from, stopped) {
+  // lock, it runs nothing and gives stopped. own holds env, and tree for a line of shell.
+  async function fromCommand(name, command, from, stopped, own = { env: commandEnv }) {
     const runIt = () => (signal?.aborted ? stopped : runSecretCommand(
       name,
       command,
-      commandsOnTerminal ? { env: commandEnv, signal, runner } : {
-        env: commandEnv, signal, runner, terminal: false,
+      {
+        ...own, signal, runner, ...(commandsOnTerminal ? {} : { terminal: false }),
       },
     ));
     const got = await (commandsOnTerminal ? terminal.exclusive(runIt) : runIt());
@@ -168,17 +176,20 @@ export function secretSources({
   const readers = {
     async secret({ key }, about, entry) {
       const got = await storeOrQuestion(key, about, entry, `secrets ${key} is not set; run ksproxy secrets set ${key}`);
-      return got.error ? got : usable(Buffer.from(got.value), got.from, `secrets ${key}`, `; replace it with ksproxy secrets set ${key}`);
+      return got.error ? got : usable(Buffer.from(got.value), got.from, `secrets ${key}`, got.from === 'store' ? `; replace it with ksproxy secrets set ${key}` : '');
     },
     async env({ key }) {
       const value = held.get(key);
-      return value ? usable(Buffer.from(value), 'env', `env ${key}`) : { error: `env ${key} is not set` };
+      if (!value) return { error: `env ${key} is not set` };
+      // Node reads a byte that is not UTF-8 as U+FFFD: the value would be another one than the owner set.
+      if (value.includes('\uFFFD')) return { error: `env ${key} holds ${UNUSABLE_VALUE}` };
+      return usable(Buffer.from(value), 'env', `env ${key}`);
     },
     async file({ key }) {
       return fromFile(key);
     },
     async bash({ args }) {
-      return fromCommand('bash', ['bash', '-c', args], 'bash', { error: 'bash: stopped' });
+      return fromCommand('bash', ['bash', '-c', args], 'bash', { error: 'bash: stopped' }, { env: bashEnv, tree: true });
     },
   };
 

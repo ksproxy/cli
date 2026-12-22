@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 
 // The last size bytes written to it, in one buffer of that size: write(chunk) adds a chunk, bytes() gives them in order.
@@ -19,6 +19,32 @@ function lastBytes(size) {
   };
 }
 
+// The pids of the programs that pid started, and of those that they started, as ps lists them now; none when ps fails.
+// A program whose own parent ended before is not found.
+export function descendants(pid, ps = 'ps') {
+  const out = spawnSync(ps, ['-A', '-o', 'pid=,ppid='], {
+    encoding: 'utf8', env: { PATH: process.env.PATH }, timeout: 2000, maxBuffer: 16 * 1024 * 1024,
+  });
+  const rows = (out.stdout ?? '').split('\n').map((line) => line.trim().split(/\s+/).map(Number));
+  const found = [pid];
+  // found grows while it is walked. A pid is taken once, so a list that changed while it was read cannot loop.
+  for (const parent of found) {
+    for (const [child, of] of rows) if (of === parent && !found.includes(child)) found.push(child);
+  }
+  return found.slice(1);
+}
+
+// Sends signal to each pid; one that ended is passed over.
+function signalEach(pids, signal) {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // it ended already
+    }
+  }
+}
+
 // signal: an AbortSignal that kills the child at once. stopAtLimit: kill the child as soon as a stream passes maxBytes.
 // tailBytes: keep the last tailBytes bytes of each stream, whatever maxBytes kept, as stdoutTail and stderrTail.
 // input: a string written whole to the child's standard input, a pipe that is then ended. Without it standard input
@@ -30,11 +56,13 @@ function lastBytes(size) {
 // stdoutBuffer, the bytes kept, in this mode. keepStdout: the result gains stdoutBuffer without terminal too, for a
 // credential command run without the terminal; nothing else changes with it. onSpawn(pid): called once, right after
 // the spawn, with the pid of the child; not when the spawn failed.
+// tree: with terminal, a signal to the child goes to every program below it too (descendants), and those that it did not
+// end are killed when the run finishes: left alive, they would go on reading the terminal, and so the next answer typed.
 // cutOff is true when the grace period after the exit ended with a stream still open (a child of the program still
 // writing): the streams were destroyed there, so they did not end on their own.
 export function run(file, args, {
   timeoutMs = 60000, maxBytes = 262144, env = process.env, inherit = false, cwd, graceMs = 500, signal, stopAtLimit = false,
-  tailBytes = 0, input, terminal = false, keepStdout = false, onSpawn, stderrFile,
+  tailBytes = 0, input, terminal = false, keepStdout = false, onSpawn, stderrFile, tree = false,
 } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -58,6 +86,8 @@ export function run(file, args, {
     let killTimer = null;
     let graceTimer = null;
     let onAbort = null;
+    // The programs below the child that got a signal (tree).
+    let below = [];
 
     const finish = () => {
       if (settled) return;
@@ -70,6 +100,7 @@ export function run(file, args, {
           // the group is already gone
         }
       }
+      signalEach(below, 'SIGKILL');
       clearTimeout(timer);
       clearTimeout(killTimer);
       clearTimeout(graceTimer);
@@ -123,6 +154,9 @@ export function run(file, args, {
     };
     const signalChild = (signal) => {
       if (!grouped) {
+        // Listed before the signal: once the child ended, they are no longer below it.
+        if (tree && terminal && Number.isInteger(child.pid)) below = [...new Set([...below, ...descendants(child.pid)])];
+        signalEach(below, signal);
         child.kill(signal);
         return;
       }

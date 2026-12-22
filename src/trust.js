@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
 import { writeFileAtomic } from './paths.js';
+import { sizeText } from './text.js';
 
 // The extra CA files of the inventory: the certificates of a proxy that signs TLS with its own root CA, trusted by
 // every TLS connection of this process on top of the usual CAs. Nothing here imports a kind; the file read and the
@@ -38,23 +39,23 @@ const SUBSTITUTION_RE = /^\/(?:dev|proc\/self)\/fd\/\d+$/;
 // named pipe throws a FileProblem before anything is read. With pipes, a pipe is read too when the path is one that a
 // process substitution gives, as in --tls-key <(pass show ...): such a pipe has a program that writes it. Any other
 // path is opened without waiting, so a named pipe that no program writes never blocks (a blocked open would also keep
-// Ctrl-C from running). The read stops one byte past MAX_FILE_BYTES, whatever size the file says it has (a file that
+// Ctrl-C from running). The read stops one byte past maxBytes (MAX_FILE_BYTES by default), whatever size the file says it has (a file that
 // grows while it is read, a file of /proc that says it has no size, a pipe), and a file that gives that byte throws a
 // FileProblem. It is closed in every case. Any other failure, such as a missing file, throws as it is. fsModule is
 // node:fs unless a test gives its own.
-export function readLimitedFile(file, { pipes = false, fsModule = fs } = {}) {
+export function readLimitedFile(file, { pipes = false, fsModule = fs, maxBytes = MAX_FILE_BYTES } = {}) {
   const pipe = pipes && SUBSTITUTION_RE.test(file) && fsModule.statSync(file).isFIFO();
   const fd = fsModule.openSync(file, fsModule.constants.O_RDONLY | (pipe ? 0 : fsModule.constants.O_NONBLOCK));
   try {
     const stat = fsModule.fstatSync(fd);
     if (!stat.isFile() && !(pipe && stat.isFIFO())) throw new FileProblem('is not a regular file');
-    const buffer = Buffer.alloc(MAX_FILE_BYTES + 1);
+    const buffer = Buffer.alloc(maxBytes + 1);
     let length = 0;
     for (;;) {
       const n = fsModule.readSync(fd, buffer, length, buffer.length - length, null);
       if (n === 0) return Buffer.from(buffer.subarray(0, length));
       length += n;
-      if (length > MAX_FILE_BYTES) throw new FileProblem('is larger than 4 MiB');
+      if (length > maxBytes) throw new FileProblem(`is larger than ${sizeText(maxBytes)}`);
     }
   } finally {
     fsModule.closeSync(fd);

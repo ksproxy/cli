@@ -3144,7 +3144,7 @@ With `acks` (a session whose `session.json` says `callGo`), the request carries 
 
 ## src/checks.js
 
-The checks that every kind of target shares when `src/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown keys), `checkPort` (range and use across the file; `portUsed` makes its error for a port used twice, also for a port of a port forward, which `checkSection` of `src/portforward.js` checks with it), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list, `checkBlock` the block list and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`, and `plainHttpWarnings` gives the warning for plain http to another host. `LOCAL_HOSTS` holds the names of this machine that get no such warning (`localhost`, `127.0.0.1` and `[::1]`); `plainLoginHosts` of `src/kinds/mcp/oauth-http.js` uses it too. TLS is the owner's choice and is never required. `sessionVariable` is the test of a name that the session needs (PATH, HOME, KUBECONFIG and the like, and the prefixes `LC_`, `SSH_`, `NODE_`, `NPM_` and `XDG_`); `checkSecretVariable` and the `env` check of the `command` kind use it.
+The checks that every kind of target shares when `src/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown keys), `checkPort` (range and use across the file; `portUsed` makes its error for a port used twice, also for a port of a port forward, which `checkSection` of `src/portforward.js` checks with it), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list, `checkBlock` the block list and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`, and `plainHttpWarnings` gives the warning for plain http to another host. `LOCAL_HOSTS` holds the names of this machine that get no such warning (`localhost`, `127.0.0.1` and `[::1]`); `plainLoginHosts` of `src/kinds/mcp/oauth-http.js` uses it too. TLS is the owner's choice and is never required. `isSecretName` is the test of the form of such a name, which `checkSource` of `src/secret-sources.js` uses too. `sessionVariable` is the test of a name that the session needs (PATH, HOME, KUBECONFIG and the like, and the prefixes `LC_`, `SSH_`, `NODE_`, `NPM_` and `XDG_`); `checkSecretVariable` and the `env` check of the `command` kind use it.
 
 ### checkSecretVariable
 
@@ -4414,7 +4414,7 @@ flowchart TD
     X5 -->|"yes"| S1
     S1 -->|"no"| X7
     S1 -->|"yes"| S2{"already aborted?"}
-    S2 -->|"yes"| S3["SIGKILL to the group at once, or to the child alone when inherit or terminal"]
+    S2 -->|"yes"| S3["SIGKILL to the group at once, or to the child alone when inherit or terminal, by signalChild"]
     S2 -->|"no"| S4["on abort: SIGKILL the same way, the listener is removed at finish"]
     S3 --> X7
     S4 --> X7
@@ -4465,6 +4465,19 @@ flowchart TD
     F4 -->|"no"| F6["clear the timers, set durationMs"]
     F5 --> F6
     F6 --> F7["OK: resolve the result, run never rejects"]
+```
+
+### descendants, and tree
+
+With `terminal`, the child shares the process group of ksproxy, so the group cannot be killed. With `tree` too, for a line of shell, `signalChild` sends each of its signals to every program below the child as well: a program of a pipeline that is left alive would read the next answer typed in the terminal.
+
+```mermaid
+flowchart TD
+    G1["signalChild of a signal: the time limit, the output limit or a stop"] --> G2{"tree and terminal?"}
+    G2 -->|"no"| G3["the group, or the child alone, as above"]
+    G2 -->|"yes"| G4["descendants of the child, listed before the signal: ps gives each pid with its parent,<br/>walked from the child down. None when ps fails"]
+    G4 --> G5["signalEach: the signal to each, then to the child; one that ended is passed over"]
+    G5 --> G6["when run finishes: SIGKILL to each that was listed, before the result is given"]
 ```
 
 ### Output caps and minimalEnv
@@ -9902,7 +9915,7 @@ flowchart TD
 
 ## src/secret-command.js
 
-Runs the command that the inventory's `secrets` names for one variable, such as a password manager's read command, and turns what it printed into the value (`runSecretCommand`). The program and its words are run as they are, without a shell, through `run` of `src/exec.js` with `terminal`, so that the command can ask its question on the terminal while its standard output is collected. The caller gives the environment of `start` without the credential variables, so no other credential reaches the command. `SECRET_COMMAND_MS` is its time limit, 120 seconds, and `SECRET_MAX_BYTES` the largest value, 64 KiB. Every error text names the variable and never holds the output. `run` itself kills a command that prints past the limit, so the limit is checked before the signal: that signal is not the command's failure. The limit of `run` leaves room for a line end of two bytes, and the value is held to 64 KiB once the line end is taken off. An output that `run` had to close while a child of the command still held it (`cutOff`) may be only a part, so it is refused. `terminal`, true by default, is false for a command run without the terminal, at a reconnect: `run` then gets `terminal: false` and `keepStdout: true`, so the command's standard input is /dev/null and it cannot ask a question, its standard error is collected by `run` and never shown or given back, and it runs in its own process group, which `run` kills when it ends. The time limit, the output limit and the texts are the same; without the terminal the standard error counts towards the output limit of `run` as the standard output does, so a command that writes more than 64 KiB there gets the text of a value that is too long. With `terminal` true, `run` gets exactly the options of before. `valueOf` makes the value of the bytes, for a command as for the source objects of `src/secret-sources.js`, and `UNUSABLE_VALUE` is the end of the text for bytes that cannot be a value.
+Runs the command that the inventory's `secrets` names for one variable, such as a password manager's read command, and turns what it printed into the value (`runSecretCommand`). The program and its words are run as they are, without a shell, through `run` of `src/exec.js` with `terminal`, so that the command can ask its question on the terminal while its standard output is collected. The caller gives the environment of `start` without the credential variables, so no other credential reaches the command. `SECRET_COMMAND_MS` is its time limit, 120 seconds, and `SECRET_MAX_BYTES` the largest value, 64 KiB. Every error text begins with the name that the caller gives, the variable or the word `bash`, and never holds the output. `run` itself kills a command that prints past the limit, so the limit is checked before the signal: that signal is not the command's failure. The limit of `run` leaves room for a line end of two bytes, and the value is held to 64 KiB once the line end is taken off. An output that `run` had to close while a child of the command still held it (`cutOff`) may be only a part, so it is refused. `terminal`, true by default, is false for a command run without the terminal, at a reconnect: `run` then gets `terminal: false` and `keepStdout: true`, so the command's standard input is /dev/null and it cannot ask a question, its standard error is collected by `run` and never shown or given back, and it runs in its own process group, which `run` kills when it ends. The time limit, the output limit and the texts are the same; without the terminal the standard error counts towards the output limit of `run` as the standard output does, so a command that writes more than 64 KiB there gets the text of a value that is too long. With `terminal` true, `run` gets exactly the options of before, and `tree` only when the caller gives it (a `bash` source): a command that is stopped then ends with every program that it started. `valueOf` makes the value of the bytes, for a command as for the source objects of `src/secret-sources.js`, and `UNUSABLE_VALUE` is the end of the text for bytes that cannot be a value.
 
 ### valueOf
 
@@ -13547,7 +13560,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    L1["readLimitedFile of a file, pipes false unless given, and fsModule, node:fs unless a test gives its own"] --> L2{"pipes, and the path is /dev/fd/N or /proc/self/fd/N,<br/>what a process substitution gives, SUBSTITUTION_RE?"}
+    L1["readLimitedFile of a file, pipes false unless given, maxBytes, MAX_FILE_BYTES unless given, and fsModule, node:fs unless a test gives its own"] --> L2{"pipes, and the path is /dev/fd/N or /proc/self/fd/N,<br/>what a process substitution gives, SUBSTITUTION_RE?"}
     L2 -->|"yes"| L3{"stat of the path, the link followed: a pipe?"}
     L3 -->|"yes"| L4["pipe: open it read only, with waiting,<br/>such a pipe has a program that writes it"]
     L2 -->|"no"| L5["open it read only and without waiting, O_NONBLOCK,<br/>so a named pipe that no program writes never blocks"]
@@ -13556,12 +13569,12 @@ flowchart TD
     L4 & L5 -->|"throws"| E1
     L4 & L5 -->|"OK"| L6{"fstat of the file opened: a regular file,<br/>or a pipe when the path was one of a substitution?"}
     L6 -->|"no, such as a folder, a socket, a named pipe or a device such as /dev/zero"| E2["FileProblem: is not a regular file"]
-    L6 -->|"yes"| L7["read into a buffer of MAX_FILE_BYTES and one byte,<br/>whatever size the file says it has"]
+    L6 -->|"yes"| L7["read into a buffer of maxBytes and one byte,<br/>whatever size the file says it has"]
     L7 --> L8{"the read gave no more bytes?"}
     L8 -->|"yes"| L9["a copy of the bytes read"]
-    L8 -->|"no"| L10{"more than MAX_FILE_BYTES, 4 MiB, read so far?"}
+    L8 -->|"no"| L10{"more than maxBytes read so far?"}
     L10 -->|"no"| L7
-    L10 -->|"yes"| E3["FileProblem: is larger than 4 MiB, nothing more read"]
+    L10 -->|"yes"| E3["FileProblem: is larger than maxBytes, as sizeText says it, 4 MiB by default, nothing more read"]
     L6 -->|"fstat throws"| E4["that error: the caller says cannot be read"]
     L7 -->|"throws"| E4
     E2 & E3 & E4 & L9 --> L11["the file is closed in every case once it is open"]
@@ -14036,7 +14049,7 @@ The numbers of scrypt in a `key.json` have upper limits, N 2^18, r 8 and p 2, so
 
 `checkSource` checks a source object of the inventory, and `secretSources` gives the object through which one project of a start, or `doctor`, gets the value of a secret: `lookup` by the name that an old field holds, `read` by a source object. No kind uses `checkSource` and `read` yet. `secretSources` takes `held`, the `Map` of the variables read at start; `commands`, the inventory's `secrets`; `commandEnv`, the environment that a command gets (without the credential variables); `vault`, the store of `src/vault-access.js`; `terminal`, from `makeTerminal` of `src/terminal.js`; `ask`, false for `doctor`; `label`, the project prefix such as `[shop] ` in a start of several projects, empty otherwise; `signal`, the stop of the start; `say`, which writes one line to the terminal; `runner`, given on to `runSecretCommand` of `src/secret-command.js`; and two options for a reconnect, whose defaults keep `start` and `doctor` as before. `commandsOnTerminal`, true by default, is false to run a command without the terminal (`runSecretCommand` with `terminal: false`: its input is /dev/null and its standard error is never shown) and outside the terminal lock, so it never waits behind a question. `beforeStore`, a function that does nothing by default, is called once per object, with nothing, just before its first read of the store, also when that read then fails, and never when the store is not read (a value of a variable, a command, or a stop that was asked); its result is not used, and a throw of it rejects that lookup before the store is read; it counts as called only once it returned, so after a throw the next read calls it again. `clear` does not call it again.
 
-It keeps one cache entry per name of `lookup` and per source object of `read` until `clear`: the promise of `{ value, from }`, `from` being `env`, `command`, `store`, `typed`, `file` or `bash`, or of `{ error }`, and whether `remember` already took the name. So a name is looked up once, also when several targets use it or two look it up at once, and a failed command or an empty answer is not tried again. The terminal lock (`exclusive`) is taken by itself for a command and by itself for a question, never one inside the other; the store is read and written outside it, since its own unlock takes the lock when it asks for the passphrase. No text it gives or says holds a value: every error text is `NAME is not set`, the text of a damaged remembered value, or a text of `runSecretCommand` or of the store, given unchanged. A stored value that is not a text, or is empty, counts as damaged. `remember` handles each name on its own: an error thrown by a lookup or by the store stops no other name, and the first one is thrown again once the list is done.
+It keeps one cache entry per name of `lookup` and per source object of `read` until `clear`: the promise of `{ value, from }`, `from` being `env`, `command`, `store`, `typed`, `file` or `bash`, or of `{ error }`, and whether `remember` already took the name. So a name is looked up once, also when several targets use it or two look it up at once, and a failed command or an empty answer is not tried again. The terminal lock (`exclusive`) is taken by itself for a command and by itself for a question, never one inside the other; the store is read and written outside it, since its own unlock takes the lock when it asks for the passphrase. No text it gives or says holds a value: every error text of `lookup` is `NAME is not set`, the text of a damaged remembered value, or a text of `runSecretCommand` or of the store, given unchanged; those of `read` are in its diagram. A stored value that is not a text, or is empty, counts as damaged. `remember` handles each name on its own: an error thrown by a lookup or by the store stops no other name, and the first one is thrown again once the list is done.
 
 What the store or the question gave is kept once for each name, for `lookup` and `read` together, so a name is asked, and written by `remember`, once.
 
@@ -14066,7 +14079,7 @@ flowchart TD
 
 ### read
 
-One source, no order: when it gives no value, no other source is tried. Each text names the source and not the field that holds it, which the caller adds. `usable` turns the bytes into the result through `valueOf` of `src/secret-command.js`, and `fromFile` reads a file with `readLimitedFile` of `src/trust.js`.
+One source, no order: when it gives no value, no other source is tried. Each text names the source and not the field that holds it, which the caller adds. `usable` turns the bytes into the result through `valueOf` of `src/secret-command.js`, and `fromFile` reads a file with `readLimitedFile` of `src/trust.js`. `BASH_SETTINGS` are the variables that make bash run a file first or trace its commands with their values.
 
 ```mermaid
 flowchart TD
@@ -14079,11 +14092,13 @@ flowchart TD
     D5 -->|"a value"| D8["usable: the value through valueOf"]
     D4 -->|"env"| D9{"held has a value that is not empty?"}
     D9 -->|"no"| D10["ERROR: env NAME is not set"]
-    D9 -->|"yes"| D8
+    D9 -->|"yes"| D18{"holds U+FFFD, what Node makes of a byte that is not UTF-8?"}
+    D18 -->|"yes"| D15
+    D18 -->|"no"| D8
     D4 -->|"file"| D11["fromFile: readLimitedFile"]
-    D11 -->|"throws"| D12["ERROR: the file is not a regular file, is larger than 4 MiB,<br/>or cannot be read with the code of the system. Never the path"]
+    D11 -->|"throws"| D12["ERROR: the file is not a regular file, is larger than 64 KiB,<br/>or cannot be read with the code of the system. Never the path"]
     D11 -->|"the bytes"| D8
-    D4 -->|"bash"| D13["bash -c ARGS, run as the command of lookup is:<br/>the same lock, terminal, 120 seconds, commandEnv and texts, with the name bash"]
+    D4 -->|"bash"| D13["bash -c ARGS, run as the command of lookup is:<br/>the same lock, terminal, 120 seconds and texts, with the name bash, and tree.<br/>Its environment is commandEnv without BASH_SETTINGS"]
     D13 -->|"an error"| D14["ERROR: its text unchanged, or bash: stopped after a stop"]
     D13 -->|"a value"| D16["OK: the value, from bash"]
     D8 -->|"empty or unusable"| D15["ERROR: SOURCE is empty, or holds more than 64 KiB, a NUL character or text that is not UTF-8"]

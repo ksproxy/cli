@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { InventoryError } from '../src/checks.js';
-import { run } from '../src/exec.js';
+import { descendants, run } from '../src/exec.js';
 import { SECRET_COMMAND_MS, SECRET_MAX_BYTES, UNUSABLE_VALUE, valueOf } from '../src/secret-command.js';
 import { checkSource, secretSources } from '../src/secret-sources.js';
 import { tempDir } from './temp.js';
@@ -127,7 +127,7 @@ test('checkSource: the name of secret and env has the rule of tokenEnv, and is n
 test('checkSource: the path of file is absolute or after ~/, the args of bash one line; neither is repeated', () => {
   assert.equal(refusal({ from: 'file', key: 'hunter2' }), `${AT}: key: must be an absolute path or start with "~/"`);
   for (const key of ['', 7]) assert.equal(refusal({ from: 'file', key }), `${AT}: key: must be a non-empty path`);
-  for (const key of ['/hunter2\n', '/hunter2\u0000', '~/hunter2\u001b']) {
+  for (const key of ['/hunter2\n', '/hunter2\u0000', '~/hunter2\u001b', '/hunter2\u007f']) {
     assert.equal(refusal({ from: 'file', key }), `${AT}: key: may not contain a control character`);
   }
   for (const args of ['', ' \t', 'echo hunter2\necho b', 'echo hunter2\r', 'echo hunter2\u0000', ['echo', 'hunter2'], 7]) {
@@ -190,6 +190,13 @@ test('secret: a locked store and a value that cannot be used give a text without
   assert.deepEqual(await of({ items: { [NAME]: `${VALUE}\u0000` } }), { error: `secrets ${NAME} holds ${UNUSABLE_VALUE}${again}` });
 });
 
+test('secret: a typed value that cannot be used is not remembered', async () => {
+  const s = setup({ answers: [`${VALUE}\u0000`] });
+  assert.deepEqual(await s.sources.read(secret, 'shop-db'), { error: `secrets ${NAME} holds ${UNUSABLE_VALUE}` });
+  await s.sources.remember([secret]);
+  assert.deepEqual(s.seen.writes, []);
+});
+
 test('secret: an old field and a source of one name share the store, the question and the write', async () => {
   const s = setup({ answers: [VALUE] });
   assert.deepEqual(await s.sources.lookup(NAME, 'old-db'), { value: VALUE, from: 'typed' });
@@ -249,6 +256,8 @@ test('env: that variable and nothing else, not the command, the store or a quest
     assert.deepEqual([none.seen.reads, none.seen.asked], [[], []]);
   }
   assert.deepEqual(await of('\n').sources.read(env, 'shop-db'), { error: `env ${NAME} is empty` });
+  // A byte that is not UTF-8, as Node gives it.
+  assert.deepEqual(await of('made\uFFFDup').sources.read(env, 'shop-db'), { error: `env ${NAME} holds ${UNUSABLE_VALUE}` });
   assert.deepEqual(await of(`${WHOLE}x`).sources.read(env, 'shop-db'), { error: `env ${NAME} holds ${UNUSABLE_VALUE}` });
 });
 
@@ -273,6 +282,7 @@ test('file: a failure names no path and no content', { timeout: 20000 }, async (
   assert.deepEqual(await file(path.join(dir, 'pipe')), { error: 'the file is not a regular file' });
   assert.deepEqual(await file(write('empty', '\n')), { error: 'the file is empty' });
   assert.deepEqual(await file(write('large', `${WHOLE}x`)), { error: `the file holds ${UNUSABLE_VALUE}` });
+  assert.deepEqual(await file(write('larger', `${WHOLE}xyz`)), { error: 'the file is larger than 64 KiB' });
   assert.deepEqual(await file(write('nul', `${VALUE}\u0000`)), { error: `the file holds ${UNUSABLE_VALUE}` });
 });
 
@@ -307,6 +317,67 @@ test('bash: its environment is commandEnv alone, and its input /dev/null without
   assert.deepEqual(got, { value: '[][lab]', from: 'bash' });
 });
 
+test('bash: the variables that change what bash runs or prints do not reach it', { timeout: 20000 }, async () => {
+  const first = path.join(tempDir('ksp-source-'), 'first.sh');
+  fs.writeFileSync(first, 'echo from-bash-env\n');
+  const commandEnv = {
+    PATH: process.env.PATH, BASH_ENV: first, ENV: first, SHELLOPTS: 'xtrace', BASHOPTS: 'extdebug', BASH_XTRACEFD: '1', SHOP: 'lab',
+  };
+  assert.deepEqual(await bash('echo "$SHOP[$BASH_ENV$ENV$BASH_XTRACEFD]"', { commandEnv }), { value: 'lab[]', from: 'bash' });
+  // A command of the inventory's secrets gets the environment as before.
+  const s = setup({ commandsOnTerminal: false, commandEnv, commands: { [NAME]: { command: ['printenv', 'BASH_ENV'] } } });
+  assert.deepEqual(await s.sources.lookup(NAME, 'shop-db'), { value: first, from: 'command' });
+});
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    // A program that ended and waits for its parent is not alive.
+    return !execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).startsWith('Z');
+  } catch {
+    return false;
+  }
+};
+const until = async (check) => {
+  const end = Date.now() + 10000;
+  while (!check()) {
+    assert.ok(Date.now() < end, 'timed out waiting');
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+  }
+};
+
+// On the terminal, a pipeline of a program that ends at SIGTERM and one that does not, each writing its pid: how it is
+// stopped, and that nothing of it is left to read the terminal once read gave its result.
+for (const [how, text] of [['the time limit', 'the command took too long'], ['a stop', 'the command failed (signal SIGKILL)']]) {
+  test(`bash on the terminal: ${how} ends every program of the line before the result`, { timeout: 30000 }, async () => {
+    const dir = tempDir('ksp-source-');
+    const pids = () => ['a', 'b'].map((name) => path.join(dir, name)).filter((place) => fs.existsSync(place) && fs.readFileSync(place, 'utf8') !== '')
+      .map((place) => Number(fs.readFileSync(place, 'utf8')));
+    const line = `sh -c 'echo $$ > ${dir}/a; exec sleep 300' | sh -c 'trap "" TERM; echo $$ > ${dir}/b; exec sleep 300'`;
+    const controller = new AbortController();
+    const runner = (program, args, options) => run(program, args, how === 'a stop' ? options : { ...options, timeoutMs: 1000 });
+    const s = setup({ runner, signal: controller.signal });
+    const pending = s.sources.read({ from: 'bash', args: line }, 'shop-db');
+    await until(() => pids().length === 2);
+    const both = pids();
+    if (how === 'a stop') controller.abort();
+    assert.deepEqual(await pending, { error: `bash: ${text}` });
+    assert.equal(s.seen.locks, 1);
+    await until(() => !both.some(alive));
+  });
+}
+
+test('descendants: every program below a pid, none when ps cannot run', { timeout: 20000 }, async () => {
+  const child = spawn('sh', ['-c', 'sh -c "sleep 300; true" & wait'], { stdio: 'ignore' });
+  try {
+    await until(() => descendants(child.pid).length === 2);
+    assert.deepEqual(descendants(child.pid, '/no/such/ps'), []);
+  } finally {
+    for (const pid of [...descendants(child.pid), child.pid]) process.kill(pid, 'SIGKILL');
+  }
+  assert.deepEqual(descendants(2 ** 30), []);
+});
+
 test('bash: run once for each text, on the terminal inside its lock, with 120 seconds; at a reconnect without both', async () => {
   for (const commandsOnTerminal of [true, false]) {
     const calls = [];
@@ -321,6 +392,7 @@ test('bash: run once for each text, on the terminal inside its lock, with 120 se
     assert.deepEqual([calls[0].program, calls[0].args], ['bash', ['-c', 'pass show shop/db']]);
     assert.equal(calls[0].options.timeoutMs, SECRET_COMMAND_MS);
     assert.equal(calls[0].options.terminal, commandsOnTerminal);
+    assert.equal(calls[0].options.tree, commandsOnTerminal ? true : undefined);
     assert.equal(s.seen.locks, commandsOnTerminal ? 1 : 0);
   }
 });

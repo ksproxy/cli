@@ -54,8 +54,11 @@ export function plainHttpWarnings(value, field) {
 // at names the field, for example: reviewer "r1": keyEnv; holds says what the variable holds, for the message.
 export const sessionVariable = (name) => SESSION_ENV.includes(name) || SESSION_ENV_PREFIXES.some((p) => name.startsWith(p));
 
+// Whether value has the form of such a name; sessionVariable is the other half of the rule.
+export const isSecretName = (value) => typeof value === 'string' && SECRET_VARIABLE_RE.test(value) && !value.startsWith('KSPROXY_');
+
 export function checkSecretVariable(value, at, holds = 'the secret') {
-  if (typeof value !== 'string' || !SECRET_VARIABLE_RE.test(value) || value.startsWith('KSPROXY_')) {
+  if (!isSecretName(value)) {
     throw new InventoryError(`${at}: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_`);
   }
   if (sessionVariable(value)) {

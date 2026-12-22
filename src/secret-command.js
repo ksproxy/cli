@@ -32,13 +32,14 @@ export function valueOf(bytes) {
 // without it throws a TypeError. terminal false runs the command without the terminal, for a reconnect: its standard
 // input is /dev/null, so it cannot ask a question, its standard error is collected by run and never shown or given,
 // and it runs in its own process group. The limits and the texts are the same; its standard error counts towards the
-// output limit of run as its standard output does.
+// output limit of run as its standard output does. tree, for a line of shell on the terminal: a command that is stopped
+// ends with every program that it started (see run).
 export async function runSecretCommand(name, command, {
-  env, signal, timeoutMs = SECRET_COMMAND_MS, runner = run, terminal = true,
+  env, signal, timeoutMs = SECRET_COMMAND_MS, runner = run, terminal = true, tree = false,
 } = {}) {
   if (typeof env !== 'object' || env === null || Array.isArray(env)) throw new TypeError('runSecretCommand needs env');
   // Room for the value and a line end of two bytes; a longer value is refused after the line end is taken off.
-  const mode = terminal ? { terminal: true } : { terminal: false, keepStdout: true };
+  const mode = terminal ? { terminal: true, ...(tree ? { tree: true } : {}) } : { terminal: false, keepStdout: true };
   const result = await runner(command[0], command.slice(1), {
     env, signal, timeoutMs, ...mode, maxBytes: SECRET_MAX_BYTES + 2, stopAtLimit: true,
   });
