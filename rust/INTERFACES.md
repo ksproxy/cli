@@ -1505,16 +1505,15 @@ The header name that the header form of auth uses, of src/kinds/engines/http.js.
 ### `http::matching`
 
 How the rules of the http engine match a request, of src/kinds/engines/http.js: which words a rule names, the checks that a rule passes only by naming what they test, and the decision.
-
 - `const METHOD_OVERRIDES: [&str; 4]`: Query names that many web frameworks read as the method of the request: a rule that allows a POST could send a DELETE.
-- `fn match_request_named(words: &[String], rule: &str, vhost: bool, way: usize) -> Option<Vec<bool>>`: Whether a rule matches the words of a request, and which words it names.
-- `fn match_request_rule(words: &[String], rule: &str, vhost: bool) -> bool`: Whether a rule matches the words of a request.
-- `fn rule_endings(rule: Option<&str>, vhost: bool) -> Option<Split>`: The +key: and +query: names of a rule that matched; `None`, which names none, for a regex rule and for no rule.
+- `fn match_request_named(words: &[String], rule: &str, options: RequestOptions, way: usize) -> Option<Vec<bool>>`: Whether a rule matches the words of a request, and which words it names.
+- `fn match_request_rule(words: &[String], rule: &str, options: RequestOptions) -> bool`: Whether a rule matches the words of a request.
+- `fn rule_endings(rule: Option<&str>, options: RequestOptions) -> Option<Split>`: The +key: and +query: names of a rule that matched.
 - `struct Checked`: A refusal of a check.
 - `fn not_named(what: impl Into<String>, short: impl Into<String>) -> Checked`: A refusal that a rule can pass: what it refuses, and the reason that ends in `NOT_NAMED`.
 - `fn request_refusal(request: &Request, named: &[bool], queries: &[String]) -> Option<Checked>`: The checks of the reader that a rule passes by naming what they test.
 - `type Check<'a> = dyn Fn(&Request, &[String], &[bool], Option<&str>) -> Option<Checked> + 'a`: The check of a kind: the request, its words, which of them are named, and the rule that names them.
-- `fn decide_request(request: &Request, allow: &Allow, check: &Check<'_>, vhost: bool) -> Decision`: The decision of a request on the http engine: the decision of the allow list with the check of the kind, every way of a regex rule included.
+- `fn decide_request(request: &Request, allow: &Allow, check: &Check<'_>, options: RequestOptions) -> Decision`: The decision of a request on the http engine: the decision of the allow list with the check of the kind, every way of a regex rule included.
 
 ### `http::proxy`
 
@@ -1531,7 +1530,6 @@ The proxy of the environment, of src/kinds/engines/http.js: how NO_PROXY is read
 ### `http::request`
 
 The strict reader of a request of src/kinds/engines/http.js, and the words of it that rules and a reviewer see. Every field of the request is treated as hostile.
-
 - `const METHODS: [&str; 6]`: The methods that need no rule to name them; a rule that names another method allows it.
 - `const BODY_WORD: &str`
 - `const MAX_PATH_BYTES: usize`
@@ -1539,17 +1537,17 @@ The strict reader of a request of src/kinds/engines/http.js, and the words of it
 - `const MAX_QUERY_NAMES: usize`
 - `struct Refusal`: A request that is refused: the text the agent gets, and its short form for the log.
 - `struct Request`: A request that passed the reader: the segments of the path as written, the query in the order given, and the body as the JSON text that is sent.
-- `fn read_request(input: &Value, vhost: bool) -> Result<Request, Refusal>`: The reader.
+- `struct RequestOptions`: What a kind of target opts in to, as the options of the JavaScript functions.
+- `fn read_request(input: &Value, options: RequestOptions) -> Result<Request, Refusal>`: The reader.
 - `fn request_words(request: &Request) -> Vec<String>`: The method, one word per path segment written with its leading slash, then +body when a body is sent.
 - `fn review_words(request: &Request) -> Vec<String>`: The words a reviewer sees: those of `request_words`, then one word per query name, a question mark and the name and value encoded as they are sent.
 
 ### `http::rule`
 
 How a word rule of the http engine is split, and what is wrong with a rule that cannot be.
-
 - `struct Split`: A word rule split as a request is: the words of the method and the path, whether it ends in +body, and the names of its +key: and +query: endings.
-- `fn split_rule(rule: &str, vhost: bool) -> Option<Split>`: The rule split, or `None` when it is not a rule.
-- `fn rule_problem(rule: &str, form: &str, vhost: bool) -> Option<String>`: `None` when a word rule is good, else the text of the inventory error: the problem of the rule, or `form`, the kind's text for a rule that is not a method and a path.
+- `fn split_rule(rule: &str, options: RequestOptions) -> Option<Split>`: The rule split, or `None` when it is not a rule.
+- `fn rule_problem(rule: &str, form: &str, options: RequestOptions) -> Option<String>`: `None` when a word rule is good, else the text of the inventory error: the problem of the rule, or `form`, the kind's text for a rule that is not a method and a path.
 - `fn ending_problem(split: &Split, key: &dyn Fn(&str) -> bool, keys_text: &str, query_names: &[&str]) -> Option<String>`: A +key: or +query: ending of a split rule that names nothing the kind refuses, as the text of the inventory error.
 
 ### `http::tcp`
