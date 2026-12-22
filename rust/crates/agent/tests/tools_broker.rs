@@ -1,0 +1,390 @@
+//! `answerCall`: what the comparison with Node does not reach (tests/tools_diff.rs): the ends of a call, and that no
+//! piece of a secret gets out wherever a stream is cut. From test/broker-core, cut-leaks, cut-secret, cut-help,
+//! output-limit and reconnect-agent.
+
+use ksp_agent::tools::{
+    BrokerContext, OpenState, OpenTarget, Review, Running, TunnelControl, answer_call, hold_tunnel, keep_tunnel,
+    tunnel_control,
+};
+use ksp_base::Env;
+use ksp_base::broker::Answer;
+use ksp_base::traits::{Boxed, Kinds, Opened, Tunnel};
+use serde_json::{Value, json};
+use std::any::Any;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use tokio::sync::watch;
+
+mod common;
+use common::{Learned, World, diff_kinds};
+
+const SECRET: &str = "S3cr3t-value-0123456789";
+
+struct Call {
+    world: World,
+    kinds: Kinds,
+    target: Value,
+    extras: Value,
+    secrets: Vec<(&'static str, String)>,
+    review: Value,
+    stop: watch::Sender<bool>,
+    cut: watch::Sender<bool>,
+    running: Running,
+    tunnel: Option<Arc<dyn Tunnel>>,
+    before_review: Option<fn(&watch::Sender<bool>)>,
+}
+
+impl Call {
+    fn new(name: &str) -> Call {
+        Call {
+            world: World::new(name),
+            kinds: diff_kinds(),
+            target: json!({"kind": "fakeb", "name": "db1", "description": "", "allow": "any"}),
+            extras: json!({"result": {"exitCode": 0, "stdout": "ok\n", "stderr": ""}}),
+            secrets: vec![("PASSWORD", SECRET.to_owned())],
+            review: Value::Null,
+            stop: watch::channel(false).0,
+            cut: watch::channel(false).0,
+            running: Running::default(),
+            tunnel: None,
+            before_review: None,
+        }
+    }
+
+    fn gives(&mut self, stdout: &str, stderr: &str) {
+        self.extras["result"] = json!({"exitCode": 0, "stdout": stdout, "stderr": stderr});
+    }
+
+    async fn run(&self, seconds: u64) -> Answer {
+        let target = self.target.as_object().unwrap().clone();
+        let open = Arc::new(OpenTarget {
+            target: target.clone(),
+            secrets: self.secrets.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect(),
+            opened: Arc::new(Opened {
+                target,
+                extras: self.extras.as_object().unwrap().clone(),
+                held: Some(Arc::new(Learned::default())),
+                tunnel: self.tunnel.clone(),
+                ..Opened::default()
+            }),
+            running: Some(self.running.clone()),
+            cut: Some(self.cut.subscribe()),
+        });
+        let reply = self.review.clone();
+        let hook = self.before_review;
+        let stop = self.stop.clone();
+        let review: Box<Review> = Box::new(move |_| -> Boxed<'static, Value> {
+            if let Some(hook) = hook {
+                hook(&stop);
+            }
+            let reply = reply.clone();
+            Box::pin(async move { reply })
+        });
+        let session = World::session_value(json!([self.target]));
+        let say = |line: &str| self.world.say(line);
+        let ctx = BrokerContext {
+            kinds: &self.kinds,
+            session: &session,
+            env: &self.world.env,
+            signal: self.stop.subscribe(),
+            review: &*review,
+            stderr: &say,
+        };
+        let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": seconds});
+        answer_call(
+            &request,
+            |key| (key == "fakeb:db1").then(|| OpenState::Open(open.clone())),
+            &ctx,
+        )
+        .await
+    }
+
+    fn last(&self) -> Value {
+        self.world.audit().pop().expect("an entry")
+    }
+
+    // The entries of the log as `event decision short`.
+    fn logged(&self) -> Vec<String> {
+        let text = |e: &Value, k: &str| e[k].as_str().unwrap_or_default().to_owned();
+        let line = |e: &Value| format!("{} {} {}", text(e, "event"), text(e, "decision"), text(e, "short"));
+        self.world.audit().iter().map(line).collect()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_is_in_the_log_before_perform_and_at_its_end() {
+    let call = Call::new("start-first");
+    assert_eq!(call.run(60).await.text, "exit code: 0\n--- stdout ---\nok");
+    assert_eq!(call.logged(), ["call_start allowed ", "call allowed "]);
+    assert_eq!(call.world.audit()[0]["callId"], call.last()["callId"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn perform_gets_the_read_limit_and_the_time_limit() {
+    let mut call = Call::new("limits");
+    call.extras = json!({"limits": true});
+    call.secrets.clear();
+    let at_default = format!("exit code: 0\n--- stdout ---\n{} 5", 262_144 + 32_768);
+    assert_eq!(call.run(5).await.text, at_default);
+    // A long secret asks for more room: what is left out grows with it.
+    call.secrets = vec![("PASSWORD", "x".repeat(3000))];
+    let longer = format!(
+        "exit code: 0\n--- stdout ---\n{} 5",
+        262_144 + 32_768 + 8 * 1024 * 3 - 1024
+    );
+    assert_eq!(call.run(5).await.text, longer);
+    call.target["maxOutputKiB"] = 512.into();
+    call.secrets.clear();
+    assert!(call.run(5).await.text.ends_with(&format!("{} 5", 524_288 + 32_768)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_perform_that_fails_or_panics_is_a_failed_call_with_no_word_of_the_error() {
+    for fails in ["a password is in this error", "panic"] {
+        let mut call = Call::new(&format!("fails-{}", fails.len()));
+        call.extras["fails"] = fails.into();
+        let got = call.run(60).await;
+        assert_eq!(got.text, "REFUSED (fakeb db1): the call failed inside the session");
+        assert_eq!(call.logged(), ["call_start allowed ", "call refused call failed"]);
+        assert!(!format!("{:?}", call.world.audit()).contains("password"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_perform_that_stays_past_its_time_limit_counts_as_timed_out_and_runs_on() {
+    let mut call = Call::new("late");
+    call.extras["wait"] = 4.into();
+    call.extras["stubborn"] = true.into();
+    let started = std::time::Instant::now();
+    let got = call.run(1).await;
+    assert_eq!(
+        got,
+        Answer {
+            text: "timed out after 1s".into(),
+            is_error: true
+        }
+    );
+    assert!(started.elapsed() < Duration::from_millis(3500));
+    assert_eq!(
+        (call.last()["timedOut"].clone(), call.last()["exitCode"].clone()),
+        (json!(true), Value::Null)
+    );
+    assert_eq!(call.running.count(), 1, "a reconnect waits for it");
+    call.running.idle().await;
+    assert_eq!(call.running.count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stop_of_the_session_and_the_cut_of_a_reconnect_end_a_call_that_runs() {
+    for (name, short, text) in [
+        (
+            "stop",
+            "session stopped",
+            "REFUSED (fakeb db1): the session did not answer",
+        ),
+        (
+            "cut",
+            "target reconnected",
+            "REFUSED (fakeb db1): the call failed inside the session",
+        ),
+    ] {
+        let mut call = Call::new(name);
+        call.extras["wait"] = 10.into();
+        let end = async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert_eq!(call.running.count(), 1);
+            let sender = if name == "stop" { &call.stop } else { &call.cut };
+            sender.send_replace(true);
+        };
+        let (got, ()) = tokio::join!(call.run(60), end);
+        assert_eq!(got.text, text);
+        assert_eq!(
+            call.logged(),
+            ["call_start allowed ".to_owned(), format!("call refused {short}")]
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_was_approved_after_the_stop_or_the_cut_never_runs() {
+    let mut call = Call::new("stop-in-review");
+    call.target["allow"] = json!([]);
+    call.target["review"] = true.into();
+    call.review = json!({"allowed": true});
+    call.before_review = Some(|stop| {
+        stop.send_replace(true);
+    });
+    assert_eq!(
+        call.run(60).await.text,
+        "REFUSED (fakeb db1): the session did not answer"
+    );
+    assert_eq!(call.logged(), ["call refused session stopped"]);
+    assert_eq!(call.last()["reason"], "the session stopped before the call ran");
+    call.before_review = None;
+    call.stop.send_replace(false);
+    call.cut.send_replace(true);
+    let got = call.run(60).await;
+    assert_eq!(
+        got.text,
+        "REFUSED (fakeb db1): this target is being connected again by the owner; try again in a moment"
+    );
+    assert_eq!(call.last()["short"], "target reconnecting");
+}
+
+struct Down(AtomicBool);
+
+impl Tunnel for Down {}
+
+impl TunnelControl for Down {
+    fn down(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+    fn hold(&self) -> Option<Box<dyn Any + Send>> {
+        (!self.down()).then(|| Box::new(()) as Box<dyn Any + Send>)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_target_whose_tunnel_is_down_is_refused() {
+    let mut call = Call::new("tunnel");
+    let control = Arc::new(Down(AtomicBool::new(false)));
+    let tunnel: Arc<dyn Tunnel> = Arc::new(Down(AtomicBool::new(false)));
+    call.tunnel = Some(tunnel.clone());
+    // Nothing is kept for this tunnel yet.
+    assert!(!call.run(60).await.is_error);
+    keep_tunnel(&tunnel, control.clone());
+    let opened = Opened {
+        tunnel: Some(tunnel.clone()),
+        ..Opened::default()
+    };
+    assert!(hold_tunnel(Some(&opened)).is_some() && tunnel_control(Some(&Opened::default())).is_none());
+    assert!(!call.run(60).await.is_error);
+    control.0.store(true, Ordering::SeqCst);
+    assert!(hold_tunnel(Some(&opened)).is_none() && hold_tunnel(None).is_none());
+    assert_eq!(
+        call.run(60).await.text,
+        "REFUSED (fakeb db1): the connection to this target is down"
+    );
+    assert_eq!(call.last()["short"], "target down");
+    // A second keep replaces the first.
+    keep_tunnel(&tunnel, Arc::new(Down(AtomicBool::new(false))));
+    assert!(!call.run(60).await.is_error);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_that_the_kind_learns_during_the_call_is_hidden_and_never_logged() {
+    let mut call = Call::new("learns");
+    call.gives("token TOKEN-renewed-1234 here\n", "");
+    call.extras["learns"] = "TOKEN-renewed-1234".into();
+    assert_eq!(
+        call.run(60).await.text,
+        "exit code: 0\n--- stdout ---\ntoken [hidden] here"
+    );
+    assert!(!format!("{:?}", call.world.audit()).contains("TOKEN-renewed"));
+}
+
+// No answer holds six characters in a row of a hidden text.
+fn assert_hidden(text: &str, hidden: &str, what: &str) {
+    for at in 0..hidden.len() - 6 {
+        assert!(!text.contains(&hidden[at..at + 6]), "{what}: {}", &hidden[at..at + 6]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_piece_of_a_secret_gets_out_wherever_the_stream_is_cut() {
+    let secret = "Zq8#vT2!mK5@wR9$yB4%nH7^cD1&fG6*jL3";
+    let visible = 262_144;
+    let read = visible + 32_768;
+    let mut call = Call::new("cuts");
+    call.secrets = vec![("PASSWORD", secret.to_owned())];
+    // The secret crosses the visible limit, the read limit, or ends where the output was broken off.
+    for (before, end) in [
+        (visible - 7, ""),
+        (visible - 30, "tail"),
+        (read - 20, ""),
+        (read - 1024, ""),
+        (100, ""),
+    ] {
+        for flags in ["", "timedOut", "truncated", "cutOff"] {
+            for kept in [secret.len(), 9, 17] {
+                let filler = "x".repeat(before);
+                let mut stdout = format!("{filler}{}{end}", &secret[..kept]);
+                stdout.truncate(read);
+                call.gives(&stdout, "");
+                if !flags.is_empty() {
+                    call.extras["result"][flags] = true.into();
+                }
+                // A stream that ended on its own shows a start of the secret that the program wrote itself.
+                let whole = flags.is_empty() && kept < secret.len() && stdout.len() < read;
+                if !whole {
+                    assert_hidden(&call.run(60).await.text, secret, &format!("{before} {flags} {kept}"));
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_of_the_kind_about_a_stopped_call_is_shown_whole() {
+    let mut call = Call::new("own-stderr");
+    call.extras["result"] = json!({"exitCode": 1, "stdout": "a\nb\n", "stderr": "the service closed the stream", "cutOff": true, "ownStderr": true});
+    let got = call.run(60).await;
+    assert_eq!(
+        got.text,
+        "exit code: 1\n[stdout cut: the stream did not end on its own, so its end was left out]\n--- stderr ---\nthe service closed the stream"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_that_would_be_too_long_keeps_less_of_its_output() {
+    let mut call = Call::new("halving");
+    call.target["maxOutputKiB"] = 4096.into();
+    let control = "\u{1}".repeat(4096 * 1024);
+    call.gives(&control, &control);
+    let got = call.run(60).await;
+    assert!(ksp_base::broker::answer_bytes(&got) <= ksp_base::broker::MAX_ANSWER_BYTES);
+    assert!(
+        got.text
+            .starts_with("exit code: 0\n[stdout cut: showing 1 MiB of 4 MiB]\n[stderr cut: showing 1 MiB of 4 MiB]\n"),
+        "{}",
+        &got.text[..200]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_whose_scrub_fails_says_what_ran_and_shows_nothing() {
+    let mut call = Call::new("no-scrub");
+    call.gives("out\n", "err\n");
+    let target = call.target.clone();
+    let open = Arc::new(OpenTarget {
+        target: target.as_object().unwrap().clone(),
+        secrets: Env::default(),
+        opened: Arc::new(Opened {
+            extras: call.extras.as_object().unwrap().clone(),
+            ..Opened::default()
+        }),
+        running: None,
+        cut: None,
+    });
+    let review: Box<Review> = Box::new(|_| Box::pin(async { Value::Null }));
+    let session = json!({"targets": [null]});
+    let ctx = BrokerContext {
+        kinds: &call.kinds,
+        session: &session,
+        env: &call.world.env,
+        signal: call.stop.subscribe(),
+        review: &*review,
+        stderr: &|_| {},
+    };
+    let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 1});
+    let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
+    assert_eq!(
+        got,
+        Answer {
+            text: "exit code: 0\nthe output could not be shown".into(),
+            is_error: true
+        }
+    );
+    assert_eq!(call.logged(), ["call_start allowed ", "call allowed "]);
+}

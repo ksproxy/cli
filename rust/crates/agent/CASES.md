@@ -44,3 +44,330 @@ A text that one kind gives (its bullet, its hint, its section of `AGENT.md`, its
 | a missing, malformed, oversized or odd file gives no tools | a_missing_malformed_oversized_or_odd_file_gives_no_tools, only_a_regular_file_of_at_most_the_limit_is_read |
 | the largest mcp-tools.json that start can write is read whole | only_a_regular_file_of_at_most_the_limit_is_read (the limit itself); what start writes: the part mcpkind |
 | the stamp changes when a file is written and when the process ends | the_stamp_changes_with_the_files_and_the_process |
+
+## The tools (src/tools.js)
+
+`tools_diff` is `tests/tools_diff.rs`: random calls of `callTool` and `answerCall` with two test kinds, the answer and the log against Node (`tests/diff/make.mjs`). `tools_calls`, `tools_broker` and `tools_answers` are the files of those names. What a case asserts of one kind (its words, its program, its environment) is that kind's part.
+
+The calls of the JavaScript tests of `tools.js` are not recorded and replayed: they run the programs and decide with the rules of the real kinds, which this crate does not have.
+
+## test/tools.test.js
+
+| Case | Covered by |
+| --- | --- |
+| TOOLS lists the four tools | `tools_answers`: toolDefinitions |
+| list_targets shows state and rules but no host, socket or port | `tools_diff` (list_targets) |
+| list_targets of one project gives this text, byte for byte | `tools_diff` (list_targets) |
+| ssh_exec runs an allowed command | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| ssh_exec allows a rule with a wildcard | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| ssh_exec refuses a command not on the list | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| ssh_exec refuses shell syntax | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| ssh_exec reports a non-zero exit with stderr | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| ssh_exec times out | `tools_calls`: a_program_that_runs_out_of_time |
+| ssh_exec on an "any" target passes the raw command | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| ssh_exec on an "any" target still refuses a leading dash | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| ssh_exec with an unknown server lists the open ones | `tools_diff` |
+| ssh_exec with a cluster name is the wrong kind | `tools_diff` |
+| kubectl with a server name is the wrong kind | `tools_diff` |
+| invalid arguments are rejected | `tools_diff` |
+| kubectl runs an allowed command against the session kubeconfig | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| kubectl refuses secrets | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| kubectl refuses by allowlist | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| kubectl refuses identity flags | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| audit.log has one line per call, including invalid and unknown-target ones | `tools_diff` |
+| refusal text names the target | `tools_diff` |
+| an overlong unknown target name is cut to 64 characters in the audit log | `tools_diff` |
+| a 1 MB command and a 1 MB cluster name stay small in the audit log and the result | `tools_diff` |
+| no session gives the NO_SESSION answer | `tools_diff` |
+| a session with a dead pid is no session | `tools_diff` |
+| an unknown tool | `tools_diff` |
+| callTool never throws on malformed input | `tools_diff` |
+| ssh_exec does not pass SSH_AUTH_SOCK to the child | the part ssh, the part kube (`command`) |
+| kubectl child gets a minimal environment with KUBERC off | the part ssh, the part kube (`command`) |
+| ssh child gets a minimal environment | the part ssh, the part kube (`command`) |
+| kubectl sets KUBECONFIG to the session kubeconfig | the part ssh, the part kube (`command`) |
+| scrubOutput hides the state dir and every proxy port | `tools_answers`: the_scrub_answers_as_node |
+| scrubOutput also hides the realpath form of the state dir | `tools_answers`: the_scrub_answers_as_node |
+| scrubOutput of a project hides the root state folder, every project included, also by its real path | `tools_answers`: the_scrub_answers_as_node |
+| ssh_exec output is scrubbed of the state dir | `tools_diff` |
+| a refused call is logged with event, kind and a short reason, and the agent still gets the long one | `tools_diff` |
+| invalid arguments and unknown targets get their own short reasons | `tools_diff` |
+| decideSsh and decideKube pass the short reason through | the part ssh, the part kube; the answer and the log around it: `tools_diff` |
+| an allowed call is logged with spawnError null, kind and sizes | `tools_diff` |
+| a call whose program cannot start is logged with the spawn error | `tools_diff` (a program that is not there) |
+| list_targets with a live session appends a list entry | `tools_calls`: list_targets_logs_one_entry |
+| list_targets without a session writes nothing | `tools_calls`: list_targets_logs_one_entry_and_nothing_without_a_session |
+
+## test/tools-extra.test.js
+
+| Case | Covered by |
+| --- | --- |
+| targetState reports a Kubernetes target as down when its proxy port is closed | the part kube, the part ssh (`state`) |
+| decideSsh refuses a command that is not a string, and lets other failures through | the part ssh, the part kube |
+| decideKube works for a target without manifestRoots | the part ssh, the part kube |
+| scrubOutput works for a session that has no target list | `tools_answers` |
+| output over the size limit is cut, says how much near the top, and shows its end | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a path that crosses the visible limit is replaced whole before the output is cut | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a path that straddles the visible end of a stream that reached the read limit is never shown in part | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| output just under the visible limit after scrubbing is shown whole and not marked as cut | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a call whose output cannot be scrubbed is still audited as run, and the agent gets no output | `tools_broker`: a_session_whose_scrub_fails |
+| a target name that cannot be printed is refused and logged as unprintable | `tools_diff` |
+| an unknown cluster says that no clusters are open when there are none | `tools_diff` |
+| with a view the answer for an unknown target shows its names, and the log keeps the short ones | `tools_diff` (`project`); `tools_calls`: a_view_shows_its_names |
+| with a view the answer without a live session is its text, for every tool | `tools_diff` (`project`); `tools_calls`: a_view_shows_its_names |
+| a view changes no other answer: an allowed call, a refusal, wrong arguments, the list and an unknown tool | `tools_diff` (`project`); `tools_calls`: a_view_shows_its_names |
+| an internal failure is reported as an internal error | `tools_calls`: a_project_name_that_breaks_the_rule |
+| a log that cannot be written is reported on stderr and the call still succeeds | `tools_calls`: a_log_that_cannot_be_written |
+| the MCP side never creates the logs folder: a missing one is reported and the call still succeeds | `tools_calls`: a_log_that_cannot_be_written |
+| targetState reports an ssh target as down when its control socket is gone, and up when it is there | the part kube, the part ssh (`state`) |
+
+## test/review-tools.test.js
+
+| Case | Covered by |
+| --- | --- |
+| READ_VERBS holds the read verbs only | the part kube; the way to the reviewer: `tools_answers` |
+| decideSsh and decideKube carry the checked argument list on an unmatched refusal only | the part kube; the way to the reviewer: `tools_answers` |
+| a command that matches a rule runs without a review | `tools_diff` |
+| an unlisted ssh command approved by the reviewer runs, and the log says who decided | `tools_calls`: the_reviewer_is_asked; `tools_diff` |
+| a reviewer refusal is a refusal, and the agent does not get the model reason | `tools_diff` |
+| only a reply with allowed exactly true approves | `tools_diff` |
+| a reviewer approval is not shown to the agent beyond the command output | `tools_calls`: the_reviewer_is_asked; `tools_diff` |
+| a target without review is never sent to the reviewer | `tools_diff` |
+| an empty allowlist on a reviewed target still goes through the reviewer | `tools_diff` |
+| shell syntax is refused before any review | `tools_diff` |
+| an unlisted read verb on a cluster is reviewed with its arguments | the part kube; the way to the reviewer: `tools_answers` |
+| a write verb and a fixed refusal on a cluster are never reviewed | the part kube; the way to the reviewer: `tools_answers` |
+| list_targets marks reviewed targets only | `tools_diff` |
+| without an injected reviewer the real client is used and a missing socket means refused | `tools_calls`: the_reviewer_is_asked; `tools_diff` |
+| words that leave room for injection are never sent to the reviewer, and the agent is told why | `tools_answers` |
+| an ssh command the remote shell would read differently is never sent to the reviewer | the part ssh; `tools_answers` |
+| a write verb on a reviewed cluster is refused with the reason it was not reviewed | the part kube; the way to the reviewer: `tools_answers` |
+| a reviewer that throws is refused as not available, audited, and says nothing about the error | `tools_diff` |
+| a review socket path that is too long is refused as not available, audited | `tools_calls`: a_review_socket_path_that_is_too_long_refuses |
+| reviewWordsProblem checks every kind, and ssh for what a login shell reads | `tools_answers` |
+| reviewRoute says where a refused command goes | `tools_answers` |
+
+## test/reconnect-agent.test.js
+
+| Case | Covered by |
+| --- | --- |
+| CONNECTING_WHY is the fixed text | `tools_broker`: a_call_that_was_approved_after_the_stop_or_the_cut |
+| an ssh call is refused while its target is connecting, and nothing is run or asked | `tools_diff` |
+| a tool TARGET__TOOL of mcp-tools.json is refused likewise, without a connection to the call socket | `tools_calls`: a_target_that_is_connecting_refuses_its_direct_tool |
+| a record that is up is untouched: the call runs as it does today | `tools_diff` |
+| the listener of --listen gives the same refusal | the part wire and the part commands; `targetState`: `tools_calls` |
+| list_targets and status show connecting, and status exits 1 | the part wire and the part commands; `targetState`: `tools_calls` |
+| a target of a kind whose state is asked from its own connection is shown connecting before the kind is asked | `tools_calls`: a_brokered_record_is_up_only_while |
+| a brokered record that says connecting is connecting also when no call service listens | `tools_calls`: a_brokered_record_is_up_only_while |
+| status lists a selected target that is not open, in the order of the selection | the part wire and the part commands; `targetState`: `tools_calls` |
+| a selected target that has no record is skipped, also when it is being connected | `tools_diff` |
+| a repeated kind and name in selected prints one line, the first | `tools_diff` |
+| two records of one kind and name: the first has the place of the selection, the other comes last | `tools_diff` |
+| a long selection is read at once | `tools_diff` |
+| a record that selected does not name is listed after the ones that it names | `tools_diff` |
+| a session without a usable selected prints the lines of today | `tools_diff` |
+| list_targets of ksproxy mcp never shows a skipped target | `tools_diff` (list_targets) |
+
+## test/jumps-tools.test.js
+
+| Case | Covered by |
+| --- | --- |
+| one jump puts the fixed prefix before the command | the part ssh |
+| two jumps nest in order | the part ssh |
+| words that look like options land after the fixed "--" of the last hop | the part ssh |
+| extra words from a "..." rule come after the command | the part ssh |
+| a word that zsh may rewrite is refused and nothing runs | the part ssh |
+| allow "any" in the session is refused and nothing runs | the part ssh |
+| jumps that cannot be used are refused and the ssh program is never started | the part ssh |
+| these refusals carry neither unmatched nor argv | the part ssh |
+| the decision carries the prefix only for a target with jumps | the part ssh |
+| a target without jumps sends exactly the old command | the part ssh |
+| a call approved by the reviewer runs with the prefix | the part ssh (the prefix); the review and the log: `tools_diff` |
+| a command with a word zsh may rewrite is never sent to the reviewer | the part ssh |
+| a command the reviewer refuses does not run | the part ssh (the prefix); the review and the log: `tools_diff` |
+| list_targets and the usual refusals show no part of the jump text | the part ssh (the prefix); the review and the log: `tools_diff` |
+| the audit entry holds the agent command and nothing of the jump | the part ssh (the prefix); the review and the log: `tools_diff` |
+
+## test/output-limit.test.js
+
+| Case | Covered by |
+| --- | --- |
+| outputKiB takes an integer from 256 to 4096 and gives 256 for anything else | `ksp-base` (checks) |
+| every kind accepts maxOutputKiB the same way and keeps it on the target | the parts of the kinds and inventory |
+| the inventory refuses a maxOutputKiB that is not an integer from 256 to 4096 | the parts of the kinds and inventory |
+| a raised target gives perform its own read limit, and a default target the one it always had | `tools_broker`: perform_gets_the_read_limit |
+| brokered: output between 256 KiB and the raised limit comes back whole | `tools_diff` |
+| brokered: output over the raised limit is cut there, with no end part | `tools_diff` |
+| brokered: a secret cut by the raised read limit is never shown in part | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| brokered: a secret that crosses the raised visible limit is hidden whole before the cut | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| brokered: a default target cuts at 256 KiB as before | `tools_diff` |
+| an answer at the largest setting passes the broker whole, without halving | `tools_broker`: an_answer_that_would_be_too_long |
+| at the largest setting, an answer of control characters is halved as one at the default is | `tools_broker`: an_answer_that_would_be_too_long |
+| ssh: output between 256 KiB and the raised limit comes back whole | `tools_diff` |
+| ssh: output over the raised limit is cut there, its end part included | `tools_diff` |
+| ssh: a path that crosses the raised visible limit is replaced whole before the cut | `tools_diff` |
+| ssh: a path cut by the raised read limit is never shown in part | `tools_diff` |
+| ssh: a default target, and one whose session file was given a larger limit by hand, cut at 256 KiB | `tools_diff` |
+| list_targets names a raised limit in one short phrase, and nothing for the default | `tools_diff` (list_targets) |
+| AGENT.md names a raised limit under its target, and nothing for the default | `agent_md.rs` |
+
+## test/local-tools.test.js
+
+| Case | Covered by |
+| --- | --- |
+| TOOLS has local_exec with target, command and timeout_seconds | the part local; `tools_diff` |
+| list_targets shows a local target without its folder or PATH | the part local; `tools_diff` |
+| an allowed command runs in the target folder, and the folder is not shown in the output | the part local |
+| the child gets the minimal environment and the PATH recorded in the session, nothing else | the part local |
+| a bare program name is found through the PATH recorded in the session, not the PATH of the MCP server | the part local |
+| a session without a recorded PATH falls back to a fixed system PATH | the part local |
+| arguments reach the program byte for byte, with no shell in between | the part local |
+| shell syntax is refused before anything runs | the part local |
+| a refusal names the target, gives the long reason to the agent and is audited with kind loc | `tools_diff` |
+| ksproxy files are refused with their own reason and never run | the part local |
+| an allowed call is audited with kind loc, the command and the run details | `tools_diff` |
+| a non-zero exit is an error result with stderr | `tools_diff` |
+| a command that runs out of time is reported and stopped | `tools_calls`: a_program_that_runs_out_of_time |
+| a program that cannot start is reported and audited with the spawn error | `tools_diff` |
+| a working folder that is gone makes the program fail to start, and the state says down | the part local |
+| unknown target, the name of another kind, and bad arguments | `tools_diff` |
+| a local call with no live session gets the usual answer | `tools_diff` |
+| the folder is hidden in output by its configured and real path, but a folder of / is left alone | `tools_answers`: the_scrub; `tools_diff` |
+| the state folder is still hidden in local output | `tools_answers`: the_scrub; `tools_diff` |
+| targetState: up for a folder, down for a missing folder and for a file | the part local |
+
+## test/local-pseudo.test.js
+
+| Case | Covered by |
+| --- | --- |
+| valueProblem: a link to a /dev file is refused as a system link | the part local (`src/kinds/local/`) |
+| valueProblem: a link to a directory link that leads to /dev is refused as a system link | the part local (`src/kinds/local/`) |
+| valueProblem: a link whose text is /proc/self/cwd/x or /sys/x is refused on any platform | the part local (`src/kinds/local/`) |
+| valueProblem: ordinary links, links through /tmp and look-alike names are not flagged | the part local (`src/kinds/local/`) |
+| crossesPseudoFs: the pseudo roots themselves are not links, a link to the root is | the part local (`src/kinds/local/`) |
+| crossesPseudoFs: a readlink that throws counts as crossing | the part local (`src/kinds/local/`) |
+| crossesPseudoFs: a chain of more than 40 links counts as crossing, a short chain does not | the part local (`src/kinds/local/`) |
+| crossesPseudoFs: a path that does not exist is not flagged | the part local (`src/kinds/local/`) |
+| localFolderProblem: a folder that is itself a link into /dev cannot be resolved | the part local (`src/kinds/local/`) |
+| valueProblem: the joined path uses the real folder, so a long alias cannot make it exceed the cap | the part local (`src/kinds/local/`) |
+
+## test/cut-help.test.js
+
+| Case | Covered by |
+| --- | --- |
+| sizeText gives bytes below 1 KiB, one decimal below 10 of a unit, and no decimal from 10 up | `ksp-base` (text, exec) |
+| run keeps the last tailBytes bytes of each stream, whatever maxBytes kept, and none without tailBytes | `ksp-base` (text, exec) |
+| ssh: a short answer is the same as before, byte for byte | `tools_diff` |
+| ssh: a cut stream says how much it shows of its total near the top, then shows its first part, a marker and its last lines | `tools_diff` |
+| ssh: two cut streams give two cut lines and one hint | `tools_diff` |
+| ssh: a stream between the visible and the read limit shows its end without repeating a line of its first part | `tools_diff` |
+| ssh: a program that timed out still says how much of its output it shows | `tools_diff` |
+| ssh: a path that the start of the kept end cuts is never shown in part, with lines after it | `tools_diff` |
+| ssh: without a newline, a path cut by the start of the kept end is dropped with the margin, and the rest is shown | `tools_diff` |
+| ssh: wherever a path lies in the kept end, the end part is the last 16 KiB of the scrubbed stream, with no piece of it | `tools_diff` |
+| ssh: when the scrub takes more than 4 KiB out of the kept bytes, there is no end part | `tools_diff` |
+| ssh: the end part is the last 16 KiB once scrubbed, so what it shows does not tell the length of a path | `tools_diff` |
+| ssh: without a newline, the end part starts at a whole character, wherever the cut falls in one of 2 bytes | `tools_diff` |
+| brokered: a stream stopped at the read limit says where, with the default words and no hint, and has no end part | `tools_diff` |
+| brokered: the kind gives its hint; the other stream of the stopped program loses its end too | `tools_diff` |
+| brokered: a reader that stopped before anything could be shown still gives the line for stdout | `tools_diff` |
+| brokered: a secret in a whole stream past the visible limit is hidden, and only the first 256 KiB are shown | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| brokered: where a secret lies past the visible limit does not change the answer, so calls cannot count its length | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| brokered: a stream past the visible limit gives the same answer whatever the length of a secret after it | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| brokered: a stream stopped at the read limit shows the whole visible limit, whatever hiding took out of it | `tools_diff` |
+| brokered: a path that the read limit cut is dropped from a stopped stream, which needs no margin for it | `tools_diff` |
+| brokered: a stream that hiding makes longer than the visible limit shows its first 256 KiB once hidden | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| brokered: a private key that the end of the stream cut shows no line of it, after one long line | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| brokered: a long secret that the end of the stream cut shows no piece, and what is left out grows with it | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| brokered: a stream past the visible limit that ends in white space shows its first 256 KiB, however much of it | `tools_diff` |
+| brokered: how much hiding and the scrub take out of a stream past the visible limit never changes its answer | `tools_diff` |
+| brokered: the answer of a cut stream is the same whatever the length of a secret in it | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| ssh: the sizes of a cut answer are rounded, so that one call does not tell the length of a path that was scrubbed | `tools_diff` |
+| brokered: after halving, a stopped stream says how much it shows, and so does the stream beside it, which lost its end | `tools_broker`: an_answer_that_would_be_too_long |
+| brokered: a stream that hiding makes longer than the visible limit is cut once hidden | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| ssh: a path that a child of the program was writing when the grace period ended is never shown in part | `tools_diff` |
+| ssh: a path that the end of a timed-out call cut is never shown in part, in a long stream or a short one | `tools_diff` |
+| brokered: a path that the end of a broken or timed-out stream cut is never shown in part; a stream that ended keeps its end | `tools_diff` |
+| brokered: trailing spaces do not change the answer of a stream past the visible limit, so their count tells no length of a secret | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| brokered: a hidden text with a lone surrogate is hidden before the stream goes through UTF-8 | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| dropCutFolder drops a last piece that starts a folder of the scrub, ignoring case where the scrub does | `tools_answers` |
+| brokered: halving keeps the line of a stream past the visible limit, and keeps the stream within the smaller budget | `tools_broker`: an_answer_that_would_be_too_long |
+| every kind has the hint of the design, and no kind has words of its own for a cut line | the parts of the kinds |
+| AGENT.md says how output is cut and gives the hint of each kind of the session once, with the tools that share it | `agent_md.rs` |
+
+## test/cut-leaks.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a stream that ended on its own keeps its end, so a guess at its end tells nothing about a secret | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a whole secret at the end of a stream is hidden, also when its end is the same as its start | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a stream that did not end on its own is cut after the last newline at least 1 KiB before its end | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a secret that the end of a stream cut shows no piece, wherever the cut falls and whatever comes before | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| where a stream that did not end on its own is cut does not depend on the length of a secret in it | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| what is left out is 1 KiB for hidden texts of up to 128 characters, then 8 KiB for each 1024 characters of the longest | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a cut piece of a secret that holds shorter hidden texts, which hiding makes longer, is still left out whole | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a private key that the end of a stream cut shows none of its lines | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a stream longer than the visible limit once cleaned looks the same whether or not the read limit stopped it | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| the read limit grows with what is left out, so a long hidden text of the target does not bring the switch back | `tools_broker`: perform_gets_the_read_limit |
+| the text of a kind about why a call stopped, marked ownStderr, is shown whole beside a stream that lost its end | `tools_broker`: a_text_of_the_kind_about_a_stopped_call |
+| a long stream that did not end on its own shows the visible limit, wherever its newlines and a secret lie | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a path of the session that crosses the visible limit is not shown in part, and a guess there is not dropped | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| how much the scrub takes out of a stream that the read limit stopped does not decide what is shown | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a hidden text that is a piece of the word hidden does not make the text grow twice | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| a stream that the read limit stopped, from which hiding took almost all of the margin, shows no piece of a secret | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| halving an answer keeps the line of a cut stream and adds how much it shows | `tools_broker`: an_answer_that_would_be_too_long |
+| both streams of a call that did not end on its own lose their end, each with its own line | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+| every place that a hidden text covers is hidden, also where two overlap, whatever their length or characters | `tools_diff`; `tools_broker`: no_piece_of_a_secret |
+
+## test/cut-secret.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a bearer token cut by the time limit of the call shows no part | `tools_broker`: no_piece_of_a_secret; the service that breaks off is the part http |
+| a bearer token cut by a broken stream shows no part | `tools_broker`: no_piece_of_a_secret; the service that breaks off is the part http |
+| a token cut by the read limit shows no part | `tools_broker`: no_piece_of_a_secret; the service that breaks off is the part http |
+| a token that the server puts in its content type is hidden whole, wherever it lies | `tools_broker`: no_piece_of_a_secret; the service that breaks off is the part http |
+
+## test/broker-core.test.js
+
+| Case | Covered by |
+| --- | --- |
+| perform gets room past the visible limit for a path, the same whatever the secrets | `tools_broker`: perform_gets_the_read_limit |
+| the forms a kind gives are hidden with the values, leave the read limit as it is, and never reach the log | `tools_broker`: perform_gets_the_read_limit |
+| the texts a kind names in hiddenNow at the call are hidden too, after hiddenForms, and never reach the log | `tools_diff` |
+| a text that hiddenNow gains while perform runs, such as a token renewed for the call, is hidden in its answer | `tools_broker`: a_text_that_the_kind_learns_during_the_call |
+| the read limit after a call stays the one perform was given, also when the call added a long hidden text | `tools_broker`: perform_gets_the_read_limit |
+| a kind whose hiddenForms throws refuses the call without running it | cannot be: `hidden_forms` of Rust gives a list; a panic of a kind is in `perform` only |
+| a secret cut by the limit of perform is never shown in part | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| a secret that crosses the visible limit is hidden whole before the cut, and nothing of the end is shown | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| hiding many secrets cannot pull a cut one into view | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| a secret wholly past the visible limit never appears, and nothing of the end is shown | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| output within the limit is not marked, and a kind that says it cut is | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| a secret cut by a time limit or a broken stream, not by the read limit, is never shown in part | `tools_broker`: perform_gets_the_read_limit |
+| a stream that ended keeps its end even when it starts a hidden text, and a cut one loses its last 1 KiB | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| a cut secret that a shorter hidden text overlaps, or that ends in a cut character, is never shown in part | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
+| a path that straddles the visible end of a stream that reached the read limit is never shown in part | `tools_broker`: perform_gets_the_read_limit |
+| a call whose output cannot be hidden or scrubbed is still audited as run, and the agent gets no output | `tools_broker`: a_session_whose_scrub_fails |
+| the command engine: a secret at the limit of perform or at the visible limit is never shown in part | `ksp-base` (command, allowlist) |
+| the command engine: a path that a child of the client was writing when the grace period ended is never shown in part | `ksp-base` (command, allowlist) |
+| a regex rule that runs out of time refuses the call, and the agent and the log are told why | `ksp-base` (command, allowlist) |
+| a call whose escaped answer would be too large is still told it ran, with less of its output | `tools_broker`: an_answer_that_would_be_too_long |
+| a call that the reviewer approves after the session stopped is not run | `tools_broker`: a_call_that_was_approved_after_the_stop_or_the_cut |
+| a call whose entry a reconnect cut while the reviewer was asked is refused as reconnecting, and is not run | `tools_broker`: a_call_that_was_approved_after_the_stop_or_the_cut |
+| a call whose audited form cannot be made is refused and still audited | cannot be: `audited_detail` of Rust does not fail |
+
+## test/broker-mcp-audit.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the refusals ksproxy mcp makes itself for a brokered kind are audited once, by mcp; a forwarded call once, by start | `tools_calls`: a_brokered_call_goes_to_the_session; `tools_diff` |
+| a call socket path that cannot be used is refused and audited by mcp | `tools_calls`: a_call_socket_path_that_cannot_be_used |
+| a call too large to send never reaches start, so mcp refuses and audits it, once | `tools_calls`: a_call_that_start_never_runs_is_logged_here; when start does not read a call: the part wire |
+| a session whose call socket is missing never sees the call, so mcp refuses and audits it | `tools_calls`: a_call_that_start_never_runs_is_logged_here; when start does not read a call: the part wire |
+| a 65th call while 64 run is dropped unread by start, so mcp refuses and audits it; every call is audited once | `tools_calls`: a_call_that_start_never_runs_is_logged_here; when start does not read a call: the part wire |
+| an entry without --all-projects waits for start as long as ever: the limit of the call and 75 s, and 70 s for the reviewer | `tools_calls`: a_brokered_call_goes_to_the_session |
+| a caller that leaves during a call of start does not end it: start writes its one entry, and mcp none | the part wire |
+| a caller that leaves before start has read its call, or while the reviewer is asked, is audited by mcp | `tools_calls`: a_call_that_start_never_runs_is_logged_here; when start does not read a call: the part wire |
+| checkSecretVariable checks the name of any variable that holds a secret, with the field in the message | `ksp-base` (checks) |
+| a call whose audited form cannot be made is refused and still audited by mcp, with no error text | cannot be: `audited_detail` of Rust does not fail |
+

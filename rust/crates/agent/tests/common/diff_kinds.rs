@@ -1,0 +1,272 @@
+//! The two test kinds of the comparison with Node, as tests/diff/kinds.mjs.
+
+use ksp_base::allowlist::{Allow, decide, tokenize_ssh_command};
+use ksp_base::block::block_refusal;
+use ksp_base::traits::{
+    Boxed, CallCtx, CommandCtx, Decided, Detail, Kind, Kinds, Names, OpenCtx, OpenFailed, Opened, Performed, RecordCtx,
+    Spawn, Tool, ValidateCtx,
+};
+use ksp_base::{Env, Object, checks, js};
+use serde_json::Value;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+pub struct Fake {
+    pub brokered: bool,
+    /// The kind stands in for mcp: the tool mcp_call, whose call is an object.
+    pub routed: bool,
+}
+
+fn list(value: Option<&Value>) -> Vec<String> {
+    let items = value.and_then(Value::as_array).into_iter().flatten();
+    items.filter_map(|v| v.as_str().map(str::to_owned)).collect()
+}
+
+impl Kind for Fake {
+    fn names(&self) -> &'static Names {
+        const fn names(key: &'static str, label: &'static str, noun: &'static str) -> Names {
+            Names {
+                key,
+                flag: None,
+                label,
+                word: key,
+                noun,
+                count_noun: "",
+            }
+        }
+        const RUN: Names = names("fake", "fake", "fake target");
+        const SENT: Names = names("fakeb", "fkb", "brokered target");
+        const ROUTED: Names = names("mcp", "mcp", "MCP server");
+        if self.routed {
+            return &ROUTED;
+        }
+        if self.brokered { &SENT } else { &RUN }
+    }
+    fn tool(&self) -> &'static Tool {
+        const fn tool(name: &'static str) -> Tool {
+            Tool {
+                name,
+                name_key: "target",
+                detail_key: "command",
+                detail: Detail::Text,
+            }
+        }
+        const RUN: Tool = tool("fake_exec");
+        const SENT: Tool = tool("fakeb_exec");
+        const ROUTED: Tool = Tool {
+            name: "mcp_call",
+            name_key: "target",
+            detail_key: "request",
+            detail: Detail::Object,
+        };
+        if self.routed {
+            return &ROUTED;
+        }
+        if self.brokered { &SENT } else { &RUN }
+    }
+    fn audited_detail(&self, call: &Value) -> Option<Value> {
+        self.routed.then(|| call.clone())
+    }
+    fn brokered(&self) -> bool {
+        self.brokered
+    }
+    fn cut_hint(&self) -> Option<&'static str> {
+        (!self.brokered).then_some("read less")
+    }
+    fn words_not_for_review(&self, argv: &[String]) -> Option<String> {
+        (argv.first().is_some_and(|w| w == "private")).then(|| "the fake words".to_owned())
+    }
+    fn not_for_review(&self, argv: &[String]) -> Option<String> {
+        (argv.first().is_some_and(|w| w == "hidden")).then(|| "the fake kind".to_owned())
+    }
+    fn scrub_dirs(&self, targets: &[Object]) -> Vec<(String, String)> {
+        let dirs = targets.iter().flat_map(|t| list(t.get("dirs")));
+        dirs.map(|dir| (dir, "<d>".to_owned())).collect()
+    }
+    fn list_fields(&self, target: &Object) -> Object {
+        let extra = self.brokered.then(|| target.get("extra")).flatten();
+        extra.map(|v| ("extra".to_owned(), v.clone())).into_iter().collect()
+    }
+    fn hidden_forms(&self, target: &Object, _secrets: &Env) -> Vec<String> {
+        list(target.get("forms"))
+    }
+    fn hidden_now(&self, opened: &Opened) -> Vec<String> {
+        let mut now = list(opened.extras.get("now"));
+        // What `perform` learned during a call.
+        if let Some(learned) = opened.held.as_ref().and_then(|h| h.downcast_ref::<Learned>()) {
+            now.extend(learned.0.lock().expect("the lock").iter().cloned());
+        }
+        now
+    }
+    fn shown_secrets(&self, target: &Object) -> Vec<String> {
+        list(target.get("shown"))
+    }
+    fn refused_reason(&self, opened: &Opened) -> Option<&'static str> {
+        opened.extras.get("refused").map(|_| "the server refused the token")
+    }
+    fn decide(&self, target: &Object, input: &Value, _env: &Env) -> Decided {
+        let words = match tokenize_ssh_command(&js::to_text(input)) {
+            Ok(words) => words,
+            Err(error) => return error.into(),
+        };
+        let allow = match target.get("allow") {
+            Some(Value::String(any)) if any == "any" => Allow::Any,
+            other => Allow::Rules(list(other)),
+        };
+        let ruled = block_refusal(&words, &list(target.get("block"))).unwrap_or_else(|| decide(&words, &allow));
+        let not_reviewed =
+            (!ruled.is_allowed() && words.iter().any(|w| w == "nr")).then(|| "the fake kind says no".to_owned());
+        Decided {
+            argv: Some(words),
+            not_reviewed,
+            ..ruled.into()
+        }
+    }
+    fn command(&self, target: &Object, _decided: &Decided, ctx: &CommandCtx<'_>) -> Result<Spawn, String> {
+        let program = if target.get("missing") == Some(&Value::Bool(true)) {
+            "/var/tmp/ksdiff/no-such-program"
+        } else {
+            "/bin/sh"
+        };
+        let code = target.get("code").and_then(Value::as_u64).unwrap_or(0);
+        let args = [
+            "-c",
+            "cat \"$1\"; cat \"$2\" >&2; exit \"$3\"",
+            "sh",
+            &format!("{}/out", ctx.dir),
+            &format!("{}/err", ctx.dir),
+            &code.to_string(),
+        ];
+        let env = ctx.env.get("PATH").map(|p| ("PATH".to_owned(), p.clone()));
+        Ok(Spawn {
+            program: program.to_owned(),
+            args: args.map(str::to_owned).into(),
+            env: env.into_iter().collect(),
+            ..Spawn::default()
+        })
+    }
+    fn state<'a>(&'a self, target: &'a Object, _env: &'a Env) -> Boxed<'a, String> {
+        let state = if target.get("gone") == Some(&Value::Bool(true)) {
+            "down"
+        } else {
+            "up"
+        };
+        Box::pin(async move { state.to_owned() })
+    }
+    fn perform<'a>(
+        &'a self,
+        _target: &'a Object,
+        _decided: &'a Decided,
+        ctx: CallCtx<'a>,
+    ) -> Boxed<'a, Result<Performed, String>> {
+        let extras = &ctx.opened.extras;
+        let wait = extras.get("wait").and_then(Value::as_u64);
+        let stubborn = extras.contains_key("stubborn");
+        let fails = extras.get("fails").and_then(Value::as_str).map(str::to_owned);
+        if let (Some(learned), Some(token)) = (
+            ctx.opened.held.as_ref().and_then(|h| h.downcast_ref::<Learned>()),
+            extras.get("learns").and_then(Value::as_str),
+        ) {
+            learned.0.lock().expect("the lock").push(token.to_owned());
+        }
+        let mut stop = ctx.stop.clone();
+        let mut result = extras.get("result").cloned().unwrap_or_default();
+        if extras.contains_key("limits") {
+            result = serde_json::json!({"exitCode": 0, "stdout": format!("{} {}", ctx.max_bytes, ctx.time_limit.as_secs()), "stderr": ""});
+        }
+        let text = |key: &str| result[key].as_str().unwrap_or_default().to_owned();
+        let flag = |key: &str| result[key] == true;
+        let performed = Performed {
+            exit_code: result["exitCode"].as_i64().and_then(|c| i32::try_from(c).ok()),
+            stdout: text("stdout"),
+            stderr: text("stderr"),
+            http_status: result["httpStatus"].as_u64().and_then(|c| u16::try_from(c).ok()),
+            timed_out: flag("timedOut"),
+            truncated: flag("truncated"),
+            cut_off: flag("cutOff"),
+            own_stderr: flag("ownStderr"),
+        };
+        Box::pin(async move {
+            if let Some(seconds) = wait {
+                let sleep = tokio::time::sleep(Duration::from_secs(seconds));
+                if stubborn {
+                    sleep.await;
+                } else {
+                    tokio::select! {
+                        () = sleep => {}
+                        _ = stop.wait_for(|on| *on) => {}
+                    }
+                }
+            }
+            match fails.as_deref() {
+                Some("panic") => panic!("the fake kind fails"),
+                Some(text) => Err(text.to_owned()),
+                None => Ok(performed),
+            }
+        })
+    }
+    fn definition(&self) -> Value {
+        serde_json::json!({"name": self.tool().name})
+    }
+    fn tool_bullet(&self) -> &'static str {
+        ""
+    }
+    fn agent_section(&self, _target: &Object) -> String {
+        String::new()
+    }
+    fn sample(&self) -> Vec<Object> {
+        Vec::new()
+    }
+    fn validate(&self, entry: &Object, _place: &str, _ctx: &mut ValidateCtx<'_>) -> checks::Checked<Object> {
+        Ok(entry.clone())
+    }
+    fn opening_message(&self, _target: &Object) -> String {
+        String::new()
+    }
+    fn open<'a>(&'a self, target: &'a Object, _ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
+        Box::pin(async move {
+            Ok(Opened {
+                target: target.clone(),
+                ..Opened::default()
+            })
+        })
+    }
+    fn record(&self, opened: &Opened, _ctx: &RecordCtx<'_>) -> Object {
+        opened.target.clone()
+    }
+    fn down_message(&self, _target: &Object, state: &str, _opened: &Opened) -> String {
+        state.to_owned()
+    }
+    fn back_message(&self) -> &'static str {
+        ""
+    }
+}
+
+/// What `perform` of the brokered kind learned during a call (`Opened::held`).
+#[derive(Default)]
+pub struct Learned(pub Mutex<Vec<String>>);
+
+/// The stand-ins with `mcp` replaced by a brokered test kind.
+pub fn routed_kinds() -> Kinds {
+    let mut kinds = ksp_base::stand_ins::kinds();
+    kinds.0.retain(|kind| kind.names().key != "mcp");
+    kinds.0.push(Arc::new(Fake {
+        brokered: true,
+        routed: true,
+    }));
+    kinds
+}
+
+/// The stand-ins with the two test kinds after them.
+pub fn diff_kinds() -> Kinds {
+    let mut kinds = ksp_base::stand_ins::kinds();
+    kinds.0.push(Arc::new(Fake {
+        brokered: false,
+        routed: false,
+    }));
+    kinds.0.push(Arc::new(Fake {
+        brokered: true,
+        routed: false,
+    }));
+    kinds
+}

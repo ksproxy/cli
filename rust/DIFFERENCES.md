@@ -81,3 +81,11 @@ For a refused request, ksproxy also matches the rules with the request's body th
 ## A tool of an MCP server with a very deep input schema
 
 `mcp-tools.json` with 128 or more levels of objects and arrays gives the agent no direct tool at all; Node lists them. Example: one tool whose `inputSchema` holds `{"a":{"a":...}}` 200 levels deep. `mcp_call` reaches the tools as before.
+
+## Half of a surrogate pair in a name that is cut
+
+A target name over 64 UTF-16 units is cut for the answer and the log. When the cut falls between the two units of a character outside the basic plane, Node writes the half that is left as `\ud83d` in the JSON line, Rust writes U+FFFD. Example: the unknown server `"` + 40 times 😀 + `"` in a call of `ssh_exec`. The call is refused in both.
+
+## rulesVersion in the log
+
+Until the SHA-256 package is there, a `call` and `call_start` entry has no `rulesVersion`. `ruleAt` is there. Nothing decides from either.
