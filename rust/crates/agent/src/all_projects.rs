@@ -533,3 +533,20 @@ impl Backend for AllProjects<'_> {
         Box::pin(self.run(route, how))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The parts of a shortened name that need no hash (test/all-projects-names.test.js).
+    #[test]
+    fn a_shortened_name_starts_as_the_plain_one_with_single_underscores() {
+        assert_eq!(short_start("a__b__c__d"), "a_b_c_d");
+        let long = format!("shop__jira__{}__{}", "t".repeat(30), "u".repeat(20));
+        assert_eq!(short_start(&long), format!("shop_jira_{}", "t".repeat(30)));
+        assert!(is_direct_name("a__b") && is_direct_name("x_0123abcd") && is_direct_name("_00000000"));
+        for no in ["x_0123abc", "x0123abcde", "x_0123ABCD", "x_0123abcg", "a_b"] {
+            assert!(!is_direct_name(no), "{no}");
+        }
+    }
+}

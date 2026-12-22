@@ -85,7 +85,13 @@ impl Kind for Fake {
     }
     fn list_fields(&self, target: &Object) -> Object {
         let extra = self.brokered.then(|| target.get("extra")).flatten();
-        extra.map(|v| ("extra".to_owned(), v.clone())).into_iter().collect()
+        // As mcp: the tools of the record under `tools`.
+        let tools = self.routed.then(|| target.get("tools")).flatten();
+        let extra = extra.map(|v| ("extra".to_owned(), v.clone()));
+        extra
+            .into_iter()
+            .chain(tools.map(|v| ("tools".to_owned(), v.clone())))
+            .collect()
     }
     fn hidden_forms(&self, target: &Object, _secrets: &Env) -> Vec<String> {
         list(target.get("forms"))
@@ -123,6 +129,9 @@ impl Kind for Fake {
         }
     }
     fn command(&self, target: &Object, _decided: &Decided, ctx: &CommandCtx<'_>) -> Result<Spawn, String> {
+        if target.contains_key("nocommand") {
+            return Err("no command for this target".to_owned());
+        }
         let program = if target.get("missing") == Some(&Value::Bool(true)) {
             "/var/tmp/ksdiff/no-such-program"
         } else {
@@ -151,7 +160,13 @@ impl Kind for Fake {
         } else {
             "up"
         };
-        Box::pin(async move { state.to_owned() })
+        let slow = target.contains_key("slow");
+        Box::pin(async move {
+            if slow {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            state.to_owned()
+        })
     }
     fn perform<'a>(
         &'a self,

@@ -263,3 +263,60 @@ async fn an_answer_that_cannot_be_written_stops_the_calls_of_every_project() {
     assert_eq!(code, 0);
     assert_eq!(log(&world, "shop").len(), 2, "the waiting call never started");
 }
+
+/// An input that fails at once.
+struct Failing;
+
+impl tokio::io::AsyncRead for Failing {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        _: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Err(std::io::ErrorKind::ConnectionReset.into()))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_input_that_fails_is_a_client_that_is_gone() {
+    let world = World::new("all-input");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let (_send, mut signals) = mpsc::unbounded_channel();
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let serving = serve_all(Failing, Vec::new(), &all, &world.env, LIST_POLL, &mut signals);
+    let code = tokio::time::timeout(Duration::from_secs(10), serving)
+        .await
+        .expect("serve ends");
+    assert_eq!(code, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_client_is_told_when_a_project_starts() {
+    let (code, client, _world) = session("all-watch", |world, mut client, send| async move {
+        let lines = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        ];
+        client.send(&format!("{}\n", lines.join("\n"))).await;
+        client.answered(2).await;
+        // A project with an MCP server appears.
+        let definition = json!({"name": "jira__get", "description": "d", "inputSchema": {"type": "object"}});
+        let file = json!({"version": 1, "pid": std::process::id(), "processStartedAt": null,
+            "tools": [{"target": "jira", "tool": "get", "timeoutSeconds": 7, "definition": definition}]});
+        world
+            .dir
+            .write("st/p/shop/session/mcp-tools.json", js::stringify(&file));
+        while !client.text.contains("list_changed") {
+            let mut piece = [0u8; 4096];
+            let n = client.output.read(&mut piece).await.expect("read");
+            client.text.push_str(std::str::from_utf8(&piece[..n]).expect("text"));
+        }
+        client.text.clear();
+        send.send(libc::SIGINT).unwrap();
+        client
+    })
+    .await;
+    assert_eq!(code, 130);
+    drop(client);
+}

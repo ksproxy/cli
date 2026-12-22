@@ -388,3 +388,52 @@ async fn a_session_whose_scrub_fails_says_what_ran_and_shows_nothing() {
     );
     assert_eq!(call.logged(), ["call_start allowed ", "call allowed "]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_lines_of_a_stream_that_is_shown_in_part_say_the_bytes_when_the_sizes_look_alike() {
+    let mut call = Call::new("sizes");
+    call.secrets.clear();
+    // Halving leaves one byte of a whole stream out: the two sizes look alike in the short form.
+    call.target["maxOutputKiB"] = 4096.into();
+    let control = |bytes: usize| "\u{1}".repeat(bytes);
+    call.gives(&control(4 * 1024 * 1024), &control(1024 * 1024 + 1));
+    let got = call.run(60).await;
+    let start = "exit code: 0\n[stdout cut: showing 1 MiB of 4 MiB]\n[stderr cut: showing 1048576 B of 1048577 B]\n";
+    assert!(got.text.starts_with(start), "{}", &got.text[..160]);
+    // A stream that was cut already and then halved says both.
+    call.gives(&"\u{1}".repeat(5 * 1024 * 1024), "");
+    let got = call.run(60).await;
+    let start = "exit code: 0\n[stdout cut at 4 MiB: the rest was left out; showing 2 MiB]\n";
+    assert!(got.text.starts_with(start), "{}", &got.text[..120]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_is_too_deep_to_be_written_again_is_a_failed_call() {
+    let call = Call::new("deep");
+    let mut input = json!({});
+    for _ in 0..130 {
+        input = json!({"a": input});
+    }
+    let target = json!({"kind": "mcp", "name": "jira"}).as_object().cloned().unwrap();
+    let open = Arc::new(OpenTarget {
+        target: target.clone(),
+        secrets: Env::default(),
+        opened: Arc::new(Opened::default()),
+        running: None,
+        cut: None,
+    });
+    let review: Box<Review> = Box::new(|_| Box::pin(async { refused("not asked") }));
+    let kinds = common::routed_kinds();
+    let session = json!({"targets": []});
+    let ctx = BrokerContext {
+        kinds: &kinds,
+        session: &session,
+        env: &call.world.env,
+        signal: call.stop.subscribe(),
+        review: &*review,
+        stderr: &|_| {},
+    };
+    let request = json!({"kind": "mcp", "name": "jira", "input": input, "timeoutSeconds": 1});
+    let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
+    assert_eq!(got.text, "REFUSED (mcp jira): the call failed inside the session");
+}

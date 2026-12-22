@@ -535,3 +535,21 @@ The calls of the JavaScript tests of `tools.js` are not recorded and replayed: t
 | a real process whose client closes both pipes does not start the call that waits behind the running one | the program crate: it needs the whole program |
 | a real process gives a client that reads late every byte of its answers, and ends at a signal when nobody reads them | the program crate: it needs the whole program |
 
+
+## Lines without a test
+
+Line coverage is measured as `INTERFACES.md` says, read per line from `llvm-cov export -format=lcov`.
+
+| Line | Why |
+| --- | --- |
+| `all_projects.rs`, the hash of a shortened tool name (2 lines) | waits for the package (sha256) |
+| `tools/call.rs`, `rulesVersion` put on the entry | waits for the package (sha256) |
+| `all_projects.rs`, a tool of a session without a name; a listed target that is no object | cannot be: `read_session_tools` gives every tool a name, and the list builds objects |
+| `mcp_all.rs`, a queue whose next call has no turn | cannot be: every waiting call has one |
+| `stdio.rs`, the end of the stream of a signal | cannot be: it never ends |
+| `tools/brokered.rs`, no kind for a key that was just found | cannot be |
+| `tools/call.rs`, the end of the arm that only kills the program | cannot be: it never gives a value |
+
+## Tests that wait for the package
+
+`tools_diff` and `mcp_diff` take `rulesVersion` out of Node's entries while `rules_id::rules_id` gives None. `all_projects`: direct_name_answers_as_node takes Node's answer for a shortened name while `sha256` fails. Both compare in full by themselves once the package is there.

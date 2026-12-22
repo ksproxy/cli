@@ -476,3 +476,92 @@ async fn a_signal_ends_the_wait_for_the_reviewer() {
     assert_eq!(code, 130);
     assert_eq!(world.audit()[0]["decision"], "refused");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_input_that_fails_while_nothing_runs_ends_with_0() {
+    let world = World::new("input-fails-idle");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let input = Failing {
+        bytes: Vec::new(),
+        fail: Box::pin(std::future::ready(())),
+    };
+    let (_send, mut signals) = mpsc::unbounded_channel();
+    assert_eq!(run(&world, &link, &kinds, input, Vec::new(), &mut signals).await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_goes_while_answers_wait_for_it_ends_the_server() {
+    let world = World::new("client-goes");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let lines: String = (1..=5).map(ping).collect();
+    let (output, taken) = tokio::io::duplex(16);
+    let (_send, mut signals) = mpsc::unbounded_channel();
+    let go = async {
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        drop(taken);
+    };
+    let (code, ()) = tokio::join!(run(&world, &link, &kinds, lines.as_bytes(), output, &mut signals), go);
+    assert_eq!(code, 0);
+}
+
+/// An output that takes nothing and says so without an error.
+struct Full;
+
+impl AsyncWrite for Full {
+    fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, _: &[u8]) -> Poll<std::io::Result<usize>> {
+        Poll::Ready(Ok(0))
+    }
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_output_that_takes_no_byte_is_a_client_that_is_gone() {
+    let world = World::new("full");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let (_send, mut signals) = mpsc::unbounded_channel();
+    assert_eq!(
+        run(&world, &link, &kinds, ping(1).as_bytes(), Full, &mut signals).await,
+        0
+    );
+}
+
+// The poll of one project: a notification when the session gets a tool and when it goes (test/mcp-direct.test.js).
+#[test]
+fn the_list_of_one_project_is_watched_through_its_session() {
+    let world = World::new("watch-project");
+    let kinds = diff_kinds();
+    world.dir.write("cfg/inventory.json", "{}");
+    let load = |_: &str| -> Result<Object, InventoryError> {
+        Ok(js::parse(r#"{"mcp":[{}]}"#).unwrap().as_object().cloned().unwrap())
+    };
+    let mut watch = ListWatch::new(OneList {
+        kinds: &kinds,
+        env: &world.env,
+        load_inventory: &load,
+        session: SessionStamp::default(),
+    });
+    assert!(watch.declare());
+    let backend = OneProject {
+        kinds: &kinds,
+        link: &Link::default(),
+        env: &world.env,
+        load_inventory: &load,
+        stderr: &|_| {},
+    };
+    watch.gave(&Value::Array(backend.tools().unwrap()));
+    assert_eq!(watch.tick(), None);
+    world.session(json!([]));
+    assert_eq!(watch.tick(), None, "a session without tools");
+    let definition = json!({"name": "jira__get", "description": "d", "inputSchema": {"type": "object"}});
+    let file = json!({"version": 1, "pid": std::process::id(), "processStartedAt": null,
+        "tools": [{"target": "jira", "tool": "get", "timeoutSeconds": 7, "definition": definition}]});
+    world.dir.write("st/session/mcp-tools.json", js::stringify(&file));
+    assert!(watch.tick().is_some(), "one tool more");
+    std::fs::remove_file(world.dir.at("st/session/session.json")).unwrap();
+    assert!(watch.tick().is_some(), "the session ended");
+}

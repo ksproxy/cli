@@ -363,14 +363,13 @@ pub async fn answer_call(
         .collect();
     let insensitive = paths::is_case_insensitive(paths::PLATFORM);
     let scrub = |text: &str| scrub::scrub_output(ctx.kinds, text, ctx.session, ctx.env, insensitive, paths::PLATFORM);
-    let cut_folder =
-        |text: &str| scrub::drop_cut_folder(ctx.kinds, text, ctx.session, ctx.env, insensitive, paths::PLATFORM);
     let ended = !timed_out && !result.cut_off && !result.truncated;
     let fit = Fit {
         values: &now,
         limit: max_bytes,
         scrub: &scrub,
-        cut_folder: &cut_folder,
+        // Only a counted stream drops a cut folder; a brokered one is cut by its length.
+        cut_folder: &scrub,
         visible,
         ended,
     };

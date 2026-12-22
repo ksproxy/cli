@@ -564,3 +564,111 @@ async fn a_call_ends_when_the_process_of_its_session_is_gone() {
     let (got, ()) = tokio::join!(call_tool("fake_exec", &args, &ctx), end);
     assert_eq!(got.text, "REFUSED (fake one): the session stopped during the call");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_states_are_asked_beside_each_other_and_a_call_socket_that_cannot_be_used_is_down() {
+    let world = World::new(&"long-state-".repeat(8));
+    let (kinds, link) = (diff_kinds(), Link::default());
+    assert_eq!(
+        target_state(&kinds, &sent("db1"), &world.env).await,
+        Some("down".into())
+    );
+    let mut slow = fake("one");
+    slow["slow"] = true.into();
+    world.session(json!([slow, fake("two")]));
+    let got = call(&world, &kinds, &link, "list_targets", json!({})).await;
+    assert!(got.text.find("\"one\"") < got.text.find("\"two\""), "{}", got.text);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kind_that_cannot_make_its_program_is_an_internal_error_and_nothing_starts() {
+    let world = World::new("no-command");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let mut target = fake("one");
+    target["nocommand"] = true.into();
+    world.session(json!([target]));
+    let got = call(
+        &world,
+        &kinds,
+        &link,
+        "fake_exec",
+        json!({"target": "one", "command": "ls"}),
+    )
+    .await;
+    assert_eq!(got.text, "internal error: no command for this target");
+    assert!(world.audit().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_file_that_loses_its_start_time_is_that_of_another_session() {
+    let world = World::new("session-field");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    world.session(json!([fake("one")]));
+    fifo(&world, "out");
+    let say = |line: &str| world.say(line);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    ctx.watch_session = true;
+    let replace = async {
+        let mut other = World::session_value(json!([]));
+        other.as_object_mut().unwrap().shift_remove("startedAt");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        world.write_session(&other);
+    };
+    let args = json!({"target": "one", "command": "ls"});
+    let (got, ()) = tokio::join!(call_tool("fake_exec", &args, &ctx), replace);
+    assert_eq!(got.text, "REFUSED (fake one): the session stopped during the call");
+}
+
+// Output of a program that did not end on its own: a folder that its end cut is dropped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_that_the_end_of_a_timed_out_call_cut_is_never_shown_in_part() {
+    let world = World::new("cut-folder");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    world.session(json!([fake("one")]));
+    let part = world.dir.at("st");
+    world.output(&format!("see {}", &part[..part.len() - 1]), "");
+    fifo(&world, "err");
+    let args = json!({"target": "one", "command": "ls", "timeout_seconds": 1});
+    let got = call(&world, &kinds, &link, "fake_exec", args).await;
+    assert_eq!(got.text, "timed out after 1s\n--- stdout ---\nsee");
+}
+
+#[test]
+fn a_scrub_that_ignores_case_takes_any_character() {
+    let world = World::new("scrub-case");
+    let kinds = diff_kinds();
+    let folder = world.dir.at("st").to_ascii_uppercase();
+    let text = format!("😀 {folder}/x é");
+    let session = json!({"targets": []});
+    let got = ksp_agent::tools::scrub_output(&kinds, &text, &session, &world.env, true, "darwin");
+    assert_eq!(got.as_deref(), Some("😀 <ksproxy>/x é"));
+}
+
+// A long output of a call that did not end on its own has its end part, after the same step on a cut folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_output_of_a_timed_out_call_shows_its_end() {
+    let world = World::new("cut-end");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    world.session(json!([fake("one")]));
+    let part = world.dir.at("st");
+    let long = format!(
+        "{}end see {}",
+        "line of output\n".repeat(40_000),
+        &part[..part.len() - 1]
+    );
+    world.output(&long, "");
+    fifo(&world, "err");
+    let args = json!({"target": "one", "command": "ls", "timeout_seconds": 1});
+    let got = call(&world, &kinds, &link, "fake_exec", args).await;
+    assert!(
+        got.text
+            .starts_with("timed out after 1s\n[stdout cut: showing 256 KiB of 586 KiB]\nnarrow it: read less\n"),
+        "{}",
+        &got.text[..80]
+    );
+    assert!(
+        got.text.ends_with("line of output\nend see"),
+        "{}",
+        &got.text[got.text.len() - 80..]
+    );
+}

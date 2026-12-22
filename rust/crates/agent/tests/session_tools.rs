@@ -187,3 +187,15 @@ fn the_stamp_changes_with_the_files_and_the_process() {
     // Another error than a missing file is said.
     assert!(tools_stamp(&"a/".repeat(3000), None).is_err());
 }
+
+// A session without a pid is never live; the file alone is read the same way.
+#[test]
+fn a_session_and_a_file_without_a_pid_match() {
+    let dir = Scratch::new("no-pid");
+    dir.write(
+        TOOLS_FILE,
+        js::stringify(&json!({"version": 1, "processStartedAt": null, "tools": [entry("jira", "a")]})),
+    );
+    assert_eq!(read(&dir, &json!({})).len(), 1);
+    assert!(read(&dir, &json!({"pid": 1})).is_empty());
+}

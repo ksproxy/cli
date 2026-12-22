@@ -261,3 +261,59 @@ fn the_stamp_changes_with_every_inventory_folder_and_session() {
     world.dir.write("cfg/projects/shop.json", "{ }");
     changes("another file beside it");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_running_project_list_targets_says_so() {
+    let world = World::new("all-none");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let all = all(&world, &kinds, &link);
+    let got = all.call("list_targets", &json!({}), How::default()).await;
+    assert!(
+        !got.is_error && got.text.starts_with("No project is running."),
+        "{}",
+        got.text
+    );
+    let got = all
+        .call("list_targets", &json!({"project": "default"}), How::default())
+        .await;
+    assert!(
+        got.text.starts_with("the default project is not running."),
+        "{}",
+        got.text
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_or_an_inventory_that_cannot_be_read_may_name_every_kind() {
+    let world = World::new("all-unread");
+    let (kinds, link) = (recorded_kinds(), Link::default());
+    project(&world, "shop", "one");
+    let all = all(&world, &kinds, &link);
+    let named = |tools: &[Value]| tools.iter().any(|t| t["name"] == "postgres_query");
+    // The loader of this test reads no inventory.
+    assert!(named(&all.tool_list()));
+    std::fs::remove_dir_all(world.dir.at("cfg/projects")).unwrap();
+    symlink("projects", world.dir.at("cfg/projects")).unwrap();
+    assert!(named(&all.tool_list()));
+}
+
+// The names of the tools of an mcp target in the list, and a target without a name.
+#[tokio::test(flavor = "multi_thread")]
+async fn list_targets_names_the_tools_of_an_mcp_target_as_the_tool_list_does() {
+    let world = World::new("all-mcp-names");
+    let (kinds, link) = (routed_kinds(), Link::default());
+    project(&world, "shop", "one");
+    let jira = json!({"kind": "mcp", "name": "jira", "state": "up", "tools": ["jira__get_issue", 5, "jira__search"]});
+    let nameless = json!({"kind": "mcp", "state": "up"});
+    world.dir.write(
+        "st/p/shop/session/session.json",
+        js::stringify(&World::session_value(json!([jira, nameless]))),
+    );
+    let all = all(&world, &kinds, &link);
+    let got = all.call("list_targets", &json!({}), How::default()).await;
+    let listed = js::parse(&got.text).expect("JSON");
+    let tools = json!(["shop__jira__get_issue", "shop__jira__search"]);
+    assert_eq!(listed["targets"][0]["tools"], tools);
+    let nameless = json!({"kind": "mcp", "name": "shop/undefined", "state": "down"});
+    assert_eq!(js::stringify(&listed["targets"][1]), js::stringify(&nameless));
+}
