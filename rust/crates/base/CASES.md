@@ -33,3 +33,9 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/paths.test.js | ensureDir; writeFileAtomic (two tests) | `paths::ensure_dir_makes_the_folders_with_mode_0700`, `paths::write_file_atomic_replaces_and_leaves_no_temporary_file` |
 | test/paths-extra.test.js | both | `paths::write_file_atomic_replaces_and_leaves_no_temporary_file`; a `keep` that throws cannot be written in Rust |
 | test/paths.test.js | the agent's side cannot reach the control socket | for the crate of the agent side |
+| test/session.test.js | write then read; readSession is null; liveSession; clearSession | `session::a_session_is_written_and_read` |
+| test/session.test.js | isLive; detects a reused pid; processStartTime | `session::a_session_lives_while_its_process_is_the_same` |
+| test/session-extra.test.js | JSON that is not an object | `session::a_session_is_written_and_read` |
+| test/session-extra.test.js | psEnv; parseLstart | `session::answers_as_node` |
+| test/session-extra.test.js | processStartTime is the same whatever TZ is | `ps_env` gives TZ and `parse_lstart` reads UTC without a time zone of the machine: nothing of the process's TZ is read |
+| test/session-extra.test.js | EPERM; commandLine (two tests); pidGone | `session::a_session_lives_while_its_process_is_the_same`, `session::a_command_line_is_given_whole`, `session::a_pid_is_gone_only_when_no_process_has_it` |
