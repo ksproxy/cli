@@ -484,3 +484,27 @@ test('bash: run once for each text, on the terminal inside its lock, with 120 se
     assert.equal(s.seen.locks, commandsOnTerminal ? 1 : 0);
   }
 });
+
+test('a whole file: the store alone, never a question, and the text names secrets set --from-file', async () => {
+  const set = `ksproxy secrets set ${NAME} --from-file PATH`;
+  const refs = new Map([[`secret ${NAME}`, {
+    source: secret, whole: true, field: 'credentials.identityFile', fields: new Map(),
+  }]]);
+  const look = (options) => {
+    const s = setup({ answers: [VALUE], ...options });
+    const sources = secretSources({
+      held: new Map(), commands: {}, commandEnv: {}, vault: { read: async () => options.read ?? { missing: true } }, terminal: { canAsk: true, ask: () => assert.fail('asked') }, ask: true, say: () => {}, refs,
+    });
+    return { sources, s };
+  };
+  assert.deepEqual(await look({}).sources.lookup(`secret ${NAME}`, 'web1'), {
+    error: `credentials.identityFile: secrets ${NAME} is not set; run ${set}`,
+  });
+  assert.deepEqual(await look({ read: { value: '\n' } }).sources.lookup(`secret ${NAME}`, 'web1'), {
+    error: `credentials.identityFile: secrets ${NAME} is empty; replace it with ${set}`,
+  });
+  // The same name as a password of another entry is still asked.
+  const s = setup({ answers: [VALUE] });
+  assert.deepEqual(await s.sources.read(secret, 'web1', true), { error: `secrets ${NAME} is not set; run ${set}` });
+  assert.deepEqual(await s.sources.read(secret, 'shop-db'), { value: VALUE, from: 'typed' });
+});

@@ -9,9 +9,11 @@ import { checkSource } from './secret-sources.js';
 // "secret NAME", "env NAME", "file (KEY)", "bash (KEY)" or "user (KEY)", KEY the key of credentials that names it, such as
 // password, with a number when a KEY has more than one source. A text says them as they are. A variable's name holds no
 // space, so the two never meet. refs of validateInventory maps each reference to its source; src/secret-sources.js reads it.
+// kubeconfig, identityFile and clientConfig are whole files: { from: "file" } gives the field its path, as the old
+// field does, and every other source leaves its reference there, for src/secret-file.js to write the value to a
+// private file while the connection is open. A reference never starts with "/", a path always does.
 
-// The keys of credentials that fill one field of the entry, by kind. kubeconfig, identityFile and clientConfig take a
-// file only, and give the field its path.
+// The keys of credentials that fill one field of the entry, by kind.
 const FIELD_KEYS = {
   ssh: { password: 'passwordEnv', identityFile: 'identityFile' },
   kubernetes: { kubeconfig: 'kubeconfig' },
@@ -96,13 +98,15 @@ export function credentialRefs(commands = {}) {
     return texts.get(text);
   }
 
-  function add(source, field, about) {
+  // whole: the value is a whole file, which no one-line question can ask for.
+  function add(source, field, about, whole) {
     const ref = refOf(source, field);
     if (!refs.has(ref)) {
       refs.set(ref, { source, field, fields: new Map() });
       if (source.from === 'file') files.push(source.key);
     }
     refs.get(ref).fields.set(about, field);
+    if (whole) refs.get(ref).whole = true;
     return ref;
   }
 
@@ -114,12 +118,14 @@ export function credentialRefs(commands = {}) {
     let touched = false;
 
     // The source of one key, checked, and the placeholder that the field gets for it: the variable's name of secret
-    // and env, so that a rule about the name holds, else a name of no variable.
-    function place(source, field, targets, tunnel = false) {
+    // and env, so that a rule about the name holds, else a name of no variable. A whole file stands in a field of a
+    // path, so its placeholder is one.
+    function place(source, field, targets, tunnel = false, whole = false) {
       // A lookup of a tunnel asks under its label: that of a port forward is its own name (firstServerLabel of start).
-      const ref = add(source, field, tunnel && !about.startsWith('portforward ') ? `the tunnel of ${about}` : about);
+      const ref = add(source, field, tunnel && !about.startsWith('portforward ') ? `the tunnel of ${about}` : about, whole);
       placeholders += 1;
-      const placeholder = source.from === 'secret' || source.from === 'env' ? source.key : `KSREF_${placeholders}`;
+      let placeholder = source.from === 'secret' || source.from === 'env' ? source.key : `KSREF_${placeholders}`;
+      if (whole) placeholder = `/KSREF_${placeholders}`;
       written.push({
         placeholder, ref, targets, tunnel,
       });
@@ -179,10 +185,8 @@ export function credentialRefs(commands = {}) {
       used.push([`${at}${field}`, name]);
       if (FILE_KEYS.includes(key)) {
         const source = sourceAt(value, name, HOLDS[key]);
-        if (source.from !== 'file') {
-          throw new InventoryError(`${where}: ${name}: only { "from": "file", "key": PATH } works here; a ${HOLDS[key]} from "secret", "env" or "bash" is not supported yet`);
-        }
-        fields[field] = value.key;
+        // The path as written, which the kind checks and expands as it does the old field.
+        fields[field] = source.from === 'file' ? value.key : place(source, name, [field], at !== '', true);
         return;
       }
       let source;

@@ -13,6 +13,12 @@ if (process.env.KSPROXY_FAKE_SSH_ENV_LOG) {
   fs.appendFileSync(process.env.KSPROXY_FAKE_SSH_ENV_LOG, `${JSON.stringify({ argv, env: process.env })}\n`);
 }
 
+// With KSPROXY_FAKE_SSH_KEY_LOG, each ssh with -i adds a line with the path of that key file, its mode and content.
+if (process.env.KSPROXY_FAKE_SSH_KEY_LOG && argv.includes('-i')) {
+  const file = argv[argv.indexOf('-i') + 1];
+  fs.appendFileSync(process.env.KSPROXY_FAKE_SSH_KEY_LOG, `${JSON.stringify({ file, mode: fs.statSync(file).mode & 0o777, content: fs.readFileSync(file, 'utf8') })}\n`);
+}
+
 // ssh -V: KSPROXY_FAKE_SSH_VERSION is the text on stderr, as OpenSSH writes its version there; without it the ssh gives
 // no text and ends with 0, as one whose version cannot be read.
 if (argv.length === 1 && argv[0] === '-V') {

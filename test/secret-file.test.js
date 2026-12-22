@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  PRIVATE_FOLDER, checkKubeconfig, leftSecretFiles, removeSecretFiles, secretFiles,
+  PRIVATE_FOLDER, checkKubeconfig, fetchPrivate, isSecretRef, leftSecretFiles, removeSecretFiles, secretFiles,
 } from '../src/secret-file.js';
 import { run } from '../src/exec.js';
 
@@ -348,4 +348,69 @@ test('a link or a file in the place of the folder counts as left over', (t) => {
   fs.writeFileSync(files.folder, 'x');
   assert.deepEqual(leftSecretFiles(dir), [PRIVATE_FOLDER]);
   assert.deepEqual(leftSecretFiles(files.folder), [PRIVATE_FOLDER]);
+});
+
+test('isSecretRef tells a reference of a source from a path', () => {
+  assert.equal(isSecretRef('/home/u/key'), false);
+  assert.equal(isSecretRef(undefined), false);
+  for (const ref of ['secret KEY', 'env KEY', 'bash (kubeconfig)']) assert.equal(isSecretRef(ref), true, ref);
+});
+
+test('place gives a path as it is, and writes the value of a reference', (t) => {
+  const { files } = setup(t);
+  assert.deepEqual(files.place({ target: 'web1', key: 'identityFile', value: '/home/u/key' }), { path: '/home/u/key' });
+  assert.deepEqual(files.place({ target: 'web1', key: 'identityFile' }), { path: undefined });
+  const got = files.place({
+    target: 'web1', key: 'identityFile', value: 'env WEB1_KEY', secrets: { 'env WEB1_KEY': 'made-up key' },
+  });
+  assert.equal(fs.readFileSync(got.path, 'utf8'), 'made-up key\n');
+  assert.equal(files.hide(`Load key "${got.path}": error`), 'Load key "[secret WEB1_KEY]": error');
+  assert.ok(files.paths().includes(got.path));
+  const bash = files.place({
+    target: 'web1', key: 'clientConfig', value: 'bash (clientConfig)', secrets: {},
+  });
+  assert.deepEqual(bash, { error: 'bash (clientConfig) is empty' });
+});
+
+test('place checks a kubeconfig with the env of secretFiles', async (t) => {
+  const { dir, env } = setup(t);
+  const files = secretFiles(dir, { env });
+  const ref = 'secret LAB_KUBECONFIG';
+  const value = JSON.stringify(good());
+  const got = await files.place({
+    target: 'lab', key: 'kubeconfig', value: ref, secrets: { [ref]: value },
+  });
+  assert.equal(fs.readFileSync(got.path, 'utf8'), `${value}\n`);
+  const bad = await files.place({
+    target: 'lab2', key: 'kubeconfig', value: ref, secrets: { [ref]: 'not json' },
+  });
+  assert.deepEqual(bad, { error: 'LAB_KUBECONFIG: kubectl cannot read it as a kubeconfig' });
+});
+
+test('removeTarget removes every file of a target and only those; close ends every write', (t) => {
+  const { dir, files } = setup(t);
+  const a = files.write(key('one'));
+  const b = files.write({
+    target: 'web1', key: 'tunnel.identityFile', name: 'B', value: 'two',
+  });
+  const c = files.write({ ...key('three'), target: 'web2' });
+  assert.equal(files.removeTarget('web1'), true);
+  assert.deepEqual([a, b, c].map(({ path: file }) => fs.existsSync(file)), [false, false, true]);
+  assert.equal(files.close(), true);
+  assert.deepEqual(leftSecretFiles(dir), []);
+  assert.deepEqual(files.write(key('four')), { error: 'WEB1_KEY: not written, since the run is ending' });
+});
+
+test('fetchPrivate looks the value up first, and writes nothing after a stop', async (t) => {
+  const { dir, files } = setup(t);
+  const one = { target: 'tunnel web1', key: 'tunnel.identityFile', value: 'secret KEY' };
+  const lookup = async () => ({ value: 'made-up' });
+  assert.deepEqual(await fetchPrivate(files, { ...one, value: '/k' }), { path: '/k' });
+  assert.deepEqual(await fetchPrivate(files, one), { error: 'KEY was not looked up for this connection' });
+  assert.deepEqual(await fetchPrivate(undefined, { ...one, lookup }), { error: 'KEY was not looked up for this connection' });
+  assert.deepEqual(await fetchPrivate(files, { ...one, lookup: async () => ({ error: 'KEY is not set' }) }), { error: 'KEY is not set' });
+  assert.deepEqual(await fetchPrivate(files, { ...one, lookup, signal: AbortSignal.abort() }), { error: 'stopped' });
+  assert.deepEqual(leftSecretFiles(dir), []);
+  const got = await fetchPrivate(files, { ...one, lookup });
+  assert.equal(fs.readFileSync(got.path, 'utf8'), 'made-up\n');
 });

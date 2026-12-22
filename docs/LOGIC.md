@@ -4600,6 +4600,8 @@ flowchart TD
 
 `routeKnownHosts` gives the known hosts files that the options of the routes of an inventory name, for `namedFiles` of `src/inventory-access.js`; none for a value that `validateInventory` did not give.
 
+`namedSecrets` also names the key files and the kubeconfigs from a source (`isSecretRef`) of the connections; `clusterWays` gives what each new cluster of the port forwards opens with, its tunnel and its kubeconfig.
+
 ### sampleInventory
 
 ```mermaid
@@ -5028,7 +5030,7 @@ flowchart TD
 
 The ssh kind as a plain object: key `ssh`, flag `ssh`, log label `ssh`, word `ssh` in `REFUSED (ssh NAME)`, noun `ssh server`, count noun `server(s)`, and the tool `ssh_exec` with its argument names `server` and `command` and its definition for `tools/list`. The mechanics are in `src/kinds/ssh/master.js`.
 
-`SSH_CONNECTION_KEYS` are the fields of the connection to a server, `host`, `identityFile`, `options`, `jumps` and `passwordEnv`: an ssh target has them, and so has a new server of a port forward (`src/portforward.js`). `sshConnection` checks them for both, so each field has the same check and the same message in both. `SSH_KEYS` are every key of an ssh target: `name`, the connection fields, `init`, `description`, `allow`, `block` and `review`. The kind also holds `sample` (the entry written by `ksproxy init`), `validate` (the checks of one ssh entry, below, with `sshConnection`, the private `checkJumps` and `checkInit`, and the exported `checkPasswordEnv`, which the tunnel of a service target and of a cluster use too), `secrets` (the variable of `passwordEnv`, below), `passwordWay` (the target itself with the field, else null, for the memory of the logins of `start`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
+`SSH_CONNECTION_KEYS` are the fields of the connection to a server, `host`, `identityFile`, `options`, `jumps` and `passwordEnv`: an ssh target has them, and so has a new server of a port forward (`src/portforward.js`). `sshConnection` checks them for both, so each field has the same check and the same message in both. `SSH_KEYS` are every key of an ssh target: `name`, the connection fields, `init`, `description`, `allow`, `block` and `review`. The kind also holds `sample` (the entry written by `ksproxy init`), `validate` (the checks of one ssh entry, below, with `sshConnection`, the private `checkJumps` and `checkInit`, and the exported `checkPasswordEnv`, which the tunnel of a service target and of a cluster use too), `secrets` (the variable of `passwordEnv`, below, and the reference of a key file from a source), `passwordWay` (the target itself with the field, else null, for the memory of the logins of `start`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
 
 ```mermaid
 flowchart TD
@@ -5036,6 +5038,17 @@ flowchart TD
     S1 --> S3["tool: name ssh_exec, nameKey server, detailKey command, detailIsArray false, definition"]
 ```
 
+
+A key file from a source (`identityFile` is a reference): `secrets` lists it with the password, never as optional, and `open` writes it to its private file first, for the ssh that logs in.
+
+```mermaid
+flowchart TD
+    K1["open of an ssh target"] --> K2{"identityFile is a reference of a source?"}
+    K2 -->|"no"| K3["openMaster with the path as written"]
+    K2 -->|"yes"| K4["place of privateFiles: the private file of the value looked up"]
+    K4 -->|"an error"| K5["not opened, with its text"]
+    K4 -->|"a path"| K6["openMaster with that path, and hide of privateFiles for its texts"]
+```
 
 ### ssh entries, sshConnection, checkJumps and checkInit
 
@@ -5566,12 +5579,27 @@ The text of a check that did not run reads `init did not run the check command; 
 
 The Kubernetes kind as a plain object: key `kubernetes`, flag `kube`, log label `kube`, word `kube`, noun `cluster`, count noun `cluster(s)`, and the tool `kubectl` with the argument names `cluster` and `args` (an array) and its definition. The mechanics are in `src/kinds/kubernetes/cluster.js`.
 
-`KUBE_CONNECTION_KEYS` are the fields of the connection to a cluster, `kubeconfig` and `tunnel`: a kubernetes target has them, and so has a new cluster of a port forward (`src/portforward.js`). `kubeConnection` checks them for both, so each field has the same check and the same message in both; `TUNNEL_KEYS` are the keys of a tunnel and `REMOTE_RE` the form of its `remote`. `KUBE_KEYS` are every key of a kubernetes target: `name`, `kubeconfig`, `proxyPort`, `tunnel`, `manifestRoots`, `description`, `allow`, `block` and `review`. The kind also holds `sample` and `validate` (the checks of one cluster entry, below), `secrets` (the `passwordEnv` of its tunnel, the saved password of the login of that ssh, below) and `passwordWay` (that tunnel named by the target, for the memory of the logins of `start`). It takes `seenPorts` from the context, so a port is unique across the whole inventory. For a call it holds `decide` (the function `decideKube`), `ruleWarnings` (the function of that name), `notForReview`, `command`, `state` and `scrubText`, `forCheck` gives `ksproxy check` the target as a session records it, and `secretFiles` gives the kubeconfig of every cluster entry and the `identityFile` of its tunnel when it has one, which `secretFilesOf` hands to `ksproxy check` and to `start` for local targets; for another inventory file, its entries include the new clusters of its port forwards (`entriesOf` of `src/projects.js`). For a session it holds `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit` and `onCloseTimeout`, `record`, `sessionFiles`, `downMessage` and `backMessage`. `filesOf` is private to this file: the fields that a target with `fileRoots` adds to its record.
+`KUBE_CONNECTION_KEYS` are the fields of the connection to a cluster, `kubeconfig` and `tunnel`: a kubernetes target has them, and so has a new cluster of a port forward (`src/portforward.js`). `kubeConnection` checks them for both, so each field has the same check and the same message in both; `TUNNEL_KEYS` are the keys of a tunnel and `REMOTE_RE` the form of its `remote`. `KUBE_KEYS` are every key of a kubernetes target: `name`, `kubeconfig`, `proxyPort`, `tunnel`, `manifestRoots`, `description`, `allow`, `block` and `review`. The kind also holds `sample` and `validate` (the checks of one cluster entry, below), `secrets` (the references of a kubeconfig and of a key file of its tunnel from a source, and the `passwordEnv` of its tunnel, the saved password of the login of that ssh, below) and `passwordWay` (that tunnel named by the target, for the memory of the logins of `start`). It takes `seenPorts` from the context, so a port is unique across the whole inventory. For a call it holds `decide` (the function `decideKube`), `ruleWarnings` (the function of that name), `notForReview`, `command`, `state` and `scrubText`, `forCheck` gives `ksproxy check` the target as a session records it, and `secretFiles` gives the kubeconfig of every cluster entry and the `identityFile` of its tunnel when it has one, which `secretFilesOf` hands to `ksproxy check` and to `start` for local targets; for another inventory file, its entries include the new clusters of its port forwards (`entriesOf` of `src/projects.js`). For a session it holds `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit` and `onCloseTimeout`, `record`, `sessionFiles`, `downMessage` and `backMessage`. `filesOf` is private to this file: the fields that a target with `fileRoots` adds to its record.
 
 ```mermaid
 flowchart TD
     S1["the kubernetes kind object"] --> S2["names: key, flag, label, word, noun, countNoun"]
     S1 --> S3["tool: name kubectl, nameKey cluster, detailKey args, detailIsArray true, definition"]
+```
+
+A kubeconfig or a key of the tunnel from a source is written to its private file before the cluster opens; the entry and the session record keep the reference.
+
+```mermaid
+flowchart TD
+    K1["open of a cluster"] --> K2{"kubeconfig is a reference of a source?"}
+    K2 -->|"yes"| K3["place: written and checked with kubectl config view, the stop signal of the open"]
+    K3 -->|"an error"| K4["not opened, with its text"]
+    K2 -->|"no"| K5
+    K3 -->|"a path"| K5{"tunnel.identityFile is a reference?"}
+    K5 -->|"yes"| K6["place: the private key file"]
+    K6 -->|"an error"| K4
+    K6 -->|"a path"| K7["openCluster with the private paths"]
+    K5 -->|"no"| K7
 ```
 
 ### secretFiles
@@ -9146,6 +9174,8 @@ A target names an entry with its field `portforward`. `FORWARD_KEY` is that word
 
 For example, `billing-pg` goes to `db1.example.com:5432` through the new server `bastion1.example.com` and a jump to `192.0.2.10`, `cache-route` to `192.0.2.30:6379` through the ssh target `web1`, `billing-k8s` to `postgres.billing.svc:5432` through the kubernetes target `k8s-dev`, and `reports` to `reports.reports.svc:8080` through a new cluster with the kubeconfig `~/.kube/reports.yaml` and a tunnel through `bastion2.example.com`.
 
+`clusterKey` tells which cluster an entry or a target is: the resolved file of its kubeconfig, or the source of `credentials` that gives its content, so that the same source is one cluster.
+
 ### checkSection: the section and its lists
 
 ```mermaid
@@ -9957,7 +9987,7 @@ flowchart TD
 
 ## src/secret-file.js
 
-The private files of a secret that is a whole file: a kubeconfig, an ssh key or the client file of Kafka. Nothing calls the module yet. `secretFiles` of a folder that the caller gives, the session folder of a project, puts them in its folder `private` (`PRIVATE_FOLDER`), so that removing them removes nothing else. The folder is 0700 and each file 0600 from the moment they exist. No text of the module holds a value, a path, or anything that kubectl printed: the errors name the secret.
+The private files of a secret that is a whole file: a kubeconfig, an ssh key or the client file of Kafka. The kinds `ssh`, `kubernetes` and `kafka`, the shared ssh connections and the forwards of a cluster write them when they open; `start`, `doctor` and `portforward` own the folder and empty it. `secretFiles` of a folder that the caller gives, the session folder of a project, puts them in its folder `private` (`PRIVATE_FOLDER`), so that removing them removes nothing else. The folder is 0700 and each file 0600 from the moment they exist. No text of the module holds a value, a path, or anything that kubectl printed: the errors name the secret.
 
 ### secretFiles: write, writeKubeconfig, remove, removeAll and hide
 
@@ -9983,7 +10013,25 @@ flowchart TD
     A13 --> A14["OK: the path"]
 ```
 
-`remove` removes the file of one target and key, `removeAll` the whole folder through `removeSecretFiles`; both give false when something stayed. `hide` is for the text of another program, such as ssh or Java, that names a path.
+`place` gives the path for a field of an entry: a path as it is (`isSecretRef` is false), else the private file of the value that the lookup gave for the reference, `writeKubeconfig` for a kubeconfig, with the environment and the runner given to `secretFiles`. `fetchPrivate` does the same for a connection that no target opens: it looks the value up first and writes nothing after a stop.
+
+```mermaid
+flowchart TD
+    P1["place of target, key, value and secrets"] --> P2{"isSecretRef: a text that is not an absolute path?"}
+    P2 -->|"no"| P3["the value as the path"]
+    P2 -->|"yes"| P4{"a kubeconfig?"}
+    P4 -->|"yes"| P5["writeKubeconfig, a promise"]
+    P4 -->|"no"| P6["write"]
+    Q1["fetchPrivate of files, target, key, value, lookup and signal"] --> Q2{"a reference?"}
+    Q2 -->|"no"| P3
+    Q2 -->|"yes"| Q3{"files and lookup given?"}
+    Q3 -->|"no"| Q4["ERROR: NAME was not looked up for this connection"]
+    Q3 -->|"yes"| Q5["lookup of the reference: its error as it is,<br/>stopped once the signal fired, else place"]
+```
+
+`labelOf` names the secret of a reference in a text: its variable or secret, else the reference itself.
+
+`remove` removes the file of one target and key, `removeTarget` every file of a target, `removeAll` the whole folder through `removeSecretFiles`; all give false when something stayed. `close` is the end of the run: it removes everything, and `writeDraft` writes nothing from then on. `paths` gives every private path made. `hide` is for the text of another program, such as ssh or Java, that names a path.
 
 ```mermaid
 flowchart LR
@@ -11407,6 +11455,18 @@ flowchart TD
     N7["reapStale when the kind has it, in reverse list order"] --> N1
     N6 --> N8["health: state, downMessage and backMessage of the kind"]
     N8 --> N9["cleanup: owners.closeAll, then masters.closeForwards, then closeOne for every open slot whose kind has close or whose entry has a tunnel, all at once, then the shared connections"]
+```
+
+The private files of a secret that is a whole file (`src/secret-file.js`) live as long as the run: `start` removes what a killed run left, makes them in its session folder, hands them to every open and route, and at the end removes them all and writes no more. `openTarget` removes those of a target that did not open, `closeTarget` those of a target that closed, and both hide every private path in their lines. `keptValues` keeps the variable of a key or a kubeconfig from `env`, so a reconnect writes its file again.
+
+```mermaid
+flowchart TD
+    P1["start owns the session folder"] --> P2["removeSecretFiles of it"]
+    P2 --> P3["secretFiles of it, with the environment without the credential variables"]
+    P3 --> P4["openTarget: the context holds it"]
+    P4 -->|"not opened"| P5["removeTarget"]
+    P4 -->|"opened"| P6["closeTarget, at a reconnect or the end: removeTarget"]
+    P6 --> P7["cleanup: close, which removes all"]
 ```
 
 ### start: the frame around the run
@@ -14314,7 +14374,7 @@ The numbers of scrypt in a `key.json` have upper limits, N 2^18, r 8 and p 2, so
 
 ## src/credentials.js
 
-The object `credentials` of an entry, the same keys in every kind, and a source object as a value of `env` of a `command` target or of a local `mcp` server. `credentialRefs` gives, for one inventory, `take`, which `validateInventory` of `src/inventory.js` calls for every target and reviewer, and `checkEntry` of `src/portforward.js` for every new server or cluster. The kinds know nothing of it: before a kind checks an entry, each key is written into the field that the kind reads (`FIELD_KEYS`, `TUNNEL_FIELDS`), so every rule of the kind holds for the new keys too. In place of a variable's name the field holds a placeholder, the key of the source for `secret` and `env`, so that a rule about the name holds, else `KSREF_N`. After the check `restore` puts the reference of the source there: `secret NAME`, `env NAME`, `file (KEY)`, `bash (KEY)` or `user (KEY)` with the key that names the source, such as `bash (password)`, the same for the same source and key, with a number when a key has more than one source. A text says them as they are, and `isPlainUser` tells a plain user name, which is no secret. A reference stands wherever a variable's name stands: `secrets` of a kind, `ctx.secrets`, `lookup`. A variable's name holds no space, so the two never meet, and `secretNameOf` gives the name that a reference stands for, or null. `rename` puts the keys of `credentials` in place of the field names in a refusal of the kind. `refs` maps each reference to its source and to the key that asked, by the name of the entry; `files` holds the paths of the `file` sources; `keep` and `warnings` hold the warnings for the old fields. No text repeats a value that was written where a source belongs.
+The object `credentials` of an entry, the same keys in every kind, and a source object as a value of `env` of a `command` target or of a local `mcp` server. `credentialRefs` gives, for one inventory, `take`, which `validateInventory` of `src/inventory.js` calls for every target and reviewer, and `checkEntry` of `src/portforward.js` for every new server or cluster. The kinds know nothing of it: before a kind checks an entry, each key is written into the field that the kind reads (`FIELD_KEYS`, `TUNNEL_FIELDS`), so every rule of the kind holds for the new keys too. In place of a variable's name the field holds a placeholder, the key of the source for `secret` and `env`, so that a rule about the name holds, else `KSREF_N`; a whole file (`kubeconfig`, `identityFile`, `clientConfig`) from another source than `file` gets `/KSREF_N`, since its field holds a path. After the check `restore` puts the reference of the source there: `secret NAME`, `env NAME`, `file (KEY)`, `bash (KEY)` or `user (KEY)` with the key that names the source, such as `bash (password)`, the same for the same source and key, with a number when a key has more than one source. A text says them as they are, and `isPlainUser` tells a plain user name, which is no secret. A reference stands wherever a variable's name stands: `secrets` of a kind, `ctx.secrets`, `lookup`. A variable's name holds no space, so the two never meet, and `secretNameOf` gives the name that a reference stands for, or null. `rename` puts the keys of `credentials` in place of the field names in a refusal of the kind. `refs` maps each reference to its source and to the key that asked, by the name of the entry; `files` holds the paths of the `file` sources; `keep` and `warnings` hold the warnings for the old fields. No text repeats a value that was written where a source belongs.
 
 ```mermaid
 flowchart TD
@@ -14339,7 +14399,7 @@ flowchart TD
     F2 -->|"yes"| E1["ERROR by both: give OLD or credentials.KEY, not both"]
     F2 -->|"no"| F3{"kubeconfig, identityFile or clientConfig?"}
     F3 -->|"yes"| F4{"from file?"}
-    F4 -->|"no"| E2["ERROR: only from file works here"]
+    F4 -->|"no"| F11["place as a whole file: the field gets a path placeholder, /KSREF_N"]
     F4 -->|"yes"| F5["the field gets the path as written"]
     F3 -->|"no"| F6{"user with a plain text?"}
     F6 -->|"yes, postgres or mysql"| F7["the field user gets it"]
@@ -14361,7 +14421,7 @@ flowchart TD
 
 `checkSource` checks a source object of the inventory, and `secretSources` gives the object through which one project of a start, or `doctor`, gets the value of a secret: `lookup` by the name that an old field holds or by a reference of `refs` (see `src/credentials.js`), `read` by a source object. A reference is read as its source, and its error starts with the key of `credentials` that holds it; the source `plain`, a user name written in the inventory, is given as it is. `secretSources` takes `held`, the `Map` of the variables read at start; `commands`, the inventory's `secrets`; `commandEnv`, the environment that a command gets (without the credential variables); `vault`, the store of `src/vault-access.js`; `terminal`, from `makeTerminal` of `src/terminal.js`; `ask`, false for `doctor`; `label`, the project prefix such as `[shop] ` in a start of several projects, empty otherwise; `signal`, the stop of the start; `say`, which writes one line to the terminal; `runner`, given on to `runSecretCommand` of `src/secret-command.js`; and two options for a reconnect, whose defaults keep `start` and `doctor` as before. `commandsOnTerminal`, true by default, is false to run a command without the terminal (`runSecretCommand` with `terminal: false`: its input is /dev/null and its standard error is never shown) and outside the terminal lock, so it never waits behind a question. `beforeStore`, a function that does nothing by default, is called once per object, with nothing, just before its first read of the store, also when that read then fails, and never when the store is not read (a value of a variable, a command, or a stop that was asked); its result is not used, and a throw of it rejects that lookup before the store is read; it counts as called only once it returned, so after a throw the next read calls it again. `clear` does not call it again.
 
-It keeps one cache entry per name of `lookup` and per source object of `read` until `clear`: the promise of `{ value, from }`, `from` being `env`, `command`, `store`, `typed`, `file` or `bash`, or of `{ error }`, and whether `remember` already took the name. So a name is looked up once, also when several targets use it or two look it up at once, and a failed command or an empty answer is not tried again. The terminal lock (`exclusive`) is taken by itself for a command and by itself for a question, never one inside the other; the store is read and written outside it, since its own unlock takes the lock when it asks for the passphrase. No text it gives or says holds a value: every error text of `lookup` is `NAME is not set`, the text of a damaged remembered value, or a text of `runSecretCommand` or of the store, given unchanged; those of `read` are in its diagram. A stored value that is not a text, or is empty, counts as damaged. `remember` handles each name on its own: an error thrown by a lookup or by the store stops no other name, and the first one is thrown again once the list is done.
+It keeps one cache entry per name of `lookup` and per source object of `read` until `clear`: the promise of `{ value, from }`, `from` being `env`, `command`, `store`, `typed`, `file` or `bash`, or of `{ error }`, and whether `remember` already took the name. A reference of a whole file (`whole`, set by `add`) is never asked for, since a one-line question cannot hold a file: without a value it says to run `secrets set NAME --from-file PATH`, and it has cache entries of its own. So a name is looked up once, also when several targets use it or two look it up at once, and a failed command or an empty answer is not tried again. The terminal lock (`exclusive`) is taken by itself for a command and by itself for a question, never one inside the other; the store is read and written outside it, since its own unlock takes the lock when it asks for the passphrase. No text it gives or says holds a value: every error text of `lookup` is `NAME is not set`, the text of a damaged remembered value, or a text of `runSecretCommand` or of the store, given unchanged; those of `read` are in its diagram. A stored value that is not a text, or is empty, counts as damaged. `remember` handles each name on its own: an error thrown by a lookup or by the store stops no other name, and the first one is thrown again once the list is done.
 
 What the store or the question gave is kept once for each name, for `lookup` and `read` together, so a name is asked, and written by `remember`, once.
 
@@ -14398,7 +14458,7 @@ flowchart TD
     D1["read of a source object and about, the target NAME"] --> D2{"a cache entry for the same source?"}
     D2 -->|"yes"| D3["its promise, nothing run, read or asked again"]
     D2 -->|"no"| D4{"which from?"}
-    D4 -->|"secret"| D5["the store and the question, as in: lookup, the store and the question.<br/>No variable and no command of the inventory"]
+    D4 -->|"secret"| D5["the store and the question, as in: lookup, the store and the question.<br/>No variable and no command of the inventory. A whole file: the store alone"]
     D5 -->|"no value"| D6["ERROR: secrets NAME is not set; run ksproxy secrets set NAME.<br/>Marked unasked when nothing could ask"]
     D5 -->|"an error of the store"| D7["ERROR: its text unchanged"]
     D5 -->|"a value"| D8["usable: the value through valueOf"]
@@ -16065,6 +16125,17 @@ With `tls`, `exchange` of `src/kinds/engines/resp.js` sends the host of the fill
 The `kafka` kind: the Kafka command-line clients the user installed, run by `ksproxy start` through the command engine. It is brokered: `perform` runs `runClient`. Its names are `kafka` for the key, the flag and the word, `kfk` for the label; its tool is `kafka_exec` with `command` as a string. The first word of a call picks the client program from a fixed table, or is a word that a rule names, which runs the client `kafka-WORD`; the user fixes the server address and the client configuration file. A word that a rule names passes the checks of plain characters, of the first word, of the fixed options, of paths and of argument files; a word that no rule names is judged as before. The kind imports `resolveProgram`, `matchNamedFlags`, `withArgv`, `hasLookaround` and `PLAIN_WORDS` from the command kind, `runClient` from the command engine, and `decideNamed`, `splitCommand`, `plainWordsRefusal`, `fieldWarnings`, `allowWarnings`, `describeAllow`, `checkAllow`, `checkReview` and `absolutePath` from the core helpers.
 
 The table of first words: `topics` runs `kafka-topics`, `groups` runs `kafka-consumer-groups`, `configs` runs `kafka-configs`, `acls` runs `kafka-acls`, `log-dirs` runs `kafka-log-dirs`, `broker-api-versions` runs `kafka-broker-api-versions`.
+
+A client file from a source: `secrets` lists its reference, `open` writes it to its private file and puts that path into the target of the opened entry, so the record and every call use it. `hiddenNow` gives the private paths, which are hidden in every answer, and `doctor` hides them too.
+
+```mermaid
+flowchart TD
+    K1["open of a kafka target, after locate"] --> K2{"clientConfig is a reference of a source?"}
+    K2 -->|"no"| K3["the programs"]
+    K2 -->|"yes"| K4["place: the private file of the value looked up"]
+    K4 -->|"an error"| K5["not opened, with its text"]
+    K4 -->|"a path"| K6["the programs, the target with that path, privatePaths"]
+```
 
 ### kafka entries: validate and checkBootstrap
 

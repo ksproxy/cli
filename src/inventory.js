@@ -4,6 +4,7 @@ import {
   checkInteger, checkKeys, checkSecretVariable, checkServiceUrl, isObject,
 } from './checks.js';
 import { credentialRefs, secretNameOf } from './credentials.js';
+import { isSecretRef } from './secret-file.js';
 import { jsonErrorPlace } from './json-place.js';
 import { KINDS } from './kinds/index.js';
 import { checkTunnel } from './kinds/engines/tunnel.js';
@@ -116,8 +117,9 @@ export function credentialVariables(inventory, connections = undefined) {
 
 // What holds a credential, each a variable's name or a reference of credentials: the key of each reviewer that names
 // one, then what a kind with secrets names for each of its inventory entries, selected or not, then the saved password
-// (passwordEnv) of each connection of the file that no target opens itself: each route of a service tunnel or a port
-// forward, then the tunnel of each new cluster of the port forwards. validateInventory gives those connections
+// (passwordEnv) and a key file from a source of each connection of the file that no target opens itself: each route of a
+// service tunnel or a port forward, then the tunnel of each new cluster of the port forwards, and the kubeconfig of each
+// new cluster when it comes from a source. validateInventory gives those connections
 // (connections), as the routes are not kept yet when it calls this; every other caller leaves it out, and the routes
 // of the inventory are read, so that it throws for an inventory that validateInventory did not give, as tunnelRoute
 // does: a name that is missed quietly would leave its variable in the environment of kubectl proxy and of every other
@@ -129,7 +131,10 @@ function namedSecrets(inventory, connections) {
     if (kind.secrets === undefined) continue;
     for (const t of inventory[kind.key]) names.push(...kind.secrets(t).env);
   }
-  for (const way of ways) if (way.passwordEnv !== undefined) names.push(way.passwordEnv);
+  for (const way of ways) {
+    if (way.passwordEnv !== undefined) names.push(way.passwordEnv);
+    names.push(...[way.identityFile, way.kubeconfig].filter(isSecretRef));
+  }
   return names;
 }
 
@@ -160,12 +165,15 @@ export function sharedOldFieldWarnings(inventory, targets, forwards) {
   ];
 }
 
+// What the new clusters of the port forwards open with: the tunnel of each that has one, and its kubeconfig.
+const clusterWays = (clusters) => clusters.flatMap((c) => [...(c.tunnel === null ? [] : [c.tunnel]), { kubeconfig: c.kubeconfig }]);
+
 // The connections of an inventory that validateInventory gave which may name a saved password: its routes, then the
 // tunnel of each new cluster of the port forwards. Any other object throws.
 function connectionsOf(inventory) {
   const routes = ROUTES.get(inventory);
   if (routes === undefined) throw new Error('credentialVariables: not an inventory that validateInventory gave');
-  return [...routes.values(), ...newClusters(inventory).map((name) => forwardCluster(inventory, name).tunnel).filter((tunnel) => tunnel !== null)];
+  return [...routes.values(), ...clusterWays(newClusters(inventory).map((name) => forwardCluster(inventory, name)))];
 }
 
 // The key secrets: for a variable name, the command that gives its value: { NAME: { command: [program, ...words] } },
@@ -381,7 +389,7 @@ export function validateInventory(raw) {
       }
     });
   }
-  const connections = [...routes.values(), ...[...section.clusters.values()].map((c) => c.tunnel).filter((tunnel) => tunnel !== null)];
+  const connections = [...routes.values(), ...clusterWays([...section.clusters.values()])];
   // A command of secrets is for an old field, which names a variable: a source of credentials never runs one.
   const used = namedSecrets({ ...validated, reviewers: ctx.reviewers }, connections).filter((name) => !name.includes(' '));
   const secrets = checkSecrets(raw.secrets, used);

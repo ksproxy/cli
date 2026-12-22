@@ -150,7 +150,9 @@ test('kafka is a brokered kind appended to the list and meets the contract', () 
   assert.equal(kafkaKind.word, 'kafka');
   assert.equal(kafkaKind.tool.detailKey, 'command');
   assert.equal(kafkaKind.tool.detailIsArray, false);
-  assert.equal(kafkaKind.secrets, undefined, 'no secret variable for this kind');
+  // Only a client file from a source is a secret.
+  assert.deepEqual(kafkaKind.secrets({ clientConfig: '/k/client.properties' }), { env: [], files: [] });
+  assert.deepEqual(kafkaKind.secrets({ clientConfig: 'secret CLIENT' }), { env: ['secret CLIENT'], files: [] });
 });
 
 test('a kafka entry is validated into a target', () => {

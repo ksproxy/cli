@@ -19,6 +19,18 @@ function openBrowser() {
 }
 
 const unixArg = argv.find((a) => a.startsWith('--unix-socket='));
+// config view -o json, with KSPROXY_FAKE_KUBECTL_VIEW: the file that --kubeconfig names, printed as it is, so that a
+// test writes the JSON of a kubeconfig as its content. With KSPROXY_FAKE_KUBECTL_KEY_LOG, each proxy adds a line with
+// the path of its kubeconfig, its mode and content.
+if (argv[0] === 'config' && argv[1] === 'view' && process.env.KSPROXY_FAKE_KUBECTL_VIEW) {
+  process.stdout.write(fs.readFileSync(argv[argv.indexOf('--kubeconfig') + 1], 'utf8'), () => process.exit(0));
+  await new Promise(() => {});
+}
+if (argv.includes('proxy') && process.env.KSPROXY_FAKE_KUBECTL_KEY_LOG) {
+  const file = argv[argv.indexOf('--kubeconfig') + 1];
+  fs.appendFileSync(process.env.KSPROXY_FAKE_KUBECTL_KEY_LOG, `${JSON.stringify({ file, mode: fs.statSync(file).mode & 0o777, content: fs.readFileSync(file, 'utf8') })}\n`);
+}
+
 if (argv.includes('proxy') && unixArg !== undefined) {
   // The proxy of the port forwards: the fake API server of fake-kube-api.js on the socket file, with the paths of
   // --accept-paths and the methods of --reject-methods as kubectl proxy keeps them. KSPROXY_FAKE_KUBECTL_API is the

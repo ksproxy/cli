@@ -9,6 +9,7 @@ import {
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { kubectlBin, socketPath } from '../../paths.js';
+import { isSecretRef } from '../../secret-file.js';
 import { checkSshOptions, knownHostsFiles } from '../ssh/master.js';
 import { checkPasswordEnv } from '../ssh/index.js';
 import { keyAloneText, notNeeded } from '../ssh/password-login.js';
@@ -191,13 +192,15 @@ export default {
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
-  // The saved password of the login of its tunnel (tunnel.passwordEnv), when it has one: the value is looked up and
-  // asked for by start as any other secret, and goes only to the ssh of that tunnel, never to kubectl. With an
+  // A kubeconfig and a key file of the tunnel from a source (src/credentials.js), and the saved password of the login of
+  // its tunnel (tunnel.passwordEnv): each value is looked up and, but a file, asked for by start as any other secret. A
+  // password goes only to the ssh of that tunnel, never to kubectl. With an
   // identityFile too, a reconnect, or a start that cannot ask, may go without it (optionalAtReconnect), as for an ssh target.
   secrets(target) {
+    const files = [target.kubeconfig, target.tunnel?.identityFile].filter(isSecretRef);
     const name = target.tunnel?.passwordEnv;
-    if (name === undefined) return { env: [], files: [] };
-    return { env: [name], files: [], ...(target.tunnel.identityFile === undefined ? {} : { optionalAtReconnect: [name] }) };
+    if (name === undefined) return { env: files, files: [] };
+    return { env: [...files, name], files: [], ...(target.tunnel.identityFile === undefined ? {} : { optionalAtReconnect: [name] }) };
   },
   // The way of the login of its tunnel with a saved password, for the memory of start: the tunnel, named by the
   // target, or null without the field.
@@ -243,8 +246,26 @@ export default {
   // value opens with a WARN and unusedSecrets. At a reconnect, or at a start that cannot ask, a tunnel with an identityFile
   // whose value was not found (ctx.missingSecrets) opens with the key alone, as without the field.
   async open(t, {
-    sessionDir, env, signal, reconnect, secretFilesProblem, inScreen, askpass, secrets, missingSecrets,
+    sessionDir, env, signal, reconnect, secretFilesProblem, inScreen, askpass, secrets, missingSecrets, privateFiles,
   }) {
+    // A kubeconfig and a key from a source are written to private files, the kubeconfig checked first, for kubectl proxy
+    // and the ssh of the tunnel; start removes them with the target.
+    let { kubeconfig } = t;
+    let { tunnel } = t;
+    if (isSecretRef(kubeconfig)) {
+      const made = await privateFiles.place({
+        target: t.name, key: 'kubeconfig', value: kubeconfig, secrets, signal,
+      });
+      if (made.error !== undefined) return { ok: false, error: made.error };
+      kubeconfig = made.path;
+    }
+    if (isSecretRef(tunnel?.identityFile)) {
+      const made = privateFiles.place({
+        target: t.name, key: 'tunnel.identityFile', value: tunnel.identityFile, secrets,
+      });
+      if (made.error !== undefined) return { ok: false, error: made.error };
+      tunnel = { ...tunnel, identityFile: made.path };
+    }
     const name = t.tunnel?.passwordEnv;
     const missing = missingSecrets?.[name];
     const saved = name !== undefined && askpass !== undefined && missing === undefined;
@@ -254,8 +275,9 @@ export default {
     const password = saved ? {
       askpass, way: { ...t.tunnel, name: t.name }, value: secrets[name], reconnect: reconnect === true,
     } : undefined;
-    const r = await openCluster(t, {
+    const r = await openCluster({ ...t, kubeconfig, tunnel }, {
       sessionDir,
+      hide: privateFiles?.hide,
       ...(inScreen === true ? { group: true, stop: signal } : {}),
       ...((reconnect === true || missing !== undefined) && !saved ? { signal, batch: true } : {}),
       ...(saved ? { signal, password } : {}),

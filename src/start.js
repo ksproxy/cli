@@ -47,6 +47,7 @@ import {
   everyCredential, everySecretFile, otherInventories, portProblem, portTaken, usedPorts,
 } from './projects.js';
 import { startReviewServer } from './review.js';
+import { isSecretRef, removeSecretFiles, secretFiles as privateFilesIn } from './secret-file.js';
 import { secretSources } from './secret-sources.js';
 import { checkbox } from './select.js';
 import { makeRows } from './start-live.js';
@@ -257,7 +258,7 @@ export function fileSize(file) {
 }
 
 // What a reconnect may use for a secret: for the env names of secrets of the target of each slot given, and the saved
-// password (passwordEnv) of each connection given, the value that held gives, when it is not empty, by name. The
+// password (passwordEnv) and the key file and kubeconfig from a source of each connection given, the value that held gives, when it is not empty, by name. The
 // connections are by default the route of each slot that has one; start gives those of its port forwards and the
 // tunnels of its own clusters too. A kind without secrets gives nothing, and a held name that nothing names is not kept.
 export function keptValues(slots, held, connections = slots.map((slot) => slot.route).filter((route) => route !== undefined)) {
@@ -272,7 +273,10 @@ export function keptValues(slots, held, connections = slots.map((slot) => slot.r
     if (kind.secrets === undefined) continue;
     for (const name of kind.secrets(target).env) keep(name);
   }
-  for (const way of connections) if (way.passwordEnv !== undefined) keep(way.passwordEnv);
+  for (const way of connections) {
+    if (way.passwordEnv !== undefined) keep(way.passwordEnv);
+    for (const ref of [way.identityFile, way.kubeconfig].filter(isSecretRef)) keep(ref);
+  }
   return kept;
 }
 
@@ -474,7 +478,7 @@ export function prepareTargets(selection, env) {
 
 // One opened target: close of its kind when it has one, bounded by the kind's closeMs unless limits names the kind's
 // closeLimit, with the kind's onCloseTimeout past it; then its tunnel when it has one, bounded by limits.tunnelCloseMs.
-export async function closeTarget(kind, o, env, limits) {
+export async function closeTarget(kind, o, env, limits, privateFiles) {
   if (kind.close !== undefined) {
     await bounded(
       kind.close(o, { env }),
@@ -484,6 +488,7 @@ export async function closeTarget(kind, o, env, limits) {
   }
   const control = tunnelControl(o);
   if (control !== undefined) await bounded(control.close(), limits.tunnelCloseMs ?? TUNNEL_CLOSE_MS);
+  privateFiles?.removeTarget(o.target.name);
 }
 
 // The service tunnels. The time limit of the trial is TUNNEL_STEP_MS for the first server and for each jump, and
@@ -857,9 +862,14 @@ export async function openTarget(kind, t, {
   lookup, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route, opening, countEntries = () => undefined,
   oldFields = [],
 }) {
+  // A text of a program may name the private file of a key or a kubeconfig: the path is hidden in every line.
+  const { privateFiles } = context;
+  const hide = (text) => (privateFiles === undefined ? text : privateFiles.hide(text));
   const line = (event, message) => lifecycle({
-    event, kind: kind.label, target: t.name, message,
+    event, kind: kind.label, target: t.name, message: hide(message),
   });
+  // Its private files go with a target that did not open.
+  const dropFiles = () => privateFiles?.removeTarget(t.name);
   // A local target with a programs list runs commands without a rule, so an empty allow list refuses nothing there.
   if (Array.isArray(t.allow) && t.allow.length === 0 && t.programs === undefined) line('target_warn', EMPTY_ALLOW);
   for (const warning of [...targetWarnings(kind, t), ...oldFields]) {
@@ -936,6 +946,7 @@ export async function openTarget(kind, t, {
   } catch (err) {
     release();
     await shut();
+    dropFiles();
     throw err;
   } finally {
     notice.end();
@@ -943,10 +954,12 @@ export async function openTarget(kind, t, {
   release();
   if (r.late) {
     await shut();
+    dropFiles();
     return { late: true };
   }
   if (!r.ok) {
     await shut();
+    dropFiles();
     // A secret that the open gave to the server (gaveSecret, the name): the way out to replace it, said as one line of
     // its own before SKIPPED.
     if (typeof r.gaveSecret === 'string') context.say(wayOutOf(r.gaveSecret, secrets.from[r.gaveSecret]));
@@ -1249,6 +1262,8 @@ export async function start(options, startEnv = process.env, host = {}) {
   // The shared connections of the service tunnels of this start, once the selection is known. Only openFirstServers
   // and a reconnect (masters.openAgain) open one; the stop closes them all (closeAll), after the wait for reconnects.
   let masters = null;
+  // The private files of secrets that are whole files (src/secret-file.js), once the sources are made.
+  let privateFiles;
   // The helper of the saved ssh passwords of this run (openAskpass), or null; closed by cleanup.
   let askpassRun = null;
   // The promise of askpassRun while it is made, so that cleanup closes a helper that arrives late.
@@ -1368,7 +1383,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
 
   // One opened target of a kind that has close, bounded by the kind's closeMs unless host.limits names the kind's closeLimit.
-  const closeOne = (kind, o) => closeTarget(kind, o, env, limits);
+  const closeOne = (kind, o) => closeTarget(kind, o, env, limits, privateFiles);
 
   const cleanup = () => {
     if (cleanupPromise) return cleanupPromise;
@@ -1406,6 +1421,8 @@ export async function start(options, startEnv = process.env, host = {}) {
       await Promise.all(slots.filter((slot) => slot.state === 'open' && (slot.kind.close !== undefined || slot.opened.tunnel !== undefined))
         .map((slot) => closeOne(slot.kind, slot.opened)));
       if (masters !== null) await masters.closeAll();
+      // Whatever private file is still there, and nothing is written from now on.
+      privateFiles?.close();
       if (askpassStart !== null) {
         const made = await askpassStart.catch(() => null);
         if (made !== null) await made.close();
@@ -1724,6 +1741,8 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
     owns = true;
     clearSession(sessionDir);
+    // The private files that a killed start left.
+    removeSecretFiles(sessionDir);
     // What a killed ksproxy doctor left in the root state folder goes first, with the lines of the kinds, as below.
     for (const line of await reapDoctorFolders(env, proc.pid)) say(line);
     // What a killed run left is cleaned in reverse list order: the cluster proxies are stopped before the sockets are closed.
@@ -1768,6 +1787,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     // of its own makes it here.
     const bare = withoutVariables(env, [...(host.allCredentials ?? []), ...everyCredential(env, inventories)]);
     const vault = host.vault ?? vaultAccess({ env: bare, terminal });
+    privateFiles = privateFilesIn(sessionDir, { env: bare });
     sources = secretSources({
       held,
       commands: inventory.secrets,
@@ -1846,6 +1866,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     // (openFirstServers) and the ssh tunnel of a cluster that is open for the port forwards only. Looked up and
     // remembered as the secrets of a target; the way out of a refused one is a line of start.
     const passwords = {
+      privateFiles,
       askpass: () => askpassRun?.askpass ?? null,
       lookup: (name, label) => sources.lookup(name, label),
       remember: (names) => sources.remember(names),
@@ -1943,6 +1964,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         context: {
           env,
           sessionDir,
+          privateFiles,
           secretFiles,
           secretFilesProblem,
           extraCaBundle,

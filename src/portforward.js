@@ -82,10 +82,20 @@ export function heldByTargets(lists, keys) {
   const ports = new Set(kubernetes.flatMap((entry) => [entry.proxyPort, entry.tunnel?.localPort]));
   const kubeconfigs = new Map();
   for (const entry of kubernetes.filter((one) => typeof one.name === 'string')) {
-    const file = fileOf(entry.kubeconfig ?? entry.credentials?.kubeconfig?.key);
-    if (file !== null) kubeconfigs.set(file, entry.name);
+    const cluster = clusterKey(entry);
+    if (cluster !== null) kubeconfigs.set(cluster, entry.name);
   }
   return { names, ports, kubeconfigs };
+}
+
+// What tells which cluster an entry is, as it is written: the resolved file of its kubeconfig, or the source of
+// credentials that gives its content, the same for the same source. null when it holds neither.
+function clusterKey(entry) {
+  const source = entry.credentials?.kubeconfig;
+  if (entry.kubeconfig !== undefined || !isObject(source) || source.from === 'file') {
+    return fileOf(entry.kubeconfig ?? source?.key);
+  }
+  return JSON.stringify([source.from, source.key ?? source.args]);
 }
 
 // The file of a path as absolutePath takes it, resolved, or null when it is no such path.
@@ -169,7 +179,8 @@ function checkEntry(kindKey, entry, where, {
   } else {
     // The kubeconfig says which cluster it is, so it is read first, from either place.
     const written = taken();
-    const file = path.resolve(absolutePath(written.entry.kubeconfig, `${where}: kubeconfig`));
+    absolutePath(written.entry.kubeconfig, `${where}: kubeconfig`);
+    const file = clusterKey(entry);
     // That cluster is a kubernetes target of the file, whatever its tunnel: the entry goes through it.
     const same = held.kubeconfigs.get(file);
     if (same !== undefined) throw new InventoryError(`${where}: kubeconfig: it is the one of the kubernetes target "${same}": write "target": "${same}"`);
@@ -189,6 +200,7 @@ function checkEntry(kindKey, entry, where, {
     to: entry.to,
     localPort,
     target: existing ? entry.target : null,
+    cluster: kindKey === 'kubernetes' && !existing ? clusterKey(entry) : null,
     connection,
     place,
     where,
@@ -275,7 +287,7 @@ export function settleForwards(section, validated, seen) {
       entry.cluster = null;
       continue;
     }
-    const name = entry.target ?? byFile.get(path.resolve(entry.connection.kubeconfig));
+    const name = entry.target ?? byFile.get(entry.cluster);
     entry.cluster = { kubernetes: name, ...entry.place };
     entry.route = { host: clusterHost(name), jumps: [], ...entry.cluster };
   }

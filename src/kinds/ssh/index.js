@@ -8,6 +8,7 @@ import {
   InventoryError, checkAllow, checkBlock, checkHost, checkIdentityFile, checkKeys, checkReview, checkSecretVariable,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
+import { isSecretRef } from '../../secret-file.js';
 import { socketPath, sshBin, startCommand } from '../../paths.js';
 import {
   MAX_JUMPS, checkMaster, checkSshOptions, closeMaster, closeStaleSockets, execArgs, jumpPrefix, knownHostsFiles, openMaster,
@@ -474,10 +475,12 @@ export default {
   // The value is looked up and asked for by start as any other secret, and goes only to the ssh that logs in. With an
   // identityFile too, a reconnect, or a start that cannot ask, may go without it (optionalAtReconnect): the key alone is then
   // tried, as before the field, since a key that works must not fail for want of a password it does not need.
+  // A key file from a source (src/credentials.js) is looked up with them, and never optional.
   secrets(target) {
-    if (target.passwordEnv === undefined) return { env: [], files: [] };
+    const keys = [target.identityFile].filter(isSecretRef);
+    if (target.passwordEnv === undefined) return { env: keys, files: [] };
     return {
-      env: [target.passwordEnv], files: [], ...(target.identityFile === undefined ? {} : { optionalAtReconnect: [target.passwordEnv] }),
+      env: [target.passwordEnv, ...keys], files: [], ...(target.identityFile === undefined ? {} : { optionalAtReconnect: [target.passwordEnv] }),
     };
   },
   // The way of the login with a saved password (src/kinds/ssh/password-login.js), for the memory of start: the target
@@ -524,15 +527,21 @@ export default {
   // was not found (ctx.missingSecrets, see optionalAtReconnect of secrets) opens as a target without the field: the
   // key alone, batch, also at a start that cannot ask; when that fails, the text says why the password was not given.
   async open(t, {
-    env, prepared: socket, signal, reconnect, askpass, secrets, missingSecrets,
+    env, prepared: socket, signal, reconnect, askpass, secrets, missingSecrets, privateFiles,
   }) {
+    // A key file from a source is written to its private file for the ssh that logs in; start removes it with the target.
+    const key = isSecretRef(t.identityFile) ? privateFiles.place({
+      target: t.name, key: 'identityFile', value: t.identityFile, secrets,
+    }) : { path: t.identityFile };
+    if (key.error !== undefined) return { ok: false, error: key.error };
     const missing = missingSecrets?.[t.passwordEnv];
     const saved = t.passwordEnv !== undefined && askpass !== undefined && missing === undefined;
     const open = (login) => openMaster({
       socket,
       host: t.host,
-      identityFile: t.identityFile,
+      identityFile: key.path,
       options: t.options,
+      hide: privateFiles?.hide,
       ...((reconnect === true || missing !== undefined) && !saved ? { signal, batch: true } : {}),
       ...(saved ? { signal, askpass: login } : {}),
     }, env);

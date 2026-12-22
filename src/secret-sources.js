@@ -131,7 +131,7 @@ export function secretSources({
   // The store, then the question: { value, from }, { error }, or { missing: true }, with unasked when nothing could
   // ask. The store is read outside the lock: its own unlock takes the lock when it asks. After a stop was asked, the
   // store is not read: it could run a keychain program or ask for the passphrase.
-  async function fromStore(name, about, item) {
+  async function fromStore(name, about, item, whole) {
     if (signal?.aborted) return { missing: true };
     // Marked once the call returned: after a throw, the next read tells first again.
     if (!storeTold) {
@@ -140,7 +140,8 @@ export function secretSources({
     }
     const stored = await vault.read('secret', name);
     if (stored.error) return { error: stored.error };
-    if (stored.missing) return fromQuestion(name, about);
+    // A whole file cannot be typed into the one-line question.
+    if (stored.missing) return whole ? { missing: true } : fromQuestion(name, about);
     // ksproxy writes a secret to the store only as a text that is not empty: anything else is damaged.
     if (typeof stored.value !== 'string' || stored.value === '') {
       return { error: `${name}: the remembered value cannot be read; replace it with ksproxy secrets set ${name}` };
@@ -152,13 +153,14 @@ export function secretSources({
 
   // What the store or the question gave for the name of entry, once for each name; a name without a value gets the
   // error text of the caller.
-  async function storeOrQuestion(name, about, entry, error) {
-    if (!kept.has(name)) {
+  async function storeOrQuestion(name, about, entry, error, whole = false) {
+    const id = whole ? `file ${name}` : name;
+    if (!kept.has(id)) {
       const item = { result: null, since: null, taken: false };
-      kept.set(name, item);
-      item.result = fromStore(name, about, item);
+      kept.set(id, item);
+      item.result = fromStore(name, about, item, whole);
     }
-    entry.item = kept.get(name);
+    entry.item = kept.get(id);
     const got = await entry.item.result;
     if (!got.missing) return got;
     return got.unasked ? { error, unasked: true } : { error };
@@ -176,9 +178,10 @@ export function secretSources({
 
   // The one source of a source object. A variable that is set but empty is not set.
   const readers = {
-    async secret({ key }, about, entry) {
-      const got = await storeOrQuestion(key, about, entry, `secrets ${key} is not set; run ksproxy secrets set ${key}`);
-      return got.error ? got : usable(Buffer.from(got.value), got.from, `secrets ${key}`, got.from === 'store' ? `; replace it with ksproxy secrets set ${key}` : '');
+    async secret({ key }, about, entry, whole) {
+      const set = `ksproxy secrets set ${key}${whole ? ' --from-file PATH' : ''}`;
+      const got = await storeOrQuestion(key, about, entry, `secrets ${key} is not set; run ${set}`, whole);
+      return got.error ? got : usable(Buffer.from(got.value), got.from, `secrets ${key}`, got.from === 'store' ? `; replace it with ${set}` : '');
     },
     async env({ key }) {
       const value = held.get(key);
@@ -218,9 +221,10 @@ export function secretSources({
   // The key of the cache for a name, or for a source object, whose text is no name.
   const idOf = (wanted) => (typeof wanted === 'string' ? wanted : JSON.stringify([wanted.from, wanted.key ?? wanted.args]));
 
-  function read(source, about) {
+  function read(source, about, whole = false) {
     const name = ['secret', 'env'].includes(source.from) ? source.key : null;
-    return once(idOf(source), name, (entry) => readers[source.from](source, about, entry));
+    const id = whole ? `file ${idOf(source)}` : idOf(source);
+    return once(id, name, (entry) => readers[source.from](source, about, entry, whole));
   }
 
   return {
@@ -230,7 +234,7 @@ export function secretSources({
       const ref = refs.get(name);
       if (ref === undefined) return once(name, name, (entry) => find(name, about, entry));
       const field = ref.fields.get(about) ?? ref.field;
-      return read(ref.source, about).then((got) => (got.error === undefined ? got : { ...got, error: `${field}: ${got.error}` }));
+      return read(ref.source, about, ref.whole).then((got) => (got.error === undefined ? got : { ...got, error: `${field}: ${got.error}` }));
     },
     read,
     // Writes the typed values of these names and source objects to the store, each name at most once, and says what

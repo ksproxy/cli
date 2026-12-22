@@ -5,6 +5,7 @@ import {
   splitCommand,
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
+import { isSecretRef } from '../../secret-file.js';
 import {
   InventoryError, absolutePath, checkAllow, checkBlock, checkKeys, checkReview,
 } from '../../checks.js';
@@ -145,7 +146,8 @@ function findClient(name, binDir, env) {
 
 // What the target needs on this machine: { programs, missing } or { error }. programs maps a first word to a path.
 function locate(target, env) {
-  if (target.clientConfig !== null && !isRegularFile(target.clientConfig)) {
+  // One from a source is written when the target opens.
+  if (target.clientConfig !== null && !isSecretRef(target.clientConfig) && !isRegularFile(target.clientConfig)) {
     return { error: `clientConfig ${target.clientConfig} is not a regular file that exists` };
   }
   const programs = {};
@@ -424,20 +426,37 @@ export default {
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
+  // A client file from a source (src/credentials.js) is looked up as a secret.
+  secrets(target) {
+    return { env: [target.clientConfig].filter(isSecretRef), files: [] };
+  },
   secretFiles(targets) {
     return targets.filter((target) => target.clientConfig !== null).map((target) => target.clientConfig);
   },
   openingMessage(target) {
     return `${target.bootstrap}, ${target.clientConfig === null ? 'no client configuration' : 'with a client configuration file'}, writes ${target.writes ? 'on' : 'off'}`;
   },
-  open(target, { env }) {
+  // A client file from a source goes to a private file, whose path stands in the target of the opened entry, so that the
+  // record and each call use it; start removes it with the target. privatePaths are hidden in every answer.
+  open(target, { env, secrets, privateFiles }) {
     const found = locate(target, env);
     if (found.error !== undefined) return { ok: false, error: found.error };
+    const extras = { programs: found.programs };
+    if (isSecretRef(target.clientConfig)) {
+      const made = privateFiles.place({
+        target: target.name, key: 'clientConfig', value: target.clientConfig, secrets,
+      });
+      if (made.error !== undefined) return { ok: false, error: made.error };
+      Object.assign(extras, { target: { ...target, clientConfig: made.path }, privatePaths: privateFiles.paths().filter((file) => file.endsWith(path.basename(made.path))) });
+    }
     return {
       ok: true,
-      extras: { programs: found.programs },
+      extras,
       notes: found.missing.map((name) => `${name} was not found: calls that need it are refused`),
     };
+  },
+  hiddenNow(opened) {
+    return opened?.privatePaths ?? [];
   },
   record(opened, { reviewed }) {
     const { target } = opened;
@@ -480,8 +499,8 @@ export default {
   async doctor(opened, {
     env, secrets, timeoutMs, signal,
   }) {
-    const { target, programs } = opened;
-    if (programs.topics === undefined) return { ok: false, detail: shown('kafka-topics was not found', hiddenOf(secrets)) };
+    const { target, programs, privatePaths = [] } = opened;
+    if (programs.topics === undefined) return { ok: false, detail: shown('kafka-topics was not found', hiddenOf(secrets, privatePaths)) };
     const result = await runClient({
       program: programs.topics,
       fixedArgs: ['--bootstrap-server', target.bootstrap, ...(target.clientConfig === null ? [] : ['--command-config', target.clientConfig])],
@@ -497,7 +516,7 @@ export default {
         const count = text.split('\n').filter((line) => line.trim() !== '').length;
         return `${count} ${count === 1 ? 'topic' : 'topics'}`;
       },
-      hidden: hiddenOf(secrets),
+      hidden: hiddenOf(secrets, privatePaths),
       signal,
     });
   },

@@ -5,6 +5,7 @@ import {
   credentialFiles, credentialVariables, loadInventory, routeKeyFiles, validateInventory,
 } from './inventory.js';
 import { KINDS, secretFilesOf } from './kinds/index.js';
+import { isSecretRef } from './secret-file.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
 import { FORWARD_KINDS } from './portforward.js';
 import {
@@ -238,7 +239,7 @@ export function everySecretFile(inventory, inventories) {
       ...secretFilesOf(inventory), ...routeKeyFiles(inventory), ...inventory.extraCaFiles.map((entry) => entry.path),
       ...credentialFiles(inventory),
       ...otherSecretFiles(inventories),
-    ],
+    ].filter((file) => !isSecretRef(file)),
     problem: inventories.unreadable === null ? null : `cannot read ${inventories.unreadable} to protect the files it names${reasonOf(inventories)}`,
   };
 }

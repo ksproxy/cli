@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { isObject } from './checks.js';
+import { secretNameOf } from './credentials.js';
 import { run } from './exec.js';
 import { kubectlBin } from './paths.js';
 
@@ -103,6 +104,14 @@ const relative = (value) => typeof value === 'string' && value !== '' && !path.i
 const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const list = (value) => (Array.isArray(value) ? value.filter(isObject) : []);
 
+// Whether the field kubeconfig, identityFile or clientConfig of a validated entry holds the reference of a source
+// (src/credentials.js), not a path: a path there is always absolute, and no reference starts with "/".
+export const isSecretRef = (value) => typeof value === 'string' && !path.isAbsolute(value);
+
+// What a text calls the secret of a reference: its variable or secret, else the reference itself, such as
+// bash (kubeconfig).
+const labelOf = (ref) => secretNameOf(ref) ?? ref;
+
 // What is wrong with the kubeconfig that kubectl config view gave as config, or null. The text names the place and
 // never a value. inside is the folder of the private files: a kubectl that resolves a relative path would give a path
 // into it.
@@ -175,7 +184,8 @@ export async function checkKubeconfig({
 // [secret NAME] in place of every private path that this object made, also of a file that is gone, for the text of
 // another program. A writeKubeconfig that was overtaken, by remove, removeAll, a newer write or a stop, writes
 // nothing.
-export function secretFiles(dir) {
+export function secretFiles(dir, { env, runner } = {}) {
+  let closed = false;
   const folder = path.resolve(dir, PRIVATE_FOLDER);
   // The name of the secret, by the path of its file, as given and with the links of the folder resolved.
   const made = new Map();
@@ -189,6 +199,7 @@ export function secretFiles(dir) {
     const file = path.join(folder, fileName(target, key));
     const content = typeof value === 'string' ? contentOf(key, value) : '\n';
     if (content === '\n') return { error: `${name} is empty` };
+    if (closed) return { error: `${name}: not written, since the run is ending` };
     if (key.endsWith('identityFile') && SSH_EXPANDS.test(folder)) {
       return { error: `${name}: the path of the folder for private files holds % or \${, which ssh reads as special; set KSPROXY_STATE_DIR to another folder` };
     }
@@ -220,7 +231,7 @@ export function secretFiles(dir) {
     return { path: file };
   }
 
-  return {
+  const files = {
     folder,
     write(one) {
       const written = writeDraft(one);
@@ -246,14 +257,41 @@ export function secretFiles(dir) {
       removeQuietly(written.draft);
       return { error: problem };
     },
+    // The path to give a program for value, a field of target: a path as it is, else the private file of the value that
+    // secrets holds for the reference. A kubeconfig is checked first, with the env of secretFiles; then the result is a
+    // promise. { path } or { error }; a value of undefined (no such field) gives { path: undefined }.
+    place({
+      target, key, value, secrets, signal,
+    }) {
+      if (!isSecretRef(value)) return { path: value };
+      const one = {
+        target, key, name: labelOf(value), value: secrets?.[value],
+      };
+      return key === 'kubeconfig' ? files.writeKubeconfig({
+        ...one, env, signal, runner,
+      }) : files.write(one);
+    },
     remove(target, key) {
       const file = path.join(folder, fileName(target, key));
       latest.delete(file);
       return removeQuietly(file);
     },
+    // Every private file of a target, once it is closed or did not open.
+    removeTarget(target) {
+      return KEYS.map((key) => files.remove(target, key)).every(Boolean);
+    },
     removeAll() {
       latest.clear();
       return removeSecretFiles(dir);
+    },
+    // The end of the run: removes everything, and nothing is written from now on.
+    close() {
+      closed = true;
+      return files.removeAll();
+    },
+    // Every private path that this object made, as given and with the links of the folder resolved.
+    paths() {
+      return [...made.keys()];
     },
     hide(text) {
       // The longest first: one spelling of the folder may be the end of the other (/var and /private/var on macOS).
@@ -264,4 +302,20 @@ export function secretFiles(dir) {
       );
     },
   };
+  return files;
+}
+
+// place for a connection that start does not open as a target, whose secrets were not looked up: lookup(reference) gives
+// { value } or { error } first, and nothing is written once signal is aborted. files is the secretFiles of the run.
+export async function fetchPrivate(files, {
+  target, key, value, lookup, signal,
+}) {
+  if (!isSecretRef(value)) return { path: value };
+  if (files === undefined || lookup === undefined) return { error: `${labelOf(value)} was not looked up for this connection` };
+  const got = await lookup(value);
+  if (got.error !== undefined) return { error: got.error };
+  if (signal?.aborted) return { error: 'stopped' };
+  return files.place({
+    target, key, value, secrets: { [value]: got.value }, signal,
+  });
 }

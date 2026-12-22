@@ -1345,10 +1345,10 @@ export const tunnelPortInUse = (port) => `port ${port} of its tunnel is already 
 // does after a wrong password. A failure keeps gaveSecret of that login; an open gives unusedSecrets when ssh never
 // asked for the value.
 export async function openCluster(target, {
-  sessionDir, signal, batch, group = false, stop, password,
+  sessionDir, signal, batch, group = false, stop, password, hide = (text) => text,
 }, env = process.env) {
   if (!fs.existsSync(target.kubeconfig)) {
-    return { ok: false, error: `kubeconfig not found: ${target.kubeconfig}` };
+    return { ok: false, error: hide(`kubeconfig not found: ${target.kubeconfig}`) };
   }
   if (await portListening(target.proxyPort)) {
     return { ok: false, error: `port ${target.proxyPort} is already in use` };
@@ -1369,6 +1369,7 @@ export async function openCluster(target, {
       identityFile: target.tunnel.identityFile,
       options: target.tunnel.options,
       signal,
+      hide,
       ...(askpass === undefined ? { batch } : { askpass }),
     }, env);
     const opened = password === undefined ? await open() : await savedPasswordLogin({ ...password, signal }, open);

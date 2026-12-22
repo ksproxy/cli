@@ -11,6 +11,7 @@ import {
 import { hideSecrets } from '../src/kinds/engines/http.js';
 import { wayOutOf } from '../src/kinds/ssh/password-login.js';
 import { kindByKey } from '../src/kinds/index.js';
+import { forwardCluster, forwardsOf } from '../src/portforward.js';
 import { everySecretFile } from '../src/projects.js';
 import { secretSources } from '../src/secret-sources.js';
 import { loginMemory } from '../src/start.js';
@@ -131,17 +132,62 @@ test('kubeconfig, identityFile and clientConfig take a file, as the plain field 
   assert.equal(logs.clientConfig, '/keys/client.properties');
 });
 
-test('a file from any other source is refused until ksproxy can write it', () => {
-  for (const source of [secret('K'), fromEnv('K'), bash('cat x')]) {
-    refuses(
-      { ssh: [{ name: 'web1', host: 'web1', allow: ['ls'], credentials: { identityFile: source } }] },
-      'ssh "web1": credentials.identityFile: only { "from": "file", "key": PATH } works here; a key file from "secret", "env" or "bash" is not supported yet',
-    );
-  }
+test('a whole file from another source keeps its reference in the field, is looked up as a secret, and is no file to protect', () => {
+  const inventory = load({
+    ssh: [{
+      name: 'web1', host: 'web1', allow: ['ls'], credentials: { identityFile: secret('WEB1_KEY') },
+    }],
+    kubernetes: [kube('lab', {
+      credentials: { kubeconfig: bash('cat lab.yaml') },
+      tunnel: {
+        host: 'bastion1', localPort: 16443, remote: '127.0.0.1:6443', credentials: { identityFile: fromEnv('TUNNEL_KEY') },
+      },
+    })],
+    kafka: [{
+      name: 'logs', bootstrap: 'kafka1:9092', allow: ['topics --list'], credentials: { clientConfig: secret('CLIENT') },
+    }],
+    redis: [{
+      name: 'cache', host: 'redis1', allow: ['ping'], tunnel: { host: 'bastion1', credentials: { identityFile: secret('HOP_KEY') } },
+    }],
+  });
+  assert.equal(inventory.ssh[0].identityFile, 'secret WEB1_KEY');
+  assert.equal(inventory.kubernetes[0].kubeconfig, 'bash (kubeconfig)');
+  assert.equal(inventory.kubernetes[0].tunnel.identityFile, 'env TUNNEL_KEY');
+  assert.equal(inventory.kafka[0].clientConfig, 'secret CLIENT');
+  assert.equal(tunnelRoute(inventory, 'redis', 'cache').identityFile, 'secret HOP_KEY');
+  assert.deepEqual(credentialVariables(inventory).sort(), ['CLIENT', 'HOP_KEY', 'TUNNEL_KEY', 'WEB1_KEY']);
+  const refs = referencesOf(inventory);
+  assert.equal(refs.get('secret WEB1_KEY').whole, true);
+  const { files } = everySecretFile(inventory, { others: [], unreadable: null, reason: null });
+  assert.ok(files.every((one) => path.isAbsolute(one)), files.join(' '));
+});
+
+test('one key file of a source behind one server is one connection, two are refused', () => {
+  const hop = (name, key) => ({
+    name, host: 'redis1', allow: ['ping'], tunnel: { host: 'bastion1', credentials: { identityFile: secret(key) } },
+  });
+  assert.doesNotThrow(() => load({ redis: [hop('a', 'K'), hop('b', 'K')] }));
   refuses(
-    { kubernetes: [kube('lab', { credentials: { kubeconfig: secret('K') } })] },
-    'kubernetes "lab": credentials.kubeconfig: only { "from": "file", "key": PATH } works here; a kubeconfig from "secret", "env" or "bash" is not supported yet',
+    { redis: [hop('a', 'K'), hop('b', 'OTHER')] },
+    'redis "b": tunnel: every target behind bastion1 must give the same identityFile, options and credentials.password, or none (they share one connection)',
   );
+});
+
+test('a new cluster of the port forwards takes a kubeconfig from a source; the same source is the same cluster', () => {
+  const forward = (name, port, source) => ({
+    name, to: `api.shop.svc:${port}`, localPort: port, credentials: { kubeconfig: source },
+  });
+  const inventory = validateInventory({
+    targets: {},
+    portforwards: { kubernetes: [forward('a', 8001, secret('LAB')), forward('b', 8002, secret('LAB')), forward('c', 8003, bash('cat x'))] },
+  });
+  assert.deepEqual(forwardsOf(inventory).map((one) => one.cluster), ['a', 'a', 'c']);
+  assert.equal(forwardCluster(inventory, 'a').kubeconfig, 'secret LAB');
+  assert.deepEqual(credentialVariables(inventory), ['LAB']);
+  assert.throws(() => validateInventory({
+    targets: { kubernetes: [kube('lab', { credentials: { kubeconfig: secret('LAB') } })] },
+    portforwards: { kubernetes: [forward('a', 8001, secret('LAB'))] },
+  }), { message: 'portforwards.kubernetes "a": kubeconfig: it is the one of the kubernetes target "lab": write "target": "lab"' });
 });
 
 test('a tunnel takes password and identityFile in its own credentials', () => {
@@ -174,10 +220,6 @@ test('a new server and a new cluster of the port forwards take credentials, a wa
   });
   assert.equal(tunnelRoute(inventory, 'portforward', 'pf1').passwordEnv, 'secret BP');
   assert.deepEqual(routeKeyFiles(inventory), ['/keys/kube']);
-  assert.throws(() => validateInventory({
-    targets: {},
-    portforwards: { kubernetes: [{ name: 'pf2', to: 'web.shop.svc:80', credentials: { kubeconfig: secret('K') } }] },
-  }), { message: /^portforwards\.kubernetes "pf2": credentials\.kubeconfig: only / });
   assert.throws(() => validateInventory({
     targets: { kubernetes: [kube('lab', { credentials: { kubeconfig: file('/keys/kube') } })] },
     portforwards: { kubernetes: [{ name: 'pf2', to: 'web.shop.svc:80', credentials: { kubeconfig: file('/keys/kube') } }] },

@@ -408,10 +408,11 @@ function followErrors(file, socket, say) {
 
 // The open of openMaster, without the end of the login.
 async function openOnce({
-  socket, host, extra, identityFile, options, signal, batch, askpass, timeoutMs,
+  socket, host, extra, identityFile, options, signal, batch, askpass, timeoutMs, hide,
 }, env) {
   const problem = identityFile === undefined ? null : identityProblem(identityFile);
-  if (problem !== null) return { ok: false, error: problem };
+  // The text holds the path, which is a private file for a key from a source.
+  if (problem !== null) return { ok: false, error: hide(problem) };
   await closeMaster({ socket, host }, env);
   if (signal?.aborted) return { ok: false, error: STOPPED };
   const password = askpass !== undefined;
@@ -429,7 +430,7 @@ async function openOnce({
   // before a question of the ssh is shown before it.
   const mask = routed === null ? null : connectionMask({ host, extra, options });
   const route = routed;
-  const follower = route === null ? null : followErrors(`${socket}.err`, socket, (line) => route(mask(line)));
+  const follower = route === null ? null : followErrors(`${socket}.err`, socket, (line) => route(hide(mask(line))));
   const r = await run(sshBin(env), masterArgs(socket, host, extra, {
     identityFile, options, batch, password,
   }), {
@@ -468,12 +469,14 @@ async function openOnce({
 // signal ends it as the caller's does; batch is not used (the login of a reconnect, whose other is null, ends at every
 // question but the password). The login's text comes before openMaster's own, but a stop by the caller stays stopped.
 // The login is ended as soon as the ssh ended, and on every way out, and the result gains password: { asked, given }
-// of the login. timeoutMs, 120 s, bounds the ssh; only tests change it.
+// of the login. timeoutMs, 120 s, bounds the ssh; only tests change it. hide, the hide of the private files of the run
+// (src/secret-file.js), is given each text of this function that may hold the path of a key: its problem and, for the
+// screen, the lines of the ssh. A key path that ssh writes on the terminal itself is not changed.
 export async function openMaster({
-  socket, host, extra = [], identityFile, options = [], signal, batch = false, askpass, timeoutMs = 120000,
+  socket, host, extra = [], identityFile, options = [], signal, batch = false, askpass, timeoutMs = 120000, hide = (text) => text,
 }, env = process.env) {
   const open = {
-    socket, host, extra, identityFile, options, signal, batch, askpass, timeoutMs,
+    socket, host, extra, identityFile, options, signal, batch, askpass, timeoutMs, hide,
   };
   if (askpass === undefined) return openOnce(open, env);
   try {
