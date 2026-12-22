@@ -791,3 +791,80 @@ fn a_written_word_that_is_too_long_is_refused_before_its_parts_are_made() {
     let home = format!("~{}", "a".repeat(600));
     assert_eq!(written_problem(&[home], &t, &scope).unwrap().short, "home folder");
 }
+
+// test/local-programs.test.js: paths, for the values that pass the other checks.
+#[test]
+fn a_reviewed_command_stays_inside_the_listed_paths() {
+    let base = Base::new("listed");
+    for folder in ["work/docs", "work/src", "outside"] {
+        base.folder(folder);
+    }
+    for file in ["work/docs/a.md", "work/src/b.js", "work/README.md"] {
+        base.file(file);
+    }
+    base.link("src/b.js", "work/notes");
+    let t = target(
+        &base.at("work"),
+        json!({"paths": ["docs", "README.md", 7], "programs": ["cat", "grep"]}),
+    );
+    let env = base.env();
+    let review = |words: &[&str]| {
+        let mut scope = local_scope(&t, &env, "linux");
+        let words: Vec<String> = words.iter().map(|w| (*w).to_owned()).collect();
+        review_problem(&words, &t, &mut scope)
+    };
+    assert_eq!(review(&["cat", "docs/a.md", "README.md", "-n"]), None);
+    // A word that names nothing in the folder is no path: a search word is free.
+    assert_eq!(review(&["grep", "TODO", "docs"]), None);
+    for word in ["src/b.js", "notes", "."] {
+        assert_eq!(
+            review(&["cat", word]),
+            Some(Problem {
+                reason: format!("the argument {word} is outside the paths this target allows: docs, README.md"),
+                short: "outside paths".into()
+            }),
+            "{word}"
+        );
+    }
+    assert_eq!(
+        review(&["ls"]),
+        Some(Problem {
+            reason: "the program ls is not one the reviewer may approve for this target".into(),
+            short: "program not reviewable".into()
+        })
+    );
+    assert_eq!(review(&[]).unwrap().short, "program not reviewable");
+    assert_eq!(
+        review(&["cat", "a*b"]),
+        Some(Problem {
+            reason: "the argument a*b is neither a simple flag nor a plain name or path".into(),
+            short: "not a plain argument".into()
+        })
+    );
+}
+
+#[test]
+fn an_argument_is_checked_once_in_a_decision_and_a_folder_that_cannot_be_resolved_holds_nothing() {
+    let base = Base::new("once");
+    base.folder("work");
+    let env = base.env();
+    let t = target(&base.at("work"), json!({}));
+    let mut scope = local_scope(&t, &env, "linux");
+    for _ in 0..2 {
+        assert_eq!(wildcard_problem(["a.txt", "a.txt"], &t, &mut scope), None);
+        let found = wildcard_problem(["/etc/x", ".env"], &t, &mut scope).unwrap();
+        assert_eq!(found.short, "not a plain argument");
+        assert_eq!(
+            wildcard_problem([".env", ".env"], &t, &mut scope).unwrap().short,
+            "secret file"
+        );
+    }
+    assert_eq!(scope.checked.len(), 2);
+    base.link("nowhere", "gone");
+    let dangling = target(&base.at("gone"), json!({}));
+    assert_eq!(short("a.txt", &dangling, &env).as_deref(), Some("unresolvable link"));
+    assert_eq!(
+        short(&base.at("work/a.txt"), &dangling, &env).as_deref(),
+        Some("outside the folder")
+    );
+}

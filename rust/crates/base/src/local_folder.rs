@@ -643,10 +643,7 @@ fn is_simple_flag(arg: &str) -> bool {
 }
 
 /// The tails of a simple flag that name an entry in the folder or a protect entry: -oout may mean -o out.
-fn glued_values(flag: &str, scope: &LocalScope, target: &Object) -> Vec<String> {
-    let Some(folder) = scope.cwd_real.as_deref().or(cwd_of(target)) else {
-        return Vec::new();
-    };
+fn glued_values(flag: &str, scope: &LocalScope, folder: &str) -> Vec<String> {
     (2..flag.len())
         .filter_map(|k| flag.get(k..))
         .filter(|tail| {
@@ -664,9 +661,9 @@ fn glued_values(flag: &str, scope: &LocalScope, target: &Object) -> Vec<String> 
 /// `None` when an unlisted command may be sent to the reviewer. With paths, every value that is a path must also lie
 /// inside them.
 pub fn review_problem(tokens: &[String], target: &Object, scope: &mut LocalScope) -> Option<Problem> {
-    if !cwd_of(target).is_some_and(|cwd| fs::metadata(cwd).is_ok_and(|m| m.is_dir())) {
+    let Some(cwd) = cwd_of(target).filter(|cwd| fs::metadata(cwd).is_ok_and(|m| m.is_dir())) else {
         return problem("this target's folder does not exist", "folder missing");
-    }
+    };
     let allowed = paths_of(target);
     let program = tokens.first().map_or("undefined", String::as_str);
     let listed = target
@@ -681,7 +678,7 @@ pub fn review_problem(tokens: &[String], target: &Object, scope: &mut LocalScope
     }
     for arg in tokens.iter().skip(1) {
         let values = if is_simple_flag(arg) {
-            glued_values(arg, scope, target)
+            glued_values(arg, scope, &scope.cwd_real.clone().unwrap_or_else(|| cwd.to_owned()))
         } else if is_plain(arg) {
             vec![arg.clone()]
         } else {

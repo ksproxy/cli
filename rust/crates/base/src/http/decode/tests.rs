@@ -196,3 +196,18 @@ fn br_and_zstd_wait_for_their_packages_and_count_as_broken() {
         assert_eq!(read(codings, b"x"), broken(""), "{codings}");
     }
 }
+
+#[test]
+fn bytes_after_a_deflate_stream_that_come_later_are_left() {
+    let data = [zlib(b"one"), b"junk".to_vec()].concat();
+    assert_eq!(read_in("deflate", &data, 100, 1), body("one"));
+}
+
+// test/http-engine.test.js: a reply whose connection breaks keeps what came.
+#[test]
+fn a_stream_that_breaks_keeps_its_text_and_is_marked() {
+    let mut reader = BodyReader::new(&[], 100);
+    assert!(reader.push(b"half of it"));
+    reader.broke();
+    assert_eq!(reader.finish(), broken("half of it"));
+}

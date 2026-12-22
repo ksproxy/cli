@@ -160,3 +160,9 @@ The cases that need the request itself wait for `send`.
 | JavaScript | Test | Rust (`http::reason::tests::`) |
 | --- | --- | --- |
 | http-transport | the fixed reason of the code of the error | answers, `each_code_of_the_list_has_its_fixed_reason_and_no_other_code_has_one`; putting it on the result of a failed request waits for `send` |
+
+## Lines that no test reaches
+
+| Where | Why |
+| --- | --- |
+| `local_folder::crosses_pseudo_fs`, a link that cannot be read | `lstat` said it is a link and `readlink` then failed: only a change between the two calls gives that |
