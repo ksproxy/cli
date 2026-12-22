@@ -31,32 +31,42 @@ function program(file, lines) {
 }
 
 // The stand-in for curl serves a local folder laid out as the download part of the releases, and notes each address.
+// As on GitHub, a release file is behind a redirect, so without -L nothing of it arrives; and as curl does, without -f
+// a refusal is a success whose text is saved.
 const CURL = `out=
 url=
 code=
+fail=
+follow=
 while [ $# -gt 0 ]; do
   case $1 in
     -o) out=$2; shift ;;
     -w) code=yes; shift ;;
-    -*) ;;
+    -*)
+      case $1 in *f*) fail=yes ;; esac
+      case $1 in *L*) follow=yes ;; esac
+      ;;
     *) url=$1 ;;
   esac
   shift
 done
 printf '%s\\n' "$url" >> "$FAKE_ROOT/calls"
 status() { [ -z "$code" ] || printf '%s' "$1"; }
+refuse() {
+  status "$1"
+  if [ -z "$fail" ]; then echo 'Not Found' > "$out"; exit 0; fi
+  echo "curl: (22) The requested URL returned error: $1" >&2
+  exit 22
+}
+if [ -z "$follow" ]; then : > "$out"; status 302; exit 0; fi
 file=$FAKE_ROOT/releases\${url#${BASE}}
 case $FAKE_MODE:\${url##*/} in
   offline:*) status 000; echo 'curl: (6) Could not resolve host: github.com' >&2; exit 6 ;;
   cut:*.tar.gz) head -c 20 "$file" > "$out"; status 200; echo 'curl: (18) transfer closed' >&2; exit 18 ;;
-  kill:*.tar.gz) head -c 20 "$file" > "$out"; kill -TERM "$PPID"; exit 143 ;;
-  limit:*) status 403; echo 'curl: (22) The requested URL returned error: 403' >&2; exit 22 ;;
+  HUP:*.tar.gz | INT:*.tar.gz | TERM:*.tar.gz) head -c 20 "$file" > "$out"; kill "-$FAKE_MODE" "$PPID"; exit 1 ;;
+  limit:*) refuse 403 ;;
 esac
-if [ ! -f "$file" ]; then
-  status 404
-  echo 'curl: (22) The requested URL returned error: 404' >&2
-  exit 22
-fi
+[ -f "$file" ] || refuse 404
 cat "$file" > "$out"
 status 200`;
 
@@ -258,7 +268,7 @@ for (const shell of SHELLS) {
     for (const env of [{}, { KSPROXY_VERSION: '0.24.0' }]) {
       const m = machine();
       const result = run(m, shell, env);
-      assertFailed(m, result, /no program file/, new RegExp(NPM));
+      assertFailed(m, result, /no program files for download \(SHA256SUMS was not found/, new RegExp(NPM));
       assert.match(result.err, env.KSPROXY_VERSION ? /v0\.24\.0/ : /newest release/);
       assert.doesNotMatch(result.err, /curl: \(22\)/);
     }
@@ -268,7 +278,7 @@ for (const shell of SHELLS) {
     const m = machine();
     release(m);
     fs.rmSync(path.join(m.releases, 'latest', 'download', LINUX));
-    assertFailed(m, run(m, shell), /no program file/, new RegExp(NPM));
+    assertFailed(m, run(m, shell), /no program files for download \(ksproxy-linux-x64\.tar\.gz was not found/, new RegExp(NPM));
   });
 
   it('says so when there is no network', () => {
@@ -289,13 +299,31 @@ for (const shell of SHELLS) {
     assert.ok(!fs.existsSync(target(m)));
   });
 
-  it('removes its temporary files when it is stopped', () => {
+  for (const [signal, status] of [['HUP', 129], ['INT', 130], ['TERM', 143]]) {
+    it(`removes its temporary files when it is stopped by ${signal}`, () => {
+      const m = machine();
+      release(m);
+      const result = run(m, shell, { FAKE_MODE: signal });
+      assert.equal(result.status, status, result.all);
+      assertNoLeftovers(m);
+      assert.ok(!fs.existsSync(target(m)));
+    });
+  }
+
+  it('leaves no file in the folder when it fails before the rename', () => {
     const m = machine();
     release(m);
-    const result = run(m, shell, { FAKE_MODE: 'kill' });
-    assert.equal(result.status, 143, result.all);
-    assertNoLeftovers(m);
-    assert.ok(!fs.existsSync(target(m)));
+    program(path.join(m.bin, 'chmod'), 'exit 1');
+    assertFailed(m, run(m, shell));
+    assert.deepEqual(fs.readdirSync(path.dirname(target(m))), []);
+  });
+
+  it('keeps a warning of the program out of the version line', () => {
+    const m = machine();
+    release(m, { body: '#!/bin/sh\necho "a warning" >&2\necho 0.25.0\n' });
+    const result = run(m, shell);
+    assert.equal(result.status, 0, result.all);
+    assert.match(result.out, /Installed ksproxy 0\.25\.0 in /);
   });
 
   it('runs nothing when the script itself is cut', () => {

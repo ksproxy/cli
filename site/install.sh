@@ -35,7 +35,7 @@ main() {
     code=$(cat "$tmp/code")
     case $code in
       404)
-        die "$release has no program file $1 (releases before 0.25.0 have none, and a version may not exist)." "$npm_line"
+        die "$release has no program files for download ($1 was not found; releases before 0.25.0 have none, and a version may not exist)." "$npm_line"
         ;;
     esac
     cat "$tmp/error" >&2
@@ -127,9 +127,10 @@ main() {
   mv -f "$new" "$dir/ksproxy"
   new=
 
-  if ! said=$("$dir/ksproxy" --version 2>&1 </dev/null); then
-    printf '%s\n' "$said" >&2
-    library=$(printf '%s\n' "$said" | sed -n 's/.*error while loading shared libraries: \([^:]*\):.*/\1/p' | head -n 1)
+  if ! said=$("$dir/ksproxy" --version 2>"$tmp/error" </dev/null); then
+    [ -z "$said" ] || printf '%s\n' "$said" >&2
+    cat "$tmp/error" >&2
+    library=$(sed -n 's/.*error while loading shared libraries: \([^:]*\):.*/\1/p' "$tmp/error" | head -n 1)
     case $library in
       '') die "ksproxy is in $dir, but it does not run." ;;
       libatomic.so.1)
