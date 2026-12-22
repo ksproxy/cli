@@ -34,7 +34,7 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
   macos:
     name: rust on macOS
     if: github.ref == 'refs/heads/rust' || startsWith(github.ref, 'refs/heads/rust-mac-')
@@ -53,4 +53,4 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
