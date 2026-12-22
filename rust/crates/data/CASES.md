@@ -185,3 +185,131 @@ The calls of `command-engine` (the runner is `ksp-base`), `allowlist-named`, `ka
 | command_exec: a blocked call is refused and no program runs, also with review; other calls run as before | replay |
 | the example of the page loads without a warning, and does what the page says | replay |
 | the sentences of the page about the words and about rules that stop nothing you meant are true | replay |
+
+## kafka
+
+`replay` is `tests/kafka_replay.rs`, on Linux: every call that the JavaScript tests make to the kafka kind, in the
+folders it was made in, with what a client file holds (`tests/cases/record.sh kafka "<test files>"`). `kafka_kind`
+compares the recorded answers, `kafka_random` random calls with targets of broken and wrong types and client files.
+The cases of `kafka-command-named` for the command kind are replayed by `command_replay` ("command replay"). The open
+of a client file from a source is not replayed: the private file is that of the part secrets (`kafka_cases` has a
+stand-in).
+
+Lines without a test (`src/kafka/index.rs`): the empty list for an `allow` that is `any`, which was refused a line
+before.
+
+### test/kafka-kind.test.js
+
+| Case | Covered by |
+| --- | --- |
+| kafka is a brokered kind appended to the list and meets the contract | replay |
+| a kafka entry is validated into a target | replay |
+| every mistake in a kafka entry is an inventory error that names the field | replay |
+| the sample is the entry of the documentation and validates | kafka_cases::the_kind_keeps_the_contract, the_texts_of_the_kind_are_those_of_node |
+| the first word picks the client from the fixed table and any other first word is refused | replay |
+| plain words only: the tokenizer refuses shell syntax, an empty call and a call that is not text | replay |
+| the rules use the shared matcher on all the words; a wildcard never takes a flag; a regex rule must write a flag whole | replay |
+| fixed refusals: an option that changes the server or the client configuration or names a file, on every path | replay |
+| fixed refusals: write flags need writes on and a rule, and a reviewer cannot approve them | replay |
+| an abbreviation of a write flag, two characters or more after the dashes, counts as that write flag | replay |
+| fixed refusals: a word that points at a file on this machine, except where a name follows --topic, --group, --entity-name or --principal | replay |
+| an argument file is refused whatever the rules say | replay |
+| a call for a client that was not found is refused with a clear text | replay |
+| resolving the clients: the bare name, then name.sh, on PATH or in binDir, and the cases that find none | replay |
+| the opening line, the record, the messages and the secret file | replay |
+| perform runs the resolved client with the server, the client configuration and the words after the first | kafka_cases::perform_runs_the_client_with_the_server_the_client_configuration_and_the_words |
+| the notes for the agent: the table, what is fixed, what is refused, writes and review | replay |
+| the tool is listed when the inventory holds a kafka target, and AGENT.md lists it for a session that has one | replay |
+| ksproxy check kafka: the words of a call, a client that is missing, and a bad client configuration | replay |
+| the client configuration is a secret file: local targets cannot reach it | replay |
+| a session with kafka targets: the exact call, every fixed refusal before any run, limits, review, every audit once, no secret anywhere | replay |
+| a stop of the session during a call kills the client and removes its folder | replay |
+
+### test/kafka-block.test.js
+
+| Case | Covered by |
+| --- | --- |
+| block is a key of the kind: a missing list and [] give [], a list is copied, anything else is an error | replay |
+| block wins over a matching rule, a regex rule, a rule that names a word and a wide rule | replay |
+| a blocked command is never sent to a reviewer: no unmatched mark, and reviewRoute gives null | replay |
+| the block list comes after the shape checks of the words and before every other check | replay |
+| a block rule sees the words as an allow rule does: the client name is the first word, ksproxy options are not there | replay |
+| a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too | replay |
+| only narrower (a): no block, a missing block and [] decide as the head did, every field the same | replay |
+| only narrower (b): with block a command is refused with the block text, or decided exactly as without the field | replay |
+| block opens nothing: a command that no rule allows is not allowed by a block rule, and the first matching rule is named | replay |
+| forms a block rule does not see: --x=v, the order of flags, a short form, one dash, letter case, a file, another client | replay |
+| the same words: an empty word is never there, and one word never holds a space | replay |
+| the warning of a regex block rule that surely never matches: a space at the start or end, two spaces, a tab, a line break | replay |
+| every "never matches" text is true: a command whose words joined are over 1000 characters is blocked by the warned rule | replay |
+| no warned pattern matches any command of a table, and the silent patterns that can match do | replay |
+| the warning of a block rule whose first word no command can have: a program name with .sh, a capital, a dash, a character that is not plain | replay |
+| the first-word warnings are true: no command that starts with the word runs, with any allow list | replay |
+| the warning of a block rule with a control character in a word: it never matches | replay |
+| the warnings: a slow or never matching block rule first, then the old warnings, then an allow rule that a block rule makes dead | replay |
+| the warnings of the block list come in the order of the rules: slow, never matching and first word together | replay |
+| the warnings of allow stay as before for a target without block | replay |
+| the agent notes: one line after the allowed line for a target with a block list, none without | replay |
+| the record carries block only when it is not empty, and the session target decides with it | replay |
+| kafka_exec: a blocked call is refused and no client runs, also with review; other calls run as before | replay |
+| the example of the page loads without a warning, and does what the page says | replay |
+| the sentences of the page about rules that stop nothing you meant are true | replay |
+| the page says that doctor runs its own fixed check, and the code does | kafka_cases::the_doctor_lists_the_topics_and_hides_what_the_client_file_holds; the page is not of this part |
+
+### test/kafka-command-named.test.js
+
+| Case | Covered by |
+| --- | --- |
+| command: a first word with "-" is allowed by a rule that writes it, and refused by every wildcard | command replay |
+| command: a word that repeats a fixed option is allowed by a rule that writes it, and refused by every wildcard | command replay |
+| command: a written word may hold any character but a control character; no shell sees it | command replay |
+| command, never wider: every built-in refusal stays under every wildcard and every unwritten part of a regex | command replay |
+| matchNamedFlags: what one rule names, or null; a word with "-" must be named | command_kind (matchNamedFlags), command_random |
+| kafka: an option of the fixed list is allowed by a rule that writes it and its value, and refused by a wildcard | replay |
+| kafka: a path word and a word with "@" are allowed when a rule writes them | replay |
+| kafka: a write flag needs writes on and a rule that names it; a word rule stopped by writes gets a warning | replay |
+| kafka: a write flag that a regex rule writes in another alternative is not named | replay |
+| kafka: a first word outside the table runs kafka-WORD when a word rule names it, looked for at the open | replay |
+| kafka: a first word that only a regex rule names is looked for at its first call | replay |
+| kafka: a word rule may start with *, ... or a client word; a regex rule loads whatever its first word | replay |
+| kafka, never wider: every built-in refusal stays under every wildcard and every unwritten part of a regex | replay |
+| kafka: the notes for the agent say what a rule can open | replay |
+| kafka: the write flags are for the six clients; every client outside the table needs writes, a consumer too | replay |
+| kafka: a named client outside the table needs writes, and its word rule gets the warning without them | replay |
+| kafka: --bootstrap-server and --command-config are set by ksproxy, in every form, whatever the rules name | replay |
+| kafka: a word rule whose first word cannot be a client loads, and gets a warning | replay |
+| kafka: perform takes the client of the first word only from the target or a new look-up, never from the prototype | replay |
+| kafka: the notes for the agent say what ksproxy sets, which clients need writes, and that a named client may consume | kafka_kind (agentSection) |
+| matchNamedFlags takes a way: the ways of matchNamed that name every flag, counted from 0 | command_kind (matchNamedFlags), command_random |
+| two alternatives that each write one of two flags pass the flag test of main; a fixed option needs a way that names it | replay; command replay |
+| a flag in a group that the match may skip is named when the group was used | replay; command replay |
+| kafka: a closed option is the reason, before the first word, whatever the rules name | replay |
+| kafka: "--" and "-" are not options that ksproxy sets | replay |
+| never narrower than main: a flag that the pattern writes whole passes, whichever way matched it | replay; command replay |
+| the file decides: a flag in a group that may be skipped is allowed when the group was used | command replay |
+| a check that main refused whatever the rules opens only for a word that the way names, never by the text test alone | replay; command replay |
+| matchNamedFlags goes past way 0 of matchNamed: a flag in a skippable group that only a later way names | command replay; command_kind (matchNamedFlags), command_random |
+| the pair rule: two alternatives that each name one of two words do not open a check that tests every word | replay; command replay |
+| kafka: with writes on, a write flag passes only when the way that allows the command names it where it stands | replay |
+| kafka: a word that touches an open part of the pattern is not named, so it is decided as on main | replay |
+| command: a word that touches an open part of the pattern is not named, so it is decided as on main | command replay |
+| a word in a group, or before one, still stands alone and is named | replay; command replay |
+| a rule that the base names nothing for still has the flag test of main | replay; command replay |
+| kafka: an option of the fixed list that a rule names opens only when the same way names its value | replay |
+| kafka: the forms that write the value are allowed, two words or glued, and the option as the last word | replay |
+| kafka: a way that names the option and another way that names its value do not add up; the refusal is fixed | replay |
+| kafka: an abbreviation of an option of the fixed list is that option: it opens only with its value | replay |
+| kafka: a whole option of the six clients that is a start of a fixed name keeps its answer | replay |
+| a flag before a space that may be missing is written whole, as on main, but not named | replay; command replay |
+| kafka: for a client outside the table every start of a fixed name is that option: it opens only with its value | replay |
+| kafka: a start of a name whose value is a file, a configuration or a property is that option | replay |
+| kafka: the everyday options keep an open value for every client, also outside the table | replay |
+| kafka: a start of one letter counts, with one dash or two | replay |
+| kafka: an option that sets properties takes several values, and the rule must write each of them | replay |
+| kafka: a rule that names a fixed option but leaves its value open gets the warning, and the refusal carries needs | replay |
+| kafka: --broker is a whole option only for kafka-configs; elsewhere it is a start of --broker-list | replay |
+| kafka: a value glued to the option with "=" is the value: the word after it is not | replay |
+| kafka: an everyday name is not exempt for a client where it is a start of a fixed option | replay |
+| kafka: --formatter is an everyday name; --formatter-config and its longer starts stay fixed | replay |
+| kafka: for an option that takes several values the need says that every value must be written | replay |
+| command and kafka: a flag passes a regex rule when the rule names it or the pattern writes it whole, as RULES.md says | replay; command replay |

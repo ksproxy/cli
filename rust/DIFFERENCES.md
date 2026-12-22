@@ -84,6 +84,8 @@ A target that no inventory gives is refused here where Node goes on with what it
 
 - `allow` that is not `"any"` and not a list of texts: every call is refused. Node walks what is there. Example: `"allow": ["GET *", 5]` lets Node run `GET k`; `"allow": "G"` is read letter by letter.
 - A `host` that is no text, a `port` or `db` that is no whole number in range: nothing is sent. Node can send a command all the same, such as `SELECT null` for `"db": null`.
+- A `host` that is the empty text: Node connects to this machine, Rust says the server could not be reached.
+- What is only listed or written differs too: the record of a target with `"block": {"length": 1}` holds no `block`; a missing `userEnv` or `passwordEnv` names no variable where Node lists `null`; and the tunnel address of `"host": ["a"]` is an error where Node gives `a:6379`.
 ## A `decide` that throws
 
 Where `decide` of a kind throws, as on a session file that was edited, Node gives the agent `internal error: ...` for a kind that is not brokered and writes no line in the log. Rust refuses the call, with a line in the log. This holds for every kind.
@@ -93,3 +95,7 @@ Where `decide` of a kind throws, as on a session file that was edited, Node give
 As for redis, a target that no inventory gives is refused here where Node goes on with what it holds: an `allow` that is not `"any"` and not a list of texts, or a `block` with a rule that is no text, refuses every call. Example: `"allow": ["list ...", 5]` lets Node run `list a`.
 
 A `file:` URL with a host that Node cannot read, such as `file://call%2Fid`, is checked here as a path (above), so a word of a command target with such a URL can be refused where Node passes it on.
+
+## A kafka target of a session file that was edited
+
+As for redis and command: an `allow` or a `block` that is not a list of texts refuses every call, where Node goes on with what it holds, and a `bootstrap` that is no text starts no client. Half a surrogate pair that an escape of a client file makes is U+FFFD in what is hidden.

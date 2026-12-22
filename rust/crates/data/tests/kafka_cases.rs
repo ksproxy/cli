@@ -1,0 +1,354 @@
+//! The cases of the JavaScript tests of the kafka kind that the replay does not reach: `perform`, `doctor` and the open
+//! of a client file from a source, with stand-in clients, and the contract. CASES.md names them.
+
+use ksp_base::allowlist::Decision;
+use ksp_base::traits::{
+    Boxed, CallCtx, CheckCtx, Checkup, Decided, Detail, Kind, Names, OpenCtx, OpenFailed, Opened, Performed, PlaceFile,
+    SecretFiles, Tool, TunnelWay, ValidateCtx,
+};
+use ksp_base::{Env, Object, js, stand_ins};
+use ksp_data::kafka::KafkaKind;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::time::Duration;
+use tokio::sync::watch;
+
+mod common;
+use common::{Scratch, object};
+
+/// A stand-in client: its name and arguments, then its environment. With `--list` it gives two topics, or fails.
+const CLIENT: &str = "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = --list ]; then case \"$2\" in fail*) echo 'SaslAuthenticationException: Authentication failed pw-1234-secret' >&2; exit 1;; esac; printf 'one\\n\\n two \\n'; exit 0; fi; done\necho \"program ${0##*/}\"\nfor a in \"$@\"; do echo \"arg $a\"; done\n/usr/bin/env\n";
+
+struct World {
+    scratch: Scratch,
+    env: Env,
+    programs: Value,
+}
+
+fn world(name: &str) -> World {
+    let scratch = Scratch::new(name);
+    scratch.dir("bin");
+    let client = |program: &str| scratch.file(&format!("bin/{program}"), CLIENT, 0o755);
+    let programs = json!({ "topics": client("kafka-topics"), "groups": client("kafka-consumer-groups") });
+    client("kafka-console-consumer.sh");
+    let env = [
+        ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+        ("KSPROXY_STATE_DIR".to_owned(), scratch.at("st")),
+        ("KAFKA_TEST_OTHER".to_owned(), "not-this-one".to_owned()),
+    ];
+    World {
+        env: env.into_iter().collect(),
+        programs,
+        scratch,
+    }
+}
+
+fn record(world: &World) -> Object {
+    object(&json!({
+        "kind": "kafka", "name": "logs", "bootstrap": "a.example.com:9092,b.example.com:9093", "clientConfig": null,
+        "binDir": world.scratch.at("bin"), "writes": false, "programs": world.programs,
+    }))
+}
+
+async fn perform(world: &World, target: &Object, words: &[&str]) -> Result<Performed, String> {
+    let mut decided: Decided = Decision::Allowed {
+        rule: "r".into(),
+        trace: None,
+    }
+    .into();
+    decided.argv = Some(words.iter().map(|w| (*w).to_owned()).collect());
+    let secrets = Env::new();
+    let opened = Opened::default();
+    let input = Value::Null;
+    let ctx = CallCtx {
+        env: &world.env,
+        secrets: &secrets,
+        time_limit: Duration::from_secs(10),
+        max_bytes: 262_144,
+        stop: watch::channel(false).1,
+        input: &input,
+        opened: &opened,
+    };
+    KafkaKind::default().perform(target, &decided, ctx).await
+}
+
+fn args(performed: &Performed) -> Vec<&str> {
+    performed
+        .stdout
+        .lines()
+        .filter_map(|l| l.strip_prefix("arg "))
+        .collect()
+}
+
+#[tokio::test]
+async fn perform_runs_the_client_with_the_server_the_client_configuration_and_the_words() {
+    let world = world("kafka-perform");
+    let servers = ["--bootstrap-server", "a.example.com:9092,b.example.com:9093"];
+    for (word, program) in [("topics", "kafka-topics"), ("groups", "kafka-consumer-groups")] {
+        let got = perform(&world, &record(&world), &[word, "--describe", "x"])
+            .await
+            .unwrap();
+        assert!(
+            got.stdout.starts_with(&format!("program {program}\n")),
+            "{}",
+            got.stdout
+        );
+        assert_eq!(args(&got), [servers[0], servers[1], "--describe", "x"]);
+        assert!(!got.stdout.contains("KAFKA_TEST_OTHER=") && !got.stdout.contains("KSPROXY_"));
+    }
+    let mut with = record(&world);
+    with.insert("clientConfig".into(), "/etc/client.properties".into());
+    let got = perform(&world, &with, &["topics", "--describe"]).await.unwrap();
+    assert_eq!(
+        args(&got),
+        [
+            servers[0],
+            servers[1],
+            "--command-config",
+            "/etc/client.properties",
+            "--describe"
+        ]
+    );
+    // A client that the target does not list is looked up again.
+    let got = perform(&world, &record(&world), &["console-consumer"]).await.unwrap();
+    assert!(
+        got.stdout.starts_with("program kafka-console-consumer.sh\n"),
+        "{}",
+        got.stdout
+    );
+    let got = perform(&world, &record(&world), &["nothing"]).await.unwrap();
+    assert_eq!(got.exit_code, None);
+    assert_eq!(
+        got.stderr,
+        "could not start the program: the client kafka-nothing was not found"
+    );
+    let left = std::fs::read_dir(world.scratch.at("st/run")).unwrap().count();
+    assert_eq!(left, 0, "the folder of each call is removed");
+}
+
+#[tokio::test]
+async fn a_broken_target_starts_nothing() {
+    let world = world("kafka-broken");
+    for over in [json!({ "bootstrap": 1 }), json!({ "clientConfig": 1 })] {
+        let mut target = record(&world);
+        target.extend(object(&over));
+        assert!(perform(&world, &target, &["topics"]).await.is_err(), "{over}");
+    }
+    let mut missing = record(&world);
+    missing.shift_remove("clientConfig");
+    assert!(perform(&world, &missing, &["topics"]).await.is_err());
+    assert!(perform(&world, &record(&world), &[]).await.is_err());
+}
+
+/// A client looked up at a call is kept for that target, so that the call that was decided runs it.
+#[test]
+fn a_client_that_only_a_regex_rule_names_is_looked_up_and_kept() {
+    let world = world("kafka-late");
+    let mut target = record(&world);
+    target.insert("writes".into(), true.into());
+    target.insert("allow".into(), json!(["regex(console-consumer)"]));
+    let kind = KafkaKind::default();
+    assert!(
+        kind.decide(&target, &"console-consumer".into(), &world.env)
+            .is_allowed()
+    );
+    std::fs::remove_file(world.scratch.at("bin/kafka-console-consumer.sh")).unwrap();
+    assert!(
+        kind.decide(&target, &"console-consumer".into(), &world.env)
+            .is_allowed()
+    );
+    assert!(
+        !KafkaKind::default()
+            .decide(&target, &"console-consumer".into(), &world.env)
+            .is_allowed()
+    );
+}
+
+async fn doctor(world: &World, extras: Value, target: &Object, stopped: bool) -> Checkup {
+    let secrets: Env = [("S".to_owned(), "tok-5678-secret".to_owned())].into_iter().collect();
+    let opened = Opened {
+        target: target.clone(),
+        extras: object(&extras),
+        ..Opened::default()
+    };
+    KafkaKind::default()
+        .doctor(CheckCtx {
+            env: &world.env,
+            secrets: &secrets,
+            time_limit: Duration::from_secs(10),
+            stop: watch::channel(stopped).1,
+            opened: &opened,
+            extra_ca_bundle: None,
+        })
+        .await
+}
+
+#[tokio::test]
+async fn the_doctor_lists_the_topics_and_hides_what_the_client_file_holds() {
+    let world = world("kafka-doctor");
+    let mut target = record(&world);
+    let file = world
+        .scratch
+        .file("client.properties", "sasl.password=pw-1234-secret\n", 0o600);
+    target.insert("clientConfig".into(), file.clone().into());
+    let extras = json!({ "programs": world.programs, "privatePaths": [file] });
+    let check = doctor(&world, extras.clone(), &target, false).await;
+    assert_eq!((check.ok, check.detail.as_str()), (true, "2 topics"));
+    target.insert("bootstrap".into(), "fail:1".into());
+    let check = doctor(&world, extras.clone(), &target, false).await;
+    assert!(
+        !check.ok && !check.detail.contains("pw-1234-secret"),
+        "{}",
+        check.detail
+    );
+    let check = doctor(&world, extras.clone(), &target, true).await;
+    assert!(!check.ok);
+    let check = doctor(&world, json!({ "programs": {} }), &target, false).await;
+    assert_eq!((check.ok, check.detail.as_str()), (false, "kafka-topics was not found"));
+    target.shift_remove("bootstrap");
+    assert!(!doctor(&world, extras, &target, false).await.ok);
+}
+
+/// Private files that cannot be made.
+struct NoFiles;
+
+impl SecretFiles for NoFiles {
+    fn place<'a>(&'a self, _: PlaceFile<'a>) -> Boxed<'a, Result<String, String>> {
+        Box::pin(async { Err("the secret is not there".to_owned()) })
+    }
+
+    fn hide(&self, text: &str) -> String {
+        text.to_owned()
+    }
+
+    fn paths(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+async fn open(world: &World, target: &Object, files: &dyn SecretFiles) -> Result<Opened, OpenFailed> {
+    let secrets = Env::new();
+    let ssh = stand_ins::StandInSsh::default();
+    let ctx = OpenCtx {
+        env: &world.env,
+        session_dir: "",
+        secret_files: &[],
+        secret_files_problem: None,
+        prepared: None,
+        secrets: &secrets,
+        stop: watch::channel(false).1,
+        say: std::sync::Arc::new(|_, _| {}),
+        ssh: &ssh,
+        files,
+        tunnel: None,
+        login: None,
+        on_refused: None,
+        askpass: None,
+        missing_secrets: None,
+        reconnect: false,
+        extra_ca_bundle: None,
+        verbose: false,
+        in_screen: false,
+    };
+    KafkaKind::default().open(target, ctx).await
+}
+
+#[tokio::test]
+async fn a_client_file_from_a_source_goes_to_a_private_file() {
+    let world = world("kafka-source");
+    let mut target = record(&world);
+    target.insert("clientConfig".into(), "env CLIENT_FILE".into());
+    let files = stand_ins::StandInFiles::default();
+    let opened = open(&world, &target, &files).await.unwrap();
+    assert_eq!(opened.target["clientConfig"], "/private/logs.clientConfig");
+    assert_eq!(opened.extras["privatePaths"], json!(["/private/logs.clientConfig"]));
+    assert!(
+        KafkaKind::default()
+            .hidden_now(&opened)
+            .contains(&"/private/logs.clientConfig".to_owned())
+    );
+    assert_eq!(KafkaKind::default().secrets(&target).env, ["env CLIENT_FILE"]);
+    let failed = open(&world, &target, &NoFiles).await.unwrap_err();
+    assert_eq!(failed.error, "the secret is not there");
+}
+
+// test/kind-contract.js, for the kind kafka.
+#[test]
+fn the_kind_keeps_the_contract() {
+    let kind = KafkaKind::default();
+    let Names {
+        key,
+        flag,
+        label,
+        word,
+        noun,
+        count_noun,
+    } = *kind.names();
+    let others = stand_ins::kinds();
+    let listed = others.0.iter().find(|k| k.names().key == key).expect("in the list");
+    let names = |k: &dyn Kind| {
+        let n = k.names();
+        (n.key, n.flag, n.label, n.word, n.noun, n.count_noun, k.tool().name)
+    };
+    assert_eq!(names(&kind), names(listed.as_ref()));
+    assert_eq!((key, flag, label), ("kafka", Some("kafka"), "kfk"));
+    assert!([word, noun, count_noun].iter().all(|text| !text.is_empty()));
+    let Tool {
+        name,
+        name_key,
+        detail_key,
+        ref detail,
+    } = *kind.tool();
+    assert!(matches!(detail, Detail::Text));
+    let definition = kind.definition();
+    assert_eq!(definition["name"], name);
+    for key in [name_key, detail_key] {
+        assert!(definition["inputSchema"]["properties"][key].is_object(), "{key}");
+    }
+    assert!(kind.listed() && kind.brokered() && !kind.has_word_places());
+    assert!(kind.tool_bullet().contains(name));
+    assert!(!kind.cut_hint().expect("a hint").contains('\n'));
+    assert_eq!(kind.tunnel_way(), TunnelWay::None);
+    for entry in kind.sample() {
+        let mut seen_ports = BTreeSet::new();
+        let mut ctx = ValidateCtx {
+            reviewers: &Object::new(),
+            seen_ports: &mut seen_ports,
+        };
+        let target = kind
+            .validate(&entry, "kafka \"kafka-prod\"", &mut ctx)
+            .expect("the sample");
+        assert_eq!(target["kind"], key);
+    }
+}
+
+// The texts of the kind object that no recorded call gives, as Node holds them (cases/kafka-kind.json).
+#[test]
+fn the_texts_of_the_kind_are_those_of_node() {
+    let node = js::parse(include_str!("cases/kafka-kind.json")).expect("JSON");
+    let kind = KafkaKind::default();
+    let ours = json!({
+        "definition": kind.definition(),
+        "toolBullet": kind.tool_bullet(),
+        "sample": kind.sample(),
+        "backMessage": kind.back_message(),
+        "cutHint": kind.cut_hint(),
+        "down": kind.down_message(&Object::new(), "", &Opened::default()),
+    });
+    assert_eq!(js::stringify(&ours), js::stringify(&node));
+}
+
+#[tokio::test]
+async fn the_doctor_says_why_the_client_cannot_be_run_without_a_state_folder() {
+    let mut world = world("kafka-no-state");
+    world.env.insert("KSPROXY_PROJECT".into(), "Not A Name".into());
+    let extras = json!({ "programs": world.programs });
+    let check = doctor(&world, extras, &record(&world), false).await;
+    assert!(!check.ok && !check.detail.is_empty(), "{}", check.detail);
+}
+
+#[test]
+fn every_escape_of_a_client_file_is_read_as_java_reads_it() {
+    let got = ksp_data::kafka::properties::property_secrets("password=a\\rb\\fc\\td\\ne\\qf\n");
+    assert_eq!(got, ["a\\rb\\fc\\td\\ne\\qf", "a\rb\u{c}c\td\neqf"]);
+}

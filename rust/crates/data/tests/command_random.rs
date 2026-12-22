@@ -93,11 +93,15 @@ fn random_calls_of_the_kind_answer_as_node() {
                 run()
             };
             // `~/` is under the home of this process; Node had one in the scratch folder.
-            let home = paths::home_dir().expect("a home folder") + "/";
+            let home = paths::home_dir().expect("a home folder");
             let tilde = function == "validate" && case["raw"][0].as_str().is_some_and(|raw| raw.contains("~/"));
             let back = |value: &Value| {
                 let text = back(value);
-                if tilde { text.replace(&home, "@B/home/") } else { text }
+                if !tilde {
+                    return text;
+                }
+                let under = text.replace(&format!("{home}/"), "@B/home/");
+                under.replace(&format!("\"{home}\""), "\"@B/home\"")
             };
             // A variable that a broken env names by something else than a text names none.
             let want = case.get("want").map(|want| {

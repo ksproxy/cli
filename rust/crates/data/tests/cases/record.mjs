@@ -27,7 +27,11 @@ function walk(dir, rel, entries) {
     else if (stat.isDirectory()) {
       entries.push(['d', at]);
       walk(full, at, entries);
-    } else if (stat.isFile()) entries.push(['f', at, stat.mode & 0o777]);
+    } else if (stat.isFile()) {
+      // What a small file holds that is no program: a client file of kafka with its passwords.
+      const text = name === 'kafka' && (stat.mode & 0o111) === 0 && stat.size < 4096 ? fs.readFileSync(full, 'utf8') : null;
+      entries.push(['f', at, stat.mode & 0o777, ...(text === null ? [] : [text])]);
+    }
   }
   return entries;
 }
@@ -35,10 +39,24 @@ function walk(dir, rel, entries) {
 const ENV = /^(KSPROXY_|PATH$|HOME$)/;
 const env = (all) => Object.fromEntries(Object.entries(all ?? {}).filter(([k]) => ENV.test(k)));
 const own = (ctx) => ({ env: env(ctx?.env) });
+const entry = ([o]) => [{ target: o?.target, programs: o?.programs, privatePaths: o?.privatePaths }];
 const target = ([t]) => [t];
 const two = ([t, s]) => [t, s ?? {}];
 // What of each call is written: the arguments that decide the answer.
 const ARGS = {
+  kafka: {
+    decide: ([t, input, e]) => [t, input ?? null, env(e ?? process.env)],
+    validate: ([e, where, ctx]) => [e, where, { reviewers: ctx.reviewers }],
+    agentSection: target,
+    openingMessage: target,
+    ruleWarnings: target,
+    secrets: target,
+    secretFiles: target,
+    hiddenNow: entry,
+    record: ([o, ctx]) => [{ target: o.target, programs: o.programs }, { env: {}, reviewed: ctx.reviewed }],
+    open: ([t, ctx]) => [t, { env: env(ctx.env), secrets: ctx.secrets ?? {} }],
+    forCheck: ([t, ctx]) => [t, own(ctx)],
+  },
   redis: {
     decide: ([t, input]) => [t, input ?? null],
     validate: ([entry, where, ctx]) => [entry, where, { reviewers: ctx.reviewers }],
@@ -79,7 +97,8 @@ for (const [fn, shape] of Object.entries(ARGS[name])) {
   kind[fn] = function wrapped(...args) {
     const line = { file, test, f: fn, a: shape(args), home: process.env.HOME };
     // The folders that the call can see, for one whose answer depends on them.
-    if (name === 'command' && ['decide', 'open', 'forCheck', 'doctor'].includes(fn)) line.tree = walk(root, '', []);
+    const seen = { command: ['decide', 'open', 'forCheck', 'doctor'], kafka: ['decide', 'open', 'forCheck', 'hiddenNow'] };
+    if (seen[name]?.includes(fn)) line.tree = walk(root, '', []);
     const done = (key, value) => write({ ...line, [key]: value });
     let result;
     try {
