@@ -31,11 +31,14 @@ pub mod server_change;
 pub mod session;
 pub mod shared;
 pub mod spans;
+/// For tests only, as `answers`.
+#[cfg(any(test, feature = "answers"))]
 pub mod stand_ins;
 pub mod started;
 pub mod store_file;
 pub mod string_target;
 pub mod text;
+pub mod time;
 pub mod traits;
 pub mod trust;
 

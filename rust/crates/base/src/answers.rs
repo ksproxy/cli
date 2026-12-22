@@ -381,8 +381,9 @@ mod tests {
 
     // The modules of the JavaScript that are ported, with the file whose tests name their functions. A session that
     // ports a module adds it here.
-    const PORTED: [(&str, &str); 19] = [
+    const PORTED: [(&str, &str); 20] = [
         ("audit.js sanitizeForTerminal", "text"),
+        ("audit.js", "audit"),
         ("checks.js", "checks"),
         ("allowlist.js", "allowlist"),
         ("block.js", "block"),
@@ -443,7 +444,11 @@ mod tests {
         let mut missing = Vec::new();
         for (name, counts) in report["report"].as_object().unwrap() {
             let (module, function) = name.split_once(' ').unwrap();
-            let ported = PORTED.iter().find(|(ported, _)| ported == name || *ported == module);
+            // A row for one function comes before the row of its module.
+            let ported = PORTED
+                .iter()
+                .find(|(ported, _)| ported == name)
+                .or_else(|| PORTED.iter().find(|(ported, _)| *ported == module));
             let Some((_, file)) = ported else {
                 continue;
             };

@@ -49,7 +49,7 @@ One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `por
 
 ## Not there yet
 
-- The `Kind` trait and its types, `SshConnections`, `SecretFiles`, `SessionLink`, the stand-ins, `audit`.
+- The `Kind` trait and its types, `SshConnections`, `SecretFiles`, `SessionLink`, the rest of the stand-ins.
 - Waiting for the branch of the engines: `resolveProgram`.
 - Waiting for a package: `rules_id::rules_id` (sha256), `trust` (reading a certificate), what reads a URL (`checkServiceUrl`, `plainHttpWarnings`, the findings of an address).
 - Not ported: `credentialRefs`.
@@ -103,6 +103,8 @@ What JavaScript does with text, numbers and objects, that Rust does otherwise.
 - `fn is_base64(text: &str) -> bool`: Whether the text is base64 as Node writes it (`isBase64` of src/vault.js): decoded and written again, it is the same.
 - `fn encode_uri_component(text: &str) -> String`: `encodeURIComponent`.
 - `fn encode_form(text: &str) -> String`: The text as `URLSearchParams` writes a name or a value: form text, a space being `+`.
+- `fn to_text(value: &Value) -> String`: `String(value)`.
+- `fn is_truthy(value: &Value) -> bool`: Whether JavaScript takes the value as true.
 
 ### `js::path`
 
@@ -562,3 +564,44 @@ src/kinds/command/block-words.js: the warnings of a block rule that surely never
 
 - `fn rule_words(rule: &str) -> Vec<&str>`: The words of a word rule.
 - `fn never_blocks_text(rule: &str) -> Option<String>`: The text of the warning for a block rule that surely never matches, whatever the kind, or None: a regex rule that writes what no command holds, or a word rule with a control character, since a command with one is refused before the block list.
+
+### `time`
+
+- `struct Broken`: The parts of a moment, the month from 1.
+- `fn now_ms() -> i64`: Now, in milliseconds since 1970.
+- `fn utc(ms: i64) -> Broken`: The moment in UTC.
+- `fn local(ms: i64) -> Broken`: The moment in the time zone of this process (`TZ`).
+- `fn iso_string(ms: i64) -> String`: `new Date(ms).toISOString()`.
+- `fn date_ms(value: &serde_json::Value) -> Option<i64>`: `new Date(value).getTime()` for what a log holds: a number, a bool, null, or a text in the ISO 8601 form.
+- `fn days_since_1970(year: i64, month: i64, day: i64) -> i64`: The days from 1 January 1970 to a day of the Gregorian calendar.
+
+### `audit`
+
+- `const MAX_LOG_BYTES: u64`: A log over this size is rotated.
+- `const ROTATED_KEEP: usize`: How many rotated files are kept.
+- `const DEFAULT_WIDTH: u64`: The width of a line when the one given is none.
+- `const PORT_KIND: &str`: The kind column of the lines of a port of the owner, which is no kind.
+- `const PORT_OPEN_EVENT: &str`: The entries of `ksproxy portforward`.
+- `const PORT_CLOSE_EVENT: &str`: The entry of a closed port.
+- `fn clip_entry(entry: &Object) -> Object`: The entry with its long texts cut to the limits of the log.
+- `fn append_audit(file: &str, entry: &Object) -> Result<(), String>`: Writes one line of the log, mode 0600, with `ts` now when the entry has none.
+- `fn rotated_logs(dir: &str) -> Vec<String>`: The rotated files of the folder, the newest first.
+- `fn move_to_rotated(file: &str, dir: &str, when: i64) -> Result<String, String>`: Renames the file to a rotated name of the time `when` (milliseconds), with -2, -3 when the name is taken.
+- `fn prune_rotated(dir: &str)`: Removes the rotated files but the newest five.
+- `fn rotate_audit(file: &str, max_bytes: u64, now: i64, after_rename: impl FnOnce(&str)) -> Option<String>`: Rotates a log over `max_bytes` and prunes; the new path, or None when nothing was moved.
+- `fn adopt_old_logs(session_dir: &str, file: &str)`: Moves the logs that an earlier version kept in the session folder to the log folder.
+- `fn read_audit_entries(file: &str) -> Vec<(Object, String)>`: The entries of a log that are JSON objects, each with its line.
+- `fn clock(ts: Option<&Value>) -> String`: HH:MM:SS of a `ts` in local time, or dashes.
+- `fn format_duration(ms: &Value) -> String`: How long a call took, as a log line writes it; empty for what is no time.
+- `struct StreamOptions`: How a log line is printed on a stream.
+- `fn log_options_for(is_tty: bool, columns: Option<u64>, env: &Env) -> StreamOptions`: `columns`: of a terminal; None for a stream that is no terminal.
+- `fn status_color(status: &str) -> Option<&'static str>`: The colour of a status word, or None.
+- `type RuleText<'a> = dyn Fn(&str, &Value, &Value, &str) -> Option<String> + 'a`: The text of the rule `rule_at` of a target from the rules history, or None.
+- `fn rule_shown(kinds: &Kinds, entry: &Object, rule_text: Option<&RuleText>) -> Option<String>`: The rule of a call as a reader shows it, or None.
+- `fn http_status_of(entry: &Object) -> Option<u64>`: The status code of the web answer of a call entry, a whole number from 100 to 599.
+- `fn up_text(entry: &Object) -> String`: The text of an UP entry that has its count: the description of the target and the count.
+- `fn plain_ascii(text: &str) -> String`: The text with each space and each sign outside plain ASCII written as `\uXXXX`.
+- `struct FieldOptions<'a>`: What `log_fields` is asked for.
+- `struct Fields`: The cleaned text of every field of a log line.
+- `fn Fields::to_object(&self) -> Object`: The fields as the JavaScript writes them.
+- `fn log_fields(kinds: &Kinds, entry: &Object, options: FieldOptions) -> Option<Fields>`: The fields of the line of an entry, or None for an event that has no line.

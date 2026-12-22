@@ -128,3 +128,16 @@ const odd = ['', 'Y', 'YQ', 'YQ=', 'Y===', 'YQ==Yg==', 'YQ=Yg', 'Y Q\nY', 'ab!d'
 const signs = [...'AaQz09+/-_= \n!é'];
 for (let i = 0; i < 600; i += 1) odd.push(Array.from({ length: Number(next() % 12n) }, () => signs[Number(next() % BigInt(signs.length))]).join(''));
 out('js-base64.json', odd.map((t) => [t, Buffer.from(t, 'base64').toString('hex'), Buffer.from(t, 'base64').toString('base64') === t]));
+
+// What new Date(value) reads in the forms of a log, with TZ=UTC so that a time without a zone is the same everywhere.
+process.env.TZ = 'UTC';
+const stamps = [null, true, false, 0, 1, -1, 1790000000000, 8.64e15, 8.64e15 + 1, -8.64e15, 1.5, '', 'not a time', '2026-11-20T10:11:12.000Z',
+  '2026-11-20T10:11:12Z', '2026-11-20T10:11Z', '2026-11-20', '2026-11', '2026', '2026-11-20T10:11:12', '2026-11-20T10:11:12.5Z',
+  '2026-11-20T10:11:12.123456Z', '2026-11-20T10:11:12+02:00', '2026-11-20T10:11:12-11:30', '2026-02-29', '2024-02-29', '2026-13-01',
+  '2026-11-31', '2026-11-20T24:00:00Z', '2026-11-20T24:00:01Z', '2026-11-20T25:00:00Z', '0033-01-02T03:04:05.000Z', '+010000-01-01T00:00:00Z',
+  '-000001-01-01T00:00:00Z', '1969-12-31T23:59:59.999Z', '2026-11-20t10:11:12z'];
+out('js-dates.json', stamps.map((t) => {
+  const d = new Date(t);
+  const ms = d.getTime();
+  return Number.isNaN(ms) ? [t, null] : [t, ms, d.toISOString(), [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()]];
+}));
