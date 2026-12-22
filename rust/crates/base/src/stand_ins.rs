@@ -3,6 +3,7 @@
 //! secrets and wire.
 
 use crate::allowlist::{Allow, AllowError, decide, describe_allow, tokenize_ssh_command};
+use crate::broker::CallAnswer;
 use crate::checks::{Checked, check_allow, check_keys};
 use crate::exec::minimal_env;
 use crate::js;
@@ -10,6 +11,7 @@ use crate::traits::{
     Boxed, CommandCtx, Decided, Detail, Kind, Kinds, Master, MasterOpen, Names, OpenCtx, OpenFailed, Opened, PlaceFile,
     RecordCtx, SecretFiles, SessionLink, Spawn, SshConnections, Tool, ValidateCtx,
 };
+use crate::traits::{CallOptions, Stop};
 use crate::{Env, Object};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -476,18 +478,31 @@ impl SecretFiles for StandInFiles {
     }
 }
 
-/// A session that gives one answer to every call and review.
+/// A session that gives one answer to every call, and one to every review.
 pub struct StandInLink {
-    pub answer: Result<Value, String>,
+    pub answer: CallAnswer,
+    pub review: Value,
 }
 
 impl SessionLink for StandInLink {
-    fn call<'a>(&'a self, _dir: &'a str, _request: &'a Value, _wait: Duration) -> Boxed<'a, Result<Value, String>> {
+    fn call<'a>(
+        &'a self,
+        _socket: &'a str,
+        _request: &'a Value,
+        _wait: Duration,
+        _options: CallOptions<'a>,
+    ) -> Boxed<'a, CallAnswer> {
         Box::pin(async { self.answer.clone() })
     }
 
-    fn review<'a>(&'a self, _dir: &'a str, _request: &'a Value, _wait: Duration) -> Boxed<'a, Result<Value, String>> {
-        Box::pin(async { self.answer.clone() })
+    fn review<'a>(
+        &'a self,
+        _socket: &'a str,
+        _subject: &'a Value,
+        _wait: Duration,
+        _leave: Option<Stop>,
+    ) -> Boxed<'a, Value> {
+        Box::pin(async { self.review.clone() })
     }
 }
 
@@ -539,16 +554,22 @@ mod tests {
         assert_eq!(files.place(file).await, Ok("/private/web1.identityFile".to_owned()));
         assert_eq!(files.paths(), ["/private/web1.identityFile"]);
         assert_eq!(files.hide("at /private/web1.identityFile"), "at [secret]");
-        let link = StandInLink {
-            answer: Ok(json!({"text": "done"})),
+        let answer = CallAnswer {
+            answer: crate::broker::Answer {
+                text: "done".into(),
+                is_error: false,
+            },
+            not_sent: None,
         };
+        let link = StandInLink {
+            answer: answer.clone(),
+            review: json!({"allowed": false}),
+        };
+        let (request, options) = (json!({}), CallOptions::default());
+        assert_eq!(link.call("/s", &request, Duration::ZERO, options).await, answer);
         assert_eq!(
-            link.call("/run", &json!({}), Duration::ZERO).await,
-            Ok(json!({"text": "done"}))
-        );
-        assert_eq!(
-            link.review("/run", &json!({}), Duration::ZERO).await,
-            Ok(json!({"text": "done"}))
+            link.review("/s", &request, Duration::ZERO, None).await,
+            json!({"allowed": false})
         );
     }
 
