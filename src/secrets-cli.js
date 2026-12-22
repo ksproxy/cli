@@ -1,3 +1,4 @@
+import { sanitizeForTerminal } from './audit.js';
 import { NAME_RE, checkSecretVariable, isObject } from './checks.js';
 import { PROJECT_RE } from './paths.js';
 import { SECRET_MAX_BYTES } from './secret-command.js';
@@ -6,16 +7,19 @@ import { LOGIN_LIMITS, withLoginLock } from './kinds/mcp/login.js';
 import {
   NOT_HTTP, UNUSABLE, askJson, loginUrlProblem, resourceOf,
 } from './kinds/mcp/oauth-http.js';
+import { FileProblem, readLimitedFile } from './trust.js';
 
-// ksproxy secrets, ksproxy secrets set NAME [VALUE] and ksproxy secrets forget NAME: what the store remembers, for
+// ksproxy secrets, ksproxy secrets set NAME [VALUE], ksproxy secrets set NAME --from-file PATH and ksproxy secrets forget NAME: what the store remembers, for
 // the owner's terminal only. It lists names, dates and a hint of each value (hintOf), never a token of a login and
 // never more of a value than its hint. A browser login is listed as login PROJECT/TARGET and is forgotten with that
 // name, after its server is told that it is over. A value is typed hidden, or it is the one word after the name on the
-// command line, which is then in the shell history and in the list of running programs. Either way only its hint is
-// shown, and no part of it is in an error text, except that a value swapped with the name, which is itself a well
-// formed name, is taken for the name.
+// command line, which is then in the shell history and in the list of running programs, or it is the content of a file
+// (--from-file). Only its hint is shown, or for a file, and in the list for a value of more than one line, its size. No
+// part of it is in an error text, except that a value swapped with the name, which is itself a well formed name, is
+// taken for the name. An error of --from-file names the path that was typed, unless that holds a line break, which is
+// a content given in place of the path.
 
-export const SECRETS_USAGE = 'usage: ksproxy secrets [set NAME [VALUE] | forget NAME]; the store serves every project, so it takes no --project';
+export const SECRETS_USAGE = 'usage: ksproxy secrets [set NAME [VALUE | --from-file PATH] | forget NAME]; the store serves every project, so it takes no --project';
 export const NOTHING_REMEMBERED = 'nothing is remembered';
 export const NOTHING_CHANGED = 'nothing changed';
 export const TOO_LONG = 'the value is longer than 64 KiB; nothing changed';
@@ -37,6 +41,15 @@ export function hintOf(value) {
   return `${first}${second}***${last}`;
 }
 
+// The size of a value in bytes of UTF-8: in B below 1 KiB, else in KiB with one decimal.
+export function sizeOf(value) {
+  const bytes = Buffer.byteLength(value);
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`;
+}
+
+// What the list shows of a value: its size when it holds a line break, as the content of a file does, else its hint.
+const shownOf = (value) => (typeof value === 'string' && /[\r\n]/.test(value) ? sizeOf(value) : hintOf(value));
+
 // The day of the time written, as toISOString gives it, in the local time of this machine: YYYY-MM-DD.
 function localDay(written) {
   const at = new Date(written);
@@ -56,7 +69,7 @@ function loginLine(item) {
 }
 
 // The lines of the list: each remembered login with its address, then each remembered secret by name (list sorts by
-// type, then name), with its hint (only when hints is true: stdout is a terminal) and the local day it was written, then the damaged files, which go to stderr and give
+// type, then name), with its hint or size, shownOf (only when hints is true: stdout is a terminal) and the local day it was written, then the damaged files, which go to stderr and give
 // exit 1. An item of another type is passed over and not counted.
 async function listCommand(ctx, vault, hints) {
   const got = await vault.list();
@@ -66,19 +79,19 @@ async function listCommand(ctx, vault, hints) {
   }
   const shown = got.items.filter((item) => item.type === 'login' || item.type === 'secret');
   if (shown.length === 0) ctx.out(NOTHING_REMEMBERED);
-  for (const item of shown) ctx.out(item.type === 'login' ? loginLine(item) : `secret ${item.name}, ${hints ? `${hintOf(item.value)}, ` : ''}remembered ${localDay(item.written)}`);
+  for (const item of shown) ctx.out(item.type === 'login' ? loginLine(item) : `secret ${item.name}, ${hints ? `${shownOf(item.value)}, ` : ''}remembered ${localDay(item.written)}`);
   for (const file of got.damaged) ctx.err(`a damaged entry: vault/${file}`);
   return got.damaged.length === 0 ? 0 : 1;
 }
 
-// The write of one value and its two texts: the store's error, or remembered NAME, HINT.
-async function remember(name, value, ctx, vault) {
+// The write of one value and its two texts: the store's error, or remembered NAME, HINT (or what shown gives).
+async function remember(name, value, ctx, vault, shown = hintOf) {
   const written = await vault.write('secret', name, value);
   if (written.error) {
     ctx.err(written.error);
     return 1;
   }
-  ctx.err(`remembered ${name}, ${hintOf(value)}`);
+  ctx.err(`remembered ${name}, ${shown(value)}`);
   return 0;
 }
 
@@ -92,15 +105,49 @@ async function setGiven(name, value, ctx, vault) {
   return remember(name, value, ctx, vault);
 }
 
+// The content of the file at path, read once and kept as it is, its last line end and a byte order mark too:
+// { value }, or { problem }, a text without any of the content. A link is followed. Only a regular file is read
+// (readLimitedFile), so a pipe without a writer never blocks.
+function contentOf(path) {
+  let bytes;
+  try {
+    bytes = readLimitedFile(path, { maxBytes: SECRET_MAX_BYTES });
+  } catch (err) {
+    if (!(err instanceof FileProblem)) return { problem: `the file cannot be read (${err.code})` };
+    // readLimitedFile says of a folder or a device that it is no regular file, and of a long file its size.
+    return { problem: err.message.startsWith('is larger') ? `the file ${err.message}` : err.message };
+  }
+  if (bytes.length === 0) return { problem: 'the file is empty' };
+  const unusable = { problem: 'the file holds a NUL character or text that is not UTF-8' };
+  if (bytes.includes(0)) return unusable;
+  try {
+    return { value: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) };
+  } catch {
+    return unusable;
+  }
+}
+
+// The content of a file for name, read before the store is touched. The file is never changed or removed.
+async function setFromFile(name, path, ctx, vault) {
+  const got = contentOf(path);
+  if (got.problem !== undefined) {
+    ctx.err(`${/[\r\n]/.test(path) ? 'PATH' : sanitizeForTerminal(path)}: ${got.problem}; nothing changed`);
+    return 1;
+  }
+  return remember(name, got.value, ctx, vault, sizeOf);
+}
+
 // One value for name. With no terminal nothing is touched, also when the value is given: the command is for the owner.
-// A value given on the command line is written as it is (setGiven). Else an existing store is opened first, then the
+// The content of a file is read and written (setFromFile). A value given on the command line is written as it is
+// (setGiven). Else an existing store is opened first, then the
 // value is asked, hidden, inside the terminal lock, and written after the lock is let go, since the store's own unlock
 // takes the lock.
-async function setCommand(name, value, ctx, { terminal, vault }) {
+async function setCommand(name, { value, path }, ctx, { terminal, vault }) {
   if (!terminal.canAsk) {
     ctx.err(NEEDS_TERMINAL);
     return 1;
   }
+  if (path !== undefined) return setFromFile(name, path, ctx, vault);
   if (value !== undefined) return setGiven(name, value, ctx, vault);
   if (vault.exists()) {
     // Open the store first, so that a locked store does not throw away a typed value.
@@ -204,10 +251,22 @@ async function forgetLogin(name, ctx, { vault, fetchImpl, lockLimits }) {
 }
 
 const HELP_WORDS = ['--help', '-h'];
+const FROM_FILE = '--from-file';
+
+// What the words after set NAME give: {} for no word, { value }, { path } for --from-file PATH, or null for a wrong
+// form. --help or -h, as the value or as the path, asks for help. --from-file is never a value: alone, with =, before
+// the name or after a value it is a mistyped form.
+function setSource(name, words) {
+  if (name.startsWith(FROM_FILE)) return null;
+  const [first, path, ...more] = words;
+  if (first === FROM_FILE) return path === undefined || path === '' || HELP_WORDS.includes(path) || more.length > 0 ? null : { path };
+  if (first === undefined) return {};
+  return path !== undefined || HELP_WORDS.includes(first) || first.startsWith(`${FROM_FILE}=`) ? null : { value: first };
+}
 
 // args are the words after secrets. ctx has out, err and usage(message), which prints the message and the usage text and
-// gives 2. Resolves with the exit code. Set takes a name and at most one word more, its value, which is not --help or
-// -h (a value typed at the question may be); forget takes the name alone. The name is checked first, before the store
+// gives 2. Resolves with the exit code. Set takes a name and then nothing, its value, which is not --help, -h or
+// --from-file (a value typed at the question may be), or --from-file PATH (setSource); forget takes the name alone. The name is checked first, before the store
 // is touched. The first word of the text of a malformed name is the
 // word NAME, never the name that was given, since a mistyped value or a control sequence could stand there; the value
 // is in no text but its hint after a write, except a swapped value that is a well formed name (see the top of the file).
@@ -215,9 +274,9 @@ export async function secretsCommand(args, ctx, {
   terminal, vault, fetchImpl = fetch, lockLimits = LOGIN_LIMITS, hints = false,
 }) {
   const [word, name, ...more] = args;
-  const form = args.length === 0 ? 'list' : (['set', 'forget'].includes(word) && name !== undefined && more.length <= (word === 'set' ? 1 : 0) && word);
-  // --help or -h after the name asks for help, never for a value: it is the usage error, and nothing is stored.
-  if (!form || HELP_WORDS.includes(more[0])) return ctx.usage(SECRETS_USAGE);
+  const form = args.length === 0 ? 'list' : (['set', 'forget'].includes(word) && name !== undefined && (word === 'set' || more.length === 0) && word);
+  const source = form === 'set' ? setSource(name, more) : {};
+  if (!form || source === null) return ctx.usage(SECRETS_USAGE);
   if (form === 'list') return listCommand(ctx, vault, hints);
   // One slash makes the name of a login, PROJECT/TARGET, when both parts follow their rules.
   const [project, target, ...rest] = name.split('/');
@@ -232,5 +291,5 @@ export async function secretsCommand(args, ctx, {
     return ctx.usage(err.message);
   }
   if (form === 'forget') return forgetCommand(name, ctx, { vault });
-  return setCommand(name, more[0], ctx, { terminal, vault });
+  return setCommand(name, source, ctx, { terminal, vault });
 }

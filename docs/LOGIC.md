@@ -10012,13 +10012,13 @@ The errors of the command are given as `{ error }`, not thrown; only a call with
 
 ## src/secrets-cli.js
 
-Runs `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]` and `ksproxy secrets forget NAME` (`secretsCommand`), for the owner's terminal only. It lists names, dates and, when its output is a terminal (`hints`, which `main` gives from `isTTY` of stdout, false by default), a hint of each value (`hintOf`), never a token of a login and never more of a value than its hint. A browser login of an `mcp` target (plan of `src/kinds/mcp/login.js`) is listed as `login PROJECT/TARGET, URL, remembered DAY` and is forgotten with that name, after its server is told that the login is over. `set` and `forget` check the name first, so that a malformed word is not shown back (only a variable the session needs, such as `PATH`, is). A value is typed hidden, or it is the word after the name (`set NAME VALUE`), which is then in the shell history and in the list of running programs; only its hint is shown, after a write and in the list, and no part of it is in an error text, also not for a malformed name or a word too many. With swapped words, a value that is itself a well formed name is taken for the name and shown. The terminal is needed in both ways. This stops a call without a terminal, but a program of the same user can make a terminal of its own. The command takes no `--project`, since the store serves every project, so `main` of `src/cli.js` calls it before `takeProject`. `main` gives it the terminal and the store of the host when a test gives them, else makes them from the process: the store with the environment without every credential variable of every valid inventory file (`everyCredential` of `src/projects.js`), so that a keychain program never gets one, nor the variable that `set` names when it follows the rule of secret names (`nameOfSet`), since `set NAME "$NAME"` would give it the value. A text of the store (`{ error }` of a method of `src/vault-access.js`, such as `the store is locked`) is shown on stderr with exit 1, never a stack trace. `SECRETS_USAGE`, `NOTHING_REMEMBERED`, `NOTHING_CHANGED`, `TOO_LONG`, `EMPTY_VALUE` and `NEEDS_TERMINAL` are its fixed texts: `the value is empty; nothing changed` and `ksproxy secrets set needs a terminal` are the last two. The host may also give `fetchImpl` (the global `fetch` by default), which `forget` of a login uses for its one request, and `lockLimits` (`LOGIN_LIMITS` of `src/kinds/mcp/login.js` by default), the wait for the login's lock; `main` passes neither, so only a test does.
+Runs `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]`, `ksproxy secrets set NAME --from-file PATH` and `ksproxy secrets forget NAME` (`secretsCommand`), for the owner's terminal only. It lists names, dates and, when its output is a terminal (`hints`, which `main` gives from `isTTY` of stdout, false by default), a hint of each value (`hintOf`), or its size when it holds a line break (`sizeOf`), never a token of a login and never more of a value than its hint. A browser login of an `mcp` target (plan of `src/kinds/mcp/login.js`) is listed as `login PROJECT/TARGET, URL, remembered DAY` and is forgotten with that name, after its server is told that the login is over. `set` and `forget` check the name first, so that a malformed word is not shown back (only a variable the session needs, such as `PATH`, is). A value is typed hidden, or it is the word after the name (`set NAME VALUE`), which is then in the shell history and in the list of running programs, or it is the content of a file (`--from-file`), kept as it is. Only its hint is shown, after a write and in the list (for a file, and in the list for a value of more than one line, its size), and no part of it is in an error text, also not for a malformed name or a word too many. With swapped words, a value that is itself a well formed name is taken for the name and shown. The terminal is needed in both ways. This stops a call without a terminal, but a program of the same user can make a terminal of its own. The command takes no `--project`, since the store serves every project, so `main` of `src/cli.js` calls it before `takeProject`. `main` gives it the terminal and the store of the host when a test gives them, else makes them from the process: the store with the environment without every credential variable of every valid inventory file (`everyCredential` of `src/projects.js`), so that a keychain program never gets one, nor the variable that `set` names when it follows the rule of secret names (`nameOfSet`), since `set NAME "$NAME"` would give it the value. A text of the store (`{ error }` of a method of `src/vault-access.js`, such as `the store is locked`) is shown on stderr with exit 1, never a stack trace. `SECRETS_USAGE`, `NOTHING_REMEMBERED`, `NOTHING_CHANGED`, `TOO_LONG`, `EMPTY_VALUE` and `NEEDS_TERMINAL` are its fixed texts: `the value is empty; nothing changed` and `ksproxy secrets set needs a terminal` are the last two. The host may also give `fetchImpl` (the global `fetch` by default), which `forget` of a login uses for its one request, and `lockLimits` (`LOGIN_LIMITS` of `src/kinds/mcp/login.js` by default), the wait for the login's lock; `main` passes neither, so only a test does.
 
 ### secretsCommand
 
 ```mermaid
 flowchart TD
-    S1["secretsCommand of args, ctx and the host with terminal, vault, fetchImpl and lockLimits"] --> S2{"no words, or set with one word after it and at most one more that is not --help or -h, or forget with exactly one word after it?"}
+    S1["secretsCommand of args, ctx and the host with terminal, vault, fetchImpl and lockLimits"] --> S2{"no words, or set with a name and words that setSource takes, or forget with exactly one word after it?"}
     S2 -->|"no"| S3["usage error: SECRETS_USAGE and the usage text on stderr, 2"]
     S2 -->|"no words"| S4["listCommand, see below"]
     S2 -->|"set or forget"| SA{"forget, and the word is PROJECT/TARGET: one slash, PROJECT_RE for the first part, NAME_RE for the second?"}
@@ -10027,7 +10027,74 @@ flowchart TD
     SA -->|"no"| S6{"the word is a well formed variable name, by checkSecretVariable with NAME as its place?"}
     S6 -->|"no"| S7["usage error: the text of the rule, which starts with NAME, and the usage text, 2, the store is not touched.<br/>It holds the given word only for a variable the session needs, such as PATH or one that starts with LC_, SSH_, NODE_, NPM_ or XDG_"]
     S6 -->|"yes, forget"| S5["forgetCommand, see below"]
-    S6 -->|"yes, set"| S8["setCommand of the name and the value, if there is one, see below"]
+    S6 -->|"yes, set"| S8["setCommand of the name and what setSource gave: nothing, a value or a path, see below"]
+```
+
+### setSource
+
+What the words after `set NAME` give. `--help` and `-h` keep their meaning, as the value and as the path. `--from-file` is never a value: a VALUE that is this word, or starts with `--from-file=`, is a mistyped form.
+
+```mermaid
+flowchart TD
+    W1["setSource of the name and the words after it"] --> W2{"the name starts with --from-file?"}
+    W2 -->|"yes"| W0["null: the usage error"]
+    W2 -->|"no"| W3{"the first word?"}
+    W3 -->|"none"| W4["no value and no path: the value is asked"]
+    W3 -->|"--from-file"| W5{"one more word, not empty, not --help or -h, and nothing after it?"}
+    W5 -->|"yes"| W6["the path"]
+    W5 -->|"no"| W0
+    W3 -->|"another word"| W7{"a word after it, or --help, -h, or a word that starts with --from-file=?"}
+    W7 -->|"yes"| W0
+    W7 -->|"no"| W8["the value"]
+```
+
+### sizeOf
+
+```mermaid
+flowchart TD
+    Z1["sizeOf of a value"] --> Z2["its bytes in UTF-8"]
+    Z2 --> Z3{"fewer than 1024?"}
+    Z3 -->|"yes"| Z4["OK: N B"]
+    Z3 -->|"no"| Z5["OK: bytes divided by 1024, one decimal, KiB"]
+```
+
+### shownOf
+
+```mermaid
+flowchart TD
+    O1["shownOf of a value of the list"] --> O2{"a text with a line end, LF or CR?"}
+    O2 -->|"yes"| O3["sizeOf: no character of it is shown"]
+    O2 -->|"no"| O4["hintOf"]
+```
+
+### contentOf
+
+The content of a file, read once, for `--from-file`. It is kept as it is: the last line end too, since a key is refused without it, and a byte order mark. A link is followed.
+
+```mermaid
+flowchart TD
+    C1["contentOf of the path"] --> C2["readLimitedFile with 64 KiB: opened without waiting, so a pipe without a writer never blocks"]
+    C2 --> C3{"it throws?"}
+    C3 -->|"not a regular file"| C4["problem: is not a regular file"]
+    C3 -->|"past 64 KiB"| C5["problem: the file is larger than 64 KiB"]
+    C3 -->|"another failure"| C6["problem: the file cannot be read, with the code of the system"]
+    C3 -->|"no"| C7{"0 bytes?"}
+    C7 -->|"yes"| C8["problem: the file is empty"]
+    C7 -->|"no"| C9{"a NUL byte, or bytes that are not UTF-8?"}
+    C9 -->|"yes"| CA["problem: the file holds a NUL character or text that is not UTF-8"]
+    C9 -->|"no"| CB["OK: the whole text"]
+```
+
+### setFromFile
+
+An error names the path as it was typed, control characters escaped. A path with a line break is a content given in place of the path, as `--from-file "$(cat key)"` does, so it is named `PATH` only. The file is never changed or removed.
+
+```mermaid
+flowchart TD
+    B1["setFromFile of name, path, ctx and the vault"] --> B2["contentOf the path, before the store is touched"]
+    B2 --> B3{"a problem?"}
+    B3 -->|"yes"| B4["ERROR: stderr PATH: the problem; nothing changed, 1"]
+    B3 -->|"no"| B5["remember of the name and the content, shown by sizeOf"]
 ```
 
 ### hintOf
@@ -10052,7 +10119,7 @@ flowchart TD
     L3 -->|"no"| L5["the items in the order of list, which sorts them by type and then name, so logins come before secrets"]
     L5 --> L6{"none?"}
     L6 -->|"yes"| L7["stdout: nothing is remembered, which counts secrets and logins together and no other type"]
-    L6 -->|"no"| L8["stdout: one line for each: login PROJECT/TARGET with loginLine, or secret NAME, the hint of the value (hintOf, see above) only when stdout is a terminal, then remembered YYYY-MM-DD, never more of a value.<br/>localDay: the day of written in the local time of the machine, not UTC"]
+    L6 -->|"no"| L8["stdout: one line for each: login PROJECT/TARGET with loginLine, or secret NAME, the hint or the size of the value (shownOf, see above) only when stdout is a terminal, then remembered YYYY-MM-DD, never more of a value.<br/>localDay: the day of written in the local time of the machine, not UTC"]
     L7 --> L9["stderr: one line for each damaged file: a damaged entry: vault/FILE"]
     L8 --> L9
     L9 --> L10{"any damaged file?"}
@@ -10075,9 +10142,11 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T1["setCommand of name, the value or undefined, ctx, the terminal and the vault"] --> T2{"the terminal can ask?"}
+    T1["setCommand of name, a value, a path or neither, ctx, the terminal and the vault"] --> T2{"the terminal can ask?"}
     T2 -->|"no"| T3["ERROR: stderr ksproxy secrets set needs a terminal, 1, no store is made, also when a value is given"]
-    T2 -->|"yes"| TG{"a value is given on the command line?"}
+    T2 -->|"yes"| TF{"a path of --from-file?"}
+    TF -->|"yes"| TI["setFromFile of the name and the path, see above"]
+    TF -->|"no"| TG{"a value is given on the command line?"}
     TG -->|"yes"| TH["setGiven of the name and the value, see below"]
     TG -->|"no"| TA{"the store is there, exists of the vault?"}
     TA -->|"yes"| TB["list of the vault opens it, so a locked store is found before the value is typed"]
@@ -10111,10 +10180,10 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    M1["remember of name, value, ctx and the vault"] --> M2["write of the vault with secret, NAME and the value: it opens the store, makes it when there is none and replaces an older value"]
+    M1["remember of name, value, ctx, the vault and shown, which is hintOf by default"] --> M2["write of the vault with secret, NAME and the value: it opens the store, makes it when there is none and replaces an older value"]
     M2 --> M3{"error text?"}
     M3 -->|"yes"| M4["ERROR: the text on stderr, 1"]
-    M3 -->|"no"| M5["OK: stderr remembered NAME, HINT with the hint of the value (hintOf), 0, the value is not tested"]
+    M3 -->|"no"| M5["OK: stderr remembered NAME, and what shown gives: the hint of the value, or its size for a file, 0, the value is not tested"]
 ```
 
 ### forgetCommand

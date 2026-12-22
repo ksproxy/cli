@@ -254,7 +254,7 @@ test('every other form is a usage error of the store without a project', async (
     const r = await cli(args, setup());
     assert.equal(r.code, 2, args.join(' '));
     assert.equal(r.stdout, '');
-    assert.ok(r.stderr.startsWith('usage: ksproxy secrets [set NAME [VALUE] | forget NAME]; the store serves every project, so it takes no --project\nUsage: ksproxy <command>\n'), r.stderr);
+    assert.ok(r.stderr.startsWith('usage: ksproxy secrets [set NAME [VALUE | --from-file PATH] | forget NAME]; the store serves every project, so it takes no --project\nUsage: ksproxy <command>\n'), r.stderr);
   }
 });
 
@@ -446,7 +446,7 @@ test('secrets set with a value and a word more is the usage error and stores not
   const terminal = fakeTerminal([]);
   const r = await cli(['set', CF, 'two-part', 'tail-part'], env, { terminal, vault: makeVault(env, terminal) });
   assert.equal(r.code, 2);
-  assert.ok(r.stderr.startsWith('usage: ksproxy secrets [set NAME [VALUE] | forget NAME]; the store serves every project, so it takes no --project\nUsage: ksproxy <command>\n'));
+  assert.ok(r.stderr.startsWith('usage: ksproxy secrets [set NAME [VALUE | --from-file PATH] | forget NAME]; the store serves every project, so it takes no --project\nUsage: ksproxy <command>\n'));
   assert.ok(!r.stderr.includes('two-part') && !r.stderr.includes('tail-part'));
   assert.deepEqual(filesOf(env), []);
   const forget = await cli(['forget', CF, 'secret-value'], env, {});
@@ -457,7 +457,7 @@ test('secrets set with a value and a word more is the usage error and stores not
 test('secrets set NAME --help or -h is the usage error: it stores nothing, asks nothing and opens no store or keychain', async () => {
   const env = await storeWith([CF]);
   const before = (await makeVault(env, fakeTerminal([])).read('secret', CF)).value;
-  const usage = 'usage: ksproxy secrets [set NAME [VALUE] | forget NAME]; the store serves every project, so it takes no --project\nUsage: ksproxy <command>\n';
+  const usage = 'usage: ksproxy secrets [set NAME [VALUE | --from-file PATH] | forget NAME]; the store serves every project, so it takes no --project\nUsage: ksproxy <command>\n';
   for (const word of ['--help', '-h']) {
     const terminal = fakeTerminal([]);
     const calls = [];

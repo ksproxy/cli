@@ -125,8 +125,9 @@ ${DESCRIPTION_INDENT}say whether a command would be allowed
 ${DESCRIPTION_INDENT}print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets                                   list the names that the store remembers, with a hint or size of each
   secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
+  secrets set NAME --from-file PATH         remember the content of the file PATH for NAME
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
