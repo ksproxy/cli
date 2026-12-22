@@ -187,3 +187,42 @@ pub fn node_said_too_slow(target: &Value, command: &Value, mut got: Value) -> Va
     }
     got
 }
+
+/// Drops `call` once the program that it runs has written its pid to `pid_file`: a future is dropped half way by a
+/// select, an early return or a stop, where a promise of Node always reaches its `finally`. The program must be gone
+/// soon after, and the folder of the call with it.
+#[cfg(target_os = "linux")]
+pub async fn drop_half_way(call: impl std::future::Future, pid_file: &str, work: &str) {
+    use std::time::Duration;
+    let started = async {
+        loop {
+            if let Ok(pid) = std::fs::read_to_string(pid_file)
+                && pid.ends_with('\n')
+            {
+                return pid.trim_end_matches('\n').to_owned();
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let pid = tokio::select! {
+        _ = call => panic!("the call ended by itself"),
+        pid = tokio::time::timeout(Duration::from_secs(10), started) => pid.expect("the program started"),
+    };
+    // Gone, or ended and only not yet collected.
+    let running = || {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+            stat.rsplit(')')
+                .next()
+                .is_some_and(|rest| !rest.trim_start_matches(' ').starts_with('Z'))
+        })
+    };
+    for _ in 0..200 {
+        if !running() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!running(), "the program {pid} still runs");
+    let left = std::fs::read_dir(work).map_or(0, Iterator::count);
+    assert_eq!(left, 0, "the folder of the call is still there");
+}

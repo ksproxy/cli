@@ -309,3 +309,19 @@ fn the_doctor_detail_holds_no_control_character() {
         (false, "program no pe  was not found on PATH")
     );
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_call_that_is_dropped_half_way_ends_its_program_and_removes_its_folder() {
+    let world = world("command-dropped");
+    let pid_file = world.scratch.at("pid");
+    let slow = world.scratch.file(
+        "slow",
+        &format!("#!/bin/sh\necho $$ > {pid_file}\nexec /bin/sleep 60\n"),
+        0o755,
+    );
+    let mut target = record(&world);
+    target.insert("program".into(), slow.into());
+    let call = perform(&world, &target, &["usage"], how());
+    common::drop_half_way(call, &pid_file, &world.scratch.at("st/run")).await;
+}

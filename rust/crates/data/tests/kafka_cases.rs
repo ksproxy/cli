@@ -352,3 +352,20 @@ fn every_escape_of_a_client_file_is_read_as_java_reads_it() {
     let got = ksp_data::kafka::properties::property_secrets("password=a\\rb\\fc\\td\\ne\\qf\n");
     assert_eq!(got, ["a\\rb\\fc\\td\\ne\\qf", "a\rb\u{c}c\td\neqf"]);
 }
+
+/// Both ways that run a client: a call and the doctor.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_call_or_doctor_that_is_dropped_half_way_ends_its_client_and_removes_its_folder() {
+    let world = world("kafka-dropped");
+    let pid_file = world.scratch.at("pid");
+    let script = format!("#!/bin/sh\necho $$ > {pid_file}\nexec /bin/sleep 60\n");
+    let slow = world.scratch.file("slow", &script, 0o755);
+    let mut target = record(&world);
+    target.insert("programs".into(), json!({ "topics": slow }));
+    let work = world.scratch.at("st/run");
+    common::drop_half_way(perform(&world, &target, &["topics"]), &pid_file, &work).await;
+    std::fs::remove_file(&pid_file).unwrap();
+    let extras = json!({ "programs": { "topics": slow } });
+    common::drop_half_way(doctor(&world, extras, &target, false), &pid_file, &work).await;
+}
