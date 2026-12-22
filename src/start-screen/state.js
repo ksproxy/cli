@@ -31,7 +31,7 @@ export function summaryOf(targets) {
 export function makeState({ label, color = false }) {
   const s = {
     label,
-    // Whether the statuses are written in colour, as plain start writes them (no NO_COLOR).
+    // Whether the statuses, as plain start writes them, and the keys of the keys bar are in colour (no NO_COLOR, no TERM=dumb).
     color,
     targets: [],
     byKey: new Map(),

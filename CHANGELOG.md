@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `ksproxy start -i`: `v open` is now `v view`, `v` also closes the box it opened, the keys bar shows the keys of an open box, and its keys are in colour (not with `NO_COLOR` or `TERM=dumb`).
+
 ## [0.24.0] - 2026-12-22
 
 ### Added

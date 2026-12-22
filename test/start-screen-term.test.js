@@ -43,6 +43,9 @@ test('fitRow: cut at the columns, only reverse and reset kept, other codes dropp
   assert.equal(fitRow('\u001b[7mab\u001b[0m', 2), '\u001b[7mab\u001b[0m');
   assert.equal(fitRow('a\u001b[2Jb\u001b[34mc', 10), 'abc');
   assert.equal(fitRow('\u001b[32mUP\u001b[0m \u001b[33mW\u001b[31mD\u001b[0m', 10), '\u001b[32mUP\u001b[0m \u001b[33mW\u001b[31mD\u001b[0m');
+  // The two colours of a key of the keys bar take no place, and no other bold or compound code passes.
+  assert.equal(fitRow('\u001b[1;36mv\u001b[0m \u001b[1;31mq\u001b[0m', 3), '\u001b[1;36mv\u001b[0m \u001b[1;31mq\u001b[0m');
+  assert.equal(fitRow('\u001b[1ma\u001b[36mb\u001b[1;32mc\u001b[36;1md', 10), 'abcd');
   assert.equal(fitRow(42, 10), '42');
   // A wide sign that does not fit whole ends the row.
   assert.equal(fitRow('ab\u4e2d', 3), 'ab');

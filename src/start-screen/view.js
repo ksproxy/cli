@@ -3,14 +3,21 @@ import { signPlaces } from './places.js';
 import { summaryOf } from './state.js';
 
 // The rows of the screen of ksproxy start --interactive, from the state of state.js and the size of the terminal: pure.
-// Every row is at most `columns` places wide. The only codes in them are REVERSE and RESET, which term.js lets through.
+// Every row is at most `columns` places wide. The only codes in them are REVERSE, the colours of a status, KEY, QUIT_KEY and
+// RESET, which term.js lets through.
 
 const CSI = '\u001b[';
 export const REVERSE = `${CSI}7m`;
 export const RESET = `${CSI}0m`;
-export const BAR_TABLE = ' ↑↓ select  r reconnect  v open  tab switch  t hide table  q quit';
-export const BAR_TABLE_SECRET = ' ↑↓ select  r reconnect  s secret  v open  tab switch  t hide table  q quit';
-export const BAR_LOG = ' ↑↓ select  v open  / search  g id  f follow  tab switch  t hide table  q quit';
+// A key of the keys bar in bold cyan, the key that quits in bold red.
+const KEY_CODE = '1;36';
+const QUIT_CODE = '1;31';
+export const KEY = `${CSI}${KEY_CODE}m`;
+export const QUIT_KEY = `${CSI}${QUIT_CODE}m`;
+export const BAR_TABLE = ' ↑↓ select  r reconnect  v view  tab switch  t hide table  q quit';
+export const BAR_TABLE_SECRET = ' ↑↓ select  r reconnect  s secret  v view  tab switch  t hide table  q quit';
+export const BAR_LOG = ' ↑↓ select  v view  / search  g id  f follow  tab switch  t hide table  q quit';
+export const BAR_BOX = ' ↑↓ scroll  v hide  esc hide';
 const GAP = '  ';
 const MAX_NAME = 40;
 const MAX_DESCRIPTION = 40;
@@ -55,6 +62,14 @@ function paintWord(text, at, len, code) {
   const kept = text.endsWith('…') ? text.length - 1 : text.length;
   if (code === undefined || at + len > kept) return text;
   return `${text.slice(0, at)}${CSI}${code}m${text.slice(at, at + len)}${RESET}${text.slice(at + len)}`;
+}
+
+// A keys bar cut to the width. With colour, the key that starts each of its parts is painted when the cut left the whole key:
+// from the last to the first, so that the codes of one do not move the place of the next.
+function keyBar(bar, columns, color) {
+  const text = fit(bar, columns);
+  if (!color) return text;
+  return [...bar.matchAll(/(?<=^ |  )\S+/g)].reduceRight((out, { 0: key, index }) => paintWord(out, index, key.length, key === 'q' ? QUIT_CODE : KEY_CODE), text);
 }
 
 // The text with every place of `needle` (any case) in reverse video.
@@ -121,8 +136,10 @@ export function screenLines(api, { columns, rows }) {
   const right = ` ${divider}`;
   out.push(`${'─'.repeat(Math.max(0, columns - placesIn(right)))}${fit(right, columns)}`);
   let bar = BAR_LOG;
-  if (s.focus === 'table') bar = api.canSecret?.() === true ? BAR_TABLE_SECRET : BAR_TABLE;
-  out.push(fit(s.mode?.bottom ?? (s.note !== '' ? ` ${s.note}` : bar), columns));
+  if (s.mode?.type === 'box') bar = BAR_BOX;
+  else if (s.focus === 'table') bar = api.canSecret?.() === true ? BAR_TABLE_SECRET : BAR_TABLE;
+  const held = s.mode?.bottom ?? (s.note !== '' ? ` ${s.note}` : undefined);
+  out.push(held === undefined ? keyBar(bar, columns, s.color) : fit(held, columns));
   return out.slice(0, rows);
 }
 
