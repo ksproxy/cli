@@ -14,7 +14,7 @@ import { inventory } from './inventory.js';
 import {
   StdioClient, clip, processes, stdoutOf, waitFor,
 } from './lib.js';
-import { STATE, pidsOf } from './session.js';
+import { STATE, auditEntries, pidsOf } from './session.js';
 import { lineRe, runSsh } from './tunnels.js';
 
 const HOME = os.homedir();
@@ -27,6 +27,7 @@ const FIXTURES = path.join(HOME, 'e2e-fixtures');
 const PRIVATE_PATH = /session\/private|\/private\/[^\s"']*\.(kubeconfig|identityFile|clientConfig)/;
 // The text of a bash source of this file: no output may repeat it.
 const BASH_ARGS = /cat \/(secrets|kube)\//;
+const SESSION_PLACE = 'the session folder while running';
 const BAD_KUBECONFIG = 'E2E_BAD_KUBECONFIG: clusters[0].cluster.certificate-authority is a relative path; use certificate-authority-data or an absolute path';
 
 const secret = (key) => ({ from: 'secret', key });
@@ -307,8 +308,11 @@ export async function credentialsScenario({
   const notUp = up.filter(([label, name]) => !lineRe(label, name, 'UP').test(terminal()) && !lineRe(label, name, 'WARN', '[^\\n]*').test(terminal()));
   checks.check(`start opens ${up.map(([, name]) => name).join(', ')}`, notUp.length === 0, terminal());
   if (group === 'c') {
-    checks.check('a kubeconfig with a relative certificate path is SKIPPED, with the text that names the key',
-      terminal().split('\n').some((line) => /^kube +SKIPPED +lab-bad /.test(line) && line.includes(BAD_KUBECONFIG)), terminal());
+    // The row of the terminal is clipped at its width; the audit log holds the whole text.
+    checks.check('a kubeconfig with a relative certificate path is SKIPPED, and the row names the key',
+      terminal().split('\n').some((line) => /^kube +SKIPPED +lab-bad /.test(line) && line.includes('E2E_BAD_KUBECONFIG: clusters[0].cluster.certificate-authority')), terminal());
+    const logged = auditEntries(PROJECT).filter((e) => e.event === 'target_skipped' && e.target === 'lab-bad').map((e) => e.message);
+    checks.check('the audit log has the whole text of why lab-bad is skipped', logged.includes(BAD_KUBECONFIG), JSON.stringify(logged));
   }
   const held = privateFiles();
   checks.check(`the folder of the private files is 0700 and holds at least ${LEAST_FILES[group]} files, each 0600`,
@@ -335,17 +339,18 @@ export async function credentialsScenario({
     }
     checks.begin('credentials: reconnect');
     const before = privateFiles().find((f) => f.name.startsWith('lab-store'));
-    const inode = () => fs.statSync(path.join(PRIVATE_DIR, before.name)).ino;
-    const old = before === undefined ? undefined : inode();
+    // The time of the write: the file system may give a new file the inode of the old one.
+    const writtenAt = () => fs.statSync(path.join(PRIVATE_DIR, before.name), { bigint: true }).mtimeNs;
+    const old = before === undefined ? undefined : writtenAt();
     const again = await inTerminal(`ksproxy reconnect --project ${PROJECT} lab-store`, owner, passphrase).end();
     keep('the output of reconnect', again.text);
     checks.check('ksproxy reconnect lab-store ends well', again.code === 0 && /\bUP\b|\bWARN\b/.test(again.text), again.text);
-    checks.check('the reconnect wrote the private kubeconfig again', old !== undefined && fs.existsSync(path.join(PRIVATE_DIR, before.name)) && inode() !== old, `before: ${old}`);
+    checks.check('the reconnect wrote the private kubeconfig again', old !== undefined && fs.existsSync(path.join(PRIVATE_DIR, before.name)) && writtenAt() > old, `before: ${old}`);
     await calls('after the reconnect: ');
     const answer = await waitFor(async () => (await ping(18091)) === '+PONG', { ms: 60000, everyMs: 1000, what: 'the port forward to answer again' }).then(() => '+PONG', (err) => err.message);
     checks.check('after the reconnect, the port forward of lab-store reaches redis again', answer === '+PONG', answer);
   }
-  keep('the session folder while running', filesBelow(path.join(PROJECT_DIR, 'session')));
+  keep(SESSION_PLACE, filesBelow(path.join(PROJECT_DIR, 'session')));
   await agent.close();
   keep('the answers to the agent', agent.seen.join('\n'));
   const stopped = await started.stop();
@@ -356,10 +361,10 @@ export async function credentialsScenario({
   checks.begin('credentials: doctor');
   const doctor = await inTerminal(`ksproxy doctor --project ${PROJECT}`, owner, passphrase).end(300000);
   keep('the output of doctor', doctor.text);
-  const notOk = up.filter(([label, name]) => !new RegExp(`(^|\\n)${label} +${name} +(OK|WARN)\\b`).test(doctor.text));
+  const notOk = up.filter(([label, name]) => !new RegExp(`(^|\\s)${label} +${name} +(OK|WARN)\\b`).test(doctor.text));
   checks.check(`doctor: ${up.map(([, name]) => name).join(', ')} are OK`, notOk.length === 0, doctor.text);
   if (group === 'c') {
-    checks.check('doctor: lab-bad FAILs with the text that names the key', doctor.text.split('\n').some((line) => /^kube +lab-bad +FAIL /.test(line) && line.includes(BAD_KUBECONFIG)), doctor.text);
+    checks.check('doctor: lab-bad FAILs with the text that names the key', doctor.text.split('\n').some((line) => /(^|\s)kube +lab-bad +FAIL /.test(line) && line.includes(BAD_KUBECONFIG)), doctor.text);
   }
 
   checks.begin('credentials: validate');
@@ -384,7 +389,7 @@ export async function credentialsScenario({
 
   checks.begin('credentials: kill -9 of start');
   const killed = await startCreds(owner, passphrase, ['--all']);
-  const [pid] = pidsOf((cmd) => /^(\S*\/)?node \S*ksproxy(\.js)? start .*--project creds\b/.test(cmd));
+  const [pid] = pidsOf((cmd) => /^(\S*\/)?node (--\S+ )*\S*ksproxy(\.js)? start .*--project creds\b/.test(cmd));
   checks.check('the start of the project is found', pid !== undefined, processes().join('\n'));
   if (pid !== undefined) process.kill(pid, 'SIGKILL');
   keep('the terminal of the killed start', (await killed.end(30000)).text);
@@ -407,7 +412,9 @@ export async function credentialsScenario({
   texts['the audit log'] = filesBelow(path.join(PROJECT_DIR, 'logs'));
   for (const [place, text] of Object.entries(texts)) {
     const found = Object.entries(secrets).filter(([, value]) => text.includes(value)).map(([name]) => name);
-    const paths = PRIVATE_PATH.exec(text) ?? BASH_ARGS.exec(text);
+    // ksproxy mcp runs the client of a kafka target with the path of its private file, which it reads from the session
+    // folder, so paths are not looked for there.
+    const paths = place === SESSION_PLACE ? BASH_ARGS.exec(text) : PRIVATE_PATH.exec(text) ?? BASH_ARGS.exec(text);
     checks.check(`${place}: no secret of the run, no private path and no bash line`, text !== '' && found.length === 0 && paths === null,
       `empty: ${text === ''}; found: ${found.join(', ')}; at: ${paths === null ? '' : clip(text.slice(Math.max(0, paths.index - 100), paths.index + 200))}`);
   }

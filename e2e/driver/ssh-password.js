@@ -70,8 +70,10 @@ export async function sshPasswordProjectScenario({ checks, env }) {
   checks.check('web1-pw-bad: the way out is named, and it is the variable, not a value', text.includes(WAY_OUT), text);
   checks.check('web1-pw-good: UP, the wrong value of the other login does not touch it',
     lineRe('ssh', 'web1-pw-good', 'UP').test(text), text);
+  // The warning of the old field passwordEnv names the variable as the key of the new form; no other line does.
+  const aboutUnset = text.split('\n').filter((line) => line.includes(UNSET) && !line.includes('passwordEnv is old; write'));
   checks.check('web1-key-nopw: UP with the key alone, and no text about the variable that is not set',
-    lineRe('ssh', 'web1-key-nopw', 'UP').test(text) && !text.includes(UNSET), text);
+    lineRe('ssh', 'web1-key-nopw', 'UP').test(text) && aboutUnset.length === 0, text);
   const alone = pidsOf((cmd) => /^(\S*\/)?ssh\b/.test(cmd) && cmd.includes('ControlPath=') && cmd.includes('-i /secrets/id_ed25519')
     && cmd.includes('BatchMode=yes') && !cmd.includes('BatchMode=no') && !cmd.includes('NumberOfPasswordPrompts'));
   checks.check('web1-key-nopw: its ssh runs with BatchMode=yes, no password question and no helper of ksproxy', alone.length > 0, `pids: ${alone.join(', ')}`);
