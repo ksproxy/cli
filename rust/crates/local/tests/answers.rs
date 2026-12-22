@@ -6,7 +6,26 @@ use ksp_local::scope;
 use serde_json::{Value, json};
 
 mod common;
-use common::{call, decide_on, node_ran_out_of_time, object, text, texts};
+use common::{call, data_volume_misses_tmp, decide_on, node_ran_out_of_time, object, text, texts};
+
+/// Recorded on Linux, where `/tmp` is a folder: a folder spelled `/System/Volumes/Data/tmp/...` allows the words in
+/// it. Where the spelling misses the link that `/tmp` is, Node refuses them as outside the folder, and so must this
+/// (cases/data-volume.mjs prints what Node answers on a machine).
+fn without_the_link_of_tmp(target: &Value, command: &Value, got: Value) -> Value {
+    let words = ["a.txt", "./missing.txt", "sub/b.txt"];
+    let word = text(command).strip_prefix("cat ").filter(|word| words.contains(word));
+    let spelled = text(&target["cwd"]).starts_with("/System/Volumes/Data/tmp/");
+    let Some(word) = word.filter(|_| spelled && data_volume_misses_tmp()) else {
+        return got;
+    };
+    let outside = json!({
+        "allowed": false,
+        "reason": format!("the argument {word} points outside this target's folder"),
+        "short": "outside the folder",
+    });
+    assert_eq!(got, outside);
+    json!({ "allowed": true, "rule": "cat *", "argv": ["cat", word] })
+}
 
 #[test]
 fn decide_answers_as_node() {
@@ -19,7 +38,11 @@ fn decide_answers_as_node() {
         let env = a.get(2).map_or_else(Env::from_process, common::env);
         let run = || decide_on(&a[0], &a[1], &env, a.get(3).unwrap_or(&Value::Null));
         let got = if marking { allowlist::marked(run) } else { run() };
-        Ok(node_ran_out_of_time(&a[0], &a[1], got))
+        Ok(without_the_link_of_tmp(
+            &a[0],
+            &a[1],
+            node_ran_out_of_time(&a[0], &a[1], got),
+        ))
     });
 }
 

@@ -318,3 +318,10 @@ fn unlock(dir: &std::path::Path) {
         }
     }
 }
+
+/// Whether the spelling `/System/Volumes/Data/tmp/...` misses the link that `/tmp` is, as on a Mac: the data volume
+/// holds no `tmp`, so such a folder is not followed to `/private/tmp`, while the path of a word in it is.
+pub fn data_volume_misses_tmp() -> bool {
+    let link = fs::symlink_metadata("/tmp").is_ok_and(|tmp| tmp.is_symlink());
+    link && !std::path::Path::new("/System/Volumes/Data/tmp").exists()
+}

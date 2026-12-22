@@ -4,7 +4,7 @@ use ksp_base::Env;
 use serde_json::{Value, json};
 
 mod common;
-use common::{Scratch, call, decide};
+use common::{Scratch, call, data_volume_misses_tmp, decide, decide_on};
 
 fn state_env(scratch: &Scratch) -> Env {
     let mut env = Env::new();
@@ -251,4 +251,43 @@ fn a_command_that_is_not_plain_shows_the_refusal_that_says_more() {
     let got = decide(&target, &"cat a=b lo $(id)".into(), &state_env(&scratch));
     assert_eq!(got["allowed"], false);
     assert_eq!(got["short"], "outside the folder", "{got}");
+}
+
+// local-paths B1: the other spelling of a path on a Mac's data volume. cases/data-volume.mjs prints the same table
+// for Node.
+#[test]
+fn the_data_spelling_of_a_folder_answers_as_the_machine_does() {
+    let scratch = Scratch::new("data-volume");
+    scratch.dir("work");
+    scratch.file("work/a.txt", "a\n");
+    let env = state_env(&scratch);
+    // The scratch folder is under the real /tmp; this is the same folder by the name /tmp.
+    let name = scratch.path.rsplit('/').next().expect("a name");
+    let data = "/System/Volumes/Data";
+    let real = format!("{}/work", scratch.path);
+    let by_tmp = format!("/tmp/{name}/work");
+    let not_there = format!("{data}/tmp/ksp-data-not-there/work");
+    let folders = [
+        (by_tmp.clone(), false),
+        (real.clone(), false),
+        (format!("{data}{real}"), false),
+        (format!("{data}{by_tmp}"), data_volume_misses_tmp()),
+        (not_there, data_volume_misses_tmp()),
+    ];
+    for (cwd, outside) in folders {
+        for command in ["cat a.txt", "cat ./missing.txt"] {
+            let target = json!({"name": "a", "cwd": cwd, "allow": ["cat *"]});
+            let got = decide_on(&target, &command.into(), &env, &"darwin".into());
+            let answer = if got["allowed"] == true {
+                "allowed"
+            } else {
+                got["short"].as_str().expect("why")
+            };
+            assert_eq!(
+                answer,
+                if outside { "outside the folder" } else { "allowed" },
+                "{cwd}: {command}"
+            );
+        }
+    }
 }
