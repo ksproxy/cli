@@ -14,7 +14,9 @@ import localKind from '../src/kinds/local/index.js';
 import { localFolderProblem } from '../src/kinds/local/folder.js';
 import { closeMaster, openMaster } from '../src/kinds/ssh/master.js';
 import { openBrowser } from '../src/kinds/mcp/browser-login.js';
-import { processStartTime } from '../src/session.js';
+import {
+  bornOf, commandLine, machineMark, processStartTime,
+} from '../src/session.js';
 import {
   endLeftovers, endListed, noted, openList,
 } from '../src/started.js';
@@ -67,14 +69,21 @@ const entry = (pid, extra = {}) => ({
 });
 
 // The list that a ksproxy which is gone left behind.
-function leftover(env, programs, { owner = deadPid(), version = 1, text } = {}) {
+function leftover(env, programs, {
+  owner = deadPid(), version = 1, text, mark = machineMark(), extra = {},
+} = {}) {
   fs.mkdirSync(startedDir(env), { recursive: true, mode: 0o700 });
   const file = path.join(startedDir(env), `${owner}-0a1b2c3d.json`);
   fs.writeFileSync(file, text ?? JSON.stringify({
-    version, pid: owner, processStartedAt: processStartTime(owner), programs,
+    version, mark, pid: owner, processStartedAt: processStartTime(owner), programs, ...extra,
   }));
   return file;
 }
+
+// The born of a program as a record holds it: left out where it cannot be read, as on macOS.
+const born = (pid) => (bornOf(pid) === null ? {} : { born: bornOf(pid) });
+// Whether this system gives a born: Linux.
+const HAS_BORN = bornOf(process.pid) !== null;
 
 const gone = (pid) => waitFor(() => !stillRuns(pid), 10000, `program ${pid} to be gone`);
 
@@ -99,8 +108,10 @@ test('the list of this process: written only while a program is in it, the base 
   assert.match(name, new RegExp(`^${process.pid}-[0-9a-f]{8}\\.json$`));
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(startedDir(env), name), 'utf8')), {
     version: 1,
+    mark: machineMark(),
     pid: process.pid,
-    processStartedAt: processStartTime(process.pid),
+    processStartedAt: HAS_BORN ? null : processStartTime(process.pid),
+    ...born(process.pid),
     programs: [
       { pid: 4100, startedAt: 1000, program: 'node', group: true },
       { pid: 4200, startedAt: 2000, program: 'ssh', group: false, socket: '/tmp/x/s/ssh-web1' },
@@ -415,7 +426,7 @@ test('a shared ssh connection is listed once its pid is known, with the start ti
   assert.equal(opened.ok, true);
   pids.add(opened.pid);
   assert.deepEqual(listed(env), [{
-    pid: opened.pid, startedAt: processStartTime(opened.pid), program: path.basename(fakeSsh), group: false, socket,
+    pid: opened.pid, startedAt: processStartTime(opened.pid), ...born(opened.pid), program: path.basename(fakeSsh), group: false, socket,
   }]);
   await closeMaster({ socket, host: 'web1', pid: opened.pid }, env);
   assert.deepEqual(files(env), []);
@@ -586,4 +597,307 @@ test('start of several projects ends what was left once; portforward ends it too
 test('runEntry opens the list for the part cli: bin/ksproxy.js ends its programs by it', () => {
   const text = fs.readFileSync(fileURLToPath(new URL('../src/entry.js', import.meta.url)), 'utf8');
   assert.match(text, /openList\(proc\.env, proc\)/);
+});
+
+test('bornOf is field 22 of the stat of /proc on Linux, and null elsewhere or when it cannot be read', () => {
+  const stat = `7 (a) b) S ${Array.from({ length: 30 }, (_, i) => i + 4).join(' ')}`;
+  assert.equal(bornOf(7, { platform: 'linux', read: () => stat }), '22');
+  assert.equal(bornOf(7, { platform: 'linux', read: () => { throw new Error('ENOENT'); } }), null);
+  assert.equal(bornOf(7, { platform: 'linux', read: () => '7 (a) S' }), null);
+  assert.equal(bornOf(7, { platform: 'darwin', read: () => stat }), null);
+});
+
+test('the mark of this machine is the boot id and the pid namespace on Linux, else the platform', () => {
+  const read = () => 'boot-1\n';
+  const link = () => 'pid:[5]';
+  assert.equal(machineMark({ platform: 'linux', read, link }), 'boot-1 pid:[5]');
+  const none = () => { throw new Error('ENOENT'); };
+  assert.equal(machineMark({ platform: 'linux', read: none, link }), 'linux');
+  assert.equal(machineMark({ platform: 'linux', read, link: none }), 'linux');
+  assert.equal(machineMark({ platform: 'darwin', read, link }), 'darwin');
+});
+
+test('with a born, a step of the clock neither ends the programs of a live owner nor keeps those of a dead one', async () => {
+  const env = newEnv();
+  const kept = await sleeper();
+  const off = (pid) => processStartTime(pid) - 60000;
+  leftover(env, [entry(kept, born(kept))], { owner: process.pid, extra: { processStartedAt: off(process.pid), ...born(process.pid) } });
+  const lines = await endLeftovers(env, process.pid);
+  // Without a born, as on macOS, the start time alone speaks: the owner is taken for gone.
+  assert.equal(lines.length, HAS_BORN ? 0 : 1);
+  assert.equal(stillRuns(kept), HAS_BORN);
+
+  const other = newEnv();
+  const left = await sleeper();
+  leftover(other, [entry(left, { startedAt: off(left), ...born(left) })]);
+  assert.equal((await endLeftovers(other, process.pid)).length, HAS_BORN ? 1 : 0);
+});
+
+test('a born that is another one is another program: the program is left, and an owner with it is gone', async () => {
+  const env = newEnv();
+  const pid = await sleeper();
+  leftover(env, [entry(pid, { born: '1' })]);
+  assert.equal((await endLeftovers(env, process.pid)).length, HAS_BORN ? 0 : 1);
+
+  const other = newEnv();
+  const left = await sleeper();
+  leftover(other, [entry(left)], { owner: process.pid, extra: { born: '1' } });
+  assert.equal((await endLeftovers(other, process.pid)).length, HAS_BORN ? 1 : 0);
+});
+
+test('a list of another computer or container is left alone, and removed without a signal once it is 30 days old', async () => {
+  const env = newEnv();
+  const pid = await sleeper();
+  const file = leftover(env, [entry(pid)], { mark: 'another' });
+  const before = fs.readFileSync(file, 'utf8');
+  assert.deepEqual(await endLeftovers(env, process.pid), []);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  const then = Date.now() / 1000 - 31 * 24 * 3600;
+  fs.utimesSync(file, then, then);
+  assert.deepEqual(await endLeftovers(env, process.pid), []);
+  assert.deepEqual(files(env), []);
+  assert.equal(stillRuns(pid), true);
+});
+
+// Runs work with process.kill taking down what it would send, and gives it: nothing is signalled. Signal 0 goes through.
+async function signalsOf(work) {
+  const sent = [];
+  const real = process.kill;
+  process.kill = (pid, name) => (name === 0 ? real.call(process, pid, name) : sent.push([pid, name]));
+  try {
+    await work();
+  } finally {
+    process.kill = real;
+  }
+  return sent;
+}
+
+test('never the first process and never this one, whatever a list says', async () => {
+  const env = newEnv();
+  // Records that every proof would pass: a program without a group whose command line is its program name.
+  const record = (pid) => ({
+    pid, startedAt: processStartTime(pid), ...born(pid), program: commandLine(pid), group: false,
+  });
+  leftover(env, [record(1), record(process.pid)]);
+  assert.deepEqual(await signalsOf(() => endLeftovers(env, process.pid, { graceMs: 0 })), []);
+});
+
+test('a list is taken over before its programs are ended: a new file of this process holds them, the old one is gone', async () => {
+  const env = newEnv();
+  const pid = await sleeper({ ignore: true });
+  const old = leftover(env, [entry(pid)]);
+  const done = endLeftovers(env, process.pid, { graceMs: 1500 });
+  await waitFor(() => !fs.existsSync(old), 1000, 'the old list to be gone');
+  assert.equal(stillRuns(pid), true);
+  const [name] = files(env);
+  assert.match(name, new RegExp(`^${process.pid}-[0-9a-f]{8}\\.json$`));
+  const taken = JSON.parse(fs.readFileSync(path.join(startedDir(env), name), 'utf8'));
+  assert.equal(taken.pid, process.pid);
+  assert.deepEqual(taken.programs.map((p) => p.pid), [pid]);
+  await done;
+  assert.deepEqual(files(env), []);
+});
+
+test('the one that removes the old list has it: another process that comes too late takes nothing', async () => {
+  const env = newEnv();
+  const pid = await sleeper();
+  const file = leftover(env, [entry(pid)]);
+  const real = fs.unlinkSync;
+  fs.unlinkSync = (target) => {
+    real(target);
+    if (target === file) throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+  };
+  try {
+    assert.deepEqual(await endLeftovers(env, process.pid), []);
+  } finally {
+    fs.unlinkSync = real;
+  }
+  assert.equal(stillRuns(pid), true);
+  assert.deepEqual(files(env), []);
+});
+
+test('a program in two lists, as a clean-up killed while it took one over leaves them, is ended and said once', async () => {
+  const env = newEnv();
+  const pid = await sleeper({ ignore: true });
+  leftover(env, [entry(pid)]);
+  leftover(env, [entry(pid)], { owner: deadPid() });
+  assert.equal(files(env).length, 2);
+  assert.deepEqual(await endLeftovers(env, process.pid, { graceMs: 300 }), [`ended 1 program that an earlier run left: node (pid ${pid})`]);
+});
+
+test('a second call in one process waits until the first has ended its programs, and says nothing', async () => {
+  const env = newEnv();
+  const pid = await sleeper({ ignore: true });
+  leftover(env, [entry(pid)]);
+  const first = endLeftovers(env, process.pid, { graceMs: 400 });
+  assert.deepEqual(await endLeftovers(env, process.pid), []);
+  assert.equal(stillRuns(pid), false);
+  assert.equal((await first).length, 1);
+});
+
+// A process of its own with a list that holds one program, and before that list, what setup says. Gives it once it is up.
+async function listed1(env, setup = '') {
+  const code = `import { spawn } from 'node:child_process';
+import { noted, openList } from ${JSON.stringify(STARTED)};
+openList(process.env, process);
+${setup}
+const child = spawn('sleep', ['300'], { detached: true, stdio: 'ignore' });
+child.unref();
+globalThis.forget = noted(child.pid, { program: 'sleep', group: true });
+process.stdout.write(child.pid + '\\n');
+setTimeout(() => {}, 600000);`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  pids.add(child.pid);
+  const run = { child, out: '' };
+  run.exited = new Promise((resolve) => { child.once('exit', (status, signal) => resolve(signal ?? status)); });
+  child.stdout.on('data', (chunk) => { run.out += chunk; });
+  await waitFor(() => run.out.includes('\n'), 10000, 'the list');
+  run.pid = Number(run.out.split('\n')[0]);
+  pids.add(run.pid);
+  return run;
+}
+
+for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  test(`${name} with no listener but that of the list: the programs are ended, and the process ends by the signal`, async () => {
+    const env = newEnv();
+    const run = await listed1(env);
+    run.child.kill(name);
+    assert.equal(await run.exited, name);
+    await gone(run.pid);
+    assert.deepEqual(files(env), []);
+  });
+}
+
+for (const how of ['on', 'once']) {
+  test(`a signal that another part hears (${how}) is left to it`, async () => {
+    const env = newEnv();
+    const run = await listed1(env, `process.${how}('SIGTERM', () => process.stdout.write('heard\\n'));`);
+    run.child.kill('SIGTERM');
+    await waitFor(() => run.out.includes('heard'), 5000, 'the other listener');
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    assert.equal(stillRuns(run.pid), true);
+    assert.equal(run.child.exitCode, null);
+    run.child.kill('SIGKILL');
+    await run.exited;
+  });
+}
+
+test('the list listens for signals only while it holds a program', () => {
+  const env = newEnv();
+  const proc = fakeProcess();
+  const heard = () => ['SIGINT', 'SIGTERM', 'SIGHUP'].map((name) => proc.listenerCount(name));
+  openList(env, proc);
+  assert.deepEqual(heard(), [0, 0, 0]);
+  const one = noted(4100, { program: 'node', group: true });
+  const two = noted(4200, { program: 'node', group: true });
+  assert.deepEqual(heard(), [1, 1, 1]);
+  one();
+  assert.deepEqual(heard(), [1, 1, 1]);
+  two();
+  assert.deepEqual(heard(), [0, 0, 0]);
+});
+
+// A kubectl proxy of start -i, in a group of its own, whose login opened a browser in that group.
+async function proxyWithBrowser() {
+  const w = await makeWorld({ kubernetes: [{}] });
+  const browsers = path.join(w.base, 'browsers');
+  const env = { ...w.env, KSPROXY_KUBECTL: fakeKubectl, KSPROXY_FAKE_KUBECTL_BROWSER: browsers };
+  const [proxyPort] = await freePorts(1);
+  const target = { ...w.kube[0], proxyPort };
+  const sessionDir = fs.realpathSync(tempDir('ks-started-b-'));
+  const browser = async () => {
+    await waitFor(() => fs.existsSync(browsers), 10000, 'the browser of the login');
+    const pid = Number(fs.readFileSync(browsers, 'utf8').trim());
+    pids.add(pid);
+    return pid;
+  };
+  return {
+    env, target, sessionDir, browser,
+  };
+}
+
+test('the browser that a kubectl login opened lives on: after a kill of the start, the clean-up ends the proxy alone', async () => {
+  const { env, target, sessionDir, browser } = await proxyWithBrowser();
+  const code = `import { openCluster } from ${JSON.stringify(fileURLToPath(new URL('../src/kinds/kubernetes/cluster.js', import.meta.url)))};
+import { openList } from ${JSON.stringify(STARTED)};
+openList(process.env, process);
+const opened = await openCluster(${JSON.stringify(target)}, { sessionDir: ${JSON.stringify(sessionDir)}, group: true }, process.env);
+process.stdout.write(opened.child.pid + '\\n');`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  pids.add(child.pid);
+  const exited = new Promise((resolve) => { child.once('exit', resolve); });
+  const proxy = Number(await new Promise((resolve) => { child.stdout.once('data', resolve); }));
+  pids.add(proxy);
+  const opened = await browser();
+  child.kill('SIGKILL');
+  await exited;
+  assert.deepEqual(await endLeftovers(env, process.pid), [`ended 1 program that an earlier run left: ${path.basename(fakeKubectl)} (pid ${proxy})`]);
+  await gone(proxy);
+  assert.equal(stillRuns(opened), true);
+});
+
+test('the browser that a kubectl login opened lives on: at the exit of the start too', async () => {
+  const { env, target, sessionDir, browser } = await proxyWithBrowser();
+  openList(env, fakeProcess());
+  const opened = await openCluster(target, { sessionDir, group: true }, env);
+  assert.equal(opened.ok, true, opened.error);
+  pids.add(opened.child.pid);
+  const other = await browser();
+  endListed();
+  await gone(opened.child.pid);
+  assert.equal(stillRuns(other), true);
+});
+
+test('the ssh that opens a shared connection is listed while it runs: a start killed then, and another project ends it', async () => {
+  const w = await runsWorld();
+  inventory(w.env[CONFIG_KEY], 'inventory.json', { ssh: [web1] });
+  const hold = path.join(w.base, 'hold');
+  const log = path.join(w.base, 'pids');
+  fs.writeFileSync(hold, '');
+  const env = { ...w.env, KSPROXY_FAKE_SSH_MASTER_WAIT: hold, KSPROXY_FAKE_SSH_PID_LOG: log };
+  const child = spawn(process.execPath, [BIN, 'start', '--all'], { env, stdio: 'ignore' });
+  pids.add(child.pid);
+  const exited = new Promise((resolve) => { child.once('exit', resolve); });
+  await waitFor(() => fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes('\n'), 20000, 'the ssh to wait');
+  const ssh = Number(fs.readFileSync(log, 'utf8').split('\n')[0]);
+  pids.add(ssh);
+  const [record] = listed(w.env);
+  assert.deepEqual([record.pid, record.group, path.basename(record.socket)], [ssh, false, 'ssh-web1']);
+  child.kill('SIGKILL');
+  await exited;
+  assert.equal(stillRuns(ssh), true);
+  const second = await realStart(w, ['--project', 'b', '--all']);
+  assert.match(second.stderr, new RegExp(`ended 1 program that an earlier run left: ${path.basename(fakeSsh)} \\(pid ${ssh}\\)`));
+  await gone(ssh);
+  second.child.kill('SIGINT');
+  await second.exited;
+});
+
+test('where no born can be read, as on macOS, the start time speaks for the list, its records and a take-over', async () => {
+  const env = newEnv();
+  const pid = await sleeper({ ignore: true });
+  const real = fs.readFileSync;
+  fs.readFileSync = (file, ...rest) => {
+    if (typeof file === 'string' && /^\/proc\/\d+\/stat$/.test(file)) throw new Error('no /proc');
+    return real(file, ...rest);
+  };
+  const read = (name) => JSON.parse(real(path.join(startedDir(env), name), 'utf8'));
+  try {
+    openList(env, fakeProcess());
+    const forget = noted(pid, { program: 'node', group: true });
+    const [own] = files(env);
+    assert.equal(read(own).processStartedAt, processStartTime(process.pid));
+    assert.equal(read(own).born, undefined);
+    assert.equal(read(own).programs[0].born, undefined);
+    forget();
+    const old = leftover(env, [entry(pid)]);
+    const done = endLeftovers(env, process.pid, { graceMs: 500 });
+    await waitFor(() => !fs.existsSync(old), 1000, 'the old list to be gone');
+    const [taken] = files(env);
+    assert.equal(read(taken).processStartedAt, processStartTime(process.pid));
+    assert.equal(read(taken).born, undefined);
+    assert.equal((await done).length, 1);
+  } finally {
+    fs.readFileSync = real;
+  }
 });

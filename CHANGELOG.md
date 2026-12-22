@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A program that ksproxy started no longer stays when ksproxy ends:** what a killed ksproxy could not end is ended by the next `start`, `doctor` or `portforward`, of any project, which says so.
+- **ksproxy now ends the programs it started when it ends.** What a killed ksproxy could not end is ended by the next `start`, `doctor` or `portforward` on the same computer, of any project, which says so.
 - **A program that `ksproxy mcp` runs no longer stays behind:** `ssh`, `kubectl` and `local` calls end when `ksproxy mcp` gets `SIGTERM`, `SIGINT` or `SIGHUP`, when the agent is gone, and when the session of the call stops.
 - `ksproxy start -i`: `f` or `End` during a scroll up now stays on the newest row. The rest of the scroll moved the selection up again and paused the following.
 
