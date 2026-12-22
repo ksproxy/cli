@@ -24,7 +24,7 @@ pub fn write_session(dir: &str, session: &Value) -> io::Result<()> {
 /// The session of the file, or None when there is none that can be read.
 pub fn read_session(dir: &str) -> Option<Value> {
     let text = std::fs::read(path::join(&[dir, SESSION_FILE])).ok()?;
-    let parsed: Value = serde_json::from_str(&String::from_utf8_lossy(&text)).ok()?;
+    let parsed: Value = js::parse(&String::from_utf8_lossy(&text)).ok()?;
     (parsed.is_object() || parsed.is_array()).then_some(parsed)
 }
 
@@ -206,6 +206,10 @@ mod tests {
 
     #[test]
     fn answers_as_node() {
+        // The recorded folder is gone, as it was at the replay.
+        answers::check("session", "liveSession", |a| {
+            Ok(live_session(a[0].as_str().ok_or("no folder")?, is_live).unwrap_or(Value::Null))
+        });
         answers::check("session", "isLive", |a| Ok(is_live(&dead(&a[0])).into()));
         answers::check("session", "pidAlive", |_| Ok(pid_alive(DEAD).into()));
         answers::check("session", "processStartTime", |_| {

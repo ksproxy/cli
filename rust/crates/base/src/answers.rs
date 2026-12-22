@@ -1,6 +1,9 @@
 //! Checks a port against the recorded answers of the Node version: rust/answers/README.md says what a line holds.
 
-use crate::js::{base64_decode, base64_encode};
+// The one place for what clippy.toml disallows elsewhere.
+#![allow(clippy::disallowed_methods)]
+
+use crate::js::{self, base64_decode, base64_encode};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -72,8 +75,8 @@ pub fn check_in(
     let path = dir.join(format!("{module}.jsonl.gz"));
     let file = std::fs::File::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut count = 0;
-    for line in BufReader::new(flate2::read::GzDecoder::new(file)).lines() {
-        let pair: Value = serde_json::from_str(&line.expect("a line")).expect("JSON");
+    for line in BufReader::new(flate2::read::MultiGzDecoder::new(file)).lines() {
+        let pair = js::parse(&line.expect("a line")).expect("JSON");
         if pair["f"] != function {
             continue;
         }
@@ -84,8 +87,15 @@ pub fn check_in(
         let call = || format!("{function}{}", pair["a"]);
         match (pair.get("r"), got) {
             // As text, so that the order of the keys counts too.
-            (Some(want), Ok(got)) => assert_eq!(got.to_string(), want.to_string(), "{}", call()),
+            (Some(want), Ok(got)) => assert_eq!(js::stringify(&got), js::stringify(want), "{}", call()),
             (None, Err(thrown)) => {
+                assert!(!pair["e"].is_null(), "a line with neither r nor e: {}", call());
+                let short = pair["e"].get("short");
+                assert!(
+                    short.is_none_or(Value::is_string),
+                    "a short that is no text: {}",
+                    call()
+                );
                 assert_eq!(
                     thrown.message,
                     pair["e"]["message"].as_str().unwrap_or_default(),
@@ -103,8 +113,8 @@ pub fn check_in(
         }
         let after = pair.get("after").and_then(Value::as_array).unwrap_or(recorded);
         assert_eq!(
-            Value::from(args).to_string(),
-            Value::from(after.clone()).to_string(),
+            js::stringify(&args.into()),
+            js::stringify(&after.clone().into()),
             "arguments of {}",
             call()
         );
@@ -120,6 +130,19 @@ pub fn undefined() -> Value {
 
 pub fn is_undefined(value: &Value) -> bool {
     value["$"] == "undefined"
+}
+
+/// A number as the answer files write it: NaN, the infinities and -0 have no form in JSON. A port gives a number that
+/// can be one of them through this, or a `null` of Node would be taken for it.
+pub fn number(number: f64) -> Value {
+    let text = match number {
+        n if n.is_nan() => "NaN",
+        n if n == f64::INFINITY => "Infinity",
+        n if n == f64::NEG_INFINITY => "-Infinity",
+        n if n == 0.0 && n.is_sign_negative() => "-0",
+        n => return js::number(n),
+    };
+    json!({"$": "number", "v": text})
 }
 
 /// The bytes of a recorded Buffer.
@@ -312,5 +335,92 @@ mod tests {
         assert_eq!(set.to_string(), r#"{"$":"set","v":[1]}"#);
         assert_eq!(items(&set, "set").unwrap().len(), 1);
         assert_eq!(items(&set, "map"), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "neither r nor e")]
+    fn a_line_without_an_answer_fails() {
+        let dir = folder("none", &[json!({"f":"a","a":[]})]);
+        check_in(&dir, "m", "a", |_, _| Err("".into()));
+    }
+
+    #[test]
+    #[should_panic(expected = "short that is no text")]
+    fn a_short_that_is_no_text_fails() {
+        let dir = folder("oddshort", &[json!({"f":"a","a":[],"e":{"message":"no","short":7}})]);
+        check_in(&dir, "m", "a", |_, _| Err("no".into()));
+    }
+
+    #[test]
+    fn a_number_that_json_has_no_form_for_is_written_as_the_files_write_it() {
+        assert_eq!(number(f64::NAN).to_string(), r#"{"$":"number","v":"NaN"}"#);
+        assert_eq!(number(f64::INFINITY).to_string(), r#"{"$":"number","v":"Infinity"}"#);
+        assert_eq!(
+            number(f64::NEG_INFINITY).to_string(),
+            r#"{"$":"number","v":"-Infinity"}"#
+        );
+        assert_eq!(number(-0.0).to_string(), r#"{"$":"number","v":"-0"}"#);
+        assert_eq!(number(2.0), json!(2));
+    }
+
+    #[test]
+    fn numbers_are_compared_by_value_and_every_member_of_a_file_is_read() {
+        let dir = folder("forms", &[json!({"f":"a","a":[],"r":{"x":1}})]);
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        writeln!(gz, "{}", json!({"f":"a","a":[],"r":{"x":1}})).unwrap();
+        let mut file = std::fs::File::options()
+            .append(true)
+            .open(dir.join("m.jsonl.gz"))
+            .unwrap();
+        file.write_all(&gz.finish().unwrap()).unwrap();
+        assert_eq!(check_in(&dir, "m", "a", |_, _| Ok(json!({"x":1.0}))), 2);
+    }
+
+    // The modules of the JavaScript that are ported, with the file whose tests name their functions. A session that
+    // ports a module adds it here.
+    const PORTED: [(&str, &str); 10] = [
+        ("audit.js sanitizeForTerminal", "text"),
+        ("exec.js", "exec"),
+        ("json-place.js", "json_place"),
+        ("kinds/shared.js", "shared"),
+        ("paths.js", "paths"),
+        ("rules-id.js", "rules_id"),
+        ("server-change.js", "server_change"),
+        ("session.js", "session"),
+        ("started.js", "started"),
+        ("text.js", "text"),
+    ];
+    // Recorded, ported, and not compared: each with the reason.
+    const NOT_COMPARED: [&str; 7] = [
+        // They wait for a sha256 package.
+        "rules-id.js rulesId",
+        "rules-id.js targetRulesId",
+        // Recorded in folders that are gone at a replay; tests by hand.
+        "paths.js ensureDir",
+        "paths.js writeFileAtomic",
+        "session.js writeSession",
+        "session.js readSession",
+        "session.js clearSession",
+    ];
+
+    #[test]
+    fn every_recorded_function_of_a_ported_module_is_compared() {
+        let report =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../answers/REPORT.json")).unwrap();
+        let report = js::parse(&report).unwrap();
+        let mut missing = Vec::new();
+        for (name, counts) in report["report"].as_object().unwrap() {
+            let (module, function) = name.split_once(' ').unwrap();
+            let ported = PORTED.iter().find(|(ported, _)| ported == name || *ported == module);
+            let Some((_, file)) = ported else {
+                continue;
+            };
+            let source = std::fs::read_to_string(format!("{}/src/{file}.rs", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let named = source.contains(&format!("\"{function}\""));
+            if counts["kept"].as_u64() > Some(0) && !named && !NOT_COMPARED.contains(&name.as_str()) {
+                missing.push(name.clone());
+            }
+        }
+        assert!(missing.is_empty(), "recorded and compared by no test: {missing:?}");
     }
 }

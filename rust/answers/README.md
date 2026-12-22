@@ -1,6 +1,6 @@
 # Recorded answers of the Node version
 
-Recorded from ksproxy 0.25.1 (`f8afbae`) with Node.js 26.15.1, the version that the program files hold. 0.25.1 refuses regex groups with the flag `i` on Node.js 24 and 25, so a recording there would hold those refusals.
+Recorded from ksproxy 0.26.0 (`e3b8a5c`) with Node.js 26.15.1, the version that the program files hold. 0.25.1 refuses regex groups with the flag `i` on Node.js 24 and 25, so a recording there would hold those refusals.
 
 One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. Never edit these files. Record them again.
 
@@ -48,21 +48,21 @@ A value that a test writes out can change too. Such a line is kept only when the
 
 ## Counts
 
-5,942 tests. 8 fail in the cloud container, with and without the recorder: the IPv6 `doctor` check of `http`, the remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`.
+6,032 tests. 8 or 9 fail in the cloud container, with and without the recorder: the IPv6 `doctor` check of `http`, the remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`, and now and then `doctor` with a missing key.
 
 | | |
 | --- | --- |
-| Lines kept | 174,797 (12,430 `marked`, 536 with `after`) |
-| Calls dropped by the replays | 4,251 |
+| Lines kept | 174,840 (12,436 `marked`, 536 with `after`) |
+| Calls dropped by the replays | 4,262 |
 | Calls with half of a surrogate pair | 18 |
-| Functions and methods with a kept answer | 761 of 1001 called |
+| Functions and methods with a kept answer | 761 of 1006 called |
 | Size, packed | 4.9 MB (126 MB unpacked) |
 
 ### By part (section 2 of the plan)
 
 | Part | Exported | With a kept answer | Called, none kept | Not called |
 | --- | --- | --- | --- | --- |
-| trunk | 265 | 202 (76%) | 27 | 36 |
+| trunk | 274 | 202 (74%) | 32 | 40 |
 | ssh | 84 | 52 (62%) | 21 | 11 |
 | kube | 69 | 37 (54%) | 22 | 10 |
 | http | 75 | 57 (76%) | 7 | 11 |
@@ -73,13 +73,13 @@ A value that a test writes out can change too. Such a line is kept only when the
 | secrets | 32 | 16 (50%) | 12 | 4 |
 | inventory | 63 | 39 (62%) | 12 | 12 |
 | wire | 49 | 18 (37%) | 20 | 11 |
-| agent | 38 | 20 (53%) | 13 | 5 |
+| agent | 41 | 20 (49%) | 13 | 8 |
 | start | 54 | 16 (30%) | 24 | 14 |
 | commands | 42 | 23 (55%) | 15 | 4 |
 | screen | 17 | 13 (76%) | 4 | 0 |
 | web | 63 | 40 (63%) | 12 | 11 |
 | root | 9 | 5 (56%) | 4 | 0 |
-| **all** | 1164 | 761 (65%) | 240 | 163 |
+| **all** | 1176 | 761 (65%) | 245 | 170 |
 
 ### The kinds
 
@@ -91,16 +91,16 @@ A value that a test writes out can change too. Such a line is kept only when the
 | elasticsearch | 2,011/0 | 228/0 | 2,985 |
 | http | 2,727/0 | 662/0 | 4,565 |
 | kafka | 7,242/2 | 171/15 | 7,790 |
-| kubernetes | 5,806/108 | 215/25 | 8,142 |
-| local | 6,833/1,956 | 303/10 | 7,963 |
-| mcp | 134/0 | 575/1 | 1,558 |
+| kubernetes | 5,807/108 | 215/25 | 8,147 |
+| local | 6,838/1,959 | 303/10 | 7,974 |
+| mcp | 134/0 | 575/1 | 1,559 |
 | mongodb | 4,782/0 | 146/0 | 5,276 |
 | mysql | 9,813/0 | 384/16 | 11,004 |
 | postgres | 9,320/0 | 485/22 | 10,937 |
 | rabbitmq | 1,093/0 | 214/0 | 1,831 |
 | redis | 3,820/0 | 177/0 | 4,634 |
 | sqlite | 6,023/7 | 284/0 | 6,698 |
-| ssh | 10,837/0 | 425/5 | 13,437 |
+| ssh | 10,838/0 | 427/5 | 13,451 |
 
 ## What the limits left out
 
@@ -139,7 +139,7 @@ A function is recorded for at most 3,000 different calls in one test file, and a
 
 ## Held only on the recording machine
 
-The second replay dropped 25 lines (`droppedElsewhere`). A port needs its own tests for them.
+The second replay dropped 28 lines (`droppedElsewhere`). A port needs its own tests for them.
 
 | Function | Lines |
 | --- | --- |
@@ -153,6 +153,9 @@ The second replay dropped 25 lines (`droppedElsewhere`). A port needs its own te
 | `inventory-access.js ownGid` | 1 |
 | `inventory-access.js ownUid` | 1 |
 | `kinds/command/index.js default.open` | 1 |
+| `session.js bornOf` | 1 |
+| `session.js commandLine` | 1 |
+| `session.js machineMark` | 1 |
 | `session.js readSession` | 1 |
 | `ssh-askpass.js startedAsProgram` | 1 |
 | `token.js checkToken` | 1 |
@@ -161,21 +164,21 @@ The second replay dropped 25 lines (`droppedElsewhere`). A port needs its own te
 
 ## What still differs between two recordings
 
-Compared with `diff -r` after two whole runs. All other files were the same byte for byte.
+Compared with `diff -r` after two whole runs of 0.26.0. All other files were the same byte for byte. A file whose only changes from one recording to the next are of these kinds keeps its old bytes.
 
 | File | Lines that differ | Why |
 | --- | --- | --- |
-| `vault.jsonl.gz` | 109 of 134 | random keys, nonces and sealed bytes; how often `itemFile` runs |
-| `kinds.kubernetes.index.jsonl.gz` | 38 of 8,142 | random UUIDs in `scrubText`; a URL with a random port inside base64 |
+| `vault.jsonl.gz` | most (about 100) | random keys, nonces and sealed bytes; how often `itemFile` runs |
+| `kinds.kubernetes.index.jsonl.gz` | 38 of 8,147 | random UUIDs and cut folder names in `scrubText`; a URL with a random port inside base64 |
 | `kinds.redis.index.jsonl.gz` | 5 of 4,641 | a URL with a random port inside base64 |
-| `kinds.mcp.index.jsonl.gz` | 4 of 1,564 | random secret values |
+| `kinds.mcp.index.jsonl.gz` | 4 of 1,565 | random secret values |
 | `kinds.mcp.browser-login.jsonl.gz` | 3 of 6 | random PKCE verifier |
 | `trust.jsonl.gz` | 3 of 19 | the test makes new certificates |
 | `kinds.shared.jsonl.gz` | 2 of 53 | random secret values |
-| `kinds.ssh.index.jsonl.gz` | 2 of 13,437 | a URL with a random port inside base64 |
-| `exec.jsonl.gz` | 1 of 9 | a number that a test makes from a process start time |
+| `kinds.ssh.index.jsonl.gz` | 2 of 13,451 | a URL with a random port inside base64 |
+| `block.jsonl.gz` | 1 of 3,110 | a slow `regex(...)` block rule: `blockRefusal` gives `null` or the refusal, as the time limit allows. **This line depends on the speed of the machine** |
 | `token.jsonl.gz` | 1 of 14 | a random token hash |
-| `REPORT.json` | two counts | how often `audit.js readAuditEntries` and `vault.js itemFile` run depends on timing |
+| `REPORT.json` | a few counts | the counts of `vault.js itemFile` and `block.js blockRefusal` |
 
 ## What needs tests by hand
 
@@ -185,16 +188,16 @@ Compared with `diff -r` after two whole runs. All other files were the same byte
 | SQL | `kinds/engines/sql.js` 83 |
 | Naming time limit and its check | `allowlist.js` 1484, 1524 |
 | File roots | `kinds/engines/file-roots.js` 157-179 |
-| Kubernetes | `kinds/kubernetes/cluster.js` 813, 822 |
+| Kubernetes | `kinds/kubernetes/cluster.js` 816, 825 |
 | Links that do not resolve | `kinds/local/folder.js` 221-228, `kinds/sqlite/index.js` 165 |
-| Tunnels | `kinds/engines/tunnel.js` 499-682 |
-| MCP | `kinds/engines/mcp-client.js` 340-376, `kinds/mcp/index.js` 848-855 |
+| Tunnels | `kinds/engines/tunnel.js` 502-685 |
+| MCP | `kinds/engines/mcp-client.js` 341-377, `kinds/mcp/index.js` 848-855 |
 
 ### Functions that lost more calls than they kept
 
 `kept/dropped`. A port of these is checked less than the counts suggest.
 
-`audit.js readAuditEntries` 1/121, `audit.js rotateAudit` 1/2, `audit.js rotatedLogs` 3/12, `exec.js programsBelow` 2/5, `inventory-access.js checkAccess` 1/2, `inventory.js credentialVariables` 2/27, `inventory.js loadInventory` 2/104, `inventory.js referencesOf` 1/3, `inventory.js routeKeyFiles` 1/24, `inventory.js tunnelRoute` 2/200, `kinds/command/index.js default.doctor` 2/3, `kinds/command/index.js default.forCheck` 2/6, `kinds/command/index.js resolveProgram` 6/16, `kinds/engines/command.js workRoot` 1/2, `kinds/engines/file-roots.js fileRootsRefusal` 47/116, `kinds/kafka/index.js default.forCheck` 3/8, `kinds/kafka/index.js default.open` 10/12, `kinds/local/folder.js reviewProblem` 2/52, `kinds/local/index.js default.doctor` 2/4, `listen-status.js listenerLines` 1/6, `mcp.js inventoryForTools` 1/2, `mcp.js listedTools` 3/6, `paths.js expandHome` 1/2, `paths.js stateDir` 16/19, `portforward.js forwardCluster` 1/12, `portforward.js forwardOfTarget` 1/132, `portforward.js forwardWarnings` 1/2, `portforward.js forwardsOf` 1/26, `portforward.js newClusters` 1/5, `projects.js everySecretFile` 1/55, `projects.js liveSessions` 1/3, `projects.js otherInventories` 2/58, `projects.js projectNames` 1/8, `projects.js usedPorts` 2/11, `rules-history.js historyRecords` 1/5, `rules-history.js latestRules` 1/3, `rules-history.js ruleTextAt` 6/14, `secret-file.js leftSecretFiles` 1/4, `session.js commandLine` 1/9, `session.js processStartTime` 1/3, `start.js routesOf` 1/2, `trust.js readExtraCas` 1/16, `vault.js listItems` 6/30, `vault.js readItem` 15/26, `vault.js seal` 6/20, `web/data.js readProjects` 1/127, `web/data.js writtenOf` 2/24, `web/project-lines.js secretsLineOf` 2/3, `web/read.js sessionForwards` 1/4
+`audit.js readAuditEntries` 1/120, `audit.js rotateAudit` 1/2, `audit.js rotatedLogs` 3/12, `exec.js programsBelow` 2/5, `inventory-access.js checkAccess` 1/2, `inventory.js credentialVariables` 2/27, `inventory.js loadInventory` 2/104, `inventory.js referencesOf` 1/3, `inventory.js routeKeyFiles` 1/24, `inventory.js tunnelRoute` 2/200, `kinds/command/index.js default.doctor` 2/3, `kinds/command/index.js default.forCheck` 2/6, `kinds/command/index.js resolveProgram` 6/16, `kinds/engines/command.js workRoot` 1/2, `kinds/engines/file-roots.js fileRootsRefusal` 47/116, `kinds/kafka/index.js default.forCheck` 3/8, `kinds/kafka/index.js default.open` 10/12, `kinds/local/folder.js reviewProblem` 2/52, `kinds/local/index.js default.doctor` 2/4, `listen-status.js listenerLines` 1/6, `mcp.js inventoryForTools` 1/2, `mcp.js listedTools` 3/6, `paths.js expandHome` 1/2, `paths.js stateDir` 16/19, `portforward.js forwardCluster` 1/12, `portforward.js forwardOfTarget` 1/132, `portforward.js forwardWarnings` 1/2, `portforward.js forwardsOf` 1/26, `portforward.js newClusters` 1/5, `projects.js everySecretFile` 1/55, `projects.js liveSessions` 1/3, `projects.js otherInventories` 2/58, `projects.js projectNames` 1/8, `projects.js usedPorts` 2/11, `rules-history.js historyRecords` 1/5, `rules-history.js latestRules` 1/3, `rules-history.js ruleTextAt` 6/14, `secret-file.js leftSecretFiles` 1/4, `session.js commandLine` 1/11, `session.js processStartTime` 1/3, `start.js routesOf` 1/2, `trust.js readExtraCas` 1/16, `vault.js listItems` 6/30, `vault.js readItem` 15/26, `vault.js seal` 6/20, `web/data.js readProjects` 1/127, `web/data.js writtenOf` 2/24, `web/project-lines.js secretsLineOf` 2/3, `web/read.js sessionForwards` 1/4
 
 ### Functions without a kept answer
 
@@ -203,7 +206,7 @@ Only layer 2 of the plan (section 4: tests written anew) covers these, and calls
 ### trunk
 
 - `allowlist.js`: `decideNamed` (g), `fieldWarnings` (g), `marked` (g), `markedWith` (g), `namingReadings` (d), `readerTrace` (g), `withCaseGroups` (g)
-- `audit.js`: `appendAudit` (d), `moveToRotated` (g), `plainAscii`, `ruleShown`, `upText`
+- `audit.js`: `appendAudit` (d), `moveToRotated` (g), `plainAscii`, `ruleShown`, `sanitizeForTerminal`, `upText`
 - `block.js`: `negativeLook`
 - `checks.js`: `absolutePath`, `checkCommon`, `checkHost`, `checkPort`, `checkServiceUrl`, `headerPlace`, `isObject`, `isSecretName`, `portUsed`, `sessionVariable`
 - `exec.js`: `endPrograms` (d), `run` (ga)
@@ -219,8 +222,10 @@ Only layer 2 of the plan (section 4: tests written anew) covers these, and calls
 - `paths.js`: `dropDataVolume`
 - `self.js`: `ownFile` (g)
 - `server-change.js`: `serverAddressOf` (g)
-- `session.js`: `pidGone` (g)
+- `session.js`: `bornOf` (gd), `holdsSocket`, `isProxyCommand`, `machineMark` (gd), `pidGone` (g)
 - `spans.js`: `spansOf` (g)
+- `started.js`: `endLeftovers` (a), `noted` (r), `openList` (g)
+- `text.js`: `sanitizeForTerminal`
 - `trust.js`: `applyExtraCas` (g), `hasExpired` (g), `readCaText` (gd), `readLimitedFile` (g), `trustLines` (g)
 
 ### ssh
@@ -324,7 +329,7 @@ Only layer 2 of the plan (section 4: tests written anew) covers these, and calls
 
 - `all-projects.js`: `allProjects` (r)
 - `mcp-all.js`: `serveAll` (g)
-- `mcp.js`: `answerOnStdio`, `failure`, `handleMessage` (ga), `listWatch` (g), `oneProject` (r), `serve` (g)
+- `mcp.js`: `answerOnStdio`, `failure`, `handleMessage` (ga), `listWatch` (g), `loopPass`, `oneProject` (r), `serve` (g), `stdioCall`, `stopSwitch`
 - `session-tools.js`: `fileStamp`, `readSessionTools` (h), `sessionStamp`, `toolsStamp` (d)
 - `tools.js`: `answerCall` (g), `callTool` (ga), `holdTunnel` (gr), `keepTunnel` (g), `listedTargets`, `targetState` (a)
 

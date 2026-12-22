@@ -700,7 +700,7 @@ mod tests {
         let left = "sh -c 'trap \"\" TERM; exec sleep 30' >/dev/null 2>&1 & echo $!";
         let ran = script(left, Options::new(&env)).await;
         assert_eq!((ran.exit_code, ran.cut_off), (Some(0), false));
-        assert!(gone_soon(text(&ran.stdout).trim().parse().unwrap()));
+        assert!(gone_soon(text(&ran.stdout).trim_ascii().parse().unwrap()));
         let ran = script(
             &format!("{left}; exec sleep 30"),
             Options {
@@ -711,7 +711,7 @@ mod tests {
         .await;
         assert!(ran.timed_out);
         assert_eq!(ran.signal, Some("SIGTERM"));
-        assert!(gone_soon(text(&ran.stdout).trim().parse().unwrap()));
+        assert!(gone_soon(text(&ran.stdout).trim_ascii().parse().unwrap()));
     }
 
     #[tokio::test]
@@ -882,12 +882,15 @@ mod tests {
         let group = unsafe { libc::getpgrp() }.to_string();
         let own = text(&ran.stdout);
         let mut lines = own.lines();
-        assert_eq!(lines.next().map(str::trim), Some(group.as_str()));
+        assert_eq!(lines.next().map(str::trim_ascii), Some(group.as_str()));
         if cfg!(target_os = "linux") {
             assert_eq!(lines.next(), std::fs::read_link("/proc/self/fd/2").unwrap().to_str());
         }
         let ran = script(show, Options::new(&env)).await;
-        assert_ne!(text(&ran.stdout).lines().next().map(str::trim), Some(group.as_str()));
+        assert_ne!(
+            text(&ran.stdout).lines().next().map(str::trim_ascii),
+            Some(group.as_str())
+        );
         assert_eq!(text(&ran.stderr), "asked\n");
         let bytes = run(
             "/usr/bin/printf",
@@ -948,7 +951,7 @@ mod tests {
         };
         let ran = script(below, options).await;
         assert!(ran.timed_out);
-        assert!(gone_soon(text(&ran.stdout).trim().parse().unwrap()));
+        assert!(gone_soon(text(&ran.stdout).trim_ascii().parse().unwrap()));
     }
 
     #[tokio::test]
@@ -991,7 +994,7 @@ mod tests {
         let dropped = tokio::time::timeout(Duration::from_millis(500), script(&line, Options::new(&env))).await;
         assert!(dropped.is_err());
         assert!(gone_soon(
-            std::fs::read_to_string(&file).unwrap().trim().parse().unwrap()
+            std::fs::read_to_string(&file).unwrap().trim_ascii().parse().unwrap()
         ));
     }
 }

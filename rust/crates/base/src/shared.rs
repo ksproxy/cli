@@ -103,7 +103,7 @@ fn children(value: &Value) -> Option<Box<dyn Iterator<Item = &Value> + '_>> {
 
 // The text as JSON writes it inside a string.
 fn written(text: &str) -> String {
-    let quoted = Value::from(text).to_string();
+    let quoted = js::stringify(&Value::from(text));
     quoted.get(1..quoted.len() - 1).unwrap_or_default().to_owned()
 }
 

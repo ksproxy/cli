@@ -1,6 +1,8 @@
 //! What all parts of ksproxy stand on (plans: rust, sections 2 and 3).
 
 pub mod allowlist;
+// For tests only: a crate switches it on in its dev-dependencies, so the program does not hold it.
+#[cfg(any(test, feature = "answers"))]
 pub mod answers;
 pub mod audit;
 pub mod block;

@@ -1,0 +1,18 @@
+# What Rust does otherwise than JavaScript: each with the helper to use. The `js` and `answers` modules alone allow them.
+# A serde_json::Value written with `{}` or `to_string()` has the same fault as serde_json::to_string (clippy cannot
+# name it alone): use ksp_base::js::stringify.
+disallowed-methods = [
+    { path = "serde_json::from_str", reason = "use ksp_base::js::parse: each number in one form, the keys in Node's order" },
+    { path = "serde_json::from_slice", reason = "use ksp_base::js::parse on String::from_utf8_lossy of the bytes, as Node reads a file" },
+    { path = "serde_json::from_reader", reason = "use ksp_base::js::parse" },
+    { path = "serde_json::to_string", reason = "use ksp_base::js::stringify: numbers as JavaScript prints them" },
+    { path = "serde_json::to_string_pretty", reason = "use ksp_base::js::stringify_pretty" },
+    { path = "serde_json::Map::remove", reason = "it moves the last key into the gap; JavaScript's delete keeps the order: use shift_remove" },
+    { path = "str::trim", reason = "use ksp_base::js::trim: JavaScript takes other characters for white space" },
+    { path = "str::trim_start", reason = "use ksp_base::js::trim_start" },
+    { path = "str::trim_end", reason = "use ksp_base::js::trim_end" },
+    { path = "str::trim_left", reason = "use ksp_base::js::trim_start" },
+    { path = "str::trim_right", reason = "use ksp_base::js::trim_end" },
+    { path = "str::to_lowercase", reason = "use ksp_base::js::lower" },
+    { path = "str::to_uppercase", reason = "use ksp_base::js::upper" },
+]

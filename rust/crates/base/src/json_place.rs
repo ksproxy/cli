@@ -2,6 +2,7 @@
 //! text of the file, which can hold a secret.
 
 use crate::js;
+use serde_json::Value;
 use std::collections::HashSet;
 
 /// A place in a text, both counted from 1. The column counts UTF-16 units, a tab as one.
@@ -36,7 +37,7 @@ pub fn repeated_key(text: &str, inside: &[&str]) -> Option<Repeated> {
             return;
         }
         // Two spellings of one key, with and without an escape, are the same key.
-        let Some(Ok(key)) = text.get(start..end).map(serde_json::from_str::<String>) else {
+        let Some(Ok(Value::String(key))) = text.get(start..end).map(js::parse) else {
             return;
         };
         let seen = if depth == 1 { &mut outer } else { &mut inner };
@@ -209,7 +210,7 @@ fn place_of(text: &str, index: usize) -> Place {
 mod tests {
     use super::*;
     use crate::answers;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     fn text(a: &Value) -> Result<&str, &'static str> {
         a.as_str().ok_or("not text")
