@@ -255,7 +255,7 @@ The pages of [postgres](kinds/postgres.md), [mysql](kinds/mysql.md) and [redis](
 <details>
 <summary>What is hidden, and a user with a connection string</summary>
 
-`uri` takes `password` too, when the string holds no password or you want another one. The string gives the server, the port, the user and the database. A `user` next to `uri` needs `password`, because the password in a string belongs to the user in the string. On `redis`, one source for two keys is refused next to `uri`; a `redis` entry with `host` keeps the rules of before, and hides the user name as a secret.
+`uri` takes `password` too, when the string holds no password or you want another one. The string gives the server, the port, the user and the database. A `user` next to `uri` needs `password`, because the password in a string belongs to the user in the string. On `redis`, one source for two keys is refused, with `uri` and with `host`, also when one of the two is an old field. Only old fields alone, on a `redis` entry with `host`, may name one variable for the user and the password. `redis` hides the user name as a secret.
 
 Why the user name is not hidden: a user `shop` would turn `shop_orders` into `[hidden]_orders` in a result. `ksproxy doctor` still hides it on your screen.
 
