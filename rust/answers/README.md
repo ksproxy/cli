@@ -1,6 +1,6 @@
 # Recorded answers of the Node version
 
-One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. Each line is one call of an exported function: `m` the file, `f` the function, `a` the arguments, `r` the value or `e` the error. Every line gave the same answer again in a fresh process. `REPORT.json` says for each function how many calls were kept and dropped, why others were not recorded (`args`, `async`, `result`), and holds under `half` the calls with half of a surrogate pair. `rust/tools/record.mjs` says how a value without a JSON form is written.
+One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. Each line is one call of an exported function: `m` the file, `f` the function (`default.decide`: a method of the default export of a kind, called with the object that holds it as `this`; `default.tool.auditedDetail` is one level deeper), `a` the arguments, `r` the value or `e` the error. Every line gave the same answer again in a fresh process. `REPORT.json` says for each function how many calls were kept and dropped, why others were not recorded (`args`, `async`, `result`), and holds under `half` the calls with half of a surrogate pair. `rust/tools/record.mjs` says how a value without a JSON form is written.
 
 Never edit these files. Record them again.
 
@@ -21,10 +21,10 @@ Within one line, different values stay different.
 
 | In the recording | In these files |
 | --- | --- |
-| Folders of `mkdtemp`: `/tmp/ks-sp-iCVcEB` | `/tmp/ks-sp-tmp001`, `tmp002`, ... |
+| Folders of `mkdtemp`: `/tmp/ks-sp-iCVcEB`, `cmd-lWfdQr` | `/tmp/ks-sp-tmp001`, `tmp002`, ... |
 | The copy of the tree, the home folder of the run | always `/var/tmp/ksproxy-record/...` |
 | Process ids | `10001`, ... |
-| Ports of proxies and tunnels | `40001`, ... |
+| Ports of proxies and tunnels, and others that tests pick from 10000 up (seen ports, a fake cluster's ports, `--port`) | `40001`, ... |
 | Other ports from 20000 to 60999 | `50001`, ... |
 | Inode numbers | `10001`, ... |
 | Times of the run (ISO, milliseconds, log file names, and the date and time of a log row) | `2026-01-02T03:04:00.000Z`, `1790000000000`, ...; their order stays |
@@ -38,13 +38,42 @@ Recorded from `src/` as in 0.25.0 (`b8d516c`), 5,936 tests.
 
 | | |
 | --- | --- |
-| Calls kept | 73,882 |
-| Calls dropped by the replay | 1,950 |
+| Calls kept | 155,382 |
+| Calls dropped by the replay | 15,410 |
 | Calls with half of a surrogate pair | 18 |
-| Functions with a kept answer | 556 of 744 called |
-| Size, packed | 4.4 MB (91 MB unpacked) |
+| Functions and methods with a kept answer | 764 of 998 called |
+| Size, packed | 5.7 MB (139 MB unpacked) |
 
-The tests that fail in the cloud container fail with and without the recorder (7 or 8 in each run): the IPv6 `doctor` check of `http`, the remote `http` WARN, the reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`.
+The tests that fail in the cloud container fail with and without the recorder (8 in each of the last two runs): the IPv6 `doctor` check of `http`, the remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`.
+
+## The kinds
+
+The methods of each kind are recorded from every caller, also from inside `src/`. `kept/dropped`:
+
+| Kind | `decide` | `validate` | All methods, kept |
+| --- | --- | --- | --- |
+| command | 4,850/1,531 | 567/2 | 6,279 |
+| elasticsearch | 1,762/228 | 333/0 | 2,944 |
+| http | 2,009/718 | 766/0 | 4,055 |
+| kafka | 6,644/15 | 171/15 | 7,192 |
+| kubernetes | 4,932/979 | 216/25 | 7,218 |
+| local | 5,645/2,857 | 303/10 | 6,777 |
+| mcp | 36/98 | 575/1 | 1,460 |
+| mongodb | 4,743/35 | 145/0 | 5,234 |
+| mysql | 8,322/1,491 | 384/16 | 9,513 |
+| postgres | 7,396/1,924 | 485/22 | 9,013 |
+| rabbitmq | 980/113 | 317/0 | 1,924 |
+| redis | 3,687/132 | 177/0 | 4,501 |
+| sqlite | 4,663/1,367 | 284/0 | 5,338 |
+| ssh | 7,452/1,741 | 425/5 | 10,051 |
+
+Why calls of a method are dropped:
+
+- The rule tester was marking: a module-wide switch in `allowlist.js` adds `trace` to a decision. The same call without marking is kept as its own line.
+- `local`, `command` and `kubernetes` look at files and folders (the paths of a rule, ksproxy's own files, `--from-file`), and those are gone at replay.
+- A `regex(...)` rule that ran out of its time limit in the test may be in time in the replay.
+
+All 98 dropped `decide` calls of `mcp` are of the first kind.
 
 ## What still differs between two recordings
 
@@ -56,35 +85,37 @@ Compared with `diff -r` after two whole runs. All other files were the same byte
 | `token.jsonl.gz` | 3 of 21 | random tokens and their hashes |
 | `trust.jsonl.gz` | 3 of 18 | the test makes new certificates |
 | `kinds.mcp.browser-login.jsonl.gz` | 3 of 6 | random PKCE verifier |
-| `kinds.shared.jsonl.gz` | 2 of 48 | the test makes new secret values |
-| `REPORT.json` | one count | `web/data.js readProjects` dropped 127 or 126 calls; how often it runs depends on timing |
-
-Counts of kept and dropped calls can differ by a few from run to run for such reasons.
+| `kinds.shared.jsonl.gz` | 2 of 48 | random secret values |
+| `kinds.mcp.index.jsonl.gz` | 3 of 1,466 | random secret values; a URL with a random port inside base64 |
+| `kinds.redis.index.jsonl.gz` | 2 of 4,508 | a URL with a random port inside base64 |
+| `kinds.ssh.index.jsonl.gz` | 3 of 10,051 | the same, and one `validate` call more or less (timing) |
+| `kinds.kubernetes.index.jsonl.gz` | 39 of 7,218 | random UUIDs in `scrubText`; two lines with a port written `--port=N`; one `validate` call more or less |
+| `REPORT.json` | a few counts | how often `audit.js readAuditEntries`, `vault.js itemFile` and `validate` of `kubernetes` and `ssh` run depends on timing |
 
 ## Functions that lost more calls than they kept
 
 `kept/dropped`. A Rust port of these is checked less than the counts suggest.
 
-`audit.js appendAudit` 1/129, `audit.js readAuditEntries` 1/121, `audit.js rotateAudit` 1/2, `audit.js rotatedLogs` 3/12, `exec.js programsBelow` 2/5, `inventory-access.js checkAccess` 1/2, `inventory.js credentialVariables` 2/27, `inventory.js loadInventory` 2/104, `inventory.js referencesOf` 1/3, `inventory.js routeKeyFiles` 1/24, `inventory.js tunnelRoute` 2/200, `kinds/command/index.js resolveProgram` 9/13, `kinds/engines/command.js workRoot` 1/2, `kinds/engines/file-roots.js fileRootsRefusal` 47/116, `kinds/local/folder.js reviewProblem` 2/52, `listen-status.js listenerLines` 1/6, `mcp.js inventoryForTools` 1/2, `mcp.js listedTools` 3/6, `paths.js expandHome` 1/2, `paths.js stateDir` 16/19, `portforward.js forwardCluster` 1/12, `portforward.js forwardOfTarget` 1/132, `portforward.js forwardWarnings` 1/2, `portforward.js forwardsOf` 1/26, `portforward.js newClusters` 1/5, `projects.js everySecretFile` 1/55, `projects.js liveSessions` 1/3, `projects.js otherInventories` 2/58, `projects.js projectNames` 1/8, `projects.js usedPorts` 2/11, `rules-history.js historyRecords` 1/5, `rules-history.js latestRules` 1/3, `rules-history.js ruleTextAt` 6/14, `secret-file.js leftSecretFiles` 1/4, `session.js commandLine` 1/9, `session.js processStartTime` 1/3, `start.js routesOf` 1/2, `token.js checkToken` 1/2, `trust.js readExtraCas` 1/16, `vault.js listItems` 6/30, `vault.js readItem` 15/26, `vault.js seal` 6/20, `web/data.js readProjects` 1/127, `web/data.js writtenOf` 2/24, `web/page-process.js pageFiles` 1/2, `web/project-lines.js secretsLineOf` 2/3, `web/read.js sessionForwards` 1/4
+`audit.js appendAudit` 1/129, `audit.js readAuditEntries` 1/120, `audit.js rotateAudit` 1/2, `audit.js rotatedLogs` 3/12, `exec.js programsBelow` 2/5, `inventory-access.js checkAccess` 1/2, `inventory.js credentialVariables` 2/27, `inventory.js loadInventory` 2/104, `inventory.js referencesOf` 1/3, `inventory.js routeKeyFiles` 1/24, `inventory.js tunnelRoute` 2/200, `kinds/command/index.js resolveProgram` 9/13, `kinds/engines/command.js workRoot` 1/2, `kinds/engines/file-roots.js fileRootsRefusal` 47/116, `kinds/kafka/index.js default.forCheck` 3/8, `kinds/kafka/index.js default.open` 10/12, `kinds/kubernetes/index.js default.freeSample` 1/4, `kinds/local/folder.js reviewProblem` 2/52, `kinds/local/index.js default.doctor` 2/4, `kinds/mcp/index.js default.decide` 36/98, `listen-status.js listenerLines` 1/6, `mcp.js inventoryForTools` 1/2, `mcp.js listedTools` 3/6, `paths.js expandHome` 1/2, `paths.js stateDir` 16/19, `portforward.js forwardCluster` 1/12, `portforward.js forwardOfTarget` 1/132, `portforward.js forwardWarnings` 1/2, `portforward.js forwardsOf` 1/26, `portforward.js newClusters` 1/5, `projects.js everySecretFile` 1/55, `projects.js liveSessions` 1/3, `projects.js otherInventories` 2/58, `projects.js projectNames` 1/8, `projects.js usedPorts` 2/11, `rules-history.js historyRecords` 1/5, `rules-history.js latestRules` 1/3, `rules-history.js ruleTextAt` 6/14, `secret-file.js leftSecretFiles` 1/4, `session.js commandLine` 1/9, `start.js routesOf` 1/2, `token.js checkToken` 1/2, `trust.js readExtraCas` 1/16, `vault.js listItems` 6/30, `vault.js readItem` 15/26, `vault.js seal` 6/20, `web/data.js readProjects` 1/126, `web/data.js writtenOf` 2/24, `web/page-process.js pageFiles` 1/2, `web/project-lines.js secretsLineOf` 2/3, `web/read.js sessionForwards` 1/4
 
 ## What is not covered here
 
 Only layer 2 of the plan (section 4: tests written anew) covers these.
 
-- Every method of a default export, such as `decide`, `validate`, `open` of a kind: the recorder wraps named exports only. They are in none of the counts below.
-- The exported functions below. Letters: `a` async, `g` an argument has no JSON form, `r` the result has none, `d` every call gave another answer in the replay, `h` half of a surrogate pair. No letter: no test calls it from outside `src/`, or it is exported again with `export { }` and not wrapped.
-- Calls from one module of `src/` to another, and more than 3,000 different calls of one function in one test file.
+- The functions and methods below. Letters: `a` async, `g` an argument has no JSON form, `r` the result has none, `d` every call gave another answer in the replay, `h` half of a surrogate pair. No letter: no test calls it (for a function: from outside `src/`), or it is exported again with `export { }` and not wrapped.
+- Calls from one module of `src/` to another, but for the methods of the kinds.
+- More than 3,000 different calls of one function in one test file.
 
 | Part | Exported | With a kept answer | Called, none kept | Not called |
 | --- | --- | --- | --- | --- |
 | trunk | 263 | 202 (77%) | 25 | 36 |
-| ssh | 62 | 35 (56%) | 16 | 11 |
-| kube | 43 | 17 (40%) | 16 | 10 |
-| http | 17 | 7 (41%) | 1 | 9 |
-| sql | 60 | 42 (70%) | 3 | 15 |
-| data | 26 | 20 (77%) | 1 | 5 |
-| mcpkind | 57 | 34 (60%) | 14 | 9 |
-| local | 9 | 6 (67%) | 0 | 3 |
+| ssh | 84 | 52 (62%) | 21 | 11 |
+| kube | 69 | 37 (54%) | 22 | 10 |
+| http | 75 | 57 (76%) | 7 | 11 |
+| sql | 111 | 81 (73%) | 13 | 17 |
+| data | 88 | 73 (83%) | 10 | 5 |
+| mcpkind | 80 | 49 (61%) | 22 | 9 |
+| local | 25 | 20 (80%) | 2 | 3 |
 | secrets | 32 | 16 (50%) | 12 | 4 |
 | inventory | 63 | 39 (62%) | 12 | 12 |
 | wire | 49 | 22 (45%) | 16 | 11 |
@@ -94,7 +125,7 @@ Only layer 2 of the plan (section 4: tests written anew) covers these.
 | screen | 17 | 13 (76%) | 4 | 0 |
 | web | 63 | 39 (62%) | 13 | 11 |
 | root | 9 | 5 (56%) | 4 | 0 |
-| **all** | 904 | 556 (62%) | 188 | 160 |
+| **all** | 1162 | 764 (66%) | 234 | 164 |
 
 ### trunk
 
@@ -124,7 +155,7 @@ Only layer 2 of the plan (section 4: tests written anew) covers these.
 - `kinds/engines/tunnel.js`: `checkTo`, `join`, `openListener` (g), `openStream` (r), `sharedMasters` (gr)
 - `kinds/ssh/askpass.js`: `afterItGotText`, `askpassServer` (a), `endText`, `refusedText`, `terminalQuestion` (gr)
 - `kinds/ssh/connection-words.js`: `connectionMask` (r)
-- `kinds/ssh/index.js`: `checkPasswordEnv`, `sshConnection`
+- `kinds/ssh/index.js`: `checkPasswordEnv`, `default.close` (a), `default.doctor` (ga), `default.open` (ga), `default.reapStale` (a), `default.state` (a), `sshConnection`
 - `kinds/ssh/init.js`: `checkInitList`, `checkInitRuns` (ga)
 - `kinds/ssh/login-texts.js`: `afterItGotText`, `endText`
 - `kinds/ssh/master.js`: `checkMaster` (a), `closeMaster` (a), `closeStaleSockets` (a), `openMaster` (ga), `stopMaster` (g)
@@ -136,30 +167,34 @@ Only layer 2 of the plan (section 4: tests written anew) covers these.
 - `kinds/engines/pod-stream.js`: `apiGet` (ga), `clientFrame` (d), `findPod` (a), `frameReader` (r), `podStream` (gr)
 - `kinds/kubernetes/cluster.js`: `argsRefusal`, `blockRuleWarnings`, `closeCluster` (ga), `killProxy`, `kubeReach`, `lockWarnings`, `openCluster` (a), `portHeld` (a), `portListening` (ga), `probeVersion` (a), `reapStaleProxies` (ga), `tunnelPortInUse`, `versionCheck`
 - `kinds/kubernetes/forward.js`: `closeForwardProxy` (ga), `forwardHealth` (g), `openForwardProxy` (ga)
-- `kinds/kubernetes/index.js`: `checkKubeconfigPath`, `kubeConnection`
+- `kinds/kubernetes/index.js`: `checkKubeconfigPath`, `default.close` (g), `default.doctor` (ga), `default.onCloseTimeout` (g), `default.open` (ga), `default.reapStale` (a), `default.state` (ga), `kubeConnection`
 - `kinds/kubernetes/routes.js`: `clusterForwards` (g), `routeAsks`, `routeMasters` (gr)
 
 ### http
 
-- `kinds/elasticsearch/index.js`: `fixedRefusal`
+- `kinds/elasticsearch/index.js`: `default.doctor` (g), `default.perform` (g), `fixedRefusal`
 - `kinds/engines/http-block.js`: `blockField`, `blockLines`, `checkHttpBlock`
 - `kinds/engines/http-service.js`: `httpServiceKind`, `plainSegment`
-- `kinds/http/index.js`: `OVERRIDE_ENDINGS`, `endingsNote`
+- `kinds/http/index.js`: `OVERRIDE_ENDINGS`, `default.doctor` (ga), `default.perform` (g), `endingsNote`
 - `kinds/http/reach.js`: `hostAnswers` (g)
-- `kinds/rabbitmq/index.js`: `fixedRefusal`
+- `kinds/rabbitmq/index.js`: `default.doctor` (g), `default.downMessage`, `default.perform` (g), `default.valueProblem`, `fixedRefusal`
 
 ### sql
 
 - `kinds/engines/sql-connection.js`: `namedAddress`, `withConnection` (g)
 - `kinds/engines/sql-service.js`: `blockedLine`, `checkReadOnly`, `checkSqlAllow`, `decideStatement`, `sqlServiceKind`, `statementFieldWarnings`
 - `kinds/engines/sql.js`: `calledFunctions`, `sqlBlockRuleWarnings`, `sqliteNameAt`, `valueLength`, `widePattern`, `withFirst`
-- `kinds/mysql/index.js`: `clientFamily` (g)
-- `kinds/sqlite/index.js`: `checkFile`, `dotCommandLine`, `versionProblem` (g)
+- `kinds/mysql/index.js`: `clientFamily` (g), `default.doctor` (g), `default.downMessage`, `default.open` (ga), `default.perform` (ga), `default.valueProblem`
+- `kinds/postgres/index.js`: `default.doctor` (g), `default.open` (ga), `default.perform` (g)
+- `kinds/sqlite/index.js`: `checkFile`, `default.doctor` (g), `default.open` (g), `default.perform` (ga), `default.probe` (a), `dotCommandLine`, `versionProblem` (g)
 
 ### data
 
-- `kinds/command/index.js`: `checkProgram`, `refusedName`, `withArgv`
+- `kinds/command/index.js`: `checkProgram`, `default.perform` (ga), `default.reapStale` (a), `refusedName`, `withArgv`
+- `kinds/kafka/index.js`: `default.doctor` (g), `default.perform` (g)
+- `kinds/mongodb/index.js`: `default.doctor` (g), `default.open` (ga), `default.perform` (g)
 - `kinds/redis/connection.js`: `redisConnection` (g), `withUri`
+- `kinds/redis/index.js`: `default.doctor` (g), `default.perform` (g)
 - `kinds/redis/words.js`: `regexRuleNeeds`
 
 ### mcpkind
@@ -170,6 +205,7 @@ Only layer 2 of the plan (section 4: tests written anew) covers these.
 - `kinds/mcp/browser-login.js`: `browserLogin` (g), `listenForAnswer` (a), `newState` (d), `pkcePair` (d), `readTokens` (g)
 - `kinds/mcp/discover.js`: `discover` (ga)
 - `kinds/mcp/export.js`: `fitTools`, `isDuplicate` (g), `toolsFileText` (g)
+- `kinds/mcp/index.js`: `default.close` (g), `default.doctor` (g), `default.downMessage` (g), `default.hiddenNow` (g), `default.open` (ga), `default.perform` (g), `default.probe` (g), `default.refusedReason` (g)
 - `kinds/mcp/login.js`: `openLogin` (g), `withLoginLock` (g)
 - `kinds/mcp/oauth-client.js`: `clientIdFor` (g)
 - `kinds/mcp/oauth-http.js`: `askJson` (ga)
@@ -177,6 +213,7 @@ Only layer 2 of the plan (section 4: tests written anew) covers these.
 
 ### local
 
+- `kinds/local/index.js`: `default.open` (gd), `default.state` (a)
 - `kinds/local/scope.js`: `listedPathsProblem`, `optionProblem`, `programsProblem`
 
 ### secrets
