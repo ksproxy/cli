@@ -293,3 +293,80 @@ fn a_body_prints_no_text_with_debug() {
     let shown = format!("{:?}", body("SHOWN"));
     assert!(!shown.contains("SHOWN") && shown.contains("***"), "{shown}");
 }
+
+// Review: members that give nothing must cost something, or a few thousand bytes keep the reader busy.
+#[test]
+fn millions_of_empty_members_are_stopped_soon() {
+    let inner = gz(b"").repeat(1 << 20);
+    let data = zlib(&inner);
+    let started = std::time::Instant::now();
+    assert_eq!(read_in("gzip,deflate", &data, 256 * 1024, 16 * 1024), broken(""));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    // A few members are no work at all.
+    let few = [gz(b"").repeat(100), gz(b"after")].concat();
+    assert_eq!(read("gzip", &few), body("after"));
+}
+
+/// A stored block of `before` letters and then a match of 3 bytes from `distance` back, which ends the stream.
+fn far_after(before: u16, distance: u16) -> Vec<u8> {
+    let mut out = vec![0];
+    out.extend_from_slice(&before.to_le_bytes());
+    out.extend_from_slice(&(!before).to_le_bytes());
+    out.extend(std::iter::repeat_n(b'a', usize::from(before)));
+    // The bits of a fixed block, the first one lowest: a Huffman code from its highest bit, extra bits from the lowest.
+    let mut bits = Vec::new();
+    let mut plain = |value: u32, count: u32| bits.extend((0..count).map(|i| value >> i & 1));
+    plain(1, 1);
+    plain(1, 2);
+    let mut code = |value: u32, count: u32| (0..count).rev().for_each(|i| plain(value >> i & 1, 1));
+    code(1, 7);
+    // Distance code 26 starts at 8193 and takes 12 more bits.
+    code(26, 5);
+    plain(u32::from(distance) - 8193, 12);
+    plain(0, 7);
+    out.extend(
+        bits.chunks(8)
+            .map(|byte| byte.iter().enumerate().fold(0u8, |n, (i, &b)| n | (b as u8) << i)),
+    );
+    out
+}
+
+// Review: damage in the last part of a stream is seen, whatever the pieces it came in.
+#[test]
+fn a_distance_before_the_start_is_seen_at_the_end_of_a_stream_too() {
+    let data = far_after(2000, 10_000);
+    for size in [1, 100, 512, usize::MAX] {
+        assert!(read_in("deflate", &data, 1 << 20, size).failed, "raw {size}");
+    }
+    // The same where the reply stops before the stream says that it ended.
+    let cut = &data[..data.len() - 1];
+    for size in [1, 100, usize::MAX] {
+        assert!(read_in("deflate", cut, 1 << 20, size).failed, "cut {size}");
+    }
+    let gzip = [&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3][..], &data].concat();
+    for size in [100, usize::MAX] {
+        assert!(read_in("gzip", &gzip, 1 << 20, size).failed, "gzip {size}");
+    }
+}
+
+// Review: the check sum of a gzip member is compared as soon as it is there.
+#[test]
+fn a_wrong_check_sum_is_seen_before_the_length_has_come() {
+    let whole = gz(b"one");
+    let cut = &whole[..whole.len() - 4];
+    assert_eq!(read("gzip", cut), body("one"));
+    let mut wrong = cut.to_vec();
+    *wrong.last_mut().unwrap() ^= 1;
+    assert_eq!(read("gzip", &wrong), broken(""));
+    assert!(read_in("gzip", &wrong, 100, 1).failed);
+}
+
+#[test]
+fn a_reply_that_stops_before_a_stream_gave_anything_is_no_error() {
+    assert_eq!(read("deflate", &zlib(b"one")[..2]), body(""));
+    assert_eq!(read("gzip", &gz(b"one")[..10]), body(""));
+}

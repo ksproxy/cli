@@ -65,6 +65,11 @@ impl Meter<'_> {
 /// One decoder of the chain. It takes all of what it is given and hands what that decodes to to the next one.
 trait Stage: Send {
     fn write(&mut self, data: &[u8], meter: &mut Meter<'_>) -> io::Result<()>;
+
+    /// The reply is over: what was not looked at yet is looked at, here and in the stages behind this one.
+    fn end(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 impl Stage for Kept {
@@ -103,6 +108,9 @@ struct Start {
     /// How much must be held before it is looked at again.
     next: usize,
     done: bool,
+    /// The second inflate and its output, kept for the streams that follow: a gzip reply can have very many.
+    z: Option<Decompress>,
+    out: Vec<u8>,
 }
 
 impl Start {
@@ -111,17 +119,25 @@ impl Start {
             held: Vec::new(),
             next: 0,
             done: false,
+            z: None,
+            out: Vec::new(),
         }
     }
 
-    fn look(&mut self, data: &[u8], zlib: bool) -> io::Result<()> {
+    fn reset(&mut self) {
+        self.held.clear();
+        (self.next, self.done) = (0, false);
+    }
+
+    /// `data` is what the stream took just now. With `last` there is no later look: the stream or the reply is over.
+    fn look(&mut self, data: &[u8], zlib: bool, last: bool) -> io::Result<()> {
         if self.done {
             return Ok(());
         }
         let room = START_KEPT - self.held.len();
         self.held.extend_from_slice(&data[..data.len().min(room)]);
         let full = self.held.len() == START_KEPT;
-        if self.held.len() < self.next && !full {
+        if self.held.len() < self.next && !full && !last {
             return Ok(());
         }
         // Every time while it is small, then each time it grew by a quarter.
@@ -130,15 +146,13 @@ impl Start {
         } else {
             self.held.len() + self.held.len() / 4
         };
-        let mut z = Decompress::new(zlib);
-        let mut out = vec![0; 2 * WINDOW];
+        let z = self.z.get_or_insert_with(|| Decompress::new(zlib));
+        z.reset(zlib);
+        self.out.resize(2 * WINDOW, 0);
         let status = z
-            .decompress(&self.held, &mut out, FlushDecompress::Finish)
+            .decompress(&self.held, &mut self.out, FlushDecompress::Finish)
             .map_err(|_| not_valid())?;
-        self.done = full || status == Status::StreamEnd || z.total_out() >= WINDOW as u64;
-        if self.done {
-            self.held = Vec::new();
-        }
+        self.done = full || last || status == Status::StreamEnd || z.total_out() >= WINDOW as u64;
         Ok(())
     }
 }
@@ -148,6 +162,7 @@ struct Stream {
     z: Decompress,
     zlib: bool,
     start: Start,
+    piece: Vec<u8>,
 }
 
 impl Stream {
@@ -156,31 +171,56 @@ impl Stream {
             z: Decompress::new(zlib),
             zlib,
             start: Start::new(),
+            piece: Vec::new(),
         }
+    }
+
+    /// Ready for another stream, with the same memory.
+    fn reset(&mut self) {
+        self.z.reset(self.zlib);
+        self.start.reset();
+    }
+
+    /// The reply ends inside this stream.
+    fn end(&mut self) -> io::Result<()> {
+        // A stream that gave nothing has no distance to be wrong.
+        if self.z.total_out() == 0 {
+            return Ok(());
+        }
+        self.start.look(&[], self.zlib, true)
     }
 
     /// Inflates `data` into `next`, in pieces, so that a bomb is stopped at the limit. The number of bytes taken when
     /// the stream ended inside `data`, else `None`.
     fn inflate(&mut self, data: &[u8], next: &mut dyn Stage, meter: &mut Meter<'_>) -> io::Result<Option<usize>> {
-        let mut piece = vec![0; WINDOW];
+        self.piece.resize(WINDOW, 0);
         let mut taken = 0;
         loop {
             let input = &data[taken..data.len().min(taken + STEP)];
-            self.start.look(input, self.zlib)?;
             let (before_in, before_out) = (self.z.total_in(), self.z.total_out());
             let status = self
                 .z
-                .decompress(input, &mut piece, FlushDecompress::None)
+                .decompress(input, &mut self.piece, FlushDecompress::None)
                 .map_err(|_| not_valid())?;
             let used = usize::try_from(self.z.total_in() - before_in).map_err(|_| not_valid())?;
             let made = usize::try_from(self.z.total_out() - before_out).map_err(|_| not_valid())?;
             taken += used;
+            let ended = status == Status::StreamEnd;
+            // Before what was made goes on: a damaged start fails the piece that shows it.
+            if self.z.total_out() > 0 {
+                self.start.look(&input[..used], self.zlib, ended)?;
+            } else if !ended {
+                // Nothing made yet: kept, to be looked at with what follows.
+                self.start
+                    .held
+                    .extend_from_slice(&input[..used.min(START_KEPT - self.start.held.len())]);
+            }
             meter.spend(made)?;
-            next.write(&piece[..made], meter)?;
-            if status == Status::StreamEnd {
+            next.write(&self.piece[..made], meter)?;
+            if ended {
                 return Ok(Some(taken));
             }
-            if (taken == data.len() && made < piece.len()) || (used == 0 && made == 0) {
+            if (taken == data.len() && made < self.piece.len()) || (used == 0 && made == 0) {
                 return Ok(None);
             }
         }
@@ -205,6 +245,13 @@ impl Stage for Inflate {
         let stream = self.stream.get_or_insert_with(|| Stream::new(first & 15 == 8));
         self.ended = stream.inflate(data, self.next.as_mut(), meter)?.is_some();
         Ok(())
+    }
+
+    fn end(&mut self) -> io::Result<()> {
+        if let Some(stream) = self.stream.as_mut().filter(|_| !self.ended) {
+            stream.end()?;
+        }
+        self.next.end()
     }
 }
 
@@ -334,7 +381,7 @@ impl Header {
 
 enum Gzip {
     Header(Header),
-    Body(Box<Stream>, Crc),
+    Body(Crc),
     /// The check sum and the length that the trailer must hold.
     Trailer(Vec<u8>, u32, u32),
     /// A member ended: another may follow. As Node does, zero bytes and all after them are left.
@@ -342,8 +389,13 @@ enum Gzip {
     Left,
 }
 
+/// What one member costs, beside what it gives: an empty one is work too.
+const MEMBER_COST: usize = 256;
+
 struct Gunzip {
     state: Gzip,
+    /// One for all members.
+    stream: Box<Stream>,
     next: Box<dyn Stage>,
 }
 
@@ -358,15 +410,17 @@ impl Stage for Gunzip {
                     };
                     data = rest;
                     if header.byte(byte)? {
-                        self.state = Gzip::Body(Box::new(Stream::new(false)), Crc::new());
+                        meter.spend(MEMBER_COST)?;
+                        self.stream.reset();
+                        self.state = Gzip::Body(Crc::new());
                     }
                 }
-                Gzip::Body(stream, crc) => {
+                Gzip::Body(crc) => {
                     let mut checked = Checked {
                         crc,
                         next: self.next.as_mut(),
                     };
-                    let Some(taken) = stream.inflate(data, &mut checked, meter)? else {
+                    let Some(taken) = self.stream.inflate(data, &mut checked, meter)? else {
                         return Ok(());
                     };
                     data = &data[taken..];
@@ -376,9 +430,12 @@ impl Stage for Gunzip {
                     let take = (8 - held.len()).min(data.len());
                     held.extend_from_slice(&data[..take]);
                     data = &data[take..];
+                    // The check sum is compared as soon as it is there, as Node does, then the length.
+                    if held.len() >= 4 && held[..4] != sum.to_le_bytes() {
+                        return Err(not_valid());
+                    }
                     if held.len() == 8 {
-                        let want = [sum.to_le_bytes(), amount.to_le_bytes()].concat();
-                        if *held != want {
+                        if held[4..] != amount.to_le_bytes() {
                             return Err(not_valid());
                         }
                         self.state = Gzip::After(Vec::new());
@@ -403,6 +460,13 @@ impl Stage for Gunzip {
             }
         }
         Ok(())
+    }
+
+    fn end(&mut self) -> io::Result<()> {
+        if matches!(self.state, Gzip::Body(_)) {
+            self.stream.end()?;
+        }
+        self.next.end()
     }
 }
 
@@ -454,6 +518,7 @@ impl BodyReader {
                 first = match name {
                     "gzip" | "x-gzip" => Box::new(Gunzip {
                         state: Gzip::Header(Header::new()),
+                        stream: Box::new(Stream::new(false)),
                         next: first,
                     }),
                     "deflate" => Box::new(Inflate {
@@ -503,7 +568,10 @@ impl BodyReader {
 
     /// The text of what was read. The decoders are not asked for the end of their input, so a reply that stops too early
     /// is no error.
-    pub fn finish(self) -> Body {
+    pub fn finish(mut self) -> Body {
+        if !self.failed && !self.kept.sink().over && self.first.end().is_err() {
+            self.failed = true;
+        }
         let sink = self.kept.sink();
         Body {
             text: String::from_utf8_lossy(&sink.bytes).into_owned(),

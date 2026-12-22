@@ -33,7 +33,7 @@ An argument or a path that holds the byte 0 cannot be handed to a program. Node 
 ## A damaged or strange compressed reply
 
 - A gzip reply whose later member has another method than deflate, or that is one wrong byte alone: Rust says `the reply was cut off`, Node gives the text. Example: the single byte `x` under `content-encoding: gzip`.
-- The work of one reply is limited: all layers of its encodings together may make 64 times the output limit and 1 MB. Past that it is `the reply was cut off`. Node has no such limit and can work for seconds on a few thousand bytes that give no text.
+- The work of one reply is limited: all layers of its encodings together may make 64 times the output limit and 1 MB, and each member of a gzip reply counts as 256 bytes beside what it gives. Past that it is `the reply was cut off`. Node has no such limit and can work for seconds on a few thousand bytes that give no text.
 ## A home folder that is set but empty
 
 With `HOME=` (set, empty) Node takes it, so that `~/.ksproxy` is a folder under the working one. Rust takes the home folder of the user's entry in the system instead.

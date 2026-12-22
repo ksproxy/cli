@@ -141,6 +141,7 @@ The cases that need the request itself wait for `send`.
 | http-transport | a body that does not decode is cut off | `a_body_that_does_not_decode_is_cut_off`, `what_follows_a_stream_is_read_as_node_reads_it` |
 | http-transport | the limit counts decoded bytes; a bomb | `the_limit_counts_decoded_bytes_and_stops_a_bomb` |
 | review | a header with a very long name; work without output and a call that is ended; a distance before the start; `{:?}` of a body | `a_header_with_a_very_long_name_takes_no_time_and_no_memory`, `a_reply_that_is_all_work_is_stopped_and_so_is_a_call_that_is_ended`, `a_distance_that_points_before_the_start_is_cut_off`, `a_body_prints_no_text_with_debug` |
+| review | very many empty gzip members; damage in the last part of a stream; a check sum before the length | `millions_of_empty_members_are_stopped_soon`, `a_distance_before_the_start_is_seen_at_the_end_of_a_stream_too`, `a_wrong_check_sum_is_seen_before_the_length_has_come` |
 | http-transport | br, zstd | waits (brotli-decompressor, ruzstd) |
 
 ## http, the TCP connection (net.connect of Node, autoSelectFamily)
@@ -159,6 +160,7 @@ The cases that need the request itself wait for `send`.
 | What | State |
 | --- | --- |
 | `http::tls::connect` fails every TLS connection. It must not ship so | open: waits for `rustls` |
+| A reply with more than 5 content codings is refused as `the service could not be reached`, as Node does: in `send`, which reads the header before it makes a `BodyReader` | open: waits for `send` |
 
 ## http, the reason of a request that got no reply (test/http-transport.test.js)
 
