@@ -138,11 +138,10 @@ impl Statement<'_> {
     }
 }
 
-/// The word before the name that the bracket at `open` follows, NAME ( or SCHEMA . NAME (, and its place.
-fn name_lead<'a>(words: &Words<'a>, open: usize) -> (Option<&'a str>, Option<usize>) {
+/// The word before the name that the bracket at `open` follows, NAME ( or SCHEMA . NAME (.
+fn name_lead<'a>(words: &Words<'a>, open: usize) -> Option<&'a str> {
     let back = if words.before(open, 2) == Some(".") { 4 } else { 2 };
-    let at = open.checked_sub(back);
-    (at.and_then(|at| words.get(at)), at)
+    words.before(open, back)
 }
 
 /// What the bracket opened at `open` holds, by the words before it.
@@ -174,12 +173,17 @@ fn group_kind(words: &Words, open: usize, frame: &Frame, statement: &Statement) 
     if before == Some("over") || (before == Some("as") && frame.clause == Some("window")) {
         return Kind::Window;
     }
-    let (lead, lead_at) = name_lead(words, open);
+    let lead = name_lead(words, open);
     if one_of(lead, &["into", "references", "with", "recursive"]) || (lead == Some(",") && frame.clause == Some("with"))
     {
         return Kind::Names;
     }
-    if lead == Some("as") && lead_at.is_some_and(|at| name_lead(words, at).0 == Some("into")) {
+    // Two words before this bracket, not before the AS: as the JavaScript looks.
+    if lead == Some("as")
+        && open
+            .checked_sub(2)
+            .is_some_and(|at| name_lead(words, at) == Some("into"))
+    {
         return Kind::Names;
     }
     if lead == Some("view") || (lead == Some("exists") && statement.object == Some("view")) {

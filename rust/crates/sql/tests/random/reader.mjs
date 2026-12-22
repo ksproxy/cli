@@ -5,6 +5,7 @@
 // COUNT statements for each of the three dialects, and beside them rules against their words and patterns for the
 // warnings. A line is [function, arguments as JSON texts, answer as a JSON text].
 import { once } from 'node:events';
+import { isRegexRule, regexSource } from '../../../../../src/allowlist.js';
 import {
   matchSqlWords, namedStatementWords, patternCapitals, patternNumberName, readStatement, splitRule, sqlBlockRuleWarnings,
   sqlRuleWarnings, statementTokens, widePattern, wordStarts,
@@ -77,6 +78,9 @@ const TEMPLATES = [
   'vacuum $ into $',
   'attach database $ as $',
   'delete from $ where exists ( select $ ) order by $ limit $ , $',
+  'insert into $ as $ . $ ( $ ) values ( $ )',
+  'insert into $ . $ as $ . $ ( $ , $ ) select $',
+  '$ into $ as $ ( $ ) as ( $ )',
 ];
 const SLOTS = ["'a'", "'b'", "'c d'", 't', 'a', '"q"', '`n`', '[c]', '1', 'null', 'like', 'by', 'rows', 'range', 'groups',
   'offset', 'match', 'glob', 'regexp', 'with', 'window', 'over', 'as', 'not', 'from', 'set', 'key', 'distinct', 'recursive',
@@ -143,6 +147,15 @@ function raw(value) {
   return JSON.stringify(value);
 }
 
+function compiles(source) {
+  try {
+    RegExp(source);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let pending = [];
 function add(f, args, run) {
   let answer;
@@ -172,8 +185,11 @@ for (let n = 0; n < Number(countText); n += 1) {
       const rule = chance(0.5) ? statement(d) : ruleFor((words ?? ['select', '*']));
       add('splitRule', [rule, d], () => splitRule(rule, d));
       add('statementTokens', [rule, d], () => statementTokens(rule, d));
-      add('sqlRuleWarnings', [[rule], d], () => sqlRuleWarnings([rule], d));
-      add('sqlBlockRuleWarnings', [[rule], d], () => sqlBlockRuleWarnings([rule], d));
+      // The warnings are of rules that the inventory took: a pattern that compiles.
+      if (!isRegexRule(rule) || compiles(regexSource(rule))) {
+        add('sqlRuleWarnings', [[rule], d], () => sqlRuleWarnings([rule], d));
+        add('sqlBlockRuleWarnings', [[rule], d], () => sqlBlockRuleWarnings([rule], d));
+      }
       if (words !== undefined) {
         const split = [];
         try {

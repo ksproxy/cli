@@ -274,14 +274,6 @@ pub struct Judgement {
     pub passed: Vec<Finding>,
 }
 
-/// Whether the finding with this reason tests a word that the statement does not have.
-fn stands_past(found: &[Finding], reason: &str, words: usize) -> bool {
-    let past = |at: &i64| usize::try_from(*at).is_ok_and(|at| at >= words);
-    found
-        .iter()
-        .any(|finding| finding.reason == reason && finding.at.iter().any(past))
-}
-
 /// The decision of a SQL kind on the words of a statement, after its reader: for each rule that matches, and for each way
 /// of matching it, the findings of the kind's fixed lists that the way does not pass, then read-only, where `writing`
 /// gives the word that writes. A way that names every word a finding tests passes it.
@@ -325,14 +317,6 @@ pub fn decide_statement(
     let decision = match broken.into_inner() {
         Some(error) => thrown(error.message, error.short),
         None => decision,
-    };
-    let decision = match &decision {
-        // The JavaScript throws while it marks a refusal that stands on a word after the last one.
-        Decision::Refused(refused) if refused.trace.is_some() && stands_past(found, &refused.reason, words.len()) => {
-            let text = "Cannot read properties of undefined (reading 'length')".to_owned();
-            thrown(text.clone(), text)
-        }
-        _ => decision,
     };
     let passed = if decision.is_allowed() {
         passed.into_inner()

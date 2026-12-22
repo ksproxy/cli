@@ -122,11 +122,15 @@ pub fn check_kind(kind: &dyn Kind, module: &str) {
         if let Some(node) = node_gives_up(&a[0], &a[1], &decided) {
             return Ok(node);
         }
-        // What the JavaScript throws, the port gives as the reason of a refusal.
-        match decided["reason"].as_str() {
-            Some(text) if text.starts_with("Cannot read properties") => Err(Thrown::from(text)),
-            _ => Ok(decided),
+        // A difference of DIFFERENCES.md: where a refusal stands on a word after the last one, the JavaScript throws
+        // while it marks, and the port refuses without that mark.
+        let ends = a[1]
+            .as_str()
+            .is_some_and(|s| s.ends_with(" to") || s.ends_with(" from"));
+        if marking && ends && decided["short"] == "copy with a file or program" {
+            return Err(Thrown::from("Cannot read properties of undefined (reading 'length')"));
         }
+        Ok(decided)
     });
     check("agentSection", &|a| Ok(kind.agent_section(&object(&a[0])).into()));
     check("downMessage", &|_| {
