@@ -19,12 +19,14 @@ export function readSession(dir) {
   }
 }
 
+// TZ: ps and Date.parse would else each take a time zone of their own when TZ is not that of the machine.
 export function psEnv(env = process.env) {
-  return { PATH: env.PATH ?? '/bin:/usr/bin', LC_ALL: 'C' };
+  return { PATH: env.PATH ?? '/bin:/usr/bin', LC_ALL: 'C', TZ: 'UTC' };
 }
 
+// text is the lstart of a ps run with psEnv, so a time of UTC.
 export function parseLstart(text) {
-  const ms = Date.parse(text.trim());
+  const ms = Date.parse(`${text.trim()} UTC`);
   return Number.isNaN(ms) ? null : ms;
 }
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- With a `TZ` that is not the time zone of the machine, the start time of a process was read wrong by the difference, so a running `ksproxy start` could be taken for one that is gone.
+
 ## [0.24.0] - 2026-12-22
 
 ### Added

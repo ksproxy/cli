@@ -36,18 +36,31 @@ test('readSession is null when the file holds JSON that is not an object', () =>
 });
 
 test('psEnv keeps the given PATH and falls back to the system directories without one', () => {
-  assert.deepEqual(psEnv({ PATH: '/opt/x' }), { PATH: '/opt/x', LC_ALL: 'C' });
-  assert.deepEqual(psEnv({}), { PATH: '/bin:/usr/bin', LC_ALL: 'C' });
+  assert.deepEqual(psEnv({ PATH: '/opt/x' }), { PATH: '/opt/x', LC_ALL: 'C', TZ: 'UTC' });
+  assert.deepEqual(psEnv({}), { PATH: '/bin:/usr/bin', LC_ALL: 'C', TZ: 'UTC' });
   assert.equal(psEnv().LC_ALL, 'C');
 });
 
 test('parseLstart turns a ps start time into milliseconds and rejects garbage', () => {
   const ms = parseLstart('Fri Nov 20 10:15:30 2026\n');
-  assert.equal(typeof ms, 'number');
-  assert.equal(new Date(ms).getFullYear(), 2026);
-  assert.equal(new Date(ms).getMinutes(), 15);
+  assert.equal(ms, Date.UTC(2026, 10, 20, 10, 15, 30));
   assert.equal(parseLstart('not a date'), null);
   assert.equal(parseLstart(''), null);
+});
+
+test('processStartTime is the same whatever TZ is', () => {
+  const before = process.env.TZ;
+  try {
+    const found = ['UTC', 'Etc/GMT-14', 'America/New_York'].map((zone) => {
+      process.env.TZ = zone;
+      return processStartTime(process.pid);
+    });
+    assert.ok(Math.abs(found[0] - (Date.now() - process.uptime() * 1000)) <= 5000, `${found[0]}`);
+    assert.deepEqual(found, [found[0], found[0], found[0]]);
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 });
 
 test('a process owned by someone else is still treated as alive (EPERM from signal 0)', () => {

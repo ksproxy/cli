@@ -10550,10 +10550,10 @@ flowchart TD
     P2 --> P3{"ps exits 0?"}
     P3 -->|"no"| P4["null"]
     P3 -->|"yes"| P5["parseLstart"]
-    P5 --> P6{"Date.parse of the trimmed text is a number?"}
+    P5 --> P6{"Date.parse of the trimmed text, read as UTC, is a number?"}
     P6 -->|"yes"| P7["milliseconds"]
     P6 -->|"no"| P4
-    E1["psEnv"] --> E2["PATH from the environment, or /bin:/usr/bin, and LC_ALL C"]
+    E1["psEnv"] --> E2["PATH from the environment, or /bin:/usr/bin, LC_ALL C and TZ UTC"]
 ```
 
 ### Reading and writing session.json
