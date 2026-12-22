@@ -524,3 +524,20 @@ test('validate: values that the kinds take are OK, and a bad secret header of a 
     '3 of 4 targets OK, 0 warnings',
   ]);
 });
+
+test('validate: one bash line for the user and the password is the FAIL of start', async () => {
+  const same = fromBash('echo BASH-SAME-MARK');
+  const w = world({
+    default: {
+      targets: {
+        postgres: [{
+          name: 'shop-db', host: 'db1.example.com', database: 'shop', allow: ['select 1'], credentials: { user: same, password: same },
+        }],
+      },
+    },
+  });
+  const r = await run(w);
+  assert.equal(lines(r.out)[0], '-- inventory FAIL postgres "shop-db": credentials.user: names the same variable as credentials.password; the user name and the password each need a variable of their own');
+  assert.equal(r.code, 1);
+  assert.equal(r.out.includes('MARK'), false);
+});

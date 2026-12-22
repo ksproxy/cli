@@ -123,15 +123,20 @@ export function credentialRefs(commands = {}) {
     const written = [];
     const entry = { ...raw };
     let touched = false;
+    // The placeholder of each file and bash source of this entry, by the source and the connection that it is of.
+    const sources = new Map();
 
     // The source of one key, checked, and the placeholder that the field gets for it: the variable's name of secret
-    // and env, so that a rule about the name holds, else a name of no variable. A whole file stands in a field of a
+    // and env, so that a rule about the name holds, else a name of no variable, the same for the same file or bash source,
+    // so that a rule that refuses one name for two keys refuses one source too. A whole file stands in a field of a
     // path, so its placeholder is one.
     function place(source, field, targets, tunnel = false, whole = false) {
       // A lookup of a tunnel asks under its label: that of a port forward is its own name (firstServerLabel of start).
       const ref = add(source, field, tunnel && !about.startsWith('portforward ') ? `the tunnel of ${about}` : about, whole);
       placeholders += 1;
-      let placeholder = source.from === 'secret' || source.from === 'env' ? source.key : `KSREF_${placeholders}`;
+      const id = JSON.stringify([tunnel, source]);
+      if (!sources.has(id)) sources.set(id, `KSREF_${placeholders}`);
+      let placeholder = source.from === 'secret' || source.from === 'env' ? source.key : sources.get(id);
       if (whole) placeholder = `/KSREF_${placeholders}`;
       written.push({
         placeholder, ref, targets, tunnel,

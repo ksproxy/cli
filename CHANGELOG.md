@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`ksproxy validate [--project NAME | --all-projects]`** checks that the inventory is well formed, that each `secret` is remembered and that each `env` variable is set, without contacting anything or running a program of the inventory. A `file` or `bash` source and a command of `secrets` are only named: `start` and `doctor` use them. It says when a value is one that `start` would refuse, such as a line end in a token. It never shows a value or a path. Exit code 0 when every target is OK (a WARN counts as OK), else 1.
+- **`ksproxy validate [--project NAME | --all-projects]`** checks that the inventory is well formed, that each `secret` is remembered and that each `env` variable is set, without contacting anything or running a program of the inventory. A `file` or `bash` source and a command of `secrets` are only named: `start` and `doctor` use them. It says when a value is one that `start` would refuse, such as a line end in a token. It never shows a value or a path. Exit code 0 when no line is FAIL (a WARN counts as OK), else 1.
 - **One `credentials` object in every entry**, with the same keys in every kind (`user`, `password`, `uri`, `token`, `apiKey`, `headers`, `kubeconfig`, `identityFile`, `clientConfig`), also in a `tunnel` (`password`, `identityFile`) and in a reviewer (`apiKey`). A value says where it comes from: `{ "from": "secret" | "env" | "file", "key": ... }` or `{ "from": "bash", "args": "..." }`. Only `user` takes a plain text.
 - **`env` of a `command` target and of a local `mcp` server** takes such an object for a variable.
 - **A whole file as a secret.** `kubeconfig`, `identityFile` and `clientConfig` take every source. `{ "from": "file" }` is the file itself, as before. Any other value is written to a private file in the session folder (folder 0700, file 0600) only while the target is open, and removed when it closes, at the end of `start` and at the next `start`. A kubeconfig is checked first: one that names another file by a relative path is refused. Such a secret is never asked in the terminal: remember it with `ksproxy secrets set NAME --from-file PATH`.
@@ -18,12 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A `command` target refuses a word that is a path into ksproxy's own state folder, or to a folder that holds it (`/`, `/home`, your home folder), and a `kubernetes` target a word that is a path into it, unless a rule writes that word. `kubectl -f` and `--patch-file` refuse a file of that folder whatever `manifestRoots` holds.
+- With private files of keys in the state folder, a `command` target refuses a word that is a path into ksproxy's own state folder, or to a folder that holds it (`/`, `/home`, your home folder), and a `kubernetes` target a word that is a path into it, unless a rule writes that word. `kubectl -f` and `--patch-file` refuse a file of that folder whatever `manifestRoots` holds.
 - `ksproxy init` writes its sample with `credentials`.
 - Hints and refusals name the new form: `credentials` and `{ "from": ..., "key": ... }`.
 - A text names a source without a name by its word and key, such as `bash (password)`. `start -i` and the web page read the missing-secret texts of the new form; a variable of `"from": "env"` has no command to set it in the store. The JSON view of the web page shows the names of `secret` and `env` sources, never the path of a file or the line of `bash`.
 - **The old fields keep working, and `start` and `doctor` warn once for each** (`passwordEnv`, `auth`, `secretHeaders`, `fromEnv`, `kubeconfig` and the others), with the new form to write.
-- A value of more than one line is also hidden line by line, each line of 8 characters or more.
+- Since a secret can now be a whole file, a value of more than one line is also hidden line by line, each line of 8 characters or more.
 
 ## [0.23.0] - 2026-12-21
 

@@ -654,3 +654,24 @@ test('passwordEnv and a secret source of the same name behind one server are not
     { message: 'redis "b": tunnel: every target behind bastion1 must give the same tunnel.credentials.identityFile, tunnel.options and tunnel.credentials.password, or none (they share one connection)' },
   );
 });
+
+test('one bash line or one file for two keys is refused, as one name is', () => {
+  for (const source of [bash('echo made-up'), file('/keys/one'), secret('ONE')]) {
+    const same = (kind, entry) => assert.throws(() => load({ [kind]: [entry] }), (err) => {
+      assert.match(err.message, /names the same variable as/);
+      assert.equal(/KSREF|made-up|\/keys\//.test(err.message), false, err.message);
+      return true;
+    }, `${kind} ${source.from}`);
+    for (const kind of ['postgres', 'mysql']) same(kind, sql('t', { credentials: { user: source, password: source } }));
+    same('postgres', { name: 't', allow: ['select'], credentials: { uri: source, password: source } });
+    same('postgres', { name: 't', allow: ['select'], credentials: { uri: source, user: source, password: secret('P') } });
+    same('redis', { name: 't', allow: ['get'], credentials: { uri: source, password: source } });
+  }
+  // Two lines or two files are two sources, and one source may give two targets or two variables their value.
+  const two = sql('t', { credentials: { user: bash('echo a'), password: bash('echo b') } });
+  assert.equal(load({ postgres: [two] }).postgres.length, 1);
+  const env = one('command', {
+    name: 'r', program: 'echo', allow: ['now'], env: { A: bash('x'), B: bash('x') },
+  }).target.env;
+  assert.deepEqual(Object.keys(env), ['A', 'B']);
+});
