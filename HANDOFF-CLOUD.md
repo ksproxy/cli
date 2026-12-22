@@ -6,17 +6,18 @@ Written 2026-12-22 for an agent in a Claude cloud session. It replaces the earli
 
 ## 1. Your task
 
-Items 1 to 3 are done and released. Build items 4 to 7 **in this order, which is the owner's**. Read the plan of an item when you begin it, not before.
+Items 1 to 3 are done and released. Build item 8, then items 4 to 7, **in this order, which is the owner's** (he put item 8 first on 2026-12-22). Read the plan of an item when you begin it, not before.
 
 | # | Item | Plan | Branch | Goes out as | State |
 | --- | --- | --- | --- | --- | --- |
 | 1 | More logins and headers for `http`, `mcp` and `command` | `plans/1-wide-support.md` | `wide-support` | normal release | released, 0.18.0 |
 | 2 | Saved ssh passwords | `plans/2-ssh-passwords.md` | `ssh-passwords` | normal release | released, 0.18.0 |
 | 3 | The web page, `ksproxy start --web` | `plans/3-web-page.md`, `web-page-design/` | `web-page` | normal release | released, 0.18.0 to 0.20.1 |
-| 4 | Built-in MySQL client, on the package `mysql2` | `plans/4-mysql-client.md` | `builtin-mysql2` | alpha | **next** |
+| 4 | Built-in MySQL client, on the package `mysql2` | `plans/4-mysql-client.md` | `builtin-mysql2` | alpha | after item 8 |
 | 5 | PostgreSQL without `psql`, on the package `pg` | `plans/5-postgres-client.md` | `builtin-pg` | alpha | waits |
 | 6 | New kinds: ClickHouse, Trino, Cassandra, SQL Server, Oracle | `plans/6-new-kinds.md` | `new-kinds` | alpha | waits |
 | 7 | Windows without WSL | `plans/7-windows.md` | `windows` | beta | waits |
+| 8 | One `credentials` form for every kind, files as secrets, `ksproxy validate` | `plans/8-credentials.md` | `credentials` | normal release, 0.24.0 | **in work**, plan approved 2026-12-22 |
 
 **First check three things.** If one is wrong, stop and tell the owner:
 
@@ -56,7 +57,7 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 
 **Remote branches.**
 
-- Needed: `builtin-clients` (item 4).
+- Needed: `credentials` (item 8), `builtin-clients` (item 4).
 - In `main`, the owner may delete them from his Mac: `mcp-discover-check`, `mcp-ping-timeout`, `mcp-verbose`, `real-call-id`, `remove-interactive`, `start-screen`. The cloud proxy refuses branch deletions (HTTP 403).
 - In `main` as new commits, so git calls them "not merged": `connection-strings`, `claude/focused-curie-qcxfzt`, `fixes-search-mongo`, `fixes-sql`, `interactive-mode`, `port-forward`, `start-lines`, `start-table`.
 - Set aside: `own-oauth-client`.
@@ -190,7 +191,7 @@ Each of these waits for the owner's own word. Do not start one.
 
 ## Summary
 
-- Items 1 to 3 are released, and more since (0.23.0 is the latest). Item 4 is next, on `builtin-mysql2`, starting from what `builtin-clients` holds.
+- Items 1 to 3 are released, and more since (0.23.0 is the latest). Item 8 is in work on `credentials`; item 4 comes after it, on `builtin-mysql2`, starting from what `builtin-clients` holds.
 - Check Docker first; without it, propose the `e2e` workflow on GitHub for real servers.
 - Push only the branches of the items. Ask the owner before any release, tag, merge or push of `main`.
 - Report after each item, then go on with the next one.
