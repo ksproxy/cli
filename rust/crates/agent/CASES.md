@@ -570,3 +570,8 @@ Line coverage is measured as `INTERFACES.md` says, read per line from `llvm-cov 
 | lines that waited behind an answer that cannot be written start nothing | `mcp_serve`: a_write_that_fails_with_lines_waiting |
 | a tool of the session with the name of a fixed tool, or one name twice | `tools_calls`: a_tool_of_the_session_with_a_taken_name |
 | perform hears its time limit and has a grace; the tunnel gate is held while it runs; a plain user name is shown | `tools_broker`: perform_hears_the_time_limit, the_gate_of_the_tunnel, a_plain_user_name |
+| a client that reads late holds up no call, in both servers | `mcp_serve`, `mcp_all_serve`: a_client_that_reads_late_holds_up_no_call |
+| the first look at the tool list comes one poll after `initialized` | `mcp_serve`, `mcp_all_serve`: a_change_before_the_first_look_is_announced |
+| a panic in the call of one project ends no server | `mcp_all_serve`: a_panic_in_the_call_of_one_project |
+| every project: a linked folder gives no tools; a tool without a short name is not listed | `all_projects`: a_linked_project_folder, a_tool_without_a_short_name |
+| every project: the call leaves at a stop, ends with its session, a second signal does not wait, a client that is gone starts no waiting call | `mcp_all_serve`: a_signal_ends_the_wait_for_the_reviewer, a_program_of_a_project_ends_with_its_session, a_second_signal, a_call_that_waits_behind_an_answer |

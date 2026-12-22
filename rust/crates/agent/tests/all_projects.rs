@@ -317,3 +317,60 @@ async fn list_targets_names_the_tools_of_an_mcp_target_as_the_tool_list_does() {
     let nameless = json!({"kind": "mcp", "name": "shop/undefined", "state": "down"});
     assert_eq!(js::stringify(&listed["targets"][1]), js::stringify(&nameless));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linked_project_folder_gives_no_tools_to_the_list() {
+    let world = World::new("all-link-tools");
+    let (kinds, link) = (routed_kinds(), Link::default());
+    project(&world, "shop", "jira");
+    tools_file(&world, "shop", "jira", "get");
+    symlink(world.dir.at("st/p/shop"), world.dir.at("st/p/ops")).unwrap();
+    world.dir.write("cfg/projects/ops.json", "{}");
+    let names: Vec<Value> = all(&world, &kinds, &link)
+        .tool_list()
+        .iter()
+        .map(|t| t["name"].clone())
+        .collect();
+    assert!(names.contains(&json!("shop__jira__get")), "{names:?}");
+    assert!(!names.contains(&json!("ops__jira__get")), "{names:?}");
+}
+
+// A tool whose name has to be shortened is not listed under its plain name while the hash waits for its package.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tool_without_a_short_name_is_not_listed() {
+    let world = World::new("all-long-name");
+    let (kinds, link) = (routed_kinds(), Link::default());
+    let long = "t".repeat(40);
+    for name in ["shop", "a__b"] {
+        project(&world, name, "jira");
+    }
+    tools_file(&world, "shop", "jira", &long);
+    tools_file(&world, "a__b", "jira", "get");
+    let tool = json!({"kind": "mcp", "name": "jira", "state": "up", "tools": [format!("jira__{long}")]});
+    world.dir.write(
+        "st/p/shop/session/session.json",
+        js::stringify(&World::session_value(json!([tool]))),
+    );
+    let all = all(&world, &kinds, &link);
+    let names: Vec<String> = all
+        .tool_list()
+        .iter()
+        .filter_map(|t| t["name"].as_str().map(str::to_owned))
+        .collect();
+    let plain = [format!("shop__jira__{long}"), "a__b__jira__get".to_owned()];
+    assert!(plain.iter().all(|name| !names.contains(name)), "{names:?}");
+    let listed = all
+        .call("list_targets", &json!({"project": "shop"}), How::default())
+        .await;
+    let listed = js::parse(&listed.text).expect("JSON");
+    for name in listed["targets"][0]["tools"].as_array().expect("tools") {
+        assert!(
+            name.as_str().is_some_and(|n| n.len() <= 50 && !n.ends_with(&long)),
+            "{name}"
+        );
+    }
+    if rules_id::sha256(b"").is_err() {
+        assert_eq!(listed["targets"][0]["tools"], json!([]));
+        assert!(!names.iter().any(|n| n.starts_with("a_b_jira_")), "{names:?}");
+    }
+}

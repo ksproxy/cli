@@ -3,8 +3,9 @@
 use ksp_agent::all_projects::AllProjects;
 use ksp_agent::mcp::LIST_POLL;
 use ksp_agent::mcp_all::serve_all;
+use ksp_base::broker::CallAnswer;
 use ksp_base::checks::InventoryError;
-use ksp_base::traits::Kinds;
+use ksp_base::traits::{Boxed, CallOptions, Kinds, Reviewed, SessionLink, Stop};
 use ksp_base::{Object, js};
 use serde_json::{Value, json};
 use std::pin::Pin;
@@ -319,4 +320,182 @@ async fn the_client_is_told_when_a_project_starts() {
     .await;
     assert_eq!(code, 130);
     drop(client);
+}
+
+fn call_of(id: u64, project: &str, target: &str) -> String {
+    let params = json!({"name": "fake_exec", "arguments": {"target": format!("{project}/{target}"), "command": "ls"}});
+    format!(
+        "{}\n",
+        js::stringify(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params}))
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_reads_late_holds_up_no_call() {
+    let (code, client, _world) = session("all-reads-late", |world, mut client, _send| async move {
+        // The output of this session holds 64 KiB; these answers are much more.
+        let lines: String = (1..=600).map(|id| call_of(id, "shop", "no")).collect();
+        let started = std::time::Instant::now();
+        client.send(&lines).await;
+        until("every call", || log(&world, "shop").len() == 600).await;
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        client.answered(600).await;
+        client.input.shutdown().await.unwrap();
+        client
+    })
+    .await;
+    assert_eq!((code, client.ids().len()), (0, 600));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_before_the_first_look_is_announced() {
+    let (code, _client, _world) = session("all-first-look", |world, mut client, send| async move {
+        let lines = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        ];
+        client.send(&format!("{}\n", lines.join("\n"))).await;
+        client.answered(2).await;
+        world.dir.write("cfg/projects/new.json", "{}");
+        let started = std::time::Instant::now();
+        while !client.text.contains("list_changed") && started.elapsed() < Duration::from_secs(5) {
+            let mut piece = [0u8; 4096];
+            let read = tokio::time::timeout(Duration::from_millis(100), client.output.read(&mut piece)).await;
+            if let Ok(Ok(n)) = read {
+                client.text.push_str(std::str::from_utf8(&piece[..n]).expect("text"));
+            }
+        }
+        // The first look comes one poll after the start, not at once.
+        assert!(started.elapsed() > Duration::from_secs(1), "{:?}", started.elapsed());
+        send.send(libc::SIGTERM).unwrap();
+        client
+    })
+    .await;
+    assert_eq!(code, 143);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_in_the_call_of_one_project_ends_no_server() {
+    let (code, client, _world) = session("all-panic", |world, mut client, _send| async move {
+        let target = json!({"kind": "fake", "name": "bad", "allow": "any", "state": "up", "panics_decide": true});
+        world.dir.write(
+            "st/p/ops/session/session.json",
+            js::stringify(&World::session_value(json!([target]))),
+        );
+        client.send(&format!("{}{}", call_of(1, "ops", "bad"), ping(2))).await;
+        client.answered(2).await;
+        client.send(&ping(3)).await;
+        client.answered(3).await;
+        assert!(client.text.contains("internal error: the call could not be decided"));
+        client.input.shutdown().await.unwrap();
+        client
+    })
+    .await;
+    assert_eq!((code, client.ids().len()), (0, 3));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_of_a_project_ends_with_its_session() {
+    let (code, client, world) = session("all-session-ends", |world, mut client, _send| async move {
+        client.send(&call(1, "shop")).await;
+        until("the program", || log(&world, "shop").len() == 1).await;
+        std::fs::remove_file(world.dir.at("st/p/shop/session/session.json")).unwrap();
+        client.answered(1).await;
+        client.input.shutdown().await.unwrap();
+        client
+    })
+    .await;
+    assert_eq!(code, 0);
+    assert!(
+        client.text.contains("the session stopped during the call"),
+        "{}",
+        client.text
+    );
+    assert_eq!(log(&world, "shop").len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_waits_behind_an_answer_that_cannot_be_written_never_starts() {
+    let world = World::new("all-behind");
+    project(&world, "shop");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let (mut mine, input) = tokio::io::duplex(1 << 16);
+    let (_send, mut signals) = mpsc::unbounded_channel();
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let serving = serve_all(input, OneAnswer(1), &all, &world.env, LIST_POLL, &mut signals);
+    let talking = async {
+        mine.write_all(format!("{}{}", call(1, "shop"), call(2, "shop")).as_bytes())
+            .await
+            .unwrap();
+        until("the program", || log(&world, "shop").len() == 1).await;
+        release(&world, "shop").await;
+        mine
+    };
+    let (code, _mine) = tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(serving, talking) })
+        .await
+        .expect("serve ends");
+    assert_eq!(code, 0);
+    assert_eq!(log(&world, "shop").len(), 2, "the waiting call never started");
+}
+
+/// A session that never answers a review, and ends its wait only when the caller leaves; a call never comes back.
+struct Silent;
+
+impl SessionLink for Silent {
+    fn call<'a>(&'a self, _: &'a str, _: &'a Value, _: Duration, _: CallOptions<'a>) -> Boxed<'a, CallAnswer> {
+        Box::pin(std::future::pending())
+    }
+    fn review<'a>(&'a self, _: &'a str, _: &'a Value, _: Duration, leave: Option<Stop>) -> Boxed<'a, Reviewed> {
+        Box::pin(async {
+            ksp_base::traits::stopped(leave.expect("a server on stdin and stdout leaves")).await;
+            Reviewed::Not {
+                short: "review not available".to_owned(),
+            }
+        })
+    }
+}
+
+// Serves a project with a reviewed target and a brokered one, and sends these signals once the call waits.
+async fn silent(name: &str, line: String, numbers: &[i32]) -> i32 {
+    let world = World::new(name);
+    let reviewed = json!({"kind": "fake", "name": "one", "allow": [], "review": true, "state": "up"});
+    let brokered = json!({"kind": "fakeb", "name": "db", "allow": "any", "state": "up"});
+    let session = World::session_value(json!([reviewed, brokered]));
+    world
+        .dir
+        .write("st/p/shop/session/session.json", js::stringify(&session));
+    std::fs::create_dir_all(world.dir.at("st/p/shop/logs")).expect("the folder");
+    let kinds = diff_kinds();
+    let (mut mine, input) = tokio::io::duplex(1 << 16);
+    let (send, mut signals) = mpsc::unbounded_channel();
+    let all = AllProjects::new(&kinds, &Silent, &world.env, &load, &|_| {});
+    let serving = serve_all(input, Vec::new(), &all, &world.env, LIST_POLL, &mut signals);
+    let talking = async {
+        mine.write_all(line.as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        for number in numbers {
+            send.send(*number).unwrap();
+        }
+        mine
+    };
+    let (code, _mine) = tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(serving, talking) })
+        .await
+        .expect("serve ends");
+    code
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_signal_ends_the_wait_for_the_reviewer_of_a_project() {
+    assert_eq!(silent("all-leave", call(1, "shop"), &[libc::SIGINT]).await, 130);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_signal_does_not_wait_for_a_call_that_does_not_end() {
+    let params = json!({"name": "fakeb_exec", "arguments": {"target": "shop/db", "command": "x"}});
+    let line = js::stringify(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}));
+    assert_eq!(
+        silent("all-second", format!("{line}\n"), &[libc::SIGTERM, libc::SIGINT]).await,
+        143
+    );
 }

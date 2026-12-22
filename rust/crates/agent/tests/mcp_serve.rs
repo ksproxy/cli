@@ -688,3 +688,94 @@ async fn a_write_that_fails_with_lines_waiting_starts_none_of_them() {
     assert_eq!(code, 0);
     assert_eq!(world.audit().len(), 2, "only the first call ran");
 }
+
+// A client that reads late holds up no call: only an answer that goes to an output with nothing in it is waited for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_reads_late_holds_up_no_call() {
+    let world = World::new("reads-late");
+    world.session(json!([]));
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let lines: String = (1..=60)
+        .map(|id| call_line(id, "fake_exec", json!({"target": "no", "command": "ls"})))
+        .collect();
+    let (output, taken) = tokio::io::duplex(16);
+    let (_send, mut signals) = mpsc::unbounded_channel();
+    let slow = async {
+        let started = std::time::Instant::now();
+        while world.audit().len() < 60 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let time = started.elapsed();
+        (time, all(taken).await)
+    };
+    let (code, (time, text)) = tokio::join!(run(&world, &link, &kinds, lines.as_bytes(), output, &mut signals), slow);
+    assert_eq!((code, text.lines().count()), (0, 60));
+    assert!(time < Duration::from_secs(2), "{time:?}");
+}
+
+/// A list that changes without a change of its stamp, as an inventory does for one project.
+#[derive(Clone)]
+struct Inventory(Arc<Mutex<u32>>);
+
+impl ListSource for Inventory {
+    fn watches(&mut self) -> bool {
+        true
+    }
+    fn stamp(&mut self) -> Result<String, String> {
+        Ok("the same".to_owned())
+    }
+    fn tools(&mut self) -> Result<Vec<Value>, String> {
+        Ok(vec![json!(*self.0.lock().unwrap())])
+    }
+}
+
+// The first look comes one poll after the start, as the timer of Node: a change before it is announced.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_before_the_first_look_is_announced() {
+    struct Listed(Inventory);
+    impl Backend for Listed {
+        fn instructions(&self) -> Result<String, String> {
+            Ok(String::new())
+        }
+        fn tools(&self) -> Result<Vec<Value>, String> {
+            self.0.clone().tools()
+        }
+        fn call<'a>(&'a self, _: &'a str, _: &'a Value, _: How) -> Boxed<'a, Answer> {
+            Box::pin(std::future::pending())
+        }
+    }
+    let inventory = Inventory(Arc::new(Mutex::new(0)));
+    let (backend, watch) = (Listed(inventory.clone()), ListWatch::new(inventory.clone()));
+    let (mut client, input) = tokio::io::duplex(4096);
+    let (output, mut taken) = tokio::io::duplex(4096);
+    let (send, mut signals) = mpsc::unbounded_channel();
+    let lines = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+    ];
+    let talk = async {
+        client
+            .write_all(format!("{}\n", lines.join("\n")).as_bytes())
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        *inventory.0.lock().unwrap() = 1;
+        let mut text = String::new();
+        let mut piece = [0u8; 4096];
+        let wait = async {
+            while !text.contains("list_changed") {
+                let n = taken.read(&mut piece).await.unwrap();
+                text.push_str(std::str::from_utf8(&piece[..n]).unwrap());
+            }
+        };
+        let announced = tokio::time::timeout(Duration::from_secs(5), wait).await.is_ok();
+        send.send(libc::SIGTERM).unwrap();
+        announced
+    };
+    let serving = serve(input, output, &backend, watch, Duration::from_millis(600), &mut signals);
+    let (code, announced) = tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(serving, talk) })
+        .await
+        .expect("serve ends");
+    assert_eq!((code, announced), (143, true));
+}

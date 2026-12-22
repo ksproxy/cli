@@ -3,7 +3,7 @@
 //! the calls of `list_targets` for each other.
 
 use crate::all_projects::{AllProjects, Route, StampOfAll};
-use crate::mcp::{Backend, How, Line, ListSource, ListWatch, WRITE_WAIT, handle_message, read_line, response_line};
+use crate::mcp::{Backend, How, Line, ListSource, ListWatch, handle_message, read_line, response_line, write_wait};
 use crate::stdio::{Lines, Output, Signals, StopSwitch, next_signal};
 use ksp_base::broker::Answer;
 use ksp_base::traits::Boxed;
@@ -309,7 +309,13 @@ where
             },
             done = next_done(&mut open), if !open.is_empty() => {
                 let Some(done) = done else { continue };
+                let watched = watch.started();
                 watch.after(&done.message, done.response.as_ref());
+                if watch.started() && !watched {
+                    ticks.reset();
+                }
+                // Before the push: only an answer to an empty output is waited for.
+                let wait = write_wait(&out);
                 if let Some(response) = &done.response
                     && !done.dropped
                     && switch.code().is_none()
@@ -318,9 +324,9 @@ where
                 }
                 if let Some(queue) = &done.queued {
                     // When the client is gone, the write has failed by then and the calls that wait are dropped, so
-                    // none of them starts. The turn does not wait for a client that reads late.
+                    // none of them starts.
                     if switch.code().is_none()
-                        && let Ok(Err(_)) = tokio::time::timeout(WRITE_WAIT, out.drain()).await
+                        && let Ok(Err(_)) = tokio::time::timeout(wait, out.drain()).await
                     {
                         switch.client_gone();
                     }
