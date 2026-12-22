@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { sanitizeForTerminal } from '../../audit.js';
 import { askSocketPath } from '../../paths.js';
+import { PART_VARIABLE, ownFile } from '../../self.js';
 import { MAX_ASK_LINE_BYTES, fitsOneLine } from '../../ssh-askpass.js';
 import {
   CANNOT_SHOW, HELPER_NO_ANSWER, NOT_ANSWERED, NO_TERMINAL, RECONNECT_CANNOT, refusedText,
@@ -75,13 +75,16 @@ export function shellQuote(text) {
 }
 
 // The program file that ssh runs as SSH_ASKPASS. When the helper gives no answer, it ends the ssh that asks: else that
-// ssh would send an empty password. Without an argument it is the trial, which must never reach the kill.
+// ssh would send an empty password. Without an argument it is the trial, which must never reach the kill. helper null:
+// node is a program file of ksproxy, which runs as the helper when KSPROXY_PART says so.
 export function programText(node, helper) {
-  const call = `${shellQuote(node)} --disable-sigusr1 ${shellQuote(helper)}`;
+  const call = helper === null
+    ? `${PART_VARIABLE}=askpass ${shellQuote(node)}`
+    : `${shellQuote(node)} --disable-sigusr1 ${shellQuote(helper)}`;
   return [
     '#!/bin/sh',
     '# Without an argument: the trial of ksproxy. ssh always gives one.',
-    `[ "$#" -eq 0 ] && exec ${call}`,
+    helper === null ? `[ "$#" -eq 0 ] && { ${call}; exit; }` : `[ "$#" -eq 0 ] && exec ${call}`,
     '[ "$SSH_ASKPASS_PROMPT" = none ] && exit 0',
     `${call} "$PPID" "$1" && exit 0`,
     '# No answer: the asking ssh is ended, as it would send an empty password.',
@@ -93,7 +96,7 @@ export function programText(node, helper) {
   ].join('\n');
 }
 
-const HELPER = fileURLToPath(new URL('../../ssh-askpass.js', import.meta.url));
+const HELPER = ownFile(new URL('../../ssh-askpass.js', import.meta.url));
 
 // Written through a temporary file and a rename, with mode 0700: writeFileAtomic gives 0600.
 function writeProgram(file, text) {

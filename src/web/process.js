@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configDir, rootStateDir, vaultDir } from '../paths.js';
 import { isInside, realish } from '../kinds/local/folder.js';
+import { IN_PROGRAM, PART_VARIABLE } from '../self.js';
 
 // ksproxy start --view: the page runs in a process of its own, which start begins and ends. Nothing here may hold up,
 // end or outlive start: no error of the page becomes an error of start, nothing waits for the page but the one wait
@@ -74,9 +75,15 @@ export function pageEnv(env) {
 }
 
 // The options of the spawn: a process group of its own, so that Ctrl-C to the terminal does not end it first; standard
-// error ignored, since Node prints stack and paths there.
-export function spawnOptions(env) {
-  return { detached: true, stdio: ['pipe', 'pipe', 'ignore'], env: pageEnv(env) };
+// error ignored, since Node prints stack and paths there. extra is added to the environment.
+export function spawnOptions(env, extra = {}) {
+  return { detached: true, stdio: ['pipe', 'pipe', 'ignore'], env: { ...pageEnv(env), ...extra } };
+}
+
+// The flags as a value of NODE_OPTIONS: each in double quotes, in which Node reads a backslash before a sign as that
+// sign, so that a folder name with a space, a quote or a backslash stays one value.
+export function nodeOptions(flags) {
+  return flags.map((flag) => `"${flag.replace(/["\\]/g, '\\$&')}"`).join(' ');
 }
 
 // The flags of Node that the program accepts, as this Node lists them: --allow-net is there when this Node has it, not
@@ -88,13 +95,15 @@ export function nodeFlags(proc = process) {
 // The permission flags of the page, from the real code folder and the folders of env: { flags } or { error }. allowed
 // is the set of flags this Node takes. Each folder is given as DIR/*, which also covers a folder made later; the
 // inventory is inventory.json and projects only. The store's folder must not lie inside one of them, nor they in it.
+// codeDir null: a program file, whose code and page files are in the program itself.
 export function permissionFlags({ env, codeDir, allowed }) {
   if (!allowed.has('--permission')) return { error: REASONS.noSwitch };
   const config = path.resolve(configDir(env));
   const root = path.resolve(rootStateDir(env));
-  const dirs = [path.join(codeDir, 'src'), path.join(config, 'projects'),
+  const code = (name) => (codeDir === null ? [] : [path.join(codeDir, name)]);
+  const dirs = [...code('src'), path.join(config, 'projects'),
     ...['session', 'logs', 'p', 'listen'].map((name) => path.join(root, name))];
-  const files = [path.join(codeDir, 'package.json'), path.join(config, 'inventory.json')];
+  const files = [...code('package.json'), path.join(config, 'inventory.json')];
   if ([...dirs, ...files].some((p) => UNSAFE_RE.test(p))) return { error: REASONS.unsafeName };
   const spell = (p) => [p, realish(p)].filter(Boolean);
   const store = spell(path.resolve(vaultDir(env)));
@@ -114,11 +123,12 @@ export function permissionFlags({ env, codeDir, allowed }) {
 export function openPage({
   env = process.env, spawn = childProcess.spawn, kill = process.kill, onLine = () => {}, onEnd = () => {},
   setPriority = os.setPriority, codeDir = CODE_DIR, allowed = nodeFlags(), readyMs = READY_MS, signal,
+  inProgram = IN_PROGRAM,
 } = {}) {
   return new Promise((resolve) => {
-    let real;
+    let real = null;
     try {
-      real = fs.realpathSync(codeDir);
+      if (!inProgram) real = fs.realpathSync(codeDir);
     } catch {
       resolve({ failed: REASONS.noCode });
       return;
@@ -128,11 +138,14 @@ export function openPage({
       resolve({ failed: permission.error });
       return;
     }
-    const main = path.join(real, 'src', 'web', 'main.js');
-    const args = ['--disable-sigusr1', '--max-old-space-size=64', ...permission.flags, main];
+    // A program file takes no flag of Node as a word and has no script: it starts itself, with the part of the page and
+    // the flags in its environment. --disable-sigusr1 is inside it.
+    const flags = ['--max-old-space-size=64', ...permission.flags];
+    const args = inProgram ? [] : ['--disable-sigusr1', ...flags, path.join(real, 'src', 'web', 'main.js')];
+    const extra = inProgram ? { [PART_VARIABLE]: 'page', NODE_OPTIONS: nodeOptions(flags) } : {};
     let child;
     try {
-      child = spawn(process.execPath, args, spawnOptions(env));
+      child = spawn(process.execPath, args, spawnOptions(env, extra));
     } catch {
       resolve({ failed: REASONS.noStart });
       return;

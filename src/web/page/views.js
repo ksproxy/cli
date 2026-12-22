@@ -794,7 +794,7 @@ export function agentOf(model) {
   const every = project === 'all';
   const chosen = every ? data.names : [project];
   const listener = data.listener.on && data.listener.addresses.length > 0 ? data.listener : { on: false };
-  const paths = data.paths !== null && typeof data.paths.nodePath === 'string' && typeof data.paths.binPath === 'string' ? data.paths : null;
+  const paths = data.paths !== null && typeof data.paths.nodePath === 'string' && (typeof data.paths.binPath === 'string' || data.paths.binPath === null) ? data.paths : null;
   const text = chosen.length === 0 ? '' : agentText({
     program, machine, projects: chosen, every, listener, full: ui.full && machine === 'here' ? paths : null,
   });

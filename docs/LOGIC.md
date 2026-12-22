@@ -77,6 +77,7 @@ How to read the diagrams:
 - [src/secrets-cli.js](#srcsecrets-clijs)
 - [src/select.js](#srcselectjs)
 - [src/session.js](#srcsessionjs)
+- [src/self.js](#srcselfjs)
 - [src/session-tools.js](#srcsession-toolsjs)
 - [src/kinds/ssh/master.js](#srckindssshmasterjs)
 - [src/kinds/ssh/askpass.js](#srckindssshaskpassjs)
@@ -1400,19 +1401,19 @@ So a stop during a reconnect waits for the steps it has begun (the close of the 
 
 ## bin/ksproxy.js
 
-The executable that npm puts on PATH: it hands the arguments to `runCli` and exports nothing. Its first line runs Node with `--disable-sigusr1` (through `env -S`), so Node never opens its inspector on `SIGUSR1`, not even in the first milliseconds of the process, before any code of ksproxy runs; a process of the same user could otherwise read the credentials that `ksproxy start` holds, or call past the rules. The MCP config that `start` prints runs node with the same flag, as the agent does not read the first line. Before it loads any other module the bin also adds an empty listener for `SIGUSR1`, a second guard for a run without the flag (`node bin/ksproxy.js`), where a signal after that point no longer opens the inspector. With the flag, a signal that comes before the listener ends the process, which is the default action of the signal. This covers every command, `start` and `mcp` included. The environment of the process stays readable by the same user; see "What is not in scope" in SECURITY.md.
+The executable that npm puts on PATH: it hands the process to `runEntry` of `src/self.js`, which hands the arguments to `runCli`, and exports nothing. In a program file of a release it is the entry of the bundle. Its first line runs Node with `--disable-sigusr1` (through `env -S`), so Node never opens its inspector on `SIGUSR1`, not even in the first milliseconds of the process, before any code of ksproxy runs; a process of the same user could otherwise read the credentials that `ksproxy start` holds, or call past the rules. The MCP config that `start` prints runs node with the same flag, as the agent does not read the first line. Before it loads any other module the bin also adds an empty listener for `SIGUSR1`, a second guard for a run without the flag (`node bin/ksproxy.js`), where a signal after that point no longer opens the inspector. With the flag, a signal that comes before the listener ends the process, which is the default action of the signal. This covers every command, `start` and `mcp` included. The environment of the process stays readable by the same user; see "What is not in scope" in SECURITY.md.
 
 ```mermaid
 flowchart TD
     BA["the first line: env -S node with disable-sigusr1, the signal never opens the inspector"] --> B0["bin/ksproxy.js with arguments"]
     B0 --> B1["process.on SIGUSR1 with an empty listener, before any import: a second guard, and the signal no longer ends the process"]
-    B1 --> B2["import src/cli.js, then runCli with process.argv from its third element"]
+    B1 --> B2["import src/self.js, then runEntry: from npm, runCli with process.argv from its third element"]
     B2 --> B3["main runs the command: runCli sets process.exitCode to its code, or on a thrown error prints ksproxy: MESSAGE on stderr and sets exit code 1"]
 ```
 
 ## src/agent-md.js
 
-Builds the text of AGENT.md (`agentMdText`, with its section on cut output, `cutSection`) and the MCP config block (`mcpConfig`) that `start` writes into the session folder, the command that adds the MCP server to Claude Code (`claudeCommand`, with `shellWord`, which quotes a word for the shell), which `ksproxy mcp-template claude` prints, and the hint at the end of `start` (`connectHint`), which `start` and `startMany` print. The notes of each kind of target, its line in the Tools list and its hint for a cut call (`cutHint`) are given by the kind itself, drawn in the kind sections; this file names no kind and walks the list. It reads the list when it is called.
+Builds the text of AGENT.md (`agentMdText`, with its section on cut output, `cutSection`) and the MCP config block (`mcpConfig`) that `start` writes into the session folder, the command that adds the MCP server to Claude Code (`claudeCommand`, with `shellWord`, which quotes a word for the shell), which `ksproxy mcp-template claude` prints (with a `binPath` of null, inside a program file, the command is the program and `mcp`, without the flags of Node and without a script), and the hint at the end of `start` (`connectHint`), which `start` and `startMany` print. The notes of each kind of target, its line in the Tools list and its hint for a cut call (`cutHint`) are given by the kind itself, drawn in the kind sections; this file names no kind and walks the list. It reads the list when it is called.
 
 ### mcpConfig, claudeCommand, shellWord and connectHint
 
@@ -10573,6 +10574,25 @@ flowchart TD
     C1["clearSession of dir"] --> C2["remove session.json, no error when missing"]
 ```
 
+## src/self.js
+
+What differs inside a program file of a release, which is Node's own program with ksproxy bundled into it (`scripts/build-binary.mjs`). `IN_PROGRAM` is `sea.isSea()`. A program file has no script that node could run, so ksproxy starts the program itself, and the variable `KSPROXY_PART` (`PART_VARIABLE`) names the part that the new process is. It is for ksproxy's own processes, not a command for users; from npm it does nothing.
+
+- `ownFile` gives the path of a file of ksproxy, or null inside a program file. Null stands for "the program itself": no script in the MCP config (`src/agent-md.js`), in the `paths` line of the web page (`src/web/state.js`) or in the file `ssh-askpass` (`src/kinds/ssh/askpass.js`).
+- `runEntry` is what `bin/ksproxy.js` runs. Inside a program file `takePart` takes `KSPROXY_PART` out of the environment first, so that no target and no other process gets it. `PARTS` loads each part when it is run.
+- The page gets the flags of its permission switch in `NODE_OPTIONS`, which only Node can read at its start; `runEntry` takes that variable out too.
+
+```mermaid
+flowchart TD
+    E1["runEntry of proc"] --> E2{"inside a program file?"}
+    E2 -->|"no, from npm or the tree"| E5["cli: runCli with the words after the second"]
+    E2 -->|"yes"| E3["read KSPROXY_PART and delete it from env"]
+    E3 --> E4{"which part?"}
+    E4 -->|"page"| E6["delete NODE_OPTIONS, then runPage of proc"]
+    E4 -->|"askpass"| E7["main of the ssh helper with the words and env, its exit code into proc"]
+    E4 -->|"unset or another value"| E5
+```
+
 ## src/session-tools.js
 
 The tools that the MCP servers of a live session give the agent directly, as `TARGET__TOOL`. `ksproxy start` writes them to `mcp-tools.json` in the session folder (`toolsFileText` in the `src/kinds/mcp/export.js` section); `readSessionTools` reads them for `ksproxy mcp` and the network listener, and `toolsStamp`, through `sessionStamp`, is what the poll of `ksproxy mcp` compares. `fileStamp` is the part of a stamp for one file. The file is used only when it is whole and has the shape `start` writes, and its pid and start time are those of the live session.json: a file that a killed run left, or one of another run, is never used. `MAX_TOOLS_FILE_BYTES` is 4 MiB, four times the 1 MiB budget of definitions: a definition is at least 80 bytes and the fields around it at most 120, so a file that `start` wrote never comes near it. Nothing here writes a file.
@@ -10935,7 +10955,7 @@ flowchart TD
 
 The side of `ksproxy start` for a saved ssh password (`passwordEnv`). `askpassServer` listens on the socket `ask-sock` of the socket folder (`askSocketPath`), mode `0600`, and writes the program file `ssh-askpass` (`ASK_PROGRAM_NAME`) in the session folder with its own mode `0700` (`writeProgram`; `writeFileAtomic` gives `0600`). Both folders are the caller's. `login` gives the parts of one ssh login: its `env` (the caller's, without `SSH_ASKPASS_PROMPT`, with `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE=force`, `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`, 32 random bytes in hex), `started(pid)`, a `signal` that fires when the login must end, `result()` (`{ asked, given, error }`) and `end`, and for `openMaster` the `name` of the secret, the `program` file and `questionOpen()`, true while a question of the login waits for its answer (from its line until it was answered or refused). `given` is true only once the value was handed to the helper's connection: the callback of the write, not the write that was queued; a write that fails ends the login with `HELPER_NO_ANSWER`. The value is refused before any ssh starts when it is empty (`NAME is not set`) or when `sshPasswordProblem` says so. It is only ever written to the helper's connection. A connection is one line in, at most `MAX_ASK_LINE_BYTES` (4096) within `requestTimeoutMs` (5000 ms), read by `requestOf`; at most `MAX_ASK_CONNECTIONS` (8) are open at once. A wrong token, a line too long, late or broken: the connection is closed and nothing is said. `close` ends every login that runs, then closes the socket, then removes the program file.
 
-`decide` is the decision on one question; `PASSWORD_RE` is the form of a password question; `readable` accepts only `{ token, pid, prompt }`. `terminalQuestion` gives the `other` of a login of `start`: the question in the owner's terminal, hidden, through `terminal.exclusive` and `terminal.ask` with the login's stop, its text made by `questionText`. `other` also gets `jump`, true for a question of another ssh than the started one (the ssh of a jump), and the first line then says `ssh of a jump to TARGET:`, so the owner does not take it for a question of the target. `programText` writes the program file, each path quoted by `shellQuote`. The texts are in `src/kinds/ssh/login-texts.js` and exported here too; `endText` and `afterItGotText` are for `openMaster`, which knows the exit code.
+`decide` is the decision on one question; `PASSWORD_RE` is the form of a password question; `readable` accepts only `{ token, pid, prompt }`. `terminalQuestion` gives the `other` of a login of `start`: the question in the owner's terminal, hidden, through `terminal.exclusive` and `terminal.ask` with the login's stop, its text made by `questionText`. `other` also gets `jump`, true for a question of another ssh than the started one (the ssh of a jump), and the first line then says `ssh of a jump to TARGET:`, so the owner does not take it for a question of the target. `programText` writes the program file, each path quoted by `shellQuote`; with a helper of null, inside a program file, the file runs that program with `KSPROXY_PART=askpass` (`PART_VARIABLE`) set for it alone. The texts are in `src/kinds/ssh/login-texts.js` and exported here too; `endText` and `afterItGotText` are for `openMaster`, which knows the exit code.
 
 | Text | When |
 | --- | --- |
@@ -10975,7 +10995,7 @@ A login that ends keeps its first text, drops its token and fires its signal, so
 
 ### The program file
 
-`programText` of the Node program and `src/ssh-askpass.js`. `$PPID` is the ssh that asks, also the ssh of a jump: ending it keeps the promise that no empty password is sent, also when `start` died, the socket is gone or Node was removed.
+`programText` of the Node program and `src/ssh-askpass.js`, or of the program file of ksproxy alone. `$PPID` is the ssh that asks, also the ssh of a jump: ending it keeps the promise that no empty password is sent, also when `start` died, the socket is gone or Node was removed.
 
 ```mermaid
 flowchart TD
@@ -11076,7 +11096,7 @@ flowchart TD
 
 ## src/ssh-askpass.js
 
-The ssh password helper, run by the program file of `src/kinds/ssh/askpass.js` with `--disable-sigusr1`. `main` takes the arguments: none is the trial (exit 0 at once); else the pid of the asking ssh and the question, and the variables `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`. `askOnce` sends `{ token, pid, prompt }` as one line, or `{ token, pid, long: true }` when the line would pass `MAX_ASK_LINE_BYTES` (4096), and reads one answer line of at most `MAX_REPLY_BYTES` (8192), checked by `answerOf`, within `ASK_TIME_LIMIT_MS` (120000, the run of the ssh that asks). `fitsOneLine` is the rule for any answer: a text of at most `MAX_ANSWER_BYTES` (1023) bytes without CR, LF and NUL. It runs `main` only when `startedAsProgram` says that Node runs this file itself; imported, it runs nothing. The file imports nothing of ksproxy.
+The ssh password helper, run by the program file of `src/kinds/ssh/askpass.js` with `--disable-sigusr1`. `main` takes the arguments: none is the trial (exit 0 at once); else the pid of the asking ssh and the question, and the variables `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`. `askOnce` sends `{ token, pid, prompt }` as one line, or `{ token, pid, long: true }` when the line would pass `MAX_ASK_LINE_BYTES` (4096), and reads one answer line of at most `MAX_REPLY_BYTES` (8192), checked by `answerOf`, within `ASK_TIME_LIMIT_MS` (120000, the run of the ssh that asks). `fitsOneLine` is the rule for any answer: a text of at most `MAX_ANSWER_BYTES` (1023) bytes without CR, LF and NUL. It runs `main` only when `startedAsProgram` says that Node runs this file itself; imported, it runs nothing. Inside a program file (`sea.isSea()`) that is never so, as every module of the bundle has the url of the program: there `runEntry` of `src/self.js` calls `main`. The file imports nothing of ksproxy.
 
 ```mermaid
 flowchart TD
@@ -21284,7 +21304,7 @@ flowchart TD
 
 ## src/web/process.js
 
-The page process of `ksproxy start --view`, seen from `start`. `openPage` begins it and gives a promise that is never rejected: `{ address, send, close }` once the page told its address, else `{ failed: REASON }`, which `start` prints as `WARN the web page could not start: REASON`. A REASON holds no path, host or stack: `this Node has no permission switch`, `a folder name holds a comma or a star`, `the store would be readable`, `the code folder cannot be read`, `the page process did not start`, `the page process ended` (all in `REASONS`), or `no address within 5 s`. `send(object)` writes one JSON line and never waits; `close()` ends the page with `SIGKILL`, once, and never waits; `onLine` gets each object the page writes after its address, and `onEnd` is called once when the page ends by itself after it, never after `close()`. The options `spawn`, `kill`, `setPriority`, `codeDir`, `allowed` and `readyMs` are there for the tests. `CODE_DIR` is the folder of ksproxy's code, `READY_MS` is 5000, `MAX_WAITING` and `MAX_LINE` are 64 KiB, `PAGE_ENV` the five names the page gets, `KEY_RE` the form of the key and `UNSAFE_RE` a comma or a star. The helpers: `lineSplitter` gives whole lines of at most `MAX_LINE` characters and drops a longer one whole, `parseLine` gives a plain object or null, `pageEnv` keeps the names of `PAGE_ENV` that are set, `spawnOptions` gives the options of the spawn, `nodeFlags` the flags this Node lists (`--allow-net` is there when this Node has it, whatever its version), and `permissionFlags` the permission flags.
+The page process of `ksproxy start --view`, seen from `start`. `openPage` begins it and gives a promise that is never rejected: `{ address, send, close }` once the page told its address, else `{ failed: REASON }`, which `start` prints as `WARN the web page could not start: REASON`. A REASON holds no path, host or stack: `this Node has no permission switch`, `a folder name holds a comma or a star`, `the store would be readable`, `the code folder cannot be read`, `the page process did not start`, `the page process ended` (all in `REASONS`), or `no address within 5 s`. `send(object)` writes one JSON line and never waits; `close()` ends the page with `SIGKILL`, once, and never waits; `onLine` gets each object the page writes after its address, and `onEnd` is called once when the page ends by itself after it, never after `close()`. The options `spawn`, `kill`, `setPriority`, `codeDir`, `allowed` and `readyMs` are there for the tests. `CODE_DIR` is the folder of ksproxy's code, `READY_MS` is 5000, `MAX_WAITING` and `MAX_LINE` are 64 KiB, `PAGE_ENV` the five names the page gets, `KEY_RE` the form of the key and `UNSAFE_RE` a comma or a star. The helpers: `lineSplitter` gives whole lines of at most `MAX_LINE` characters and drops a longer one whole, `parseLine` gives a plain object or null, `pageEnv` keeps the names of `PAGE_ENV` that are set, `spawnOptions` gives the options of the spawn, `nodeOptions` writes flags as a value of `NODE_OPTIONS` (each in double quotes, a quote and a backslash after a backslash), `nodeFlags` the flags this Node lists (`--allow-net` is there when this Node has it, whatever its version), and `permissionFlags` the permission flags.
 
 Lines that come in the same chunk as the address wait until the promise is resolved, and are given to `onLine` on the next turn, so that `onLine` can use the page it got; an end of the page in that moment waits for them too. A `close()` before that turn drops both. A throw of `onLine` or `onEnd` is ignored, and a throw anywhere after the spawn kills the child and gives `the page process did not start`.
 
@@ -21296,11 +21316,11 @@ Neither the child nor its pipes keep `start` alive: they are `unref`'d, and only
 
 ```mermaid
 flowchart TD
-    O1["openPage"] --> O2{"realpath of codeDir works?"}
+    O1["openPage"] --> O2{"a program file, or realpath of codeDir works?"}
     O2 -->|"no"| F1["failed: the code folder cannot be read"]
     O2 -->|"yes"| O3["permissionFlags of env, the real code folder and allowed"]
     O3 -->|"error"| F2["failed: that reason"]
-    O3 -->|"flags"| O4["spawn node: --disable-sigusr1, --max-old-space-size=64, the flags, CODE/src/web/main.js"]
+    O3 -->|"flags"| O4["spawn node: --disable-sigusr1, --max-old-space-size=64, the flags, CODE/src/web/main.js<br/>a program file: itself, no words, KSPROXY_PART=page, the flags in NODE_OPTIONS"]
     O4 -->|"throws"| F3["failed: the page process did not start"]
     O4 --> O5["first: error listeners on the child, stdin and stdout; then unref of all three"]
     O5 --> O6["setPriority of the pid to 10, a throw ignored"]
@@ -21343,7 +21363,7 @@ flowchart TD
     P1["permissionFlags of env, codeDir and allowed"] --> P2{"allowed has --permission?"}
     P2 -->|"no"| P3["error: this Node has no permission switch"]
     P2 -->|"yes"| P4["folders: CODE/src, CONFIG/projects, ROOT/session, ROOT/logs, ROOT/p, ROOT/listen"]
-    P4 --> P5["files: CODE/package.json, CONFIG/inventory.json"]
+    P4 --> P5["files: CODE/package.json, CONFIG/inventory.json<br/>a program file has codeDir null: nothing of CODE"]
     P5 --> P6{"a comma or a star in one of them?"}
     P6 -->|"yes"| P7["error: a folder name holds a comma or a star"]
     P6 -->|"no"| P8{"the store ROOT/vault, as written or by its real path, inside one of the folders, or one of them inside it?"}
@@ -21356,6 +21376,8 @@ flowchart TD
 ## src/web/page-process.js
 
 The code that runs inside the page process; `src/web/main.js` calls `runPage(process)`. `runPage` reads the lines that `start` sends on standard input and gives each plain object to `state.told`, but `{tested}`, the answer of a rule test, which goes to `answer` of the asker of `makeTestAsker` of `src/web/tester-route.js` (its tests go to `start` as lines on standard output, after the ready line, and its `ask` is the `ask` of the server), starts the server of `src/web/server.js` with a new random key and the state of `makeState(env)`, and writes `{"ready":{"port":N,"key":"KEY"}}` once on standard output. Its second argument holds the stand-ins of the tests: `make`, `start`, `files` and `key`. `pageFiles` gives the files of `PAGE_DIR`, `src/web/page/`, that have a type of `PAGE_TYPES`, and, under its own path, the one file `VENDOR_FILE` of the folder `vendor/` (the style sheet of Pico CSS, `vendor/pico.min.css`) when it is there; nothing else of `vendor/` is served (its licence text is a file of the package only). While the folder of the page does not exist it gives a small `index.html` of its own (`PLACEHOLDER`). Lines and their limit come from `lineSplitter` and `parseLine` of `src/web/process.js`.
+
+Inside a program file the page files are assets of the program, named `page/` (`ASSET_PREFIX`) and the name that `pageFiles` gives, as `scripts/build-binary.mjs` writes them. `assetFiles` reads them, and `ownPageFiles`, the default of `files`, takes them inside a program file and `pageFiles` otherwise.
 
 ### runPage
 
@@ -21810,7 +21832,7 @@ The state of the web page of `ksproxy start --view`, inside the page process: wh
 
 **What it asks.** Never `ps`, `ssh`, `isLive`, `status` or `kind.state`. A session runs while the pid of its `session.json` takes signal 0. The control socket of a project that this `start` runs (known by `told({ project })`, kept in `here` until `told({ ended })`) is never asked; that of another project only when its `session.json` changed (`sessionView` with `askOnce`).
 
-**What may leave.** Only the lines of the list at the top of the file, each built field by field by `src/web/lines.js`. Settings, rules and the JSON view come only from `fieldsOf`, `rulesOf` and `jsonOf` of `src/web/fields.js`; every log entry goes through `bare` of `src/log-read.js` before `logFields` of `src/audit.js` makes its cells, in the stream, in older lines and in one record (the page searches in those cells). The error of an inventory file is only `cannot read the inventory` or `not valid`. The one `paths` line holds the absolute path of node and of `bin/ksproxy.js` (`process.execPath` and a path from `import.meta.url`, or the `node` and `bin` options), built by `pathsLine` field by field; it is only in the picture, once, for the Full paths view of Agents, and in no log line, record or error. `projectName` reads the project of a told line (null and `default` are the default project). `toldItems` keeps of told secrets and remembered names only a name of a variable, a source of `env`, `command`, `store` or `typed`, and a date. `forwardsOfProject` takes name, description and local port of the port forwards of the inventory (`inventoryOf`). `dropStart` takes the `STARTED` line of a call away when its call comes, and sends `unlog`; `cellsOf` gives the cells, or null for an entry that has no line or that `logFields` cannot read.
+**What may leave.** Only the lines of the list at the top of the file, each built field by field by `src/web/lines.js`. Settings, rules and the JSON view come only from `fieldsOf`, `rulesOf` and `jsonOf` of `src/web/fields.js`; every log entry goes through `bare` of `src/log-read.js` before `logFields` of `src/audit.js` makes its cells, in the stream, in older lines and in one record (the page searches in those cells). The error of an inventory file is only `cannot read the inventory` or `not valid`. The one `paths` line holds the absolute path of node and of `bin/ksproxy.js` (`process.execPath` and `ownFile` of a path from `import.meta.url`, or the `node` and `bin` options; inside a program file `bin` is null, and node is that file), built by `pathsLine` field by field; it is only in the picture, once, for the Full paths view of Agents, and in no log line, record or error. `projectName` reads the project of a told line (null and `default` are the default project). `toldItems` keeps of told secrets and remembered names only a name of a variable, a source of `env`, `command`, `store` or `typed`, and a date. `forwardsOfProject` takes name, description and local port of the port forwards of the inventory (`inventoryOf`). `dropStart` takes the `STARTED` line of a call away when its call comes, and sends `unlog`; `cellsOf` gives the cells, or null for an entry that has no line or that `logFields` cannot read.
 
 ```mermaid
 flowchart TD

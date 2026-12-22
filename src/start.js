@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   adoptOldLogs, appendAudit, logOptionsFor, MAX_LOG_BYTES, rotateAudit, sanitizeForTerminal,
 } from './audit.js';
@@ -63,9 +62,11 @@ import {
   TrustError, applyExtraCas, removeBundle, writeBundle,
 } from './trust.js';
 import { LOCKED_NO_TERMINAL, vaultAccess } from './vault-access.js';
+import { ownFile } from './self.js';
 import { serverMoved, serverAddressOf } from './server-change.js';
 
-export const BIN_PATH = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
+// Null inside a program file, which starts the MCP server itself.
+export const BIN_PATH = ownFile(new URL('../bin/ksproxy.js', import.meta.url));
 export const WEB_ENDED = 'WARN the web page has ended';
 export const webFailed = (reason) => `WARN the web page could not start: ${reason}`;
 export const webLine = (address) => `Web page: ${address}   (only on this machine, ends with this start)`;

@@ -672,6 +672,17 @@ test('Agents: Full paths is a switch; on, the text is that of claudeCommand and 
   assert.equal(agentOf(bad).text, agentOf(off).text);
 });
 
+test('Agents: Full paths of a program file: there is no script, the text is the program alone', () => {
+  const program = '/home/alice/.local/bin/ksproxy';
+  const model = modelOf(manyProjects(), '#/agents', (ui, data) => { ui.full = true; data.paths = { nodePath: program, binPath: null }; });
+  assert.equal(nodesWhere(draw(model).body, (n) => n.getAttribute('data-act') === 'full').length, 1);
+  assert.equal(agentOf(model).text, claudeCommand(program, null, { everyProject: true }));
+  const json = modelOf(manyProjects(), '#/agents', (ui, data) => {
+    ui.full = true; ui.agent.program = 'json'; ui.agent.project = 'billing'; data.paths = { nodePath: program, binPath: null };
+  });
+  assert.equal(agentOf(json).text, JSON.stringify(mcpConfig(program, null, 'billing', false), null, 2));
+});
+
 test('Agents: each project of the choice has a state dot: filled when the project runs here, empty when it does not', () => {
   const doc = draw(modelOf(manyProjects(), '#/agents'));
   const [segment] = nodesWhere(doc.body, (n) => n.getAttribute('role') === 'group' && n.getAttribute('aria-label') === 'Projects');

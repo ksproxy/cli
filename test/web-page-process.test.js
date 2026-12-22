@@ -6,7 +6,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { PAGE_DIR, PAGE_TYPES, VENDOR_FILE, pageFiles, runPage } from '../src/web/page-process.js';
+import { PAGE_DIR, PAGE_TYPES, VENDOR_FILE, assetFiles, ownPageFiles, pageFiles, runPage } from '../src/web/page-process.js';
 import { startPage } from '../src/web/server.js';
 import { makeState } from '../src/web/state.js';
 import { tempDir } from './temp.js';
@@ -190,4 +190,24 @@ test('main.js runs the page: the ready line, the page, and the end with its stan
   child.stdin.write('{"project":"shop"}\n');
   child.stdin.end();
   assert.equal(await ended, 0);
+});
+
+test('assetFiles: the page files of a program file, the same names and types as pageFiles', () => {
+  const real = pageFiles();
+  const assets = {
+    getAssetKeys: () => [...Object.keys(real).map((name) => `page/${name}`), 'other/x.js'],
+    getAsset: (key) => new Uint8Array(real[key.slice('page/'.length)].body).buffer,
+  };
+  const got = assetFiles(assets);
+  assert.deepEqual(Object.keys(got).sort(), Object.keys(real).sort());
+  for (const name of Object.keys(real)) {
+    assert.equal(got[name].type, real[name].type, name);
+    assert.ok(Buffer.from(got[name].body).equals(Buffer.from(real[name].body)), name);
+  }
+});
+
+test('ownPageFiles: the folder from npm, the assets inside a program file', () => {
+  assert.deepEqual(Object.keys(ownPageFiles()), Object.keys(pageFiles()));
+  const assets = { getAssetKeys: () => ['page/index.html'], getAsset: () => new TextEncoder().encode('<p>').buffer };
+  assert.deepEqual(ownPageFiles(true, assets), { 'index.html': { type: PAGE_TYPES['.html'], body: Buffer.from('<p>') } });
 });

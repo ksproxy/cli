@@ -102,3 +102,12 @@ test('the kubernetes section lists every output format the code accepts', () => 
   });
   assert.ok(text.includes('Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.'));
 });
+
+test('inside a program file there is no script: the command is the program alone, without the flags of Node', () => {
+  const program = '/home/a b/.local/bin/ksproxy';
+  assert.deepEqual(mcpConfig(program, null), { mcpServers: { ksproxy: { command: program, args: ['mcp'] } } });
+  assert.deepEqual(mcpConfig(program, null, 'shop').mcpServers.ksproxy.args, ['mcp', '--project', 'shop']);
+  assert.deepEqual(mcpConfig(program, null, null, true).mcpServers.ksproxy.args, ['mcp', '--all-projects']);
+  assert.equal(claudeCommand(program, null, { project: 'shop' }), `claude mcp add ksproxy -- '${program}' mcp --project shop`);
+  assert.equal(claudeCommand('/p/ksproxy', null, { everyProject: true }), 'claude mcp add -s user ksproxy -- /p/ksproxy mcp --all-projects');
+});

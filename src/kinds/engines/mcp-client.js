@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import fs from 'node:fs';
 import { parseChallenge } from '../mcp/oauth-http.js';
 import { hideSecrets, reachReason } from './http.js';
+import pkg from '../../../package.json' with { type: 'json' };
 
 // The MCP client engine: ksproxy start talks to one MCP server through it. The protocol layer (makeClient,
 // listEveryTool, callOne: paging, answers, limits) knows nothing of the transport. Over stdio, createSession (ids, one
@@ -10,8 +10,6 @@ import { hideSecrets, reachReason } from './http.js';
 // alone. Everything the server sends is hostile: no answer may throw, grow memory without bound, or reject a promise
 // nobody waits for. hidden, the texts the caller hides (the secrets of the target and their forms), are hidden in every
 // server text before the engine cleans or clips it, so a clip never cuts one in two.
-
-const pkg = JSON.parse(fs.readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
 
 export const MODERN_VERSION = '2026-07-28';
 export const LEGACY_VERSION = '2025-11-25';

@@ -5,7 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ASK_TIME_LIMIT_MS, MAX_ANSWER_BYTES, MAX_ASK_LINE_BYTES, MAX_REPLY_BYTES, askOnce, fitsOneLine, main,
+  ASK_TIME_LIMIT_MS, MAX_ANSWER_BYTES, MAX_ASK_LINE_BYTES, MAX_REPLY_BYTES, askOnce, fitsOneLine, main, startedAsProgram,
 } from '../src/ssh-askpass.js';
 import { tempDir } from './temp.js';
 
@@ -190,4 +190,12 @@ test('importing the helper from a process without a script file runs nothing and
     child.on('close', (status) => resolve({ status, out, err }));
   });
   assert.deepEqual(r, { status: 0, out: 'function\n', err: '' });
+});
+
+test('startedAsProgram: the script that Node runs, never inside a program file, where every module has the url of the program', () => {
+  const url = new URL('../src/ssh-askpass.js', import.meta.url).href;
+  assert.equal(startedAsProgram(false, HELPER, url), true);
+  assert.equal(startedAsProgram(true, HELPER, url), false);
+  assert.equal(startedAsProgram(false, '/nowhere/file', url), false);
+  assert.equal(startedAsProgram(false, undefined, url), false);
 });

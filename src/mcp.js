@@ -4,8 +4,7 @@ import { loadInventory } from './inventory.js';
 import { inventoryPath, sessionDir, startCommand } from './paths.js';
 import { sessionStamp } from './session-tools.js';
 import { callTool, directTools, toolDefinitions } from './tools.js';
-
-const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+import pkg from '../package.json' with { type: 'json' };
 
 export const SERVER_INFO = { name: 'ksproxy', version: pkg.version };
 

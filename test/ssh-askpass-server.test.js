@@ -798,3 +798,34 @@ test('questionOpen: true while a question waits for its answer, false before and
   assert.equal(await raw(login.env.KSPROXY_ASK_SOCKET, line({ token: login.env.KSPROXY_ASK_TOKEN, pid: 10, prompt: 'x', more: 1 })), '');
   assert.equal(login.questionOpen(), false);
 });
+
+test('programText inside a program file: the program itself runs as the helper, told by KSPROXY_PART', () => {
+  const text = programText('/a b/ksproxy', null);
+  assert.equal(text, [
+    '#!/bin/sh',
+    '# Without an argument: the trial of ksproxy. ssh always gives one.',
+    "[ \"$#\" -eq 0 ] && { KSPROXY_PART=askpass '/a b/ksproxy'; exit; }",
+    '[ "$SSH_ASKPASS_PROMPT" = none ] && exit 0',
+    "KSPROXY_PART=askpass '/a b/ksproxy' \"$PPID\" \"$1\" && exit 0",
+    '# No answer: the asking ssh is ended, as it would send an empty password.',
+    'case "$(ps -ww -o args= -p "$PPID" 2>/dev/null)" in',
+    "  ''|*ssh*) [ \"$PPID\" -gt 1 ] && kill -KILL \"$PPID\" ;;",
+    'esac',
+    'exit 1',
+    '',
+  ].join('\n'));
+});
+
+test('the program text of a program file, run by /bin/sh: the part, the words and the exit code of the program', () => {
+  const dir = tempDir('ksp-prog-');
+  const program = path.join(dir, "it's ksproxy");
+  fs.writeFileSync(program, '#!/bin/sh\nprintf "%s|" "$KSPROXY_PART" "$#" "$@"\nexit ${STUB_CODE:-0}\n', { mode: 0o755 });
+  const file = path.join(dir, 'ssh-askpass');
+  fs.writeFileSync(file, programText(program, null), { mode: 0o700 });
+  const run = (args, env = {}) => spawnSync(file, args, { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
+  const trial = run([]);
+  assert.deepEqual([trial.status, trial.stdout], [0, 'askpass|0|']);
+  assert.equal(run([], { STUB_CODE: '3' }).status, 3);
+  const asked = run(['root@web1\'s password: ']);
+  assert.deepEqual([asked.status, asked.stdout], [0, `askpass|2|${process.pid}|root@web1's password: |`]);
+});

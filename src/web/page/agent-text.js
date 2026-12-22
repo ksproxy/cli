@@ -18,7 +18,9 @@ export function serverWords({
 } = {}) {
   const one = project === null ? [] : ['--project', project];
   const rest = ['mcp', ...(everyProject ? ['--all-projects'] : one)];
-  return full === null ? ['ksproxy', ...rest] : [full.nodePath, ...NODE_FLAGS, full.binPath, ...rest];
+  if (full === null) return ['ksproxy', ...rest];
+  // A program file has no script: nodePath is that file.
+  return full.binPath === null ? [full.nodePath, ...rest] : [full.nodePath, ...NODE_FLAGS, full.binPath, ...rest];
 }
 
 // The command that adds the server to Claude Code, as claudeCommand does.

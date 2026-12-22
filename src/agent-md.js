@@ -6,10 +6,11 @@ import { KINDS, kindByKey } from './kinds/index.js';
 export const NODE_FLAGS = ['--disable-sigusr1'];
 
 // The words that start the MCP server after node itself: of one project, or of every project that runs. The server of a
-// project is started with --project NAME, so that it reads that project's session only.
+// project is started with --project NAME, so that it reads that project's session only. binPath null: the program is a
+// program file of ksproxy, which has the flags of Node inside it and no script.
 function serverArgs(binPath, project, everyProject) {
   const one = project === null ? [] : ['--project', project];
-  return [...NODE_FLAGS, binPath, 'mcp', ...(everyProject ? ['--all-projects'] : one)];
+  return [...(binPath === null ? [] : [...NODE_FLAGS, binPath]), 'mcp', ...(everyProject ? ['--all-projects'] : one)];
 }
 
 export function mcpConfig(nodePath, binPath, project = null, everyProject = false) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S node --disable-sigusr1
 process.on('SIGUSR1', () => {});
-const { runCli } = await import('../src/cli.js');
+const { runEntry } = await import('../src/self.js');
 
-runCli(process.argv.slice(2));
+await runEntry(process);

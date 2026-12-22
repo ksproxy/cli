@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import sea from 'node:sea';
 
 // The ssh password helper. ssh runs the program file ssh-askpass of the session folder (src/kinds/ssh/askpass.js
 // writes it) as its SSH_ASKPASS, and that file runs this one with the pid of the asking ssh and the text of the
@@ -88,10 +89,12 @@ export async function main(argv, env, write) {
 }
 
 // True when this file is the program that Node runs, not a module that another one imports. A process without a
-// script file (node -e) has none.
-function startedAsProgram() {
+// script file (node -e) has none. Inside a program file every module has the url of the program, so this would be true
+// for each start of it; there runEntry (src/self.js) calls main. This file imports no other of ksproxy.
+export function startedAsProgram(inProgram = sea.isSea(), script = process.argv[1], url = import.meta.url) {
+  if (inProgram) return false;
   try {
-    return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+    return fs.realpathSync(script) === fileURLToPath(url);
   } catch {
     return false;
   }

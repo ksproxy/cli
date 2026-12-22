@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { logFields, ruleShown } from '../audit.js';
 import { isObject } from '../checks.js';
 import { KINDS } from '../kinds/index.js';
@@ -12,6 +11,7 @@ import { bare, isCall } from '../log-read.js';
 import {
   PROJECT_DEFAULT, auditLogPath, sessionDir, withProject,
 } from '../paths.js';
+import { ownFile } from '../self.js';
 import { forwardsOf } from '../portforward.js';
 import { SESSION_FILE, pidAlive } from '../session.js';
 import { ruleLookup, ruleTextAt } from '../rules-history.js';
@@ -58,7 +58,8 @@ import {
 //   {t:'remembered', items:[{name, since}]|null}                   null: the store is locked
 //   {t:'listener', on, addresses, tls, token:{state,created,expires}, clients:[{from, client, connected, lastCall,
 //       calls, wrong, projects}]}                                   only on when a live listener wrote listen.json
-//   {t:'paths', node, bin}   the absolute paths of node and of bin/ksproxy.js; only in the picture, once; only for the
+//   {t:'paths', node, bin}   the absolute paths of node and of bin/ksproxy.js, bin null inside a program file, where node
+//       is that file; only in the picture, once; only for the
 //       Full paths view of Agents; never in a log line, a record or an error
 //   {t:'counts', project, kind, name, hours:[{at,allowed,denied}], minutes:[...], rules:[{rule,allowed,denied}]}
 //       at the start of the hour or minute in ms; rule allow[N], allow, block[N], block, no-rule, built-in or reviewer; kind --
@@ -144,7 +145,7 @@ function cellsOf(entry, name, verbose, plain = false) {
 export function makeState(env, {
   followMs = FOLLOW_MS, sessionMs = SESSION_MS, waitMs = CONTROL_WAIT_MS, now = Date.now,
   max = { lines: MAX_LINES, bytes: MAX_BYTES }, live = ({ pid }) => pidAlive(pid),
-  node = process.execPath, bin = fileURLToPath(new URL('../../bin/ksproxy.js', import.meta.url)),
+  node = process.execPath, bin = ownFile(new URL('../../bin/ksproxy.js', import.meta.url)),
 } = {}) {
   const told = {
     own: new Set(), secrets: new Map(), remembered: undefined, stopping: false,

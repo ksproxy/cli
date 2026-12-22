@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import {
   CODE_DIR, MAX_LINE, MAX_WAITING, PAGE_ENV, READY_MS, REASONS,
-  lineSplitter, nodeFlags, openPage, pageEnv, parseLine, permissionFlags, spawnOptions,
+  lineSplitter, nodeFlags, nodeOptions, openPage, pageEnv, parseLine, permissionFlags, spawnOptions,
 } from '../src/web/process.js';
 import { tempDir } from './temp.js';
 
@@ -417,4 +418,36 @@ test('send after close() writes nothing', async () => {
   page.close();
   page.send({ b: 2 });
   assert.equal(writes, 1);
+});
+
+test('nodeOptions: each flag in double quotes, so that Node reads back every sign of a folder name', () => {
+  assert.equal(nodeOptions(['--a', '--b=/x y']), '"--a" "--b=/x y"');
+  assert.equal(nodeOptions(['--b=a"b\\c']), '"--b=a\\"b\\\\c"');
+  const dir = '/tmp/a b/"c\\d';
+  const code = `process.stdout.write(JSON.stringify([process.permission.has('fs.read', ${JSON.stringify(`${dir}/x`)}), process.permission.has('fs.read', '/etc/passwd')]))`;
+  const r = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', env: { NODE_OPTIONS: nodeOptions(['--permission', `--allow-fs-read=${dir}/*`]) } });
+  assert.equal(r.stdout, '[true,false]', r.stderr);
+});
+
+test('inside a program file: the program starts itself without words, the part and the flags of Node in its environment', async () => {
+  const { promise, seen, child } = open({ inProgram: true, codeDir: '/nowhere/ksproxy', allowed: ALL });
+  child.say({ ready: { port: 52144, key: KEY } });
+  (await promise).close();
+  const [[program, args, options]] = seen.spawns;
+  assert.equal(program, process.execPath);
+  assert.deepEqual(args, []);
+  const { NODE_OPTIONS, ...env } = options.env;
+  assert.deepEqual(env, { KSPROXY_CONFIG_DIR: '/cfg', KSPROXY_STATE_DIR: '/st', KSPROXY_PART: 'page' });
+  assert.ok(NODE_OPTIONS.startsWith('"--max-old-space-size=64" "--permission" '), NODE_OPTIONS);
+  assert.ok(NODE_OPTIONS.includes('"--allow-fs-read=/cfg/projects/*"'));
+  assert.ok(NODE_OPTIONS.includes('"--allow-fs-read=/cfg/inventory.json"'));
+  assert.ok(NODE_OPTIONS.endsWith('"--allow-net"'));
+  assert.ok(!NODE_OPTIONS.includes('nowhere'));
+  assert.ok(!NODE_OPTIONS.includes('package.json'));
+});
+
+test('permissionFlags without a code folder: only the folders of ksproxy', () => {
+  const { flags } = permissionFlags({ env: { KSPROXY_CONFIG_DIR: '/cfg', KSPROXY_STATE_DIR: '/st' }, codeDir: null, allowed: NODE24 });
+  assert.deepEqual(flags, ['--permission', '--allow-fs-read=/cfg/projects/*', '--allow-fs-read=/st/session/*',
+    '--allow-fs-read=/st/logs/*', '--allow-fs-read=/st/p/*', '--allow-fs-read=/st/listen/*', '--allow-fs-read=/cfg/inventory.json']);
 });
