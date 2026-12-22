@@ -207,7 +207,9 @@ test('forms a block rule does not see: another spelling of the resource, another
   }
   // The pattern is case sensitive.
   assert.equal(under(anywhere, 'get Secrets').allowed, true);
-  isBlocked(under(['regex((?i:.*secret.*))'], 'get Secrets'), blockedText(0, 'regex((?i:.*secret.*))'));
+  for (const command of ['get Secrets', 'get SECRETS', 'get seCrets']) {
+    isBlocked(under(['regex(.*[Ss][Ee][Cc][Rr][Ee][Tt].*)'], command), blockedText(0, 'regex(.*[Ss][Ee][Cc][Rr][Ee][Tt].*)'));
+  }
   // -n NAME against --namespace=NAME, a short flag against a long one.
   const flags = { allow: ['get ...'] };
   isBlocked(decide(words('get pods -n kube-system'), { ...flags, block: ['get pods -n kube-system'] }), blockedText(0, 'get pods -n kube-system'));

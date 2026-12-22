@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-22
+
+### Fixed
+
+- **A regex rule with `(?i:...)` could let a call through on Node.js 24 and 25.** Their regex engine can match a group with the flag `i` wrongly: the block rule `regex(.*(?i:drop|[d]elete).*)` did not see `DELETE`, and an allow rule could match a call that it should not. ksproxy from npm on such a Node.js now refuses these rules when it reads the inventory, in `allow` and in `block`, and says what to do: use Node.js 26 or the [program file](docs/INSTALL.md), or write both letters, such as `[Dd][Rr][Oo][Pp]`. The program files hold Node.js 26 and were not affected. See [docs/RULES.md](docs/RULES.md#regex-rules).
+
 ## [0.25.0] - 2026-12-22
 
 ### Added

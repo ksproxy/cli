@@ -195,6 +195,7 @@ The inventory errors, with `"allow": [RULE]` and `ksproxy check ssh web1 df`:
 | `ls regex(a)` | `ssh "web1": allow[0]: regex(...) must be the whole rule` |
 | `regex()` | `ssh "web1": allow[0]: regex pattern is empty` |
 | `regex((a)` | `ssh "web1": allow[0]: regex does not compile: Invalid regular expression: /(a/: Unterminated group` |
+| `regex((?i:df))`, on Node.js 24 | `ssh "web1": allow[0]: Node.js v24.24.0 can miss a match of a group with the flag i, such as (?i:drop): use Node.js 26 or the ksproxy program file, or write both letters, such as [Dd][Rr][Oo][Pp]` |
 
 </details>
 
@@ -202,6 +203,7 @@ The inventory errors, with `"allow": [RULE]` and `ksproxy check ssh web1 df`:
 
 - **How it matches.** The pattern is tried on the words of the command joined by single spaces, and must match all of it, with or without `^` and `$`. It has no flags. It is not tried on a command longer than 1000 characters. Kubernetes arguments may hold spaces; they are still joined by single spaces.
 - **Words or one regex, never both.** `regex(` inside a word rule is an inventory error. So is an empty pattern or one that does not compile.
+- **Any letter case.** Write both letters: `[Dd][Rr][Oo][Pp]`. The short form `(?i:drop)` needs Node.js 26 or the [program file](INSTALL.md). Node.js 24 and 25 can match such a group wrongly, so there it is an inventory error, in `allow` and in `block`.
 - **Fixed checks first.** The checks of shape and the limits run first, and no rule allows what they refuse. A closed thing is let through only where a rule names it: [What a rule opens](#what-a-rule-opens).
 - **Limits.** Every match stops after 100 ms: a slower match counts as no match, and the refusal says which rule took too long. A local target has limits of its own: [kinds/local.md](kinds/local.md#regex-rules).
 - **Slow patterns,** such as `(a+)+` or `.*.*`, get a warning from `ksproxy start` and `ksproxy check`. The rule still works.
@@ -388,7 +390,7 @@ The three cases of the note above:
 
 - **A slow pattern.** A pattern that takes longer than 100 ms on a command: `blocked for this target: the rule block[N] RULE took longer than 100 ms on this command, so it counts as matching`. For `allow` a slow rule counts as not matching, so both sides refuse.
 - **A long command.** A command whose words, joined by single spaces, are longer than 1000 characters, because a pattern is not tried on a longer one: `blocked for this target: the command is longer than 1000 characters, so the rule block[N] RULE counts as matching`. On the http kinds the words end with ` +body` when there is a body. On an `mcp` target it is an argument longer than 1000 characters that the rule names with a pattern. A word rule is tried on a command of any length. On ssh a command may hold 4096 bytes, so words joined over 1000 characters are refused by every `regex(...)` block rule; a command typed with double spaces can be over 1000 characters and not be blocked, since the words are joined by single spaces.
-- **A rule that cannot be tried.** `blocked for this target: the rule block[N] RULE cannot be tried, so it counts as matching`. A rule that loaded never gives this.
+- **A rule that cannot be tried.** `blocked for this target: the rule block[N] RULE cannot be tried, so it counts as matching`. You see it only when `ksproxy start` and the agent's `ksproxy mcp` run on different Node.js versions, and the older one refuses a rule with `(?i:...)` ([Regex rules](#regex-rules)). Use the same Node.js for both.
 
 In a `regex(...)` block rule a dot also matches a line break, so `regex(.*WORD.*)` sees WORD in a word that holds one. In an `allow` rule it does not.
 

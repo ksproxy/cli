@@ -620,10 +620,10 @@ test('forms: an optional or extra word, a list of names, a statement inside anot
     // The advice of the pages: a regex rule in lower case that looks for the name anywhere blocks each of them.
     assert.deepEqual(bare(rw(dialect, ['regex(.*orders.*)'], text)), blockedBy(0, 'regex(.*orders.*)'), `${dialect}: ${text}`);
   }
-  // A quoted name keeps its letter case: regex(.*orders.*) does not see it, regex(.*(?i:orders).*) does.
+  // A quoted name keeps its letter case: regex(.*orders.*) does not see it, one with both letters does.
   for (const [dialect, text] of [['mysql', 'delete from `Orders`'], ['sqlite', 'delete from [Orders]'], ['sqlite', 'delete from "Orders"']]) {
     assert.equal(rw(dialect, ['regex(.*orders.*)'], text).allowed, true, `${dialect}: ${text}`);
-    assert.equal(rw(dialect, ['regex(.*(?i:orders).*)'], text).blocked, true, `${dialect}: ${text}`);
+    assert.equal(rw(dialect, ['regex(.*[Oo][Rr][Dd][Ee][Rr][Ss].*)'], text).blocked, true, `${dialect}: ${text}`);
   }
   // What it blocks too: a read, a name that holds the word, and a string.
   for (const dialect of DIALECTS) {

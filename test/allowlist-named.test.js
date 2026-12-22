@@ -3,10 +3,14 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import {
   AllowError, decide, decideNamed, fieldWarnings, isRegexRule, matchNamed, matchRuleDetail, matchWords, plainWordsRefusal, regexSource,
-  namedInPattern, namingReadings, ruleSample, runWays, splitCommand, tokenizeSshCommand, writtenInPattern,
+  namedInPattern, namingReadings, ruleSample, runWays, splitCommand, tokenizeSshCommand, withCaseGroups, writtenInPattern,
 } from '../src/allowlist.js';
 import commandKind from '../src/kinds/command/index.js';
 import { steady } from './steady.js';
+
+// A test whose rules hold a group such as (?i:, which Node.js 24 refuses: it tests the reading of the rule on every
+// Node.js, with that check off.
+const caseTest = (name, fn) => test(name, () => withCaseGroups(fn));
 
 // The base matcher: decide with a matcher that needs every flag named by one way of matchNamed. The command kind
 // itself also lets a flag pass that the pattern writes whole, as 0.13.0 does, so where the naming
@@ -142,7 +146,7 @@ function ways(command, rule) {
   }
 }
 
-test('matchNamed: a regex rule names a word only when the pattern cannot match without the place that writes it', () => {
+caseTest('matchNamed: a regex rule names a word only when the pattern cannot match without the place that writes it', () => {
   const rows = [
     ['report --list', 'regex(report --list|report .*)', ['T T']],
     ['report --list', 'regex(report .*|report --list)', ['T T']],
@@ -1081,7 +1085,7 @@ test('the bound of the naming: a rule too open for its command names nothing bef
   assert.deepEqual([decided.some(Boolean), calls], [false, []]);
 });
 
-test('the bound of the naming: the everyday shapes still name their words', () => {
+caseTest('the bound of the naming: the everyday shapes still name their words', () => {
   const rows = [
     ['get secrets -n shop', 'regex(get (pods|secrets) -n \\S+)', ['T T T F']],
     ['ls -l -a -l -a', 'regex(ls( -l| -a)+)', ['T T T T T']],

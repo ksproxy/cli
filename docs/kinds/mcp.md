@@ -459,7 +459,7 @@ A block rule matches when the tool is its tool and every argument it names match
 - **A query.** As for `allow`, a rule does not see what a JQL, CQL or search value reads.
 - **What the call does not hold.** The site or account the server uses by its own setting, such as `JIRA_URL` in `env`, is not in the call: no rule can block by it.
 - **A tool name** with spaces around it or another character is refused before the block list, as an invalid call. A name in another letter case is blocked, and is sent only when the server listed that very name.
-- **A value written another way.** A block rule knows only the spellings above. Write the value as a `regex(...)` when a server may take more than one: `regex((?i:true|yes|on|y|t|1))`.
+- **A value written another way.** A block rule knows only the spellings above. Write the value as a `regex(...)` when a server may take more than one: `regex((?i:true|yes|on|y|t|1))`, or before Node.js 26 [with both letters](../RULES.md#regex-rules): `regex([Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn]|[Yy]|[Tt]|1)`.
 
 <details>
 <summary>The spellings a block rule does not know</summary>
@@ -471,7 +471,7 @@ A block rule matches when the tool is its tool and every argument it names match
 - against a rule written as a text, every other spelling of that text: against `"5"`, the texts `"05"`, `" 5"` and `"5.0"` (only the number `5` counts); against `"true"`, the text `"TRUE"` and the number `1` (only `true` counts);
 - against `"main"`: `"MAIN"`, `" main"`, `["main"]`, `{"name": "main"}` and `"refs/heads/main"`.
 
-`regex((?i:.*main.*))` blocks each of the last ones: it finds the word anywhere in the value, also inside a list or an object, in any letter case.
+`regex(.*[Mm][Aa][Ii][Nn].*)` blocks each of the last ones: it finds the word anywhere in the value, also inside a list or an object, in any letter case.
 
 </details>
 

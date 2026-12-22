@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { InventoryError } from '../src/checks.js';
+import { validateRule } from '../src/allowlist.js';
 import {
   MAX_ARGUMENT_BYTES, checkMcpAllow, checkPinned, decideCall as decideCallOnce, describeRule, describeRules, readCall, regexWarnings, sortedJson,
 } from '../src/kinds/mcp/rules.js';
@@ -49,6 +50,22 @@ test('rules: a tool name or an object with tool and arguments; every refusal of 
   refusedWith(() => allowOf([{ tool: 'x', arguments: { k: 'regex( )' } }]), `${W}: allow[0]: arguments.k: the regex pattern is empty`);
   assert.throws(() => allowOf([{ tool: 'x', arguments: { k: 'regex(a[)' } }]), /^Error: mcp "jira": allow\[0\]: arguments.k: the regex does not compile: /);
   assert.throws(() => allowOf([{ tool: 'x', arguments: { k: 'regex(a)|(b)' } }]), /the regex does not compile/);
+});
+
+test('allow: a regex value with a group that turns on the flag i is refused where validateRule refuses it', () => {
+  const rule = 'regex((?i:main|[m]aster))';
+  let problem = null;
+  try {
+    validateRule(rule);
+  } catch (err) {
+    problem = err.message;
+  }
+  const load = () => allowOf([{ tool: 'x', arguments: { k: rule } }]);
+  if (problem === null) {
+    assert.doesNotThrow(load);
+  } else {
+    refusedWith(load, `${W}: allow[0]: arguments.k: ${problem}`);
+  }
 });
 
 test('pinned arguments: names as in rules, values a string, a number or a boolean', () => {

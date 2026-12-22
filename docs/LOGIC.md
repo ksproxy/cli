@@ -1766,7 +1766,28 @@ flowchart TD
     V6 -->|"no"| V7["compileRegexRule"]
     V7 --> V8{"throws?"}
     V8 -->|"yes"| VE3["ERROR: regex does not compile: the engine message"]
-    V8 -->|"no"| V9["OK: a regex rule"]
+    V8 -->|"no"| V8a{"caseGroupProblem of the pattern gives a text?"}
+    V8a -->|"yes"| VE4["ERROR: that text"]
+    V8a -->|"no"| V9["OK: a regex rule"]
+```
+
+### caseGroupProblem
+
+The regex engine of Node.js 24 and 25 can miss a text that a group with the flag `i` matches, and can match a text that it should not. A rule could then let a call through. No smaller set of such groups is known to be safe, so each of them is refused there. The program file holds Node.js 26, which takes them all.
+
+```mermaid
+flowchart TD
+    S1["once in each ksproxy process: two patterns with such a group, each with a text that it matches"] --> S2{"this Node.js misses one of them?"}
+    S2 -->|"yes"| S3["misses is true"]
+    S2 -->|"no"| S4["misses is false"]
+    C1["caseGroupProblem of the pattern, used by validateRule, by checkRuleValue of the mcp kind and by matchRegexRule"] --> C0{"inside withCaseGroups, which everyCredential uses to read names and match no rule?"}
+    C0 -->|"yes"| C3
+    C0 -->|"no"| C2{"misses?"}
+    C2 -->|"no"| C3["null: the pattern may be used"]
+    C2 -->|"yes"| C4["take out each escape, then the inside of each class"]
+    C4 --> C5{"a group is left that turns on i, such as (?i: or (?si-m:?"}
+    C5 -->|"no, (?-i: too"| C3
+    C5 -->|"yes"| C6["Node.js VERSION can miss a match of a group with the flag i: use Node.js 26 or the program file, or write both letters"]
 ```
 
 ### validateRule, word rules
@@ -2051,7 +2072,9 @@ flowchart TD
     G1["matchRegexRule of args and rule"] --> G2["joined: the args joined by single spaces"]
     G2 --> G3{"joined longer than 1000 characters?"}
     G3 -->|"yes"| N1["no match: null"]
-    G3 -->|"no"| G4["compileRegexRule"]
+    G3 -->|"no"| G3a{"caseGroupProblem of the pattern gives a text, as for a rule from the session of a start on another Node.js?"}
+    G3a -->|"yes"| N1
+    G3a -->|"no"| G4["compileRegexRule"]
     G4 --> G5{"throws, as for a rule an edited session brought in?"}
     G5 -->|"yes"| N1
     G5 -->|"no"| G6["testWithin: the pattern on joined, from start to end"]
@@ -2279,7 +2302,7 @@ flowchart TD
     B10 -->|"yes"| B8{"args joined by spaces longer than MAX_REGEX_INPUT, 1000?"}
     B8 -->|"yes, not tried, counts as matching"| R3["REFUSE: blocked, by refusal: blocked true, no unmatched. blocked for this target: the command is longer<br/>than 1000 characters, so the rule block[N] RULE, clipped to 64 characters, counts as matching"]
     B8 -->|"no"| B9{"dotAll: the pattern inside a group with the flag s, so a dot also matches a line break,<br/>compiles as a rule?"}
-    B9 -->|"no, never for a checked list"| R4["REFUSE: blocked, by refusal: blocked true, no unmatched.<br/>blocked for this target: the rule block[N] RULE, clipped to 64 characters, cannot be tried, so it counts as matching"]
+    B9 -->|"no, for a checked list only when start ran on another Node.js: caseGroupProblem"| R4["REFUSE: blocked, by refusal: blocked true, no unmatched.<br/>blocked for this target: the rule block[N] RULE, clipped to 64 characters, cannot be tried, so it counts as matching"]
     B9 -->|"yes"| B11["decide of args and a list of only the rule with the group, matchRule of the base,<br/>never match"]
     B5 --> B6{"allowed?"}
     B11 --> B6
@@ -9567,7 +9590,7 @@ flowchart TD
     C1["everyCredential of env and the other inventories, otherInventories of env when not given"] --> C2{"they stopped at a file, unreadable not null?"}
     C2 -->|"no"| C3["the others as they are"]
     C2 -->|"yes"| C4["readableInventories of env: every other file read again, a bad one skipped"]
-    C3 --> C5["first the file of the project of env: loadInventory of inventoryPath of env,<br/>then each other file: validateInventory of the value read"]
+    C3 --> C5["first the file of the project of env: loadInventory of inventoryPath of env,<br/>then each other file: validateInventory of the value read, both inside withCaseGroups"]
     C4 --> C5
     C5 --> C6{"it throws: cannot be read, not JSON, a key twice or not a valid inventory?"}
     C6 -->|"yes"| C7["names none, the files after it are still read"]
@@ -20062,7 +20085,9 @@ flowchart TD
     V8 -->|"yes"| E3["ERROR: the regex pattern is empty"]
     V8 -->|"no"| V9{"it compiles alone and wrapped in a group from start to end?"}
     V9 -->|"no"| E4["ERROR: the regex does not compile: the message"]
-    V9 -->|"yes"| V10["OK"]
+    V9 -->|"yes"| V11{"caseGroupProblem of the pattern gives a text?"}
+    V11 -->|"yes"| E5["ERROR: that text"]
+    V11 -->|"no"| V10["OK"]
 ```
 
 ### readCall and decideCall
@@ -20163,7 +20188,7 @@ flowchart TD
 | `blocked for this target by the rule block[N]: RULE` | the rule matches. RULE is `describeRule` of it, not clipped |
 | `blocked for this target: the rule block[N] RULE took longer than 100 ms on the argument ARG, so it counts as matching` | SLOW, RULE clipped to 64 characters |
 | `blocked for this target: the argument ARG is longer than 1000 characters, so the rule block[N] RULE counts as matching` | LONG |
-| `blocked for this target: the rule block[N] RULE cannot be tried, so it counts as matching` | UNTRIED, never from a checked list |
+| `blocked for this target: the rule block[N] RULE cannot be tried, so it counts as matching` | UNTRIED, from a checked list only when `start` ran on another Node.js: `caseGroupProblem` |
 
 A value that counts as matching gives its text only when every other argument of the rule matches too.
 
