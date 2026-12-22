@@ -23,30 +23,35 @@ fn decide_answers_as_node() {
     assert!(count > 10_000, "{count}");
 }
 
-#[test]
-fn the_other_functions_of_the_kind_answer_as_node() {
-    for function in [
-        "agentSection",
-        "checkExtra",
-        "command",
-        "downMessage",
-        "openingMessage",
-        "passwordWay",
-        "prepare",
-        "record",
-        "ruleWarnings",
-        "secretFiles",
-        "secrets",
-        "sessionFiles",
-        "sshMayAsk",
-        "validate",
-        "wordPlaces",
-        "wordsNotForReview",
-    ] {
-        let port = |a: &mut [Value]| call(function, a).map_err(Thrown::from);
-        answers::check("kinds.ssh.index", &format!("default.{function}"), port);
-    }
+/// One test for each function of the kind, so that they run at the same time.
+macro_rules! functions {
+    ($($name:ident $function:literal),* $(,)?) => {
+        $(#[test]
+        fn $name() {
+            let port = |a: &mut [Value]| call($function, a).map_err(Thrown::from);
+            answers::check("kinds.ssh.index", concat!("default.", $function), port);
+        })*
+    };
 }
+
+functions!(
+    agent_section_answers_as_node "agentSection",
+    check_extra_answers_as_node "checkExtra",
+    command_answers_as_node "command",
+    down_message_answers_as_node "downMessage",
+    opening_message_answers_as_node "openingMessage",
+    password_way_answers_as_node "passwordWay",
+    prepare_answers_as_node "prepare",
+    record_answers_as_node "record",
+    rule_warnings_answers_as_node "ruleWarnings",
+    secret_files_answers_as_node "secretFiles",
+    secrets_answers_as_node "secrets",
+    session_files_answers_as_node "sessionFiles",
+    ssh_may_ask_answers_as_node "sshMayAsk",
+    validate_answers_as_node "validate",
+    word_places_answers_as_node "wordPlaces",
+    words_not_for_review_answers_as_node "wordsNotForReview",
+);
 
 #[test]
 fn init_answers_as_node() {

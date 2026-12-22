@@ -2,7 +2,9 @@
 
 `replay` is `tests/replay.rs`: every call that the JavaScript test makes to the kind, against what Node answered (`tests/cases/record.sh` records them). The number is how many different calls. What such a test asserts beyond the kind (the program that then runs, the text of a tool answer, the log) belongs to the parts agent and start.
 
-Random calls: `tests/random/make-*.mjs` makes them with the answers of Node, a small file of each stands beside it, and `KSPROXY_RANDOM` names a folder with larger ones (`words-1.jsonl.gz`, `calls-1.jsonl.gz` and so on).
+Random calls: `tests/random/make-*.mjs` makes them with the answers of Node, a small file of each stands beside it, and `KSPROXY_RANDOM` names a folder with larger ones (`words-1.jsonl.gz`, `calls-1.jsonl.gz`, `questions-1.jsonl.gz` and so on).
+
+Lines without a test: in `src/askpass.rs` the wait after a connection that the system could not give (no free file descriptor), and a second try of a write that the system did not take at once (an answer is far shorter than its buffer); in `src/kind.rs` `open`, which is not ported yet.
 
 Rows that wait name the JavaScript file that is not ported yet. Test files that are not listed yet are of such a file.
 
@@ -159,6 +161,72 @@ Rows that wait name the JavaScript file that is not ported yet. Test files that 
 | checkTunnel of a service target accepts and keeps both fields, and only when they are given | `answers::the_checks_of_a_connection_answer_as_node` |
 | the same-server rule of service tunnels: every target behind one first server gives the same fields, or none | `replay`, 2 |
 | sharedMasters opens the connection of a first server with the fields given to its first open | waits for tunnel.js |
+
+## test/ssh-askpass.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the limits of the helper | `helper::the_limits_of_the_helper` |
+| fitsOneLine: one line of at most 1023 bytes without CR, LF or NUL | `helper::fits_one_line_answers_as_node` |
+| without an argument the helper ends with 0 at once and writes nothing: the trial | `helper::without_an_argument_it_ends_at_once` |
+| the helper sends token, pid and question as one line and prints the answer with a line end | `helper::it_sends_one_line_and_prints_the_answer` |
+| an empty answer is printed as an empty line | `helper::an_empty_answer_is_an_empty_line` |
+| an answer that comes in pieces, with bytes after its line end, is read up to the line end | `helper::an_answer_in_pieces_is_read_up_to_its_line_end` |
+| a question that would make the line longer than 4 KiB is sent as long, without its text | `helper::a_long_question_is_sent_without_its_text` |
+| missing or broken arguments and variables give no output and exit 1, and nothing is sent | `helper::broken_arguments_and_variables_send_nothing` |
+| no socket, a socket that closes without an answer, and a broken answer give no output and exit 1 | `helper::a_socket_that_gives_no_answer_or_a_broken_one_gives_nothing` |
+| askOnce gives up after its time limit when no answer comes | `helper::ask_once_gives_up_after_its_time_limit` |
+| askOnce gives the answer of a server that answers in time | `helper::ask_once_gives_up_after_its_time_limit` |
+| importing the helper from a process without a script file runs nothing and throws nothing | no such thing in Rust: the program starts as the helper only when `KSPROXY_PART` says so (`ksp-base` `self_part`) |
+| startedAsProgram: the script that Node runs, never inside a program file, where every module has the url of the program | no such thing in Rust, as above |
+
+## test/ssh-askpass-server.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the texts of a login that ends | login-texts.js, part trunk: `ksp-base` `login_texts::tests`; the two numbers: `askpass::a_password_question_of_openssh_is_one_and_nothing_else` |
+| endText: the text of the login first, then after it got, then the exit code | login-texts.js, part trunk: `ksp-base` `login_texts::tests::a_login_ends_with_its_own_error_then_the_value_then_the_code` |
+| PASSWORD_RE matches the password questions of OpenSSH and nothing else | `askpass::a_password_question_of_openssh_is_one_and_nothing_else`, `askpass::random_questions_answer_as_node` |
+| decide: the password only for a password question of the started ssh, once | `askpass::the_functions_answer_as_node` |
+| sshPasswordProblem: one line of at most 1023 bytes without CR, LF and NUL | `askpass::the_functions_answer_as_node` |
+| questionText: every line cleaned and cut, the target first, (hidden) last | `askpass::the_functions_answer_as_node` |
+| questionText of a jump: the first line says the question comes from a jump on the way to the target | `askpass::the_functions_answer_as_node` |
+| shellQuote and programText: the program of the plan, each path quoted for /bin/sh | `askpass::the_functions_answer_as_node` |
+| the server makes the socket 0600 and the program file 0700, and close removes both | `askpass::the_socket_and_the_program_are_private_and_close_removes_both` |
+| an old file at the socket path is removed first | `askpass::the_helper_is_this_program_when_no_other_is_named` |
+| the server fails cleanly without a socket folder, without a session folder, and when chmod fails | `askpass::it_fails_cleanly_without_its_folders` |
+| the environment of a login: the four variables, a token of its own, no SSH_ASKPASS_PROMPT, no value | `askpass::a_login_has_an_environment_of_its_own_without_the_value` |
+| given only once the value was handed to the helper: a write that fails after it was queued is no answer | `askpass::a_write_that_finds_no_reader_is_no_answer`, `askpass::an_answer_that_was_read_is_always_given` |
+| a login refuses a value that is empty or that ssh cannot take | `askpass::a_value_that_ssh_cannot_take_makes_no_login` |
+| the stand-ins run their script in their own process; ps names ssh in the arguments of one and not of the other | a fact about the stand-in of the tests, not about ksproxy; `askpass::without_an_answer_the_asking_ssh_is_ended_and_no_other` stands on it |
+| the password question of the started ssh gets the value, and nothing of it is in an argument, a variable or a file | `askpass::the_password_question_gets_the_value_and_it_is_nowhere_else` |
+| the password question again ends the login: the server refused, and that ssh is ended | `askpass::the_password_question_again_ends_the_login_and_its_ssh` |
+| the question of a jump, another pid, is never given the value: it goes to other | `askpass::the_question_of_a_jump_never_gets_the_value` |
+| a question before started is not given the value | `askpass::a_question_before_started_does_not_get_the_value` |
+| another question: its answer from other, an empty line too, but never an empty password | `askpass::another_question_gets_its_answer_but_never_an_empty_password` |
+| other that gives no answer, a broken one, or throws: the question was not answered | `askpass::no_answer_or_a_broken_one_ends_the_login` |
+| at a reconnect (other null) another question ends the login | `askpass::at_a_reconnect_another_question_ends_the_login_and_its_token` |
+| the stop of other fires when the helper connection closes, and when the login ends | `askpass::a_question_stops_when_the_helper_goes_and_when_the_login_ends` |
+| an answer that cannot be written any more: the ssh helper gave no answer | `askpass::an_answer_that_finds_no_helper_any_more_is_none` |
+| a wrong token, a token after end, and two logins at once with each its own token | `askpass::a_token_is_good_for_its_own_login_only` |
+| a line over 4 KiB, no line, and a broken line close the connection and touch no login | `askpass::a_line_that_cannot_be_read_touches_no_login` |
+| a client that keeps its side open after the answer is dropped after the time limit | `askpass::a_client_that_keeps_its_side_open_is_dropped_after_the_limit` |
+| a question that is too long or cannot be read ends its login: ssh asked a question that ksproxy cannot show | `askpass::a_question_that_cannot_be_shown_ends_its_login` |
+| the real helper sends a question over 4 KiB as long: the login says it cannot show it | `askpass::the_helper_sends_a_long_question_as_long` |
+| at most MAX_ASK_CONNECTIONS connections are open at once | `askpass::at_most_eight_connections_are_open_at_once` |
+| close ends every login that runs, its questions and its connections | `askpass::close_ends_every_login_its_questions_and_its_connections` |
+| when the helper gets no answer the asking ssh is ended: no socket, a closed one, no answer | `askpass::without_an_answer_the_asking_ssh_is_ended_and_no_other` |
+| the trial with Node gone fails and leaves its caller alive, also one named ssh | `askpass::the_trial_fails_without_its_program_and_leaves_its_caller_alive` |
+| the trial with Node there ends with 0 and writes nothing | `askpass::the_trial_ends_with_0_and_asks_nothing` |
+| SSH_ASKPASS_PROMPT=none, a notice of ssh, ends quietly and asks nothing | `askpass::the_trial_fails_without_its_program_and_leaves_its_caller_alive` |
+| a program file whose paths have a space and a quote works | `askpass::a_program_whose_path_has_a_space_and_a_quote_works` |
+| terminalQuestion asks in the terminal, hidden, and gives what was typed | `askpass::a_question_in_the_terminal_gives_what_was_typed`; the reading of the keys is terminal.js: part secrets |
+| the question of the started ssh is not a jump; one of another pid is, and so is one before started | `askpass::a_question_of_another_pid_or_before_started_is_one_of_a_jump` |
+| terminalQuestion: cancelled, stopped or too long is no answer; no terminal says so | `askpass::a_question_in_the_terminal_gives_what_was_typed`; the reading of the keys is terminal.js: part secrets |
+| a login with the terminal: the host key answered, the password from the store, no terminal ends it | `askpass::a_login_with_the_terminal` |
+| questionOpen: true while a question waits for its answer, false before and after | `askpass::a_question_is_open_while_it_waits` |
+| programText inside a program file: the program itself runs as the helper, told by KSPROXY_PART | `askpass::the_functions_answer_as_node` |
+| the program text of a program file, run by /bin/sh: the part, the words and the exit code of the program | `askpass::the_program_file_gives_the_part_the_words_and_the_exit_code` |
 
 ## test/ssh-block.test.js
 
