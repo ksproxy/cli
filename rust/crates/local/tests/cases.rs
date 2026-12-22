@@ -239,3 +239,16 @@ fn a_call_without_a_folder_starts_nothing() {
         assert_eq!(got, Err("no folder to run in".to_owned()), "{target}");
     }
 }
+
+// Review by faults put into the crate: of two refusals for a command that is not plain, the one that says more.
+#[test]
+fn a_command_that_is_not_plain_shows_the_refusal_that_says_more() {
+    let scratch = Scratch::new("preferred");
+    let work = scratch.dir("work");
+    scratch.file("outside.txt", "x\n");
+    scratch.link(&scratch.at("outside.txt"), "work/lo");
+    let target = json!({"name": "a", "cwd": work, "allow": ["cat * lo $(id)", "cat a=b * $(id)"]});
+    let got = decide(&target, &"cat a=b lo $(id)".into(), &state_env(&scratch));
+    assert_eq!(got["allowed"], false);
+    assert_eq!(got["short"], "outside the folder", "{got}");
+}
