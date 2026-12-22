@@ -9,6 +9,7 @@ How you give ksproxy a password, a token or a connection string: the `credential
 - [The four sources](#the-four-sources)
 - [A secret from a command](#a-secret-from-a-command)
 - [The keys of each kind](#the-keys-of-each-kind)
+- [Files as secrets](#files-as-secrets)
 - [Check without connecting](#check-without-connecting)
 - [The old fields](#the-old-fields)
 - [Asked once and remembered](#asked-once-and-remembered)
@@ -122,7 +123,7 @@ An entry says where each credential comes from, never the value:
 - **A name** (`secret`, `env`) is capitals, digits and `_`, at most 64, does not start with `KSPROXY_` or a digit, and is not a variable the session needs, such as `PATH`.
 - **The source object** has exactly the two keys of its row. Anything else is refused.
 - **The text of an error** starts with the key, such as `credentials.password: env SHOP_DB_PASSWORD is not set`, or `env[#1]` for the first variable of `env`. It never holds a value or a path.
-- **A file that is a key** (`kubeconfig`, `identityFile`, `clientConfig`) takes `{ "from": "file" }` only, and the file is given as it is. Another source is refused.
+- **A key that is a whole file** (`kubeconfig`, `identityFile`, `clientConfig`) takes any source: [Files as secrets](#files-as-secrets).
 
 ## A secret from a command
 
@@ -258,6 +259,51 @@ Why the user name is not hidden: a user `shop` would turn `shop_orders` into `[h
 
 </details>
 
+## Files as secrets
+
+`kubeconfig`, `identityFile` (also of a `tunnel`) and `clientConfig` take any of the four sources.
+
+1. Remember the file, in your own terminal: `ksproxy secrets set LAB_KUBECONFIG --from-file ~/.kube/lab.yaml`
+2. Name it in the entry:
+
+   ```json
+   {
+     "targets": {
+       "kubernetes": [
+         { "name": "lab", "credentials": { "kubeconfig": { "from": "secret", "key": "LAB_KUBECONFIG" } }, "proxyPort": 8001, "allow": ["get pods"] }
+       ]
+     }
+   }
+   ```
+
+- **`"from": "file"`** gives your file to the program as it is: no copy, no check.
+- **Every other source** gives the content. ksproxy writes it to a private file, with one line end at its end. In an ssh key, CR LF becomes LF.
+- **No hidden question.** A file is never typed. The text is `secrets NAME is not set; run ksproxy secrets set NAME --from-file PATH`.
+
+> [!IMPORTANT]
+> **The private file is on disk while the target is open:** in the folder `private/` of the project's session folder (folder 0700, file 0600). It is removed when the target closes or does not open, at the end of `start`, and at the next `start`. A reconnect writes it again. After a crash or `kill -9` it stays until the next `start`; `doctor` warns: `private files of an earlier ksproxy start are left in its session folder; the next ksproxy start removes them`.
+
+- **`doctor`** writes its own private files in its temporary folder, and removes them with it.
+- **The agent** gets neither the path nor the content. A path in the output of a program is shown as `[secret NAME]`.
+- **A path with `%` or `${`** to the private folder is refused for an ssh key, which `ssh` would read as special: set `KSPROXY_STATE_DIR` to another folder.
+
+**A kubeconfig from a source is checked before it is used**, with `kubectl config view` (not `--raw`, so no secret is read). A failed check skips the target.
+
+- **No relative path:** `certificate-authority`, `client-certificate`, `client-key`, `tokenFile`, an `exec` command such as `./get-token`, or the `idp-certificate-authority` of an `auth-provider`. The private copy stands in another folder. Use the `-data` field or an absolute path.
+- **A current context** that names a context, with its cluster (with a `server`) and its user.
+
+<details>
+<summary>The texts of a refused kubeconfig</summary>
+
+`NAME` is the secret or the variable, or `bash (kubeconfig)` or the like.
+
+- `NAME: users[0].user.client-key is a relative path; use client-key-data or an absolute path` (the same for the other fields)
+- `NAME: users[0].user.exec.command is a relative path; use a program name or an absolute path`
+- `NAME: it has no current-context`, `NAME: its current-context names no context`, `NAME: the cluster of its current context is missing`, `NAME: the cluster of its current context has no server`, `NAME: the user of its current context is missing`
+- `NAME: kubectl cannot read it as a kubeconfig`, `NAME: kubectl could not start, so the kubeconfig was not checked`, `NAME: kubectl took too long, so the kubeconfig was not checked`
+
+</details>
+
 ## Check without connecting
 
 `ksproxy validate` reads every source of a project and contacts no target. A `secret` must be remembered, an `env` variable set, a `file` readable.
@@ -282,7 +328,7 @@ passwordEnv is old; write "credentials": { "password": { "from": "secret", "key"
 | Old field | New key |
 |---|---|
 | `passwordEnv`, `identityFile` (`ssh`) | `password`, `identityFile` |
-| `kubeconfig`, `clientConfig` | `kubeconfig`, `clientConfig` |
+| `kubeconfig`, `clientConfig` | `kubeconfig`, `clientConfig` (`{ "from": "file", "key": PATH }` is the same) |
 | `tunnel.passwordEnv`, `tunnel.identityFile` | `tunnel.credentials.password`, `tunnel.credentials.identityFile` |
 | `uriEnv`, `userEnv`, `passwordEnv`, `apiKeyEnv` | `uri`, `user`, `password`, `apiKey` |
 | `user` (`postgres`, `mysql`) | `user` |
@@ -297,7 +343,7 @@ passwordEnv is old; write "credentials": { "password": { "from": "secret", "key"
 
 ## Asked once and remembered
 
-When a `secret` source (or an [old field](#the-old-fields)) finds nothing, `start` asks for the value in the terminal, once:
+When a `secret` source (or an [old field](#the-old-fields)) finds nothing, for a key that is not a whole file, `start` asks for the value in the terminal, once:
 
 ```text
 CLOUDFLARE_API_TOKEN for cloudflare (hidden, Enter to skip): 
