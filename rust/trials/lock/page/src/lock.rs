@@ -6,9 +6,8 @@ pub struct Wish {
     pub folders: Vec<PathBuf>,
     /// Single files that may be read.
     pub files: Vec<PathBuf>,
-    /// The folder of the control sockets, the only ones to connect to where the system can tell them apart.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
-    pub sockets: PathBuf,
+    /// The folders of the control sockets, the only ones to connect to where the system can tell them apart.
+    pub sockets: Vec<PathBuf>,
     /// The port that the page listens on already.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub port: u16,
@@ -86,6 +85,15 @@ mod linux {
             rules = rules
                 .add_rule(PathBeneath::new(fd, AccessFs::ReadFile | AccessFs::ReadDir))
                 .map_err(|e| text(&e))?;
+        }
+        // Since kernel 7.1 Landlock also names the sockets that may be asked. An older kernel leaves this rule out.
+        if abi as i32 >= ABI::V9 as i32 {
+            for path in &wish.sockets {
+                let Ok(fd) = PathFd::new(path) else { continue };
+                rules = rules
+                    .add_rule(PathBeneath::new(fd, AccessFs::ResolveUnix))
+                    .map_err(|e| text(&e))?;
+            }
         }
         for path in &wish.files {
             let Ok(fd) = PathFd::new(path) else { continue };
@@ -259,10 +267,9 @@ mod macos {
                 profile += &format!("(allow file-read* (literal {own}))\n");
             }
         }
-        profile += &format!(
-            "(allow network-outbound (remote unix-socket (subpath {})))\n",
-            text(&wish.sockets)?
-        );
+        for path in &wish.sockets {
+            profile += &format!("(allow network-outbound (remote unix-socket (subpath {})))\n", text(path)?);
+        }
         if std::env::var_os("TRIAL_NO_INBOUND").is_none() {
             profile += &format!("(allow network-inbound (local tcp \"localhost:{}\"))\n", wish.port);
         }

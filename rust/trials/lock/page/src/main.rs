@@ -39,7 +39,8 @@ fn main() {
     let wish = lock::Wish {
         folders,
         files: vec![config.join("inventory.json")],
-        sockets: state.join("s"),
+        // Of the default session, and of each project (p/NAME/s).
+        sockets: vec![state.join("s"), state.join("p")],
         port,
     };
     let locked = match lock::lock(&wish) {
