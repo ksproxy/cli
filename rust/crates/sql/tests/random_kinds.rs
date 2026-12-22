@@ -11,7 +11,7 @@
 
 use ksp_base::js;
 use ksp_base::traits::Kind;
-use ksp_sql::postgres;
+use ksp_sql::{mysql, postgres};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
@@ -26,7 +26,7 @@ fn files() -> Vec<PathBuf> {
             .expect("the folder")
             .map(|entry| entry.expect("a file").path())
             .collect(),
-        None => ["postgres"]
+        None => ["postgres", "mysql"]
             .iter()
             .map(|name| PathBuf::from(format!("{}/tests/random/{name}.jsonl.gz", env!("CARGO_MANIFEST_DIR"))))
             .collect(),
@@ -37,6 +37,7 @@ fn kind_of(file: &std::path::Path) -> Box<dyn Kind> {
     let name = file.file_name().expect("a name").to_string_lossy();
     match name.split(['-', '.']).next() {
         Some("postgres") => Box::new(postgres::kind()),
+        Some("mysql") => Box::new(mysql::kind()),
         _ => panic!("a file of no kind: {name}"),
     }
 }
@@ -64,7 +65,12 @@ fn random_calls_answer_as_node() {
                 .iter()
                 .map(|a| js::parse(a).expect("an argument"))
                 .collect();
-            let want = js::parse(case[2].as_str().expect("an answer")).expect("JSON");
+            let home = ksp_base::paths::home_dir().expect("a home folder");
+            let want = case[2]
+                .as_str()
+                .expect("an answer")
+                .replace("/nonexistent-ks/home", &home);
+            let want = js::parse(&want).expect("JSON");
             let got = run(kind.as_ref(), function, &args);
             count += 1;
             let decides = function == "decide" || function == "markedDecide";

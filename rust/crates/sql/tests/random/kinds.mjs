@@ -7,6 +7,8 @@ import { once } from 'node:events';
 import { marked } from '../../../../../src/allowlist.js';
 
 const [kindName, seedText = 'seed', countText = '1000'] = process.argv.slice(2);
+// "~/" in an entry gives a folder that no machine has, which random_kinds.rs reads as its own home folder.
+process.env.HOME = '/nonexistent-ks/home';
 const { default: kind } = await import(`../../../../../src/kinds/${kindName}/index.js`);
 
 let state = [...`${kindName} ${seedText}`].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
@@ -41,7 +43,22 @@ const CALLS = ['pg_sleep', 'pg_read_file', 'dblink', 'dblink_exec', 'set_config'
 const MARKS = ['(', ')', '(', ')', ',', '.', '=', '*', '@', '@', '+', '-', ';', '?', '!', '<'];
 const VALUES = ["'a'", "'file'", '1', '2.5', '"T"', '"program"', '`set`', "'x y'"];
 
+// Shapes that the lists and read-only read with care; a slot takes any word.
+const SHAPES = [
+  'set statement $ = $ for $ $ $', 'set statement $ = next value for $ for select $', 'set statement $ = 1 for set statement $ = 2 for $ $',
+  'set statement $ = ( $ ) for $ $', 'load data local infile $ into table $', 'load xml low_priority $ infile $', 'load data $ $ $ $',
+  'set @ $ = $ , @ @ $ . $ = $', 'set @ @ $ = $', 'select next value for $', 'select next $ values from $', 'select next 1 $ $ values $',
+  'select $ . nextval', 'select nextval ( $ )', 'select $ . setval ( $ , 1 )', 'select 1 into @ $', 'select 1 into $', 'create table $ data directory = $',
+  'trace format = $ $ $', 'explain $ $ $', 'with $ as ( $ $ ) $ $', 'create definer = current_user ( ) $ $', 'copy ( $ ) to $', 'copy $ from $ $',
+];
+
 function statement() {
+  if (chance(0.25)) {
+    const pool = () => pick([...HEADS, ...WORDS, ...VALUES, ...MARKS]);
+    const words = pick(SHAPES).split(' ').map((w) => (w === '$' ? pool() : w));
+    if (chance(0.2)) words.splice(many(words.length), 1);
+    return words.join(' ');
+  }
   const words = [pick(HEADS)];
   const length = many(9);
   for (let i = 1; i < length; i += 1) {

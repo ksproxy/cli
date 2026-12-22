@@ -19,10 +19,6 @@ fn calls(kind: &dyn Kind, file: &std::path::Path, count: &mut u64, wrong: &mut V
         }
         let case = js::parse(&line).expect("JSON");
         let function = case[0].as_str().expect("a function");
-        // openingMessage with a bundle of extra CAs is in the recorded answers (answers_postgres.rs).
-        if function == "openingMessage" && kinds::texts(&case[1]).len() > 1 {
-            continue;
-        }
         let args: Vec<Value> = kinds::texts(&case[1])
             .iter()
             .map(|a| js::parse(a).expect("an argument"))
@@ -35,7 +31,16 @@ fn calls(kind: &dyn Kind, file: &std::path::Path, count: &mut u64, wrong: &mut V
         }
         let got = js::stringify(&answer);
         *count += 1;
-        if Some(got.as_str()) != case[2].as_str() && wrong.len() < 10 {
+        let mut want = case[2].as_str().expect("an answer").to_owned();
+        // "~/" is the home folder of this process, not the one of the test that was recorded.
+        if case[1]
+            .as_array()
+            .is_some_and(|args| args.iter().any(|a| a.as_str().is_some_and(|a| a.contains("~/"))))
+        {
+            let home = ksp_base::paths::home_dir().expect("a home folder");
+            want = want.replace("/tmp/ksp-guard-tmp/home", &home);
+        }
+        if got != want && wrong.len() < 10 {
             wrong.push(format!("{line}\n  here: {got}"));
         }
     }
@@ -50,12 +55,10 @@ fn the_calls_of_the_javascript_tests_answer_as_node() {
         "/tests/cases/kinds.engines.sql.jsonl.gz"
     ));
     common::replay(&file, &mut count, &mut read, &mut wrong);
-    let kind = ksp_sql::postgres::kind();
-    let file = PathBuf::from(format!(
-        "{}/tests/cases/kinds.postgres.index.jsonl.gz",
-        env!("CARGO_MANIFEST_DIR")
-    ));
-    calls(&kind, &file, &mut count, &mut wrong);
+    let file = |module: &str| PathBuf::from(format!("{}/tests/cases/{module}.jsonl.gz", env!("CARGO_MANIFEST_DIR")));
+    let (postgres, mysql) = (ksp_sql::postgres::kind(), ksp_sql::mysql::kind());
+    calls(&postgres, &file("kinds.postgres.index"), &mut count, &mut wrong);
+    calls(&mysql, &file("kinds.mysql.index"), &mut count, &mut wrong);
     println!("{count} answers compared");
     assert!(count > 0 && wrong.is_empty(), "{}", wrong.join("\n"));
 }

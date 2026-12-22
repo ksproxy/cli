@@ -52,7 +52,7 @@ const CUT_HINT: &str = "fewer columns, a WHERE and a LIMIT, or count(*) first";
 /// What one run of the client needs beside the target and the statement. It holds the password.
 pub struct Run<'a> {
     pub password: Option<&'a str>,
-    pub timeout_ms: u64,
+    pub timeout_ms: Option<u64>,
     /// The loopback address and port of the tunnel.
     pub tunnel: Option<(&'a str, u16)>,
     /// The bundle of the extra CAs, for a target that uses it.
@@ -308,7 +308,7 @@ impl<K: SqlKind> SqlService<K> {
         let empty = Object::new();
         let run = Run {
             password: password_of(asked.target, asked.secrets),
-            timeout_ms: millis(time),
+            timeout_ms: Some(millis(time)),
             tunnel: asked.tunnel.as_ref().map(|t| (t.host.as_str(), t.port)),
             ca_bundle: asked.ca_bundle,
             decided: &empty,
@@ -547,13 +547,6 @@ impl<K: SqlKind> SqlService<K> {
         }
     }
 
-    /// `openingMessage`, with the bundle of the extra CAs that open would get.
-    pub fn opening_text(&self, target: &Object, extra_ca_bundle: Option<&str>) -> String {
-        let access = if read_only(target) { "read-only" } else { "read-write" };
-        let tls = tls_text(target, bundle_of(target, extra_ca_bundle));
-        format!("{}, {access}, {tls}", address(target))
-    }
-
     fn check_entry(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
         let keys: Vec<&str> = BASE_KEYS.iter().chain(self.0.extra_keys()).copied().collect();
         check_keys(entry, &keys, place)?;
@@ -682,8 +675,10 @@ impl<K: SqlKind> Kind for SqlService<K> {
         files.map(str::to_owned).collect()
     }
 
-    fn opening_message(&self, target: &Object) -> String {
-        self.opening_text(target, None)
+    fn opening_message(&self, target: &Object, extra_ca_bundle: Option<&str>) -> String {
+        let access = if read_only(target) { "read-only" } else { "read-write" };
+        let tls = tls_text(target, bundle_of(target, extra_ca_bundle));
+        format!("{}, {access}, {tls}", address(target))
     }
 
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
@@ -835,7 +830,7 @@ impl<K: SqlKind> Kind for SqlService<K> {
             let opened = &ctx.opened.extras;
             let run = Run {
                 password: password_of(target, &inner.secrets),
-                timeout_ms: millis(ctx.time_limit),
+                timeout_ms: Some(millis(ctx.time_limit)),
                 tunnel: through.as_ref().map(|t| (t.host.as_str(), t.port)),
                 ca_bundle: text(opened, "caBundle"),
                 decided: &decided.run,

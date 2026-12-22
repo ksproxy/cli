@@ -5,7 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 
-export const MODULES = ['kinds/engines/sql', 'kinds/engines/sql-connection', 'kinds/postgres/index'];
+export const MODULES = ['kinds/engines/sql', 'kinds/engines/sql-connection', 'kinds/postgres/index', 'kinds/mysql/index'];
 
 // The methods of a kind that are recorded, and the arguments that are kept of each: open, perform and doctor run
 // programs and have tests of their own.
@@ -94,7 +94,9 @@ else {
     && (value === null || typeof value !== 'object'
       || (Array.isArray(value) ? value.every(plain) : Object.getPrototypeOf(value) === Object.prototype && Object.values(value).every(plain))));
   const write = (m, f, args, answer) => {
-    const text = (value) => JSON.stringify(value)?.replaceAll(work, '@T');
+    // The folders that the tests make get a new name each time.
+    const temp = /\/tmp\/(ksp-guard|ks[a-z-]*)-[A-Za-z0-9]{6}/g;
+    const text = (value) => JSON.stringify(value)?.replaceAll(work, '@T').replace(temp, '/tmp/$1-tmp');
     const line = JSON.stringify([f, args.map(text), text(answer)]);
     const key = `${test}\n${m}\n${line}`;
     if (seen.has(key) || line.length > 100_000) return;

@@ -7,7 +7,7 @@ use ksp_base::traits::{Kind, Opened, RecordCtx, ValidateCtx};
 use ksp_base::{Env, Object, allowlist, js};
 use ksp_sql::engines::sql::Finding;
 use ksp_sql::engines::sql_service::Run;
-use ksp_sql::postgres;
+use ksp_sql::{mysql, postgres};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -133,9 +133,12 @@ pub fn check_kind(kind: &dyn Kind, module: &str) {
         Ok(decided)
     });
     check("agentSection", &|a| Ok(kind.agent_section(&object(&a[0])).into()));
-    check("downMessage", &|_| {
-        Ok(kind.down_message(&Object::new(), "", &Opened::default()).into())
-    });
+    // Only the tests of postgres call downMessage.
+    if module == "kinds.postgres.index" {
+        check("downMessage", &|_| {
+            Ok(kind.down_message(&Object::new(), "", &Opened::default()).into())
+        });
+    }
     check("hiddenForms", &|a| {
         Ok(json!(kind.hidden_forms(&object(&a[0]), &env(&a[1]))))
     });
@@ -189,7 +192,9 @@ pub fn run(kind: &dyn Kind, function: &str, a: &[Value]) -> Value {
                 ],
             ),
         },
-        "openingMessage" => kind.opening_message(&object(&a[0])).into(),
+        "openingMessage" => kind
+            .opening_message(&object(&a[0]), a.get(1).and_then(Value::as_str))
+            .into(),
         "secrets" => secrets(kind, &a[0]),
         "shownSecrets" => json!(kind.shown_secrets(&object(&a[0]))),
         "hiddenForms" => json!(kind.hidden_forms(&object(&a[0]), &env(&a[1]))),
@@ -223,6 +228,17 @@ pub fn run(kind: &dyn Kind, function: &str, a: &[Value]) -> Value {
             None => return json!({}),
         },
         "psqlInvocation" => psql(a),
+        "mysqlFindings" => findings(&mysql::mysql_findings(&texts(&a[0]))),
+        "mysqlRunOf" => Value::Object(mysql::mysql_run_of(
+            &a[0].as_array().expect("a list").iter().map(finding).collect::<Vec<_>>(),
+        )),
+        "mysqlServer" => match mysql::mysql_server(&js::to_text(&a[0])) {
+            Some(server) => server.into(),
+            None => return json!({}),
+        },
+        "mysqlInvocation" => mysql_client(a),
+        "mysqlTunnelProblem" => json!(mysql::mysql_tunnel_problem(&object(&a[0]))),
+        "batchForms" => json!(mysql::batch_forms(&js::to_text(&a[0]))),
         other => panic!("unknown function {other}"),
     };
     json!({ "r": value })
@@ -254,7 +270,7 @@ pub fn psql(a: &[Value]) -> Value {
     let empty = Object::new();
     let run = Run {
         password: options["password"].as_str(),
-        timeout_ms: options["timeoutMs"].as_u64().unwrap_or_default(),
+        timeout_ms: options["timeoutMs"].as_u64(),
         tunnel: tunnel.as_ref().map(|(host, port)| (host.as_str(), *port)),
         ca_bundle: options["caBundle"].as_str(),
         decided: options["run"].as_object().unwrap_or(&empty),
@@ -275,4 +291,48 @@ pub fn psql(a: &[Value]) -> Value {
         "PGREQUIREAUTH",
     ];
     json!({"fixedArgs": made.fixed_args, "words": made.words, "childEnv": environment(&made.child_env, &order)})
+}
+
+pub fn finding(value: &Value) -> Finding {
+    let at = value["at"].as_array().expect("indexes").iter();
+    Finding {
+        at: at.map(|i| i.as_i64().expect("an index")).collect(),
+        // What mysqlRunOf gets holds the mark alone.
+        reason: value["reason"].as_str().unwrap_or_default().to_owned(),
+        short: value["short"].as_str().unwrap_or_default().to_owned(),
+        local_file: value["localFile"] == true,
+    }
+}
+
+/// `mysqlInvocation` with the arguments of the JavaScript.
+pub fn mysql_client(a: &[Value]) -> Value {
+    let options = object(&a[2]);
+    let tunnel = options.get("tunnel").filter(|t| !t.is_null()).map(|t| {
+        (
+            t["host"].as_str().expect("a host").to_owned(),
+            u16::try_from(t["port"].as_u64().expect("a port")).expect("a port"),
+        )
+    });
+    let empty = Object::new();
+    let run = Run {
+        password: options.get("password").and_then(Value::as_str),
+        timeout_ms: options.get("timeoutMs").and_then(Value::as_u64),
+        tunnel: tunnel.as_ref().map(|(host, port)| (host.as_str(), *port)),
+        ca_bundle: options.get("caBundle").and_then(Value::as_str),
+        decided: options.get("run").and_then(Value::as_object).unwrap_or(&empty),
+        probe: false,
+        startup_options: true,
+    };
+    let made = mysql::mysql_invocation(&object(&a[0]), a[1].as_str().expect("a statement"), &run);
+    let paths: Object = made
+        .folder_paths
+        .iter()
+        .map(|(name, file)| ((*name).to_owned(), (*file).into()))
+        .collect();
+    json!({
+        "fixedArgs": made.fixed_args,
+        "words": made.words,
+        "childEnv": environment(&made.child_env, &["MYSQL_PWD"]),
+        "folderPaths": paths,
+    })
 }

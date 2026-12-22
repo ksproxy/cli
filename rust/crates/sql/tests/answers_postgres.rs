@@ -18,7 +18,7 @@ fn the_kind_answers_as_node() {
     kinds::check_kind(&kind, MODULE);
     answers::check(MODULE, "default.openingMessage", |a| {
         let bundle = a.get(1).and_then(|ctx| ctx["extraCaBundle"].as_str());
-        Ok(kind.opening_text(&object(&a[0]), bundle).into())
+        Ok(kind.opening_message(&object(&a[0]), bundle).into())
     });
     answers::check(MODULE, "default.valueProblem", |a| {
         let tunnel = a[2]["tunnel"] == true;

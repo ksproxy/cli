@@ -2,12 +2,12 @@
 
 use ksp_base::traits::{Detail, Kind, Names, Tool, TunnelWay, ValidateCtx};
 use ksp_base::{Object, js, stand_ins};
-use ksp_sql::postgres;
+use ksp_sql::{mysql, postgres};
 use serde_json::json;
 use std::collections::BTreeSet;
 
 fn all() -> Vec<Box<dyn Kind>> {
-    vec![Box::new(postgres::kind())]
+    vec![Box::new(postgres::kind()), Box::new(mysql::kind())]
 }
 
 fn keeps_the_contract(kind: &dyn Kind) {

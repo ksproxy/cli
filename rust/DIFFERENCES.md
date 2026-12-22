@@ -85,3 +85,7 @@ For a refused request, ksproxy also matches the rules with the request's body th
 ## A `decide` that throws
 
 Where `decide` of a kind throws, as on a session file that was edited, Node gives the agent `internal error: ...` for a kind that is not brokered and writes no line in the log. Rust refuses the call, with a line in the log. This holds for every kind.
+
+## A SQL target of a session file with a rule that is no text
+
+`decide` of postgres and mysql refuses every call when `allow` or `block` of the target is not a list of texts. Node goes on where it does not reach that entry. Example: `"allow": ["select ...", 5]` in a session file that was edited by hand: Node allows `select 1`, Rust refuses it. The inventory never gives such a target.

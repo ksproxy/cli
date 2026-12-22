@@ -27,8 +27,8 @@ pub struct Client {
     pub env: Env,
     pub said: Arc<Mutex<Vec<String>>>,
     send: watch::Sender<bool>,
-    ssh: StandInSsh,
-    files: StandInFiles,
+    ssh: Arc<StandInSsh>,
+    files: Arc<StandInFiles>,
     _one: MutexGuard<'static, ()>,
 }
 
@@ -72,8 +72,8 @@ exit "$(cat "$d/code" 2>/dev/null || echo 0)"
             env,
             said: Arc::default(),
             send: watch::channel(false).0,
-            ssh: StandInSsh::default(),
-            files: StandInFiles::default(),
+            ssh: Arc::default(),
+            files: Arc::default(),
             _one: one,
         }
     }
@@ -125,8 +125,8 @@ exit "$(cat "$d/code" 2>/dev/null || echo 0)"
             secrets,
             stop: self.stop(),
             say,
-            ssh: &self.ssh,
-            files: &self.files,
+            ssh: self.ssh.clone(),
+            files: self.files.clone(),
             tunnel: None,
             login: None,
             on_refused: None,

@@ -283,7 +283,7 @@ pub fn postgres_server(value: &str) -> Option<&'static str> {
 /// drop the startup options without an error.
 pub fn psql_invocation(target: &Object, statement: &str, run: &Run<'_>) -> Invocation {
     let read_only = read_only(target);
-    let limit = run.timeout_ms;
+    let limit = run.timeout_ms.unwrap_or_default();
     let server_limit = 1.max(limit / 2).max(limit.saturating_sub(1000));
     let mut options = Vec::new();
     let mut settings = Vec::new();
