@@ -99,7 +99,7 @@ test('a link in the place of the file is replaced, never followed', (t) => {
   const { root, files } = setup(t);
   const other = path.join(root, 'other');
   fs.writeFileSync(other, 'kept');
-  fs.mkdirSync(files.folder, { recursive: true });
+  fs.mkdirSync(files.folder, { recursive: true, mode: 0o700 });
   fs.symlinkSync(other, path.join(files.folder, 'web1.identityFile'));
   const got = files.write(key('secret'));
   assert.equal(fs.readFileSync(other, 'utf8'), 'kept');
@@ -135,7 +135,7 @@ test('a folder that ssh would expand is refused for a key, not for another file'
 
 test('a link or a file in the place of the folder is refused, and no text holds a path', (t) => {
   const { root, dir, files } = setup(t);
-  fs.mkdirSync(dir);
+  fs.mkdirSync(dir, { mode: 0o700 });
   const elsewhere = path.join(root, 'elsewhere');
   fs.mkdirSync(elsewhere);
   fs.symlinkSync(elsewhere, files.folder);
@@ -157,7 +157,7 @@ test('a failure to write names the secret and the code only', (t) => {
   // A folder cannot be made under a file.
   assert.deepEqual(secretFiles(path.join(blocked, 'below')).write(key('x')), { error: 'WEB1_KEY: the private file cannot be written (ENOTDIR)' });
   const files = secretFiles(path.join(root, 'session'));
-  fs.mkdirSync(path.join(files.folder, 'web1.identityFile'), { recursive: true });
+  fs.mkdirSync(path.join(files.folder, 'web1.identityFile'), { recursive: true, mode: 0o700 });
   assert.deepEqual(files.write(key('x')), { error: 'WEB1_KEY: the private file cannot be written (EISDIR)' });
   assert.deepEqual(fs.readdirSync(files.folder), ['web1.identityFile']);
   assert.equal(files.remove('web1', 'identityFile'), false);
@@ -317,7 +317,7 @@ test('a check that was overtaken writes nothing', async (t) => {
 test('a folder reached through a link is hidden in both spellings', (t) => {
   const { root } = setup(t);
   const real = path.join(root, 'a-longer-real-name');
-  fs.mkdirSync(real);
+  fs.mkdirSync(real, { mode: 0o700 });
   fs.symlinkSync(real, path.join(root, 'ln'));
   const files = secretFiles(path.join(root, 'ln'));
   const got = files.write(key('x')).path;
