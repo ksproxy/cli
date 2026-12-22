@@ -812,3 +812,19 @@ async fn a_tls_target_that_does_not_shake_hands_gets_the_tls_text_and_no_passwor
     );
     assert!(!s.bytes().windows(PASSWORD.len()).any(|w| w == PASSWORD.as_bytes()));
 }
+
+// Review of resp: more than one reply in one packet must not skip the command of a step.
+#[tokio::test]
+async fn replies_that_come_at_once_skip_no_command() {
+    let s = server(|w| match w[0].as_str() {
+        "AUTH" => send("+OK\r\n+OK\r\n"),
+        "SELECT" => silent(),
+        _ => send("$1\r\nx\r\n"),
+    })
+    .await;
+    let mut c = call(s.port);
+    (c.password, c.db) = (Some(PASSWORD), 3);
+    assert_eq!(c.run().await, done(0, "\"x\"\n", ""));
+    let names: Vec<String> = s.commands().iter().map(|c| c[0].clone()).collect();
+    assert_eq!(names, ["AUTH", "SELECT", "GET"]);
+}

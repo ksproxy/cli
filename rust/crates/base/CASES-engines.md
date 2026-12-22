@@ -21,6 +21,7 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | resp-engine | a reply over the output limit is truncated; a malformed one fails | `resp::tests::a_reply_over_the_limit_is_cut_and_marked_and_a_malformed_one_fails` |
 | resp-engine | the time limit and the signal end a call and destroy the socket | `resp::tests::the_time_limit_and_the_stop_signal_end_a_call_and_close_the_socket` |
 | resp-engine | TLS checks the certificate against the host name | part: `resp::tests::a_tls_target_that_does_not_shake_hands_gets_the_tls_text_and_no_password`; the handshake waits (rustls) |
+| review | several replies in one packet skip no command | `resp::tests::replies_that_come_at_once_skip_no_command` |
 
 ## connection_string (test/connection-string.test.js)
 
@@ -133,3 +134,19 @@ The cases that need the request itself wait for `send`.
 | http-transport | a body that does not decode is cut off | `a_body_that_does_not_decode_is_cut_off`, `what_follows_a_stream_is_read_as_node_reads_it` |
 | http-transport | the limit counts decoded bytes; a bomb | `the_limit_counts_decoded_bytes_and_stops_a_bomb` |
 | http-transport | br, zstd | waits (brotli-decompressor, ruzstd) |
+
+## http, the TCP connection (net.connect of Node, autoSelectFamily)
+
+`connect_tcp` of `http::tcp` is the only way to open a TCP connection.
+
+| JavaScript | Test | Rust (`http::tcp::tests::`) |
+| --- | --- | --- |
+| Node | the families take turns | `the_families_take_turns_beginning_with_the_first_and_each_address_once` |
+| Node | 250 ms for each address but the last; a refusal goes on at once | `an_address_that_does_not_answer_is_given_up_after_the_wait`, `a_refusal_goes_on_at_once_and_the_first_error_is_given`, `the_last_address_is_waited_for_as_long_as_the_caller_waits` |
+| Node | a name whose first address is dead | `a_name_whose_first_address_is_dead_is_reached_through_the_next` |
+
+## Open
+
+| What | State |
+| --- | --- |
+| `http::tls::connect` fails every TLS connection. It must not ship so | open: waits for `rustls` |

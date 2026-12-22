@@ -6,4 +6,5 @@ pub mod hide;
 pub mod proxy;
 pub mod request;
 pub mod rule;
+pub mod tcp;
 pub mod tls;

@@ -2,13 +2,13 @@
 //! bulk strings, reads the server's reply with a strict incremental reader, and prints the reply as the usual client
 //! does. The bytes the server sends and the words the agent chose are both treated as hostile.
 
+use crate::http::tcp::connect_tcp;
 use crate::http::tls::{self, Stream};
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio::sync::watch;
 
 pub const MAX_DEPTH: usize = 32;
@@ -626,7 +626,7 @@ pub async fn exchange<S: AsRef<str>>(options: Exchange<'_, S>) -> Answer {
 async fn open(host: &str, port: u16, use_tls: bool, connect: Option<Connect<'_>>) -> io::Result<Box<dyn Stream>> {
     let stream: Box<dyn Stream> = match connect {
         Some(connect) => connect().await?,
-        None => Box::new(TcpStream::connect((host, port)).await?),
+        None => Box::new(connect_tcp(host, port).await?),
     };
     if use_tls {
         tls::connect(stream, host).await
@@ -649,16 +649,10 @@ async fn session(
     let mut reader = ReplyReader::new(max_bytes, MAX_DEPTH);
     let mut chunk = [0; 16 * 1024];
     let mut step = 0;
+    if !matches!(steps.first(), Some(first) if written(&mut socket, first).await) {
+        return failure(CONNECTION_FAILED);
+    }
     loop {
-        let Some(current) = steps.get(step) else {
-            return failure(CONNECTION_FAILED);
-        };
-        let Ok(command) = encode_command(&current.words) else {
-            return failure(CONNECTION_FAILED);
-        };
-        if socket.write_all(&command).await.is_err() || socket.flush().await.is_err() {
-            return failure(CONNECTION_FAILED);
-        }
         // What one read brought is read to its end before any of it is answered.
         let mut values = Vec::new();
         while values.is_empty() {
@@ -687,6 +681,10 @@ async fn session(
                 Err(e) => return failure(format!("the reply could not be read: {}\n", e.message)),
             }
         }
+        // Each reply is answered as it is read, also when several came at once: the command of the next step is
+        // written before the next reply is taken for its answer. A command that cannot be written ends the call, but
+        // not before the replies that are here are answered.
+        let mut lost = false;
         for value in values {
             if step == steps.len() - 1 {
                 return Answer {
@@ -699,8 +697,20 @@ async fn session(
                 return failure(steps[step].failed.clone());
             }
             step += 1;
+            lost |= !written(&mut socket, &steps[step]).await;
+        }
+        if lost {
+            return failure(CONNECTION_FAILED);
         }
     }
+}
+
+/// True when the command of the step is on its way.
+async fn written(socket: &mut Box<dyn Stream>, step: &Step) -> bool {
+    let Ok(command) = encode_command(&step.words) else {
+        return false;
+    };
+    socket.write_all(&command).await.is_ok() && socket.flush().await.is_ok()
 }
 
 #[cfg(test)]
