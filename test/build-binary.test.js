@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  NODE_VERSION, TARGETS, checkedSum, nodeArchive, seaConfig, targetOf,
+  NODE_VERSION, TARGETS, checkedSum, nodeArchive, ownerFlags, seaConfig, targetOf,
 } from '../scripts/build-binary.mjs';
 import { pageFiles } from '../src/web/page-process.js';
 
@@ -67,4 +67,9 @@ test('the binaries workflow builds and tries each of the four files on a runner 
   assert.ok(text.includes('npm ci --ignore-scripts'));
   assert.ok(text.includes('node scripts/test-binary.mjs'));
   assert.ok(!/^\s*#|\s#\s/m.test(text), 'a comment');
+});
+
+test('the files of the archive belong to root, whoever built them: GNU tar and the tar of macOS each have their words', () => {
+  assert.deepEqual(ownerFlags('linux-x64'), ['--owner=0', '--group=0', '--numeric-owner']);
+  assert.deepEqual(ownerFlags('darwin-arm64'), ['--uid', '0', '--gid', '0', '--numeric-owner']);
 });

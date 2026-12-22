@@ -42,6 +42,12 @@ export function seaConfig({ main, output, executable }) {
   };
 }
 
+// The words of tar that give every file of an archive to root, so that an unpack as root leaves no file that a user of
+// this machine with the number of the builder could replace.
+export function ownerFlags(target) {
+  return target.startsWith('darwin') ? ['--uid', '0', '--gid', '0', '--numeric-owner'] : ['--owner=0', '--group=0', '--numeric-owner'];
+}
+
 async function download(name) {
   const response = await fetch(`${NODE_DOWNLOADS}/${name}`);
   if (!response.ok) throw new Error(`${NODE_DOWNLOADS}/${name}: HTTP ${response.status}`);
@@ -89,7 +95,7 @@ export async function buildBinary({ out, target = targetOf(), say = console.log 
     fs.copyFileSync(licence, path.join(stage, 'NODE-LICENSE'));
     const archive = `${output}.tar.gz`;
     // COPYFILE_DISABLE: without it the tar of macOS adds a ._ file beside each file.
-    execFileSync('tar', ['-czf', archive, '-C', stage, 'ksproxy', 'LICENSE', 'NODE-LICENSE'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    execFileSync('tar', [...ownerFlags(target), '-czf', archive, '-C', stage, 'ksproxy', 'LICENSE', 'NODE-LICENSE'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
     say(`${output}\n${archive}`);
     return { output, archive };
   } finally {
@@ -97,7 +103,7 @@ export async function buildBinary({ out, target = targetOf(), say = console.log 
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const at = process.argv.indexOf('--out');
   await buildBinary({ out: path.resolve(at === -1 ? 'dist' : process.argv[at + 1]) });
 }
