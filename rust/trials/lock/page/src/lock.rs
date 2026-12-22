@@ -14,10 +14,16 @@ pub struct Wish {
     pub port: u16,
 }
 
-#[cfg(target_os = "linux")]
-pub use linux::lock;
-#[cfg(target_os = "macos")]
-pub use macos::lock;
+pub fn lock(wish: &Wish) -> Result<String, String> {
+    // Only for the trial: shows that each try works without the lock.
+    if std::env::var_os("TRIAL_NO_LOCK").is_some() {
+        return Ok("no lock".to_owned());
+    }
+    #[cfg(target_os = "linux")]
+    return linux::lock(wish);
+    #[cfg(target_os = "macos")]
+    return macos::lock(wish);
+}
 
 #[cfg(target_os = "linux")]
 mod linux {

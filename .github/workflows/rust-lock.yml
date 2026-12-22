@@ -75,3 +75,37 @@ jobs:
         run: cargo build --release --locked
       - name: Try the lock
         run: node check.mjs target/release/page
+      - name: Build the TLS client
+        working-directory: rust/trials/lock/tls
+        run: |
+          cc --version
+          cargo build --release --locked
+          target/release/tls offers ring
+          target/release/tls offers aws
+
+  tls:
+    name: TLS against the servers of e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust/trials/lock/tls
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.15.1
+      - name: Build the client
+        run: |
+          command -v musl-gcc || echo "no musl-gcc on this machine"
+          cargo build --release --locked
+      - name: Connect to made-up servers
+        run: |
+          node cases.mjs "$PWD/target/release/tls"
+          node more.mjs "$PWD/target/release/tls"
+      - name: Connect to the servers of e2e
+        run: ./servers.sh target/release/tls

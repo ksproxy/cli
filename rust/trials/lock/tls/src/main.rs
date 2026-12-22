@@ -1,9 +1,10 @@
 //! A trial of TLS with rustls, and of decoders in plain Rust. Each command prints one line of JSON.
-//!   tls connect ring|aws PORT NAME CA-FILE|- [own]   connects to 127.0.0.1:PORT, checks the certificate for NAME
+//!   tls connect ring|aws HOST:PORT NAME CA-FILE|- [own]   connects, and checks the certificate for NAME
 //!   tls server ring|aws CERT-FILE KEY-FILE           whether a listener could use the two files
 //!   tls offers ring|aws                              what the client offers
 //!   tls roots                                        subject and key of each built-in CA
 //!   tls decode br|zstd|gzip|deflate FILE MAX         decodes at most MAX bytes
+mod decode;
 mod own;
 
 use rustls::crypto::CryptoProvider;
@@ -18,8 +19,13 @@ type Failure = Box<dyn std::error::Error>;
 
 fn provider(name: &str) -> Arc<CryptoProvider> {
     Arc::new(match name {
+        // Deprecated since 0.23.48, as it has no post-quantum key exchange.
+        #[cfg(feature = "ring")]
+        #[allow(deprecated)]
         "ring" => rustls::crypto::ring::default_provider(),
-        _ => rustls::crypto::aws_lc_rs::default_provider(),
+        #[cfg(feature = "aws")]
+        "aws" => rustls::crypto::aws_lc_rs::default_provider(),
+        _ => panic!("no such crypto part"),
     })
 }
 
@@ -27,7 +33,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn connect(which: &str, port: &str, name: &str, ca: &str, own: bool) -> Result<Value, Failure> {
+fn connect(which: &str, address: &str, name: &str, ca: &str, own: bool) -> Result<Value, Failure> {
     let mut roots = RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
@@ -52,7 +58,7 @@ fn connect(which: &str, port: &str, name: &str, ca: &str, own: bool) -> Result<V
     };
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     let name = ServerName::try_from(name.to_owned())?;
-    let tcp = std::net::TcpStream::connect(("127.0.0.1", port.parse::<u16>()?))?;
+    let tcp = std::net::TcpStream::connect(address)?;
     tcp.set_read_timeout(Some(Duration::from_secs(4)))?;
     let mut tls = StreamOwned::new(ClientConnection::new(Arc::new(config), name)?, tcp);
     while tls.conn.is_handshaking() {
@@ -100,46 +106,16 @@ fn roots() -> Value {
         .collect()
 }
 
-fn decode(coding: &str, file: &str, max: &str) -> Result<Value, Failure> {
-    let from = std::io::BufReader::new(std::fs::File::open(file)?);
-    let max: usize = max.parse()?;
-    let mut decoder: Box<dyn Read> = match coding {
-        "br" => Box::new(brotli_decompressor::Decompressor::new(from, 4096)),
-        // 128 MiB, the most that Node takes too.
-        "zstd" => Box::new(ruzstd::decoding::StreamingDecoder::new_with_max_window_size(from, 1 << 27)?),
-        "gzip" => Box::new(flate2::read::MultiGzDecoder::new(from)),
-        _ => Box::new(flate2::read::ZlibDecoder::new(from)),
-    };
-    let mut out = Vec::new();
-    let mut piece = [0u8; 16384];
-    let mut error = Value::Null;
-    while out.len() < max {
-        match decoder.read(&mut piece) {
-            Ok(0) => break,
-            Ok(n) => out.extend_from_slice(&piece[..n]),
-            Err(e) => {
-                error = json!(e.to_string());
-                break;
-            }
-        }
-    }
-    out.truncate(max);
-    let sum = out
-        .iter()
-        .fold(0u32, |sum, b| sum.wrapping_mul(31).wrapping_add(u32::from(*b)));
-    Ok(json!({ "ok": error.is_null(), "bytes": out.len(), "sum": sum, "error": error }))
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let said = match args[..] {
-        ["connect", which, port, name, ca] => connect(which, port, name, ca, false),
-        ["connect", which, port, name, ca, "own"] => connect(which, port, name, ca, true),
+        ["connect", which, address, name, ca] => connect(which, address, name, ca, false),
+        ["connect", which, address, name, ca, "own"] => connect(which, address, name, ca, true),
         ["server", which, cert, key] => server(which, cert, key),
         ["offers", which] => Ok(offers(which)),
         ["roots"] => Ok(roots()),
-        ["decode", coding, file, max] => decode(coding, file, max),
+        ["decode", coding, file, max] => decode::decode(coding, file, max),
         _ => Err("not a command".into()),
     };
     println!("{}", said.unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() })));

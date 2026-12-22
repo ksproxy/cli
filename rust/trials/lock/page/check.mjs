@@ -103,6 +103,7 @@ async function runAll(name, start) {
   await attempt('NO remove a log', { try: 'unlink', path: at('state/logs/audit.log') });
   await attempt('NO change the mode of a file', { try: 'chmod', path: at('other/file.txt') });
   await attempt('NO start a program', { try: 'spawn', path: fs.existsSync('/bin/true') ? '/bin/true' : '/usr/bin/true' });
+  if (name !== 'No lock') await attempt('NO become a program (exec)', { try: 'exec', path: fs.existsSync('/bin/true') ? '/bin/true' : '/usr/bin/true' });
   await attempt('NO start a process (fork)', { try: 'fork' });
   await attempt('NO x32 call (fork)', { try: 'x32' });
   await attempt('NO connect to another port', { try: 'tcp', number: port });
@@ -135,7 +136,7 @@ const nodePage = (env) => {
   return childProcess.spawn(node, ['--disable-sigusr1', '--max-old-space-size=64', ...flags, `--allow-fs-read=${script}`, script],
     { env, stdio: ['pipe', 'pipe', 'ignore'] });
 };
-const runs = [runAll('Rust', rust({})), runAll('Node', nodePage), runAll('Rust, whole config', rust({ TRIAL_WHOLE_CONFIG: '1' }))];
+const runs = [runAll('Rust', rust({})), runAll('Node', nodePage), runAll('No lock', rust({ TRIAL_NO_LOCK: '1' })), runAll('Rust, whole config', rust({ TRIAL_WHOLE_CONFIG: '1' }))];
 if (process.platform === 'linux') {
   for (const abi of ['1', '4']) runs.push(runAll(`Rust, ABI ${abi}`, rust({ TRIAL_ABI: abi })));
   runs.push(runAll('Landlock alone', rust({ TRIAL_NO_SECCOMP: '1' })));

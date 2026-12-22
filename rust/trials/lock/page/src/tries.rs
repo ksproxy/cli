@@ -36,6 +36,10 @@ pub fn run(line: &Value) -> Value {
         "chmod" => std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).map(|()| String::new()),
         "link" => std::os::unix::fs::symlink("/", path).map(|()| String::new()),
         "spawn" => std::process::Command::new(path).status().map(|s| s.to_string()),
+        // Comes back only when it is refused.
+        "exec" => Err(std::os::unix::process::CommandExt::exec(&mut std::process::Command::new(
+            path,
+        ))),
         // SAFETY: the child ends at once and touches nothing.
         "fork" => match unsafe { libc::fork() } {
             0 => unsafe { libc::_exit(0) },
