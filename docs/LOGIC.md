@@ -9186,6 +9186,8 @@ For example, `billing-pg` goes to `db1.example.com:5432` through the new server 
 
 A refusal of the same-server rule names the settings with `sharedNames`: the old fields where one side of the connection wrote one (`wroteOld`), else the keys of `credentials`. An old `passwordEnv` and a `secret` source of the same name are two settings, and the refusal says why.
 
+`hideRoute` gives a text of a missing secret or variable (`notSetName`), also behind the heads `the forwards of NAME:` and `ssh tunnel:`, as it is: it holds no part of a route.
+
 ### checkSection: the section and its lists
 
 ```mermaid

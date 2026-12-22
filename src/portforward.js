@@ -6,6 +6,7 @@ import { checkTo } from './kinds/engines/tunnel.js';
 import { KUBE_CONNECTION_KEYS, checkKubeconfigPath, kubeConnection } from './kinds/kubernetes/index.js';
 import { SSH_CONNECTION_KEYS, sshConnection } from './kinds/ssh/index.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
+import { notSetName } from './secret-sources.js';
 
 // The section of the port forwards: "portforwards" at the top level of an inventory file, beside "targets" or the kinds,
 // with a list for each kind that a port forward goes through. An entry goes through an existing target of its kind
@@ -462,7 +463,12 @@ const SHOWN = [
 ];
 const NAMING = /^(to|host|hostname|server|for|at|by|via|from|lookup|address|added|resolve)$/i;
 const SMALL_WORD = /^(is|are|was|not|no|the|a|an|its|this|project|check|protect)$/i;
+// The heads that ksproxy itself puts before the text of a missing secret of a route.
+const ROUTE_HEADS = /^(?:the forwards of [A-Za-z0-9_-]+: )?(?:ssh tunnel: )?/;
 export function hideRoute(text) {
+  // The text of a missing secret or variable holds no part of a route, and names the key of credentials and the command
+  // that sets the value: it is shown as it is.
+  if (notSetName(String(text).replace(ROUTE_HEADS, '')) !== null) return String(text);
   const said = [];
   let naming = false;
   for (const word of String(text).split(/\s+/).filter((w) => w !== '')) {

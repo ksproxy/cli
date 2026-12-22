@@ -53,3 +53,12 @@ test('routeSaid hides only for the route of a port forward; the texts of start n
     for (const part of ['bastion1', '192.0.2.10', 'opsuser']) assert.ok(!said.includes(part), said);
   }
 });
+
+test('hideRoute keeps the text of a missing secret or variable whole, also behind the heads of a route', () => {
+  for (const text of [
+    'credentials.identityFile: secrets PFKEY is not set; run ksproxy secrets set PFKEY --from-file PATH',
+    'the forwards of api: credentials.kubeconfig: secrets LAB is not set; run ksproxy secrets set LAB --from-file PATH',
+    'ssh tunnel: tunnel.credentials.identityFile: env HOP_KEY is not set',
+  ]) assert.equal(hideRoute(text), text);
+  assert.doesNotMatch(hideRoute('ssh: connect to host db1.example.com port 22: PFKEY is not set'), /db1/);
+});
