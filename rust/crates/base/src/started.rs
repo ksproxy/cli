@@ -685,7 +685,9 @@ fn set_handler(signal: i32, handler: libc::sighandler_t) {
     }
 }
 
+// The tests start their own helper programs, with the environment that they need.
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
     use serde_json::json;

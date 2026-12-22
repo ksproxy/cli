@@ -2,7 +2,7 @@
 
 What a session that writes one part needs. It may change only its own crate and add lines to `DIFFERENCES.md`; a change here, in `ksp-base`, in a `Cargo.toml` or a package it needs, it asks of the main session.
 
-**Contents:** [Rules for a part](#rules-for-a-part) · [Where the shared functions go](#where-the-shared-functions-go) · [Not there yet](#not-there-yet) · [ksp-base](#ksp-base)
+**Contents:** [Rules for a part](#rules-for-a-part) · [Where the shared functions go](#where-the-shared-functions-go) · [A kind of target](#a-kind-of-target) · [Not there yet](#not-there-yet) · [ksp-base](#ksp-base)
 
 ## Rules for a part
 
@@ -19,6 +19,7 @@ What a session that writes one part needs. It may change only its own crate and 
 
 - Run a program with `exec::run`. Where a part must spawn by itself: build it with `exec::command` (the whole environment, nothing inherited), take `started::starting()` before the spawn and give it the program (`Starting::noted`); `None` means ksproxy is ending, so start nothing. A program that runs on its own gets a session of its own (`setsid`), never only a group.
 - `exec::run_sync`, `exec::programs_below` and `exec::end_programs` block: from async code call them in `tokio::task::spawn_blocking`.
+- `allowlist::decide`, `block::block_refusal`, `Kind::decide` and the like never wait and can take up to 400 ms for each `regex(...)` rule: async code calls them in `tokio::task::spawn_blocking` (in `block_in_place` where the values are borrowed, in a runtime of several threads). Node blocks on them.
 - Raw mode is set with `started::RawMode` only.
 - A part that listens for SIGINT, SIGTERM or SIGHUP holds a `started::Claim` while it does.
 - Leave the program by returning from `main` or through `started::exit`; `std::process::exit` is refused. The program calls `started::open_list` first of all, before it makes its runtime. No profile sets `panic = "abort"`.
@@ -47,14 +48,577 @@ Crates cannot import each other in a circle. In `src/`, `start` and `commands` d
 
 One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `portforward-cli.js`, `validate.js`: `start`, `startMany`, `loadProject`, `openTarget`, `makeStartTable` and the like), `commands` → `screen` (`makeScreen`), `screen` → `start` (`makeRows`), `screen` → `web` (`fieldsOf`, `rulesOf`), `start` → `web` (`openPage`). `entry.js` and `kinds/index.js` are the program crate `ksproxy`; the list of kinds is handed to every part as an argument.
 
+## A kind of target
+
+A kind is a type that implements `traits::Kind`, one function for each field of [docs/KINDS.md](../docs/KINDS.md), which says what each one does. A function shown with `{ ... }` has a body: a kind that does not have the field leaves it out. The complete example is `stand_ins::EchoKind` (test/fixtures/kind-echo.js): names and tool, `validate` with `checks::check_keys` and `checks::check_allow`, `decide` with `allowlist::tokenize_ssh_command` and `allowlist::decide`, `command` with `exec::minimal_env`, `open`, `record`, `agent_section`.
+
+- **A crate** for a kind depends on `ksp-base` (`ksp-base = { path = "../base" }`, and the same with `features = ["answers"]` under `dev-dependencies`, which also gives `stand_ins`).
+- **In `validate`,** `place` is the text a message starts with (`echo "say"`); the entry has passed `checks::check_common`. An error is `checks::InventoryError(format!("{place}: ..."))`. The target it gives carries `kind`.
+- **`open`** is an async block in `Box::pin`. It watches `ctx.stop` when it waits, and tells the owner a thing with `(ctx.say)(text, false)`.
+- **`decide`** answers `allowlist::Decision` in a `Decided` (`ruled.into()`), with what `command` or `perform` needs beside it; `?` of a reader of words becomes `Decided::from(error)`.
+- **A kind that starts a program** has `command` and `state`; a brokered one says `brokered` and has `perform`, never both.
+- **No `Debug` with a secret:** `OpenCtx`, `CallCtx`, `Opened`, `Performed` and `Spawn` have their own; a type of a part does the same.
+
+```rust
+/// The future of a trait function, which `dyn` can hold.
+pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// The names of a kind, as docs/KINDS.md lists them.
+pub struct Names {
+    /// The inventory key, and `kind` in the session file.
+    pub key: &'static str,
+    /// `--<flag>` of start and doctor, or none.
+    pub flag: Option<&'static str>,
+    /// The kind column of a log line, at most 4 signs.
+    pub label: &'static str,
+    /// The word of `REFUSED (<word> <name>)`.
+    pub word: &'static str,
+    /// The word of `unknown <noun> "x"`.
+    pub noun: &'static str,
+    /// The word of the menu hint, such as "cluster(s)".
+    pub count_noun: &'static str,
+}
+
+/// The MCP tool of a kind.
+pub struct Tool {
+    pub name: &'static str,
+    /// The argument that names the target.
+    pub name_key: &'static str,
+    /// The argument that holds the call, and the field of the audit entry that records it.
+    pub detail_key: &'static str,
+    /// The call is a list of words (`args`), not a text.
+    pub detail_is_array: bool,
+}
+
+/// Turns true when the work has to stop: Ctrl-C, a signal, a time limit. The `AbortSignal` of the JavaScript.
+pub type Stop = watch::Receiver<bool>;
+
+/// `ctx.say(text, how)`: one line about the target. The flag is `how.output`: the line repeats another program.
+pub type Say = Arc<dyn Fn(&str, bool) + Send + Sync>;
+
+/// A function that takes one text: an address to open, or a reason.
+pub type Hook = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// What `decide` of a kind answers: the answer of the rules, and what the kind keeps for `command` or `perform`.
+pub struct Decided {
+    pub ruled: allowlist::Decision,
+    /// The words of the call: what a reviewer is sent, and what `perform` runs.
+    pub argv: Option<Vec<String>>,
+    /// Why the words are not sent to the reviewer.
+    pub not_reviewed: Option<String>,
+    /// The command line that is sent (ssh).
+    pub command: Option<String>,
+    /// What is written before the command line (ssh).
+    pub prefix: Option<String>,
+    /// What the kind tells its own `perform` (the SQL kinds).
+    pub run: Object,
+}
+
+/// What a brokered call gave (`perform`).
+pub struct Performed {
+    pub exit_code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub timed_out: bool,
+    /// A reader stopped at the read limit.
+    pub truncated: bool,
+    /// The output ended before the service finished it.
+    pub cut_off: bool,
+    /// stderr is a text of the kind itself, whole.
+    pub own_stderr: bool,
+}
+
+/// The one process of a call of a kind that is not brokered (`command`). The core runs it with `exec::run`.
+pub struct Spawn {
+    pub program: String,
+    pub args: Vec<String>,
+    /// The whole environment of the program.
+    pub env: Env,
+    pub cwd: Option<String>,
+    /// What goes to its standard input.
+    pub input: Option<Vec<u8>>,
+}
+
+/// What `open` gives back, and what the core keeps while the target is open. It is never written anywhere.
+pub struct Opened {
+    /// The inventory target.
+    pub target: Object,
+    /// The `extras` of the JavaScript that are plain values.
+    pub extras: Object,
+    /// The `extras` that are live things, such as a connection or a child process.
+    pub held: Option<Box<dyn Any + Send + Sync>>,
+    /// Replaces the UP line with a WARN line.
+    pub warn: Option<String>,
+    /// A WARN line each, after it.
+    pub notes: Vec<String>,
+    /// The names of saved passwords that the login did not need.
+    pub unused_secrets: Vec<String>,
+    /// The tunnel of the target, set by the core.
+    pub tunnel: Option<Arc<dyn Tunnel>>,
+}
+
+/// An `open` that failed: the text of the SKIPPED line.
+pub struct OpenFailed {
+    pub error: String,
+    /// The name of a saved password that the server got and may have refused.
+    pub gave_secret: Option<String>,
+}
+
+/// Shows an address at a reconnect; false when it could not be sent.
+pub type ShowAddress = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// What a browser login needs (`ctx.login`); only the mcp kind reads it.
+pub struct LoginCtx {
+    pub label: Option<String>,
+    pub project: Option<String>,
+    pub browser: bool,
+    pub open_browser: Option<Hook>,
+    /// At a reconnect: gives the address to `ksproxy reconnect`; false when it could not be sent.
+    pub show_address: Option<ShowAddress>,
+}
+
+/// The context of `open`, in `start`, `reconnect` and `doctor`.
+pub struct OpenCtx<'a> {
+    pub env: &'a Env,
+    pub session_dir: &'a str,
+    pub secret_files: &'a [String],
+    /// Set when `secret_files` is not complete: a kind that uses it must fail with this text.
+    pub secret_files_problem: Option<&'a str>,
+    /// What `prepare` made for this target.
+    pub prepared: Option<&'a Value>,
+    /// The values of the variables and files that `secrets` named.
+    pub secrets: &'a Env,
+    pub stop: Stop,
+    pub say: Say,
+    pub ssh: &'a dyn SshConnections,
+    pub files: &'a dyn SecretFiles,
+    pub tunnel: Option<Arc<dyn Tunnel>>,
+    pub login: Option<LoginCtx>,
+    /// `ctx.onRefused`: the server refused the credential after the target opened.
+    pub on_refused: Option<Hook>,
+    /// The helper of the saved ssh passwords, when a login of the run has one.
+    pub askpass: Option<&'a dyn Askpass>,
+    /// At a reconnect: why each name of `optional_at_reconnect` was not given.
+    pub missing_secrets: Option<&'a BTreeMap<String, String>>,
+    pub reconnect: bool,
+}
+
+/// The context of `perform`.
+pub struct CallCtx<'a> {
+    pub env: &'a Env,
+    pub secrets: &'a Env,
+    pub time_limit: Duration,
+    /// The read limit of each stream.
+    pub max_bytes: usize,
+    pub stop: Stop,
+    /// The call as `decide` got it.
+    pub input: &'a Value,
+    pub opened: &'a Opened,
+}
+
+/// The context of `probe` and of the doctor check.
+pub struct CheckCtx<'a> {
+    pub env: &'a Env,
+    pub secrets: &'a Env,
+    pub time_limit: Duration,
+    pub stop: Stop,
+    pub opened: &'a Opened,
+}
+
+/// The answer of the doctor check.
+pub struct Checkup {
+    pub ok: bool,
+    pub detail: String,
+}
+
+/// The context of `validate`.
+pub struct ValidateCtx<'a> {
+    pub reviewers: &'a Object,
+    /// The ports that the entries before this one name, of every kind.
+    pub seen_ports: &'a mut BTreeSet<u16>,
+}
+
+/// The context of `record`.
+pub struct RecordCtx<'a> {
+    pub env: &'a Env,
+    /// Every selected target of this kind, the skipped ones too.
+    pub selected: &'a [Object],
+    pub secret_files: &'a [String],
+    pub reviewed: bool,
+}
+
+/// The context of `command`.
+pub struct CommandCtx<'a> {
+    pub dir: &'a str,
+    pub env: &'a Env,
+    pub session: &'a Object,
+    pub input: &'a Value,
+}
+
+/// The context of `for_check`, the part of `ksproxy check` that `open` does for a target.
+pub struct ForCheckCtx<'a> {
+    pub env: &'a Env,
+    pub secret_files: &'a [String],
+    pub secret_files_problem: Option<&'a str>,
+    /// `{ host, jumps, identityFile?, options? }` of the tunnel of the target.
+    pub route: Option<&'a Object>,
+}
+
+/// What `secrets(target)` names.
+pub struct Secrets {
+    pub env: Vec<String>,
+    pub files: Vec<String>,
+    /// The names of `env` that hold only a user name.
+    pub users: Vec<String>,
+    pub optional_at_reconnect: Vec<String>,
+}
+
+/// A file that the kind writes into the session folder.
+pub struct SessionFile {
+    pub name: String,
+    pub text: String,
+}
+
+/// The `close` of a kind: the time limit and the name under which a test may change it.
+pub struct CloseLimit {
+    pub name: &'static str,
+    pub limit: Duration,
+}
+
+/// How a brokered kind reaches a service through a tunnel.
+pub enum TunnelWay {
+    /// The kind refuses the field `tunnel`.
+    None,
+    /// The kind makes the connections itself over ssh streams (`tunnelTo`).
+    Streams,
+    /// The client is a program: the core opens a loopback listener (`tunnelListener`).
+    Listener,
+    /// The client runs on the last server (`tunnelRuns`).
+    Runs,
+}
+
+/// A kind of target: each field of docs/KINDS.md. A function with a body is optional there; the body does what the core
+/// does without it.
+pub trait Kind: Send + Sync {
+    // Names and the tool.
+
+    fn names(&self) -> &'static Names;
+
+    fn tool(&self) -> &'static Tool;
+
+    /// `tool.definition`: the entry of `tools/list`.
+    fn definition(&self) -> Value;
+
+    /// False: the tool is never in `tools/list`.
+    fn listed(&self) -> bool { ... }
+
+    /// The line for the tool in `AGENT.md`; it holds the tool name.
+    fn tool_bullet(&self) -> &'static str;
+
+    /// What the audit entry keeps of a call that is an object; None for every other kind.
+    fn audited_detail(&self, call: &Value) -> Option<Value> { ... }
+
+    /// The text of a call in a log line, for a kind whose call is an object, from what the audit entry keeps of it; it
+    /// takes any value, since the log can be edited. None for every other kind.
+    fn detail_text(&self, recorded: &Object) -> Option<String> { ... }
+
+    // Inventory and selection.
+
+    /// The entries that `ksproxy init` writes.
+    fn sample(&self) -> Vec<Object>;
+
+    /// The entries that `ksproxy init` writes in place of `sample`, with ports that are not in `taken`.
+    fn free_sample(&self, taken: &BTreeSet<u16>) -> Option<Vec<Object>> { ... }
+
+    /// The ports on this machine that the entries listen on; None for a kind without ports. The entries of another file
+    /// are not checked.
+    fn ports(&self, entries: &[Object]) -> Option<Vec<i64>> { ... }
+
+    /// The validated target, which carries `kind`. Its error starts with `place`.
+    fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object>;
+
+    /// The files that hold credentials, of the entries of every inventory file.
+    fn secret_files(&self, entries: &[Object]) -> Vec<String> { ... }
+
+    // A session.
+
+    /// Cleans up what a killed run left; the lines to print.
+    fn reap_stale<'a>(&'a self, socket_dir: &'a str, env: &'a Env) -> Boxed<'a, Vec<String>> { ... }
+
+    /// Data for `open`, by target name.
+    fn prepare(&self, targets: &[Object], env: &Env) -> Result<BTreeMap<String, Value>, String> { ... }
+
+    /// Where the target leads, for the OPENING entry of the log.
+    fn opening_message(&self, target: &Object) -> String;
+
+    /// `{ name, host, options, passwordEnv }` of a login with a saved password.
+    fn password_way(&self, target: &Object) -> Option<Object> { ... }
+
+    /// The open may start an ssh that asks on the terminal.
+    fn ssh_may_ask(&self, target: &Object) -> bool { ... }
+
+    /// What the target allows, for its UP line, in place of the count of its rules.
+    fn count(&self, target: &Object, opened: &Opened, entries: Option<&[&Opened]>) -> Option<String> { ... }
+
+    fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>>;
+
+    /// None: the kind holds nothing open.
+    fn close_limit(&self) -> Option<CloseLimit> { ... }
+
+    fn close<'a>(&'a self, opened: &'a Opened, env: &'a Env) -> Boxed<'a, ()> { ... }
+
+    /// `close` passed its limit.
+    fn on_close_timeout(&self, opened: &Opened) { ... }
+
+    /// The target as written to `session.json`: `kind`, `name`, `description`, `allow` and `state` at least.
+    fn record(&self, opened: &Opened, ctx: &RecordCtx<'_>) -> Object;
+
+    fn session_files(&self, opened: &[&Opened], env: &Env) -> Vec<SessionFile> { ... }
+
+    /// "up" or any other word. Not asked of a brokered kind.
+    fn state<'a>(&'a self, session_target: &'a Object, env: &'a Env) -> Boxed<'a, String> { ... }
+
+    /// The text of the DOWN line.
+    fn down_message(&self, session_target: &Object, state: &str, opened: &Opened) -> String;
+
+    /// The text of the UP line when the target is back.
+    fn back_message(&self) -> &'static str;
+
+    /// The one fixed, read-only check of `ksproxy doctor`.
+    fn doctor<'a>(&'a self, ctx: CheckCtx<'a>) -> Boxed<'a, Checkup> { ... }
+
+    // A call.
+
+    /// The order of the checks in here is the behaviour. It may take long (`regex(...)` rules): async code calls it off
+    /// the threads of the runtime.
+    fn decide(&self, target: &Object, input: &Value, env: &Env) -> Decided;
+
+    /// The one process of a call; a brokered kind has `perform` instead.
+    fn command(&self, session_target: &Object, decided: &Decided, ctx: &CommandCtx<'_>) -> Result<Spawn, String> { ... }
+
+    /// Why the words of a refused call are not sent to the reviewer.
+    fn words_not_for_review(&self, argv: &[String]) -> Option<String> { ... }
+
+    fn not_for_review(&self, argv: &[String]) -> Option<String> { ... }
+
+    /// False: the review service refuses on what it knows itself.
+    fn review_server_check(&self, entry: &Object, subject: &Object) -> bool { ... }
+
+    /// Folders to hide in output, each with its label.
+    fn scrub_dirs(&self, session_targets: &[Object]) -> Vec<(String, String)> { ... }
+
+    fn scrub_text(&self, text: String, session_targets: &[Object]) -> String { ... }
+
+    /// The target as `decide` needs it in `ksproxy check`; an error is the text of `DENIED:`.
+    fn for_check(&self, target: &Object, ctx: &ForCheckCtx<'_>) -> Result<Object, String> { ... }
+
+    /// More lines of `ksproxy check` for an allowed call.
+    fn check_extra(&self, target: &Object, decided: &Decided) -> Vec<String> { ... }
+
+    /// The call as the tool would get it, from the words of `ksproxy check`.
+    fn check_input(&self, words: &[String]) -> Value { ... }
+
+    /// The warnings of `start` and `check`; None: those of the allow list (`allowlist::allow_warnings`).
+    fn rule_warnings(&self, target: &Object) -> Option<Vec<String>> { ... }
+
+    /// The kind can show where the words of a call are (`wordPlaces`).
+    fn has_word_places(&self) -> bool { ... }
+
+    fn word_places(&self, input: &Value) -> Option<Places> { ... }
+
+    // Notes.
+
+    /// The section of `AGENT.md` for a target of the session.
+    fn agent_section(&self, session_target: &Object) -> String;
+
+    /// Fields that are added to the target in `list_targets`.
+    fn list_fields(&self, session_target: &Object) -> Object { ... }
+
+    /// How to narrow a call whose output was cut.
+    fn cut_hint(&self) -> Option<&'static str> { ... }
+
+    // Brokered kinds.
+
+    /// Carried out inside `ksproxy start`: `perform`, and no `command` and no `state`.
+    fn brokered(&self) -> bool { ... }
+
+    fn perform<'a>(&'a self, target: &'a Object, decided: &'a Decided, ctx: CallCtx<'a>) -> Boxed<'a, Performed> { ... }
+
+    fn secrets(&self, target: &Object) -> Secrets { ... }
+
+    /// The state for the health loop; None: the recorded state.
+    fn probe<'a>(&'a self, target: &'a Object, ctx: CheckCtx<'a>) -> Boxed<'a, Option<String>> { ... }
+
+    /// The fixed reason of a credential that the server refused after the open.
+    fn refused_reason(&self, opened: &Opened) -> Option<&'static str> { ... }
+
+    /// Texts that the kind holds now and that are hidden as the secrets are.
+    fn hidden_now(&self, opened: &Opened) -> Vec<String> { ... }
+
+    /// The forms of the secrets that are sent or shown and are no secret value as it is.
+    fn hidden_forms(&self, target: &Object, secrets: &Env) -> Vec<String> { ... }
+
+    /// The names of variables of `secrets` whose values are not hidden.
+    fn shown_secrets(&self, target: &Object) -> Vec<String> { ... }
+
+    /// The forms of `hidden_forms` that are only a user name.
+    fn user_forms(&self, target: &Object, secrets: &Env) -> Vec<String> { ... }
+
+    /// Why the values of the secrets cannot be used (`valueProblem`), before anything is opened.
+    fn value_problem(&self, target: &Object, secrets: &Env, tunnelled: bool) -> Option<String> { ... }
+
+    // Tunnels.
+
+    fn tunnel_way(&self) -> TunnelWay { ... }
+
+    /// The address of the service, `host:port`, that the last server connects to; an error holds no secret.
+    fn tunnel_to(&self, target: &Object, secrets: &Env) -> Result<String, String> { ... }
+
+    /// An inventory error of a target with `tunnel`, known without a secret.
+    fn tunnel_problem(&self, target: &Object) -> Option<String> { ... }
+
+    fn tunnel_checks_certificate(&self, target: &Object) -> bool { ... }
+}
+
+/// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it.
+pub struct Kinds(pub Vec<Box<dyn Kind>>);
+
+/// The shared ssh connections: written by the part ssh, used by kubernetes and by every kind with a tunnel.
+pub trait SshConnections: Send + Sync {
+    fn open_master<'a>(&'a self, target: &'a Object, env: &'a Env) -> Boxed<'a, Result<(), String>>;
+    fn close_master<'a>(&'a self, target: &'a Object, env: &'a Env) -> Boxed<'a, ()>;
+    fn stream<'a>(&'a self, tunnel: &'a Object, to: &'a str) -> Boxed<'a, Result<Box<dyn Duplex>, String>>;
+}
+
+/// The private files of a session: written by the part secrets.
+pub trait SecretFiles: Send + Sync {
+    fn off_limits(&self, word: &str) -> bool;
+    fn place<'a>(&'a self, name: &'a str, reference: &'a str) -> Boxed<'a, Result<PathBuf, String>>;
+}
+
+/// The way from `ksproxy mcp` to the running session: written by the part wire, used by the part agent.
+pub trait SessionLink: Send + Sync {
+    fn call<'a>(&'a self, dir: &'a str, request: &'a Value, wait: Duration) -> Boxed<'a, Result<Value, String>>;
+    fn review<'a>(&'a self, dir: &'a str, request: &'a Value, wait: Duration) -> Boxed<'a, Result<Value, String>>;
+}
+
+/// The helper of the saved ssh passwords (`ctx.askpass`): `askpassServer` of src/kinds/ssh/askpass.js and `loginMemory`
+/// of src/start.js. `way` is `{ name, host, options, passwordEnv }`.
+pub trait Askpass: Send + Sync {
+    /// One login. `ask_owner`: the other questions of ssh go to the terminal; false at a reconnect.
+    fn login(&self, target: &str, name: &str, value: &str, ask_owner: bool) -> Result<Box<dyn AskLogin>, String>;
+    /// Why a target with a saved password is not tried.
+    fn problem(&self, way: &Object, reconnect: bool) -> Option<String>;
+    fn worked(&self, way: &Object);
+    fn failed(&self, way: &Object);
+}
+
+/// The login of one ssh.
+pub trait AskLogin: Send + Sync {
+    /// The name of the secret.
+    fn name(&self) -> &str;
+    /// The program file of the helper.
+    fn program(&self) -> &str;
+    /// The environment of the one ssh.
+    fn env(&self) -> &Env;
+    fn started(&self, pid: u32);
+    /// Turns true when the login ends the ssh.
+    fn stop(&self) -> Stop;
+    fn result(&self) -> AskResult;
+    /// A question waits for its answer, as one in the terminal.
+    fn question_open(&self) -> bool;
+    fn end(&self);
+}
+
+/// What a login did: whether the password was asked and given, and why it failed.
+pub struct AskResult {
+    pub asked: bool,
+    pub given: bool,
+    pub error: Option<String>,
+}
+
+/// The tunnel of an open target (`ctx.tunnel`, `opened.tunnel`). Each way of `TunnelWay` has its own functions.
+pub trait Tunnel: Send + Sync {
+    /// Listener: the loopback host and port, and the name of the port forward when one is used.
+    fn address(&self) -> Option<(String, u16, Option<String>)> { ... }
+
+    /// Listener: the listener accepts while the guard lives.
+    fn hold(&self) -> Option<Box<dyn Any + Send>> { ... }
+
+    /// Streams: one new stream to the service.
+    fn connect(&self) -> Boxed<'_, Result<Box<dyn Duplex>, String>> { ... }
+
+    /// Runs: `words` on the last server, with `input` on its standard input.
+    fn run<'a>(
+        &'a self,
+        words: &'a [String],
+        input: &'a [u8],
+        time_limit: Duration,
+        max_bytes: usize,
+        stop: Stop,
+    ) -> Boxed<'a, Result<Performed, String>> { ... }
+}
+
+/// A stream both ways: a socket, or a stream over a shared ssh connection.
+pub trait Duplex: AsyncRead + AsyncWrite + Send + Unpin {}
+
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Duplex for T {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stand_ins::{EchoKind, kinds};
+    use serde_json::json;
+
+    fn object(value: Value) -> Object { ... }
+
+    #[test]
+    fn a_pipe_is_a_duplex() { ... }
+
+    // test/kinds-contract.test.js with test/fixtures/kind-echo.js: the list and what the core does without a field
+    #[test]
+    fn a_kind_is_found_and_counted() { ... }
+
+    #[test]
+    fn no_debug_text_holds_a_secret() { ... }
+}
+```
+
+The rules' answer, in `allowlist`:
+
+```rust
+/// The allow list of a target: everything, or the calls that a rule matches.
+pub enum Allow {
+    Any,
+    Rules(Vec<String>),
+}
+
+/// A refused call. `unmatched`: no rule matched, so a reviewer may be asked. `blocked`: a rule of the block list matched.
+/// `needs`: what the owner can set so that it is allowed.
+pub struct Refused {
+    pub reason: String,
+    pub short: String,
+    pub unmatched: bool,
+    pub blocked: bool,
+    pub needs: Option<String>,
+    pub trace: Option<Trace>,
+}
+
+/// The answer to a call, with a trace when it was made while marking is on (`marked`).
+pub enum Decision {
+    Allowed { rule: String, trace: Option<Trace> },
+    Refused(Refused),
+}
+```
+
+`stand_ins` has for the tests of one part: `kinds()` (names, tools and log texts of the 14 kinds), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`.
+
 ## Not there yet
 
-- The `Kind` trait and its types, `SshConnections`, `SecretFiles`, `SessionLink`, the rest of the stand-ins.
 - Waiting for the branch of the engines: `resolveProgram`.
 - Waiting for a package: `rules_id::rules_id` (sha256), `trust` (reading a certificate), what reads a URL (`checkServiceUrl`, `plainHttpWarnings`, the findings of an address).
+- The `vault` and `terminal` of a browser login (`LoginCtx`): the part `mcp` asks the main session for them.
 - Not ported: `credentialRefs`.
-
-So a kind cannot be written from this page yet.
 
 ## ksp-base
 
@@ -431,13 +995,6 @@ What the agent side reads of the mcp kind (src/kinds/mcp/export.js, index.js, lo
 - `const NOT_REGULAR: &str`: The store file is no regular file.
 - `const TOO_LARGE: &str`: The store file is over the limit.
 - `fn read_file_of_store(file: &str) -> Result<Option<Vec<u8>>, &'static str>`: The bytes of a file of the store, or None when it is not there.
-
-### `traits`
-
-The interfaces between the parts (rust/INTERFACES.md).
-
-- `type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>`: The future of a trait function, which `dyn` can hold.
-- `trait Duplex: AsyncRead + AsyncWrite + Send + Unpin`: A stream both ways: a socket, or a stream over a shared ssh connection.
 
 ### `answers`
 

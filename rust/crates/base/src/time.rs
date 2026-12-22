@@ -204,7 +204,9 @@ fn offset_ms(ms: i64) -> i64 {
     as_utc - ms.div_euclid(1000) * 1000
 }
 
+// The tests start their own helper programs, with the environment that they need.
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
     use crate::js;

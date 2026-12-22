@@ -198,7 +198,9 @@ pub(crate) fn ps(args: &[&str]) -> Option<(Option<i32>, Vec<u8>)> {
     exec::run_sync("ps", args, &ps_env(&env), PS_LIMIT)
 }
 
+// The tests start their own helper programs, with the environment that they need.
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
     use crate::answers;

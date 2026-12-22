@@ -1,10 +1,20 @@
-//! Stand-ins for the traits, for the tests of one part alone: here, the names and tools of the 14 kinds of
-//! src/kinds/index.js, with the log text of those whose call is an object.
+//! Stand-ins for the traits, for the tests of one part alone: the names and tools of the 14 kinds of src/kinds/index.js
+//! with the log text of those whose call is an object, the whole test kind `echo`, and the work of the parts ssh,
+//! secrets and wire.
 
-use crate::Object;
+use crate::allowlist::{Allow, AllowError, decide, describe_allow, tokenize_ssh_command};
+use crate::checks::{Checked, check_allow, check_keys};
+use crate::exec::minimal_env;
 use crate::js;
-use crate::traits::{Kind, Kinds, Names, Tool};
-use serde_json::Value;
+use crate::traits::{
+    Boxed, CommandCtx, Decided, Duplex, Kind, Kinds, Names, OpenCtx, OpenFailed, Opened, RecordCtx, SecretFiles,
+    SessionLink, Spawn, SshConnections, Tool, ValidateCtx,
+};
+use crate::{Env, Object};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 type Detail = fn(&Object) -> String;
 
@@ -21,6 +31,56 @@ impl Kind for StandIn {
 
     fn tool(&self) -> &'static Tool {
         self.tool
+    }
+
+    // A stand-in has the names, the tool and the log text of its kind; the rest says as little as it can.
+    fn definition(&self) -> Value {
+        serde_json::json!({"name": self.tool.name})
+    }
+
+    fn tool_bullet(&self) -> &'static str {
+        self.tool.name
+    }
+
+    fn sample(&self) -> Vec<Object> {
+        Vec::new()
+    }
+
+    fn validate(&self, entry: &Object, _place: &str, _ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
+        Ok(entry.clone())
+    }
+
+    fn opening_message(&self, _target: &Object) -> String {
+        String::new()
+    }
+
+    fn open<'a>(&'a self, target: &'a Object, _ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
+        Box::pin(async move {
+            Ok(Opened {
+                target: target.clone(),
+                ..Opened::default()
+            })
+        })
+    }
+
+    fn record(&self, opened: &Opened, _ctx: &RecordCtx<'_>) -> Object {
+        opened.target.clone()
+    }
+
+    fn down_message(&self, _session_target: &Object, state: &str, _opened: &Opened) -> String {
+        state.to_owned()
+    }
+
+    fn back_message(&self) -> &'static str {
+        ""
+    }
+
+    fn decide(&self, _target: &Object, _input: &Value, _env: &Env) -> Decided {
+        Decided::from(AllowError::new("a stand-in decides nothing", "stand-in"))
+    }
+
+    fn agent_section(&self, _session_target: &Object) -> String {
+        String::new()
     }
 
     fn detail_text(&self, recorded: &Object) -> Option<String> {
@@ -136,4 +196,352 @@ pub fn kinds() -> Kinds {
         kind!("kafka", "kfk", "kafka_exec", "command", false, None),
         kind!("mcp", "mcp", "mcp_call", "request", false, Some(tool_call as Detail)),
     ])
+}
+
+/// test/fixtures/kind-echo.js: a test-only kind that uses the parts of a kind that every kind uses.
+pub struct EchoKind;
+
+impl Kind for EchoKind {
+    fn names(&self) -> &'static Names {
+        &Names {
+            key: "echo",
+            flag: Some("echo"),
+            label: "echo",
+            word: "echo",
+            noun: "echo target",
+            count_noun: "echo target(s)",
+        }
+    }
+
+    fn tool(&self) -> &'static Tool {
+        &Tool {
+            name: "echo_exec",
+            name_key: "target",
+            detail_key: "command",
+            detail_is_array: false,
+        }
+    }
+
+    fn definition(&self) -> Value {
+        json!({
+            "name": "echo_exec",
+            "description": "Print the words of one allowed command.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["target", "command"],
+                "additionalProperties": false,
+                "properties": {
+                    "target": {"type": "string", "description": "Target name from list_targets"},
+                    "command": {"type": "string", "description": "Command words, separated by spaces"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600, "default": 60},
+                },
+            },
+        })
+    }
+
+    fn tool_bullet(&self) -> &'static str {
+        "- `echo_exec { target, command, timeout_seconds? }` - print the words of an allowed command."
+    }
+
+    fn sample(&self) -> Vec<Object> {
+        let sample = json!({"name": "say", "description": "prints the words it is given", "allow": ["say *"]});
+        sample.as_object().cloned().into_iter().collect()
+    }
+
+    fn validate(&self, entry: &Object, place: &str, _ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
+        check_keys(entry, &["name", "description", "allow"], place)?;
+        let allow = match check_allow(entry, place, true, false)? {
+            Allow::Any => json!("any"),
+            Allow::Rules(rules) => json!(rules),
+        };
+        let mut target = Object::new();
+        target.insert("kind".into(), "echo".into());
+        target.insert("name".into(), field(entry, "name"));
+        let description = entry.get("description").filter(|value| !value.is_null());
+        target.insert("description".into(), description.cloned().unwrap_or_else(|| "".into()));
+        target.insert("allow".into(), allow);
+        Ok(target)
+    }
+
+    fn opening_message(&self, target: &Object) -> String {
+        format!("prints the words of {}", shown(target, "name"))
+    }
+
+    fn open<'a>(&'a self, target: &'a Object, _ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            Ok(Opened {
+                target: target.clone(),
+                ..Opened::default()
+            })
+        })
+    }
+
+    fn record(&self, opened: &Opened, _ctx: &RecordCtx<'_>) -> Object {
+        let mut record = Object::new();
+        record.insert("kind".into(), "echo".into());
+        for key in ["name", "description", "allow"] {
+            record.insert(key.into(), field(&opened.target, key));
+        }
+        record.insert("state".into(), "up".into());
+        record
+    }
+
+    fn down_message(&self, _session_target: &Object, _state: &str, _opened: &Opened) -> String {
+        "echo is gone".to_owned()
+    }
+
+    fn back_message(&self) -> &'static str {
+        "echo is back"
+    }
+
+    fn decide(&self, target: &Object, input: &Value, _env: &Env) -> Decided {
+        let words = match tokenize_ssh_command(&js::to_text(input)) {
+            Ok(words) => words,
+            Err(error) => return error.into(),
+        };
+        // A list that cannot be read allows nothing.
+        let allow = Allow::read(&field(target, "allow")).unwrap_or_else(|_| Allow::Rules(Vec::new()));
+        let ruled = decide(&words, &allow);
+        let command = ruled.is_allowed().then(|| words.join(" "));
+        Decided {
+            command,
+            ..ruled.into()
+        }
+    }
+
+    // The JavaScript runs Node to print the words; `/bin/echo` does the same here.
+    fn command(&self, _session_target: &Object, decided: &Decided, ctx: &CommandCtx<'_>) -> Result<Spawn, String> {
+        let words = decided.command.as_deref().unwrap_or_default().split(' ');
+        Ok(Spawn {
+            program: "/bin/echo".to_owned(),
+            args: words.map(str::to_owned).collect(),
+            env: minimal_env(ctx.env, &Env::default(), true),
+            ..Spawn::default()
+        })
+    }
+
+    fn agent_section(&self, session_target: &Object) -> String {
+        let name = shown(session_target, "name");
+        let allow = Allow::read(&field(session_target, "allow")).unwrap_or_else(|_| Allow::Rules(Vec::new()));
+        format!(
+            "### echo target `{name}`\n- Tool: `echo_exec` with `target: \"{name}\"`; allowed commands: {}",
+            describe_allow(&allow)
+        )
+    }
+}
+
+fn field(object: &Object, key: &str) -> Value {
+    object.get(key).cloned().unwrap_or(Value::Null)
+}
+
+fn shown(object: &Object, key: &str) -> String {
+    js::to_text(&field(object, key))
+}
+
+/// Shared connections that are none: what was asked is kept, and each stream gives back what is written to it.
+#[derive(Default)]
+pub struct StandInSsh {
+    asked: Mutex<Vec<String>>,
+}
+
+impl StandInSsh {
+    /// What was asked so far.
+    pub fn done(&self) -> Vec<String> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+impl StandInSsh {
+    fn note(&self, what: String) {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).push(what);
+    }
+}
+
+impl SshConnections for StandInSsh {
+    fn open_master<'a>(&'a self, target: &'a Object, _env: &'a Env) -> Boxed<'a, Result<(), String>> {
+        self.note(format!("open {}", shown(target, "name")));
+        Box::pin(async { Ok(()) })
+    }
+
+    fn close_master<'a>(&'a self, target: &'a Object, _env: &'a Env) -> Boxed<'a, ()> {
+        self.note(format!("close {}", shown(target, "name")));
+        Box::pin(async {})
+    }
+
+    fn stream<'a>(&'a self, _tunnel: &'a Object, to: &'a str) -> Boxed<'a, Result<Box<dyn Duplex>, String>> {
+        self.note(format!("stream {to}"));
+        Box::pin(async {
+            let (ours, theirs) = tokio::io::duplex(65536);
+            tokio::spawn(async move {
+                let (mut read, mut write) = tokio::io::split(theirs);
+                tokio::io::copy(&mut read, &mut write).await
+            });
+            Ok(Box::new(ours) as Box<dyn Duplex>)
+        })
+    }
+}
+
+/// Private files: the words of `off` are off limits, and a placed value is at `/private/NAME`.
+#[derive(Default)]
+pub struct StandInFiles {
+    pub off: Vec<String>,
+}
+
+impl SecretFiles for StandInFiles {
+    fn off_limits(&self, word: &str) -> bool {
+        self.off.iter().any(|off| off == word)
+    }
+
+    fn place<'a>(&'a self, name: &'a str, _reference: &'a str) -> Boxed<'a, Result<PathBuf, String>> {
+        Box::pin(async move { Ok(PathBuf::from("/private").join(name)) })
+    }
+}
+
+/// A session that gives one answer to every call and review.
+pub struct StandInLink {
+    pub answer: Result<Value, String>,
+}
+
+impl SessionLink for StandInLink {
+    fn call<'a>(&'a self, _dir: &'a str, _request: &'a Value, _wait: Duration) -> Boxed<'a, Result<Value, String>> {
+        Box::pin(async { self.answer.clone() })
+    }
+
+    fn review<'a>(&'a self, _dir: &'a str, _request: &'a Value, _wait: Duration) -> Boxed<'a, Result<Value, String>> {
+        Box::pin(async { self.answer.clone() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    fn object(value: Value) -> Object {
+        value.as_object().cloned().unwrap_or_default()
+    }
+
+    fn validate(entry: Value) -> Checked<Object> {
+        let (reviewers, mut seen_ports) = (Object::new(), BTreeSet::new());
+        let ctx = &mut ValidateCtx {
+            reviewers: &reviewers,
+            seen_ports: &mut seen_ports,
+        };
+        EchoKind.validate(&object(entry), "echo \"say\"", ctx)
+    }
+
+    #[tokio::test]
+    async fn the_stand_ins_of_other_parts_answer() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let ssh = StandInSsh::default();
+        let (target, env) = (object(json!({"name": "web1"})), Env::default());
+        ssh.open_master(&target, &env).await.unwrap();
+        let mut stream = ssh.stream(&target, "db1:5432").await.unwrap();
+        stream.write_all(b"ping").await.unwrap();
+        let mut back = [0; 4];
+        stream.read_exact(&mut back).await.unwrap();
+        ssh.close_master(&target, &env).await;
+        assert_eq!(
+            (&back, ssh.done()),
+            (
+                b"ping",
+                vec![
+                    "open web1".to_owned(),
+                    "stream db1:5432".to_owned(),
+                    "close web1".to_owned()
+                ]
+            )
+        );
+        let files = StandInFiles {
+            off: vec!["/secret".to_owned()],
+        };
+        assert!(files.off_limits("/secret") && !files.off_limits("/other"));
+        assert_eq!(
+            files.place("key", "secret KEY").await.unwrap(),
+            PathBuf::from("/private/key")
+        );
+        let link = StandInLink {
+            answer: Ok(json!({"text": "done"})),
+        };
+        assert_eq!(
+            link.call("/run", &json!({}), Duration::ZERO).await,
+            Ok(json!({"text": "done"}))
+        );
+        assert_eq!(
+            link.review("/run", &json!({}), Duration::ZERO).await,
+            Ok(json!({"text": "done"}))
+        );
+    }
+
+    // test/kind-contract.js: the names, the tool and the sample
+    #[test]
+    fn echo_keeps_the_contract() {
+        let names = EchoKind.names();
+        assert!(names.label.len() <= 4 && names.flag == Some("echo"));
+        assert_eq!(EchoKind.definition()["name"], EchoKind.tool().name);
+        assert!(EchoKind.tool_bullet().contains(EchoKind.tool().name));
+        for entry in EchoKind.sample() {
+            validate(entry.into()).unwrap();
+        }
+    }
+
+    // test/kinds-echo.test.js
+    #[test]
+    fn echo_validates_decides_and_runs() {
+        let target = validate(json!({"name": "say", "allow": ["say *"]})).unwrap();
+        assert_eq!(
+            Value::from(target.clone()),
+            json!({"kind": "echo", "name": "say", "description": "", "allow": ["say *"]})
+        );
+        assert!(
+            validate(json!({"name": "say", "allow": ["say *"], "host": "web1"}))
+                .unwrap_err()
+                .0
+                .starts_with("echo \"say\"")
+        );
+        assert_eq!(EchoKind.opening_message(&target), "prints the words of say");
+        let env: Env = [("PATH".to_owned(), "/usr/bin:/bin".to_owned())].into_iter().collect();
+        let decided = EchoKind.decide(&target, &json!("say  hello"), &env);
+        assert!(decided.is_allowed());
+        assert_eq!(decided.command.as_deref(), Some("say hello"));
+        for (input, short) in [(json!("rm x"), false), (json!("say 'x"), true)] {
+            let refused = EchoKind.decide(&target, &input, &env);
+            assert!(!refused.is_allowed() && refused.command.is_none(), "{input} {short}");
+        }
+        let ctx = CommandCtx {
+            dir: "/nowhere",
+            env: &env,
+            session: &target,
+            input: &json!("say hello"),
+        };
+        let spawn = EchoKind.command(&target, &decided, &ctx).unwrap();
+        let out = crate::exec::command(&spawn.program, &spawn.env)
+            .args(&spawn.args)
+            .output();
+        assert_eq!(out.unwrap().stdout, b"say hello\n");
+        assert!(
+            EchoKind.agent_section(&target).starts_with(
+                "### echo target `say`\n- Tool: `echo_exec` with `target: \"say\"`; allowed commands: say *"
+            )
+        );
+        let opened = Opened {
+            target: target.clone(),
+            ..Opened::default()
+        };
+        let ctx = RecordCtx {
+            env: &env,
+            selected: &[],
+            secret_files: &[],
+            reviewed: false,
+        };
+        assert_eq!(
+            crate::js::stringify(&EchoKind.record(&opened, &ctx).into()),
+            r#"{"kind":"echo","name":"say","description":"","allow":["say *"],"state":"up"}"#
+        );
+        assert_eq!(
+            (EchoKind.down_message(&target, "gone", &opened), EchoKind.back_message()),
+            ("echo is gone".to_owned(), "echo is back")
+        );
+    }
 }

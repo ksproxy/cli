@@ -45,7 +45,7 @@ pub fn drop_data_volume(p: &str, platform: &str) -> String {
     }
 }
 
-/// `os.homedir()`: HOME of this process, also when it is empty, else the folder of the user in the system's list; an
+/// `os.homedir()`: HOME of this process when it is set and not empty, else the folder of the user in the system's list; an
 /// error when there is neither, as in Node.
 pub fn home_dir() -> Result<String, String> {
     let home = std::env::home_dir().filter(|dir| !dir.as_os_str().is_empty());
@@ -279,12 +279,10 @@ pub fn ensure_dir(dir: &str) -> Result<(), String> {
         .mode(0o700)
         .create(dir)
         .map_err(|error| {
-            // A link that leads nowhere: Node says that there is no such folder, Rust that the name is taken.
-            let nowhere = error.kind() == io::ErrorKind::AlreadyExists && fs::metadata(dir).is_err();
-            let error = if nowhere {
-                io::Error::from_raw_os_error(libc::ENOENT)
-            } else {
-                error
+            // A link that leads nowhere or to itself: Rust says that the name is taken, Node why it cannot be followed.
+            let error = match fs::metadata(dir) {
+                Err(follow) if error.kind() == io::ErrorKind::AlreadyExists => follow,
+                _ => error,
             };
             system_error(&error, "mkdir", &[dir])
         })?;
@@ -517,6 +515,17 @@ mod tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         ensure_dir(&dir).unwrap();
         assert_eq!(mode(&dir), 0o700);
+    }
+
+    #[test]
+    fn ensure_dir_on_a_link_to_itself_says_eloop() {
+        let dir = folder("loop");
+        let link = format!("{dir}/self");
+        std::os::unix::fs::symlink(&link, &link).unwrap();
+        assert!(ensure_dir(&link).unwrap_err().starts_with("ELOOP: "));
+        let gone = format!("{dir}/gone");
+        std::os::unix::fs::symlink(format!("{dir}/none"), &gone).unwrap();
+        assert!(ensure_dir(&gone).unwrap_err().starts_with("ENOENT: "));
     }
 
     // test/paths.test.js and test/paths-extra.test.js: writeFileAtomic

@@ -1,9 +1,21 @@
-//! The interfaces between the parts (rust/INTERFACES.md). Not all written yet.
+//! The interfaces between the parts (rust/INTERFACES.md): a kind of target, with every field of docs/KINDS.md, and the
+//! work of one part that another uses.
 
-use crate::Object;
+use crate::allowlist::{self, AllowError, count_rules};
+use crate::checks::Checked;
+use crate::spans::Places;
+use crate::{Env, Object};
+use serde_json::Value;
+use std::any::Any;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::watch;
 
 /// The future of a trait function, which `dyn` can hold.
 pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -37,11 +49,352 @@ pub struct Tool {
     pub detail_is_array: bool,
 }
 
-/// A kind of target. More of it is added with the rest of the interface (rust/INTERFACES.md).
+/// Turns true when the work has to stop: Ctrl-C, a signal, a time limit. The `AbortSignal` of the JavaScript.
+pub type Stop = watch::Receiver<bool>;
+
+/// `ctx.say(text, how)`: one line about the target. The flag is `how.output`: the line repeats another program.
+pub type Say = Arc<dyn Fn(&str, bool) + Send + Sync>;
+
+/// A function that takes one text: an address to open, or a reason.
+pub type Hook = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// What `decide` of a kind answers: the answer of the rules, and what the kind keeps for `command` or `perform`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decided {
+    pub ruled: allowlist::Decision,
+    /// The words of the call: what a reviewer is sent, and what `perform` runs.
+    pub argv: Option<Vec<String>>,
+    /// Why the words are not sent to the reviewer.
+    pub not_reviewed: Option<String>,
+    /// The command line that is sent (ssh).
+    pub command: Option<String>,
+    /// What is written before the command line (ssh).
+    pub prefix: Option<String>,
+    /// What the kind tells its own `perform` (the SQL kinds).
+    pub run: Object,
+}
+
+impl Decided {
+    pub fn is_allowed(&self) -> bool {
+        self.ruled.is_allowed()
+    }
+}
+
+impl From<allowlist::Decision> for Decided {
+    fn from(ruled: allowlist::Decision) -> Self {
+        Decided {
+            ruled,
+            argv: None,
+            not_reviewed: None,
+            command: None,
+            prefix: None,
+            run: Object::new(),
+        }
+    }
+}
+
+/// A call that could not be read into words is refused with the text of the reader.
+impl From<AllowError> for Decided {
+    fn from(error: AllowError) -> Self {
+        let trace = None;
+        allowlist::Decision::Refused(allowlist::Refused {
+            reason: error.message,
+            short: error.short,
+            trace,
+            ..allowlist::Refused::default()
+        })
+        .into()
+    }
+}
+
+/// What a brokered call gave (`perform`).
+#[derive(Default)]
+pub struct Performed {
+    pub exit_code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub timed_out: bool,
+    /// A reader stopped at the read limit.
+    pub truncated: bool,
+    /// The output ended before the service finished it.
+    pub cut_off: bool,
+    /// stderr is a text of the kind itself, whole.
+    pub own_stderr: bool,
+}
+
+impl fmt::Debug for Performed {
+    // The output of a service can hold a secret: its size only.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Performed")
+            .field("exit_code", &self.exit_code)
+            .field("stdout", &self.stdout.len())
+            .field("stderr", &self.stderr.len())
+            .field("timed_out", &self.timed_out)
+            .field("truncated", &self.truncated)
+            .field("cut_off", &self.cut_off)
+            .field("own_stderr", &self.own_stderr)
+            .finish()
+    }
+}
+
+/// The one process of a call of a kind that is not brokered (`command`). The core runs it with `exec::run`.
+#[derive(Default)]
+pub struct Spawn {
+    pub program: String,
+    pub args: Vec<String>,
+    /// The whole environment of the program.
+    pub env: Env,
+    pub cwd: Option<String>,
+    /// What goes to its standard input.
+    pub input: Option<Vec<u8>>,
+}
+
+impl fmt::Debug for Spawn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Spawn")
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("env", &self.env)
+            .field("cwd", &self.cwd)
+            .field("input", &self.input.as_ref().map(Vec::len))
+            .finish()
+    }
+}
+
+/// What `open` gives back, and what the core keeps while the target is open. It is never written anywhere.
+#[derive(Default)]
+pub struct Opened {
+    /// The inventory target.
+    pub target: Object,
+    /// The `extras` of the JavaScript that are plain values.
+    pub extras: Object,
+    /// The `extras` that are live things, such as a connection or a child process.
+    pub held: Option<Box<dyn Any + Send + Sync>>,
+    /// Replaces the UP line with a WARN line.
+    pub warn: Option<String>,
+    /// A WARN line each, after it.
+    pub notes: Vec<String>,
+    /// The names of saved passwords that the login did not need.
+    pub unused_secrets: Vec<String>,
+    /// The tunnel of the target, set by the core.
+    pub tunnel: Option<Arc<dyn Tunnel>>,
+}
+
+impl fmt::Debug for Opened {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Opened")
+            .field("target", &"***")
+            .field("extras", &"***")
+            .field("warn", &self.warn)
+            .field("notes", &self.notes)
+            .field("unused_secrets", &self.unused_secrets)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An `open` that failed: the text of the SKIPPED line.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct OpenFailed {
+    pub error: String,
+    /// The name of a saved password that the server got and may have refused.
+    pub gave_secret: Option<String>,
+}
+
+impl From<String> for OpenFailed {
+    fn from(error: String) -> Self {
+        OpenFailed {
+            error,
+            gave_secret: None,
+        }
+    }
+}
+
+/// Shows an address at a reconnect; false when it could not be sent.
+pub type ShowAddress = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// What a browser login needs (`ctx.login`); only the mcp kind reads it.
+#[derive(Clone)]
+pub struct LoginCtx {
+    pub label: Option<String>,
+    pub project: Option<String>,
+    pub browser: bool,
+    pub open_browser: Option<Hook>,
+    /// At a reconnect: gives the address to `ksproxy reconnect`; false when it could not be sent.
+    pub show_address: Option<ShowAddress>,
+}
+
+/// The context of `open`, in `start`, `reconnect` and `doctor`.
+pub struct OpenCtx<'a> {
+    pub env: &'a Env,
+    pub session_dir: &'a str,
+    pub secret_files: &'a [String],
+    /// Set when `secret_files` is not complete: a kind that uses it must fail with this text.
+    pub secret_files_problem: Option<&'a str>,
+    /// What `prepare` made for this target.
+    pub prepared: Option<&'a Value>,
+    /// The values of the variables and files that `secrets` named.
+    pub secrets: &'a Env,
+    pub stop: Stop,
+    pub say: Say,
+    pub ssh: &'a dyn SshConnections,
+    pub files: &'a dyn SecretFiles,
+    pub tunnel: Option<Arc<dyn Tunnel>>,
+    pub login: Option<LoginCtx>,
+    /// `ctx.onRefused`: the server refused the credential after the target opened.
+    pub on_refused: Option<Hook>,
+    /// The helper of the saved ssh passwords, when a login of the run has one.
+    pub askpass: Option<&'a dyn Askpass>,
+    /// At a reconnect: why each name of `optional_at_reconnect` was not given.
+    pub missing_secrets: Option<&'a BTreeMap<String, String>>,
+    pub reconnect: bool,
+}
+
+impl fmt::Debug for OpenCtx<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OpenCtx")
+            .field("env", &"***")
+            .field("session_dir", &self.session_dir)
+            .field("secrets", &"***")
+            .field("reconnect", &self.reconnect)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The context of `perform`.
+pub struct CallCtx<'a> {
+    pub env: &'a Env,
+    pub secrets: &'a Env,
+    pub time_limit: Duration,
+    /// The read limit of each stream.
+    pub max_bytes: usize,
+    pub stop: Stop,
+    /// The call as `decide` got it.
+    pub input: &'a Value,
+    pub opened: &'a Opened,
+}
+
+impl fmt::Debug for CallCtx<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CallCtx")
+            .field("env", &"***")
+            .field("secrets", &"***")
+            .field("time_limit", &self.time_limit)
+            .field("max_bytes", &self.max_bytes)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The context of `probe` and of the doctor check.
+pub struct CheckCtx<'a> {
+    pub env: &'a Env,
+    pub secrets: &'a Env,
+    pub time_limit: Duration,
+    pub stop: Stop,
+    pub opened: &'a Opened,
+}
+
+/// The answer of the doctor check.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Checkup {
+    pub ok: bool,
+    pub detail: String,
+}
+
+/// The context of `validate`.
+pub struct ValidateCtx<'a> {
+    pub reviewers: &'a Object,
+    /// The ports that the entries before this one name, of every kind.
+    pub seen_ports: &'a mut BTreeSet<u16>,
+}
+
+/// The context of `record`.
+pub struct RecordCtx<'a> {
+    pub env: &'a Env,
+    /// Every selected target of this kind, the skipped ones too.
+    pub selected: &'a [Object],
+    pub secret_files: &'a [String],
+    pub reviewed: bool,
+}
+
+/// The context of `command`.
+pub struct CommandCtx<'a> {
+    pub dir: &'a str,
+    pub env: &'a Env,
+    pub session: &'a Object,
+    pub input: &'a Value,
+}
+
+/// The context of `for_check`, the part of `ksproxy check` that `open` does for a target.
+pub struct ForCheckCtx<'a> {
+    pub env: &'a Env,
+    pub secret_files: &'a [String],
+    pub secret_files_problem: Option<&'a str>,
+    /// `{ host, jumps, identityFile?, options? }` of the tunnel of the target.
+    pub route: Option<&'a Object>,
+}
+
+/// What `secrets(target)` names.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Secrets {
+    pub env: Vec<String>,
+    pub files: Vec<String>,
+    /// The names of `env` that hold only a user name.
+    pub users: Vec<String>,
+    pub optional_at_reconnect: Vec<String>,
+}
+
+/// A file that the kind writes into the session folder.
+#[derive(Debug)]
+pub struct SessionFile {
+    pub name: String,
+    pub text: String,
+}
+
+/// The `close` of a kind: the time limit and the name under which a test may change it.
+#[derive(Debug)]
+pub struct CloseLimit {
+    pub name: &'static str,
+    pub limit: Duration,
+}
+
+/// How a brokered kind reaches a service through a tunnel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TunnelWay {
+    /// The kind refuses the field `tunnel`.
+    None,
+    /// The kind makes the connections itself over ssh streams (`tunnelTo`).
+    Streams,
+    /// The client is a program: the core opens a loopback listener (`tunnelListener`).
+    Listener,
+    /// The client runs on the last server (`tunnelRuns`).
+    Runs,
+}
+
+/// A kind of target: each field of docs/KINDS.md. A function with a body is optional there; the body does what the core
+/// does without it.
 pub trait Kind: Send + Sync {
+    // Names and the tool.
+
     fn names(&self) -> &'static Names;
 
     fn tool(&self) -> &'static Tool;
+
+    /// `tool.definition`: the entry of `tools/list`.
+    fn definition(&self) -> Value;
+
+    /// False: the tool is never in `tools/list`.
+    fn listed(&self) -> bool {
+        true
+    }
+
+    /// The line for the tool in `AGENT.md`; it holds the tool name.
+    fn tool_bullet(&self) -> &'static str;
+
+    /// What the audit entry keeps of a call that is an object; None for every other kind.
+    fn audited_detail(&self, call: &Value) -> Option<Value> {
+        let _ = call;
+        None
+    }
 
     /// The text of a call in a log line, for a kind whose call is an object, from what the audit entry keeps of it; it
     /// takes any value, since the log can be edited. None for every other kind.
@@ -49,14 +402,433 @@ pub trait Kind: Send + Sync {
         let _ = recorded;
         None
     }
+
+    // Inventory and selection.
+
+    /// The entries that `ksproxy init` writes.
+    fn sample(&self) -> Vec<Object>;
+
+    /// The entries that `ksproxy init` writes in place of `sample`, with ports that are not in `taken`.
+    fn free_sample(&self, taken: &BTreeSet<u16>) -> Option<Vec<Object>> {
+        let _ = taken;
+        None
+    }
+
+    /// The ports on this machine that the entries listen on; None for a kind without ports. The entries of another file
+    /// are not checked.
+    fn ports(&self, entries: &[Object]) -> Option<Vec<i64>> {
+        let _ = entries;
+        None
+    }
+
+    /// The validated target, which carries `kind`. Its error starts with `place`.
+    fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object>;
+
+    /// The files that hold credentials, of the entries of every inventory file.
+    fn secret_files(&self, entries: &[Object]) -> Vec<String> {
+        let _ = entries;
+        Vec::new()
+    }
+
+    // A session.
+
+    /// Cleans up what a killed run left; the lines to print.
+    fn reap_stale<'a>(&'a self, socket_dir: &'a str, env: &'a Env) -> Boxed<'a, Vec<String>> {
+        let _ = (socket_dir, env);
+        Box::pin(async { Vec::new() })
+    }
+
+    /// Data for `open`, by target name.
+    fn prepare(&self, targets: &[Object], env: &Env) -> Result<BTreeMap<String, Value>, String> {
+        let _ = (targets, env);
+        Ok(BTreeMap::new())
+    }
+
+    /// Where the target leads, for the OPENING entry of the log.
+    fn opening_message(&self, target: &Object) -> String;
+
+    /// `{ name, host, options, passwordEnv }` of a login with a saved password.
+    fn password_way(&self, target: &Object) -> Option<Object> {
+        let _ = target;
+        None
+    }
+
+    /// The open may start an ssh that asks on the terminal.
+    fn ssh_may_ask(&self, target: &Object) -> bool {
+        let _ = target;
+        false
+    }
+
+    /// What the target allows, for its UP line, in place of the count of its rules.
+    fn count(&self, target: &Object, opened: &Opened, entries: Option<&[&Opened]>) -> Option<String> {
+        let _ = (target, opened, entries);
+        None
+    }
+
+    fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>>;
+
+    /// None: the kind holds nothing open.
+    fn close_limit(&self) -> Option<CloseLimit> {
+        None
+    }
+
+    fn close<'a>(&'a self, opened: &'a Opened, env: &'a Env) -> Boxed<'a, ()> {
+        let _ = (opened, env);
+        Box::pin(async {})
+    }
+
+    /// `close` passed its limit.
+    fn on_close_timeout(&self, opened: &Opened) {
+        let _ = opened;
+    }
+
+    /// The target as written to `session.json`: `kind`, `name`, `description`, `allow` and `state` at least.
+    fn record(&self, opened: &Opened, ctx: &RecordCtx<'_>) -> Object;
+
+    fn session_files(&self, opened: &[&Opened], env: &Env) -> Vec<SessionFile> {
+        let _ = (opened, env);
+        Vec::new()
+    }
+
+    /// "up" or any other word. Not asked of a brokered kind.
+    fn state<'a>(&'a self, session_target: &'a Object, env: &'a Env) -> Boxed<'a, String> {
+        let _ = (session_target, env);
+        Box::pin(async { "up".to_owned() })
+    }
+
+    /// The text of the DOWN line.
+    fn down_message(&self, session_target: &Object, state: &str, opened: &Opened) -> String;
+
+    /// The text of the UP line when the target is back.
+    fn back_message(&self) -> &'static str;
+
+    /// The one fixed, read-only check of `ksproxy doctor`.
+    fn doctor<'a>(&'a self, ctx: CheckCtx<'a>) -> Boxed<'a, Checkup> {
+        let _ = ctx;
+        Box::pin(async {
+            Checkup {
+                ok: true,
+                detail: "opened".to_owned(),
+            }
+        })
+    }
+
+    // A call.
+
+    /// The order of the checks in here is the behaviour. It may take long (`regex(...)` rules): async code calls it off
+    /// the threads of the runtime.
+    fn decide(&self, target: &Object, input: &Value, env: &Env) -> Decided;
+
+    /// The one process of a call; a brokered kind has `perform` instead.
+    fn command(&self, session_target: &Object, decided: &Decided, ctx: &CommandCtx<'_>) -> Result<Spawn, String> {
+        let _ = (session_target, decided, ctx);
+        Err("this kind starts no program for a call".to_owned())
+    }
+
+    /// Why the words of a refused call are not sent to the reviewer.
+    fn words_not_for_review(&self, argv: &[String]) -> Option<String> {
+        let _ = argv;
+        None
+    }
+
+    fn not_for_review(&self, argv: &[String]) -> Option<String> {
+        let _ = argv;
+        None
+    }
+
+    /// False: the review service refuses on what it knows itself.
+    fn review_server_check(&self, entry: &Object, subject: &Object) -> bool {
+        let _ = (entry, subject);
+        true
+    }
+
+    /// Folders to hide in output, each with its label.
+    fn scrub_dirs(&self, session_targets: &[Object]) -> Vec<(String, String)> {
+        let _ = session_targets;
+        Vec::new()
+    }
+
+    fn scrub_text(&self, text: String, session_targets: &[Object]) -> String {
+        let _ = session_targets;
+        text
+    }
+
+    /// The target as `decide` needs it in `ksproxy check`; an error is the text of `DENIED:`.
+    fn for_check(&self, target: &Object, ctx: &ForCheckCtx<'_>) -> Result<Object, String> {
+        let _ = ctx;
+        Ok(target.clone())
+    }
+
+    /// More lines of `ksproxy check` for an allowed call.
+    fn check_extra(&self, target: &Object, decided: &Decided) -> Vec<String> {
+        let _ = (target, decided);
+        Vec::new()
+    }
+
+    /// The call as the tool would get it, from the words of `ksproxy check`.
+    fn check_input(&self, words: &[String]) -> Value {
+        if self.tool().detail_is_array {
+            words.into()
+        } else {
+            words.join(" ").into()
+        }
+    }
+
+    /// The warnings of `start` and `check`; None: those of the allow list (`allowlist::allow_warnings`).
+    fn rule_warnings(&self, target: &Object) -> Option<Vec<String>> {
+        let _ = target;
+        None
+    }
+
+    /// The kind can show where the words of a call are (`wordPlaces`).
+    fn has_word_places(&self) -> bool {
+        false
+    }
+
+    fn word_places(&self, input: &Value) -> Option<Places> {
+        let _ = input;
+        None
+    }
+
+    // Notes.
+
+    /// The section of `AGENT.md` for a target of the session.
+    fn agent_section(&self, session_target: &Object) -> String;
+
+    /// Fields that are added to the target in `list_targets`.
+    fn list_fields(&self, session_target: &Object) -> Object {
+        let _ = session_target;
+        Object::new()
+    }
+
+    /// How to narrow a call whose output was cut.
+    fn cut_hint(&self) -> Option<&'static str> {
+        None
+    }
+
+    // Brokered kinds.
+
+    /// Carried out inside `ksproxy start`: `perform`, and no `command` and no `state`.
+    fn brokered(&self) -> bool {
+        false
+    }
+
+    fn perform<'a>(&'a self, target: &'a Object, decided: &'a Decided, ctx: CallCtx<'a>) -> Boxed<'a, Performed> {
+        let _ = (target, decided, ctx);
+        Box::pin(async { Performed::default() })
+    }
+
+    fn secrets(&self, target: &Object) -> Secrets {
+        let _ = target;
+        Secrets::default()
+    }
+
+    /// The state for the health loop; None: the recorded state.
+    fn probe<'a>(&'a self, target: &'a Object, ctx: CheckCtx<'a>) -> Boxed<'a, Option<String>> {
+        let _ = (target, ctx);
+        Box::pin(async { None })
+    }
+
+    /// The fixed reason of a credential that the server refused after the open.
+    fn refused_reason(&self, opened: &Opened) -> Option<&'static str> {
+        let _ = opened;
+        None
+    }
+
+    /// Texts that the kind holds now and that are hidden as the secrets are.
+    fn hidden_now(&self, opened: &Opened) -> Vec<String> {
+        let _ = opened;
+        Vec::new()
+    }
+
+    /// The forms of the secrets that are sent or shown and are no secret value as it is.
+    fn hidden_forms(&self, target: &Object, secrets: &Env) -> Vec<String> {
+        let _ = (target, secrets);
+        Vec::new()
+    }
+
+    /// The names of variables of `secrets` whose values are not hidden.
+    fn shown_secrets(&self, target: &Object) -> Vec<String> {
+        let _ = target;
+        Vec::new()
+    }
+
+    /// The forms of `hidden_forms` that are only a user name.
+    fn user_forms(&self, target: &Object, secrets: &Env) -> Vec<String> {
+        let _ = (target, secrets);
+        Vec::new()
+    }
+
+    /// Why the values of the secrets cannot be used (`valueProblem`), before anything is opened.
+    fn value_problem(&self, target: &Object, secrets: &Env, tunnelled: bool) -> Option<String> {
+        let _ = (target, secrets, tunnelled);
+        None
+    }
+
+    // Tunnels.
+
+    fn tunnel_way(&self) -> TunnelWay {
+        TunnelWay::None
+    }
+
+    /// The address of the service, `host:port`, that the last server connects to; an error holds no secret.
+    fn tunnel_to(&self, target: &Object, secrets: &Env) -> Result<String, String> {
+        let _ = (target, secrets);
+        Err("the address of the service could not be found".to_owned())
+    }
+
+    /// An inventory error of a target with `tunnel`, known without a secret.
+    fn tunnel_problem(&self, target: &Object) -> Option<String> {
+        let _ = target;
+        None
+    }
+
+    fn tunnel_checks_certificate(&self, target: &Object) -> bool {
+        let _ = target;
+        false
+    }
 }
 
 /// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it.
 pub struct Kinds(pub Vec<Box<dyn Kind>>);
 
 impl Kinds {
+    pub fn iter(&self) -> impl Iterator<Item = &dyn Kind> {
+        self.0.iter().map(|kind| &**kind)
+    }
+
     pub fn by_key(&self, key: &str) -> Option<&dyn Kind> {
-        self.0.iter().map(|kind| &**kind).find(|kind| kind.names().key == key)
+        self.iter().find(|kind| kind.names().key == key)
+    }
+
+    /// A kind without a flag is never found by its flag.
+    pub fn by_flag(&self, flag: &str) -> Option<&dyn Kind> {
+        self.iter().find(|kind| kind.names().flag == Some(flag))
+    }
+
+    pub fn by_tool(&self, name: &str) -> Option<&dyn Kind> {
+        self.iter().find(|kind| kind.tool().name == name)
+    }
+
+    /// The kinds that have a flag for `ksproxy start`.
+    pub fn flagged(&self) -> impl Iterator<Item = &dyn Kind> {
+        self.iter().filter(|kind| kind.names().flag.is_some())
+    }
+
+    pub fn by_cli_name(&self, name: &str) -> Option<&dyn Kind> {
+        self.iter().find(|kind| cli_name(*kind) == name)
+    }
+
+    /// The files that hold credentials, over every kind and every entry of the inventory (an object by kind key).
+    pub fn secret_files_of(&self, inventory: &Object) -> Vec<String> {
+        let entries = |kind: &dyn Kind| {
+            let list = inventory.get(kind.names().key).and_then(Value::as_array);
+            list.into_iter()
+                .flatten()
+                .filter_map(|entry| entry.as_object().cloned())
+                .collect::<Vec<_>>()
+        };
+        self.iter().flat_map(|kind| kind.secret_files(&entries(kind))).collect()
+    }
+}
+
+/// The name of a kind on the command line: its flag, or its key.
+pub fn cli_name(kind: &dyn Kind) -> &'static str {
+    kind.names().flag.unwrap_or(kind.names().key)
+}
+
+/// What a target allows, for its UP line: the count of its kind, else the count of its rules.
+pub fn count_of(kind: &dyn Kind, target: &Object, opened: &Opened, entries: Option<&[&Opened]>) -> String {
+    if let Some(own) = kind.count(target, opened, entries).filter(|own| !own.is_empty()) {
+        return own;
+    }
+    let rules = target.get("allow").and_then(Value::as_array);
+    count_rules(rules.map(Vec::len))
+}
+
+/// The shared ssh connections: written by the part ssh, used by kubernetes and by every kind with a tunnel.
+pub trait SshConnections: Send + Sync {
+    fn open_master<'a>(&'a self, target: &'a Object, env: &'a Env) -> Boxed<'a, Result<(), String>>;
+    fn close_master<'a>(&'a self, target: &'a Object, env: &'a Env) -> Boxed<'a, ()>;
+    fn stream<'a>(&'a self, tunnel: &'a Object, to: &'a str) -> Boxed<'a, Result<Box<dyn Duplex>, String>>;
+}
+
+/// The private files of a session: written by the part secrets.
+pub trait SecretFiles: Send + Sync {
+    fn off_limits(&self, word: &str) -> bool;
+    fn place<'a>(&'a self, name: &'a str, reference: &'a str) -> Boxed<'a, Result<PathBuf, String>>;
+}
+
+/// The way from `ksproxy mcp` to the running session: written by the part wire, used by the part agent.
+pub trait SessionLink: Send + Sync {
+    fn call<'a>(&'a self, dir: &'a str, request: &'a Value, wait: Duration) -> Boxed<'a, Result<Value, String>>;
+    fn review<'a>(&'a self, dir: &'a str, request: &'a Value, wait: Duration) -> Boxed<'a, Result<Value, String>>;
+}
+
+/// The helper of the saved ssh passwords (`ctx.askpass`): `askpassServer` of src/kinds/ssh/askpass.js and `loginMemory`
+/// of src/start.js. `way` is `{ name, host, options, passwordEnv }`.
+pub trait Askpass: Send + Sync {
+    /// One login. `ask_owner`: the other questions of ssh go to the terminal; false at a reconnect.
+    fn login(&self, target: &str, name: &str, value: &str, ask_owner: bool) -> Result<Box<dyn AskLogin>, String>;
+    /// Why a target with a saved password is not tried.
+    fn problem(&self, way: &Object, reconnect: bool) -> Option<String>;
+    fn worked(&self, way: &Object);
+    fn failed(&self, way: &Object);
+}
+
+/// The login of one ssh.
+pub trait AskLogin: Send + Sync {
+    /// The name of the secret.
+    fn name(&self) -> &str;
+    /// The program file of the helper.
+    fn program(&self) -> &str;
+    /// The environment of the one ssh.
+    fn env(&self) -> &Env;
+    fn started(&self, pid: u32);
+    /// Turns true when the login ends the ssh.
+    fn stop(&self) -> Stop;
+    fn result(&self) -> AskResult;
+    /// A question waits for its answer, as one in the terminal.
+    fn question_open(&self) -> bool;
+    fn end(&self);
+}
+
+/// What a login did: whether the password was asked and given, and why it failed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct AskResult {
+    pub asked: bool,
+    pub given: bool,
+    pub error: Option<String>,
+}
+
+/// The tunnel of an open target (`ctx.tunnel`, `opened.tunnel`). Each way of `TunnelWay` has its own functions.
+pub trait Tunnel: Send + Sync {
+    /// Listener: the loopback host and port, and the name of the port forward when one is used.
+    fn address(&self) -> Option<(String, u16, Option<String>)> {
+        None
+    }
+
+    /// Listener: the listener accepts while the guard lives.
+    fn hold(&self) -> Option<Box<dyn Any + Send>> {
+        None
+    }
+
+    /// Streams: one new stream to the service.
+    fn connect(&self) -> Boxed<'_, Result<Box<dyn Duplex>, String>> {
+        Box::pin(async { Err("this tunnel gives no streams".to_owned()) })
+    }
+
+    /// Runs: `words` on the last server, with `input` on its standard input.
+    fn run<'a>(
+        &'a self,
+        words: &'a [String],
+        input: &'a [u8],
+        time_limit: Duration,
+        max_bytes: usize,
+        stop: Stop,
+    ) -> Boxed<'a, Result<Performed, String>> {
+        let _ = (words, input, time_limit, max_bytes, stop);
+        Box::pin(async { Err("this tunnel runs no client".to_owned()) })
     }
 }
 
@@ -68,10 +840,84 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin> Duplex for T {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stand_ins::{EchoKind, kinds};
+    use serde_json::json;
+
+    fn object(value: Value) -> Object {
+        value.as_object().cloned().unwrap_or_default()
+    }
 
     #[test]
     fn a_pipe_is_a_duplex() {
         let (one, _other) = tokio::io::duplex(8);
         let _boxed: Box<dyn Duplex> = Box::new(one);
+    }
+
+    // test/kinds-contract.test.js with test/fixtures/kind-echo.js: the list and what the core does without a field
+    #[test]
+    fn a_kind_is_found_and_counted() {
+        let list = Kinds(vec![Box::new(EchoKind)]);
+        for found in [
+            list.by_key("echo"),
+            list.by_flag("echo"),
+            list.by_tool("echo_exec"),
+            list.by_cli_name("echo"),
+        ] {
+            assert_eq!(found.map(|kind| kind.names().key), Some("echo"));
+        }
+        assert!(kinds().by_flag("ssh").is_none());
+        assert_eq!(kinds().by_cli_name("ssh").map(cli_name), Some("ssh"));
+        assert_eq!((list.flagged().count(), kinds().flagged().count()), (1, 0));
+        assert!(list.secret_files_of(&object(json!({"echo": [{}, 1]}))).is_empty());
+        for (allow, count) in [
+            (json!("any"), "everything allowed"),
+            (json!([]), "no rules"),
+            (json!(["a", "b"]), "2 rules"),
+        ] {
+            let target = object(json!({"allow": allow}));
+            assert_eq!(count_of(&EchoKind, &target, &Opened::default(), None), count);
+        }
+        assert_eq!(EchoKind.check_input(&["say".into(), "hi".into()]), json!("say hi"));
+        assert_eq!(EchoKind.tunnel_way(), TunnelWay::None);
+        assert!(EchoKind.close_limit().is_none() && EchoKind.ports(&[]).is_none() && !EchoKind.brokered());
+    }
+
+    #[test]
+    fn no_debug_text_holds_a_secret() {
+        let target = object(json!({"password": "hunter2"}));
+        let opened = Opened {
+            extras: target.clone(),
+            target,
+            ..Opened::default()
+        };
+        let secrets: Env = [("TOKEN".to_owned(), "hunter2".to_owned())].into_iter().collect();
+        let input = json!("hunter2");
+        let (_send, stop) = watch::channel(false);
+        let call = CallCtx {
+            env: &secrets,
+            secrets: &secrets,
+            time_limit: Duration::from_secs(1),
+            max_bytes: 1,
+            stop,
+            input: &input,
+            opened: &opened,
+        };
+        let performed = Performed {
+            stdout: b"hunter2".to_vec(),
+            ..Performed::default()
+        };
+        let spawn = Spawn {
+            env: secrets.clone(),
+            input: Some(b"hunter2".to_vec()),
+            ..Spawn::default()
+        };
+        for text in [
+            format!("{opened:?}"),
+            format!("{call:?}"),
+            format!("{performed:?}"),
+            format!("{spawn:?}"),
+        ] {
+            assert!(!text.contains("hunter2") && !text.contains("104, 117"), "{text}");
+        }
     }
 }
