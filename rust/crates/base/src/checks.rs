@@ -356,6 +356,15 @@ fn is_label(label: &str) -> bool {
             .all(|&b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// `checkServiceUrl`: the address of a service that ksproxy sends requests to (the `href` of the URL). It waits for the
+/// package `url`: until then every address is refused.
+pub fn check_service_url(value: &Value, at: &str) -> Checked<String> {
+    let _ = value;
+    Err(InventoryError(format!(
+        "{at}: a URL cannot be read yet (the package for it is not built in)"
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -587,5 +596,12 @@ mod tests {
         for pattern in ["((a)+)+", "(a(b))c", "a{2,}a{2,}", "[ab]*[bc]*x"] {
             let _ = rule_warning(&format!("regex({pattern})"));
         }
+    }
+
+    #[test]
+    fn what_waits_for_a_package_fails() {
+        let got = check_service_url(&json!("https://web1/"), "e").unwrap_err().0;
+        assert_eq!(got, "e: a URL cannot be read yet (the package for it is not built in)");
+        assert!(crate::rules_id::sha256(b"x").is_err());
     }
 }
