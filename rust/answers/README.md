@@ -1,35 +1,35 @@
 # Recorded answers of the Node version
 
-One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. Each line is one call of an exported function: `m` the file, `f` the function (`default.decide`: a method of the default export of a kind, called with the object that holds it as `this`; `default.tool.auditedDetail` is one level deeper), `a` the arguments, `r` the value or `e` the error. Every line gave the same answer again in a fresh process. `REPORT.json` says for each function how many calls were kept and dropped, why others were not recorded (`args`, `async`, `result`), and holds under `half` the calls with half of a surrogate pair. `rust/tools/record.mjs` says how a value without a JSON form is written.
+Recorded from ksproxy 0.25.1 (`f8afbae`) with Node.js 26.15.1, the version that the program files hold. 0.25.1 refuses regex groups with the flag `i` on Node.js 24 and 25, so a recording there would hold those refusals.
 
-Never edit these files. Record them again.
-
-**The files here are older than the tools.** They were recorded with the tools of `e22754f` and will be recorded again. Until then:
-
-- 2,573 lines change an argument and do not say so (`web/tally.js feedTally` 2,323, `validate` of `kubernetes` 199, `mongodb/document.js boundCommand` 35, `allowlist.js runWays` 9).
-- About 25 lines hold only on the machine of the recording (user and group id, process start times, files and folders of that machine).
-- No line has `marked` or `after`, and `REPORT.json` counts no left out calls.
+One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. Never edit these files. Record them again.
 
 ## What a line holds
 
-Beside `m`, `f`, `a` and `r` or `e`:
+| Field | What it is |
+| --- | --- |
+| `m` | the file in `src/` |
+| `f` | the function; `default.decide` is a method of the default export of a kind, `default.tool.auditedDetail` one level deeper. The object that holds it is `this` |
+| `a` | the arguments |
+| `r` or `e` | the value or the error. Compare `e.message` and `e.short` |
+| `after` | the arguments as the call left them, only when it changed them. A port changes them the same way |
+| `marked` | `true`: the answer comes while the rule tester marks (`marked()` of `allowlist.js`) and has a `trace` |
 
-- `"marked": true`: the answer comes while the rule tester marks (`marked()` of `allowlist.js`), and has a `trace`.
-- `after`: the arguments as the call left them, only when it changed them. A port changes its own arguments the same way.
-- Of an error, compare `e.message` and `e.short`.
+Every line gave the same answer twice in the replay. `rust/tools/record.mjs` says how a value without a JSON form is written. The files were read with `serde_json` and its default depth limit: every line, deepest 68 levels, longest 533 KB.
 
-`REPORT.json` can also count, for a function: `overLimit` and `tooLong` (calls not written: past 3,000 of one function in one test file with an answer seen before, or a line over 512 KiB), `sampledOut` (`feedTally` keeps 300 lines) and `droppedElsewhere` (held only where it was recorded).
+`REPORT.json` says for each function how many calls were `kept` and `dropped`, why others were not recorded (`args`, `async`, `result`), and counts `overLimit`, `tooLong`, `sampledOut` and `droppedElsewhere`. Under `half` it holds the calls with half of a surrogate pair.
 
 ## Run
 
 ```bash
-rust/tools/record.sh              # the whole suite, about 6 minutes, writes rust/answers/
-rust/tools/record.sh -o /tmp/x test/allowlist*.test.js   # a few files, into another folder
+NODE_BIN=/path/to/node-26.15.1/bin rust/tools/record.sh   # the whole suite, about 10 minutes, writes rust/answers/
+rust/tools/record.sh -o /tmp/x test/allowlist*.test.js    # a few files, into another folder
+node --test rust/tools/tools.test.mjs                     # the tests of the tools
 ```
 
-It copies the tree to `/var/tmp/ksproxy-record/tree` (made new each time), runs the tests there with the recorder, fixes the values that change from run to run (`rust/tools/rename.mjs`), replays each call, and replays the kept ones once more as another user, from another copy of the tree, with an empty `/tmp` and a clock 400 days ahead. As root it runs all of this as the user `tester`. It needs Node.js 24 (`/opt/node24/bin` or the `node` on `PATH`; `NODE_BIN` names another folder). Only run on Linux.
+Without `NODE_BIN` it takes `/opt/node24/bin`, else the `node` on `PATH`. Only run on Linux, as root: as another user the second replay is weaker. Use a `NODE_BIN` folder with a fixed name, since the recorded environments hold it (here `/var/tmp/node-v26.15.1/node/bin`).
 
-A test that fails does not stop it: read the printed counts. The log stays in `/var/tmp/ksproxy-record/test.log`.
+It runs the tests on a copy of the tree in `/var/tmp/ksproxy-record`, gives the values that change from run to run fixed ones (`rename.mjs`), replays each call, and replays the kept ones once more as another user, from another copy of the tree, with an empty `/tmp` and a clock 400 days ahead. A failed test does not stop it: read the printed counts.
 
 ## Values that are fixed before the replay
 
@@ -37,109 +37,32 @@ Within one line, different values stay different.
 
 | In the recording | In these files |
 | --- | --- |
-| Folders of `mkdtemp`: `/tmp/ks-sp-iCVcEB`, `cmd-lWfdQr` | `/tmp/ks-sp-tmp001`, `tmp002`, ... |
-| The copy of the tree, the home folder of the run | always `/var/tmp/ksproxy-record/...` |
-| Process ids | `10001`, ... |
-| Ports of proxies and tunnels, and others that tests pick from 10000 up (seen ports, a fake cluster's ports, `--port`) | `40001`, ... |
+| Folders of `mkdtemp`: `/tmp/ks-sp-iCVcEB` | `/tmp/ks-sp-tmp001`, `tmp002`, ... |
+| Process ids, inode numbers | `10001`, ... |
+| Ports that tests pick from 10000 up (proxy, tunnel, `--port`, a fake cluster) | `40001`, ... |
 | Other ports from 20000 to 60999 (16443, 16444 and 27017 stay: ksproxy writes them out) | `50001`, ... |
-| Inode numbers | `10001`, ... |
-| Times of the run (ISO, milliseconds, log file names, and the date and time of a log row) | `2026-01-02T03:04:00.000Z`, `1790000000000`, ...; their order stays |
+| Times of the run | `2026-01-02T03:04:00.000Z`, `1790000000000`, ...; their order stays |
 | `NODE_TEST_WORKER_ID` | `1` |
 
-Some of these also change a value that a test writes out, such as a port above 20000. Such a line is kept only when the replay gives the same answer with the new value.
+A value that a test writes out can change too. Such a line is kept only when the replay gives the same answer with the new value.
 
 ## Counts
 
-Recorded from `src/` as in 0.25.0 (`b8d516c`), 5,936 tests.
+5,942 tests. 8 fail in the cloud container, with and without the recorder: the IPv6 `doctor` check of `http`, the remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`.
 
 | | |
 | --- | --- |
-| Calls kept | 155,382 |
-| Calls dropped by the replay | 15,410 |
+| Lines kept | 174,797 (12,430 `marked`, 536 with `after`) |
+| Calls dropped by the replays | 4,251 |
 | Calls with half of a surrogate pair | 18 |
-| Functions and methods with a kept answer | 764 of 998 called |
-| Size, packed | 5.7 MB (139 MB unpacked) |
+| Functions and methods with a kept answer | 761 of 1001 called |
+| Size, packed | 4.9 MB (126 MB unpacked) |
 
-The tests that fail in the cloud container fail with and without the recorder (8 in each of the last two runs): the IPv6 `doctor` check of `http`, the remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`.
-
-## The kinds
-
-The methods of each kind are recorded from every caller, also from inside `src/`. `kept/dropped`:
-
-| Kind | `decide` | `validate` | All methods, kept |
-| --- | --- | --- | --- |
-| command | 4,850/1,531 | 567/2 | 6,279 |
-| elasticsearch | 1,762/228 | 333/0 | 2,944 |
-| http | 2,009/718 | 766/0 | 4,055 |
-| kafka | 6,644/15 | 171/15 | 7,192 |
-| kubernetes | 4,932/979 | 216/25 | 7,218 |
-| local | 5,645/2,857 | 303/10 | 6,777 |
-| mcp | 36/98 | 575/1 | 1,460 |
-| mongodb | 4,743/35 | 145/0 | 5,234 |
-| mysql | 8,322/1,491 | 384/16 | 9,513 |
-| postgres | 7,396/1,924 | 485/22 | 9,013 |
-| rabbitmq | 980/113 | 317/0 | 1,924 |
-| redis | 3,687/132 | 177/0 | 4,501 |
-| sqlite | 4,663/1,367 | 284/0 | 5,338 |
-| ssh | 7,452/1,741 | 425/5 | 10,051 |
-
-Why calls of a method are dropped:
-
-- The rule tester was marking: a module-wide switch in `allowlist.js` adds `trace` to a decision. In the files here these calls are missing, and not every one has a twin without marking: 129 had none. The tools now keep them with `"marked": true`.
-- `local`, `command` and `kubernetes` look at files and folders (the paths of a rule, ksproxy's own files, `--from-file`), and those are gone at replay.
-- A `regex(...)` rule that ran out of its time limit in the test may be in time in the replay.
-
-All 98 dropped `decide` calls of `mcp` are of the first kind.
-
-## What still differs between two recordings
-
-Compared with `diff -r` after two whole runs. All other files were the same byte for byte.
-
-| File | Lines that differ | Why |
-| --- | --- | --- |
-| `vault.jsonl.gz` | 98 of 123 | random keys, nonces and sealed bytes |
-| `token.jsonl.gz` | 3 of 21 | random tokens and their hashes |
-| `trust.jsonl.gz` | 3 of 18 | the test makes new certificates |
-| `kinds.mcp.browser-login.jsonl.gz` | 3 of 6 | random PKCE verifier |
-| `kinds.shared.jsonl.gz` | 2 of 48 | random secret values |
-| `kinds.mcp.index.jsonl.gz` | 3 of 1,466 | random secret values; a URL with a random port inside base64 |
-| `kinds.redis.index.jsonl.gz` | 2 of 4,508 | a URL with a random port inside base64 |
-| `kinds.ssh.index.jsonl.gz` | 3 of 10,051 | the same, and one `validate` call more or less (timing) |
-| `kinds.kubernetes.index.jsonl.gz` | 39 of 7,218 | random UUIDs in `scrubText`; two lines with a port written `--port=N`; one `validate` call more or less |
-| `REPORT.json` | a few counts | how often `audit.js readAuditEntries`, `vault.js itemFile` and `validate` of `kubernetes` and `ssh` run depends on timing |
-
-## Functions that lost more calls than they kept
-
-`kept/dropped`. A Rust port of these is checked less than the counts suggest.
-
-`audit.js appendAudit` 1/129, `audit.js readAuditEntries` 1/120, `audit.js rotateAudit` 1/2, `audit.js rotatedLogs` 3/12, `exec.js programsBelow` 2/5, `inventory-access.js checkAccess` 1/2, `inventory.js credentialVariables` 2/27, `inventory.js loadInventory` 2/104, `inventory.js referencesOf` 1/3, `inventory.js routeKeyFiles` 1/24, `inventory.js tunnelRoute` 2/200, `kinds/command/index.js resolveProgram` 9/13, `kinds/engines/command.js workRoot` 1/2, `kinds/engines/file-roots.js fileRootsRefusal` 47/116, `kinds/kafka/index.js default.forCheck` 3/8, `kinds/kafka/index.js default.open` 10/12, `kinds/kubernetes/index.js default.freeSample` 1/4, `kinds/local/folder.js reviewProblem` 2/52, `kinds/local/index.js default.doctor` 2/4, `kinds/mcp/index.js default.decide` 36/98, `listen-status.js listenerLines` 1/6, `mcp.js inventoryForTools` 1/2, `mcp.js listedTools` 3/6, `paths.js expandHome` 1/2, `paths.js stateDir` 16/19, `portforward.js forwardCluster` 1/12, `portforward.js forwardOfTarget` 1/132, `portforward.js forwardWarnings` 1/2, `portforward.js forwardsOf` 1/26, `portforward.js newClusters` 1/5, `projects.js everySecretFile` 1/55, `projects.js liveSessions` 1/3, `projects.js otherInventories` 2/58, `projects.js projectNames` 1/8, `projects.js usedPorts` 2/11, `rules-history.js historyRecords` 1/5, `rules-history.js latestRules` 1/3, `rules-history.js ruleTextAt` 6/14, `secret-file.js leftSecretFiles` 1/4, `session.js commandLine` 1/9, `start.js routesOf` 1/2, `token.js checkToken` 1/2, `trust.js readExtraCas` 1/16, `vault.js listItems` 6/30, `vault.js readItem` 15/26, `vault.js seal` 6/20, `web/data.js readProjects` 1/126, `web/data.js writtenOf` 2/24, `web/page-process.js pageFiles` 1/2, `web/project-lines.js secretsLineOf` 2/3, `web/read.js sessionForwards` 1/4
-
-## What is not covered here
-
-Only layer 2 of the plan (section 4: tests written anew) covers these.
-
-- The functions and methods below. Letters: `a` async, `g` an argument has no JSON form, `r` the result has none, `d` every call gave another answer in the replay, `h` half of a surrogate pair. No letter: no test calls it (for a function: from outside `src/`), or it is exported again with `export { }` and not wrapped.
-- Calls from one module of `src/` to another, but for the methods of the kinds.
-- More than 3,000 different calls of one function in one test file, unless the answer is a new one.
-
-## What needs tests by hand
-
-| Where in `src/` | Lines |
-| --- | --- |
-| `decide` of `local` with a real folder | |
-| `kinds/engines/sql.js` | 83 |
-| `allowlist.js` | 1451, 1491 |
-| `kinds/engines/file-roots.js` | 157-179 |
-| `kinds/kubernetes/cluster.js` | 813, 822 |
-| `kinds/local/folder.js` | 221-228 |
-| `kinds/sqlite/index.js` | 165 |
-| `kinds/engines/tunnel.js` | 499-682 |
-| `kinds/engines/mcp-client.js` | 340-376 |
-| `kinds/mcp/index.js` | 848-855 |
+### By part (section 2 of the plan)
 
 | Part | Exported | With a kept answer | Called, none kept | Not called |
 | --- | --- | --- | --- | --- |
-| trunk | 263 | 202 (77%) | 25 | 36 |
+| trunk | 265 | 202 (76%) | 27 | 36 |
 | ssh | 84 | 52 (62%) | 21 | 11 |
 | kube | 69 | 37 (54%) | 22 | 10 |
 | http | 75 | 57 (76%) | 7 | 11 |
@@ -149,19 +72,138 @@ Only layer 2 of the plan (section 4: tests written anew) covers these.
 | local | 25 | 20 (80%) | 2 | 3 |
 | secrets | 32 | 16 (50%) | 12 | 4 |
 | inventory | 63 | 39 (62%) | 12 | 12 |
-| wire | 49 | 22 (45%) | 16 | 11 |
-| agent | 38 | 20 (53%) | 12 | 6 |
+| wire | 49 | 18 (37%) | 20 | 11 |
+| agent | 38 | 20 (53%) | 13 | 5 |
 | start | 54 | 16 (30%) | 24 | 14 |
 | commands | 42 | 23 (55%) | 15 | 4 |
 | screen | 17 | 13 (76%) | 4 | 0 |
-| web | 63 | 39 (62%) | 13 | 11 |
+| web | 63 | 40 (63%) | 12 | 11 |
 | root | 9 | 5 (56%) | 4 | 0 |
-| **all** | 1162 | 764 (66%) | 234 | 164 |
+| **all** | 1164 | 761 (65%) | 240 | 163 |
+
+### The kinds
+
+`kept/dropped`. Methods are recorded from every caller, also from inside `src/`. The dropped `decide` calls of `local` and `kubernetes` look at files and folders that are gone at replay.
+
+| Kind | `decide` | `validate` | All methods, kept |
+| --- | --- | --- | --- |
+| command | 6,367/28 | 568/2 | 7,791 |
+| elasticsearch | 2,011/0 | 228/0 | 2,985 |
+| http | 2,727/0 | 662/0 | 4,565 |
+| kafka | 7,242/2 | 171/15 | 7,790 |
+| kubernetes | 5,806/108 | 215/25 | 8,142 |
+| local | 6,833/1,956 | 303/10 | 7,963 |
+| mcp | 134/0 | 575/1 | 1,558 |
+| mongodb | 4,782/0 | 146/0 | 5,276 |
+| mysql | 9,813/0 | 384/16 | 11,004 |
+| postgres | 9,320/0 | 485/22 | 10,937 |
+| rabbitmq | 1,093/0 | 214/0 | 1,831 |
+| redis | 3,820/0 | 177/0 | 4,634 |
+| sqlite | 6,023/7 | 284/0 | 6,698 |
+| ssh | 10,837/0 | 425/5 | 13,437 |
+
+## What the limits left out
+
+A function is recorded for at most 3,000 different calls in one test file, and after that only when the answer is a new one (`overLimit`). A line over 512 KiB is not written (`tooLong`). `web/tally.js feedTally` keeps a sample of 300 lines (`sampledOut` 2,705).
+
+| `overLimit` | Calls |
+| --- | --- |
+| `kinds/engines/sql.js matchSqlWords` | 4,333,740 |
+| `allowlist.js matchRule` | 128,992 |
+| `kinds/engines/sql-service.js blockedStatement` | 109,668 |
+| `kinds/mcp/rules.js allowingRule` | 31,191 |
+| `block.js ruleCovers` | 25,584 |
+| `kinds/engines/sql.js readStatement` | 24,580 |
+| `kinds/ssh/index.js default.decide` | 22,444 |
+| `kinds/engines/sql.js splitRule` | 14,014 |
+| `kinds/kafka/index.js default.decide` | 6,403 |
+| `kinds/local/index.js default.decide` | 2,810 |
+| `kinds/command/index.js default.decide` | 1,739 |
+| `kinds/mongodb/index.js default.decide` | 1,104 |
+| `web/tally.js feedTally` | 1,037 |
+| `allowlist.js matchNamed` | 92 |
+| `log-format.js idOf` | 1 |
+
+| `tooLong` | Calls |
+| --- | --- |
+| `kinds/kubernetes/index.js default.scrubText` | 655 |
+| `json-place.js repeatedKey` | 5 |
+| `kinds/engines/http.js hideSecrets` | 2 |
+| `allowlist.js runWays` | 1 |
+| `json-place.js jsonErrorPlace` | 1 |
+| `kinds/kubernetes/index.js default.decide` | 1 |
+| `kinds/shared.js tooDeep` | 1 |
+| `kinds/ssh/index.js default.decide` | 1 |
+| `session-tools.js readSessionTools` | 1 |
+| `trust.js bundleText` | 1 |
+
+## Held only on the recording machine
+
+The second replay dropped 25 lines (`droppedElsewhere`). A port needs its own tests for them.
+
+| Function | Lines |
+| --- | --- |
+| `token.js revokeToken` | 4 |
+| `kinds/command/index.js default.forCheck` | 3 |
+| `kinds/command/index.js resolveProgram` | 3 |
+| `kinds/command/index.js default.doctor` | 2 |
+| `kinds/local/index.js default.scrubDirs` | 2 |
+| `tools.js scrubOutput` | 2 |
+| `audit.js appendAudit` | 1 |
+| `inventory-access.js ownGid` | 1 |
+| `inventory-access.js ownUid` | 1 |
+| `kinds/command/index.js default.open` | 1 |
+| `session.js readSession` | 1 |
+| `ssh-askpass.js startedAsProgram` | 1 |
+| `token.js checkToken` | 1 |
+| `token.js noteUse` | 1 |
+| `token.js tokenLines` | 1 |
+
+## What still differs between two recordings
+
+Compared with `diff -r` after two whole runs. All other files were the same byte for byte.
+
+| File | Lines that differ | Why |
+| --- | --- | --- |
+| `vault.jsonl.gz` | 109 of 134 | random keys, nonces and sealed bytes; how often `itemFile` runs |
+| `kinds.kubernetes.index.jsonl.gz` | 38 of 8,142 | random UUIDs in `scrubText`; a URL with a random port inside base64 |
+| `kinds.redis.index.jsonl.gz` | 5 of 4,641 | a URL with a random port inside base64 |
+| `kinds.mcp.index.jsonl.gz` | 4 of 1,564 | random secret values |
+| `kinds.mcp.browser-login.jsonl.gz` | 3 of 6 | random PKCE verifier |
+| `trust.jsonl.gz` | 3 of 19 | the test makes new certificates |
+| `kinds.shared.jsonl.gz` | 2 of 53 | random secret values |
+| `kinds.ssh.index.jsonl.gz` | 2 of 13,437 | a URL with a random port inside base64 |
+| `exec.jsonl.gz` | 1 of 9 | a number that a test makes from a process start time |
+| `token.jsonl.gz` | 1 of 14 | a random token hash |
+| `REPORT.json` | two counts | how often `audit.js readAuditEntries` and `vault.js itemFile` run depends on timing |
+
+## What needs tests by hand
+
+| What | Where in `src/` |
+| --- | --- |
+| `decide` of `local` with a real folder | `kinds/local/` |
+| SQL | `kinds/engines/sql.js` 83 |
+| Naming time limit and its check | `allowlist.js` 1484, 1524 |
+| File roots | `kinds/engines/file-roots.js` 157-179 |
+| Kubernetes | `kinds/kubernetes/cluster.js` 813, 822 |
+| Links that do not resolve | `kinds/local/folder.js` 221-228, `kinds/sqlite/index.js` 165 |
+| Tunnels | `kinds/engines/tunnel.js` 499-682 |
+| MCP | `kinds/engines/mcp-client.js` 340-376, `kinds/mcp/index.js` 848-855 |
+
+### Functions that lost more calls than they kept
+
+`kept/dropped`. A port of these is checked less than the counts suggest.
+
+`audit.js readAuditEntries` 1/121, `audit.js rotateAudit` 1/2, `audit.js rotatedLogs` 3/12, `exec.js programsBelow` 2/5, `inventory-access.js checkAccess` 1/2, `inventory.js credentialVariables` 2/27, `inventory.js loadInventory` 2/104, `inventory.js referencesOf` 1/3, `inventory.js routeKeyFiles` 1/24, `inventory.js tunnelRoute` 2/200, `kinds/command/index.js default.doctor` 2/3, `kinds/command/index.js default.forCheck` 2/6, `kinds/command/index.js resolveProgram` 6/16, `kinds/engines/command.js workRoot` 1/2, `kinds/engines/file-roots.js fileRootsRefusal` 47/116, `kinds/kafka/index.js default.forCheck` 3/8, `kinds/kafka/index.js default.open` 10/12, `kinds/local/folder.js reviewProblem` 2/52, `kinds/local/index.js default.doctor` 2/4, `listen-status.js listenerLines` 1/6, `mcp.js inventoryForTools` 1/2, `mcp.js listedTools` 3/6, `paths.js expandHome` 1/2, `paths.js stateDir` 16/19, `portforward.js forwardCluster` 1/12, `portforward.js forwardOfTarget` 1/132, `portforward.js forwardWarnings` 1/2, `portforward.js forwardsOf` 1/26, `portforward.js newClusters` 1/5, `projects.js everySecretFile` 1/55, `projects.js liveSessions` 1/3, `projects.js otherInventories` 2/58, `projects.js projectNames` 1/8, `projects.js usedPorts` 2/11, `rules-history.js historyRecords` 1/5, `rules-history.js latestRules` 1/3, `rules-history.js ruleTextAt` 6/14, `secret-file.js leftSecretFiles` 1/4, `session.js commandLine` 1/9, `session.js processStartTime` 1/3, `start.js routesOf` 1/2, `trust.js readExtraCas` 1/16, `vault.js listItems` 6/30, `vault.js readItem` 15/26, `vault.js seal` 6/20, `web/data.js readProjects` 1/127, `web/data.js writtenOf` 2/24, `web/project-lines.js secretsLineOf` 2/3, `web/read.js sessionForwards` 1/4
+
+### Functions without a kept answer
+
+Only layer 2 of the plan (section 4: tests written anew) covers these, and calls from one module of `src/` to another, but for the methods of the kinds. Letters: `a` async, `g` an argument has no JSON form, `r` the result has none, `d` every call gave another answer in a replay, `h` half of a surrogate pair. No letter: no test calls it (for a function: from outside `src/`), or it is exported again with `export { }` and not wrapped.
 
 ### trunk
 
-- `allowlist.js`: `decideNamed` (g), `fieldWarnings` (g), `marked` (g), `markedWith` (g), `namingReadings` (d), `readerTrace` (g)
-- `audit.js`: `moveToRotated` (g), `plainAscii`, `ruleShown`, `upText`
+- `allowlist.js`: `decideNamed` (g), `fieldWarnings` (g), `marked` (g), `markedWith` (g), `namingReadings` (d), `readerTrace` (g), `withCaseGroups` (g)
+- `audit.js`: `appendAudit` (d), `moveToRotated` (g), `plainAscii`, `ruleShown`, `upText`
 - `block.js`: `negativeLook`
 - `checks.js`: `absolutePath`, `checkCommon`, `checkHost`, `checkPort`, `checkServiceUrl`, `headerPlace`, `isObject`, `isSecretName`, `portUsed`, `sessionVariable`
 - `exec.js`: `endPrograms` (d), `run` (ga)
@@ -276,14 +318,14 @@ Only layer 2 of the plan (section 4: tests written anew) covers these.
 - `log-format.js`: `fitName`, `makeLogPrinter` (gr), `render`
 - `log-read.js`: `isCall`, `lastCallSummary`, `lineSubjects`, `logRows`, `selectionOf`, `sessionEntries`
 - `review.js`: `askModel` (g), `askReview` (ga), `startReviewServer` (ga)
-- `token.js`: `digestOf`, `newToken` (gd), `tokenState` (gd)
+- `token.js`: `checkToken` (gd), `digestOf`, `newToken` (gd), `noteUse` (gd), `revokeToken` (gd), `tokenLines` (gd), `tokenState` (gd)
 
 ### agent
 
 - `all-projects.js`: `allProjects` (r)
 - `mcp-all.js`: `serveAll` (g)
 - `mcp.js`: `answerOnStdio`, `failure`, `handleMessage` (ga), `listWatch` (g), `oneProject` (r), `serve` (g)
-- `session-tools.js`: `fileStamp`, `readSessionTools`, `sessionStamp`, `toolsStamp` (d)
+- `session-tools.js`: `fileStamp`, `readSessionTools` (h), `sessionStamp`, `toolsStamp` (d)
 - `tools.js`: `answerCall` (g), `callTool` (ga), `holdTunnel` (gr), `keepTunnel` (g), `listedTargets`, `targetState` (a)
 
 ### start
@@ -316,7 +358,7 @@ Only layer 2 of the plan (section 4: tests written anew) covers these.
 
 - `web/data.js`: `sessionView` (a)
 - `web/lines.js`: `unlogLine`
-- `web/page-process.js`: `assetFiles` (g), `ownPageFiles` (g), `runPage` (g)
+- `web/page-process.js`: `assetFiles` (g), `runPage` (g)
 - `web/process.js`: `lineSplitter` (g), `openPage` (ga)
 - `web/project-lines.js`: `errorText`, `forwardLines`, `keyOf`, `labelOf`, `outName`, `projectLineOf`, `settingsOf`, `targetLines`
 - `web/read.js`: `entryAt` (d), `firstRead` (g), `logFiles`, `olderLines`, `tokenDates` (d)
