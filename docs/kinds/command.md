@@ -98,6 +98,9 @@ A call that no rule matches is refused, unless the target has `review` and the m
 > **ksproxy's own state folder** (`~/.ksproxy`, or `KSPROXY_STATE_DIR`) **is off limits.** A word that is a path into it, or to a folder that holds it (`/`, `/home`, your home folder), is refused unless a rule of this target writes that word: `"WORD" is a path into ksproxy's own files, or to a folder that holds them, which are off limits: no rule of this target writes it`. So on a target whose `program` is `df`, the rule `*` does not allow the word `/`, while the rule `/` does.
 
 > [!IMPORTANT]
+> **A word with a part in `/proc`, `/dev/fd` (also `/dev/stdin`) or `/sys` is refused** unless a rule writes it: `"WORD" has a part in /proc, /dev/fd or /sys, which is refused: no rule of this target writes it`. On a target whose `program` is `cat`, the rule `*` does not allow the word `/proc/meminfo`; the rule `/proc/meminfo` does. A `..` is read after the links before it, and a `file:` URL is read as its path.
+
+> [!IMPORTANT]
 > **A flag runs only when you wrote it into a rule.** `*` and `...` never match a word that starts with `-`. A word that starts with `-` and repeats one of the fixed `args` is refused too, unless a rule names it. Turn `review` off on a target where no flag may ever run. A control character, an empty command, a word that is not plain, a first word with `-` and a word that repeats a fixed argument are never reviewed.
 
 **Limits.** The program runs in an empty private folder that is removed afterwards. It gets only `PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR` and your `env`. When a stream passes 256 KiB (default) plus a margin of 32 KiB, the program's process group is killed, and the reply shows each stream up to the limit and says it was cut. At the time limit it is killed too.
