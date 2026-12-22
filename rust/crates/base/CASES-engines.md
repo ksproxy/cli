@@ -87,3 +87,12 @@ The JavaScript cases that go through the local kind (`decide`, `callTool`, `scru
 | http-engine | a bad request, method, query or body | `a_bad_request_method_query_or_body_is_refused_with_its_short_text`; a cyclic body and a BigInt cannot exist in Rust |
 | http-engine | requestWords, reviewWords | answers |
 | http-engine | requestRefusal | waits (the session "rules": `allowlist`) |
+
+## http, rule splitting (test/http-engine.test.js, test/http-named.test.js)
+
+| JavaScript | Test | Rust (`http::rule::tests::`) |
+| --- | --- | --- |
+| http-engine, http-named | splitRule | answers, `a_rule_is_split_the_way_a_request_is` |
+| http-named | ruleProblem | answers, `a_bad_rule_says_what_is_wrong_with_it` |
+| (kinds) | endingProblem | `an_ending_that_names_nothing_that_is_refused_is_an_error` |
+| http-named | ruleEndings, matchRequestNamed | waits (the session "rules": `allowlist`) |

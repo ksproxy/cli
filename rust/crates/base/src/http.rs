@@ -2,4 +2,5 @@
 
 pub mod hide;
 pub mod request;
+pub mod rule;
 pub mod tls;
