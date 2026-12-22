@@ -1,17 +1,22 @@
-//! Stand-ins for the traits, for the tests of one part alone: the names and tools of the 14 kinds of src/kinds/index.js
+//! Stand-ins for the traits, for the tests of one part alone: the names and tools of the 14 kinds of src/kinds/index.js, as they are there,
 //! with the log text of those whose call is an object, the whole test kind `echo`, and the work of the parts ssh,
 //! secrets and wire.
 
 use crate::allowlist::{Allow, AllowError, decide, describe_allow, tokenize_ssh_command};
+use crate::broker::CallAnswer;
 use crate::checks::{Checked, check_allow, check_keys};
 use crate::exec::minimal_env;
 use crate::js;
+use crate::opening_line::Exclusive;
 use crate::traits::{
     Boxed, CommandCtx, Decided, Detail, Kind, Kinds, Master, MasterOpen, Names, OpenCtx, OpenFailed, Opened, PlaceFile,
     RecordCtx, SecretFiles, SessionLink, Spawn, SshConnections, Tool, ValidateCtx,
 };
+use crate::traits::{CallOptions, OwnerTerminal, Reviewed, Stop, Turn, Typed};
 use crate::{Env, Object};
 use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -49,7 +54,7 @@ impl Kind for StandIn {
         Ok(entry.clone())
     }
 
-    fn opening_message(&self, _target: &Object) -> String {
+    fn opening_message(&self, _target: &Object, _extra_ca_bundle: Option<&str>) -> String {
         String::new()
     }
 
@@ -88,21 +93,22 @@ impl Kind for StandIn {
 }
 
 macro_rules! kind {
-    ($key:literal, $label:literal, $tool:literal, $detail_key:literal, $detail_form:expr, $detail:expr) => {
+    ([$key:literal, $flag:expr, $label:literal, $word:literal, $noun:literal, $count:literal],
+     [$tool:literal, $name_key:literal, $detail_key:literal, $form:expr], $detail:expr) => {
         Arc::new(StandIn {
             names: &Names {
                 key: $key,
-                flag: None,
+                flag: $flag,
                 label: $label,
-                word: $key,
-                noun: $key,
-                count_noun: $key,
+                word: $word,
+                noun: $noun,
+                count_noun: $count,
             },
             tool: &Tool {
                 name: $tool,
-                name_key: "target",
+                name_key: $name_key,
                 detail_key: $detail_key,
-                detail: $detail_form,
+                detail: $form,
             },
             detail: $detail,
         })
@@ -152,53 +158,123 @@ fn tool_call(recorded: &Object) -> String {
 /// The kinds in the order of src/kinds/index.js.
 pub fn kinds() -> Kinds {
     Kinds(vec![
-        kind!("ssh", "ssh", "ssh_exec", "command", Detail::Text, None),
-        kind!("kubernetes", "kube", "kubectl", "args", Detail::Words, None),
-        kind!("local", "loc", "local_exec", "command", Detail::Text, None),
         kind!(
-            "http",
-            "http",
-            "http_request",
-            "request",
-            Detail::Object,
-            Some(request as LogText)
-        ),
-        kind!("command", "cmd", "command_exec", "command", Detail::Text, None),
-        kind!(
-            "elasticsearch",
-            "es",
-            "elasticsearch_request",
-            "request",
-            Detail::Object,
-            Some(request as LogText)
+            ["ssh", Some("ssh"), "ssh", "ssh", "ssh server", "server(s)"],
+            ["ssh_exec", "server", "command", Detail::Text],
+            None
         ),
         kind!(
-            "rabbitmq",
-            "mq",
-            "rabbitmq_request",
-            "request",
-            Detail::Object,
+            ["kubernetes", Some("kube"), "kube", "kube", "cluster", "cluster(s)"],
+            ["kubectl", "cluster", "args", Detail::Words],
+            None
+        ),
+        kind!(
+            ["local", Some("local"), "loc", "local", "local target", "folder(s)"],
+            ["local_exec", "target", "command", Detail::Text],
+            None
+        ),
+        kind!(
+            ["http", Some("http"), "http", "http", "http target", "http target(s)"],
+            ["http_request", "target", "request", Detail::Object],
             Some(request as LogText)
         ),
-        kind!("redis", "rds", "redis_command", "command", Detail::Text, None),
-        kind!("postgres", "pg", "postgres_query", "query", Detail::Text, None),
-        kind!("mysql", "my", "mysql_query", "query", Detail::Text, None),
-        kind!("sqlite", "sqlt", "sqlite_query", "query", Detail::Text, None),
         kind!(
-            "mongodb",
-            "mgo",
-            "mongodb_command",
-            "request",
-            Detail::Object,
+            [
+                "command",
+                Some("command"),
+                "cmd",
+                "command",
+                "command target",
+                "command target(s)"
+            ],
+            ["command_exec", "target", "command", Detail::Text],
+            None
+        ),
+        kind!(
+            [
+                "elasticsearch",
+                Some("es"),
+                "es",
+                "elasticsearch",
+                "elasticsearch target",
+                "elasticsearch target(s)"
+            ],
+            ["elasticsearch_request", "target", "request", Detail::Object],
+            Some(request as LogText)
+        ),
+        kind!(
+            [
+                "rabbitmq",
+                Some("mq"),
+                "mq",
+                "rabbitmq",
+                "rabbitmq target",
+                "rabbitmq target(s)"
+            ],
+            ["rabbitmq_request", "target", "request", Detail::Object],
+            Some(request as LogText)
+        ),
+        kind!(
+            [
+                "redis",
+                Some("redis"),
+                "rds",
+                "redis",
+                "redis target",
+                "redis target(s)"
+            ],
+            ["redis_command", "target", "command", Detail::Text],
+            None
+        ),
+        kind!(
+            [
+                "postgres",
+                Some("pg"),
+                "pg",
+                "postgres",
+                "postgres target",
+                "postgres target(s)"
+            ],
+            ["postgres_query", "target", "query", Detail::Text],
+            None
+        ),
+        kind!(
+            ["mysql", Some("mysql"), "my", "mysql", "mysql target", "mysql target(s)"],
+            ["mysql_query", "target", "query", Detail::Text],
+            None
+        ),
+        kind!(
+            ["sqlite", None, "sqlt", "sqlite", "sqlite target", "sqlite target(s)"],
+            ["sqlite_query", "target", "query", Detail::Text],
+            None
+        ),
+        kind!(
+            [
+                "mongodb",
+                Some("mongo"),
+                "mgo",
+                "mongodb",
+                "mongodb target",
+                "mongodb target(s)"
+            ],
+            ["mongodb_command", "target", "request", Detail::Object],
             Some(command as LogText)
         ),
-        kind!("kafka", "kfk", "kafka_exec", "command", Detail::Text, None),
         kind!(
-            "mcp",
-            "mcp",
-            "mcp_call",
-            "request",
-            Detail::Object,
+            [
+                "kafka",
+                Some("kafka"),
+                "kfk",
+                "kafka",
+                "kafka target",
+                "kafka target(s)"
+            ],
+            ["kafka_exec", "target", "command", Detail::Text],
+            None
+        ),
+        kind!(
+            ["mcp", None, "mcp", "mcp", "MCP server", "MCP server(s)"],
+            ["mcp_call", "target", "request", Detail::Object],
             Some(tool_call as LogText)
         ),
     ])
@@ -269,7 +345,7 @@ impl Kind for EchoKind {
         Ok(target)
     }
 
-    fn opening_message(&self, target: &Object) -> String {
+    fn opening_message(&self, target: &Object, _extra_ca_bundle: Option<&str>) -> String {
         format!("prints the words of {}", shown(target, "name"))
     }
 
@@ -400,29 +476,156 @@ impl SecretFiles for StandInFiles {
         self.paths().iter().fold(text.to_owned(), hidden)
     }
 
+    fn remove_target(&self, target: &str) -> bool {
+        let own = format!("/private/{target}.");
+        self.placed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|made| !made.starts_with(&own));
+        true
+    }
+
     fn paths(&self) -> Vec<String> {
         self.placed.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
 
-/// A session that gives one answer to every call and review.
+/// A session that gives one answer to every call, and one to every review.
 pub struct StandInLink {
-    pub answer: Result<Value, String>,
+    pub answer: CallAnswer,
+    pub review: Reviewed,
 }
 
 impl SessionLink for StandInLink {
-    fn call<'a>(&'a self, _dir: &'a str, _request: &'a Value, _wait: Duration) -> Boxed<'a, Result<Value, String>> {
+    fn call<'a>(
+        &'a self,
+        _socket: &'a str,
+        _request: &'a Value,
+        _wait: Duration,
+        _options: CallOptions<'a>,
+    ) -> Boxed<'a, CallAnswer> {
         Box::pin(async { self.answer.clone() })
     }
 
-    fn review<'a>(&'a self, _dir: &'a str, _request: &'a Value, _wait: Duration) -> Boxed<'a, Result<Value, String>> {
-        Box::pin(async { self.answer.clone() })
+    fn review<'a>(
+        &'a self,
+        _socket: &'a str,
+        _subject: &'a Value,
+        _wait: Duration,
+        _leave: Option<Stop>,
+    ) -> Boxed<'a, Reviewed> {
+        Box::pin(async { self.review.clone() })
+    }
+}
+
+/// A terminal that gives the answers it was made with, in order, and keeps what was asked and said.
+#[derive(Default)]
+pub struct StandInTerminal {
+    pub answers: Mutex<VecDeque<Typed>>,
+    said: Mutex<Vec<String>>,
+    turn: tokio::sync::Mutex<()>,
+    stopped: AtomicBool,
+}
+
+impl StandInTerminal {
+    pub fn new(answers: impl IntoIterator<Item = Typed>) -> Self {
+        StandInTerminal {
+            answers: Mutex::new(answers.into_iter().collect()),
+            ..StandInTerminal::default()
+        }
+    }
+
+    /// Each prompt and note so far.
+    pub fn said(&self) -> Vec<String> {
+        self.said.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+impl Exclusive for StandInTerminal {
+    fn run<'a>(&'a self, work: Box<dyn FnOnce(bool) + Send + 'a>) -> Boxed<'a, ()> {
+        Box::pin(async move {
+            let waited = self.turn.try_lock().is_err();
+            let _turn = self.turn.lock().await;
+            work(waited);
+        })
+    }
+}
+
+impl OwnerTerminal for StandInTerminal {
+    fn can_ask(&self) -> bool {
+        true
+    }
+
+    fn exclusive(&self, _hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>> {
+        Box::pin(async {
+            let held = self.turn.lock().await;
+            Box::new(StandInTurn {
+                terminal: self,
+                _held: held,
+            }) as Box<dyn Turn + '_>
+        })
+    }
+
+    fn note(&self, text: &str) {
+        self.said
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(text.to_owned());
+    }
+
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        _stop: Option<Stop>,
+        _before_block: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()> {
+        work
+    }
+
+    fn lend_input(&self, _stop: Arc<dyn Fn() + Send + Sync>, _again: Arc<dyn Fn() + Send + Sync>) {}
+
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
+
+    fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+}
+
+// One turn of the stand-in terminal.
+struct StandInTurn<'a> {
+    terminal: &'a StandInTerminal,
+    _held: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl Turn for StandInTurn<'_> {
+    fn ask<'a>(&'a mut self, prompt: &'a str, _stop: Option<Stop>) -> Boxed<'a, Typed> {
+        Box::pin(async move {
+            if self.ended() {
+                return Typed::Cancelled;
+            }
+            self.terminal.note(prompt);
+            let mut answers = self.terminal.answers.lock().unwrap_or_else(PoisonError::into_inner);
+            answers.pop_front().unwrap_or(Typed::Cancelled)
+        })
+    }
+
+    fn note(&mut self, text: &str) {
+        if !self.ended() {
+            self.terminal.note(text);
+        }
+    }
+
+    fn ended(&self) -> bool {
+        self.terminal.stopped()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::traits::Certainty;
     use std::collections::BTreeSet;
 
     fn object(value: Value) -> Object {
@@ -451,7 +654,7 @@ mod tests {
             stop: None,
             batch: false,
             login: None,
-            hide: &str::to_owned,
+            hide: Arc::new(str::to_owned),
         };
         assert_eq!(ssh.open_master(open, &env).await, Ok(Master::default()));
         assert!(ssh.check_master("s", "web1", &env).await);
@@ -468,16 +671,35 @@ mod tests {
         assert_eq!(files.place(file).await, Ok("/private/web1.identityFile".to_owned()));
         assert_eq!(files.paths(), ["/private/web1.identityFile"]);
         assert_eq!(files.hide("at /private/web1.identityFile"), "at [secret]");
-        let link = StandInLink {
-            answer: Ok(json!({"text": "done"})),
+        let other = PlaceFile {
+            target: "web10",
+            key: "identityFile",
+            value: "secret KEY",
+            secrets: &env,
+            stop: None,
         };
+        files.place(other).await.unwrap();
+        assert!(files.remove_target("web1"));
+        assert_eq!(files.paths(), ["/private/web10.identityFile"]);
+        let answer = CallAnswer {
+            answer: crate::broker::Answer {
+                text: "done".into(),
+                is_error: false,
+            },
+            not_sent: None,
+        };
+        let link = StandInLink {
+            answer: answer.clone(),
+            review: Reviewed::Not {
+                short: "model refused".into(),
+            },
+        };
+        let (request, options) = (json!({}), CallOptions::default());
+        assert_eq!(link.call("/s", &request, Duration::ZERO, options).await, answer);
+        assert_eq!(link.review("/s", &request, Duration::ZERO, None).await, link.review);
         assert_eq!(
-            link.call("/run", &json!({}), Duration::ZERO).await,
-            Ok(json!({"text": "done"}))
-        );
-        assert_eq!(
-            link.review("/run", &json!({}), Duration::ZERO).await,
-            Ok(json!({"text": "done"}))
+            (Certainty::Sure.as_str(), Certainty::Likely.as_str()),
+            ("sure", "likely")
         );
     }
 
@@ -507,7 +729,7 @@ mod tests {
                 .0
                 .starts_with("echo \"say\"")
         );
-        assert_eq!(EchoKind.opening_message(&target), "prints the words of say");
+        assert_eq!(EchoKind.opening_message(&target, None), "prints the words of say");
         let env: Env = [("PATH".to_owned(), "/usr/bin:/bin".to_owned())].into_iter().collect();
         let decided = EchoKind.decide(&target, &json!("say  hello"), &env);
         assert!(decided.is_allowed());
@@ -567,7 +789,7 @@ mod tests {
                 seen_ports: &mut ports,
             };
             assert_eq!(kind.validate(&target, "a", ctx), Ok(target.clone()));
-            assert!(kind.sample().is_empty() && kind.opening_message(&target).is_empty());
+            assert!(kind.sample().is_empty() && kind.opening_message(&target, None).is_empty());
             let opened = Opened {
                 target: target.clone(),
                 ..Opened::default()
@@ -626,7 +848,7 @@ mod tests {
         assert_eq!(mcp.detail_text(&object(json!({"tool": "t"}))).as_deref(), Some("t"));
         assert_eq!(EchoKind.detail_text(&Object::new()), None);
         let (env, say): (Env, crate::traits::Say) = (Env::default(), Arc::new(|_, _| {}));
-        let (ssh, files) = (StandInSsh::default(), StandInFiles::default());
+        let (ssh, files) = (Arc::new(StandInSsh::default()), Arc::new(StandInFiles::default()));
         let (_send, stop) = tokio::sync::watch::channel(false);
         let ctx = OpenCtx {
             env: &env,
@@ -637,8 +859,8 @@ mod tests {
             secrets: &env,
             stop,
             say,
-            ssh: &ssh,
-            files: &files,
+            ssh,
+            files,
             tunnel: None,
             login: None,
             on_refused: None,
@@ -654,5 +876,223 @@ mod tests {
             EchoKind.open(&target, ctx).await.map(|opened| opened.target),
             Ok(target.clone())
         );
+    }
+
+    // src/kinds/*/index.js
+    #[test]
+    fn the_stand_ins_have_the_names_of_the_kinds() {
+        let expected = [
+            (
+                "ssh",
+                Some("ssh"),
+                "ssh",
+                "ssh",
+                "ssh server",
+                "server(s)",
+                "ssh_exec",
+                "server",
+                "command",
+            ),
+            (
+                "kubernetes",
+                Some("kube"),
+                "kube",
+                "kube",
+                "cluster",
+                "cluster(s)",
+                "kubectl",
+                "cluster",
+                "args",
+            ),
+            (
+                "local",
+                Some("local"),
+                "loc",
+                "local",
+                "local target",
+                "folder(s)",
+                "local_exec",
+                "target",
+                "command",
+            ),
+            (
+                "http",
+                Some("http"),
+                "http",
+                "http",
+                "http target",
+                "http target(s)",
+                "http_request",
+                "target",
+                "request",
+            ),
+            (
+                "command",
+                Some("command"),
+                "cmd",
+                "command",
+                "command target",
+                "command target(s)",
+                "command_exec",
+                "target",
+                "command",
+            ),
+            (
+                "elasticsearch",
+                Some("es"),
+                "es",
+                "elasticsearch",
+                "elasticsearch target",
+                "elasticsearch target(s)",
+                "elasticsearch_request",
+                "target",
+                "request",
+            ),
+            (
+                "rabbitmq",
+                Some("mq"),
+                "mq",
+                "rabbitmq",
+                "rabbitmq target",
+                "rabbitmq target(s)",
+                "rabbitmq_request",
+                "target",
+                "request",
+            ),
+            (
+                "redis",
+                Some("redis"),
+                "rds",
+                "redis",
+                "redis target",
+                "redis target(s)",
+                "redis_command",
+                "target",
+                "command",
+            ),
+            (
+                "postgres",
+                Some("pg"),
+                "pg",
+                "postgres",
+                "postgres target",
+                "postgres target(s)",
+                "postgres_query",
+                "target",
+                "query",
+            ),
+            (
+                "mysql",
+                Some("mysql"),
+                "my",
+                "mysql",
+                "mysql target",
+                "mysql target(s)",
+                "mysql_query",
+                "target",
+                "query",
+            ),
+            (
+                "sqlite",
+                None,
+                "sqlt",
+                "sqlite",
+                "sqlite target",
+                "sqlite target(s)",
+                "sqlite_query",
+                "target",
+                "query",
+            ),
+            (
+                "mongodb",
+                Some("mongo"),
+                "mgo",
+                "mongodb",
+                "mongodb target",
+                "mongodb target(s)",
+                "mongodb_command",
+                "target",
+                "request",
+            ),
+            (
+                "kafka",
+                Some("kafka"),
+                "kfk",
+                "kafka",
+                "kafka target",
+                "kafka target(s)",
+                "kafka_exec",
+                "target",
+                "command",
+            ),
+            (
+                "mcp",
+                None,
+                "mcp",
+                "mcp",
+                "MCP server",
+                "MCP server(s)",
+                "mcp_call",
+                "target",
+                "request",
+            ),
+        ];
+        let got: Vec<_> = kinds()
+            .iter()
+            .map(|kind| {
+                let (n, t) = (kind.names(), kind.tool());
+                (
+                    n.key,
+                    n.flag,
+                    n.label,
+                    n.word,
+                    n.noun,
+                    n.count_noun,
+                    t.name,
+                    t.name_key,
+                    t.detail_key,
+                )
+            })
+            .collect();
+        assert_eq!(got, expected);
+    }
+
+    #[tokio::test]
+    async fn the_terminal_gives_its_answers_one_turn_at_a_time() {
+        use crate::traits::{OwnerTerminal, Typed};
+        let secret = Typed::Text("hunter2".into());
+        assert_eq!(
+            format!("{secret:?} {:?} {:?}", Typed::Cancelled, Typed::TooLong),
+            "Text(***) Cancelled TooLong"
+        );
+        let terminal = StandInTerminal::new([secret.clone(), Typed::TooLong, secret.clone()]);
+        assert!(terminal.can_ask() && !terminal.stopped());
+        let mut turn = terminal.exclusive(true).await;
+        // A second turn waits for the end of the first.
+        let second = tokio::time::timeout(Duration::from_millis(20), terminal.exclusive(false));
+        assert!(second.await.is_err());
+        assert_eq!(turn.ask("one: ", None).await, secret);
+        turn.note("said");
+        assert_eq!(turn.ask("two: ", None).await, Typed::TooLong);
+        assert!(!turn.ended());
+        drop(turn);
+        let (_send, stop) = tokio::sync::watch::channel(false);
+        assert_eq!(terminal.ask_alone("three: ", stop).await, secret);
+        terminal.note("outside");
+        let mut ran = false;
+        terminal
+            .ctrl_c_cancels(None, None, Box::pin(async { ran = true }))
+            .await;
+        let mut waited = None;
+        terminal.run(Box::new(|w| waited = Some(w))).await;
+        assert_eq!((ran, waited), (true, Some(false)));
+        terminal.stop();
+        let mut turn = terminal.exclusive(true).await;
+        assert_eq!(
+            (turn.ask("four: ", None).await, turn.ended(), terminal.stopped()),
+            (Typed::Cancelled, true, true)
+        );
+        turn.note("not written");
+        assert_eq!(terminal.said(), ["one: ", "said", "two: ", "three: ", "outside"]);
     }
 }

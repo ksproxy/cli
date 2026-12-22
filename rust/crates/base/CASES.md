@@ -100,3 +100,13 @@ Measured with `-C instrument-coverage` over the tests of ksp-base, run as root a
 | answers.rs, traits.rs | the text of a failed answer check; a count of a kind of its own, which the parts bring |
 | review of file_limits | the path that a URL parser makes of a `file:` word | `file_limits::a_file_url_is_read_as_the_parser_of_node_reads_it` |
 | the pilot of the next wave | a target without a folder | `local_folder::a_target_without_a_folder_has_a_folder_problem` |
+| test/trust.test.js | readLimitedFile: regular files, the limit, a named pipe, a device, the pipe of a process substitution (the case with a test double of fs is not ported) | `trust::only_a_regular_file_is_read_and_only_up_to_the_limit`, `trust::a_pipe_of_a_process_substitution_is_read_when_pipes_are_allowed` |
+| test/credentials.test.js | credentialRefs and checkSource, against what Node does with 6000 entries made at random | `credentials::entries_are_taken_restored_and_renamed_as_node_does`, `credentials::one_reference_for_one_source`; the cases through validateInventory are for the part inventory |
+| test/projects.test.js | projectFileNames, projectNames, isProjectFolder, projectFolders, liveSessions (the recorded answers hold folders of the recording) | `projects::*` |
+| test/broker.test.js | callRefusal, answerBytes, callSocketOpen; the server and askCall are for the part wire | `broker::*` |
+| src/checks.js, src/rules-id.js | checkServiceUrl, sha256 | waits for the package: `checks::what_waits_for_a_package_fails` |
+| test/rules-id.test.js, src/rules-id.js | the text that is hashed for the 40 recorded calls of rulesId; the id itself waits for the package | `rules_id::the_hashed_text_is_that_of_node`, `rules_id::there_is_no_id_before_there_is_a_hash` |
+| test/terminal.test.js | the terminal itself is for the part secrets; ksp-base has its trait and a stand-in | `stand_ins::the_terminal_gives_its_answers_one_turn_at_a_time` |
+| the run on macOS | recorded /tmp folders under the real /tmp | `answers::a_recorded_tmp_is_replayed_in_the_real_one` |
+| the parts | lookedUpLogin: the memory, the value, the key alone, a stop | `password_login::a_login_is_looked_up_after_the_memory_and_before_a_stop` |
+| the parts | a folder without permissions in the working folder is removed, a link is not followed | `command::a_folder_that_cannot_be_read_is_removed_with_the_working_folder` (says most as an ordinary user) |

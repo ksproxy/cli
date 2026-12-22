@@ -1,5 +1,5 @@
 //! src/rules-id.js: the version id of the rules of a target, and the place of the rule that decided a call, as the log
-//! keeps them. `rulesId` itself is not here yet: it needs a sha256 package.
+//! keeps them.
 
 use crate::js;
 use serde_json::Value;
@@ -88,6 +88,40 @@ pub fn rule_at_place(rule_at: &str) -> Option<(&'static str, u32)> {
         _ => return None,
     };
     Some((list, digits.parse().ok().filter(|_| number)?))
+}
+
+/// The SHA-256 of `data`, for every part that needs one. It waits for the package: until then it fails, and never gives
+/// a value that is not the hash.
+pub fn sha256(data: &[u8]) -> Result<[u8; 32], &'static str> {
+    let _ = data;
+    Err("SHA-256 waits for its package")
+}
+
+/// What is hashed for the version id of the rules of a target of a kind (its key, such as ssh).
+pub fn rules_id_text(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> String {
+    let block = block_list(block.unwrap_or(&Value::Null));
+    let allow = allow.cloned().unwrap_or(Value::Null);
+    canonical_json(&Value::Array(vec![kind.into(), allow, block]))
+}
+
+/// The version id of the rules of a target: the first `ID_LENGTH` hex characters of the SHA-256 of `rules_id_text`. None
+/// while SHA-256 waits for its package: then an entry gets no `rulesVersion`, and two None are no match.
+pub fn rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String> {
+    sha256(rules_id_text(kind, allow, block).as_bytes())
+        .ok()
+        .map(|hash| id_of_hash(&hash))
+}
+
+/// `targetRulesId`: the id of a target object, from its `allow` and `block`.
+pub fn target_rules_id(kind: &str, target: &crate::Object) -> Option<String> {
+    rules_id(kind, target.get("allow"), target.get("block"))
+}
+
+fn id_of_hash(hash: &[u8; 32]) -> String {
+    hash.iter()
+        .take(ID_LENGTH / 2)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 #[cfg(test)]
@@ -205,5 +239,37 @@ mod tests {
         ] {
             assert_eq!(rule_at_place(other), None, "{other}");
         }
+    }
+
+    // The texts are those of src/rules-id.js for the 40 recorded calls of rulesId; their SHA-256 gives the recorded ids.
+    #[test]
+    fn the_hashed_text_is_that_of_node() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/rules-id-texts.json");
+        let cases = js::parse(&std::fs::read_to_string(file).unwrap()).unwrap();
+        let cases = cases.as_array().unwrap();
+        assert_eq!(cases.len(), 40);
+        for case in cases {
+            let arg = |i: usize| {
+                case["a"]
+                    .get(i)
+                    .filter(|value| !answers::is_undefined(value))
+                    .map(plain)
+            };
+            let kind = case["a"][0].as_str().unwrap();
+            let got = rules_id_text(kind, arg(1).as_ref(), arg(2).as_ref());
+            assert_eq!(got, case["text"].as_str().unwrap(), "{}", case["a"]);
+        }
+    }
+
+    #[test]
+    fn there_is_no_id_before_there_is_a_hash() {
+        let target = json!({"allow": "any"}).as_object().cloned().unwrap();
+        assert_eq!(rules_id("ssh", Some(&json!("any")), None), None);
+        assert_eq!(target_rules_id("ssh", &target), None);
+        // The id of a hash: its first 16 hex digits (here of the SHA-256 of "abc").
+        let mut hash = [0u8; 32];
+        hash[..9].copy_from_slice(&[0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41]);
+        assert_eq!(id_of_hash(&hash), "ba7816bf8f01cfea");
+        assert!(is_rules_id(&id_of_hash(&hash)));
     }
 }

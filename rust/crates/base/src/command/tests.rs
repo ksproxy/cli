@@ -153,14 +153,14 @@ async fn the_exact_arguments_a_small_environment_and_an_empty_folder_that_goes_a
 #[tokio::test]
 async fn folder_paths_and_home_are_inside_the_working_folder() {
     let world = World::new("paths");
-    let script = "echo \"$PWD\"; echo \"$LOGIN_FILE\"; echo \"$HOME\"; ls -A; stat -c %a .";
+    let script = "echo \"$PWD\"; echo \"$LOGIN_FILE\"; echo \"$HOME\"; ls -A; ls -ld . | cut -c1-10";
     let mut c = call(script);
     c.folder_paths = &[("LOGIN_FILE", "no-login.cnf")];
     let out = c.run(&world).await;
     let lines: Vec<&str> = out.stdout.lines().collect();
     assert_eq!(lines[1], format!("{}/no-login.cnf", lines[0]));
     assert_eq!(lines[2], world.env["HOME"], "HOME passes through unless the kind asks");
-    assert_eq!(lines[3..], ["700"], "the folder is empty and private");
+    assert_eq!(lines[3..], ["drwx------"], "the folder is empty and private");
     let mut c = call(script);
     c.child_env = Env::from([("HOME".into(), "/elsewhere".into())]);
     c.home_in_work_folder = true;
@@ -270,8 +270,11 @@ async fn input_goes_to_standard_input_whole_and_without_it_that_is_dev_null() {
     c.input = Some(statement.as_bytes().to_vec());
     let out = c.run(&world).await;
     assert_eq!(out.stdout, format!("{statement}\n"), "never on the command line");
-    let out = call("readlink /proc/self/fd/0").run(&world).await;
-    assert_eq!(out.stdout, "/dev/null\n");
+    // A character device with nothing to read, which is what /dev/null is; macOS has no /proc.
+    let out = call("test -c /dev/fd/0 && echo device; cat | wc -c | tr -d ' '")
+        .run(&world)
+        .await;
+    assert_eq!(out.stdout, "device\n0\n");
     let mut c = call("echo left unread; exit 4");
     c.input = Some(vec![b'x'; 4 * 1024 * 1024]);
     let out = c.run(&world).await;
@@ -380,4 +383,19 @@ fn what_cannot_be_run_or_made() {
     let env = Env::default();
     assert!(resolve_program("/bin/s\0h", &env).is_err());
     assert!(WorkFolder::new("/nonexistent").is_err());
+}
+
+// A program can leave a folder that its owner cannot read; root reads it anyway, so this says most as another user.
+#[tokio::test]
+async fn a_folder_that_cannot_be_read_is_removed_with_the_working_folder() {
+    let world = World::new("locked");
+    let outside = format!("{}/outside", world.base);
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let script = format!("mkdir -p a/b && echo x > a/b/f && ln -s {outside} a/link && chmod 000 a/b && chmod 500 a");
+    let out = call(&script).run(&world).await;
+    assert_eq!(out.exit_code, Some(0), "{}", out.stderr);
+    assert_eq!(world.left(), 0);
+    // A link is not followed.
+    assert_eq!(std::fs::metadata(&outside).unwrap().permissions().mode() & 0o777, 0o500);
 }

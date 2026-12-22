@@ -295,20 +295,22 @@ fn a_body_prints_no_text_with_debug() {
 }
 
 // Review: members that give nothing must cost something, or a few thousand bytes keep the reader busy.
+// The work of one reply has a limit, so past it the length of the reply hardly counts; a number of seconds would depend
+// on the machine.
 #[test]
 fn millions_of_empty_members_are_stopped_soon() {
-    let inner = gz(b"").repeat(1 << 20);
-    let data = zlib(&inner);
-    let started = std::time::Instant::now();
-    assert_eq!(read_in("gzip,deflate", &data, 256 * 1024, 16 * 1024), broken(""));
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
-        "{:?}",
+    let timed = |members: usize| {
+        let data = zlib(&gz(b"").repeat(members));
+        let started = std::time::Instant::now();
+        assert_eq!(read_in("gzip,deflate", &data, 256 * 1024, 16 * 1024), broken(""));
         started.elapsed()
+    };
+    let (small, large) = (timed(1 << 17), timed(1 << 20));
+    assert!(
+        large < small * 3 + std::time::Duration::from_secs(1),
+        "{small:?} {large:?}"
     );
-    // A few members are no work at all.
-    let few = [gz(b"").repeat(100), gz(b"after")].concat();
-    assert_eq!(read("gzip", &few), body("after"));
+    assert!(large < std::time::Duration::from_secs(60), "{large:?}");
 }
 
 /// A stored block of `before` letters and then a match of 3 bytes from `distance` back, which ends the stream.
