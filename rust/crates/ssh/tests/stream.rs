@@ -329,13 +329,19 @@ async fn a_stream_that_its_owner_ends_fails_for_its_user() {
 async fn an_ssh_gets_the_small_environment_and_a_session_of_its_own() {
     let mut fake = streams(None, &[]);
     fake.set("OUT", &fake.dir.at("env"));
-    fake.set("STREAM", "env > \"$KSPROXY_FAKE_OUT\"; ps -o sid= -p $$; exit 0");
+    fake.set(
+        "STREAM",
+        "env > \"$KSPROXY_FAKE_OUT\"; echo ready; cat >/dev/null; exit 0",
+    );
     fake.env.insert("PGPASSWORD".into(), "hunter2".into());
     fake.env.insert("SSH_AUTH_SOCK".into(), "/agent".into());
     let mut stream = open(&fake);
     let own = pid_of(&fake).await;
-    let sid = String::from_utf8(rest(&mut stream).await).unwrap();
-    assert_eq!(sid.trim_ascii(), own.to_string());
+    stream.read_exact(&mut [0; 6]).await.unwrap();
+    // SAFETY: getsid only reads the number of the session of a process, which waits for its input here.
+    assert_eq!(unsafe { libc::getsid(own) }, own);
+    stream.shutdown().await.unwrap();
+    assert_eq!(stream.handle().exited().await, None);
     let want = exec::minimal_env(&fake.env, &Env::new(), true);
     assert!(env_of(&fake.dir.at("env")) == without_shell(&want));
     assert!(!want.contains_key("PGPASSWORD") && !want.contains_key("SSH_AUTH_SOCK"));
