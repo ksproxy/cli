@@ -69,6 +69,7 @@ The check of what a word reaches reads a `file:` URL without the package `url`: 
 
 - A local target of the session with no `cwd`, an empty one or one that is no text allows no call, also none without an argument: `this target's folder is not acceptable`. Node takes the folder that it runs in for an empty one. Example: allow `uptime`, `cwd` left out. `ksproxy start` never writes such a target.
 - Where Node fails with an error of its own, the call is refused with that text. Example: a block rule that is a number (`a block rule must be a string`).
+- An allowed call on a target with no `cwd`, an empty one or one that is no text starts nothing: `no folder to run in`. Node starts the program in the folder that ksproxy runs in.
 
 ## The log after a write that stopped half way
 

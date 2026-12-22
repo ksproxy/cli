@@ -481,7 +481,7 @@ fn decide_local(target: &Object, input: &Value, env: &Env) -> Decided {
         return refused(
             format!(
                 "this target's folder is not acceptable; ask the user to run \"{check} local {}\"",
-                target.get("name").map_or_else(|| "undefined".into(), js::to_text)
+                template(target, "name")
             ),
             "folder not allowed",
             None,
@@ -614,9 +614,9 @@ fn reader_refusal(error: AllowError) -> Decided {
     refused(error.message, error.short, trace).into()
 }
 
-/// The text of a session target's block list for its notes.
+/// The text of a session target's block list for its notes, each item as `join` writes it.
 fn blocked_line(target: &Object) -> Option<String> {
-    let rules = block::read_block(target.get("block")).unwrap_or_default();
+    let rules = items(target.get("block"));
     (!rules.is_empty()).then(|| {
         format!(
             "- Blocked commands: {} (refused whatever is allowed, and never sent to a reviewer)",
@@ -625,9 +625,18 @@ fn blocked_line(target: &Object) -> Option<String> {
     })
 }
 
+/// The allow list of a session target for its notes and its count. An item of an edited session that is no text is
+/// listed and counted too, as Node does.
 fn allow_of(target: &Object) -> Allow {
-    let value = target.get("allow").unwrap_or(&Value::Null);
-    Allow::read(value).unwrap_or_else(|_| Allow::Rules(Vec::new()))
+    match target.get("allow") {
+        Some(Value::Array(_)) => Allow::Rules(items(target.get("allow"))),
+        value => Allow::read(value.unwrap_or(&Value::Null)).unwrap_or_else(|_| Allow::Rules(Vec::new())),
+    }
+}
+
+/// A field inside a text, as a template of JavaScript writes it.
+fn template(target: &Object, key: &str) -> String {
+    target.get(key).map_or_else(|| "undefined".into(), js::to_text)
 }
 
 impl Kind for LocalKind {
@@ -898,6 +907,11 @@ impl Kind for LocalKind {
         let Some((program, args)) = argv else {
             return Err("no command to run".into());
         };
+        // Without a folder the program would run where ksproxy runs.
+        let cwd = text_of(session_target, "cwd");
+        if cwd.is_empty() {
+            return Err("no folder to run in".into());
+        }
         let targets = ctx.session.get("targets").and_then(Value::as_array);
         let folders: Vec<String> = targets
             .into_iter()
@@ -913,7 +927,7 @@ impl Kind for LocalKind {
             program: program.clone(),
             args: args.to_vec(),
             env: exec::minimal_env(ctx.env, &extra, false),
-            cwd: session_target.get("cwd").and_then(Value::as_str).map(str::to_owned),
+            cwd: Some(cwd.into()),
             input: None,
         })
     }
@@ -964,11 +978,11 @@ impl Kind for LocalKind {
 
     fn agent_section(&self, session_target: &Object) -> String {
         let target = session_target;
-        let name = text_of(target, "name");
-        let description = text_of(target, "description");
-        let dash = if description.is_empty() { "" } else { " - " };
+        let name = template(target, "name");
+        let description = target.get("description").filter(|d| js::is_truthy(d));
+        let description = description.map_or_else(String::new, |d| format!(" - {}", js::to_text(d)));
         let mut lines = vec![
-            format!("### Local folder `{name}`{dash}{description}"),
+            format!("### Local folder `{name}`{description}"),
             String::new(),
             format!("- Tool: `local_exec` with `target: \"{name}\"`"),
             format!("- Allowed commands: {}", allowlist::describe_allow(&allow_of(target))),

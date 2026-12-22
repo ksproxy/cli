@@ -196,3 +196,46 @@ fn a_decision_without_words_starts_nothing() {
     let got = call("command", &[json!({"cwd": "/srv"}), json!({"argv": []}), ctx]);
     assert_eq!(got, Err("no command to run".to_owned()));
 }
+
+// Review of 1def952: the notes of an edited session, as Node writes them.
+#[test]
+fn the_notes_list_the_rules_of_an_edited_session_as_node_does() {
+    let notes = |target: Value| {
+        let section = call("agentSection", std::slice::from_ref(&target)).expect("a text");
+        let count = call("count", &[target]).expect("a text");
+        (section.as_str().expect("a text").to_owned(), count)
+    };
+    let (section, count) = notes(json!({
+        "name": "a", "allow": ["ls", 5, null, {"a": 1}], "block": ["rm", 7, null], "state": "up",
+    }));
+    assert!(
+        section.contains("\n- Allowed commands: ls; 5; ; [object Object]\n"),
+        "{section}"
+    );
+    assert!(
+        section.contains("\n- Blocked commands: rm; 7;  (refused whatever"),
+        "{section}"
+    );
+    assert_eq!(count, "4 rules");
+
+    let (section, _) = notes(json!({"name": 5, "description": 7, "allow": [], "state": "up"}));
+    assert!(
+        section.starts_with("### Local folder `5` - 7\n\n- Tool: `local_exec` with `target: \"5\"`\n"),
+        "{section}"
+    );
+    let (section, _) = notes(json!({"name": null, "description": 0, "allow": [], "state": "up"}));
+    assert!(section.starts_with("### Local folder `null`\n"), "{section}");
+    let (section, _) = notes(json!({"allow": "any", "state": "up"}));
+    assert!(section.starts_with("### Local folder `undefined`\n"), "{section}");
+    assert!(section.contains("\n- Allowed commands: any command\n"), "{section}");
+}
+
+// Review of 1def952: without a folder the program would run where ksproxy runs.
+#[test]
+fn a_call_without_a_folder_starts_nothing() {
+    let ctx = json!({"env": {}, "session": {"targets": []}});
+    for target in [json!({}), json!({"cwd": ""}), json!({"cwd": 5})] {
+        let got = call("command", &[target.clone(), json!({"argv": ["ls"]}), ctx.clone()]);
+        assert_eq!(got, Err("no folder to run in".to_owned()), "{target}");
+    }
+}
