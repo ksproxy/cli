@@ -1,12 +1,84 @@
-import { runSecretCommand } from './secret-command.js';
+import { InventoryError, SECRET_VARIABLE_RE, absolutePath, isObject, sessionVariable } from './checks.js';
+import { UNUSABLE_VALUE, runSecretCommand, valueOf } from './secret-command.js';
+import { FileProblem, readLimitedFile } from './trust.js';
 
-// The sources of a secret, in order: the variable read at start (held), the command that the inventory's secrets name
-// for it (commands), the value remembered in the store (vault), and one hidden question in the terminal (only when ask
-// is true and the terminal can ask). One object per project of a start: a name is looked up once, and its result is
-// kept until clear, also when it is an error or an empty answer. A cache entry holds the promise of { value, from },
-// from being env, command, store or typed, or of { error }, and whether remember already took it. The error of a name that
-// nothing could ask for (ask false, or a terminal that cannot ask) has unasked: true, so that a key alone may be tried. A value is never
-// put in a text: every error text is a fixed one or one of runSecretCommand and the store, which hold none.
+// The field beside from in a source object of the inventory, by the word of from.
+const SOURCE_FIELDS = {
+  secret: 'key', env: 'key', file: 'key', bash: 'args',
+};
+// A line end or a NUL character, for the one line of bash; any control character, for a path.
+const NOT_ONE_LINE = /[\r\n\u0000]/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+// The check of a source object of the inventory: { from: "secret" | "env" | "file", key } or { from: "bash", args },
+// with exactly these two keys. key of secret and env is a name with the rule of tokenEnv (checkSecretVariable), key of
+// file a path, absolute or after ~/, and args one line that is not empty. at names the field, for example: postgres
+// "shop-db": credentials.password; holds says what the field holds. Gives a frozen copy, the path expanded. No text
+// repeats anything of raw, not even a key of it or a name that the session needs: a credential may stand there by
+// mistake.
+export function checkSource(raw, at, holds = 'value') {
+  if (!isObject(raw)) throw new InventoryError(`${at} must be { from, key }, never the ${holds} itself`);
+  const { from } = raw;
+  if (typeof from !== 'string' || !Object.hasOwn(SOURCE_FIELDS, from)) {
+    throw new InventoryError(`${at}: from: must be "secret", "env", "file" or "bash"`);
+  }
+  const field = SOURCE_FIELDS[from];
+  if (Object.keys(raw).length !== 2 || !Object.hasOwn(raw, field)) {
+    throw new InventoryError(`${at}: with "from": "${from}", the keys must be exactly "from" and "${field}"`);
+  }
+  const text = raw[field];
+  if (from === 'bash') {
+    if (typeof text !== 'string' || text.trim() === '' || NOT_ONE_LINE.test(text)) {
+      throw new InventoryError(`${at}: args: must be one line that is not empty`);
+    }
+    return Object.freeze({ from, args: text });
+  }
+  if (from === 'file') {
+    const file = absolutePath(text, `${at}: key`);
+    if (CONTROL.test(file)) throw new InventoryError(`${at}: key: may not contain a control character`);
+    return Object.freeze({ from, key: file });
+  }
+  if (typeof text !== 'string' || !SECRET_VARIABLE_RE.test(text) || text.startsWith('KSPROXY_') || sessionVariable(text)) {
+    throw new InventoryError(`${at}: key: must be a name of capitals, digits and "_", at most 64, that does not start with a digit or KSPROXY_ and is not a variable the session needs, such as PATH`);
+  }
+  return Object.freeze({ from, key: text });
+}
+
+// The result for the bytes that a source gave: { value, from }, or { error }: what, the words for the source, and what
+// is wrong, then more.
+function usable(bytes, from, what, more = '') {
+  const got = valueOf(bytes);
+  if (got.empty) return { error: `${what} is empty${more}` };
+  if (got.unusable) return { error: `${what} holds ${UNUSABLE_VALUE}${more}` };
+  return { value: got.value, from };
+}
+
+// The value of a file source: its content. Only a regular file is read (readLimitedFile), so a named pipe never blocks.
+// The text of a failure names no path, only the code of the system.
+function fromFile(file) {
+  let bytes;
+  try {
+    bytes = readLimitedFile(file);
+  } catch (err) {
+    return { error: err instanceof FileProblem ? `the file ${err.message}` : `the file cannot be read (${err.code})` };
+  }
+  return usable(bytes, 'file', 'the file');
+}
+
+// The values of the secrets of one project. lookup is for an old field (passwordEnv and the like), which names a
+// variable. Its sources, in order: the variable read at start (held), the command that the inventory's secrets name for
+// it (commands), the value remembered in the store (vault), and one hidden question in the terminal (only when ask is
+// true and the terminal can ask). read is for a source object that checkSource gave, which has one source and no order:
+// secret is the store, then the same hidden question; env the variable read at start; file the content of the file;
+// bash the output of bash -c ARGS, run as a command of the inventory's secrets is. The store and the question of a name
+// are shared by lookup and read, so a name is asked once. A text of read names the source, not the field of the
+// inventory that holds it, which the caller adds.
+// One object per project of a start: a name or a source is looked up once, and its result is kept until clear, also
+// when it is an error or an empty answer. A cache entry holds the promise of { value, from }, from being env, command,
+// store, typed, file or bash, or of { error }, and whether remember already took it. The error of a name of the store
+// that nothing could ask for (ask false, or a terminal that cannot ask) has unasked: true, so that a key alone may be
+// tried. A value is never put in a text: every error text is a fixed one or one of runSecretCommand and the store,
+// which hold none.
 // Two options are for a reconnect; their defaults keep a start and doctor as they were. commandsOnTerminal false runs
 // a command without the terminal (its input /dev/null, its standard error never shown) and outside the terminal lock.
 // beforeStore is called once for this object, just before its first read of the store, also when that read then
@@ -16,42 +88,43 @@ export function secretSources({
   held, commands, commandEnv, vault, terminal, ask, label = '', signal, say, runner,
   commandsOnTerminal = true, beforeStore = () => {}, now = () => new Date(),
 }) {
+  // By the name of an old field, or by the text of a source object: never the same key for both.
   const cache = new Map();
+  // What the store or the question gave, by name, for both.
+  const kept = new Map();
   const notSet = (name) => ({ error: `${name} is not set` });
   let storeTold = false;
 
   // On the terminal, the command runs inside the terminal lock, as it may ask a question there; without it, outside
   // the lock, as it cannot ask. Its error text is given unchanged. After a stop was asked, also while it waited for the
-  // lock, it runs nothing.
-  async function fromCommand(name) {
-    const runIt = () => (signal?.aborted ? notSet(name) : runSecretCommand(
+  // lock, it runs nothing and gives stopped.
+  async function fromCommand(name, command, from, stopped) {
+    const runIt = () => (signal?.aborted ? stopped : runSecretCommand(
       name,
-      commands[name].command,
+      command,
       commandsOnTerminal ? { env: commandEnv, signal, runner } : {
         env: commandEnv, signal, runner, terminal: false,
       },
     ));
     const got = await (commandsOnTerminal ? terminal.exclusive(runIt) : runIt());
-    return got.error ? got : { value: got.value, from: 'command' };
+    return got.error ? got : { value: got.value, from };
   }
 
   // The question takes the lock by itself; after a stop was asked while it waited, it asks nothing.
   function fromQuestion(name, about) {
-    if (!ask || !terminal.canAsk) return signal?.aborted ? notSet(name) : { ...notSet(name), unasked: true };
+    if (!ask || !terminal.canAsk) return signal?.aborted ? { missing: true } : { missing: true, unasked: true };
     return terminal.exclusive(async () => {
-      if (signal?.aborted) return notSet(name);
+      if (signal?.aborted) return { missing: true };
       const answer = await terminal.ask(`${label}${name} for ${about} (hidden, Enter to skip): `);
-      return answer.cancelled || answer.value === '' ? notSet(name) : { value: answer.value, from: 'typed' };
+      return answer.cancelled || answer.value === '' ? { missing: true } : { value: answer.value, from: 'typed' };
     });
   }
 
-  // The four sources in order. The store is read outside the lock: its own unlock takes the lock when it asks. After a
-  // stop was asked, the store is not read: it could run a keychain program or ask for the passphrase.
-  async function find(name, about, entry) {
-    const value = held.get(name);
-    if (value) return { value, from: 'env' };
-    if (Object.hasOwn(commands, name)) return fromCommand(name);
-    if (signal?.aborted) return notSet(name);
+  // The store, then the question: { value, from }, { error }, or { missing: true }, with unasked when nothing could
+  // ask. The store is read outside the lock: its own unlock takes the lock when it asks. After a stop was asked, the
+  // store is not read: it could run a keychain program or ask for the passphrase.
+  async function fromStore(name, about, item) {
+    if (signal?.aborted) return { missing: true };
     // Marked once the call returned: after a throw, the next read tells first again.
     if (!storeTold) {
       beforeStore();
@@ -65,38 +138,97 @@ export function secretSources({
       return { error: `${name}: the remembered value cannot be read; replace it with ksproxy secrets set ${name}` };
     }
     // The date is kept beside the result, never in it: origins gives it, lookup does not.
-    entry.since = typeof stored.written === 'string' ? stored.written : null;
+    item.since = typeof stored.written === 'string' ? stored.written : null;
     return { value: stored.value, from: 'store' };
   }
 
+  // What the store or the question gave for the name of entry, once for each name; a name without a value gets the
+  // error text of the caller.
+  async function storeOrQuestion(name, about, entry, error) {
+    if (!kept.has(name)) {
+      const item = { result: null, since: null, taken: false };
+      kept.set(name, item);
+      item.result = fromStore(name, about, item);
+    }
+    entry.item = kept.get(name);
+    const got = await entry.item.result;
+    if (!got.missing) return got;
+    return got.unasked ? { error, unasked: true } : { error };
+  }
+
+  // The four sources of an old field, in order.
+  async function find(name, about, entry) {
+    const value = held.get(name);
+    if (value) return { value, from: 'env' };
+    if (Object.hasOwn(commands, name)) return fromCommand(name, commands[name].command, 'command', notSet(name));
+    return storeOrQuestion(name, about, entry, notSet(name).error);
+  }
+
+  // The one source of a source object. A variable that is set but empty is not set.
+  const readers = {
+    async secret({ key }, about, entry) {
+      const got = await storeOrQuestion(key, about, entry, `secrets ${key} is not set; run ksproxy secrets set ${key}`);
+      return got.error ? got : usable(Buffer.from(got.value), got.from, `secrets ${key}`, `; replace it with ksproxy secrets set ${key}`);
+    },
+    async env({ key }) {
+      const value = held.get(key);
+      return value ? usable(Buffer.from(value), 'env', `env ${key}`) : { error: `env ${key} is not set` };
+    },
+    async file({ key }) {
+      return fromFile(key);
+    },
+    async bash({ args }) {
+      return fromCommand('bash', ['bash', '-c', args], 'bash', { error: 'bash: stopped' });
+    },
+  };
+
+  // The result of the cache for id, looked up by start(entry) the first time. name is the one that origins lists, null
+  // for a source that has none.
+  function once(id, name, start) {
+    if (!cache.has(id)) {
+      const entry = {
+        name, result: null, remembered: false, item: null, got: null,
+      };
+      cache.set(id, entry);
+      entry.result = start(entry);
+      // Kept once settled, for origins; a rejection is left to the caller.
+      entry.result.then((got) => { entry.got = got; }, () => {});
+    }
+    return cache.get(id).result;
+  }
+
+  // The key of the cache for a name, or for a source object, whose text is no name.
+  const idOf = (wanted) => (typeof wanted === 'string' ? wanted : JSON.stringify([wanted.from, wanted.key ?? wanted.args]));
+
   return {
     lookup(name, about) {
-      if (!cache.has(name)) {
-        const entry = { result: null, remembered: false, since: null, got: null };
-        cache.set(name, entry);
-        entry.result = find(name, about, entry);
-        // Kept once settled, for origins; a rejection is left to the caller of lookup.
-        entry.result.then((got) => { entry.got = got; }, () => {});
-      }
-      return cache.get(name).result;
+      return once(name, name, (entry) => find(name, about, entry));
     },
-    // Writes the typed values of these names to the store, each at most once, and says what happened, without the value.
-    // Each name is handled on its own: a throw stops no other name, and the first one is thrown again after the list.
-    async remember(names) {
+    read(source, about) {
+      const name = ['secret', 'env'].includes(source.from) ? source.key : null;
+      return once(idOf(source), name, (entry) => readers[source.from](source, about, entry));
+    },
+    // Writes the typed values of these names and source objects to the store, each name at most once, and says what
+    // happened, without the value. Each is handled on its own: a throw stops no other name, and the first one is thrown
+    // again after the list.
+    async remember(wanted) {
       let failure = null;
-      for (const name of names) {
-        const entry = cache.get(name);
+      for (const one of wanted) {
+        const entry = cache.get(idOf(one));
         if (entry === undefined || entry.remembered) continue;
         // Marked before the wait, so that two calls at once never write a name twice.
         entry.remembered = true;
         try {
           const got = await entry.result;
           // Nothing is written once a stop was asked: the write could make the store and ask for a passphrase.
-          if (got.from !== 'typed' || signal?.aborted) continue;
+          if (got.from !== 'typed' || signal?.aborted || entry.item.taken) continue;
+          // A name that an old field and a source object share is written once.
+          entry.item.taken = true;
+          const { name } = entry;
           const written = await vault.write('secret', name, got.value);
           // A stop asked while the store was made or written: its answer is the stop's, so no line is shown.
           if (written.error && signal?.aborted) continue;
-          if (!written.error) entry.since = now().toISOString();
+          if (!written.error) entry.item.since = now().toISOString();
           say(written.error ? `${name} was not remembered: ${written.error}` : `remembered ${name}`);
         } catch (err) {
           failure ??= { err };
@@ -110,18 +242,21 @@ export function secretSources({
     // empty answer, a lookup that threw) or whose lookup still runs is left out: it waits for nothing, starts nothing,
     // and asks and reads nothing. skip, an array or a Set of names, leaves those names out: a kind's users variables
     // (kind.secrets(target).users) are looked up like the others but hold a user name, so the caller gives their union.
-    // Files are never looked up. The caller reads it after the open and before clear.
+    // A file and a bash source have no name and are left out. A name of an old field and of a source object is listed
+    // once for each place that its value came from. The caller reads it after the open and before clear.
     origins(skip = []) {
       const left = new Set(skip);
       const out = [];
-      for (const [name, entry] of cache) {
-        if (entry.got === null || entry.got.from === undefined || left.has(name)) continue;
-        out.push({ name, source: entry.got.from, since: entry.since });
+      for (const { name, got, item } of cache.values()) {
+        if (name === null || got === null || got.from === undefined || left.has(name)) continue;
+        if (out.some((one) => one.name === name && one.source === got.from)) continue;
+        out.push({ name, source: got.from, since: item?.since ?? null });
       }
       return out;
     },
     clear() {
       cache.clear();
+      kept.clear();
     },
   };
 }

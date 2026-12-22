@@ -9902,7 +9902,21 @@ flowchart TD
 
 ## src/secret-command.js
 
-Runs the command that the inventory's `secrets` names for one variable, such as a password manager's read command, and turns what it printed into the value (`runSecretCommand`). The program and its words are run as they are, without a shell, through `run` of `src/exec.js` with `terminal`, so that the command can ask its question on the terminal while its standard output is collected. The caller gives the environment of `start` without the credential variables, so no other credential reaches the command. `SECRET_COMMAND_MS` is its time limit, 120 seconds, and `SECRET_MAX_BYTES` the largest value, 64 KiB. Every error text names the variable and never holds the output. `run` itself kills a command that prints past the limit, so the limit is checked before the signal: that signal is not the command's failure. The limit of `run` leaves room for a line end of two bytes, and the value is held to 64 KiB once the line end is taken off. An output that `run` had to close while a child of the command still held it (`cutOff`) may be only a part, so it is refused. `terminal`, true by default, is false for a command run without the terminal, at a reconnect: `run` then gets `terminal: false` and `keepStdout: true`, so the command's standard input is /dev/null and it cannot ask a question, its standard error is collected by `run` and never shown or given back, and it runs in its own process group, which `run` kills when it ends. The time limit, the output limit and the texts are the same; without the terminal the standard error counts towards the output limit of `run` as the standard output does, so a command that writes more than 64 KiB there gets the text of a value that is too long. With `terminal` true, `run` gets exactly the options of before.
+Runs the command that the inventory's `secrets` names for one variable, such as a password manager's read command, and turns what it printed into the value (`runSecretCommand`). The program and its words are run as they are, without a shell, through `run` of `src/exec.js` with `terminal`, so that the command can ask its question on the terminal while its standard output is collected. The caller gives the environment of `start` without the credential variables, so no other credential reaches the command. `SECRET_COMMAND_MS` is its time limit, 120 seconds, and `SECRET_MAX_BYTES` the largest value, 64 KiB. Every error text names the variable and never holds the output. `run` itself kills a command that prints past the limit, so the limit is checked before the signal: that signal is not the command's failure. The limit of `run` leaves room for a line end of two bytes, and the value is held to 64 KiB once the line end is taken off. An output that `run` had to close while a child of the command still held it (`cutOff`) may be only a part, so it is refused. `terminal`, true by default, is false for a command run without the terminal, at a reconnect: `run` then gets `terminal: false` and `keepStdout: true`, so the command's standard input is /dev/null and it cannot ask a question, its standard error is collected by `run` and never shown or given back, and it runs in its own process group, which `run` kills when it ends. The time limit, the output limit and the texts are the same; without the terminal the standard error counts towards the output limit of `run` as the standard output does, so a command that writes more than 64 KiB there gets the text of a value that is too long. With `terminal` true, `run` gets exactly the options of before. `valueOf` makes the value of the bytes, for a command as for the source objects of `src/secret-sources.js`, and `UNUSABLE_VALUE` is the end of the text for bytes that cannot be a value.
+
+### valueOf
+
+```mermaid
+flowchart TD
+    V1["valueOf of bytes"] --> V2{"valid UTF-8? A byte order mark is kept"}
+    V2 -->|"no"| V3["unusable"]
+    V2 -->|"yes"| V4["take off one line end, LF or CR LF, at the very end only"]
+    V4 --> V5{"empty?"}
+    V5 -->|"yes"| V6["empty"]
+    V5 -->|"no"| V7{"a NUL character, or more than 64 KiB?"}
+    V7 -->|"yes"| V3
+    V7 -->|"no"| V8["OK: the value"]
+```
 
 ### runSecretCommand
 
@@ -9936,14 +9950,10 @@ This diagram shows how the bytes the command printed become the value.
 
 ```mermaid
 flowchart TD
-    Y1["comes from: runSecretCommand, running the command, the command ended well"] --> A12{"stdoutBuffer is valid UTF-8 and holds no NUL character?<br/>A byte order mark is kept"}
-    A12 -->|"no"| U1["ERROR: NAME: the command printed more than 64 KiB, a NUL character or text that is not UTF-8"]
-    A12 -->|"yes"| A13["take off one line end, LF or CR LF, at the very end only"]
-    A13 --> A14{"empty?"}
-    A14 -->|"yes"| A15["ERROR: NAME: the command printed nothing"]
-    A14 -->|"no"| A16{"more than 64 KiB?"}
-    A16 -->|"yes"| U1
-    A16 -->|"no"| A17["OK: the value, kept in memory only"]
+    Y1["comes from: runSecretCommand, running the command, the command ended well"] --> A12["valueOf of stdoutBuffer"]
+    A12 -->|"unusable"| U1["ERROR: NAME: the command printed more than 64 KiB, a NUL character or text that is not UTF-8"]
+    A12 -->|"empty"| A15["ERROR: NAME: the command printed nothing"]
+    A12 -->|"a value"| A17["OK: the value, kept in memory only"]
 ```
 
 The errors of the command are given as `{ error }`, not thrown; only a call without `env`, or with an `env` that is null, not an object or an array, throws, as it is a mistake of the caller and would give the command every other credential. On the terminal, the command's standard error is the terminal, so the owner sees what it says there; without the terminal, what it says there is dropped with the result of `run`. ksproxy shows nothing of its standard output.
@@ -14024,9 +14034,61 @@ The numbers of scrypt in a `key.json` have upper limits, N 2^18, r 8 and p 2, so
 
 ## src/secret-sources.js
 
-`secretSources` gives the object through which one project of a start, or `doctor`, gets the value of a secret by its name. It takes `held`, the `Map` of the variables read at start; `commands`, the inventory's `secrets`; `commandEnv`, the environment that a command gets (without the credential variables); `vault`, the store of `src/vault-access.js`; `terminal`, from `makeTerminal` of `src/terminal.js`; `ask`, false for `doctor`; `label`, the project prefix such as `[shop] ` in a start of several projects, empty otherwise; `signal`, the stop of the start; `say`, which writes one line to the terminal; `runner`, given on to `runSecretCommand` of `src/secret-command.js`; and two options for a reconnect, whose defaults keep `start` and `doctor` as before. `commandsOnTerminal`, true by default, is false to run a command without the terminal (`runSecretCommand` with `terminal: false`: its input is /dev/null and its standard error is never shown) and outside the terminal lock, so it never waits behind a question. `beforeStore`, a function that does nothing by default, is called once per object, with nothing, just before its first read of the store, also when that read then fails, and never when the store is not read (a value of a variable, a command, or a stop that was asked); its result is not used, and a throw of it rejects that lookup before the store is read; it counts as called only once it returned, so after a throw the next read calls it again. `clear` does not call it again.
+`checkSource` checks a source object of the inventory, and `secretSources` gives the object through which one project of a start, or `doctor`, gets the value of a secret: `lookup` by the name that an old field holds, `read` by a source object. No kind uses `checkSource` and `read` yet. `secretSources` takes `held`, the `Map` of the variables read at start; `commands`, the inventory's `secrets`; `commandEnv`, the environment that a command gets (without the credential variables); `vault`, the store of `src/vault-access.js`; `terminal`, from `makeTerminal` of `src/terminal.js`; `ask`, false for `doctor`; `label`, the project prefix such as `[shop] ` in a start of several projects, empty otherwise; `signal`, the stop of the start; `say`, which writes one line to the terminal; `runner`, given on to `runSecretCommand` of `src/secret-command.js`; and two options for a reconnect, whose defaults keep `start` and `doctor` as before. `commandsOnTerminal`, true by default, is false to run a command without the terminal (`runSecretCommand` with `terminal: false`: its input is /dev/null and its standard error is never shown) and outside the terminal lock, so it never waits behind a question. `beforeStore`, a function that does nothing by default, is called once per object, with nothing, just before its first read of the store, also when that read then fails, and never when the store is not read (a value of a variable, a command, or a stop that was asked); its result is not used, and a throw of it rejects that lookup before the store is read; it counts as called only once it returned, so after a throw the next read calls it again. `clear` does not call it again.
 
-It keeps one cache entry per name until `clear`: the promise of `{ value, from }`, `from` being `env`, `command`, `store` or `typed`, or of `{ error }`, and whether `remember` already took the name. So a name is looked up once, also when several targets use it or two look it up at once, and a failed command or an empty answer is not tried again. The terminal lock (`exclusive`) is taken by itself for a command and by itself for a question, never one inside the other; the store is read and written outside it, since its own unlock takes the lock when it asks for the passphrase. No text it gives or says holds a value: every error text is `NAME is not set`, the text of a damaged remembered value, or a text of `runSecretCommand` or of the store, given unchanged. A stored value that is not a text, or is empty, counts as damaged. `remember` handles each name on its own: an error thrown by a lookup or by the store stops no other name, and the first one is thrown again once the list is done.
+It keeps one cache entry per name of `lookup` and per source object of `read` until `clear`: the promise of `{ value, from }`, `from` being `env`, `command`, `store`, `typed`, `file` or `bash`, or of `{ error }`, and whether `remember` already took the name. So a name is looked up once, also when several targets use it or two look it up at once, and a failed command or an empty answer is not tried again. The terminal lock (`exclusive`) is taken by itself for a command and by itself for a question, never one inside the other; the store is read and written outside it, since its own unlock takes the lock when it asks for the passphrase. No text it gives or says holds a value: every error text is `NAME is not set`, the text of a damaged remembered value, or a text of `runSecretCommand` or of the store, given unchanged. A stored value that is not a text, or is empty, counts as damaged. `remember` handles each name on its own: an error thrown by a lookup or by the store stops no other name, and the first one is thrown again once the list is done.
+
+What the store or the question gave is kept once for each name, for `lookup` and `read` together, so a name is asked, and written by `remember`, once.
+
+### checkSource
+
+The form of a source object: `{ "from": "secret" | "env" | "file", "key": ... }` or `{ "from": "bash", "args": "..." }`. `SOURCE_FIELDS` holds the second key of each. No text repeats anything that stands in the object, since a credential may stand there by mistake.
+
+```mermaid
+flowchart TD
+    K1["checkSource of raw, at the entry and field, holds what it holds, value by default"] --> K2{"an object, no list?"}
+    K2 -->|"no"| K3["ERROR: AT must be an object of from and key, never the HOLDS itself"]
+    K2 -->|"yes"| K4{"from is secret, env, file or bash?"}
+    K4 -->|"no"| K5["ERROR: AT: from: must be one of the four words"]
+    K4 -->|"yes"| K6{"exactly from and key, or from and args for bash?"}
+    K6 -->|"no"| K7["ERROR: AT: the keys must be exactly these two"]
+    K6 -->|"yes"| K8{"which from?"}
+    K8 -->|"secret or env"| K9{"key a name with the rule of checkSecretVariable, see src/checks.js?"}
+    K9 -->|"no"| K10["ERROR: AT: key: the rule of the name, a name the session needs not repeated"]
+    K8 -->|"file"| K11{"key absolute or after the home sign, by absolutePath, and without a control character?"}
+    K11 -->|"no"| K12["ERROR: AT: key: what a path must be"]
+    K8 -->|"bash"| K13{"args a text that is not blank, without a line end or a NUL character?"}
+    K13 -->|"no"| K14["ERROR: AT: args: must be one line that is not empty"]
+    K9 -->|"yes"| K15["OK: a frozen copy, the path expanded"]
+    K11 -->|"yes"| K15
+    K13 -->|"yes"| K15
+```
+
+### read
+
+One source, no order: when it gives no value, no other source is tried. Each text names the source and not the field that holds it, which the caller adds. `usable` turns the bytes into the result through `valueOf` of `src/secret-command.js`, and `fromFile` reads a file with `readLimitedFile` of `src/trust.js`.
+
+```mermaid
+flowchart TD
+    D1["read of a source object and about, the target NAME"] --> D2{"a cache entry for the same source?"}
+    D2 -->|"yes"| D3["its promise, nothing run, read or asked again"]
+    D2 -->|"no"| D4{"which from?"}
+    D4 -->|"secret"| D5["the store and the question, as in: lookup, the store and the question.<br/>No variable and no command of the inventory"]
+    D5 -->|"no value"| D6["ERROR: secrets NAME is not set; run ksproxy secrets set NAME.<br/>Marked unasked when nothing could ask"]
+    D5 -->|"an error of the store"| D7["ERROR: its text unchanged"]
+    D5 -->|"a value"| D8["usable: the value through valueOf"]
+    D4 -->|"env"| D9{"held has a value that is not empty?"}
+    D9 -->|"no"| D10["ERROR: env NAME is not set"]
+    D9 -->|"yes"| D8
+    D4 -->|"file"| D11["fromFile: readLimitedFile"]
+    D11 -->|"throws"| D12["ERROR: the file is not a regular file, is larger than 4 MiB,<br/>or cannot be read with the code of the system. Never the path"]
+    D11 -->|"the bytes"| D8
+    D4 -->|"bash"| D13["bash -c ARGS, run as the command of lookup is:<br/>the same lock, terminal, 120 seconds, commandEnv and texts, with the name bash"]
+    D13 -->|"an error"| D14["ERROR: its text unchanged, or bash: stopped after a stop"]
+    D13 -->|"a value"| D16["OK: the value, from bash"]
+    D8 -->|"empty or unusable"| D15["ERROR: SOURCE is empty, or holds more than 64 KiB, a NUL character or text that is not UTF-8"]
+    D8 -->|"a value"| D17["OK: the value, from store, typed, env or file"]
+```
 
 ### lookup
 
@@ -14057,7 +14119,9 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Y1["comes from: lookup, the variable and the command, no variable and no command"] --> L22{"signal aborted: a stop was asked?"}
+    Y1["comes from: lookup, the variable and the command, no variable and no command; or read of a secret"] --> L29{"looked up before for this name, by lookup or read?"}
+    L29 -->|"yes"| L30["the same result, nothing read or asked again"]
+    L29 -->|"no"| L22{"signal aborted: a stop was asked?"}
     L22 -->|"yes"| L14["ERROR: NAME is not set"]
     L22 -->|"no"| L26{"the first read of the store by this object?"}
     L26 -->|"yes"| L27["call beforeStore, marked as called once it returned.<br/>A throw rejects the lookup, and the next read calls it again"]
@@ -14080,12 +14144,12 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    R1["remember of names, after their target opened"] --> R2["for each name in order"]
+    R1["remember of names and source objects, after their target opened"] --> R2["for each one in order"]
     R2 --> R3{"a cache entry not yet taken by remember?"}
     R3 -->|"no"| R2
     R3 -->|"yes"| R4["mark it taken, then wait for its result"]
-    R4 --> R5{"from typed, and the signal not aborted?"}
-    R5 -->|"no: env, command, store, an error, or a stop was asked"| R2
+    R4 --> R5{"from typed, the signal not aborted, and the name not written yet for the other form?"}
+    R5 -->|"no: another source, an error, a stop was asked, or written"| R2
     R5 -->|"yes"| R6["vault write of secret, the name and the value, outside the lock"]
     R6 -->|"ok"| R7["say: remembered NAME"]
     R6 -->|"an error"| RS{"a stop was asked meanwhile?"}
@@ -14102,12 +14166,12 @@ flowchart TD
 
 ### origins
 
-`origins(skip)` tells where each secret that was looked up has its value from, without any value: `[{ name, source, since }]` in the order of the first lookup, `source` being `env`, `command`, `store` or `typed`. `since` is the `written` date of the store's item for `store`, the time of the write for a typed value that `remember` wrote (`now`, the clock, `new Date()` by default), and `null` for every other case, also for a typed value that was not remembered or whose write failed. A lookup that still runs is left out: `origins` waits for nothing. `skip`, an array or a `Set` of names, leaves names out: the variables that a kind names in `users` are looked up like the others but hold a user name, so the caller gives the union of the `users` of its targets. A file is never looked up, so it is never listed. `origins` is for the caller: `start` is to read it after the open and before `clear` (at a start and at each reconnect), which is wired later; nothing calls it yet.
+`origins(skip)` tells where each secret that was looked up has its value from, without any value: `[{ name, source, since }]` in the order of the first lookup, `source` being `env`, `command`, `store` or `typed`. `since` is the `written` date of the store's item for `store`, the time of the write for a typed value that `remember` wrote (`now`, the clock, `new Date()` by default), and `null` for every other case, also for a typed value that was not remembered or whose write failed. A lookup that still runs is left out: `origins` waits for nothing. `skip`, an array or a `Set` of names, leaves names out: the variables that a kind names in `users` are looked up like the others but hold a user name, so the caller gives the union of the `users` of its targets. A `file` and a `bash` source have no name and are never listed. A name that an old field and a source object share is listed once for each `source`. `origins` is for the caller: `start` is to read it after the open and before `clear` (at a start and at each reconnect), which is wired later; nothing calls it yet.
 
 ```mermaid
 flowchart TD
     G1["origins of skip"] --> G2["for each cache entry in order, its settled result if there is one"]
-    G2 -->|"still running, throws, an error, an empty answer, or the name is in skip"| G3["left out"]
+    G2 -->|"still running, throws, an error, an empty answer, the name is in skip, a file or bash source, or listed already with this source"| G3["left out"]
     G2 -->|"a value with from"| G4["name, source (from) and since: the date kept beside the entry, or null"]
     G3 --> G2
     G4 --> G2
