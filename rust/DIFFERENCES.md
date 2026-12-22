@@ -63,3 +63,11 @@ A value such as `postgres://user:pass@db1/x` looks like a secret because it has 
 ## A `file:` URL in a word of a command
 
 The check of what a word reaches reads a `file:` URL without the package `url`: as it is written, and with tabs and newlines dropped and `\` taken as `/`. Another change that a URL parser makes to a path is not made. Example: a host in the URL that Node refuses is skipped here, so its path is checked where Node checks only what is written.
+
+## The log after a write that stopped half way
+
+A full disk or a kill in the middle of a write leaves a line without its end. Node writes the next line behind it, and both are lost to a reader. Rust starts the next line on a line of its own, so only the half one is lost.
+
+## Time zones without their data, and a change of the clock
+
+On a machine without time zone files a `TZ` such as `Europe/Paris` shows UTC in the times of a log line, Node the right hour. A `ts` without a zone in the hour before a change of the clock is read one hour off; ksproxy writes none.

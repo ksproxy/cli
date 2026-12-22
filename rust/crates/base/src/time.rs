@@ -185,8 +185,11 @@ fn parse_iso(text: &str) -> Option<i64> {
         ms
     } else if let Some(sign) = take(&mut rest, &['+', '-']) {
         let hours = digits(&mut rest, 2)?;
-        take(&mut rest, &[':'])?;
+        take(&mut rest, &[':']);
         let minutes = digits(&mut rest, 2)?;
+        if hours > 23 || minutes > 59 {
+            return None;
+        }
         let offset = (hours * 60 + minutes) * 60_000;
         if sign == '+' { ms - offset } else { ms + offset }
     } else {
@@ -247,5 +250,20 @@ mod tests {
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(text.contains("local 2026 1 3 13 4"), "{text}");
+    }
+    // The offsets that `Date.parse` of Node takes.
+    #[test]
+    fn an_offset_is_read_as_node_reads_it() {
+        let at = |text: &str| date_ms(&serde_json::json!(text));
+        let base = at("2026-01-01T00:00:00Z").unwrap();
+        assert_eq!(at("2026-01-01T00:00:00+0530"), Some(base - 19_800_000));
+        assert_eq!(at("2026-01-01T00:00:00+23:59"), Some(base - 86_340_000));
+        for text in [
+            "2026-01-01T00:00:00+24:00",
+            "2026-01-01T00:00:00+05:60",
+            "2026-01-01T00:00:00+05",
+        ] {
+            assert_eq!(at(text), None, "{text}");
+        }
     }
 }
