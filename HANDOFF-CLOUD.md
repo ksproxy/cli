@@ -6,27 +6,31 @@ Written 2026-12-22 for an agent in a Claude cloud session. It replaces the earli
 
 ## 1. Your task
 
-Items 1 to 3 and 8 are done and released. Build item 9, then items 4 to 7, **in this order, which is the owner's** (he put item 8 first on 2026-12-22, and item 9 next the same day). Read the plan of an item when you begin it, not before.
+Items 1 to 3 and 8 are done and released. Build item 9, then items 6 and 7, **in this order, which is the owner's** (he put item 8 first on 2026-12-22, and item 9 next the same day). Read the plan of an item when you begin it, not before.
+
+**Items 4 and 5 are dropped** (the owner, 2026-12-22: "Use the client programs"; building the clients anew "would be more risk"). `mysql`, `mariadb` and `psql` stay the way to those databases, and item 6 uses client programs too. Do not go on with `builtin-mysql2` or `builtin-clients`, and do not merge them.
+
+**Start an item only when the owner says to start that item** (2026-12-22: "I have not said to start"). A rule on how to run the work, such as nested sessions in parallel, is no such word.
 
 | # | Item | Plan | Branch | Goes out as | State |
 | --- | --- | --- | --- | --- | --- |
 | 1 | More logins and headers for `http`, `mcp` and `command` | `plans/1-wide-support.md` | `wide-support` | normal release | released, 0.18.0 |
 | 2 | Saved ssh passwords | `plans/2-ssh-passwords.md` | `ssh-passwords` | normal release | released, 0.18.0 |
 | 3 | The web page, `ksproxy start --view` | `plans/3-web-page.md`, `web-page-design/` | `web-page` | normal release | released, 0.18.0 to 0.20.1 |
-| 4 | Built-in MySQL client, on the package `mysql2` | `plans/4-mysql-client.md` | `builtin-mysql2` | alpha | after item 9 |
-| 5 | PostgreSQL without `psql`, on the package `pg` | `plans/5-postgres-client.md` | `builtin-pg` | alpha | waits |
-| 6 | New kinds: ClickHouse, Trino, Cassandra, SQL Server, Oracle | `plans/6-new-kinds.md` | `new-kinds` | alpha | waits |
-| 7 | Windows without WSL | `plans/7-windows.md` | `windows` | beta | waits |
+| 4 | Built-in MySQL client, on the package `mysql2` | `plans/4-mysql-client.md` | `builtin-mysql2`, not merged | - | **dropped** 2026-12-22 |
+| 5 | PostgreSQL without `psql`, on the package `pg` | `plans/5-postgres-client.md` | none | - | **dropped** 2026-12-22 |
+| 6 | New kinds: ClickHouse, Trino, Cassandra, SQL Server, Oracle | `plans/6-new-kinds.md` | `new-kinds` | alpha | waits for the owner's word; with client programs |
+| 7 | Windows without WSL | `plans/7-windows.md` | `windows` | beta | waits for the owner's word |
 | 8 | One `credentials` form for every kind, files as secrets, `ksproxy validate` | `plans/8-credentials.md` | `credentials` | normal release | released, 0.24.0 |
 | 9 | Install without Node.js: one program file per platform, `install.sh` | `plans/9-install.md` | `binaries` | normal release, 0.25.0 | **in work**: plan approved 2026-12-22; step 0 (trial) done, its two decisions wait for the owner |
 
 **First check three things.** If one is wrong, stop and tell the owner:
 
 1. `git fetch origin && git show origin/main:package.json` says version `0.24.0`, or a later one that the owner told you about.
-2. `docker info` works. Item 4 needs real MySQL and MariaDB servers. On 2026-12-18 the account had only the environment `Default`, which has no Docker. Propose to the owner that the real-server checks run in the `e2e` workflow on GitHub (section 4, "Tests"), as the trial on `builtin-clients` did.
+2. `docker info` works. Item 6 needs real database servers. On 2026-12-18 the account had only the environment `Default`, which has no Docker. Propose to the owner that the real-server checks run in the `e2e` workflow on GitHub (section 4, "Tests"), as the trial on `builtin-clients` did.
 3. You can start nested cloud sessions and subagents and choose their model (section 4, "Models").
 
-**Also look for work that exists already:** `git branch -r`. For item 9, read the step 0 findings in `plans/9-install.md` first; the trial pushed no code. `builtin-clients` holds earlier work for item 4 (12 commits, 2026-12-15 and 16: the helper process, the MySQL protocol, reviews, a trial on real servers). Read it before you start `builtin-mysql2`, and say what you take from it.
+**Also look for work that exists already:** `git branch -r`. For item 9, read the step 0 findings in `plans/9-install.md` first; the trial pushed no code. `builtin-clients` and `builtin-mysql2` hold work for item 4, which is dropped.
 
 ### How one item goes
 
@@ -35,7 +39,7 @@ Items 1 to 3 and 8 are done and released. Build item 9, then items 4 to 7, **in 
 3. Build it piece by piece, and push the branch after each finished piece.
 4. Review, checks and documents, as the plan says under "Done when".
 5. Report to the owner in at most 40 lines: the commits, the numbers, what differs from the plan, what was not checked. Ask him about the release (section 5).
-6. Go on with the next item while you wait. If the finished branch is not in `main` yet, start from it and say so, since most items touch the same files. Bring the two together when it is merged.
+6. Go on with the next item while you wait, when the owner has said to start it. If the finished branch is not in `main` yet, start from it and say so, since most items touch the same files. Bring the two together when it is merged.
 
 ## 2. Where things stand
 
@@ -61,18 +65,16 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 
 **Remote branches.**
 
-- Needed: `builtin-clients` (item 4).
 - In `main`, the owner may delete them from his Mac: `credentials`, `real-call-id`. The cloud proxy refuses branch deletions (HTTP 403).
 - In `main` as new commits, so git calls them "not merged": `connection-strings`, `claude/focused-curie-qcxfzt`, `fixes-search-mongo`, `fixes-sql`, `interactive-mode`, `port-forward`, `start-lines`, `start-table`.
-- Set aside: `own-oauth-client`.
+- Set aside: `own-oauth-client`; `builtin-clients` and `builtin-mysql2` (item 4, dropped).
 - Delete none without the owner's word.
 
 ## 3. What you may do
 
 **Allowed by the owner:**
 
-- Push the branches of items 4 to 7, with plain `git push`.
-- Install the npm packages `mysql2` and `pg` and what they need, always with `--ignore-scripts`.
+- Push the branches of items 6 and 7, with plain `git push`.
 - Pull the images and packages that `scripts/e2e.sh` downloads, and `mysql:8.4` and `mariadb:11.4`. Run them as throw-away containers with made-up users.
 - Log in with `ssh` to throw-away containers of your own, with made-up users and passwords.
 - Start the `e2e` workflow on GitHub for a branch of an item.
@@ -164,7 +166,7 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 
 **When a release run fails after the tag:** never move the tag. Fix it on a branch, and propose the next patch version, as 0.20.0 led to 0.20.1.
 
-**An alpha or a beta** (items 4 to 7):
+**An alpha or a beta** (items 6 and 7):
 
 1. The workflows must know it, in a commit of its own, without comments:
    - `release.yml`: for a version that contains `-`, `npm publish --tag alpha` (or `beta`, as the version says) and `--prerelease` for the GitHub release. Without `--tag`, it would become npm's `latest`.
@@ -194,11 +196,11 @@ Each of these waits for the owner's own word. Do not start one.
   - A Kubernetes cluster behind an ssh `tunnel` was not tried on a real server.
   - The MCP client answers a server's `ping` with `{}` in every era; `-32601` would fit 2026-07-28. Harmless.
   - Web page: the sentence about `--project` shows twice on the Commands screen; the first test of a rule can hold `start` for about 1.6 seconds; "Test this" splits a `kubernetes` argument that holds a space.
-- **Dropped or set aside, do not propose:** an OAuth app of the owner's own, a built-in Jira server, rules shared by all projects, kinds for GitHub, Jira and Confluence, a `ksproxy allow` command; a rewrite in Rust or another language, and Deno or Bun as the runtime (the owner, 2026-12-22: "Stay with Node").
+- **Dropped or set aside, do not propose:** an OAuth app of the owner's own, a built-in Jira server, rules shared by all projects, kinds for GitHub, Jira and Confluence, a `ksproxy allow` command; a built-in MySQL or PostgreSQL client (`mysql2`, `pg`, or a reader of our own; the owner, 2026-12-22: "Use the client programs"); a rewrite in Rust or another language, and Deno or Bun as the runtime (the owner, 2026-12-22: "Stay with Node").
 
 ## Summary
 
-- Items 1 to 3 and 8 are released, and more since (0.24.0 is the latest). Item 9 is next: its step 0 is done, and two decisions in `plans/9-install.md` wait for the owner. Then item 4, on `builtin-mysql2`, starting from what `builtin-clients` holds.
+- Items 1 to 3 and 8 are released, and more since (0.24.0 is the latest). Item 9 is next: its step 0 is done, and two decisions in `plans/9-install.md` wait for the owner. Items 4 and 5 are dropped: ksproxy keeps using the client programs. Items 6 and 7 wait for the owner's word.
 - Check Docker first; without it, propose the `e2e` workflow on GitHub for real servers.
 - Push only the branches of the items. Ask the owner before any release, tag, merge or push of `main`.
-- Report after each item, then go on with the next one.
+- Report after each item. Start the next one when the owner says so.

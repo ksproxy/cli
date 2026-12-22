@@ -1,5 +1,7 @@
 # 4. The built-in MySQL client, as an alpha
 
+> **Dropped by the owner on 2026-12-22. Do not build this.** His words: "Use the client programs"; building the clients anew "would be more risk". A `mysql` target keeps using the program `mysql` or `mariadb`. The first piece is on `builtin-mysql2` (`a465262`), not merged. The rest of this page stays as a record only.
+
 Read `HANDOFF-CLOUD.md` first; its sections 3 and 4 bind here. Branch `builtin-mysql2`, from `origin/main`.
 
 A first version with a protocol reader of our own is on `origin/builtin-clients` (`0ae8dda`). It passed all nine points of a trial on real servers. Nothing in ksproxy uses it yet. The owner then chose a well-known npm package in place of our own reader.

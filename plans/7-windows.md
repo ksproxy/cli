@@ -27,7 +27,7 @@ Read `HANDOFF-CLOUD.md` first; its sections 3 and 4 bind here. Branch `windows`,
 
 Nothing in the code refuses Windows on purpose. Only `"os": ["darwin", "linux"]` in `package.json` and the documents do.
 
-**What the earlier items change here:** with the built-in clients of items 4 to 6, `mysql`, `postgres` and the new kinds need no program on Windows. The `sh` helper for `ssh` passwords (item 2) and the process of the web page (item 3: `detached`, `SIGKILL`, the permission switch, `setPriority`) need a Windows form.
+**What the earlier items change here:** items 4 and 5 are dropped (2026-12-22), so `mysql`, `postgres` and, of item 6, Cassandra, SQL Server and Oracle need their client programs on Windows too. The `sh` helper for `ssh` passwords (item 2) and the process of the web page (item 3: `detached`, `SIGKILL`, the permission switch, `setPriority`) need a Windows form.
 
 ## Step 0: the trial of `ssh` on Windows
 

@@ -1,5 +1,7 @@
 # 5. PostgreSQL without `psql`, as an alpha
 
+> **Dropped by the owner on 2026-12-22. Do not build this.** His words: "Use the client programs"; building the clients anew "would be more risk". A `postgres` target keeps using `psql`. No code was written. The rest of this page stays as a record only.
+
 Read `HANDOFF-CLOUD.md` first; its sections 3 and 4 bind here. Read `4-mysql-client.md` too: this item does the same for a second client, and only the differences stand here. Branch `builtin-pg`, from the branch of item 4 (or from `origin/main` when it is merged).
 
 **Goal:** a `postgres` target works with nothing to install but ksproxy itself. The connection is made by the npm package `pg`, which comes inside the ksproxy package, in an exact version.

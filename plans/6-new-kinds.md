@@ -1,6 +1,6 @@
 # 6. New kinds: ClickHouse, Trino, Cassandra, SQL Server, Oracle, as an alpha
 
-Read `HANDOFF-CLOUD.md` first; its sections 3 and 4 bind here. Branch `new-kinds`, from the branch of item 5 (or from `origin/main` when it is merged). No code exists yet.
+Read `HANDOFF-CLOUD.md` first; its sections 3 and 4 bind here. Branch `new-kinds`, from `origin/main`. No code exists yet.
 
 **Goal:** an agent can query these five databases through ksproxy, with the same rules, read-only guard, log and hiding as `postgres` and `mysql` have.
 
@@ -8,13 +8,17 @@ Read `HANDOFF-CLOUD.md` first; its sections 3 and 4 bind here. Branch `new-kinds
 
 All in one message. ClickHouse and Trino need no answer but the one on their images, so begin with the shared code and these two.
 
-1. **How Cassandra, SQL Server and Oracle are reached.** This plan was first written for the programs `cqlsh`, `sqlcmd` and `sqlplus`, which the user installs. Later the owner decided for MySQL and PostgreSQL that nobody has to install a program. Choices: **(a)** an npm package inside ksproxy, as in items 4 and 5; **(b)** the program. Proposal: (a), after a trial of each package. ClickHouse and Trino speak HTTP and need neither.
+1. **Decided on 2026-12-22, do not ask again: Cassandra, SQL Server and Oracle are reached by their client programs,** which the user installs (the owner: "Use the client programs"). No npm package. ClickHouse and Trino speak HTTP and need neither.
 
-   | Kind | Package, looked up on npm 2026-12-16 | To look at |
-   | --- | --- | --- |
-   | `cassandra` | `cassandra-driver` 4.10.0, Apache-2.0, about 443,000 downloads a week, needs `long` and `adm-zip` | it opens connections to every node that the cluster names: through a tunnel only the given address may be used |
-   | `mssql` | `tedious` 20.6.0, MIT, about 9.5 million a week | it brings Microsoft's login packages (`@azure/*`) and everything under them: the list of shipped packages gets long. A server can send the client to another host. |
-   | `oracle` | `oracledb` 26.1.0, Apache-2.0 or UPL, about 2.2 million a week, its "thin" mode needs no Oracle program | it has an install script, which is never run here; show that thin mode works without it |
+   So "choice b" and the points "With `cqlsh`", "With `sqlcmd`" and "With `sqlplus`" below hold. The points "With the package" are void.
+
+   **Take a program that is maintained** (the owner, 2026-12-22: "make sure you choose the correct package to install"). Looked up that day; look again before you begin, and show him the result:
+
+   | Kind | Program | Newest release found | To look at |
+   | --- | --- | --- | --- |
+   | `cassandra` | `cqlsh`, which comes with Cassandra; `scylla-cqlsh` for ScyllaDB | `scylla-cqlsh` 6.1.4 of 2026-12-15 | `cqlsh` on PyPI (6.2.2 of 2026-04-16) is a repackaging by volunteers |
+   | `mssql` | Microsoft's `sqlcmd` | the Go version, 1.11.0 of 2026-11-18 | there is an ODBC version too, and Microsoft lists differences between them: try both. Not `mssql-cli`: its last release is of 2020 |
+   | `oracle` | `sqlplus` | gets new commands in 26ai; no notice found that it is retired | Oracle's SQLcl is another program |
 
 2. **The images** for the trials and the e2e: ClickHouse, Trino, Cassandra, ScyllaDB. Name each with its source and size.
 3. **Two licences** that he must accept himself: Microsoft's for the image of SQL Server, and Oracle's own terms for what is in `gvenzl/oracle-free`. Without his yes, that kind waits.
@@ -88,7 +92,7 @@ The owner ordered this kind on 2026-12-16.
 - **No transaction around the statement.** What is left beside the words: a login that has only `db_datareader`, which the documents name as the real lock. The open warns when the login can write.
 - **With the package:** encryption and the check of the certificate are set by hand from the `tls` of the target. A server that sends the client to another host (routing, the "Redirect" of Azure) is not followed: that would leave the tunnel and take the login along.
 - **With `sqlcmd`:** refused as the first word of the line: everything with `:` or `!!`, `GO` (also `GO 5`), `EXIT`, `QUIT`, `RESET`, `ED`, `ON ERROR`. `-x`, so that `$(NAME)` is no variable, with a test that `'$(SQLCMDPASSWORD)'` inside quotes comes back as it is. `-I`, so that `"..."` is a name and not a text.
-- **To prove:** how values with a line end print; the redirect; what the package sends before the login is safe.
+- **To prove:** how values with a line end print; the redirect; what the program sends before the login is safe.
 
 ## `oracle`
 
@@ -106,7 +110,7 @@ The owner ordered this kind on 2026-12-16.
 ```mermaid
 flowchart LR
     S["Shared code"] --> T["trino"] --> C["clickhouse"]
-    S --> P["Trials of the packages"] --> A["cassandra"] --> M["mssql"] --> O["oracle"]
+    S --> P["Trials of the programs"] --> A["cassandra"] --> M["mssql"] --> O["oracle"]
     C --> E["Review and alpha"]
     O --> E
 ```
