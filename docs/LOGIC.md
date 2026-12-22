@@ -13109,12 +13109,7 @@ flowchart TD
     K6 -->|"t or tab"| K8["hide the table, or move the selection"]
     K6 -->|"other"| K9{"the focus?"}
     K9 -->|"table"| K10["up, down, v, r, s"]
-    K9 -->|"log"| K11{"which key of the log?"}
-    K11 -->|"end or f"| K15["follow: setFollow, and with the following on, a scroll whose last up<br/>is less than SCROLL_REST_MS, 300 ms, old is ended"]
-    K11 -->|"up"| K16{"a scroll was ended, and the last up is less than 300 ms old?"}
-    K16 -->|"yes: the rest of that scroll"| K12
-    K16 -->|"no"| K17["one row up, which pauses the following"]
-    K11 -->|"down, pageup, pagedown, home, v, slash, g, esc"| K18["as START-INTERACTIVE.md says"]
+    K9 -->|"log"| K11["up, down, pageup, pagedown, home, end, f, v, slash, g, esc"]
     K5 --> K13{"a box, and v or esc?"}
     K13 -->|"yes"| K14["the box is closed"]
     K13 -->|"no"| K12["redraw once for this turn of the loop"]
@@ -13122,9 +13117,20 @@ flowchart TD
     K7 --> K12
     K8 --> K12
     K10 --> K12
-    K15 --> K12
-    K17 --> K12
-    K18 --> K12
+    K11 --> K12
+```
+
+A terminal sends each step of the wheel or the trackpad as `up` or `down`, and a swipe goes on after the fingers have left. So `f` and `end` also end a scroll up in the log:
+
+```mermaid
+flowchart TD
+    U1["f or end"] --> U2["setFollow"]
+    U2 --> U3{"the following is on, and the last up came less than SCROLL_REST_MS, 300 ms, ago?"}
+    U3 -->|"yes"| U4["the scroll is ended"]
+    U3 -->|"no"| U5["no scroll is ended"]
+    V1["up in the log"] --> V2{"the scroll is ended, and the up before came less than 300 ms ago?"}
+    V2 -->|"yes, the rest of that scroll"| V3["nothing moves"]
+    V2 -->|"no, a new move"| V4["one row up, which pauses the following"]
 ```
 
 ```mermaid
