@@ -20,6 +20,7 @@ import { httpScenario } from './http.js';
 import { elasticsearchScenario } from './elasticsearch.js';
 import { KAFKA_USERS, kafkaScenario } from './kafka.js';
 import { commandScenario } from './command.js';
+import { credentialsScenario } from './credentials.js';
 import { AUDIT_LOG as KUBE_AUDIT_LOG, installKubeconfigs, kubernetesScenario } from './kubernetes.js';
 import { doctorScenario } from './doctor.js';
 import { hostValues, webScenario } from './web.js';
@@ -282,6 +283,11 @@ const webText = group.web === undefined ? [] : await checks.step('web page: the 
   checks, env: ownerEnv, call: group.web, secrets,
   // The users of the targets that the inventory does not hold: the search user (from a variable) and the Kafka users (from the client files).
   hosts: [...new Set([...hostValues(inventory, opened), ...[ownerEnv.ES_SEARCH_USER, ...KAFKA_USERS].filter((word) => typeof word === 'string' && word.length > 0)])],
+}));
+
+// The credentials object, in a project of its own: after every other run, as it makes the store.
+await checks.step('credentials: the scenario ran to its end', () => credentialsScenario({
+  checks, env: ownerEnv, group: process.argv[2], secrets,
 }));
 
 const auditText = folderText(LOG_FOLDER);

@@ -39,6 +39,18 @@ spec:
             limits:
               memory: 64Mi
 ---
+# Redis of the deployment web, for the port forwards of the e2e project creds.
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: shop
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 6379
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -79,7 +91,8 @@ subjects:
     name: lab-deployer
     namespace: shop
 ---
-# rollout restart patches the deployment, and scale patches its scale; nothing more is needed.
+# rollout restart patches the deployment, and scale patches its scale. The last rule is for the port forwards of the
+# e2e project creds, which log in as lab-deployer (e2e/driver/credentials.js).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -93,6 +106,9 @@ rules:
   # kubectl exec opens pods/exec with a POST (SPDY) or a GET (WebSocket).
   - apiGroups: [""]
     resources: ["pods/exec"]
+    verbs: ["create", "get"]
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
     verbs: ["create", "get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
