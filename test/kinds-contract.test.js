@@ -250,9 +250,9 @@ test('the sample inventory holds the sample of every kind that has one, in list 
   // A kind with an empty sample (sqlite) is left out, so ksproxy init writes nothing for it.
   assert.deepEqual(Object.keys(sample), KINDS.filter((kind) => kind.key !== 'sqlite').map((kind) => kind.key));
   for (const kind of KINDS.filter((item) => item.sample.length > 0)) {
-    // A kind with freeSample gives a copy of its sample, with the same ports when no port is taken.
-    if (kind.freeSample === undefined) assert.equal(sample[kind.key], kind.sample);
-    else assert.deepEqual(sample[kind.key], kind.sample);
+    // Each entry is that of the kind, with the same names and, when no port is taken, the same ports; a credential is
+    // written in the form of credentials.
+    assert.deepEqual(sample[kind.key].map(({ name, proxyPort }) => [name, proxyPort]), kind.sample.map(({ name, proxyPort }) => [name, proxyPort]));
   }
 });
 

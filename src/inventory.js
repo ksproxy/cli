@@ -17,12 +17,42 @@ import { readLimitedFile } from './trust.js';
 
 export { InventoryError };
 
+// The old fields of a sample that name a variable, by the key of credentials that replaces each.
+const SAMPLE_KEYS = {
+  uriEnv: 'uri', userEnv: 'user', passwordEnv: 'password', apiKeyEnv: 'apiKey', tokenEnv: 'token',
+};
+const SAMPLE_FILES = ['kubeconfig', 'clientConfig'];
+
+// The sample entry of a kind in the form of credentials: each value from a source object. The sample of a kind keeps the
+// fields that its validate reads.
+function inNewForm(entry) {
+  const out = {};
+  const credentials = {};
+  const secret = (key) => ({ from: 'secret', key });
+  // The object stands where the first field that it replaces stood.
+  const put = (key, value) => {
+    out.credentials = credentials;
+    credentials[key] = value;
+  };
+  for (const [field, value] of Object.entries(entry)) {
+    if (Object.hasOwn(SAMPLE_KEYS, field)) put(SAMPLE_KEYS[field], secret(value));
+    else if (field === 'user') put('user', value);
+    else if (SAMPLE_FILES.includes(field)) put(field, { from: 'file', key: value });
+    else if (field === 'auth') put('token', secret(value.bearerEnv));
+    else if (field === 'env') {
+      out.env = Object.fromEntries(Object.entries(value).map(([name, one]) => [name, isObject(one) ? secret(one.fromEnv) : one]));
+    } else out[field] = value;
+  }
+  return out;
+}
+
 // What ksproxy init writes: under "targets", the sample of each kind in list order, from freeSample of the ports in taken
-// for a kind that has it. A kind whose sample is empty (sqlite) is left out, so that init writes nothing for it.
+// for a kind that has it, in the form of credentials. A kind whose sample is empty (sqlite) is left out, so that init
+// writes nothing for it.
 export function sampleInventory(taken = new Set()) {
   return {
     targets: Object.fromEntries(KINDS.filter((kind) => kind.sample.length > 0)
-      .map((kind) => [kind.key, kind.freeSample === undefined ? kind.sample : kind.freeSample(taken)])),
+      .map((kind) => [kind.key, (kind.freeSample === undefined ? kind.sample : kind.freeSample(taken)).map(inNewForm)])),
   };
 }
 

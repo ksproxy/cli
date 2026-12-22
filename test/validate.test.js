@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
 import { CAN_CHANGE } from '../src/inventory-access.js';
+import { oldFieldWarnings, sampleInventory, validateInventory } from '../src/inventory.js';
 import { cleanupAll, fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 
@@ -366,4 +367,18 @@ test('validate: a stop between two projects starts no other one', async () => {
   assert.equal(await done, 1);
   assert.equal(proc.stdout.text.includes('shop'), false);
   assert.match(proc.stdout.text, /stopped: terminated/);
+});
+
+test('init writes the sample in the new form, which loads with no old-field warning', () => {
+  const sample = sampleInventory();
+  const inventory = validateInventory(sample);
+  for (const [key, entries] of Object.entries(sample.targets)) {
+    for (const entry of entries) {
+      assert.deepEqual(oldFieldWarnings(inventory, key, entry.name), [], `${key} ${entry.name}`);
+      assert.equal(JSON.stringify(entry).includes('Env'), false, `${key} ${entry.name}`);
+    }
+  }
+  const [shop] = sample.targets.postgres;
+  assert.deepEqual(shop.credentials, { user: 'agent_ro', password: { from: 'secret', key: 'SHOP_DB_PASSWORD' } });
+  assert.deepEqual(sample.targets.command[0].env, { REPORT_TOKEN: { from: 'secret', key: 'REPORT_TOKEN' } });
 });

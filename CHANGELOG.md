@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `ksproxy init` writes its sample with `credentials`.
 - **The old fields keep working, and `start` and `doctor` warn once for each** (`passwordEnv`, `auth`, `secretHeaders`, `fromEnv`, `kubeconfig` and the others), with the new form to write.
 - A value of more than one line is also hidden line by line, each line of 8 characters or more.
 
