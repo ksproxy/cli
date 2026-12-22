@@ -173,6 +173,32 @@ Not taken: `fancy-regex` 0.22.0 (2026-12-21, MIT) and `regex` read another synta
 
 Eight test files hold Node's exact words `Invalid regular expression: /(a/: Unterminated group`. In our own copy, `regress` can say Node's words at each place where it finds the mistake. A pattern with two mistakes may then name the other one first. This was not built.
 
+## 6. Against Node 26.15.1
+
+The program files of ksproxy hold Node 26.15.1 (`scripts/build-binary.mjs`), so the changed `regress` was compared with that version too: Linux x64 from nodejs.org, checked against its `SHASUMS256.txt`. The patterns and texts are those of question 1, with the same random numbers. The parts above are against Node 24.24.0.
+
+```bash
+NODE=$NODE26 RUST=$PROGRAM SIDE=$NAME tools/run.sh $JOBS 1-recorded 2-slow 3-dot-all 4-really-run 6-syntax 7-random 10-pieces
+```
+
+| Group | Compared | Wrong, changed `regress` | Too slow only in Rust |
+| --- | ---: | ---: | ---: |
+| 1. Recorded rules, not marked slow | 3,880,245 | 0 | 9 |
+| 2. Recorded rules marked as slow | 1,013,004 | 0 | 4 |
+| 3. Group 1 in `(?s:...)` | 3,938,487 | 0 | 9 |
+| 4. The pairs the tests really ran | 31,836 | 0 | 0 |
+| 6. The list of JavaScript syntax | 106,898 | 0 | 0 |
+| 7. Random patterns | 1,614,113 | 0 | 33 |
+| 7. again with other random numbers | 1,612,363 | 0 | 32 |
+| 10. Single characters, escapes and classes | 11,851,574 | 0 | 0 |
+| 10. again with other random numbers | 11,845,554 | 0 | 0 |
+| **Together** | **35,894,074** | **0** | **87** |
+
+- "Wrong" counts a different answer or different places of the groups. None is left.
+- **Compiling:** the same 1 pattern differs, `x*` 70,000 times.
+- **Speed:** the pairs that are too slow only in Rust belong to open question 3.
+- **Not run against 26.15.1:** groups 5, 8 and 9, the letter case of every unit, the released `regress`, QuickJS, and the words of mistakes.
+
 ## Open questions for the owner
 
 1. **May ksproxy carry its own corrected copy of `regress`?** Without it, the released engine would allow commands that a rule does not allow. Proposal: yes, in `rust/vendor/regress`, with its licences and the feature `prohibit-unsafe`. Offer the corrections to its author, and go back to the released crate when they are in. If not: QuickJS, with the two rare forms above refused at the start.
