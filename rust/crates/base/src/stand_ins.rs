@@ -11,7 +11,7 @@ use crate::traits::{
     Boxed, CommandCtx, Decided, Detail, Kind, Kinds, Master, MasterOpen, Names, OpenCtx, OpenFailed, Opened, PlaceFile,
     RecordCtx, SecretFiles, SessionLink, Spawn, SshConnections, Tool, ValidateCtx,
 };
-use crate::traits::{CallOptions, Stop};
+use crate::traits::{CallOptions, Reviewed, Stop};
 use crate::{Env, Object};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -481,7 +481,7 @@ impl SecretFiles for StandInFiles {
 /// A session that gives one answer to every call, and one to every review.
 pub struct StandInLink {
     pub answer: CallAnswer,
-    pub review: Value,
+    pub review: Reviewed,
 }
 
 impl SessionLink for StandInLink {
@@ -501,7 +501,7 @@ impl SessionLink for StandInLink {
         _subject: &'a Value,
         _wait: Duration,
         _leave: Option<Stop>,
-    ) -> Boxed<'a, Value> {
+    ) -> Boxed<'a, Reviewed> {
         Box::pin(async { self.review.clone() })
     }
 }
@@ -509,6 +509,7 @@ impl SessionLink for StandInLink {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::traits::Certainty;
     use std::collections::BTreeSet;
 
     fn object(value: Value) -> Object {
@@ -563,13 +564,16 @@ mod tests {
         };
         let link = StandInLink {
             answer: answer.clone(),
-            review: json!({"allowed": false}),
+            review: Reviewed::Not {
+                short: "model refused".into(),
+            },
         };
         let (request, options) = (json!({}), CallOptions::default());
         assert_eq!(link.call("/s", &request, Duration::ZERO, options).await, answer);
+        assert_eq!(link.review("/s", &request, Duration::ZERO, None).await, link.review);
         assert_eq!(
-            link.review("/s", &request, Duration::ZERO, None).await,
-            json!({"allowed": false})
+            (Certainty::Sure.as_str(), Certainty::Likely.as_str()),
+            ("sure", "likely")
         );
     }
 

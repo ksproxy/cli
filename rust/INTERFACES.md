@@ -64,6 +64,8 @@ A kind is a type that implements `traits::Kind`, one function for each field of 
 **Order and time** (dropping a future ends its work, where Node goes on):
 
 - `open` is always awaited to its end, never raced against `ctx.stop`.
+- The future of `SessionLink::call` is always awaited to its end too, never raced and never dropped: a call dropped before its GO is run by nobody and written in no log. To end the wait, use `leave`.
+- A `leave` or a `stop` that is true already ends a wait at once, before anything is sent; a sender that is gone is no stop. Wait with `traits::stopped`, which does both.
 - The core spawns `perform` and `close`: a `perform` past its limit by 1 s is answered as timed out and runs on, a reconnect waits for it; a `close` past its limit runs on. It takes `Kinds::shared(key)` and `Arc<Opened>` into the task.
 - `perform`, `probe`, `hidden_now` and `close` run at the same time on one `&Opened`: state that changes (mcp: live, login, refused, ping) has a lock in `held`. No lock is held over an await.
 - At each write of the session files the core calls `session_files` first and `record` after it (mcp shortens the list of tools that its record holds).
@@ -605,6 +607,8 @@ pub struct PlaceFile<'a> {
 /// The way from `ksproxy mcp` to the running session (`askCall` of src/broker.js, `askReview` of src/review.js):
 /// written by the part wire, used by the part agent. Neither fails: what went wrong is the answer.
 pub trait SessionLink: Send + Sync {
+    /// **Always await it to its end:** never race it, never drop it. A call that is dropped before its GO is run by nobody
+    /// and written in no log. To end the wait, use `CallOptions::leave`.
     fn call<'a>(
         &'a self,
         socket: &'a str,
@@ -612,14 +616,34 @@ pub trait SessionLink: Send + Sync {
         wait: Duration,
         options: CallOptions<'a>,
     ) -> Boxed<'a, CallAnswer>;
-    /// `leave` ends the wait at once.
+
+    /// Asks the reviewer; `wait` is `REVIEW_WAIT` where the caller has no other. `leave` ends it as that of a call,
+    /// without an approval.
     fn review<'a>(
         &'a self,
         socket: &'a str,
         subject: &'a Value,
         wait: Duration,
         leave: Option<Stop>,
-    ) -> Boxed<'a, Value>;
+    ) -> Boxed<'a, Reviewed>;
+}
+
+/// What a review gave. Only `Approved` lets a call run.
+pub enum Reviewed {
+    Approved {
+        certainty: Certainty,
+        reason: String,
+    },
+    /// Refused, or no review could be had.
+    Not {
+        short: String,
+    },
+}
+
+/// How sure the reviewer is of an approval.
+pub enum Certainty {
+    Sure,
+    Likely,
 }
 
 /// The options of one call.
@@ -628,7 +652,8 @@ pub struct CallOptions<'a> {
     pub word: Option<&'a str>,
     /// The session acknowledges a call (`session.json` says `callGo`).
     pub acks: bool,
-    /// Of a caller that is about to end: it ends the wait at once, as a session that does not answer.
+    /// Of a caller that is about to end: it ends the wait at once, as a session that does not answer. True already:
+    /// nothing is sent. Wait for it with `stopped`: a sender that is gone is no stop.
     pub leave: Option<Stop>,
 }
 
@@ -729,6 +754,24 @@ mod tests {
     // The order of the keys of the JavaScript, which the recorded answers are compared in.
     #[test]
     fn a_decision_is_written_as_the_javascript_writes_it() { ... }
+
+    // A stop that is there already ends a wait at once; a sender that is gone is no stop.
+    #[tokio::test]
+    async fn a_wait_ends_only_for_a_stop() {
+        let soon = |stop: Stop| tokio::time::timeout(Duration::from_millis(50), stopped(stop));
+        let (send, stop) = watch::channel(true);
+        assert!(soon(stop.clone()).await.is_ok());
+        drop(send);
+        assert!(soon(stop).await.is_ok());
+        let (send, stop) = watch::channel(false);
+        assert!(soon(stop.clone()).await.is_err());
+        drop(send);
+        assert!(soon(stop).await.is_err());
+        let (send, stop) = watch::channel(false);
+        let wait = tokio::spawn(stopped(stop));
+        send.send(true).unwrap();
+        wait.await.unwrap();
+    }
 
     #[test]
     fn no_debug_text_holds_a_secret() { ... }
@@ -841,6 +884,12 @@ mod tests {
         assert!(kind.open(&target, open).await.is_ok());
     }
 }
+
+/// How long a review is waited for.
+pub const REVIEW_WAIT: Duration = Duration::from_millis(70_000);
+
+/// Ends when `stop` turns true, at once when it is true already; never for a sender that is gone.
+pub async fn stopped(stop: Stop);
 ```
 
 The rules' answer and errors, in `allowlist` (`markedWith` of the JavaScript is the `trace` field with `allowlist::trace_when_marking`):
