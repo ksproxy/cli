@@ -725,7 +725,7 @@ impl Kind for MongodbKind {
         }
     }
 
-    fn opening_message(&self, target: &Object) -> String {
+    fn opening_message(&self, target: &Object, _: Option<&str>) -> String {
         let writes = if truthy(target, "writes") {
             "writes allowed by rule"
         } else {

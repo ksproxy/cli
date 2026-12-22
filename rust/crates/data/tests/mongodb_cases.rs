@@ -322,10 +322,19 @@ async fn the_limit_of_the_call_and_a_later_stop_end_the_client_at_once() {
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
 }
 
-#[cfg(target_os = "linux")] // setsid(1)
+/// The helper of `common::holding_the_output`; in a normal run it does nothing.
+#[test]
+fn hold_the_output() {
+    common::hold_if_asked();
+}
+
 #[tokio::test]
 async fn an_answer_that_ends_before_the_output_does_is_cut_off() {
-    let world = world("mongo-cut", "echo out; setsid /bin/sleep 3 &");
+    let world = world("mongo-cut", "");
+    world.does(&format!(
+        "echo out\n{}",
+        common::holding_the_output(&world.scratch.at("held"))
+    ));
     let got = run(&world, json!({}), json!({ "command": { "ping": 1 } }), how())
         .await
         .unwrap();
@@ -354,8 +363,8 @@ async fn open(world: &World, target: &Object, uri: &str, stop: watch::Receiver<b
         secrets: &secrets,
         stop,
         say: Arc::new(|_, _| {}),
-        ssh: &ssh,
-        files: &files,
+        ssh: std::sync::Arc::new(ssh),
+        files: std::sync::Arc::new(files),
         tunnel: None,
         login: None,
         on_refused: None,
@@ -612,4 +621,66 @@ async fn what_a_broken_target_or_a_missing_secret_gives() {
     assert!(ksp_data::mongodb::document::service_address("db1").is_err());
     let through = ksp_data::mongodb::document::through_tunnel("mongodb://h/?t%zz=1&%=2", "127.0.0.1:1").unwrap();
     assert!(through.contains("t%zz=1&%=2&"), "{through}");
+}
+
+#[tokio::test]
+async fn output_over_the_limit_is_cut_and_said_to_be() {
+    let world = world("mongo-limit", "while :; do echo yyyyyyyy; done");
+    let call = json!({ "command": { "ping": 1 } });
+    let target = target(&world, json!({}));
+    let decided = decide(&target, &call);
+    let secrets = secrets(URI);
+    let opened = Opened::default();
+    let ctx = CallCtx {
+        env: &world.env,
+        secrets: &secrets,
+        time_limit: Duration::from_secs(20),
+        max_bytes: 100,
+        stop: watch::channel(false).1,
+        input: &call,
+        opened: &opened,
+    };
+    let got = MongodbKind.perform(&target, &decided, ctx).await.unwrap();
+    assert!(got.truncated && got.stdout.len() <= 100, "{}", got.stdout.len());
+}
+
+/// A stop that comes while the doctor check or the question of open waits ends it.
+#[tokio::test]
+async fn a_later_stop_ends_the_doctor_and_the_question_of_open() {
+    let world = world("mongo-stops", "exec /bin/sleep 60");
+    let target = target(&world, json!({}));
+    for asked in ["doctor", "open"] {
+        let (send, stop) = watch::channel(false);
+        let started = std::time::Instant::now();
+        let later = async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            send.send(true).unwrap();
+        };
+        if asked == "open" {
+            let (got, ()) = tokio::join!(open(&world, &target, URI, stop), later);
+            assert_eq!(got.unwrap_err().error, "stopped");
+        } else {
+            let secrets = secrets(URI);
+            let opened = Opened {
+                target: target.clone(),
+                ..Opened::default()
+            };
+            let check = MongodbKind.doctor(CheckCtx {
+                env: &world.env,
+                secrets: &secrets,
+                time_limit: Duration::from_secs(60),
+                stop,
+                opened: &opened,
+                extra_ca_bundle: None,
+            });
+            let (check, ()) = tokio::join!(check, later);
+            assert!(!check.ok);
+        }
+        // The question of open has a limit of its own of 5 s.
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "{asked}: {:?}",
+            started.elapsed()
+        );
+    }
 }

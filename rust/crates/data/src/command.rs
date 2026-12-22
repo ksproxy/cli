@@ -769,7 +769,7 @@ impl Kind for CommandKind {
         })
     }
 
-    fn opening_message(&self, target: &Object) -> String {
+    fn opening_message(&self, target: &Object, _: Option<&str>) -> String {
         let count = target.get("args").and_then(Value::as_array).map_or(0, Vec::len);
         format!(
             "{}, {count} fixed arguments, {}",

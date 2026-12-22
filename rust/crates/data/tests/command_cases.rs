@@ -142,7 +142,8 @@ async fn a_failure_the_time_limit_the_stop_and_the_output_limit_reach_the_answer
         max_bytes: 100,
         ..how()
     };
-    assert!(perform(&world, &target, &["flood"], small).await.unwrap().truncated);
+    let got = perform(&world, &target, &["flood"], small).await.unwrap();
+    assert!(got.truncated && got.stdout.len() <= 100, "{}", got.stdout.len());
 }
 
 #[tokio::test]
@@ -386,13 +387,20 @@ async fn the_limit_of_the_call_and_a_later_stop_end_the_program_at_once() {
 }
 
 /// Output that is still open when the program has ended is said to be cut off.
-#[cfg(target_os = "linux")] // setsid(1)
+/// The helper of `common::holding_the_output`; in a normal run it does nothing.
+#[test]
+fn hold_the_output() {
+    common::hold_if_asked();
+}
+
 #[tokio::test]
 async fn an_answer_that_ends_before_the_output_does_is_cut_off() {
     let world = world("command-cut");
-    let program = world
-        .scratch
-        .file("leave", "#!/bin/sh\necho out\nsetsid /bin/sleep 3 &\n", 0o755);
+    let script = format!(
+        "#!/bin/sh\necho out\n{}",
+        common::holding_the_output(&world.scratch.at("held"))
+    );
+    let program = world.scratch.file("leave", &script, 0o755);
     let mut target = record(&world);
     target.insert("program".into(), program.into());
     let got = perform(&world, &target, &["usage"], how()).await.unwrap();

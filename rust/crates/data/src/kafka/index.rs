@@ -650,16 +650,24 @@ fn writes(target: &Object) -> bool {
 #[derive(Debug, Default)]
 pub struct KafkaKind {
     /// The clients found at a call, for a first word that only a regex rule names, by the programs and the folder of
-    /// the target and the word; kept once found.
-    late: Arc<Mutex<HashMap<String, String>>>,
+    /// the target and by the word; kept once found, until the target opens again.
+    late: Arc<Mutex<HashMap<(String, String), String>>>,
 }
 
 impl KafkaKind {
-    fn late_key(target: &Object, word: &str) -> String {
-        js::stringify(&json!([target.get("programs"), target.get("binDir"), word]))
+    /// What kept clients belong to: the programs and the folder of an opened target.
+    fn owner(programs: Option<&Value>, bin_dir: Option<&Value>) -> String {
+        js::stringify(&json!([programs, bin_dir]))
     }
 
-    fn kept(&self, key: &str) -> Option<String> {
+    fn late_key(target: &Object, word: &str) -> (String, String) {
+        (
+            Self::owner(target.get("programs"), target.get("binDir")),
+            word.to_owned(),
+        )
+    }
+
+    fn kept(&self, key: &(String, String)) -> Option<String> {
         self.late.lock().ok()?.get(key).cloned()
     }
 
@@ -942,7 +950,7 @@ impl Kind for KafkaKind {
         files.filter(|file| !file.is_null()).map(js::to_text).collect()
     }
 
-    fn opening_message(&self, target: &Object) -> String {
+    fn opening_message(&self, target: &Object, _: Option<&str>) -> String {
         let config = if target.get("clientConfig") == Some(&Value::Null) {
             "no client configuration"
         } else {
@@ -958,8 +966,14 @@ impl Kind for KafkaKind {
         let located = locate(target, ctx.env);
         Box::pin(async move {
             let located = located.map_err(OpenFailed::from)?;
+            let programs = Value::from(located.programs);
+            // Node keeps the clients that a call found with the opened target: a new open looks for them again.
+            let owner = Self::owner(Some(&programs), target.get("binDir"));
+            if let Ok(mut late) = self.late.lock() {
+                late.retain(|(of, _), _| *of != owner);
+            }
             let mut extras = Object::new();
-            extras.insert("programs".into(), located.programs.into());
+            extras.insert("programs".into(), programs);
             let mut filled = target.clone();
             if let Some(value) = target.get("clientConfig").filter(|value| is_secret_ref(value)) {
                 let made = ctx

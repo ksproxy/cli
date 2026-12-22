@@ -10,6 +10,7 @@ use ksp_base::{Env, Object, js, stand_ins};
 use ksp_data::kafka::KafkaKind;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -217,6 +218,10 @@ impl SecretFiles for NoFiles {
         Box::pin(async { Err("the secret is not there".to_owned()) })
     }
 
+    fn remove_target(&self, _: &str) -> bool {
+        true
+    }
+
     fn hide(&self, text: &str) -> String {
         text.to_owned()
     }
@@ -226,7 +231,26 @@ impl SecretFiles for NoFiles {
     }
 }
 
-async fn open(world: &World, target: &Object, files: &dyn SecretFiles) -> Result<Opened, OpenFailed> {
+async fn open(world: &World, target: &Object, files: Arc<dyn SecretFiles>) -> Result<Opened, OpenFailed> {
+    open_with(&KafkaKind::default(), world, target, files).await
+}
+
+async fn open_with(
+    kind: &KafkaKind,
+    world: &World,
+    target: &Object,
+    files: Arc<dyn SecretFiles>,
+) -> Result<Opened, OpenFailed> {
+    open_stopped(kind, world, target, files, watch::channel(false).1).await
+}
+
+async fn open_stopped(
+    kind: &KafkaKind,
+    world: &World,
+    target: &Object,
+    files: Arc<dyn SecretFiles>,
+    stop: watch::Receiver<bool>,
+) -> Result<Opened, OpenFailed> {
     let secrets = Env::new();
     let ssh = stand_ins::StandInSsh::default();
     let ctx = OpenCtx {
@@ -236,9 +260,9 @@ async fn open(world: &World, target: &Object, files: &dyn SecretFiles) -> Result
         secret_files_problem: None,
         prepared: None,
         secrets: &secrets,
-        stop: watch::channel(false).1,
-        say: std::sync::Arc::new(|_, _| {}),
-        ssh: &ssh,
+        stop,
+        say: Arc::new(|_, _| {}),
+        ssh: Arc::new(ssh),
         files,
         tunnel: None,
         login: None,
@@ -250,7 +274,7 @@ async fn open(world: &World, target: &Object, files: &dyn SecretFiles) -> Result
         verbose: false,
         in_screen: false,
     };
-    KafkaKind::default().open(target, ctx).await
+    kind.open(target, ctx).await
 }
 
 #[tokio::test]
@@ -258,8 +282,8 @@ async fn a_client_file_from_a_source_goes_to_a_private_file() {
     let world = world("kafka-source");
     let mut target = record(&world);
     target.insert("clientConfig".into(), "env CLIENT_FILE".into());
-    let files = stand_ins::StandInFiles::default();
-    let opened = open(&world, &target, &files).await.unwrap();
+    let files = Arc::new(stand_ins::StandInFiles::default());
+    let opened = open(&world, &target, files.clone()).await.unwrap();
     assert_eq!(opened.target["clientConfig"], "/private/logs.clientConfig");
     assert_eq!(opened.extras["privatePaths"], json!(["/private/logs.clientConfig"]));
     assert!(
@@ -268,7 +292,7 @@ async fn a_client_file_from_a_source_goes_to_a_private_file() {
             .contains(&"/private/logs.clientConfig".to_owned())
     );
     assert_eq!(KafkaKind::default().secrets(&target).env, ["env CLIENT_FILE"]);
-    let failed = open(&world, &target, &NoFiles).await.unwrap_err();
+    let failed = open(&world, &target, Arc::new(NoFiles)).await.unwrap_err();
     assert_eq!(failed.error, "the secret is not there");
 }
 
@@ -427,16 +451,164 @@ async fn the_limit_of_the_call_and_a_later_stop_end_the_client_at_once() {
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
 }
 
-#[cfg(target_os = "linux")] // setsid(1)
+/// The helper of `common::holding_the_output`; in a normal run it does nothing.
+#[test]
+fn hold_the_output() {
+    common::hold_if_asked();
+}
+
 #[tokio::test]
 async fn an_answer_that_ends_before_the_output_does_is_cut_off_and_home_is_that_of_ksproxy() {
     let mut world = world("kafka-cut");
     world.env.insert("HOME".into(), "/home-of-ksproxy".into());
-    let target = with_client(&world, "#!/bin/sh\necho \"$HOME\"\nsetsid /bin/sleep 3 &\n");
+    let held = common::holding_the_output(&world.scratch.at("held"));
+    let target = with_client(&world, &format!("#!/bin/sh\necho \"$HOME\"\n{held}"));
     let (_send, stop) = watch::channel(false);
     let got = perform_within(&world, &target, Duration::from_secs(10), stop).await;
     assert_eq!(
         (got.exit_code, got.stdout.as_str(), got.cut_off),
         (Some(0), "/home-of-ksproxy\n", true)
     );
+}
+
+/// Node keeps a client that a call looked up with the opened target, so an open of the same content looks again.
+#[tokio::test]
+async fn a_client_kept_for_a_call_is_dropped_when_its_target_opens_again() {
+    let world = world("kafka-reopen");
+    let mut target = record(&world);
+    target.insert("writes".into(), true.into());
+    target.insert("allow".into(), json!(["regex(console-consumer)"]));
+    target.insert("programs".into(), Value::Null);
+    let kind = KafkaKind::default();
+    let files = Arc::new(stand_ins::StandInFiles::default());
+    let opened = open_with(&kind, &world, &target, files.clone()).await.unwrap();
+    target.insert("programs".into(), opened.extras["programs"].clone());
+    let call = Value::from("console-consumer");
+    assert!(kind.decide(&target, &call, &world.env).is_allowed());
+    std::fs::remove_file(world.scratch.at("bin/kafka-console-consumer.sh")).unwrap();
+    assert!(kind.decide(&target, &call, &world.env).is_allowed());
+    open_with(&kind, &world, &target, files.clone()).await.unwrap();
+    assert!(!kind.decide(&target, &call, &world.env).is_allowed());
+}
+
+/// The folder of the clients is part of what a kept client belongs to.
+#[test]
+fn a_client_kept_for_one_folder_is_none_for_another() {
+    let world = world("kafka-folders");
+    let mut target = record(&world);
+    target.insert("writes".into(), true.into());
+    target.insert("allow".into(), json!(["regex(console-consumer)"]));
+    let kind = KafkaKind::default();
+    assert!(
+        kind.decide(&target, &"console-consumer".into(), &world.env)
+            .is_allowed()
+    );
+    target.insert("binDir".into(), world.scratch.dir("empty").into());
+    assert!(
+        !kind
+            .decide(&target, &"console-consumer".into(), &world.env)
+            .is_allowed()
+    );
+}
+
+#[tokio::test]
+async fn output_over_the_limit_is_cut_and_said_to_be() {
+    let world = world("kafka-limit");
+    let target = with_client(&world, "#!/bin/sh\nwhile :; do echo yyyyyyyy; done\n");
+    let (secrets, opened, input) = (Env::new(), Opened::default(), Value::Null);
+    let mut decided: Decided = Decision::Allowed {
+        rule: "r".into(),
+        trace: None,
+    }
+    .into();
+    decided.argv = Some(vec!["topics".into()]);
+    let ctx = CallCtx {
+        env: &world.env,
+        secrets: &secrets,
+        time_limit: Duration::from_secs(20),
+        max_bytes: 100,
+        stop: watch::channel(false).1,
+        input: &input,
+        opened: &opened,
+    };
+    let got = KafkaKind::default().perform(&target, &decided, ctx).await.unwrap();
+    assert!(got.truncated && got.stdout.len() <= 100, "{}", got.stdout.len());
+}
+
+#[tokio::test]
+async fn a_stop_that_comes_while_the_doctor_waits_ends_it() {
+    let world = world("kafka-doctor-stop");
+    let target = with_client(&world, "#!/bin/sh\nexec /bin/sleep 60\n");
+    let (send, stop) = watch::channel(false);
+    let secrets = Env::new();
+    let opened = Opened {
+        target: target.clone(),
+        extras: object(&json!({ "programs": target["programs"] })),
+        ..Opened::default()
+    };
+    let started = std::time::Instant::now();
+    let kind = KafkaKind::default();
+    let check = kind.doctor(CheckCtx {
+        env: &world.env,
+        secrets: &secrets,
+        time_limit: Duration::from_secs(60),
+        stop,
+        opened: &opened,
+        extra_ca_bundle: None,
+    });
+    let later = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        send.send(true).unwrap();
+    };
+    let (check, ()) = tokio::join!(check, later);
+    assert!(!check.ok);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+}
+
+/// Private files of another target stand beside the own one; `place` is stopped by the stop of the open.
+struct OtherFiles {
+    stops: std::sync::Mutex<Vec<bool>>,
+}
+
+impl SecretFiles for OtherFiles {
+    fn place<'a>(&'a self, file: PlaceFile<'a>) -> Boxed<'a, Result<String, String>> {
+        self.stops
+            .lock()
+            .unwrap()
+            .push(file.stop.as_ref().is_some_and(|stop| *stop.borrow()));
+        let made = format!("/private/{}.{}", file.target, file.key);
+        Box::pin(async { Ok(made) })
+    }
+
+    fn remove_target(&self, _: &str) -> bool {
+        true
+    }
+
+    fn hide(&self, text: &str) -> String {
+        text.to_owned()
+    }
+
+    fn paths(&self) -> Vec<String> {
+        vec![
+            "/private/other.clientConfig".into(),
+            "/private/logs.clientConfig".into(),
+        ]
+    }
+}
+
+#[tokio::test]
+async fn open_takes_its_own_private_path_and_gives_the_stop_to_place() {
+    let world = world("kafka-private");
+    let mut target = record(&world);
+    target.insert("clientConfig".into(), "env CLIENT_FILE".into());
+    let files = Arc::new(OtherFiles {
+        stops: std::sync::Mutex::default(),
+    });
+    let (send, stop) = watch::channel(false);
+    send.send(true).unwrap();
+    let opened = open_stopped(&KafkaKind::default(), &world, &target, files.clone(), stop)
+        .await
+        .unwrap();
+    assert_eq!(opened.extras["privatePaths"], json!(["/private/logs.clientConfig"]));
+    assert_eq!(*files.stops.lock().unwrap(), [true]);
 }

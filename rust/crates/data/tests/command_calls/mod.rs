@@ -58,8 +58,8 @@ fn open(target: &Value, env: &Env) -> Value {
         secrets: &secrets,
         stop,
         say: std::sync::Arc::new(|_, _| {}),
-        ssh: &ssh,
-        files: &files,
+        ssh: std::sync::Arc::new(ssh),
+        files: std::sync::Arc::new(files),
         tunnel: None,
         login: None,
         on_refused: None,
@@ -102,7 +102,7 @@ pub fn call(function: &str, a: &[Value]) -> Result<Value, String> {
             Value::Object(checked.map_err(|e| e.0)?)
         }
         "agentSection" => CommandKind.agent_section(&target()).into(),
-        "openingMessage" => CommandKind.opening_message(&target()).into(),
+        "openingMessage" => CommandKind.opening_message(&target(), None).into(),
         "ruleWarnings" => json!(CommandKind.rule_warnings(&target()).unwrap_or_default()),
         "secrets" => {
             let named = CommandKind.secrets(&target());

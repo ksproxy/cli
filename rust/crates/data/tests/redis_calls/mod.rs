@@ -30,8 +30,8 @@ fn open(target: &Value, secrets: &Env) -> Value {
         secrets,
         stop,
         say: std::sync::Arc::new(|_, _| {}),
-        ssh: &ssh,
-        files: &files,
+        ssh: std::sync::Arc::new(ssh),
+        files: std::sync::Arc::new(files),
         tunnel: None,
         login: None,
         on_refused: None,
@@ -92,7 +92,7 @@ pub fn call(function: &str, a: &[Value]) -> Result<Value, String> {
             Value::Object(target.map_err(|e| e.0)?)
         }
         "agentSection" => RedisKind.agent_section(&object(first)).into(),
-        "openingMessage" => RedisKind.opening_message(&object(first)).into(),
+        "openingMessage" => RedisKind.opening_message(&object(first), None).into(),
         "ruleWarnings" => json!(RedisKind.rule_warnings(&object(first)).unwrap_or_default()),
         "secrets" => {
             let named = RedisKind.secrets(&object(first));

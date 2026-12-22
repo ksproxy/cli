@@ -47,7 +47,7 @@ fn the_other_functions_of_the_kind_answer_as_node() {
         "validate",
         "wordPlaces",
     ] {
-        answers::check(COMMAND, &format!("default.{function}"), |a| {
+        answers::check_in_real_tmp(COMMAND, &format!("default.{function}"), |a| {
             call(function, a).map_err(Thrown::from)
         });
     }
@@ -56,6 +56,6 @@ fn the_other_functions_of_the_kind_answer_as_node() {
 #[test]
 fn the_functions_beside_the_kind_answer_as_node() {
     for function in ["hasLookaround", "matchNamedFlags", "resolveProgram"] {
-        answers::check(COMMAND, function, |a| call(function, a).map_err(Thrown::from));
+        answers::check_in_real_tmp(COMMAND, function, |a| call(function, a).map_err(Thrown::from));
     }
 }

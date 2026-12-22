@@ -475,7 +475,7 @@ impl Kind for RedisKind {
         }
     }
 
-    fn opening_message(&self, target: &Object) -> String {
+    fn opening_message(&self, target: &Object, _: Option<&str>) -> String {
         let tls = if truthy(target, "tls") { " over TLS" } else { "" };
         let zero = target.get("db").and_then(Value::as_f64) == Some(0.0);
         let database = format!(", database {}", shown(target, "db"));

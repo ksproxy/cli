@@ -197,6 +197,7 @@ stand-in).
 
 Lines without a test (`src/kafka/index.rs`): the empty list for an `allow` that is `any`, which was refused a line
 before.
+Nor the end of the branch that drops the kept clients at `open`: it is passed only when the lock was poisoned.
 
 ### test/kafka-kind.test.js
 

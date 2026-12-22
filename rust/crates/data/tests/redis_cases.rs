@@ -815,3 +815,24 @@ async fn a_later_stop_ends_a_call_that_waits() {
     assert!(got.unwrap().timed_out);
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
 }
+
+#[tokio::test]
+async fn a_stop_that_comes_while_the_doctor_waits_ends_it() {
+    let server = server(silent).await;
+    let secrets = secrets();
+    let target = local(server.port, json!({ "db": 0 }));
+    let (stopper, stop) = watch::channel(false);
+    let started = std::time::Instant::now();
+    let how = Call {
+        stop,
+        time_limit: Duration::from_secs(60),
+        ..call(&secrets)
+    };
+    let later = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        stopper.send(true).unwrap();
+    };
+    let (check, ()) = tokio::join!(doctor(&target, how), later);
+    assert!(!check.ok);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+}

@@ -230,3 +230,30 @@ pub async fn drop_half_way(call: impl std::future::Future, pid_file: &str, work:
     let left = std::fs::read_dir(work).map_or(0, Iterator::count);
     assert_eq!(left, 0, "the folder of the call is still there");
 }
+
+/// The variable that makes a test binary the helper of `holding_the_output`.
+const HOLD: &str = "KSP_DATA_HOLD";
+
+/// Lines of a script that leave a program behind in a session of its own, which keeps the output of the script open for
+/// three seconds: macOS has no `setsid` program, so the test binary run again is that program. Its own test
+/// `hold_the_output` calls `hold_if_asked`. The script goes on once the helper has its session, so that the end of the
+/// script's process group cannot reach it; `marker` is a file that says so.
+pub fn holding_the_output(marker: &str) -> String {
+    let this = std::env::current_exe().expect("the test binary");
+    let this = this.to_str().expect("UTF-8");
+    format!(
+        "{HOLD}='{marker}' '{this}' hold_the_output --exact 3>&1 >/dev/null 2>&1 &\nwhile [ ! -e '{marker}' ]; do /bin/sleep 0.05; done\n"
+    )
+}
+
+/// In the helper: a session of its own, then the wait. In a normal run of the tests nothing.
+pub fn hold_if_asked() {
+    let Ok(marker) = std::env::var(HOLD) else { return };
+    // SAFETY: setsid takes nothing and only changes what this helper belongs to.
+    #[allow(unsafe_code)]
+    unsafe {
+        libc::setsid();
+    }
+    std::fs::write(marker, "").expect("the marker");
+    std::thread::sleep(std::time::Duration::from_secs(3));
+}

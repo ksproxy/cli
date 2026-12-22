@@ -53,7 +53,7 @@ pub fn call(function: &str, a: &[Value]) -> Result<Value, String> {
             Value::Object(kind.validate(&entry, text(second), &mut ctx).map_err(|e| e.0)?)
         }
         "agentSection" => kind.agent_section(&target()).into(),
-        "openingMessage" => kind.opening_message(&target()).into(),
+        "openingMessage" => kind.opening_message(&target(), None).into(),
         "ruleWarnings" => json!(kind.rule_warnings(&target()).unwrap_or_default()),
         "secrets" => {
             let named = kind.secrets(&target());

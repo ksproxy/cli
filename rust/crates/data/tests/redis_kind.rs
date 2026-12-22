@@ -39,7 +39,7 @@ fn the_other_functions_of_the_kind_answer_as_node() {
         "validate",
         "valueProblem",
     ] {
-        answers::check(REDIS, &format!("default.{function}"), |a| {
+        answers::check_in_real_tmp(REDIS, &format!("default.{function}"), |a| {
             call(function, a).map_err(Thrown::from)
         });
     }
@@ -47,7 +47,7 @@ fn the_other_functions_of_the_kind_answer_as_node() {
 
 #[test]
 fn a_host_name_is_checked_as_node() {
-    answers::check(REDIS, "checkHostName", |a| {
+    answers::check_in_real_tmp(REDIS, "checkHostName", |a| {
         let host = redis::check_host_name(a.first(), text(&a[1])).map_err(|e| e.0)?;
         Ok(json!(host))
     });

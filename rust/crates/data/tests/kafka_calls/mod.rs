@@ -48,8 +48,8 @@ fn open(target: &Value, ctx: &Value) -> Value {
         secrets: &secrets,
         stop,
         say: std::sync::Arc::new(|_, _| {}),
-        ssh: &ssh,
-        files: &files,
+        ssh: std::sync::Arc::new(ssh),
+        files: std::sync::Arc::new(files),
         tunnel: None,
         login: None,
         on_refused: None,
@@ -105,7 +105,7 @@ pub fn call(function: &str, a: &[Value]) -> Result<Value, String> {
             Value::Object(kind.validate(&entry, text(second), &mut ctx).map_err(|e| e.0)?)
         }
         "agentSection" => kind.agent_section(&target()).into(),
-        "openingMessage" => kind.opening_message(&target()).into(),
+        "openingMessage" => kind.opening_message(&target(), None).into(),
         "ruleWarnings" => json!(kind.rule_warnings(&target()).unwrap_or_default()),
         "secrets" => {
             let named = kind.secrets(&target());

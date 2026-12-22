@@ -55,7 +55,7 @@ fn the_other_functions_of_the_kind_answer_as_node() {
         "validate",
         "valueProblem",
     ] {
-        answers::check(INDEX, &format!("default.{function}"), |a| {
+        answers::check_in_real_tmp(INDEX, &format!("default.{function}"), |a| {
             call(function, a).map_err(Thrown::from)
         });
     }
