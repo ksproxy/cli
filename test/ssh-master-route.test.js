@@ -186,3 +186,29 @@ test('the lines of the ssh come without the connection: host, user, port, jump h
   assert.deepEqual(lines, ["Warning: Permanently added '[host]' ([address]) as [user] on port [port] via [host]"]);
   await closeMaster({ socket, host: 'web1' }, env);
 });
+
+test('routeMasterStderr: the key path is hidden before the connection is taken out of a line', async () => {
+  const dir = folder();
+  const key = path.join(dir, 'tunnel_web1_0a1b2c3d.tunnel.identityFile');
+  fs.writeFileSync(key, 'made-up\n', { mode: 0o600 });
+  const loud = path.join(dir, 'loud-ssh.js');
+  fs.writeFileSync(loud, [
+    '#!/usr/bin/env node',
+    "const { spawnSync } = require('node:child_process');",
+    `if (process.argv.includes('-M')) process.stderr.write(${JSON.stringify(`Load key "${key}": error for web1\n`)});`,
+    `const done = spawnSync(process.execPath, [${JSON.stringify(fakeSsh)}, ...process.argv.slice(2)], { stdio: 'inherit' });`,
+    'process.exit(done.status);',
+    '',
+  ].join('\n'), { mode: 0o755 });
+  const env = { ...process.env, KSPROXY_SSH: loud };
+  const socket = path.join(dir, 's.sock');
+  const lines = [];
+  routeMasterStderr((line) => lines.push(line));
+  const opened = await openMaster({
+    socket, host: 'web1', identityFile: key, hide: (text) => text.replaceAll(key, '[secret KEY]'),
+  }, env);
+  assert.equal(opened.ok, true);
+  await closeMaster({ socket, host: 'web1' }, env);
+  routeMasterStderr(null);
+  assert.equal(lines[0], 'Load key "[secret KEY]": error for [host]');
+});

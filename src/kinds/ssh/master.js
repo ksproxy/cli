@@ -430,7 +430,7 @@ async function openOnce({
   // before a question of the ssh is shown before it.
   const mask = routed === null ? null : connectionMask({ host, extra, options });
   const route = routed;
-  const follower = route === null ? null : followErrors(`${socket}.err`, socket, (line) => route(hide(mask(line))));
+  const follower = route === null ? null : followErrors(`${socket}.err`, socket, (line) => route(mask(hide(line))));
   const r = await run(sshBin(env), masterArgs(socket, host, extra, {
     identityFile, options, batch, password,
   }), {
