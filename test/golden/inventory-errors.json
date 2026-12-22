@@ -373,7 +373,7 @@
   },
   {
     "label": "kubernetes kubeconfig missing",
-    "message": "kubernetes \"lab\": kubeconfig: must be a non-empty path"
+    "message": "kubernetes \"lab\": credentials.kubeconfig is needed: { from, key }"
   },
   {
     "label": "kubernetes kubeconfig empty",
