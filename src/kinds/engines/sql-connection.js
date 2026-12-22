@@ -304,6 +304,12 @@ export function withConnection(kind, spec) {
       const made = connectionOf(target, secrets, { tunnel: true });
       return made.error === undefined ? kind.tunnelTo(made.target) : { error: made.error };
     },
+    // What open would refuse in these values, before it connects anywhere, as its text, which names the source and never a
+    // value: for ksproxy validate.
+    valueProblem(target, secrets, { tunnel }) {
+      if (target.uriEnv === undefined && target.userEnv === undefined) return null;
+      return connectionOf(target, secrets, { tunnel }).error ?? null;
+    },
     // The connection is made first, so that a target whose secrets do not make one is skipped and never remembered.
     // Its notes go after those of the kind.
     async open(target, ctx) {

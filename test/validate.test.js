@@ -405,8 +405,69 @@ test('validate: a whole file from a source is checked as its source, never as a 
     'kube lab FAIL tunnel.identityFile: secrets MISSING_KEY is not set; run ksproxy secrets set MISSING_KEY --from-file PATH',
     'kfk events OK clientConfig: env KEY_VAR, set',
     'fwd pf OK identityFile: env KEY_VAR, set',
-    'fwd pk OK kubeconfig: bash, ran, 14 bytes',
+    'fwd pk OK kubeconfig: bash, ran, 14 bytes; its content is checked at start',
     '2 of 3 targets OK, 0 warnings',
   ]);
   assert.equal(r.out.includes('MARK'), false);
+});
+
+test('validate: a value that start refuses before it connects is a FAIL line, without the value', async () => {
+  const lineEnd = fromBash('printf "MARK-one\\nMARK-two"');
+  const w = world({ default: {} }, {
+    BAD_URI: 'MARK-garbage', BAD_USER: 'MARK user', BLANK: '   ', MONGO: 'MARK://db1',
+  });
+  const sql = (name, credentials) => ({
+    name, host: 'db1.example.com', database: 'shop', allow: ['select 1'], credentials,
+  });
+  fs.writeFileSync(path.join(w.config, 'inventory.json'), JSON.stringify({
+    targets: {
+      http: [http('a', { token: lineEnd }), http('b', { headers: { 'X-Key': fromEnv('BLANK') } })],
+      elasticsearch: [{
+        name: 'es', url: 'https://es.example.com:9200', allow: ['GET /_cluster/health'], credentials: { apiKey: lineEnd },
+      }],
+      redis: [{ name: 'cache', allow: ['GET x'], credentials: { uri: fromEnv('BAD_URI') } }],
+      postgres: [{ name: 'pg-uri', allow: ['select 1'], credentials: { uri: fromEnv('BAD_URI') } }, sql('pg-user', { user: fromEnv('BAD_USER'), password: fromEnv('BLANK') })],
+      mongodb: [{
+        name: 'orders', database: 'shop', allow: ['find orders'], credentials: { uri: fromEnv('MONGO') },
+      }],
+      mcp: [{
+        name: 'far', url: 'https://mcp.example.com/mcp', login: 'token', allow: ['read_x'], credentials: { token: lineEnd },
+      }],
+    },
+  }));
+  const r = await run(w);
+  const got = lines(r.out).slice(1, -1);
+  assert.equal(got.length, 8, r.out);
+  for (const line of got) assert.match(line, /^\S+ \S+ FAIL (env|bash|the|[a-z]+:) /, line);
+  assert.equal(lines(r.out).at(-1), '0 of 8 targets OK, 0 warnings');
+  assert.equal(r.out.includes('MARK'), false);
+});
+
+test('validate: a closed output ends it without a trace', async () => {
+  const w = world({ default: { targets: { http: [http('a', { token: fromBash('echo x') }), http('b', { token: fromBash('echo y') })] } } });
+  const proc = fakeProcess();
+  let writes = 0;
+  // Once a write throws, once the stream says so by its event.
+  for (const fail of [() => { throw new Error('write EPIPE'); }, () => proc.stdout.emit('error', new Error('write EPIPE'))]) {
+    writes = 0;
+    proc.stdout.write = () => {
+      writes += 1;
+      fail();
+      return false;
+    };
+    assert.equal(await main(['validate'], w.env, { process: proc, vault: fakeVault() }), 1);
+    assert.equal(writes, 1);
+    assert.equal(proc.stdout.listenerCount('error'), 0);
+  }
+});
+
+test('validate: one bash line for a file and for a password runs once', async () => {
+  const w = world({ default: {} });
+  const count = path.join(w.base, 'count');
+  const source = fromBash(`echo run >> '${count}'; echo value`);
+  fs.writeFileSync(path.join(w.config, 'inventory.json'), JSON.stringify({
+    targets: { ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'], credentials: { identityFile: source, password: source } }] },
+  }));
+  assert.equal((await run(w)).code, 0);
+  assert.equal(fs.readFileSync(count, 'utf8'), 'run\n');
 });

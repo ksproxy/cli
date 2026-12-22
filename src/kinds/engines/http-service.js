@@ -160,6 +160,11 @@ export function httpServiceKind(spec) {
     tunnelChecksCertificate(target) {
       return new URL(target.baseUrl).protocol === 'https:';
     },
+    // What open would refuse in these values, before it connects anywhere, as its text, which names the source and never a
+    // value: for ksproxy validate.
+    valueProblem(target, secrets) {
+      return authProblem(engineAuth(target.auth), secrets);
+    },
     open(target, { secrets }) {
       const problem = authProblem(engineAuth(target.auth), secrets);
       return problem === null ? { ok: true, extras: {} } : { ok: false, error: problem };

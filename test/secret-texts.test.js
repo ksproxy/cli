@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { shownRef } from '../src/credentials.js';
+import { validateInventory } from '../src/inventory.js';
 import { notSetName } from '../src/secret-sources.js';
+import { serverMoved } from '../src/server-change.js';
 import { secretVarOf } from '../src/start-screen/index.js';
 import { readProjects } from '../src/web/data.js';
 import { jsonOf } from '../src/web/fields.js';
@@ -130,4 +133,44 @@ test('the JSON view names secret and env sources, and never the path of a file o
   const server = jsonOf(items.find((item) => item.name === 'm'), mcp);
   assert.deepEqual(server.env, { A: { from: 'secret', key: 'AK' }, E: '[hidden]' });
   assert.equal(JSON.stringify([command, web, server]).includes('MARK'), false);
+});
+
+test('a text of start names the key and the source, never a path or a line of bash', () => {
+  assert.equal(shownRef('password', 'WEB1_PASSWORD'), 'WEB1_PASSWORD');
+  assert.equal(shownRef('password', 'secret WEB1_PASSWORD'), 'credentials.password (secret WEB1_PASSWORD)');
+  assert.equal(shownRef('uri', 'env SHOP_URI'), 'credentials.uri (env SHOP_URI)');
+  assert.equal(shownRef('password', 'bash (password 2)'), 'credentials.password (bash)');
+  assert.equal(serverMoved({ uriEnv: 'secret SHOP_URI' }, 'db1:1', 'db2:1'), 'now connects to another server (credentials.uri (secret SHOP_URI) changed)');
+});
+
+test('a key that nothing was written for is named as a key of credentials', () => {
+  const orders = (more) => ({ targets: { mongodb: [{ name: 'orders', database: 'shop', allow: ['find orders'], ...more }] } });
+  assert.throws(() => validateInventory(orders({})), { message: 'mongodb "orders": credentials.uri is needed: { from, key }' });
+  assert.throws(() => validateInventory(orders({ uriEnv: 'a b' })), { message: /^mongodb "orders": uriEnv: must be / });
+});
+
+test('the web page lists the files of the tunnels, port forwards and new clusters that come from the store', () => {
+  const root = tempDir('ks-texts-');
+  const config = path.join(root, 'cfg');
+  fs.mkdirSync(config, { mode: 0o700 });
+  const secret = (key) => ({ from: 'secret', key });
+  fs.writeFileSync(path.join(config, 'inventory.json'), JSON.stringify({
+    portforwards: {
+      ssh: [{ name: 'pf', host: 'bastion2.example.com', to: 'db2.example.com:5432', localPort: 15432, credentials: { identityFile: secret('PFKEY') } }],
+      kubernetes: [{
+        name: 'pk', to: 'db.shop.svc:5432', localPort: 15433, credentials: { kubeconfig: secret('PKKUBE') },
+        tunnel: { host: 'bastion3.example.com', localPort: 16444, remote: '192.0.2.1:6443', credentials: { identityFile: secret('PKKEY') } },
+      }],
+    },
+    targets: {
+      redis: [{ name: 'cache', host: 'db1', allow: ['GET x'], tunnel: { host: 'bastion1.example.com', credentials: { identityFile: secret('TUNKEY') } } }],
+    },
+  }));
+  const { projects } = readProjects({ KSPROXY_CONFIG_DIR: config, KSPROXY_STATE_DIR: path.join(root, 'st') });
+  assert.equal(projects[0].error, null);
+  const watched = {
+    name: null, project: projects[0], items: itemsOf(projects[0]), tally: newTally(),
+  };
+  const { items } = secretsLineOf(watched, false, undefined);
+  assert.deepEqual(items.map((item) => [item.name, item.file]), [['PFKEY', true], ['PKKEY', true], ['PKKUBE', true], ['TUNKEY', true]]);
 });

@@ -688,6 +688,12 @@ export default {
     };
   },
   // A remote target: the variables of its login, then those of secretHeaders, each once.
+  // What open would refuse in these values, before it connects anywhere, as its text, which names the source and never a
+  // value: for ksproxy validate.
+  valueProblem(target, secrets) {
+    if (target.url === undefined) return null;
+    return authProblem(engineAuth(target), secrets) ?? secretHeadersProblem(target.secretHeaders, secrets);
+  },
   secrets(target) {
     if (target.url !== undefined) {
       const own = authSecrets(engineAuth(target));

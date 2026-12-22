@@ -1,3 +1,5 @@
+import { shownRef } from './credentials.js';
+
 // The server of a target whose connection comes from a string (uriEnv), on the kinds whose server is the host and port
 // of the string: postgres, mysql and redis. The string is read again at each reconnect, so it may name another server;
 // a kind never sees the old string, so start keeps the server of the last open that was left open on the slot of the
@@ -38,5 +40,5 @@ export function serverAddressOf(kind, t, address) {
 // target skipped at start, or one without a kept server) gives no line.
 export function serverMoved(t, before, now) {
   if (typeof before !== 'string' || typeof now !== 'string' || before === now) return null;
-  return `now connects to another server (${t.uriEnv} changed)`;
+  return `now connects to another server (${shownRef('uri', t.uriEnv)} changed)`;
 }

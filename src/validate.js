@@ -114,7 +114,10 @@ async function checkItem(item, { sources, refs, about }) {
   // ssh takes one line: start refuses another value at the login.
   const word = ref === undefined ? item.name : ref.source.from;
   const problem = item.ssh ? sshPasswordProblem(word, got.value) : null;
-  return problem === null ? { text: `${label}: ${sourceText(got, name)}` } : { error: `${label}: ${problem}` };
+  if (problem !== null) return { error: `${label}: ${problem}` };
+  // kubectl is not run here: only an open reads what a kubeconfig holds.
+  const later = label === 'kubeconfig' ? '; its content is checked at start' : '';
+  return { text: `${label}: ${sourceText(got, name)}${later}`, value: got.value };
 }
 
 // Runs ksproxy validate for the projects of plan: { projects }, or with --all-projects also everyProject: true. env is
@@ -135,7 +138,21 @@ export async function validate(plan, env, host) {
     reason ??= why;
     signals.fire();
   }]);
-  const write = (text) => proc.stdout.write(`${text}\n`);
+  // A closed output, such as a pipe to head, stops the run as a signal does.
+  let alive = true;
+  const closed = () => {
+    alive = false;
+    reason ??= 'output closed';
+    signals.fire();
+  };
+  const write = (text) => {
+    if (!alive) return;
+    try {
+      proc.stdout.write(`${text}\n`);
+    } catch {
+      closed();
+    }
+  };
   const line = (kind, name, status, message) => {
     if (status === 'FAIL') totals.failed += 1;
     if (status === 'WARN') totals.warnings += 1;
@@ -144,8 +161,9 @@ export async function validate(plan, env, host) {
     }, { ...logOptionsFor(proc.stdout, env), width: NO_CLIP, name }));
   };
 
-  // One line for one entry: FAIL with what is wrong, else WARN with the old fields, else OK with the sources.
-  const entry = async (kind, name, items, warnings, context) => {
+  // One line for one entry: FAIL with what is wrong, else WARN with the old fields, else OK with the sources. refuses
+  // gives what the kind would refuse in the values read, by the names that the target uses for them, or null.
+  const entry = async (kind, name, items, warnings, context, refuses = () => null) => {
     const results = [];
     for (const item of items) {
       if (stop.aborted) return false;
@@ -153,6 +171,11 @@ export async function validate(plan, env, host) {
     }
     if (stop.aborted) return false;
     const errors = results.flatMap((r) => (r.error === undefined ? [] : [r.error]));
+    if (errors.length === 0) {
+      const values = items.flatMap((item, i) => (results[i].value === undefined ? [] : [[item.name, results[i].value]]));
+      const refused = refuses(Object.fromEntries(values));
+      if (refused !== null) errors.push(refused);
+    }
     let status = 'OK';
     let message = results.map((r) => r.text).join('; ') || 'no credentials';
     if (errors.length > 0) {
@@ -199,6 +222,7 @@ export async function validate(plan, env, host) {
           [...itemsOf(kind.key, target), ...tunnel],
           oldFieldWarnings(inventory, kind.key, target.name),
           context(target.name),
+          (secrets) => kind.valueProblem?.(target, secrets, { tunnel: route !== null }) ?? null,
         );
         if (fine) totals.ok += 1;
       }
@@ -235,6 +259,7 @@ export async function validate(plan, env, host) {
   };
 
   for (const [name, handler] of handlers) proc.on(name, handler);
+  proc.stdout.on('error', closed);
   try {
     printer.setNames([{ name: several ? `${'x'.repeat(8)} inventory` : 'inventory' }]);
     const access = checkAccess(plan.projects, env, given);
@@ -262,6 +287,7 @@ export async function validate(plan, env, host) {
     return totals.failed === 0 ? 0 : 1;
   } finally {
     for (const [name, handler] of handlers) proc.off(name, handler);
+    proc.stdout.off('error', closed);
   }
 }
 

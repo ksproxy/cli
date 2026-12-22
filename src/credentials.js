@@ -65,6 +65,13 @@ export function secretNameOf(ref) {
 // Whether a reference stands for a plain user name of credentials, which is no secret.
 export const isPlainUser = (ref) => ref.startsWith('user (');
 
+// What a text calls the value of the key of credentials that stands in a field: the name of an old field as it is, else
+// the key with the source, never a path or the line of bash, such as credentials.password (secret WEB1_PASSWORD).
+export function shownRef(key, ref) {
+  if (!ref.includes(' ')) return ref;
+  return `credentials.${key} (${secretNameOf(ref) === null ? ref.slice(0, ref.indexOf(' ')) : ref})`;
+}
+
 // The references of one inventory. take gives for one entry of a kind (or for a reviewer, kind "reviewer"), at where,
 // { entry, restore, rename, warnings }: entry as the kind checks it, restore(checked) puts the references into what the
 // kind gave, rename(err) names the keys of credentials in a text of the kind's check in place of the fields, warnings
@@ -333,7 +340,9 @@ export function credentialRefs(commands = {}) {
 
     // The text of a refusal of the kind, with the keys of credentials in place of the fields that they filled.
     function rename(err) {
-      if (!touched || !(err instanceof InventoryError)) return err;
+      if (!(err instanceof InventoryError)) return err;
+      // An entry that wrote nothing for a key that it needs is told the key of credentials, not the old field.
+      if (!touched) return missing(err);
       const names = { ...renamed(), ...Object.fromEntries(used) };
       const words = Object.keys(names).sort((a, b) => b.length - a.length).map((word) => word.replaceAll('.', '\\.'));
       if (words.length === 0) return err;
@@ -345,6 +354,12 @@ export function credentialRefs(commands = {}) {
       // A key that was not given is needed, rather than a name that is not one.
       const named = text.replace(pattern, (word) => names[word]).replace(/^(credentials\.[A-Za-z]+): must be the name of an environment variable.*$/, '$1 is needed: { from, key }');
       return new InventoryError(`${head}${named}`);
+    }
+
+    function missing(err) {
+      const found = Object.entries(FIELD_KEYS[kind] ?? {}).find(([, field]) => raw[field] === undefined
+        && err.message.startsWith(`${where}: ${field}: must be the name of an environment variable`));
+      return found === undefined ? err : new InventoryError(`${where}: credentials.${found[0]} is needed: { from, key }`);
     }
 
     // The fields of the kind that a refusal may name though the entry did not give them.

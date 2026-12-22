@@ -1,4 +1,5 @@
 import { PROJECT_DEFAULT } from '../paths.js';
+import { isSecretRef } from '../secret-file.js';
 import { WORDS, inventoryOf, writtenOf } from './data.js';
 import { tunnelRoute } from '../inventory.js';
 import {
@@ -142,19 +143,24 @@ export function projectLineOf(w, own, targets) {
 // port forwards, used by the entries that go through it. Names and pairs only: never a host, a jump or a file.
 function routePasswords(inventory, items) {
   const found = [];
-  for (const item of items) {
-    const name = tunnelRoute(inventory, item.kind, item.name)?.passwordEnv;
-    if (name !== undefined) found.push({ name, kind: labelOf(item.kind), by: item.name });
-  }
+  // The saved password of a connection, and its files that come from a source.
+  const take = (way, kind, by) => {
+    if (way?.passwordEnv !== undefined) found.push({ name: way.passwordEnv, kind, by });
+    for (const name of [way?.identityFile, way?.kubeconfig].filter(isSecretRef)) {
+      found.push({
+        name, kind, by, whole: true,
+      });
+    }
+  };
+  for (const item of items) take(tunnelRoute(inventory, item.kind, item.name), labelOf(item.kind), item.name);
   const entries = forwardsOf(inventory);
-  for (const entry of entries) {
-    const name = tunnelRoute(inventory, FORWARD_KEY, entry.name)?.passwordEnv;
-    if (name !== undefined) found.push({ name, kind: PORT_KIND, by: entry.name });
-  }
+  for (const entry of entries) take(tunnelRoute(inventory, FORWARD_KEY, entry.name), PORT_KIND, entry.name);
   for (const cluster of newClusters(inventory)) {
-    const name = forwardCluster(inventory, cluster).tunnel?.passwordEnv;
-    if (name === undefined) continue;
-    for (const entry of entries.filter((e) => e.cluster === cluster)) found.push({ name, kind: PORT_KIND, by: entry.name });
+    const { kubeconfig, tunnel } = forwardCluster(inventory, cluster);
+    for (const entry of entries.filter((e) => e.cluster === cluster)) {
+      take(tunnel, PORT_KIND, entry.name);
+      take({ kubeconfig }, PORT_KIND, entry.name);
+    }
   }
   return found;
 }
@@ -189,9 +195,11 @@ export function secretsLineOf(w, own, told) {
   }
   const inventory = inventoryOf(w.project);
   if (inventory !== null) {
-    for (const { name: ref, kind, by } of routePasswords(inventory, w.items.values())) {
+    for (const {
+      name: ref, kind, by, whole,
+    } of routePasswords(inventory, w.items.values())) {
       const name = secretNameOf(ref);
-      if (name !== null) itemOf(name, ref).usedBy.push({ kind, name: by });
+      if (name !== null) itemOf(name, ref, whole).usedBy.push({ kind, name: by });
     }
   }
   for (const one of told ?? []) itemOf(one.name).told = one;

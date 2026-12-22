@@ -11,7 +11,7 @@ import { CAN_CHANGE, checkAccess, checkNamed } from './inventory-access.js';
 import {
   InventoryError, credentialVariables, loadInventory, oldFieldWarnings, referencesOf, sharedOldFieldWarnings, tunnelRoute,
 } from './inventory.js';
-import { secretNameOf } from './credentials.js';
+import { secretNameOf, shownRef } from './credentials.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
 import {
   clusterForwards, forwardsAgain, movedWarning, openMayAsk, placesThrough, routeAsks, routeMasters,
@@ -390,7 +390,7 @@ export function loginMemory({ tooOld = false } = {}) {
     problem(t, { reconnect = false } = {}) {
       if (t.passwordEnv === undefined) return null;
       if (tooOld) return OLD_SSH;
-      return !reconnect && failed.has(serverOf(t)) ? `not tried: an earlier login of ${failedBy.get(serverOf(t))} failed after it got ${t.passwordEnv}` : null;
+      return !reconnect && failed.has(serverOf(t)) ? `not tried: an earlier login of ${failedBy.get(serverOf(t))} failed after it got ${shownRef('password', t.passwordEnv)}` : null;
     },
     // A login of t that got its value and logged in: the value is right for that server.
     worked(t) {

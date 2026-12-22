@@ -451,6 +451,9 @@ export default {
   hiddenForms,
   // Through a tunnel mongosh gets a loopback port of start, and the connection string with its host list replaced.
   tunnelListener: true,
+  // What open would refuse in these values, before it connects anywhere, as its text, which names the source and never a
+  // value: for ksproxy validate.
+  valueProblem: uriProblem,
   tunnelTo: tunnelToMongo,
   // ksproxy check mongo NAME DOCUMENT: the words joined into one JSON document; text that is not JSON is passed on
   // as a string, which the reader refuses.

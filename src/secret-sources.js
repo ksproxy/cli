@@ -235,7 +235,8 @@ export function secretSources({
 
   function read(source, about, whole = false) {
     const name = ['secret', 'env'].includes(source.from) ? source.key : null;
-    const id = whole ? `file ${idOf(source)}` : idOf(source);
+    // Only a secret of a whole file is read in another way (no question), so only it has a result of its own.
+    const id = whole && source.from === 'secret' ? `file ${idOf(source)}` : idOf(source);
     return once(id, name, (entry) => readers[source.from](source, about, entry, whole));
   }
 

@@ -182,6 +182,11 @@ export function withUri(kind, checkHost) {
       const made = redisConnection(target, secrets, checkHost);
       return made.error === undefined ? kind.tunnelTo(made.target) : { error: made.error };
     },
+    // What open would refuse in these values, before it connects anywhere, as its text, which names the source and never a
+    // value: for ksproxy validate.
+    valueProblem(target, secrets) {
+      return redisConnection(target, secrets, checkHost).error ?? null;
+    },
     // The connection is made first, so that a target whose secrets do not make one is skipped and never remembered.
     open(target, ctx) {
       const inner = innerOf(target, ctx.secrets, checkHost);
