@@ -195,6 +195,68 @@ pub fn in_node_words(value: Value) -> Value {
     }
 }
 
+/// As `check`, for recorded calls that name folders under `/tmp`: they are replayed under the real `/tmp`, which is
+/// `/private/tmp` on macOS, and the name is put back in the answer, as the recorder does for names.
+pub fn check_in_real_tmp(
+    module: &str,
+    function: &str,
+    port: impl FnMut(&mut [Value]) -> Result<Value, Thrown>,
+) -> usize {
+    let real = std::fs::canonicalize("/tmp").map_or_else(|_| "/tmp".into(), |path| path.display().to_string());
+    check(module, function, replayed_under(&real, port))
+}
+
+// The folder `from` written `to`, where it stands as a folder: alone or before "/".
+fn renamed_text(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(from) {
+        let (before, found) = rest.split_at(at);
+        let after = found.split_at(from.len()).1;
+        let whole = after
+            .chars()
+            .next()
+            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        out.push_str(before);
+        out.push_str(if whole { to } else { from });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn renamed_folder(value: &Value, from: &str, to: &str) -> Value {
+    match value {
+        Value::String(text) => renamed_text(text, from, to).into(),
+        Value::Array(items) => items.iter().map(|item| renamed_folder(item, from, to)).collect(),
+        Value::Object(object) => {
+            let entries = object
+                .iter()
+                .map(|(key, value)| (key.clone(), renamed_folder(value, from, to)));
+            entries.collect::<serde_json::Map<_, _>>().into()
+        }
+        other => other.clone(),
+    }
+}
+
+fn replayed_under(
+    real: &str,
+    mut port: impl FnMut(&mut [Value]) -> Result<Value, Thrown>,
+) -> impl FnMut(&mut [Value]) -> Result<Value, Thrown> {
+    let real = real.to_owned();
+    move |args| {
+        // The port gets a copy: the arguments are compared with the recorded ones afterwards.
+        let mut moved: Vec<Value> = args.iter().map(|arg| renamed_folder(arg, "/tmp", &real)).collect();
+        match port(&mut moved) {
+            Ok(value) => Ok(renamed_folder(&value, &real, "/tmp")),
+            Err(thrown) => Err(Thrown {
+                message: renamed_text(&thrown.message, &real, "/tmp"),
+                ..thrown
+            }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -480,5 +542,26 @@ mod tests {
         let ours = json!({"reason": "took longer than 400 ms", "list": ["than 400 ms", 1], "n": null});
         let node = json!({"reason": "took longer than 100 ms", "list": ["than 100 ms", 1], "n": null});
         assert_eq!(js::stringify(&in_node_words(ours)), js::stringify(&node));
+    }
+
+    #[test]
+    fn a_recorded_tmp_is_replayed_in_the_real_one() {
+        let mut args = [json!({"cwd": "/tmp/x", "PATH": "/bin:/tmp/y", "tmp": "/tmp", "other": "/tmpfile"})];
+        let mut seen = Vec::new();
+        let mut port = replayed_under("/private/tmp", |args: &mut [Value]| {
+            seen.push(args[0].clone());
+            Ok(json!([args[0]["cwd"], "/private/tmp", "/private/var"]))
+        });
+        let got = port(&mut args).unwrap();
+        drop(port);
+        assert_eq!(
+            seen[0],
+            json!({"cwd": "/private/tmp/x", "PATH": "/bin:/private/tmp/y", "tmp": "/private/tmp", "other": "/tmpfile"})
+        );
+        assert_eq!(got, json!(["/tmp/x", "/tmp", "/private/var"]));
+        // The arguments that are compared afterwards are the recorded ones.
+        assert_eq!(args[0]["cwd"], "/tmp/x");
+        let mut port = replayed_under("/private/tmp", |_: &mut [Value]| Err("no /private/tmp/x".into()));
+        assert_eq!(port(&mut args), Err("no /tmp/x".into()));
     }
 }

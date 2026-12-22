@@ -68,26 +68,26 @@ fn the_functions_of_a_word_answer_as_node() {
 
 #[test]
 fn the_functions_of_a_folder_answer_as_node() {
-    answers::check(MODULE, "crossesPseudoFs", |a| Ok(crosses_pseudo_fs(text(&a[0])).into()));
-    answers::check(MODULE, "isPath", |a| Ok(is_path(text(&a[0]), text(&a[1])).into()));
-    answers::check(MODULE, "realish", |a| {
+    answers::check_in_real_tmp(MODULE, "crossesPseudoFs", |a| Ok(crosses_pseudo_fs(text(&a[0])).into()));
+    answers::check_in_real_tmp(MODULE, "isPath", |a| Ok(is_path(text(&a[0]), text(&a[1])).into()));
+    answers::check_in_real_tmp(MODULE, "realish", |a| {
         let platform = platform_of(a.get(2));
         Ok(realish(text(&a[0]), platform).map_or(Value::Null, Value::from))
     });
-    answers::check(MODULE, "cleanPath", |a| {
+    answers::check_in_real_tmp(MODULE, "cleanPath", |a| {
         let value = a[0].as_str().unwrap_or_default();
         Ok(clean_path(value, &strings(&a[1]), platform_of(a.get(2))).into())
     });
-    answers::check(MODULE, "guardedPaths", |a| {
+    answers::check_in_real_tmp(MODULE, "guardedPaths", |a| {
         Ok(guarded_paths(&object(&a[0]), text(&a[1]), platform_of(a.get(2))).into())
     });
-    answers::check(MODULE, "protectedPaths", |a| {
+    answers::check_in_real_tmp(MODULE, "protectedPaths", |a| {
         Ok(protected_paths(&object(&a[0]), &env_of(a.get(1)), platform_of(a.get(2)))?.into())
     });
-    answers::check(MODULE, "sessionProtected", |a| {
+    answers::check_in_real_tmp(MODULE, "sessionProtected", |a| {
         Ok(session_protected(&strings(&a[0]), &env_of(a.get(1)))?.into())
     });
-    answers::check(MODULE, "localFolderProblem", |a| {
+    answers::check_in_real_tmp(MODULE, "localFolderProblem", |a| {
         let env = env_of(a.get(1));
         let protected = a.get(2).map(strings).unwrap_or_default();
         let home = home_of(&env);
@@ -98,7 +98,7 @@ fn the_functions_of_a_folder_answer_as_node() {
 
 #[test]
 fn the_checks_of_a_value_answer_as_node() {
-    answers::check(MODULE, "localScope", |a| {
+    answers::check_in_real_tmp(MODULE, "localScope", |a| {
         let scope = local_scope(&object(&a[0]), &env_of(a.get(1)), platform_of(a.get(2))).unwrap();
         Ok(json!({
             "platform": scope.platform,
@@ -108,20 +108,20 @@ fn the_checks_of_a_value_answer_as_node() {
             "checked": collection("map", Vec::new()),
         }))
     });
-    answers::check(MODULE, "valueProblem", |a| {
+    answers::check_in_real_tmp(MODULE, "valueProblem", |a| {
         let (target, env) = (object(&a[1]), env_of(a.get(2)));
         let scope = local_scope(&target, &env, "linux").unwrap();
         let names = a.get(4).and_then(Value::as_bool).unwrap_or(true);
         Ok(problem_json(value_problem(text(&a[0]), &target, &scope, names)))
     });
-    answers::check(MODULE, "wildcardProblem", |a| {
+    answers::check_in_real_tmp(MODULE, "wildcardProblem", |a| {
         let (target, env) = (object(&a[1]), env_of(a.get(2)));
         let mut scope = local_scope(&target, &env, "linux").unwrap();
         let (star, rest) = (strings(&a[0]["star"]), strings(&a[0]["rest"]));
         let words = star.iter().chain(&rest).map(String::as_str);
         Ok(problem_json(wildcard_problem(words, &target, &mut scope)))
     });
-    answers::check(MODULE, "reviewProblem", |a| {
+    answers::check_in_real_tmp(MODULE, "reviewProblem", |a| {
         let (target, env) = (object(&a[1]), env_of(a.get(2)));
         let mut scope = local_scope(&target, &env, "linux").unwrap();
         Ok(problem_json(review_problem(&strings(&a[0]), &target, &mut scope)))

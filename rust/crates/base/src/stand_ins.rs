@@ -476,6 +476,15 @@ impl SecretFiles for StandInFiles {
         self.paths().iter().fold(text.to_owned(), hidden)
     }
 
+    fn remove_target(&self, target: &str) -> bool {
+        let own = format!("/private/{target}.");
+        self.placed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|made| !made.starts_with(&own));
+        true
+    }
+
     fn paths(&self) -> Vec<String> {
         self.placed.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
@@ -662,6 +671,16 @@ mod tests {
         assert_eq!(files.place(file).await, Ok("/private/web1.identityFile".to_owned()));
         assert_eq!(files.paths(), ["/private/web1.identityFile"]);
         assert_eq!(files.hide("at /private/web1.identityFile"), "at [secret]");
+        let other = PlaceFile {
+            target: "web10",
+            key: "identityFile",
+            value: "secret KEY",
+            secrets: &env,
+            stop: None,
+        };
+        files.place(other).await.unwrap();
+        assert!(files.remove_target("web1"));
+        assert_eq!(files.paths(), ["/private/web10.identityFile"]);
         let answer = CallAnswer {
             answer: crate::broker::Answer {
                 text: "done".into(),
