@@ -133,7 +133,7 @@ The inventory has a top-level key `secrets`, beside `targets` and `reviewers` an
 > The command gets the environment that `start` was started with, **without** the credential variables that its inventory names and that every other valid inventory file names. A file that cannot be read or is not a valid inventory is skipped, and names none. The same holds for `ksproxy doctor`, and for a keychain program (`security` or `secret-tool`) that `start`, `doctor` or `ksproxy secrets` runs for the store. For `ksproxy secrets set NAME` that program does not get `NAME` either, even when no inventory names it.
 
 > [!WARNING]
-> A command that is stopped, because it took too long or by Ctrl-C, is killed, but a program that it started itself may go on running. A command should end its own children.
+> A command that is stopped, because it took too long or by Ctrl-C, is killed, with the programs that it started. One that no longer belongs to the command, such as a service it put in the background, may go on running.
 
 A command that gives no value skips the target. The text says what happened and never shows the output of the command. For the key of a reviewer, the target still opens and the terminal warns `review is off: ` and the same text.
 

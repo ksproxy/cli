@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +72,21 @@ test('a command killed from outside names the signal', async () => {
   assert.deepEqual(await pending, { error: `${NAME}: the command failed (signal SIGKILL)` });
 });
 
+test('a command that is stopped ends with the programs that it started', { timeout: 20000 }, async () => {
+  const place = path.join(tempDir('ksp-secret-cmd-'), 'pid');
+  const script = `(trap "" TERM; exec sh -c 'echo $$ > "$0.part"; mv "$0.part" "$0"; exec sleep 300' ${place}) | cat`;
+  const controller = new AbortController();
+  const pending = runSecretCommand(NAME, ['sh', '-c', script], { env: base, signal: controller.signal });
+  await until(() => fs.existsSync(place));
+  const pid = Number(fs.readFileSync(place, 'utf8'));
+  controller.abort();
+  assert.deepEqual(await pending, { error: `${NAME}: the command failed (signal SIGKILL)` });
+  await until(() => {
+    const got = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+    return got === '' || got.startsWith('Z');
+  });
+});
+
 test('an abort of the signal stops the command', async () => {
   const pidFile = path.join(tempDir('ksp-secret-cmd-'), 'pid');
   const controller = new AbortController();
@@ -133,7 +149,7 @@ test('the command runs with the terminal, the limits and the program as given, w
   assert.equal(seen[0].file, 'op');
   assert.deepEqual(seen[0].args, ['read', 'op://shop/cloudflare/credential']);
   assert.deepEqual(seen[0].options, {
-    env, signal: controller.signal, timeoutMs: SECRET_COMMAND_MS, terminal: true, maxBytes: SECRET_MAX_BYTES + 2, stopAtLimit: true,
+    env, signal: controller.signal, timeoutMs: SECRET_COMMAND_MS, terminal: true, tree: true, maxBytes: SECRET_MAX_BYTES + 2, stopAtLimit: true,
   });
 });
 
@@ -185,7 +201,7 @@ test('the terminal is the default: terminal true gives the runner the options of
   assert.deepEqual(await runSecretCommand(NAME, command, { env, signal, runner }), { value: 'abc' });
   assert.deepEqual(await runSecretCommand(NAME, command, { env, signal, runner, terminal: true }), { value: 'abc' });
   const before = {
-    env, signal, timeoutMs: SECRET_COMMAND_MS, terminal: true, maxBytes: SECRET_MAX_BYTES + 2, stopAtLimit: true,
+    env, signal, timeoutMs: SECRET_COMMAND_MS, terminal: true, tree: true, maxBytes: SECRET_MAX_BYTES + 2, stopAtLimit: true,
   };
   assert.deepEqual(seen, [before, before]);
 });

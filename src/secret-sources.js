@@ -105,7 +105,7 @@ export function secretSources({
 
   // On the terminal, the command runs inside the terminal lock, as it may ask a question there; without it, outside
   // the lock, as it cannot ask. Its error text is given unchanged. After a stop was asked, also while it waited for the
-  // lock, it runs nothing and gives stopped. own holds env, and tree for a line of shell.
+  // lock, it runs nothing and gives stopped. own holds env.
   async function fromCommand(name, command, from, stopped, own = { env: commandEnv }) {
     const runIt = () => (signal?.aborted ? stopped : runSecretCommand(
       name,
@@ -194,7 +194,7 @@ export function secretSources({
     },
     async bash({ args }) {
       const env = Object.fromEntries(Object.entries(commandEnv).filter(([name]) => !BASH_SETTINGS.includes(name)));
-      return fromCommand('bash', ['bash', '-c', args], 'bash', { error: 'bash: stopped' }, { env, tree: true });
+      return fromCommand('bash', ['bash', '-c', args], 'bash', { error: 'bash: stopped' }, { env });
     },
   };
 
