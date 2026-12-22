@@ -50,7 +50,7 @@ pub fn basename(path: &str, ext: Option<&str>) -> String {
     let trimmed = path.trim_end_matches('/');
     let start = trimmed.rfind('/').map_or(0, |at| at + 1);
     let name = trimmed.get(start..).unwrap_or_default();
-    let Some(ext) = ext.filter(|ext| !ext.is_empty() && ext.len() <= path.len()) else {
+    let Some(ext) = ext.filter(|ext| !ext.is_empty() && crate::js::len(ext) <= crate::js::len(path)) else {
         return name.into();
     };
     if ext == path {
@@ -195,5 +195,14 @@ mod tests {
     fn a_path_of_the_process_is_under_its_folder() {
         assert_eq!(resolve(&["a"]), join(&[&cwd(), "a"]));
         assert_eq!(relative("a", "b"), "../b");
+    }
+
+    #[test]
+    fn basename_counts_units() {
+        let table = crate::js::parse(include_str!("../../tests/data/js-basename.json")).unwrap();
+        for row in table.as_array().unwrap() {
+            let [a, b, want] = [0, 1, 2].map(|i| row[i].as_str().unwrap());
+            assert_eq!(basename(a, Some(b)), want, "{a:?} {b:?}");
+        }
     }
 }

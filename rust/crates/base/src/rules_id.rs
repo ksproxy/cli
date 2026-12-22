@@ -21,7 +21,7 @@ pub fn canonical_json(value: &Value) -> String {
         Value::Array(items) => format!("[{}]", items.iter().map(canonical_json).collect::<Vec<_>>().join(",")),
         Value::Object(object) => {
             let mut entries: Vec<_> = object.iter().collect();
-            entries.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+            entries.sort_by(|(a, _), (b, _)| js::compare_units(a, b));
             let written = entries.iter().map(|(key, value)| {
                 format!(
                     "{}:{}",

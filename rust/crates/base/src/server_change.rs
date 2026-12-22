@@ -161,7 +161,8 @@ mod tests {
     // test/server-change.test.js: one spelling of a host, against what Node's URL gives
     #[test]
     fn a_host_is_written_as_node_writes_it() {
-        let table: Vec<(String, String)> = serde_json::from_str(include_str!("../tests/data/url-hosts.json")).unwrap();
+        let table = js::parse(include_str!("../tests/data/url-hosts.json")).unwrap();
+        let table: Vec<(String, String)> = serde_json::from_value(table).unwrap();
         for (host, want) in table {
             let got = server_address_of("postgres", Some("X"), || Some(format!("{host}:5432")));
             assert_eq!(got.unwrap(), format!("{want}:5432"), "{host:?}");

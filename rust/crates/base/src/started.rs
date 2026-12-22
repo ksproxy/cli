@@ -401,7 +401,7 @@ fn owner_lives(found: &Value) -> bool {
 // that is no list is removed; one of another version is left alone, and one of another mark too, until it is old.
 fn take_over(file: &str, pid: i32) -> Option<(String, Vec<Value>)> {
     let text = std::fs::read(file).ok()?;
-    let found: Value = serde_json::from_slice(&text).unwrap_or(Value::Null);
+    let found: Value = js::parse(&String::from_utf8_lossy(&text)).unwrap_or(Value::Null);
     let version = found.get("version");
     if version.is_some_and(|version| version.as_f64() != Some(VERSION as f64)) {
         return None;
@@ -641,7 +641,7 @@ mod tests {
     }
 
     fn read(env: &Env, name: &str) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(format!("{}/{name}", folder(env))).unwrap()).unwrap()
+        js::parse(&std::fs::read_to_string(format!("{}/{name}", folder(env))).unwrap()).unwrap()
     }
 
     fn me() -> i32 {
@@ -739,6 +739,14 @@ mod tests {
 
     fn ended(programs: &str) -> String {
         format!("ended {programs}")
+    }
+
+    #[test]
+    fn end_listed_without_a_list_answers_as_node() {
+        crate::answers::check("started", "endListed", |_| {
+            end_listed();
+            Ok(crate::answers::undefined())
+        });
     }
 
     // test/started.test.js: the list of this process
@@ -971,7 +979,7 @@ mod tests {
         let mut out = String::new();
         std::io::Read::read_to_string(leader.stdout.as_mut().unwrap(), &mut out).unwrap();
         leader.wait().unwrap();
-        let helper: i32 = out.trim().parse().unwrap();
+        let helper: i32 = out.trim_ascii().parse().unwrap();
         leftover(
             &env,
             &[json!({"pid": leader.id(), "startedAt": 0, "program": "sh", "group": true})],

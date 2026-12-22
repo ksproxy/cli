@@ -59,6 +59,7 @@ fn known(number: i32) -> Option<(&'static str, &'static str)> {
         libc::ENODEV => ("ENODEV", "no such device"),
         libc::ENOENT => ("ENOENT", "no such file or directory"),
         libc::ENOMEM => ("ENOMEM", "not enough memory"),
+        #[cfg(target_os = "linux")]
         libc::ENONET => ("ENONET", "machine is not on the network"),
         libc::ENOPROTOOPT => ("ENOPROTOOPT", "protocol not available"),
         libc::ENOSPC => ("ENOSPC", "no space left on device"),
@@ -85,11 +86,13 @@ fn known(number: i32) -> Option<(&'static str, &'static str)> {
         libc::ENXIO => ("ENXIO", "no such device or address"),
         libc::EMLINK => ("EMLINK", "too many links"),
         libc::EHOSTDOWN => ("EHOSTDOWN", "host is down"),
+        #[cfg(target_os = "linux")]
         libc::EREMOTEIO => ("EREMOTEIO", "remote I/O error"),
         libc::ENOTTY => ("ENOTTY", "inappropriate ioctl for device"),
         libc::EILSEQ => ("EILSEQ", "illegal byte sequence"),
         libc::ESOCKTNOSUPPORT => ("ESOCKTNOSUPPORT", "socket type not supported"),
         libc::ENODATA => ("ENODATA", "no data available"),
+        #[cfg(target_os = "linux")]
         libc::EUNATCH => ("EUNATCH", "protocol driver not attached"),
         libc::ENOEXEC => ("ENOEXEC", "exec format error"),
         _ => return None,

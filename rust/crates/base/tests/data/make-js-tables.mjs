@@ -78,3 +78,47 @@ out('js-errors.json', [...getSystemErrorMap()].filter(([n]) => n > -4000).map(([
 const values = [null, true, 0, -0, 1.5, 1e21, 1e-7, 123456789012345680000, 9007199254740993, '', 'a"b\\c\n\t\u0007\u007f é😀\u2028', [], {}, [1, [], {}, [null]],
   { b: 1, a: { c: [], d: {} }, 2: 'x', 1: 'y' }, { 'k"ey\n': [{ x: 1 }] }];
 out('js-json.json', values.map((v) => [JSON.stringify(v), JSON.stringify(v), JSON.stringify(v, null, 2)]));
+
+// Numbers whose shortest digits hold a tie, powers of two, and many random ones: [bits, String(x)].
+const more = [2 ** -25, 909214075574057.25, 5e-324, 2 ** 53, 2 ** 53 + 2];
+for (let k = -1074; k <= 1023; k += 1) more.push(2 ** k);
+for (let i = 0; i < 4000; i += 1) {
+  view.setBigUint64(0, next());
+  more.push(view.getFloat64(0));
+  more.push(Number(next() % 10000000000000000000n) / 2 ** Number(next() % 40n));
+}
+out('js-numbers-more.json', more.map((x) => [bits(x), String(x)]));
+
+// What JSON.parse reads, written again: one form of each number, Node's order of the keys, the last of two equal keys.
+const texts = ['1', '1.0', '1e0', '10e-1', '-0', '-0.0', '[1.5,2.50]', '5432.0', '9007199254740992', '9007199254740993',
+  '-9007199254740993', '12345678901234567890', '123456789012345678901234567890', '1e21', '1E+2', '1e-7', '1e-400',
+  '{"level":1.0}', '{"b":1,"2":{"z":1,"10":2,"9":3},"1":[{"y":1,"0":2}]}', '{"a":1,"b":2,"a":3}', '{"1":1,"a":2,"1":3}',
+  '{"__proto__":1,"constructor":2}', '"\\u0041\\ud83d\\ude00"', ' [ 1 , "x" , null , true , false , {} ] ', '{"a":0.1}'];
+out('js-parse.json', texts.map((t) => [t, JSON.stringify(JSON.parse(t))]));
+
+const encodedNames = ['é', 'éé', 'a/é', 'é/', 'xé', '€.ü', 'ü', '.ü', 'a/😀', '😀', 'a/x😀', '😀/', 'é.é/'];
+out('js-basename.json', encodedNames.flatMap((a) => encodedNames.map((b) => [a, b, posix.basename(a, b)])));
+
+// The marks of the general categories Mn and Me, as ranges.
+const ranges = (re) => {
+  const found = [];
+  for (let c = 0; c <= 0x10ffff; c += 1) {
+    if ((c >= 0xd800 && c <= 0xdfff) || !re.test(String.fromCodePoint(c))) continue;
+    if (found.length > 0 && found.at(-1)[1] === c - 1) found.at(-1)[1] = c;
+    else found.push([c, c]);
+  }
+  return found;
+};
+const [mn, me] = [ranges(/\p{Mn}/u), ranges(/\p{Me}/u)];
+out('js-marks.json', { mn, me });
+const rows = (list) => list.map(([a, b]) => `    (0x${a.toString(16)}, 0x${b.toString(16)}),`).join('\n');
+fs.writeFileSync(new URL('../../src/js/marks.rs', import.meta.url), `//! Written by tests/data/make-js-tables.mjs from Node ${process.version}: do not edit.\n
+#[rustfmt::skip]\npub(super) const NONSPACING: &[(u32, u32)] = &[\n${rows(mn)}\n];\n
+#[rustfmt::skip]\npub(super) const ENCLOSING: &[(u32, u32)] = &[\n${rows(me)}\n];\n`);
+
+const units = ['', 'a', ' a  b ', 'ab\t\ncd', '\u00a0x\ufeff', '   ', 'a😀b', '\uff01', '\u{1f600}', 'é', 'z', 'Z'];
+out('js-units.json', {
+  split: units.map((t) => [t, t.split(/\s+/)]),
+  pad: units.flatMap((t) => [['', 5], [' ', 5], ['ab', 6], ['😀', 4], ['x', 0], ['x', 1]].map(([f, n]) => [t, n, f, t.padStart(n, f).toWellFormed(), t.padEnd(n, f).toWellFormed()])),
+  sorted: [...units].sort(),
+});

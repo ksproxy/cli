@@ -2,6 +2,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Our copy of the regex engine is no member: it keeps its own settings.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.26.0"
@@ -30,5 +32,12 @@ ksp-web = { path = "crates/web" }
 
 flate2 = "1.1"
 libc = "0.2"
+regress = { path = "vendor/regress", default-features = false, features = ["std", "utf16", "prohibit-unsafe"] }
 serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"] }
 tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+
+# Without this a debug build runs into the time limit of 400 ms inside the engine.
+[profile.dev.package.regress]
+opt-level = 3
+
+# No profile sets `panic = "abort"`: the rule check catches a panic of the regex engine and then refuses the call.
