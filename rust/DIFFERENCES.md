@@ -23,7 +23,7 @@ An argument or a path that holds the byte 0 cannot be handed to a program. Node 
 
 ## JSON that Node reads and `js::parse` refuses
 
-- A number that no f64 holds. Example: `{"n":1e400}` is `Infinity` to Node; ksproxy in Rust says the text is not valid JSON.
+- A number that no f64 holds. Example: `{"n":1e400}` is `Infinity` to Node; ksproxy in Rust says the text is not valid JSON. So is such a number that a second equal key replaces: a request with `{"a":1e400,"a":1}` in its body is refused, where Node takes it and keeps only the 1.
 - 128 levels of arrays and objects, or more. Node reads far deeper and then refuses a call of more than 64 levels as too deep; a call of 128 levels or more is refused here as not valid JSON. The limit keeps any input from running ksproxy out of stack.
 
 ## The marks of Unicode
