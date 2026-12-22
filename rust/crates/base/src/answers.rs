@@ -16,6 +16,7 @@ pub struct Thrown {
 }
 
 impl Thrown {
+    /// An error with its short text.
     pub fn with_short(message: impl Into<String>, short: impl Into<String>) -> Self {
         Thrown {
             message: message.into(),
@@ -128,6 +129,7 @@ pub fn undefined() -> Value {
     json!({"$": "undefined"})
 }
 
+/// Whether a recorded value is `undefined`.
 pub fn is_undefined(value: &Value) -> bool {
     value["$"] == "undefined"
 }
@@ -379,9 +381,11 @@ mod tests {
 
     // The modules of the JavaScript that are ported, with the file whose tests name their functions. A session that
     // ports a module adds it here.
-    const PORTED: [(&str, &str); 17] = [
+    const PORTED: [(&str, &str); 19] = [
         ("audit.js sanitizeForTerminal", "text"),
-        ("checks.js checkKeys", "checks"),
+        ("checks.js", "checks"),
+        ("allowlist.js", "allowlist"),
+        ("block.js", "block"),
         ("kinds/ssh/login-texts.js", "login_texts"),
         ("kinds/ssh/password-login.js", "login_texts"),
         ("kinds/ssh/master.js knownHostsFiles", "checks"),
@@ -399,7 +403,16 @@ mod tests {
         ("text.js", "text"),
     ];
     // Recorded, ported, and not compared: each with the reason.
-    const NOT_COMPARED: [&str; 7] = [
+    const NOT_COMPARED: [&str; 14] = [
+        // The engine here has no fault with the flag `i`, so nothing is refused (the doc comment of allowlist).
+        "allowlist.js caseGroupProblem",
+        // They read a URL, and wait for the package `url`.
+        "checks.js addressFindings",
+        "checks.js addressHidden",
+        "checks.js addressWarnings",
+        "checks.js plainHttpWarnings",
+        "checks.js queryValues",
+        "checks.js shownAddress",
         // They wait for a sha256 package.
         "rules-id.js rulesId",
         "rules-id.js targetRulesId",
@@ -412,6 +425,16 @@ mod tests {
     ];
 
     // A reminder and no proof: the name is looked for anywhere in the file, in a comment too.
+    // The text of a module: its file and the files of its folder.
+    fn source_of(module: &str) -> String {
+        let mut text = std::fs::read_to_string(format!("{module}.rs")).unwrap_or_default();
+        for entry in std::fs::read_dir(module).into_iter().flatten().flatten() {
+            let path = entry.path().to_string_lossy().into_owned();
+            text += &source_of(path.strip_suffix(".rs").unwrap_or(&path));
+        }
+        text
+    }
+
     #[test]
     fn every_recorded_function_of_a_ported_module_is_compared() {
         let report =
@@ -424,7 +447,7 @@ mod tests {
             let Some((_, file)) = ported else {
                 continue;
             };
-            let source = std::fs::read_to_string(format!("{}/src/{file}.rs", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let source = source_of(&format!("{}/src/{file}", env!("CARGO_MANIFEST_DIR")));
             let named = source.contains(&format!("\"{function}\""));
             if counts["kept"].as_u64() > Some(0) && !named && !NOT_COMPARED.contains(&name.as_str()) {
                 missing.push(name.clone());

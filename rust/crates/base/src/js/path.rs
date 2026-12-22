@@ -81,6 +81,7 @@ pub fn extname(path: &str) -> String {
     }
 }
 
+/// Whether the path starts at the root.
 pub fn is_absolute(path: &str) -> bool {
     path.starts_with('/')
 }

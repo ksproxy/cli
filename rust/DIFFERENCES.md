@@ -45,3 +45,7 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
 - **More than 65,535 repeats in one rule** are refused in the same way. Node takes such a rule, and then it never matches.
 - **A match may take 400 ms,** in Node 100 ms, since this engine needs more time for a heavy pattern. The texts `took longer than 400 ms` say so. A pattern that is too slow in one of the two and not in the other is decided otherwise: an allow rule that is too slow matches nothing, a block rule that is too slow blocks. Example: 28 times `(?:-w1|[^a]+)` in a row on a command that it does not match.
 - **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26.
+
+## An address that Node cannot read, in the check for secrets
+
+A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text with a user part that `new URL` refuses for another reason counts as a secret in Rust and not in Node: a plain header with such a value is refused, or a description gets a warning.

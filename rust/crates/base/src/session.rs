@@ -8,12 +8,14 @@ use serde_json::Value;
 use std::io;
 use std::time::Duration;
 
+/// The file of the session.
 pub const SESSION_FILE: &str = "session.json";
 
 const PS_LIMIT: Duration = Duration::from_secs(2);
 // Two start times of one process differ by less than this.
 const START_MS: f64 = 5000.0;
 
+/// Writes the session file, mode 0600.
 pub fn write_session(dir: &str, session: &Value) -> Result<(), String> {
     ensure_dir(dir)?;
     let text = format!("{}\n", js::stringify_pretty(session));
@@ -180,6 +182,7 @@ pub fn live_session(dir: &str, live: impl Fn(&Value) -> bool) -> Option<Value> {
     read_session(dir).filter(|session| live(session))
 }
 
+/// Removes the session file.
 pub fn clear_session(dir: &str) -> io::Result<()> {
     match std::fs::remove_file(path::join(&[dir, SESSION_FILE])) {
         Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),

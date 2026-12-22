@@ -44,14 +44,17 @@ pub fn is_digit(c: char) -> bool {
     c.is_ascii_digit()
 }
 
+/// `text.trim()`.
 pub fn trim(text: &str) -> &str {
     text.trim_matches(is_space)
 }
 
+/// `text.trimStart()`.
 pub fn trim_start(text: &str) -> &str {
     text.trim_start_matches(is_space)
 }
 
+/// `text.trimEnd()`.
 pub fn trim_end(text: &str) -> &str {
     text.trim_end_matches(is_space)
 }
@@ -199,18 +202,22 @@ pub fn number(number: f64) -> Value {
 pub struct Units(Vec<u16>);
 
 impl Units {
+    /// The value with nothing set, or made from what is given.
     pub fn new(text: &str) -> Self {
         Units(text.encode_utf16().collect())
     }
 
+    /// `length`: the number of units.
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
+    /// Whether there is no unit.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
+    /// The unit at the index.
     pub fn at(&self, index: usize) -> Option<u16> {
         self.0.get(index).copied()
     }

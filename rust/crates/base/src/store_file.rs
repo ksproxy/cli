@@ -8,7 +8,9 @@ use std::os::unix::fs::OpenOptionsExt;
 pub const MAX_STORE_FILE_BYTES: usize = 1024 * 1024;
 /// The texts of the `VaultError` of a file that cannot be used.
 pub const UNREADABLE: &str = "the file cannot be read";
+/// The store file is no regular file.
 pub const NOT_REGULAR: &str = "the file is not a regular file";
+/// The store file is over the limit.
 pub const TOO_LARGE: &str = "the file is larger than 1 MiB";
 
 /// The bytes of a file of the store, or None when it is not there. Only a regular file is read, without waiting on a
