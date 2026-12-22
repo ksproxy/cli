@@ -91,6 +91,41 @@ impl Decided {
         self.ruled.is_allowed()
     }
 
+    /// The object that `decide` of the JavaScript gives, for the recorded answers.
+    pub fn to_json(&self) -> Value {
+        let Value::Object(mut out) = self.ruled.to_json() else {
+            return Value::Null;
+        };
+        // An allowed decision of ssh and local is built with the trace last.
+        let last = self.is_allowed().then(|| out.shift_remove("trace")).flatten();
+        let run = (!self.run.is_empty()).then(|| Value::from(self.run.clone()));
+        let text = |value: &Option<String>| value.clone().map(Value::from);
+        let (command, prefix) = (text(&self.command), text(&self.prefix));
+        let argv = self.argv.clone().map(Value::from);
+        let not_reviewed = text(&self.not_reviewed);
+        // ssh writes its prefix after the words of a refused call, and after the command of an allowed one.
+        let (before, after) = if self.is_allowed() {
+            (prefix, None)
+        } else {
+            (None, prefix)
+        };
+        let fields = [
+            ("command", command),
+            ("prefix", before),
+            ("run", run),
+            ("argv", argv),
+            ("notReviewed", not_reviewed),
+            ("prefix", after),
+            ("trace", last),
+        ];
+        for (key, value) in fields {
+            if let Some(value) = value {
+                out.insert(key.to_owned(), value);
+            }
+        }
+        out.into()
+    }
+
     /// The decision that the core makes after a reviewer approved the call: the rule is "review", the words are joined
     /// to the command, the prefix stays, and `run` and `not_reviewed` are gone.
     pub fn reviewed(&self) -> Decided {
@@ -1056,6 +1091,55 @@ mod tests {
             (before.argv, Some("rm x"), Some("sudo"))
         );
         assert!(after.not_reviewed.is_none() && after.run.is_empty());
+    }
+
+    // The order of the keys of the JavaScript, which the recorded answers are compared in.
+    #[test]
+    fn a_decision_is_written_as_the_javascript_writes_it() {
+        let trace = Some(allowlist::Trace::new("allow", Some(0), Vec::new()));
+        let allowed = Decided {
+            argv: Some(vec!["ls".into()]),
+            ..allowlist::Decision::Allowed {
+                rule: "ls".into(),
+                trace: trace.clone(),
+            }
+            .into()
+        };
+        let written = |decided: &Decided| crate::js::stringify(&decided.to_json());
+        assert_eq!(
+            written(&allowed),
+            r#"{"allowed":true,"rule":"ls","argv":["ls"],"trace":{"by":"allow","at":0,"marks":[]}}"#
+        );
+        let refused = allowlist::Refused {
+            reason: "r".into(),
+            short: "s".into(),
+            unmatched: true,
+            trace,
+            ..allowlist::Refused::default()
+        };
+        let refused = Decided {
+            argv: Some(vec!["rm".into()]),
+            not_reviewed: Some("n".into()),
+            ..allowlist::Decision::Refused(refused).into()
+        };
+        assert_eq!(
+            written(&refused),
+            r#"{"allowed":false,"reason":"r","short":"s","unmatched":true,"trace":{"by":"allow","at":0,"marks":[]},"argv":["rm"],"notReviewed":"n"}"#
+        );
+        let ssh = Decided {
+            command: Some("ls".into()),
+            prefix: Some("sudo".into()),
+            run: object(json!({"a": 1})),
+            ..allowlist::Decision::Allowed {
+                rule: "ls".into(),
+                trace: None,
+            }
+            .into()
+        };
+        assert_eq!(
+            written(&ssh),
+            r#"{"allowed":true,"rule":"ls","command":"ls","prefix":"sudo","run":{"a":1}}"#
+        );
     }
 
     #[test]

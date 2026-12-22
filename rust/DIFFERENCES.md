@@ -15,7 +15,7 @@ JavaScript text can hold half of a pair (`"\ud800"`); Rust text cannot, and `ser
 
 ## A local target without a folder
 
-A target whose `cwd` is missing or empty allows no word: `the argument a.txt points outside this target's folder`. Node takes the folder that ksproxy runs in for an empty `cwd`. The inventory never gives such a target.
+A target whose `cwd` is missing or empty is refused, by the folder rule (`folder cannot be resolved`) and for each word. Node refuses a missing `cwd` too, but judges the folder that ksproxy runs in for an empty one. The inventory never gives such a target.
 
 ## The words for a program that cannot be run with such an argument
 

@@ -244,8 +244,9 @@ pub fn local_folder_problem(cwd: &str, env: &Env, protected: &[String], platform
 }
 
 fn local_folder_problem_at(cwd: &str, env: &Env, protected: &[String], platform: &str, home: &str) -> Option<String> {
+    // "" is what a target without a folder gives, and would stand for the folder that ksproxy runs in.
     let real = match realish(cwd, platform) {
-        Some(real) if !crosses_pseudo_fs(cwd) => real,
+        Some(real) if !cwd.is_empty() && !crosses_pseudo_fs(cwd) => real,
         _ => return Some("folder cannot be resolved".into()),
     };
     if real.len() > MAX_FOLDER_BYTES {
