@@ -5,8 +5,11 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const NAME = '@example/tool';
+const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
 const PASSED = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGUSR2'];
 process.on('SIGUSR1', () => {});
 
@@ -15,16 +18,49 @@ function fail(text) {
   process.exitCode = 1;
 }
 
+// What repairs this install, told by the folder that this script is in.
+function repair() {
+  const here = fileURLToPath(import.meta.url);
+  // npx uses its folder again for the same words, whatever is missing in it.
+  const cached = here.match(/^.*\/_npx\/[0-9a-f]+(?=\/)/);
+  if (cached !== null) return `remove the folder ${cached[0]} and run npx again`;
+  if (here.includes('/node_modules/.pnpm/') || here.includes('/yarn/')) return `install ${NAME} again with its optional packages`;
+  if (here.includes(`/lib/node_modules/${NAME}/`)) return `run npm install -g ${NAME}`;
+  return `run npm install --include=optional ${NAME} in this project`;
+}
+
 function programFile() {
   const platform = `${process.platform}-${process.arch}`;
-  try {
-    const file = createRequire(import.meta.url).resolve(`${NAME}-${platform}/bin/ksproxy`);
-    fs.accessSync(file, fs.constants.X_OK);
-    return file;
-  } catch {
-    fail(`the program file for ${platform} is missing: run npm install -g ${NAME} without --omit=optional, or use install.sh`);
+  if (!PLATFORMS.includes(platform)) {
+    fail(`no program file for ${platform}: there is one for ${PLATFORMS.slice(0, -1).join(', ')} and ${PLATFORMS.at(-1)} only`);
     return undefined;
   }
+  const load = createRequire(import.meta.url);
+  let manifest;
+  let file;
+  try {
+    const where = load.resolve(`${NAME}-${platform}/package.json`);
+    manifest = load(where);
+    file = path.join(path.dirname(where), 'bin', 'ksproxy');
+  } catch {
+    // Not installed: said below.
+  }
+  if (file === undefined || !fs.existsSync(file)) {
+    fail(`the program file for ${platform} is missing: ${repair()}, or use install.sh`);
+    return undefined;
+  }
+  const { version } = load('../package.json');
+  if (manifest.version !== version) {
+    fail(`${NAME}-${platform} is version ${manifest.version} and ${NAME} is ${version}: ${repair()}, or use install.sh`);
+    return undefined;
+  }
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+  } catch {
+    fail(`cannot run ${file}: it has no run permission, or its disk is mounted noexec`);
+    return undefined;
+  }
+  return file;
 }
 
 function asChild(file, args) {

@@ -15,7 +15,12 @@ const packed = path.resolve(positionals[0]);
 const PLATFORM = `${process.platform}-${process.arch}`;
 const PACKAGE = '@example/tool@1.0.0';
 const NO_EXECVE = '--import=data:text/javascript,process.execve=undefined';
-const MISSING = `ksptrial: the program file for ${PLATFORM} is missing: run npm install -g @example/tool without --omit=optional, or use install.sh\n`;
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// The line of the launcher for a platform package that is not there, with what repairs that kind of install.
+const missingLine = (repair) => new RegExp(`^ksptrial: the program file for ${PLATFORM} is missing: ${repair}, or use install\\.sh$`, 'm');
+const IN_NPX = missingLine('remove the folder (.+/_npx/[0-9a-f]+) and run npx again');
+const IN_GLOBAL = missingLine(escape('run npm install -g @example/tool'));
+const IN_PROJECT = missingLine(escape('run npm install --include=optional @example/tool in this project'));
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ksptrial-try-')));
 const work = path.join(dir, 'work');
 fs.mkdirSync(work);
@@ -136,13 +141,23 @@ async function check(way, command, env, { direct }) {
   });
 }
 
-function missing(way, command, env) {
+// The installed program must end with exit code 1, say nothing on standard output, and give the line on standard error.
+function refuses(way, command, env, line) {
   const [first, ...rest] = command;
   const got = run(first, [...rest, '--version'], env);
-  assert.equal(got.status, 1, `${way}: ${got.stderr}`);
-  assert.ok(got.stderr.includes(MISSING), `${way}: ${got.stderr}`);
+  assert.equal(got.status, 1, `${way}: ${got.stdout}${got.stderr}`);
+  assert.match(got.stderr, line, way);
   assert.equal(got.stdout, '', way);
-  note(way, { exit: 1, message: 'as section 8 says' });
+  const said = got.stderr.match(line);
+  note(way, { exit: 1, line: said[0].replaceAll(dir, 'TMP') });
+  return said;
+}
+
+function works(way, command, env) {
+  const [first, ...rest] = command;
+  const got = run(first, [...rest, '--version'], env);
+  assert.equal(got.stdout, '1.0.0\n', `${way}: ${got.stderr}`);
+  note(way, { repaired: true });
 }
 
 function install(prefix, cache, ...flags) {
@@ -151,11 +166,22 @@ function install(prefix, cache, ...flags) {
   return path.join(dir, prefix, 'bin', 'ksptrial');
 }
 
+const packageOf = (prefix, ...parts) => path.join(dir, prefix, 'lib', 'node_modules', '@example', 'tool', ...parts);
+const platformOf = (prefix, ...parts) => packageOf(prefix, 'node_modules', '@example', `tool-${PLATFORM}`, ...parts);
 const launcherOf = (prefix) => path.join(dir, prefix, 'lib', 'node_modules', '@example', 'tool', 'bin', 'ksproxy.js');
 const npx = (...flags) => ['npx', '--yes', ...flags, PACKAGE];
 
 try {
   note('tools', { platform: PLATFORM, node: process.version, npm: run('npm', ['--version'], envFor('c0')).stdout.trim(), execve: typeof process.execve });
+  const repository = JSON.parse(fs.readFileSync(path.join(HERE, '..', '..', '..', 'package.json'), 'utf8')).repository;
+  for (const { manifest } of JSON.parse(fs.readFileSync(path.join(packed, 'packages.json'), 'utf8'))) {
+    const main = manifest.name === '@example/tool';
+    assert.deepEqual(manifest.repository, repository, manifest.name);
+    assert.deepEqual(manifest.publishConfig, { access: 'public' }, manifest.name);
+    assert.equal(manifest.preferUnplugged, main ? undefined : true, manifest.name);
+    if (main) assert.deepEqual(manifest.cpu, ['arm64', 'x64']);
+  }
+  note('manifests', { repository: 'ok', access: 'public', cpu: 'ok', preferUnplugged: 'ok' });
   const bin = install('global', 'c1');
   await check('npm install -g', [bin], envFor('c1'), { direct: true });
   const old = [process.execPath, '--disable-sigusr1', launcherOf('global'), ];
@@ -176,24 +202,55 @@ try {
   await check('npx --ignore-scripts', npx('--ignore-scripts'), envFor('c4'), { direct: false });
   // npm does not leave out optional packages of a global install, so this is what it does, not the message.
   await check('npm install -g --omit=optional', [install('omit', 'c5', '--omit=optional')], envFor('c5'), { direct: true });
-  missing('npx --omit=optional', npx('--omit=optional'), envFor('c6'));
+  const npxCache = envFor('c6');
+  const [, folder] = refuses('npx --omit=optional', npx('--omit=optional'), npxCache, IN_NPX);
+  refuses('npx again, from the same cache', npx(), npxCache, IN_NPX);
+  fs.rmSync(folder, { recursive: true });
+  works('npx after the folder is removed', npx(), npxCache);
+
   const local = path.join(dir, 'local');
   fs.mkdirSync(local);
   fs.writeFileSync(path.join(local, 'package.json'), '{"name":"try","private":true}\n');
-  const installed = spawnSync('npm', ['install', '--omit=optional', PACKAGE], { cwd: local, env: envFor('c9'), encoding: 'utf8' });
-  assert.equal(installed.status, 0, installed.stderr);
+  const inLocal = (...args) => spawnSync('npm', args, { cwd: local, env: envFor('c9'), encoding: 'utf8' });
+  assert.equal(inLocal('install', '--omit=optional', PACKAGE).status, 0);
   const localLauncher = path.join(local, 'node_modules', '@example', 'tool', 'bin', 'ksproxy.js');
-  missing('npm install --omit=optional in a project', [path.join(local, 'node_modules', '.bin', 'ksptrial')], envFor('c9'));
-  missing('npm install --omit=optional in a project, old agent line', [process.execPath, '--disable-sigusr1', localLauncher], envFor('c9'));
-  const without = install('gone', 'c10');
-  fs.rmSync(path.join(dir, 'gone', 'lib', 'node_modules', '@example', 'tool', 'node_modules', '@example', `tool-${PLATFORM}`), { recursive: true });
-  missing('npm install -g, platform package removed afterwards', [without], envFor('c10'));
+  const localBin = [path.join(local, 'node_modules', '.bin', 'ksptrial')];
+  refuses('npm install --omit=optional in a project', localBin, envFor('c9'), IN_PROJECT);
+  refuses('npm install --omit=optional in a project, old agent line', [process.execPath, '--disable-sigusr1', localLauncher], envFor('c9'), IN_PROJECT);
+  const repaired = inLocal('install', '--include=optional', '@example/tool');
+  assert.equal(repaired.status, 0, repaired.stderr);
+  works('the project after npm install --include=optional', localBin, envFor('c9'));
 
-  // A program file that is there and cannot run: what the launcher says then.
-  const program = path.join(dir, 'global', 'lib', 'node_modules', '@example', 'tool', 'node_modules', '@example', `tool-${PLATFORM}`, 'bin', 'ksproxy');
-  fs.writeFileSync(program, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 0, 0, 0]));
-  const broken = run(bin, ['--version'], envFor('c1'));
-  note('a program file that cannot run', { exit: broken.status, signal: broken.signal, stderr: broken.stderr.replaceAll(dir, 'TMP').split('\n').filter(Boolean).slice(0, 3) });
+  const gone = install('gone', 'c10');
+  fs.rmSync(platformOf('gone'), { recursive: true });
+  refuses('npm install -g, platform package removed afterwards', [gone], envFor('c10'), IN_GLOBAL);
+  install('gone', 'c10');
+  works('the global install after npm install -g', [gone], envFor('c10'));
+
+  const other = install('other', 'c11');
+  const manifest = JSON.parse(fs.readFileSync(platformOf('other', 'package.json'), 'utf8'));
+  fs.writeFileSync(platformOf('other', 'package.json'), JSON.stringify({ ...manifest, version: '0.9.0' }));
+  refuses('a platform package of another version', [other], envFor('c11'),
+    new RegExp(`^ksptrial: @example/tool-${PLATFORM} is version 0\\.9\\.0 and @example/tool is 1\\.0\\.0: run npm install -g @example/tool, or use install\\.sh$`, 'm'));
+  install('other', 'c11');
+  works('the other version after npm install -g', [other], envFor('c11'));
+
+  const bits = install('bits', 'c12');
+  fs.chmodSync(platformOf('bits', 'bin', 'ksproxy'), 0o644);
+  refuses('a program file without the run bit', [bits], envFor('c12'),
+    new RegExp(`^ksptrial: cannot run ${escape(platformOf('bits', 'bin', 'ksproxy'))}: it has no run permission, or its disk is mounted noexec$`, 'm'));
+
+  const unknown = `Object.defineProperty(process,'arch',{value:'riscv64'})`;
+  refuses('another processor', [bin], { ...envFor('c1'), NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(unknown)}` },
+    new RegExp(`^ksptrial: no program file for ${process.platform}-riscv64: there is one for darwin-arm64, darwin-x64, linux-arm64 and linux-x64 only$`, 'm'));
+
+  // A program file that is there and cannot run: what the launcher says then. Cut at 8 bytes and at 1 MB.
+  for (const [prefix, cache, size] of [['cut8', 'c13', 8], ['cut1m', 'c14', 1000000]]) {
+    const cut = install(prefix, cache);
+    fs.truncateSync(platformOf(prefix, 'bin', 'ksproxy'), size);
+    const broken = run(cut, ['--version'], envFor(cache));
+    note(`a program file cut to ${size} bytes`, { exit: broken.status, signal: broken.signal, stderr: broken.stderr.replaceAll(dir, 'TMP').split('\n').filter(Boolean).slice(0, 3) });
+  }
 
   if (values.pnpm) {
     const project = path.join(dir, 'pnpm');

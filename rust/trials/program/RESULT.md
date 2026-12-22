@@ -11,6 +11,7 @@ Show that a Rust program can be built for the four platforms and installed with 
 ## Run
 
 - Workflow `rust-npm`, run `51081025648` (commit `097bd8d`) and run `51087452327` (commit `153079c`). Three platforms passed in both. Both times the `aarch64-apple-darwin` job ended after 15 minutes without a machine ("The job was not acquired by Runner"), so "pack all four" was skipped and both runs show as failed. The failed jobs of run `51087452327` were then run again (attempt 2, 15:16 UTC): no machine again.
+- Then a review asked for corrections (launcher, packing, this file). They are tested in the container with Node 24 and 26; the next run on GitHub is not in this file yet.
 - In the container first: Linux x64, Node 24.24.0 and 26.15.1, pnpm 10.28.0, yarn 1.22.22.
 - The program: `tokio`, `hyper`, `rustls`, `serde_json`, `libc` (48 crates on Linux x64, `Cargo.lock` committed). `fetch https://example.com` answered 200 on every platform that ran.
 
@@ -49,6 +50,24 @@ Served by `registry.mjs`, about 30 lines of this trial, so no registry package w
 - **Note 2.** npm 10 and 11 install optional packages of a global install even with `--omit=optional`. So the message cannot show there, and nothing is broken.
 - **Without `process.execve`** (made by removing the function): one `node` process stays, SIGTERM and the exit code are passed on. Node 24 and 26 both have the function.
 
+### What the launcher says (tested in the container after the review, Linux x64)
+
+Each ends with exit code 1. Each repair named here was run and worked.
+
+| Cause | It says |
+| --- | --- |
+| system or processor without a program file | the name of it, and the four that have one |
+| package missing, `npx` | remove the folder `.../_npx/HASH` and run `npx` again |
+| package missing, `npm install -g` | run `npm install -g @example/tool` |
+| package missing, project | run `npm install --include=optional @example/tool` in this project |
+| package missing, pnpm or yarn | install it again with its optional packages (not tested) |
+| platform package of another version | both versions, and the repair |
+| no run permission or `noexec` | the path of the file (`noexec` itself not tried) |
+
+`npx NAME@latest` is **not** a repair: when the broken run used the same words, `npx` used its cached folder again.
+
+`pack.mjs` now writes `cpu` on the main package, `repository` and public access on all five, and `preferUnplugged` on the platform packages (for Yarn 2 and later, not tried).
+
 ### pnpm and yarn (container, Linux x64, Node 24)
 
 | Way | Result |
@@ -56,15 +75,21 @@ Served by `registry.mjs`, about 30 lines of this trial, so no registry package w
 | `pnpm add` in a project, `pnpm dlx` | ok; `dlx` keeps a `node` process, as `npx` does |
 | `yarn add` in a project (1.22.22) | ok |
 | `yarn` 2 or later, with corepack | not tried: this session's network refuses `repo.yarnpkg.com` |
-| `pnpm add -g`, `yarn global add` | not tried |
+| `pnpm add -g`, `yarn global add` | work (tried by hand, before an update). The launcher path of `pnpm -g` holds the version: an agent line with that path keeps running the old one after an update, as today |
 
 ## Found on the way
 
 1. **`ring` or `aws-lc-rs`.** `rustls` uses `aws-lc-rs` unless told otherwise. It did not link for Linux musl without a musl C compiler (`musl-tools`), which I did not install. The trial builds with `ring` and the normal `gcc`. `rustls` 0.23.49 marks `ring` as deprecated: no post-quantum key exchange. `aws-lc-rs` built on Intel macOS: 4,232,972 bytes (about 2 MB more), 163 to 210 s for the whole build.
 2. **`ring` with `gcc` for musl** compiles C against the glibc headers. It linked and ran here, but a release build should use a musl compiler.
-3. **Signals come through from Node.** The launcher is started with `--disable-sigusr1`, so the program starts with SIGUSR1 blocked and SIGXFSZ ignored. The Rust program must reset both at its start, or the programs it starts may inherit them.
-4. **A program file that cannot run** (cut off, wrong machine) makes `process.execve` end Node with a stack trace (abort on Node 24, exit 1 on Node 26), without a ksproxy message.
+3. **Signals come through from Node.** The launcher is started with `--disable-sigusr1`, so the program starts with SIGUSR1 blocked, and with SIGXFSZ and SIGPIPE ignored (SIGPIPE also because Rust itself ignores it). The Rust program must set these right at its start, or the programs it starts may inherit them.
+4. **A broken program file gets no ksproxy message.** Cut to 8 bytes: `process.execve` ends Node with a stack trace (abort on Node 24, exit 1 on Node 26). Cut to 1 MB: exit 139 (crash) with no text at all.
 5. **Artifacts may lose the run bit.** `upload-artifact` says it does not keep file modes, so `pack.mjs` sets `755` again. Not seen here: the job that downloads the files never ran.
+
+## Notes for the real build
+
+- **A platform package that is not on npm yet:** npm installs the main package without a word, and `npx` then stays broken from its cache. So the release workflow must not publish the main package until all four can be downloaded, and it must check "already on npm" for each package.
+- **`mcp-template` prints Node's path and the script path** (`src/cli.js:814`, `src/start.js:2243`). The launcher must tell the Rust program both.
+- **Licences of `aws-lc-rs`** (by AWS): `aws-lc-rs` 1.20.0 is `ISC AND (Apache-2.0 OR ISC)`; `aws-lc-sys` 0.48.0 is `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)`.
 
 ## Packages beyond the plan's list
 
@@ -79,10 +104,12 @@ Served by `registry.mjs`, about 30 lines of this trial, so no registry package w
 2. **SIGTERM under `npx`.** Proposal: leave it. It is npm's doing and the same today; agents close standard input when they stop.
 3. **`--omit=optional` on a global install.** Proposal: change the text of section 8 of the plan: the message shows for `npx`, project installs and other systems.
 4. **Licences of the crates.** MIT, Apache and BSD ask that their texts go with the program. Proposal: the release workflow writes them into each platform package and `.tar.gz` (for example with `cargo-about`, a build tool to be looked up and approved).
-5. **A broken program file.** Proposal: leave it; a package that npm verified is not cut off.
+5. **A broken program file.** Proposal: leave it; npm verifies what it downloads, so it takes a later damage.
 
 6. **Apple silicon.** Three tries on 2026-12-22 between 14:22 and 15:31 UTC got no machine; no further run was started. Proposal: run the failed jobs of run `51087452327` again on another day, before gate 0.
 
+7. **Other Linux processors** (armv7, riscv64) can run ksproxy today with Node, and lose that: there is no program file for them. Is that acceptable? Proposal: yes, and add one when someone asks.
+
 ## Not tried
 
-Apple silicon (build, signature, installs). Packing the four real files together (only one real file with three stand-ins). An older Linux system. The release workflow itself (publish order, waiting for npm), `install.sh` with a Rust file, a real registry, macOS Gatekeeper on a file downloaded with a browser, older macOS versions, `yarn` 2 or later.
+A `noexec` disk, the repair text of pnpm and yarn, Yarn 2 and later with `preferUnplugged`. Apple silicon (build, signature, installs). Packing the four real files together (only one real file with three stand-ins). An older Linux system. The release workflow itself (publish order, waiting for npm), `install.sh` with a Rust file, a real registry, macOS Gatekeeper on a file downloaded with a browser, older macOS versions, `yarn` 2 or later.

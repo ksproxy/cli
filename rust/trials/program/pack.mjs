@@ -11,7 +11,10 @@ import { parseArgs } from 'node:util';
 export const NAME = '@example/tool';
 export const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const LICENSE = path.resolve(HERE, '..', '..', '..', 'LICENSE');
+const ROOT = path.resolve(HERE, '..', '..', '..');
+const LICENSE = path.join(ROOT, 'LICENSE');
+const { repository } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const PUBLISHED = { license: 'MIT', repository, publishConfig: { access: 'public' } };
 
 const { values } = parseArgs({
   options: { out: { type: 'string' }, binary: { type: 'string', multiple: true, default: [] }, stubs: { type: 'boolean' }, version: { type: 'string', default: '1.0.0' } },
@@ -41,7 +44,8 @@ for (const platform of PLATFORMS) {
   // An upload and download of an artifact on GitHub loses this bit.
   fs.chmodSync(program, 0o755);
   const [system, cpu] = platform.split('-');
-  pack(folder, { name: `${NAME}-${platform}`, version, license: 'MIT', os: [system], cpu: [cpu], files: ['bin'] });
+  // preferUnplugged: Yarn 2 and later keep a package in its zip file, where no program can run.
+  pack(folder, { name: `${NAME}-${platform}`, version, ...PUBLISHED, os: [system], cpu: [cpu], files: ['bin'], preferUnplugged: true });
 }
 
 const main = path.join(out, 'main');
@@ -51,12 +55,13 @@ fs.chmodSync(path.join(main, 'bin', 'ksproxy.js'), 0o755);
 pack(main, {
   name: NAME,
   version,
-  license: 'MIT',
+  ...PUBLISHED,
   type: 'module',
   bin: { ksptrial: 'bin/ksproxy.js' },
   files: ['bin'],
   engines: { node: '>=24' },
   os: ['darwin', 'linux'],
+  cpu: ['arm64', 'x64'],
   optionalDependencies: Object.fromEntries(PLATFORMS.map((platform) => [`${NAME}-${platform}`, version])),
 });
 fs.writeFileSync(path.join(out, 'packages.json'), `${JSON.stringify(packed, null, 2)}\n`);
