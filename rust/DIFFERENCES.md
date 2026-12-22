@@ -84,3 +84,6 @@ A target that no inventory gives is refused here where Node goes on with what it
 
 - `allow` that is not `"any"` and not a list of texts: every call is refused. Node walks what is there. Example: `"allow": ["GET *", 5]` lets Node run `GET k`; `"allow": "G"` is read letter by letter.
 - A `host` that is no text, a `port` or `db` that is no whole number in range: nothing is sent. Node can send a command all the same, such as `SELECT null` for `"db": null`.
+## A `decide` that throws
+
+Where `decide` of a kind throws, as on a session file that was edited, Node gives the agent `internal error: ...` for a kind that is not brokered and writes no line in the log. Rust refuses the call, with a line in the log. This holds for every kind.
