@@ -870,7 +870,7 @@ pub struct InventoryError(pub String);
 pub type Checked<T> = Result<T, InventoryError>;
 ```
 
-`stand_ins` has for the tests of one part: `kinds()` (names, tools and log texts of the 14 kinds), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`.
+`stand_ins` has for the tests of one part: `kinds()` (the 14 kinds with their real names, tools and log texts, and nothing else: each other function says as little as it can, and `local` is not the whole kind), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`.
 
 ## The tests of a part
 
@@ -882,6 +882,21 @@ pub type Checked<T> = Result<T, InventoryError>;
 - **An async function** of the trait: `#[tokio::test]` (`tokio` is a dependency of each part).
 - **Random tests** go in `tests/` with their data as `.gz` (`flate2` is a dev-dependency of each part), as `crates/base/tests/rules_random.rs` does.
 - **Broken targets:** every kind makes a random test of `decide`, `record` and the rest with targets made from raw JSON: each field missing, and of each wrong type. None may allow what a whole target refuses.
+
+- **What `ksp-base` tests already** (the shared functions of `folder.js`, `checks.js`, `allowlist.js`, the engines and so on): read [CASES.md](crates/base/CASES.md), [CASES-engines.md](crates/base/CASES-engines.md) and [CASES-rules.md](crates/base/CASES-rules.md) before you write a case again.
+- **The calls of the JavaScript tests, played again:** `crates/local/tests/cases/record.sh` records every call that a JavaScript test makes to its kind, with its folder, into `calls.jsonl`, and `crates/local/tests/replay.rs` plays it again. It is the way for every kind. It comes with the branch `rust-local`; until that is merged: `git show origin/rust-local:rust/crates/local/tests/cases/record.sh`.
+- **Coverage** with what rustup has (no `cargo-llvm-cov` here), from `rust/`, with `PART` the part. Programs that a test starts without the environment leave `default_*.profraw` files; the last line removes them.
+
+```bash
+rustup component add llvm-tools-preview
+export CARGO_TARGET_DIR=/var/tmp/ksp-cov RUSTFLAGS="-C instrument-coverage" LLVM_PROFILE_FILE="/var/tmp/ksp-cov/raw/%p-%m.profraw"
+cargo test -p ksp-PART
+B=$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin
+$B/llvm-profdata merge -sparse /var/tmp/ksp-cov/raw/*.profraw -o /var/tmp/ksp-cov/all.profdata
+objects=$(cargo test -p ksp-PART --no-run --message-format=json | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | sed 's/^/-object /')
+$B/llvm-cov report $objects -instr-profile=/var/tmp/ksp-cov/all.profdata -ignore-filename-regex='vendor/|\.cargo|/rustc/|/tests|crates/base/'
+rm -f crates/*/default_*.profraw default_*.profraw
+```
 
 ## What the shared functions do with a broken target
 
@@ -968,7 +983,7 @@ pub struct Trace {
 ## Not there yet
 
 - The engines that are not in yet: the HTTP client over a stream (`send`), `validateBaseUrl` (the package `url`), br and zstd replies.
-- Waiting for a package: `rules_id::rules_id` (sha256), `trust` (reading a certificate), what reads a URL (`checkServiceUrl`, `plainHttpWarnings`, the findings of an address).
+- Waiting for a package: `rules_id::rules_id` (sha256), the certificates of `trust`, what reads a URL (`checkServiceUrl`, `plainHttpWarnings`, the findings of an address).
 - The tunnel engine and the port forwards of a cluster are not behind a trait of their own: `ssh` has the engine, `start` builds `ctx.tunnel` with it.
 - The `vault` and `terminal` of a browser login (`LoginCtx`): the part `mcp` asks the main session for them.
 - Not ported: `credentialRefs`.
@@ -1779,3 +1794,13 @@ What a word of a command may not reach (`limitsChecker` of src/secret-file.js), 
 - `struct LimitsChecker`: The checker of the words of one command.
 - `fn LimitsChecker::new(from: &str, env: &Env, relative: bool, parents: bool) -> Result<LimitsChecker, String>`: `from`: the folder that the program runs in.
 - `fn LimitsChecker::check(&mut self, word: &str) -> Option<Reach>`: What the word reaches, or None.
+
+### `trust`
+
+Reading a file of ksproxy's own with a limit; the certificates are not ported yet.
+
+- `const MAX_FILE_BYTES: u64`: The most bytes that is read from a file of ksproxy's own: the inventory, the inventory of another project, the TLS files of --listen and the extra CA files.
+- `struct FileProblem`: Why a file is not read, as a refusal says it after the file's name.
+- `enum ReadError`: Why `read_limited_file` gave no bytes.
+- `fn ReadError::message(&self, file: &str) -> String`: The message of the error that the JavaScript throws for `file`.
+- `fn read_limited_file(file: &str, pipes: bool, max_bytes: u64) -> Result<Vec<u8>, ReadError>`: The bytes of a file.
