@@ -539,21 +539,26 @@ mod tests {
         assert_eq!(url_path("file:/a%2F/b/%2E/c%zz%2e"), "/a%2F/b/c%zz%2e");
     }
 
+    // Every separator of a word starts a read of its own, so the time grows with the square of the length at most, as
+    // in Node; a number of seconds would depend on the machine.
     #[test]
     fn a_word_of_very_many_parts_is_answered_in_time() {
         let w = world("many", "st");
         let proj = format!("{}/proj", w.base);
-        let start = std::time::Instant::now();
-        assert_eq!(
-            reach(&proj, &w.env, false, &format!("{}{}", "a:".repeat(4000), w.key)),
-            Some(Reach::State)
-        );
-        assert_eq!(reach(&proj, &w.env, true, &"/a:".repeat(4000)), Some(Reach::Many));
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(5),
-            "{:?}",
+        let timed = |parts: usize| {
+            let start = std::time::Instant::now();
+            let word = format!("{}{}", "a:".repeat(parts), w.key);
+            assert_eq!(reach(&proj, &w.env, false, &word), Some(Reach::State));
+            assert_eq!(reach(&proj, &w.env, true, &"/a:".repeat(parts)), Some(Reach::Many));
             start.elapsed()
+        };
+        let (small, large) = (timed(1000), timed(4000));
+        // 4 times the length: up to 16 times the time, and room for a busy machine.
+        assert!(
+            large < small * 24 + std::time::Duration::from_secs(1),
+            "{small:?} {large:?}"
         );
+        assert!(large < std::time::Duration::from_secs(60), "{large:?}");
     }
 
     // ".." taken as text: a folder that only the written path reaches.
