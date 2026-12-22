@@ -179,3 +179,16 @@ The cases through the redis and SQL kinds belong to those parts. `withTarget` wa
 | --- | --- | --- |
 | redis-uri-env, sql-uri-env, sql-user-env | the rules of an entry with uriEnv | `the_string_names_the_server_and_each_part_has_a_variable_of_its_own`, `an_entry_with_uri_env_is_taken_and_says_whether_it_names_tls`, `the_logins_that_a_kind_names_are_the_ones_that_need_a_password` |
 | (kinds) | hiddenEntries | `the_texts_of_a_string_are_hidden_under_names_that_are_no_variable` |
+
+## http, matching (test/http-engine.test.js, test/http-named.test.js)
+
+`tests/data/http-decide-cases.json.gz` holds 4,000 random requests and lists with what Node decides, made by `tests/data/make-http-decide-cases.mjs`, which can make many more (`KSP_HTTP_CASES`).
+
+| JavaScript | Test | Rust (`http::matching::tests::`) |
+| --- | --- | --- |
+| http-engine, http-named | matchRequestRule, matchRequestNamed, ruleEndings, requestRefusal | answers, `a_rule_matches_the_words_of_a_request` |
+| (the whole) | decideRequest with the check of the http kind | `random_calls_are_decided_as_node_decides_them` |
+| http-named | every built-in refusal of http stays under a rule that names nothing | `a_refusal_stays_under_every_rule_that_names_nothing` |
+| http-named | a rule that names what is refused; the body reason; the rule that matched | `a_rule_that_names_what_is_refused_passes_it_and_the_refusal_says_what_keeps_a_request_out` |
+| http-named | the trace of a refusal of a check | `a_marked_decision_keeps_the_marks_of_the_check_that_refused` |
+| http-named | the cases of elasticsearch and rabbitmq | belong to their part |
