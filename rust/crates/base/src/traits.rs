@@ -662,7 +662,8 @@ pub trait Kind: Send + Sync {
     }
 
     /// `target` is the record, not the inventory target; the address and the like are in `ctx.opened.target`. An error is
-    /// a text that the agent gets.
+    /// never shown: the agent and the log get the fixed text of a call that failed. What the agent may read goes into
+    /// `Performed.stderr`.
     fn perform<'a>(
         &'a self,
         target: &'a Object,

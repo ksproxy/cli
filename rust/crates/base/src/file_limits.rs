@@ -300,6 +300,55 @@ impl LimitsChecker {
     }
 }
 
+// The path that a URL parser makes of a "file:" URL, not yet decoded.
+fn url_path(url: &str) -> String {
+    // The query and the fragment end the URL before the host is looked for.
+    let after = url.get("file:".len()..).unwrap_or_default();
+    let after = after.split(['?', '#']).next().unwrap_or_default();
+    let path = match after.strip_prefix("//") {
+        // A drive letter of Windows is no host, on every system.
+        Some(rest) if !is_drive(rest.split('/').next().unwrap_or_default()) => {
+            rest.find('/').map_or("", |at| rest.split_at(at).1)
+        }
+        Some(rest) => rest,
+        None => after,
+    };
+    // "." and ".." are taken out as text, also written with %2e, between "/" alone: a part with %2F is one part.
+    let mut parts = path.strip_prefix('/').unwrap_or(path).split('/').peekable();
+    let mut kept: Vec<&str> = Vec::new();
+    while let Some(part) = parts.next() {
+        match part.replace("%2e", ".").replace("%2E", ".").as_str() {
+            "." => {}
+            ".." => {
+                // ".." does not take away a drive letter at the start.
+                if !matches!(kept.as_slice(), [only] if is_drive(only)) {
+                    kept.pop();
+                }
+            }
+            _ => {
+                kept.push(part);
+                continue;
+            }
+        }
+        // As the last part, they leave the "/" of a folder at the end.
+        if parts.peek().is_none() {
+            kept.push("");
+        }
+    }
+    let path = kept.join("/");
+    match path.split_at_checked(2) {
+        // "c|" at the start is written "c:".
+        Some((drive, rest)) if is_drive(drive) && (rest.is_empty() || rest.starts_with('/')) => {
+            format!("/{}:{rest}", drive.split_at(1).0)
+        }
+        _ => format!("/{path}"),
+    }
+}
+
+fn is_drive(part: &str) -> bool {
+    matches!(part.as_bytes(), [letter, b':' | b'|'] if letter.is_ascii_alphabetic())
+}
+
 // The path of each "file:" URL that starts somewhere in `word`, without its host, decoded: as written, since a parser
 // reads ".." as text, and as a URL parser would give it (rust/DIFFERENCES.md).
 fn url_paths(word: &str) -> Vec<String> {
@@ -325,7 +374,7 @@ fn url_paths(word: &str) -> Vec<String> {
             .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
             .map(|c| if c == '\\' { '/' } else { c })
             .collect();
-        [decoded(&without_host(&cleaned)), decoded(&without_host(url))]
+        [decoded(&url_path(&cleaned)), decoded(&without_host(url))]
     })
     .collect()
 }
@@ -453,6 +502,41 @@ mod tests {
                 assert_eq!(reach(&proj, &w.env, false, &word), Some(Reach::State), "{word}");
             }
         }
+    }
+
+    // What a URL parser makes of a `file:` word, as Node answers for it.
+    #[test]
+    fn a_file_url_is_read_as_the_parser_of_node_reads_it() {
+        let w = world("url", "st");
+        let proj = format!("{}/proj", w.base);
+        let key = w.key.trim_start_matches('/');
+        let state = Some(Reach::State);
+        for word in [
+            format!("file:{key}"),
+            format!("--data=@file:{key}"),
+            format!("file:x/%2e%2E/{key}"),
+            format!("file:/x%2Fy/../{key}"),
+            format!("file:/x/%2e%2e/{key}?%zz"),
+            format!("file:/x%/%2e%2e/{key}"),
+            format!("file:?/../x#y/{key}/.."),
+        ] {
+            let expected = if word.starts_with("file:?") { None } else { state };
+            assert_eq!(reach(&proj, &w.env, false, &word), expected, "{word}");
+        }
+        assert_eq!(
+            reach(&proj, &w.env, false, "--data=@file:proc/1/environ"),
+            Some(Reach::System)
+        );
+        // Without a path the URL names "/", which holds the state folder.
+        for word in ["file://", "file://#/x", "file:", "file:x/.."] {
+            let mut whole = LimitsChecker::new(&proj, &w.env, false, true).unwrap();
+            assert_eq!(whole.check(word), state, "{word}");
+        }
+        assert_eq!(url_path("file://h/a/./b/.."), "/a/");
+        assert_eq!(url_path("file://c:/a/../.."), "/c:/");
+        assert_eq!(url_path("file:c|/x"), "/c:/x");
+        assert_eq!(url_path("file:a/../.."), "/");
+        assert_eq!(url_path("file:/a%2F/b/%2E/c%zz%2e"), "/a%2F/b/c%zz%2e");
     }
 
     #[test]

@@ -98,3 +98,4 @@ Measured with `-C instrument-coverage` over the tests of ksp-base, run as root a
 | allowlist/*, block_words.rs, shared.rs, json_place.rs, js.rs, js/path.rs, connection_string.rs, checks/headers.rs, checks/inventory.rs, refs.rs | branches that no input can reach, since the reader before them refuses it, or an error path of a call that was checked before |
 | time.rs, session.rs | the C library that cannot tell a local time; another system than Linux |
 | answers.rs, traits.rs | the text of a failed answer check; a count of a kind of its own, which the parts bring |
+| review of file_limits | the path that a URL parser makes of a `file:` word | `file_limits::a_file_url_is_read_as_the_parser_of_node_reads_it` |
