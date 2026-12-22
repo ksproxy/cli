@@ -310,8 +310,10 @@ pub fn guarded_paths(target: &Object, folder: &str, platform: &str) -> Vec<Strin
     out
 }
 
-fn cwd_of(target: &Object) -> &str {
-    target.get("cwd").and_then(Value::as_str).unwrap_or_default()
+/// The folder of the target. None, and so nothing is inside it, when it names none: "" would stand for the folder that
+/// ksproxy runs in.
+fn cwd_of(target: &Object) -> Option<&str> {
+    target.get("cwd").and_then(Value::as_str).filter(|cwd| !cwd.is_empty())
 }
 
 /// Why something is refused.
@@ -340,11 +342,14 @@ pub struct LocalScope {
 
 pub fn local_scope(target: &Object, env: &Env, platform: &str) -> LocalScope {
     let cwd = cwd_of(target);
-    let cwd_real = realish(cwd, platform);
+    let cwd_real = cwd.and_then(|cwd| realish(cwd, platform));
     LocalScope {
         platform: platform.to_owned(),
         protected_list: protected_paths(target, env, platform),
-        guarded: guarded_paths(target, cwd_real.as_deref().unwrap_or(cwd), platform),
+        guarded: cwd_real
+            .as_deref()
+            .or(cwd)
+            .map_or_else(Vec::new, |folder| guarded_paths(target, folder, platform)),
         cwd_real,
         checked: HashMap::new(),
     }
@@ -370,8 +375,16 @@ pub fn value_problem(value: &str, target: &Object, scope: &LocalScope, secret_na
     if value.split('/').any(|part| part == "..") {
         return problem(format!("the argument {value} contains \"..\""), "contains \"..\"");
     }
+    let outside = || {
+        problem(
+            format!("the argument {value} points outside this target's folder"),
+            "outside the folder",
+        )
+    };
+    let Some(folder) = scope.cwd_real.as_deref().or(cwd_of(target)) else {
+        return outside();
+    };
     let simple = simplify(value);
-    let folder = scope.cwd_real.as_deref().unwrap_or(cwd_of(target));
     let joined = match simple.as_str() {
         s if path::is_absolute(s) => s.to_owned(),
         "" => folder.to_owned(),
@@ -408,12 +421,6 @@ pub fn value_problem(value: &str, target: &Object, scope: &LocalScope, secret_na
             return problem("ksproxy's own files are off limits", "ksproxy files");
         }
     }
-    let outside = || {
-        problem(
-            format!("the argument {value} points outside this target's folder"),
-            "outside the folder",
-        )
-    };
     let Some(cwd_real) = &scope.cwd_real else {
         return outside();
     };
@@ -600,7 +607,16 @@ pub fn written_values(word: &str) -> Vec<String> {
 /// matched, but for the names that usually hold secrets. A value that starts with "~" is refused first: the check would
 /// read it as a folder named ~, while a program may read it as the home folder.
 pub fn written_problem(words: &[String], target: &Object, scope: &LocalScope) -> Option<Problem> {
-    for value in words.iter().flat_map(|w| written_values(w)) {
+    // The first value of a word is the word itself, so a word that is too long is refused by it: before the values are
+    // made, which for a long word take the square of its length.
+    let values = words.iter().flat_map(|word| {
+        if word.len() > MAX_VALUE_BYTES {
+            vec![word.clone()]
+        } else {
+            written_values(word)
+        }
+    });
+    for value in values {
         if value.starts_with('~') {
             return problem(
                 format!(
@@ -628,7 +644,9 @@ fn is_simple_flag(arg: &str) -> bool {
 
 /// The tails of a simple flag that name an entry in the folder or a protect entry: -oout may mean -o out.
 fn glued_values(flag: &str, scope: &LocalScope, target: &Object) -> Vec<String> {
-    let folder = scope.cwd_real.as_deref().unwrap_or(cwd_of(target));
+    let Some(folder) = scope.cwd_real.as_deref().or(cwd_of(target)) else {
+        return Vec::new();
+    };
     (2..flag.len())
         .filter_map(|k| flag.get(k..))
         .filter(|tail| {
@@ -646,7 +664,7 @@ fn glued_values(flag: &str, scope: &LocalScope, target: &Object) -> Vec<String> 
 /// `None` when an unlisted command may be sent to the reviewer. With paths, every value that is a path must also lie
 /// inside them.
 pub fn review_problem(tokens: &[String], target: &Object, scope: &mut LocalScope) -> Option<Problem> {
-    if !fs::metadata(cwd_of(target)).is_ok_and(|m| m.is_dir()) {
+    if !cwd_of(target).is_some_and(|cwd| fs::metadata(cwd).is_ok_and(|m| m.is_dir())) {
         return problem("this target's folder does not exist", "folder missing");
     }
     let allowed = paths_of(target);

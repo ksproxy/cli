@@ -750,3 +750,44 @@ fn a_written_word_is_checked_with_each_value_it_carries() {
     // A name that usually holds secrets is the choice of the one who wrote the rule.
     assert_eq!(of(".env"), None);
 }
+
+// Review of local_folder: a target that names no folder must not stand for the folder ksproxy runs in.
+#[test]
+fn a_target_without_a_folder_allows_no_word() {
+    let env = Env::from([("KSPROXY_STATE_DIR".into(), "/nonexistent-ksp".into())]);
+    for extra in [json!({}), json!({"cwd": ""}), json!({"cwd": 5}), json!({"cwd": null})] {
+        let t = object(&extra);
+        let scope = local_scope(&t, &env, "linux");
+        assert_eq!(scope.cwd_real, None, "{extra}");
+        // Cargo.toml lies in the folder that the test runs in.
+        for word in ["Cargo.toml", ".", "new.txt"] {
+            assert_eq!(
+                value_problem(word, &t, &scope, true),
+                Some(Problem {
+                    reason: format!("the argument {word} points outside this target's folder"),
+                    short: "outside the folder".into()
+                }),
+                "{extra} {word}"
+            );
+        }
+        assert!(written_problem(&["Cargo.toml".to_owned()], &t, &scope).is_some());
+    }
+}
+
+#[test]
+fn a_written_word_that_is_too_long_is_refused_before_its_parts_are_made() {
+    let base = Base::new("long");
+    let t = target(&base.0, json!({}));
+    let scope = local_scope(&t, &base.env(), "linux");
+    let word = format!("-{}", "a=".repeat(20_000));
+    let started = std::time::Instant::now();
+    let got = written_problem(std::slice::from_ref(&word), &t, &scope).unwrap();
+    assert_eq!(got.short, "argument too long");
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(100),
+        "{:?}",
+        started.elapsed()
+    );
+    let home = format!("~{}", "a".repeat(600));
+    assert_eq!(written_problem(&[home], &t, &scope).unwrap().short, "home folder");
+}

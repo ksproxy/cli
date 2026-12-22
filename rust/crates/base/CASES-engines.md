@@ -53,6 +53,8 @@ The JavaScript cases that go through the local kind (`decide`, `callTool`, `scru
 | protect-local | looksSecret | answers |
 | protect-local | protected and secret-looking paths, guardedPaths, review | `protected_and_secret_looking_paths_are_refused` |
 | (none) | writtenValues, writtenProblem | `a_written_word_is_checked_with_each_value_it_carries` |
+| review | a target without a folder allows no word (rust/DIFFERENCES.md) | `a_target_without_a_folder_allows_no_word` |
+| review | a long written word is refused before its parts are made | `a_written_word_that_is_too_long_is_refused_before_its_parts_are_made` |
 | local-paths (B2) | a decision checks each distinct argument once | not ported: a count of file calls; the same cache is there |
 
 ## file_roots (test/file-roots.test.js)
