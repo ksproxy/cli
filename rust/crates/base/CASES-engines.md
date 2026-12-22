@@ -53,3 +53,17 @@ The JavaScript cases that go through the local kind (`decide`, `callTool`, `scru
 | protect-local | protected and secret-looking paths, guardedPaths, review | `protected_and_secret_looking_paths_are_refused` |
 | (none) | writtenValues, writtenProblem | `a_written_word_is_checked_with_each_value_it_carries` |
 | local-paths (B2) | a decision checks each distinct argument once | not ported: a count of file calls; the same cache is there |
+
+## file_roots (test/file-roots.test.js)
+
+`checkFileRoots` and the cases through the kinds and the inventory belong to the parts that have those.
+
+| JavaScript | Test | Rust (`file_roots::tests::`) |
+| --- | --- | --- |
+| file-roots | no roots, then the protected files; accepted paths; missing and outside; only an absolute path without ".." | `no_roots_then_the_protected_files_then_the_form_of_the_path_come_first` |
+| file-roots | links by their real path, two roots, a link below a root followed by ".." | `a_path_outside_every_root_and_links_are_judged_by_the_real_path` |
+| file-roots | roots that the folder rule refuses, nested roots | `a_root_that_the_folder_rule_refuses_holds_nothing_that_may_be_sent` (the home folder as a root: answers of `localFolderProblem`) |
+| file-roots | only a file or a folder; a link directly in a folder | `only_a_regular_file_or_a_folder_without_links_directly_in_it_may_be_named`; a `statSync` that throws has no test |
+| file-roots | a folder that cannot be listed | `a_folder_that_cannot_be_listed_is_neither` (not run as root) |
+| file-roots | secret-looking names, their order among the checks | `a_secret_looking_name_below_the_root_or_in_a_folder_that_is_sent_is_refused` |
+| file-roots | the parts as given and the real parts, the deepest root | `the_parts_as_given_and_the_real_parts_are_both_tested` |
