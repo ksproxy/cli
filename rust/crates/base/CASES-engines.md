@@ -35,6 +35,7 @@ Every call that the file makes of the reader is in `tests/data/connection-string
 | connection-string | hiddenParts stays fast and short for a long string | the long strings are in the cases; no time bound |
 | connection-string | the mongodb kind keeps uriPieces and passwordParts | a case of the data part, not of this module |
 | review | `{:?}` shows no password, user or option value | `debug_shows_no_password_user_or_option_value` |
+| review | `{:?}` names only the options of the fixed lists | `debug_names_only_the_options_of_the_fixed_lists` |
 
 Not in the cases: a string with half of a surrogate pair (rust/DIFFERENCES.md). `requireAuth`, `gssRequired` and `isCaFileOption` have no case in the JavaScript file: `require_auth_and_gss_required_read_their_option`.
 
@@ -149,6 +150,7 @@ The cases that need the request itself wait for `send`.
 | --- | --- | --- |
 | Node | the families take turns | `the_families_take_turns_beginning_with_the_first_and_each_address_once` |
 | Node | 250 ms for each address but the last; a refusal goes on at once | `an_address_that_does_not_answer_is_given_up_after_the_wait`, `a_refusal_goes_on_at_once_and_the_first_error_is_given`, `the_last_address_is_waited_for_as_long_as_the_caller_waits` |
+| review | a failed connection has the code Node gives it (`http::tcp::code_of`) | `a_failed_connection_has_the_code_that_node_gives_it` |
 | Node | a name whose first address is dead | `a_name_whose_first_address_is_dead_is_reached_through_the_next` |
 
 ## Open

@@ -28,8 +28,9 @@ fn lines_of(value: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The key of a long line. Lines that start alike are told apart by it, where a short key would try each of them at every
-/// place.
+/// The keys of longer lines. Lines that start alike are told apart by them, where a short key would try each of them at
+/// every place.
+const MIDDLE_KEY: usize = 16;
 const LONG_KEY: usize = 32;
 
 /// Adds a hit, as part of the one before it where the two overlap, so that a text full of hits keeps few spans.
@@ -80,22 +81,26 @@ impl<'a> Keyed<'a> {
 /// the line is long enough), and each place of the text is looked up among them. A key of blanks alone would stand at
 /// every place of a long run of blanks, with every line of an indented value under it.
 fn find_lines(text: &[u8], lines: &HashSet<&str>, spans: &mut Vec<(usize, usize)>) {
-    let (mut short, mut long) = (Keyed::new(LEAST_LINE), Keyed::new(LONG_KEY));
+    let mut keyed = [Keyed::new(LEAST_LINE), Keyed::new(MIDDLE_KEY), Keyed::new(LONG_KEY)];
     for &line in lines {
         // A line of 8 UTF-16 units has at least 8 bytes.
-        if line.len() < LONG_KEY {
-            short.add(line);
-        } else {
-            long.add(line);
+        if let Some(of) = keyed.iter_mut().rev().find(|of| line.len() >= of.length) {
+            of.add(line);
         }
     }
-    short.find(text, spans);
-    long.find(text, spans);
+    for of in &keyed {
+        of.find(text, spans);
+    }
 }
 
 /// Adds to `spans` every place of the value, also where two overlap. The text is read once, whatever the value holds:
 /// after a hit the search goes on with the longest start of the value that the hit ends with (Knuth, Morris and Pratt).
-fn find_value(text: &[u8], value: &[u8], spans: &mut Vec<(usize, usize)>) {
+fn find_value(text: &str, value: &str, spans: &mut Vec<(usize, usize)>) {
+    // A value that is not there, as most are not, costs one quick search.
+    let Some(first) = text.find(value) else {
+        return;
+    };
+    let (text, value) = (text.as_bytes(), value.as_bytes());
     // For each start of the value: the length of its longest own start that it also ends with.
     let mut again = vec![0; value.len()];
     let mut matched = 0;
@@ -107,7 +112,7 @@ fn find_value(text: &[u8], value: &[u8], spans: &mut Vec<(usize, usize)>) {
         again[at] = matched;
     }
     matched = 0;
-    for (at, &byte) in text.iter().enumerate() {
+    for (at, &byte) in text.iter().enumerate().skip(first) {
         while matched > 0 && byte != value[matched] {
             matched = again[matched - 1];
         }
@@ -133,7 +138,7 @@ pub fn hide_secrets<S: AsRef<str>>(text: &str, values: &[S], lines: bool) -> Str
     let distinct: HashSet<&str> = values.iter().map(AsRef::as_ref).filter(|v| !v.is_empty()).collect();
     // Text is UTF-8, so a hit of the bytes of a text starts and ends between characters.
     for value in distinct {
-        find_value(text.as_bytes(), value.as_bytes(), &mut spans);
+        find_value(text, value, &mut spans);
     }
     spans.sort_by_key(|&(start, _)| start);
     let Some(&(mut start, mut end)) = spans.first() else {

@@ -385,8 +385,12 @@ pub struct ConnectionString {
 // failed assert or unwrap can show it.
 impl fmt::Debug for ConnectionOption {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let ConnectionOption { name, key, .. } = self;
-        write!(f, "ConnectionOption {{ name: {name:?}, key: {key:?}, value: *** }}")
+        // In a broken string a part of the password can stand where a name stands, so only a name of the fixed lists is
+        // printed, as the list writes it.
+        let name = by_key(KNOWN_OPTIONS, &self.key)
+            .or_else(|| by_key(SERVER_OPTIONS, &self.key))
+            .unwrap_or("***");
+        write!(f, "ConnectionOption {{ name: {name}, value: *** }}")
     }
 }
 

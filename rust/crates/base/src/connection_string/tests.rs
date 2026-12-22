@@ -328,3 +328,16 @@ fn debug_shows_no_password_user_or_option_value() {
     }
     assert!(format!("{read:?}").contains("db.example.test"));
 }
+
+// Review: in a broken string a part of the password can stand where the name of an option stands.
+#[test]
+fn debug_names_only_the_options_of_the_fixed_lists() {
+    let text = "postgres://app@db.example.test/shop?user_x=1&password_x=ab&SHOWNcd=ef&sslmode=require";
+    let read = read_connection_string(text, &POSTGRES_STRINGS, &Checks::default()).unwrap();
+    let shown = format!("{:?}", read.options);
+    assert!(
+        !shown.to_ascii_lowercase().contains("shown") && !shown.contains("user_x"),
+        "{shown}"
+    );
+    assert!(shown.contains("sslmode"), "{shown}");
+}

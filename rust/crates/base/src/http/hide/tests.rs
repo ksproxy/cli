@@ -82,3 +82,31 @@ fn many_overlapping_hits_and_many_lines_are_fast() {
         started.elapsed()
     );
 }
+
+// Review: many values that are not there, and many lines that start alike.
+#[test]
+fn values_that_are_not_there_and_lines_of_16_bytes_cost_little() {
+    // Text of letters and blanks with no pattern in it, 4 MB.
+    let mut seed = 1u32;
+    let text: String = (0..4 << 20)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            char::from(b"abcdefghijklmnopqrstuvwxyz     "[(seed >> 16) as usize % 31])
+        })
+        .collect();
+    let absent: Vec<String> = (0..200).map(|i| format!("secret-value-{i}")).collect();
+    let started = std::time::Instant::now();
+    assert_eq!(hide_secrets(&text, &absent, false), text);
+    eprintln!("values {:?}", started.elapsed());
+    let lines: Vec<String> = (0..8000).map(|i| format!("abcdefgh-{i:05}-abcdef")).collect();
+    // A text that holds the start of those lines at many places.
+    let text = "abcdefgh-".repeat(1 << 14);
+    let started = std::time::Instant::now();
+    assert_eq!(hide_secrets(&text, &[lines.join("\n")], true), text);
+    eprintln!("lines {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+}

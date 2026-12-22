@@ -92,3 +92,21 @@ async fn a_name_whose_first_address_is_dead_is_reached_through_the_next() {
     assert!(connect_tcp("127.0.0.1", live.port()).await.is_ok());
     assert!(connect_tcp("name.invalid", 1).await.is_err());
 }
+
+// Review: the doctor must still be able to say that a name was not found or that a connection timed out.
+#[tokio::test]
+async fn a_failed_connection_has_the_code_that_node_gives_it() {
+    let unknown = connect_tcp("name.invalid", 1).await.unwrap_err();
+    assert!(
+        matches!(code_of(&unknown), Some("ENOTFOUND" | "EAI_AGAIN")),
+        "{unknown:?}"
+    );
+    let (got, _) = attempt(&["192.0.2.1:9", "192.0.2.2:9"], 20).await;
+    let given_up = got.unwrap_err();
+    assert_eq!(code_of(&given_up), Some("ETIMEDOUT"), "{given_up:?}");
+    assert_eq!(given_up.kind(), io::ErrorKind::TimedOut);
+    let (got, _) = attempt(&["192.0.2.2:9"], 20).await;
+    assert_eq!(code_of(&got.unwrap_err()), Some("ECONNREFUSED"));
+    let none = connect_resolved(async { Ok(Vec::new()) }).await.unwrap_err();
+    assert_eq!(code_of(&none), Some("ENOTFOUND"));
+}
