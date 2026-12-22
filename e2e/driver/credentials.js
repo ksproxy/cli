@@ -112,13 +112,17 @@ export const PROJECTS = {
     },
   },
 };
-// The project of ksproxy validate (group a): a remembered secret, a variable that nothing sets, and an old field.
+// The project of ksproxy validate (group a): a remembered secret, a variable that nothing sets, an old field, a bash
+// source that would leave a marker file if it ran, and a file source.
+const MARKER = path.join(HOME, 'e2e-marker');
 export const VALIDATE_PROJECT = {
   targets: {
+    ssh: [sshTarget('ssh-file', 'web1-store', { from: 'file', key: '/secrets/id_ed25519' })],
     postgres: [
       pgTarget('pg-remembered', 'shop-db', secret('E2E_DB_PASSWORD')),
       pgTarget('pg-unset', 'shop-db', { from: 'env', key: 'E2E_UNSET_PASSWORD' }),
       { ...entry('postgres', 'shop-db'), name: 'pg-old', passwordEnv: 'SHOP_DB_PASSWORD', tunnel: undefined },
+      pgTarget('pg-marker', 'shop-db', bash(`touch ${MARKER}`)),
     ],
   },
 };
@@ -367,11 +371,15 @@ export async function credentialsScenario({
     writeProject(CHECK_PROJECT, VALIDATE_PROJECT);
     const check = await inTerminal(`ksproxy validate --project ${CHECK_PROJECT}`, owner, passphrase).end();
     keep('the output of validate', check.text);
-    const line = (name, status, part) => check.text.split('\n').some((l) => new RegExp(`^pg +${name} +${status} `).test(l) && l.includes(part));
+    const line = (name, status, part) => check.text.split('\n').some((l) => new RegExp(`^(pg|ssh) +${name} +${status} `).test(l) && l.includes(part));
     checks.check('validate: a remembered secret is OK', line('pg-remembered', 'OK', 'secret E2E_DB_PASSWORD, remembered'), check.text);
     checks.check('validate: an unset variable FAILs', line('pg-unset', 'FAIL', 'env E2E_UNSET_PASSWORD is not set'), check.text);
     checks.check('validate: an old field is a WARN with the new form', line('pg-old', 'WARN', 'passwordEnv is old; write "credentials"'), check.text);
-    checks.check('validate: 2 of 3 targets OK, 1 warning, exit code 1', check.code === 1 && check.text.includes('2 of 3 targets OK, 1 warning'), check.text);
+    checks.check('validate: a set variable is named', line('pg-remembered', 'OK', 'user: env SHOP_DB_USER, set'), check.text);
+    checks.check('validate: a bash source is named, not run', line('pg-marker', 'OK', 'password: bash, not run (start and doctor run it)'), check.text);
+    checks.check('validate: the bash source left no marker file, and its line is not shown', !fs.existsSync(MARKER) && !check.text.includes('e2e-marker'), check.text);
+    checks.check('validate: a file source is named, not read', line('ssh-file', 'OK', 'identityFile: file, not checked (start and doctor read it)'), check.text);
+    checks.check('validate: 4 of 5 targets OK, 1 warning, exit code 1', check.code === 1 && check.text.includes('4 of 5 targets OK, 1 warning'), check.text);
   }
 
   checks.begin('credentials: kill -9 of start');
