@@ -10,7 +10,7 @@ curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 
 **Why:** today ksproxy needs Node.js 24 and npm. Many who run agents have neither, or another Node version.
 
-**Chosen by the owner (2026-12-22):** single program files (way B), not a script that brings its own Node (way A).
+**Chosen by the owner (2026-12-22):** single program files (way B), not a script that brings its own Node (way A); no rewrite in another language. Plan approved 2026-12-22.
 
 **Models:** Sonnet for every step. Opus for the review (step 6).
 

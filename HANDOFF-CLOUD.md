@@ -18,7 +18,7 @@ Items 1 to 3 are done and released. Build item 8, then item 9, then items 4 to 7
 | 6 | New kinds: ClickHouse, Trino, Cassandra, SQL Server, Oracle | `plans/6-new-kinds.md` | `new-kinds` | alpha | waits |
 | 7 | Windows without WSL | `plans/7-windows.md` | `windows` | beta | waits |
 | 8 | One `credentials` form for every kind, files as secrets, `ksproxy validate` | `plans/8-credentials.md` | `credentials` | normal release, 0.24.0 | on `main`, tag waits for the owner's Mac test |
-| 9 | Install without Node.js: one program file per platform, `install.sh` | `plans/9-install.md` | `binaries` | normal release, 0.25.0 | plan proposed 2026-12-22 |
+| 9 | Install without Node.js: one program file per platform, `install.sh` | `plans/9-install.md` | `binaries` | normal release, 0.25.0 | **in work**, plan approved 2026-12-22 |
 
 **First check three things.** If one is wrong, stop and tell the owner:
 
