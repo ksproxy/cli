@@ -87,7 +87,7 @@ fn the_functions_of_a_folder_answer_as_node() {
     answers::check_in_real_tmp(MODULE, "sessionProtected", |a| {
         Ok(session_protected(&strings(&a[0]), &env_of(a.get(1)))?.into())
     });
-    answers::check_in_real_tmp_as_long(MODULE, "localFolderProblem", "ks-lp-tmp001", |a| {
+    answers::check_in_real_tmp(MODULE, "localFolderProblem", |a| {
         let env = env_of(a.get(1));
         let protected = a.get(2).map(strings).unwrap_or_default();
         let home = home_of(&env);
