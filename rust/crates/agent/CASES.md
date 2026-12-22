@@ -438,3 +438,100 @@ The calls of the JavaScript tests of `tools.js` are not recorded and replayed: t
 | ksproxy mcp declares listChanged and notifies only with an mcp target | `mcp_serve`: the_server_announces_a_changed_list, `mcp_diff` (initialize) |
 | a session through start, each project | the part start and `ksproxy`: they need the whole program |
 
+
+## Every project (src/all-projects.js)
+
+`all_projects` is `tests/all_projects.rs`. `mcp_diff (all)` is the second half of `tests/mcp_diff.rs`: random streams of request lines through `serve_all` with three projects, against Node's `serveAll`.
+
+## test/all-projects-names.test.js
+
+| Case | Covered by |
+| --- | --- |
+| parseName takes PROJECT/TARGET, and default is the default project | `all_projects`: parse_name_and_full_name_answer_as_node |
+| parseName takes the longest names of both rules, and nothing longer | `all_projects`: parse_name_and_full_name_answer_as_node |
+| parseName gives null for anything that is not PROJECT/TARGET by both name rules | `all_projects`: parse_name_and_full_name_answer_as_node |
+| parseName makes no long list of a long text with many slashes | `all_projects`: parse_name_and_full_name_answer_as_node |
+| fullName writes the name that parseName reads | `all_projects`: parse_name_and_full_name_answer_as_node |
+| directName gives PROJECT__TARGET__TOOL, with default for the default project | `all_projects`: direct_name_answers_as_node |
+| directName gives a name of 50 characters as it is, and shortens a longer one to at most 50 | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
+| directName always shortens the name of a project that holds __, so it never reads as the name of another project | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
+| directName: a shortened name never holds __ and a plain one always does, so the two are never equal | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
+| directName never gives the name of a fixed tool | no fixed tool holds __ or ends in _ and 8 hex digits: `all_projects`: each_tool_of_an_mcp_server |
+| directName gives the same name each time, and another one for another project, target or tool | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
+
+## test/all-projects.test.js
+
+| Case | Covered by |
+| --- | --- |
+| initialize, tools/list and tools/call of handleMessage ask the backend it is given, and no other | `mcp_serve`: an_error_while_a_message_is_handled; `mcp_diff` |
+| oneProject, the backend when none is given, answers as the functions of one project | `mcp_serve`: an_error_while_a_message_is_handled; `mcp_diff` |
+| inventoryForTools and mayHaveMcp say whether a project may have tools of a live session | `mcp_diff` (all); `all_projects`: the_tool_list_names_the_targets |
+| the instructions name a target PROJECT/TARGET and say how every project is started | `mcp_diff` (all); `all_projects`: the_tool_list_names_the_targets |
+| a target that is not a text, or is not PROJECT/TARGET, reaches no project and no log, with the tool of every kind | `mcp_diff` (all) |
+| a project that is not running gets its own text, whether it exists or not, and no other project gets the call | `mcp_diff` (all) |
+| a project folder that is a link is never followed: not by a call, the list, or the tools of its MCP servers | `all_projects`: a_project_folder_that_is_a_link_is_never_followed |
+| a target with the same name in three projects: the call reaches the one that is named, by its rules, and is in its log only | `mcp_diff` (all) |
+| projectOfCall gives the project before the call runs, and the session is read when it runs | `all_projects`: a_call_reads_the_session_when_it_runs |
+| the options of a call are passed on: the origin, the signal, the reviewer and stderr | `mcp_all_serve`, `tools_calls` |
+| an unknown target is answered with full names, and logged with the short ones | `mcp_diff` (all) |
+| only the exact start of a refusal of this call gets the full name, and nothing after it changes | `mcp_diff` (all) |
+| the output of a program that starts with REFUSED is not changed | `mcp_diff` (all) |
+| list_targets gives the targets of every running project, the default first, then by name, with one entry in each log | `mcp_diff` (all) |
+| list_targets with a project gives that project only, and takes nothing but the name of one | `mcp_diff` (all) |
+| list_targets never rejects: a session that cannot be shown gives the internal error of today | `all_projects`: list_targets_never_fails |
+| the tool list has the tool of every kind that some inventory names, as copies that name a target PROJECT/TARGET | `all_projects`: the_tool_list_names_the_targets; `mcp_diff` (all) |
+| a projects folder that cannot be read may name every kind, and the running projects keep the tools of their MCP servers | `all_projects`: the_tool_list_names_the_targets; `mcp_diff` (all) |
+| the tools of MCP servers: the same target and tool in three projects have three names, and each call reaches its own | `all_projects`: each_tool_of_an_mcp_server |
+| a tool name of neither form that the tools of MCP servers have is answered without reading anything | `all_projects`: each_tool_of_an_mcp_server |
+| a refusal of a tool of an MCP server shows the full name of its target | `all_projects`: each_tool_of_an_mcp_server |
+| a tool of a project that stops between the list and the call, or between the routing and the run, is an unknown tool | `all_projects`: each_tool_of_an_mcp_server |
+| a long name, and a project whose name holds __, give a shortened name that calls the same tool | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
+| two tools that get one shortened name are both left out, and the name calls neither | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
+| the stamp of the tool list changes with every inventory, project folder and session, and only with them | `all_projects`: the_stamp_changes |
+| the stamp changes when the process of a project ends without a word | `all_projects`: the_stamp_changes |
+| a file or a folder that cannot be looked at does not hide what changes in another project | `all_projects`: the_stamp_changes |
+| the watch of the tool list for every project: a notification when it changed, and no ps and no inventory while nothing does | `mcp_serve`: a_notification_only_when_the_list_really_changed; `all_projects`: the_stamp_changes |
+| projects and targets named as the members of every object are only names | `mcp_diff` (all) |
+| the description of a tool of an MCP server always starts with where it comes from | `all_projects`: each_tool_of_an_mcp_server |
+
+## test/all-projects-kinds.test.js
+
+| Case | Covered by |
+| --- | --- |
+| every kind: a call reaches only the project that its target names, by the rules of that project, and is in its log only | `mcp_diff` (all) with the test kinds; each real kind: its part |
+| the list and the tools of the MCP servers of the same starts, through handleMessage | `mcp_diff` (all); a real start: the part start |
+| a project that stops takes its targets and tools with it, and the others go on | `mcp_diff` (all); a real start: the part start |
+
+## test/mcp-all.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a call that has not ended delays neither a call of another project, nor ping, tools/list and list_targets | `mcp_all_serve`: a_call_delays_no_other_project |
+| the calls of one project run one after the other, and are answered in the order they came | `mcp_all_serve`: a_call_delays_no_other_project |
+| one list_targets runs at a time: another one waits for it, and nothing else does | `mcp_all_serve` (one queue for them), `mcp_diff` (all); a real start: the part start |
+| a stop drops each list_targets that waits, and waits for the one that runs | `mcp_all_serve`: a_signal_ends_the_programs |
+| many list_targets at once do not make a real start refuse a call | `mcp_all_serve` (one queue for them), `mcp_diff` (all); a real start: the part start |
+| a waiting call that is cancelled never starts and gets no answer; nothing else is cancelled | `mcp_all_serve`: a_cancel_drops_a_call_that_waits; `mcp_diff` (all) |
+| a cancel reaches only the calls that came before it | `mcp_all_serve`: a_cancel_drops_a_call_that_waits; `mcp_diff` (all) |
+| the end of the input: the running call and the waiting one are answered, then it ends with 0 | `mcp_all_serve`: a_call_delays_no_other_project; `mcp_diff` (all) |
+| at the end of the input it ends only when the output has taken every answer | `mcp_all_serve`: a_call_delays_no_other_project; `mcp_diff` (all) |
+| the output fails, so the client is gone: the programs are stopped, the waiting calls dropped, and it ends with 0 | `mcp_all_serve`: an_answer_that_cannot_be_written |
+| an input that fails is a client that is gone too | `mcp_all_serve`: an_answer_that_cannot_be_written |
+| an answer that cannot be written is the last write, and stops the calls of every project | `mcp_all_serve`: an_answer_that_cannot_be_written |
+| a call that waits behind an answer that cannot be written never starts | `mcp_all_serve`: an_answer_that_cannot_be_written |
+| the same when the output still holds data that the client never read, and the client goes just before the answer | `mcp_all_serve`: an_answer_that_cannot_be_written |
+| an answer that cannot be written ends a server that has nothing else to do | `mcp_all_serve`: an_answer_that_cannot_be_written |
+| ${name}: the programs of two projects are stopped, their ends are in the logs, and it ends with ${code} | `mcp_all_serve`: a_signal_ends_the_programs |
+| after a stop nothing new starts: a line of a piece of input that was read before it is not looked at | `mcp_all_serve`: a_signal_ends_the_programs |
+| a signal while nothing runs, and after the end of the input, ends it with the code of the signal | `mcp_all_serve`: a_call_delays_no_other_project; `mcp_diff` (all) |
+| a first signal after the client is gone still waits for the log, and gives its code; only a second one does not wait | the stop switch: `mcp_serve`: a_signal_while_no_call_runs, a_second_signal |
+| a stop waits neither for a call that start carries out nor for the reviewer | `mcp_serve`: a_signal_ends_the_wait_for_the_reviewer; a call of start: the part wire |
+| a call that start carries out goes on there when the server stops: its program ends as it would have, or at its time limit, and start writes its end | `mcp_serve`: a_signal_ends_the_wait_for_the_reviewer; a call of start: the part wire |
+| what is no request is answered as today: no JSON, a wrong shape, wrong parameters, a blank line and a notification | `mcp_diff` (all) |
+| a project that the environment names chooses nothing, and the process is the default for the signals | `mcp_diff` (all) |
+| the client is told when a project is made, started or stopped, and a check costs no ps and no inventory | `mcp_serve`: the_server_announces_a_changed_list; `all_projects`: the_stamp_changes |
+| a real process serves two projects, and ends with 0 at the end of its input | the program crate: it needs the whole program |
+| a real process that gets SIGTERM, or whose client is gone, leaves no program behind and ends, with its input still open | the program crate: it needs the whole program |
+| a real process whose client closes both pipes does not start the call that waits behind the running one | the program crate: it needs the whole program |
+| a real process gives a client that reads late every byte of its answers, and ends at a signal when nobody reads them | the program crate: it needs the whole program |
+

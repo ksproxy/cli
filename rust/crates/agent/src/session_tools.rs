@@ -92,7 +92,7 @@ pub fn read_session_tools(dir: &str, session: &Value) -> Vec<SessionTool> {
 }
 
 // The inode, the size and the two times of a file or a folder, or null when there is none.
-fn file_stamp(file: &str) -> std::io::Result<Value> {
+pub(crate) fn file_stamp(file: &str) -> std::io::Result<Value> {
     match std::fs::metadata(file) {
         Ok(found) => Ok(json!([
             found.ino(),

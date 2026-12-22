@@ -15,6 +15,7 @@ pub use brokered::{
     BrokerContext, OpenState, OpenTarget, Review, Running, TunnelControl, answer_call, hold_tunnel, keep_tunnel,
     tunnel_control,
 };
+pub(crate) use call::join_all;
 pub use call::{CallContext, View, call_tool, listed_targets, target_state};
 pub use scrub::{drop_cut_folder, scrub_output};
 
@@ -156,7 +157,7 @@ pub fn review_route(
 }
 
 // `String(value)`, and None where JavaScript throws: an object with a `toString` of its own that is no function.
-fn js_string(value: &Value) -> Option<String> {
+pub(crate) fn js_string(value: &Value) -> Option<String> {
     fn throws(value: &Value) -> bool {
         match value {
             Value::Object(object) => object.contains_key("toString"),
