@@ -122,17 +122,17 @@ test('set --from-file refuses what is no file of 1 byte to 64 KiB of UTF-8 witho
   await refused(nul, `${nul}: the file holds a NUL character or text that is not UTF-8`);
   const binary = make('binary', Buffer.from([0x61, 0xff, 0xfe]));
   await refused(binary, `${binary}: the file holds a NUL character or text that is not UTF-8`);
-  await refused(dir, `${dir}: is not a regular file`);
-  await refused('/dev/zero', '/dev/zero: is not a regular file');
+  await refused(dir, `${dir}: the file is not a regular file`);
+  await refused('/dev/zero', '/dev/zero: the file is not a regular file');
   const missing = path.join(dir, 'none');
-  await refused(missing, `${missing}: the file cannot be read (ENOENT)`);
+  await refused(missing, `PATH: the file cannot be read (ENOENT)`);
 });
 
 test('set --from-file refuses a named pipe without waiting, and a socket', async () => {
   const { dir } = setup();
   const pipe = path.join(dir, 'pipe');
   assert.equal(spawnSync('mkfifo', [pipe]).status, 0);
-  await refused(pipe, `${pipe}: is not a regular file`);
+  await refused(pipe, `${pipe}: the file is not a regular file`);
   const socket = path.join(dir, 's');
   const server = net.createServer();
   await new Promise((done) => { server.listen(socket, done); });
@@ -140,18 +140,28 @@ test('set --from-file refuses a named pipe without waiting, and a socket', async
     const { env } = setup();
     const r = await cli(['set', NAME, '--from-file', socket], env);
     assert.equal(r.code, 1);
-    assert.ok(r.stderr.startsWith(`${socket}: the file cannot be read (`), r.stderr);
+    assert.ok(r.stderr.startsWith('PATH: the file cannot be read ('), r.stderr);
   } finally {
     server.close();
   }
 });
 
-test('set --from-file names a path with control characters escaped, and a path with a line break not at all', async () => {
+test('set --from-file names no path that it could not open: a secret may stand there', async () => {
+  // A content given where the path belongs, as --from-file "$TOKEN" or --from-file "$(cat key)" does.
+  for (const given of [MARK, `-----BEGIN KEY-----\n${MARK}`, MARK.repeat(400)]) {
+    const { env } = setup();
+    const r = await cli(['set', NAME, '--from-file', given], env, { vault: vaultOf(env, []) });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /^PATH: the file cannot be read \(E[A-Z]+\); nothing changed\n$/);
+    assert.equal(fs.existsSync(env[STATE_KEY]), false);
+  }
+});
+
+test('set --from-file names the path of a file it opened, with control characters escaped', async () => {
   const { dir } = setup();
-  await refused(path.join(dir, 'a\u001b[2J'), `${path.join(dir, 'a')}\\u001b[2J: the file cannot be read (ENOENT)`);
-  // A content given where the path belongs, as --from-file "$(cat key)" does.
-  await refused(`-----BEGIN KEY-----\n${MARK}`, 'PATH: the file cannot be read (ENOENT)');
-  await refused(`${MARK}\r`, 'PATH: the file cannot be read (ENOENT)');
+  const file = path.join(dir, 'a\u001b[2J\n');
+  fs.writeFileSync(file, '');
+  await refused(file, `${path.join(dir, 'a')}\\u001b[2J\\u000a: the file is empty`);
 });
 
 test('set --from-file without a terminal reads nothing and makes no store', async () => {

@@ -9,15 +9,15 @@ import {
 } from './kinds/mcp/oauth-http.js';
 import { FileProblem, readLimitedFile } from './trust.js';
 
-// ksproxy secrets, ksproxy secrets set NAME [VALUE], ksproxy secrets set NAME --from-file PATH and ksproxy secrets forget NAME: what the store remembers, for
-// the owner's terminal only. It lists names, dates and a hint of each value (hintOf), never a token of a login and
+// ksproxy secrets, ksproxy secrets set NAME [VALUE], ksproxy secrets set NAME --from-file PATH and ksproxy secrets
+// forget NAME: what the store remembers, for the owner's terminal only. It lists names, dates and a hint of each value (hintOf), never a token of a login and
 // never more of a value than its hint. A browser login is listed as login PROJECT/TARGET and is forgotten with that
 // name, after its server is told that it is over. A value is typed hidden, or it is the one word after the name on the
 // command line, which is then in the shell history and in the list of running programs, or it is the content of a file
 // (--from-file). Only its hint is shown, or for a file, and in the list for a value of more than one line, its size. No
 // part of it is in an error text, except that a value swapped with the name, which is itself a well formed name, is
-// taken for the name. An error of --from-file names the path that was typed, unless that holds a line break, which is
-// a content given in place of the path.
+// taken for the name. An error of --from-file names the path only when a file was opened there: else a secret may
+// have been given in place of the path, as --from-file "$TOKEN" does.
 
 export const SECRETS_USAGE = 'usage: ksproxy secrets [set NAME [VALUE | --from-file PATH] | forget NAME]; the store serves every project, so it takes no --project';
 export const NOTHING_REMEMBERED = 'nothing is remembered';
@@ -106,16 +106,15 @@ async function setGiven(name, value, ctx, vault) {
 }
 
 // The content of the file at path, read once and kept as it is, its last line end and a byte order mark too:
-// { value }, or { problem }, a text without any of the content. A link is followed. Only a regular file is read
-// (readLimitedFile), so a pipe without a writer never blocks.
+// { value }, or { problem }, a text without any of the content, with unopened when nothing was opened. A link is
+// followed. Only a regular file is read (readLimitedFile), so a pipe without a writer never blocks.
 function contentOf(path) {
   let bytes;
   try {
     bytes = readLimitedFile(path, { maxBytes: SECRET_MAX_BYTES });
   } catch (err) {
-    if (!(err instanceof FileProblem)) return { problem: `the file cannot be read (${err.code})` };
-    // readLimitedFile says of a folder or a device that it is no regular file, and of a long file its size.
-    return { problem: err.message.startsWith('is larger') ? `the file ${err.message}` : err.message };
+    if (err instanceof FileProblem) return { problem: `the file ${err.message}` };
+    return { problem: `the file cannot be read (${err.code})`, unopened: true };
   }
   if (bytes.length === 0) return { problem: 'the file is empty' };
   const unusable = { problem: 'the file holds a NUL character or text that is not UTF-8' };
@@ -131,7 +130,7 @@ function contentOf(path) {
 async function setFromFile(name, path, ctx, vault) {
   const got = contentOf(path);
   if (got.problem !== undefined) {
-    ctx.err(`${/[\r\n]/.test(path) ? 'PATH' : sanitizeForTerminal(path)}: ${got.problem}; nothing changed`);
+    ctx.err(`${got.unopened ? 'PATH' : sanitizeForTerminal(path)}: ${got.problem}; nothing changed`);
     return 1;
   }
   return remember(name, got.value, ctx, vault, sizeOf);
