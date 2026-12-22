@@ -1,1 +1,4 @@
-//! The part `inventory` of ksproxy (plans: rust, section 2). Nothing is ported yet.
+//! The part `inventory` of ksproxy (plans: rust, section 2): the inventory file, the port forwards, what the files of
+//! other projects keep from a command, who may change a file, and the picker.
+
+pub mod raw_inventory;
