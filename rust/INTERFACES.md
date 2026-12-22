@@ -34,6 +34,7 @@ What a session that writes one part needs. It may change only its own crate and 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`.
 - `cargo check --workspace --all-targets --target aarch64-apple-darwin` (`rustup target add aarch64-apple-darwin`; no Mac is needed).
 - Author and committer are those of the last commit of `origin/main`, for merges too (`git config user.name` and `user.email` from `git log -1 origin/main`). No attribution line, no real host, login or name.
+- Recorded files hold no home folder, no path and no user name of your machine; the tests also run with another `HOME` and not as root.
 - After a push, send the main session the commit and end the turn, so that its messages are seen.
 
 ## Where the shared functions go
@@ -63,6 +64,8 @@ A kind is a type that implements `traits::Kind`, one function for each field of 
 **Order and time** (dropping a future ends its work, where Node goes on):
 
 - `open` is always awaited to its end, never raced against `ctx.stop`.
+- The future of `SessionLink::call` is always awaited to its end too, never raced and never dropped: a call dropped before its GO is run by nobody and written in no log. To end the wait, use `leave`.
+- A `leave` or a `stop` that is true already ends a wait at once, before anything is sent; a sender that is gone is no stop. Wait with `traits::stopped`, which does both.
 - The core spawns `perform` and `close`: a `perform` past its limit by 1 s is answered as timed out and runs on, a reconnect waits for it; a `close` past its limit runs on. It takes `Kinds::shared(key)` and `Arc<Opened>` into the task.
 - `perform`, `probe`, `hidden_now` and `close` run at the same time on one `&Opened`: state that changes (mcp: live, login, refused, ping) has a lock in `held`. No lock is held over an await.
 - At each write of the session files the core calls `session_files` first and `record` after it (mcp shortens the list of tools that its record holds).
@@ -199,6 +202,8 @@ pub struct LoginCtx {
     pub label: Option<String>,
     pub project: Option<String>,
     pub browser: bool,
+    /// The terminal of the run.
+    pub terminal: Arc<dyn OwnerTerminal>,
     pub open_browser: Option<Hook>,
     /// At a reconnect: gives the address to `ksproxy reconnect`; false when it could not be sent.
     pub show_address: Option<ShowAddress>,
@@ -604,6 +609,8 @@ pub struct PlaceFile<'a> {
 /// The way from `ksproxy mcp` to the running session (`askCall` of src/broker.js, `askReview` of src/review.js):
 /// written by the part wire, used by the part agent. Neither fails: what went wrong is the answer.
 pub trait SessionLink: Send + Sync {
+    /// **Always await it to its end:** never race it, never drop it. A call that is dropped before its GO is run by nobody
+    /// and written in no log. To end the wait, use `CallOptions::leave`.
     fn call<'a>(
         &'a self,
         socket: &'a str,
@@ -611,14 +618,34 @@ pub trait SessionLink: Send + Sync {
         wait: Duration,
         options: CallOptions<'a>,
     ) -> Boxed<'a, CallAnswer>;
-    /// `leave` ends the wait at once.
+
+    /// Asks the reviewer; `wait` is `REVIEW_WAIT` where the caller has no other. `leave` ends it as that of a call,
+    /// without an approval.
     fn review<'a>(
         &'a self,
         socket: &'a str,
         subject: &'a Value,
         wait: Duration,
         leave: Option<Stop>,
-    ) -> Boxed<'a, Value>;
+    ) -> Boxed<'a, Reviewed>;
+}
+
+/// What a review gave. Only `Approved` lets a call run.
+pub enum Reviewed {
+    Approved {
+        certainty: Certainty,
+        reason: String,
+    },
+    /// Refused, or no review could be had.
+    Not {
+        short: String,
+    },
+}
+
+/// How sure the reviewer is of an approval.
+pub enum Certainty {
+    Sure,
+    Likely,
 }
 
 /// The options of one call.
@@ -627,8 +654,70 @@ pub struct CallOptions<'a> {
     pub word: Option<&'a str>,
     /// The session acknowledges a call (`session.json` says `callGo`).
     pub acks: bool,
-    /// Of a caller that is about to end: it ends the wait at once, as a session that does not answer.
+    /// Of a caller that is about to end: it ends the wait at once, as a session that does not answer. True already:
+    /// nothing is sent. Wait for it with `stopped`: a sender that is gone is no stop.
     pub leave: Option<Stop>,
+}
+
+/// The terminal of the owner (`makeTerminal` of src/terminal.js): written by the part secrets, used by ssh, mcpkind,
+/// secrets and start. Every question is asked in a `Turn`; `exclusive(fn, { line: true })` of the opening line is the
+/// supertrait `opening_line::Exclusive`.
+pub trait OwnerTerminal: Exclusive {
+    /// Whether it can ask: it is a terminal.
+    fn can_ask(&self) -> bool;
+
+    /// `terminal.exclusive`: waits for its turn, one at a time and in the order of the calls. The turn ends when it is
+    /// dropped. `hidden`: a block of hidden questions, which owns raw mode from its first question to its end, so that
+    /// nothing typed between two questions is echoed.
+    fn exclusive(&self, hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>>;
+
+    /// `terminal.exclusive(() => terminal.ask(prompt, { stop }))`: one hidden question.
+    fn ask_alone<'a>(&'a self, prompt: &'a str, stop: Stop) -> Boxed<'a, Typed> { ... }
+
+    /// A line on the terminal, outside a turn.
+    fn note(&self, text: &str);
+
+    /// `ctrlCCancels`: runs `work`, and while it runs a question that it asks ends as cancelled at Ctrl-C, without
+    /// SIGINT, and when `stop` turns true. It counts only for what `work` itself asks, not for a task that it spawns.
+    /// `before_block` is called once before each block of hidden questions of `work` takes the input.
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        stop: Option<Stop>,
+        before_block: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()>;
+
+    /// `lendInput`: the holder of the input is told `stop` before a question or a block takes it, and `again` after it
+    /// gave it back. A second holder takes the place of the first.
+    fn lend_input(&self, stop: Arc<dyn Fn() + Send + Sync>, again: Arc<dyn Fn() + Send + Sync>);
+
+    /// Ends a question in progress; from then on a question writes no prompt and gives `Cancelled`.
+    fn stop(&self);
+
+    /// Whether `stop` was called.
+    fn stopped(&self) -> bool;
+}
+
+/// One turn at the terminal. Its end is its drop: raw mode goes off then.
+pub trait Turn: Send {
+    /// A hidden question. `stop` ends it as cancelled.
+    fn ask<'a>(&'a mut self, prompt: &'a str, stop: Option<Stop>) -> Boxed<'a, Typed>;
+
+    /// A line on the terminal; nothing once the block was ended by a stop.
+    fn note(&mut self, text: &str);
+
+    /// A stop (of the terminal or of `ctrl_c_cancels`) ended the block: `exclusive` of the JavaScript throws
+    /// `QUESTIONS_STOPPED` then.
+    fn ended(&self) -> bool;
+}
+
+/// What was typed at a question. The text can be a password: `Debug` hides it.
+pub enum Typed {
+    Text(String),
+    /// Ctrl-C, the end of input or a stop.
+    Cancelled,
+    /// Past the limit of the value.
+    TooLong,
 }
 
 /// The helper of the saved ssh passwords (`ctx.askpass`): `askpassServer` of src/kinds/ssh/askpass.js and `loginMemory`
@@ -728,6 +817,24 @@ mod tests {
     // The order of the keys of the JavaScript, which the recorded answers are compared in.
     #[test]
     fn a_decision_is_written_as_the_javascript_writes_it() { ... }
+
+    // A stop that is there already ends a wait at once; a sender that is gone is no stop.
+    #[tokio::test]
+    async fn a_wait_ends_only_for_a_stop() {
+        let soon = |stop: Stop| tokio::time::timeout(Duration::from_millis(50), stopped(stop));
+        let (send, stop) = watch::channel(true);
+        assert!(soon(stop.clone()).await.is_ok());
+        drop(send);
+        assert!(soon(stop).await.is_ok());
+        let (send, stop) = watch::channel(false);
+        assert!(soon(stop.clone()).await.is_err());
+        drop(send);
+        assert!(soon(stop).await.is_err());
+        let (send, stop) = watch::channel(false);
+        let wait = tokio::spawn(stopped(stop));
+        send.send(true).unwrap();
+        wait.await.unwrap();
+    }
 
     #[test]
     fn no_debug_text_holds_a_secret() { ... }
@@ -840,6 +947,15 @@ mod tests {
         assert!(kind.open(&target, open).await.is_ok());
     }
 }
+
+/// How long a review is waited for.
+pub const REVIEW_WAIT: Duration = Duration::from_millis(70_000);
+
+/// Ends when `stop` turns true, at once when it is true already; never for a sender that is gone.
+pub async fn stopped(stop: Stop);
+
+/// The text of the error of a block of questions that a stop ended.
+pub const QUESTIONS_STOPPED: &str = "the questions were stopped";
 ```
 
 The rules' answer and errors, in `allowlist` (`markedWith` of the JavaScript is the `trace` field with `allowlist::trace_when_marking`):
@@ -894,7 +1010,9 @@ pub struct InventoryError(pub String);
 pub type Checked<T> = Result<T, InventoryError>;
 ```
 
-`stand_ins` has for the tests of one part: `kinds()` (the 14 kinds with their real names, tools and log texts, and nothing else: each other function says as little as it can, and `local` is not the whole kind), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`.
+`stand_ins` has for the tests of one part: `kinds()` (the 14 kinds with their real names, tools and log texts, and nothing else: each other function says as little as it can, and `local` is not the whole kind), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`, `StandInTerminal::new(answers)`.
+
+**The owner's terminal** (`OwnerTerminal`): ask in a turn (`let mut turn = terminal.exclusive(true).await; turn.ask(prompt, stop).await; turn.note(text);`), one question alone with `ask_alone`. A turn ends when it is dropped, so keep it only as long as the block of questions. `turn.ended()` after a question tells a stop from a Ctrl-C.
 
 ## The tests of a part
 
@@ -1007,12 +1125,12 @@ pub struct Trace {
 ## Not there yet
 
 - The engines that are not in yet: the HTTP client over a stream (`send`), `validateBaseUrl` (the package `url`), br and zstd replies.
-- **Waits for a package, with its final signature, so that it can be called now:** `rules_id::sha256` (and so the name of the tunnel's socket, the tool names of all-projects, `rules_id`) and `checks::check_service_url`. Each **fails** until then, and never gives a wrong value. A test that needs one is listed in `CASES.md` as "waits for the package".
+- **Waits for a package, with its final signature, so that it can be called now:** `rules_id::sha256` (and so the name of the tunnel's socket, the tool names of all-projects, the version id of rules) and `checks::check_service_url`. Each **fails** until then, and never gives a wrong value. A test that needs one is listed in `CASES.md` as "waits for the package".
 - Waiting for a package too: the certificates of `trust`, `plainHttpWarnings`, the findings of an address.
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
 - **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
 - The tunnel engine and the port forwards of a cluster are not behind a trait of their own: `ssh` has the engine, `start` builds `ctx.tunnel` with it.
-- The `vault` and `terminal` of a browser login (`LoginCtx`): the part `mcp` asks the main session for them.
+- The `vault` of a browser login (`LoginCtx`): the part `mcp` asks the main session for it.
 
 ## ksp-base
 
@@ -1875,3 +1993,6 @@ The folders of the projects and the live sessions.
 - `paths::random_bytes(bytes: usize) -> io::Result<Vec<u8>>`: the random source of the system, for a key, a token or a name (`randomBytes`); `paths::random_hex` gives them as hex. No part writes its own.
 - `checks::check_service_url(value: &Value, at: &str) -> Checked<String>`: the `href` of a service URL; waits for the package `url`.
 - `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: waits for its package.
+
+- `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. **None until `sha256` has its package:** write no `rulesVersion` then, record no history, and never take two None for a match (rule-tester, rules-history compare a known id with it: no match).
+- `rules_id::rules_id_text(kind, allow, block) -> String`: what is hashed.

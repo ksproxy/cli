@@ -1,6 +1,7 @@
 // Entries made at random, with what `credentialRefs` of src/credentials.js does with them: credentials/cases.json.gz.
 // node tests/data/make-credential-cases.mjs tests/data/credential-cases.json.gz   (from crates/base)
 import fs from 'node:fs';
+import os from 'node:os';
 import zlib from 'node:zlib';
 import { credentialRefs } from '../../../../../src/credentials.js';
 import { InventoryError } from '../../../../../src/checks.js';
@@ -80,5 +81,7 @@ const all = {
   refs: [...refs.refs].map(([ref, r]) => [ref, r.source, r.field, [...r.fields], r.whole === true]),
   files: refs.files,
 };
-fs.writeFileSync(process.argv[2], zlib.gzipSync(JSON.stringify(all), { level: 9 }));
+// `~` was read as the home folder of this machine: the file holds a placeholder in its place, which the test fills.
+const text = JSON.stringify(all).replaceAll(JSON.stringify(os.homedir()).slice(1, -1), '<HOME>');
+fs.writeFileSync(process.argv[2], zlib.gzipSync(text, { level: 9 }));
 console.log(cases.length, cases.filter((c) => c.error === undefined).length, all.refs.length);

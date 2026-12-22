@@ -4,6 +4,7 @@
 use crate::allowlist::{self, AllowError, count_rules};
 use crate::broker::CallAnswer;
 use crate::checks::Checked;
+use crate::opening_line::Exclusive;
 use crate::spans::Places;
 use crate::{Env, Object};
 use serde_json::Value;
@@ -69,6 +70,14 @@ pub type Say = Arc<dyn Fn(&str, bool) + Send + Sync>;
 
 /// A function that takes one text: an address to open, or a reason.
 pub type Hook = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Ends when `stop` turns true, at once when it is true already. A sender that is gone without having said true is no
+/// stop: the wait then never ends, so put it beside the work in `select!`.
+pub async fn stopped(mut stop: Stop) {
+    if stop.wait_for(|stop| *stop).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
 
 /// What `decide` of a kind answers: the answer of the rules, and what the kind keeps for `command` or `perform`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -285,6 +294,8 @@ pub struct LoginCtx {
     pub label: Option<String>,
     pub project: Option<String>,
     pub browser: bool,
+    /// The terminal of the run.
+    pub terminal: Arc<dyn OwnerTerminal>,
     pub open_browser: Option<Hook>,
     /// At a reconnect: gives the address to `ksproxy reconnect`; false when it could not be sent.
     pub show_address: Option<ShowAddress>,
@@ -932,6 +943,8 @@ pub struct PlaceFile<'a> {
 /// The way from `ksproxy mcp` to the running session (`askCall` of src/broker.js, `askReview` of src/review.js):
 /// written by the part wire, used by the part agent. Neither fails: what went wrong is the answer.
 pub trait SessionLink: Send + Sync {
+    /// **Always await it to its end:** never race it, never drop it. A call that is dropped before its GO is run by nobody
+    /// and written in no log. To end the wait, use `CallOptions::leave`.
     fn call<'a>(
         &'a self,
         socket: &'a str,
@@ -939,14 +952,49 @@ pub trait SessionLink: Send + Sync {
         wait: Duration,
         options: CallOptions<'a>,
     ) -> Boxed<'a, CallAnswer>;
-    /// `leave` ends the wait at once.
+
+    /// Asks the reviewer; `wait` is `REVIEW_WAIT` where the caller has no other. `leave` ends it as that of a call,
+    /// without an approval.
     fn review<'a>(
         &'a self,
         socket: &'a str,
         subject: &'a Value,
         wait: Duration,
         leave: Option<Stop>,
-    ) -> Boxed<'a, Value>;
+    ) -> Boxed<'a, Reviewed>;
+}
+
+/// How long a review is waited for.
+pub const REVIEW_WAIT: Duration = Duration::from_millis(70_000);
+
+/// What a review gave. Only `Approved` lets a call run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reviewed {
+    Approved {
+        certainty: Certainty,
+        reason: String,
+    },
+    /// Refused, or no review could be had.
+    Not {
+        short: String,
+    },
+}
+
+/// How sure the reviewer is of an approval.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Certainty {
+    Sure,
+    Likely,
+}
+
+impl Certainty {
+    /// The word of the JavaScript, as the log records it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Certainty::Sure => "sure",
+            Certainty::Likely => "likely",
+        }
+    }
 }
 
 /// The options of one call.
@@ -956,8 +1004,86 @@ pub struct CallOptions<'a> {
     pub word: Option<&'a str>,
     /// The session acknowledges a call (`session.json` says `callGo`).
     pub acks: bool,
-    /// Of a caller that is about to end: it ends the wait at once, as a session that does not answer.
+    /// Of a caller that is about to end: it ends the wait at once, as a session that does not answer. True already:
+    /// nothing is sent. Wait for it with `stopped`: a sender that is gone is no stop.
     pub leave: Option<Stop>,
+}
+
+/// The terminal of the owner (`makeTerminal` of src/terminal.js): written by the part secrets, used by ssh, mcpkind,
+/// secrets and start. Every question is asked in a `Turn`; `exclusive(fn, { line: true })` of the opening line is the
+/// supertrait `opening_line::Exclusive`.
+pub trait OwnerTerminal: Exclusive {
+    /// Whether it can ask: it is a terminal.
+    fn can_ask(&self) -> bool;
+
+    /// `terminal.exclusive`: waits for its turn, one at a time and in the order of the calls. The turn ends when it is
+    /// dropped. `hidden`: a block of hidden questions, which owns raw mode from its first question to its end, so that
+    /// nothing typed between two questions is echoed.
+    fn exclusive(&self, hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>>;
+
+    /// `terminal.exclusive(() => terminal.ask(prompt, { stop }))`: one hidden question.
+    fn ask_alone<'a>(&'a self, prompt: &'a str, stop: Stop) -> Boxed<'a, Typed> {
+        Box::pin(async move { self.exclusive(false).await.ask(prompt, Some(stop)).await })
+    }
+
+    /// A line on the terminal, outside a turn.
+    fn note(&self, text: &str);
+
+    /// `ctrlCCancels`: runs `work`, and while it runs a question that it asks ends as cancelled at Ctrl-C, without
+    /// SIGINT, and when `stop` turns true. It counts only for what `work` itself asks, not for a task that it spawns.
+    /// `before_block` is called once before each block of hidden questions of `work` takes the input.
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        stop: Option<Stop>,
+        before_block: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()>;
+
+    /// `lendInput`: the holder of the input is told `stop` before a question or a block takes it, and `again` after it
+    /// gave it back. A second holder takes the place of the first.
+    fn lend_input(&self, stop: Arc<dyn Fn() + Send + Sync>, again: Arc<dyn Fn() + Send + Sync>);
+
+    /// Ends a question in progress; from then on a question writes no prompt and gives `Cancelled`.
+    fn stop(&self);
+
+    /// Whether `stop` was called.
+    fn stopped(&self) -> bool;
+}
+
+/// One turn at the terminal. Its end is its drop: raw mode goes off then.
+pub trait Turn: Send {
+    /// A hidden question. `stop` ends it as cancelled.
+    fn ask<'a>(&'a mut self, prompt: &'a str, stop: Option<Stop>) -> Boxed<'a, Typed>;
+
+    /// A line on the terminal; nothing once the block was ended by a stop.
+    fn note(&mut self, text: &str);
+
+    /// A stop (of the terminal or of `ctrl_c_cancels`) ended the block: `exclusive` of the JavaScript throws
+    /// `QUESTIONS_STOPPED` then.
+    fn ended(&self) -> bool;
+}
+
+/// The text of the error of a block of questions that a stop ended.
+pub const QUESTIONS_STOPPED: &str = "the questions were stopped";
+
+/// What was typed at a question. The text can be a password: `Debug` hides it.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Typed {
+    Text(String),
+    /// Ctrl-C, the end of input or a stop.
+    Cancelled,
+    /// Past the limit of the value.
+    TooLong,
+}
+
+impl fmt::Debug for Typed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Typed::Text(_) => f.write_str("Text(***)"),
+            Typed::Cancelled => f.write_str("Cancelled"),
+            Typed::TooLong => f.write_str("TooLong"),
+        }
+    }
 }
 
 /// The helper of the saved ssh passwords (`ctx.askpass`): `askpassServer` of src/kinds/ssh/askpass.js and `loginMemory`
@@ -1168,6 +1294,24 @@ mod tests {
             written(&ssh),
             r#"{"allowed":true,"rule":"ls","command":"ls","prefix":"sudo","run":{"a":1}}"#
         );
+    }
+
+    // A stop that is there already ends a wait at once; a sender that is gone is no stop.
+    #[tokio::test]
+    async fn a_wait_ends_only_for_a_stop() {
+        let soon = |stop: Stop| tokio::time::timeout(Duration::from_millis(50), stopped(stop));
+        let (send, stop) = watch::channel(true);
+        assert!(soon(stop.clone()).await.is_ok());
+        drop(send);
+        assert!(soon(stop).await.is_ok());
+        let (send, stop) = watch::channel(false);
+        assert!(soon(stop.clone()).await.is_err());
+        drop(send);
+        assert!(soon(stop).await.is_err());
+        let (send, stop) = watch::channel(false);
+        let wait = tokio::spawn(stopped(stop));
+        send.send(true).unwrap();
+        wait.await.unwrap();
     }
 
     #[test]
