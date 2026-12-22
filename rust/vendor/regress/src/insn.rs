@@ -201,6 +201,9 @@ pub struct CompiledRegex {
     // Predicate to rapidly find the first potential match.
     pub start_pred: StartPredicate,
 
+    // The characters that each match holds, in ascending order: a text without one of them is no match.
+    pub required: Vec<u32>,
+
     // Number of loops, used to populate loop data.
     pub loops: u32,
 

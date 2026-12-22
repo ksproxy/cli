@@ -557,6 +557,11 @@ impl Regex {
         text: &[u16],
         until: std::time::Instant,
     ) -> Result<Option<Match>, super::classicalbacktrack::OverLimit> {
+        // Without a character that each match holds there is nothing to search.
+        let holds = |c: &u32| text.iter().any(|unit| u32::from(*unit) == *c);
+        if !self.cr.required.iter().all(holds) && std::time::Instant::now() < until {
+            return Ok(None);
+        }
         let input = Ucs2Input::new(text, self.cr.flags.unicode);
         super::classicalbacktrack::BacktrackExecutor::new(
             input,

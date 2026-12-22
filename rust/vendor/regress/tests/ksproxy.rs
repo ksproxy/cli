@@ -137,12 +137,13 @@ fn a_slow_match_ends_at_the_limit_and_the_next_one_works() {
     text.push('!');
     let text = units(&text);
     let limit = Duration::from_millis(50);
+    // Each ends in one of two characters: without a single one that must be there, the search would end at once.
     // The last one grows the stack of the ways back instead of trying ways.
     for slow in [
         "(a+)+$",
-        "(a*)*b",
-        "(a|a)*b",
-        "(?:a{1,1000}){1,1000}b",
+        "(a*)*[bc]",
+        "(a|a)*[bc]",
+        "(?:a{1,1000}){1,1000}[bc]",
         "(?=(a+)+$)a",
         "(?!(a+)+$)a",
         "(?:a?){2147483647}",
@@ -207,6 +208,43 @@ fn a_repeat_stops_where_the_rest_of_the_pattern_has_no_room() {
 }
 
 #[test]
+fn a_text_without_a_character_that_must_be_there_is_no_match_at_once() {
+    let find = |pattern: &str, text: &str| {
+        let re = Regex::from_ucs2(&units(&format!("^(?:{pattern})$")), 250).unwrap();
+        re.find_ucs2_within(&units(text), Instant::now() + Duration::from_millis(100))
+            .map(|found| found.is_some())
+    };
+    let long = "a".repeat(995);
+    for pattern in [
+        "a*a*a*a*b",
+        ".*.*.*.*x",
+        "(?:(.*)*b){1,3}",
+        "(a+)+(?:c|d)?b",
+    ] {
+        assert_eq!(find(pattern, &long), Ok(false), "{pattern}");
+    }
+    // Not asked for: what may be left out, one of several, either letter case, and what a look-around holds.
+    for (pattern, text) in [
+        ("ab?", "a"),
+        ("a(?:bc){0,2}", "a"),
+        ("a|b", "a"),
+        ("(?i:ab)", "AB"),
+        ("a(?!b)", "a"),
+        ("a(?<!b)", "a"),
+        ("(?:(b)|a)\\1", "a"),
+        ("(?:ab)+", "abab"),
+        ("\u{1f600}x?", "\u{1f600}"),
+    ] {
+        let expected = read(&format!("^(?:{pattern})$"))
+            .unwrap()
+            .find_from_ucs2(&units(text), 0)
+            .next()
+            .is_some();
+        assert_eq!(find(pattern, text), Ok(expected), "{pattern}");
+    }
+}
+
+#[test]
 fn a_short_search_looks_at_the_clock_too() {
     // Many short searches under one end: each must see that it is over.
     let re = Regex::from_ucs2(&units("^(?:a+b)$"), 250).unwrap();
@@ -240,6 +278,12 @@ fn the_memory_of_look_arounds_inside_each_other_is_one_sum() {
         many < few * 3 + Duration::from_millis(200),
         "4 levels {few:?}, 40 levels {many:?}"
     );
+}
+
+#[test]
+fn groups_are_at_most_as_many_as_in_node() {
+    assert!(read(&"()".repeat(32_767)).is_ok());
+    assert_eq!(read(&"()".repeat(32_768)).unwrap_err(), "Too many captures");
 }
 
 #[test]

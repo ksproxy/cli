@@ -31,6 +31,9 @@ use {
 /// The most nodes for references to names that stand more than once. n groups of a name and n references make n * n.
 const MAX_SHARED_NAME_REFS: usize = 100_000;
 
+/// The most capture groups that Node takes.
+const MOST_GROUPS_OF_NODE: usize = 32_767;
+
 /// Represents an error encountered during regex compilation.
 ///
 /// The text contains a human-readable error message.
@@ -694,7 +697,7 @@ where
                         // Capturing group.
                         self.consume('(');
                         let group = self.group_count;
-                        if self.group_count as usize >= MAX_CAPTURE_GROUPS - 2 {
+                        if self.group_count as usize >= MOST_GROUPS_OF_NODE {
                             return error("Too many captures");
                         }
                         self.group_count += 1;

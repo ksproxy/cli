@@ -200,8 +200,15 @@ fn naming() {
 #[test]
 fn decisions() {
     check_marked(NODE, "decide", |a, is_marked| {
-        let (words, allow) = (texts(&a[0]), allow(&a[1]));
-        Ok(decided(&as_marked(is_marked, || decide(&words, &allow))))
+        let words = texts(&a[0]);
+        let Allow::Rules(rules) = allow(&a[1]) else {
+            return Ok(decided(&as_marked(is_marked, || decide(&words, &Allow::Any))));
+        };
+        let answer = |words: &[String], rules: &[String]| {
+            let allow = Allow::Rules(rules.to_vec());
+            Some(decided(&as_marked(is_marked, || decide(words, &allow))))
+        };
+        Ok(super::as_node_gives_up(&words, &rules, answer).unwrap_or_default())
     });
 }
 

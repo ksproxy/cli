@@ -442,6 +442,29 @@ impl Emitter {
     }
 }
 
+/// The characters that every match of the node takes. A letter that matches in either case is a set and not one of them.
+fn required_chars(node: &Node) -> Vec<u32> {
+    fn add(node: &Node, found: &mut Vec<u32>) {
+        match node {
+            Node::Char { c } => found.push(*c),
+            Node::Cat(nodes) => nodes.iter().for_each(|node| add(node, found)),
+            Node::CaptureGroup { contents, .. } => add(contents, found),
+            Node::Loop { loopee, quant, .. } | Node::Loop1CharBody { loopee, quant }
+                if quant.min > 0 =>
+            {
+                add(loopee, found);
+            }
+            // One of two may do without it, and a look-around takes nothing.
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    add(node, &mut found);
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
 /// Works out for each loop how much of the text the instructions after it take at least. With less of it left, no more
 /// rounds and no way out can lead to a match, so the search gives the loop up. A repeat inside a repeat, such as
 /// `(?:x|[^=]+)+ --name web1`, would else try each way to split the end of the text.
@@ -508,6 +531,7 @@ pub fn emit(n: &ir::Regex) -> CompiledRegex {
         result: CompiledRegex {
             insns: Vec::new(),
             brackets: Vec::new(),
+            required: required_chars(&n.node),
             loops: 0,
             groups: 0,
             group_names: Box::new([]),

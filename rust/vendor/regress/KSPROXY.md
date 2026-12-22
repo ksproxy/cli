@@ -19,8 +19,10 @@ used with the features `utf16` and `prohibit-unsafe`.
 | A sign is no hex digit | `\u+061` |
 | Without the flag `u`, letter case is that of `toUpperCase` | `(?i:s)` on U+017F |
 | `\b+`, `\B?` and `[\k]` beside a named group are mistakes; names may hold characters outside the first plane | `\b+` |
+| At most 32,767 capture groups | |
 | Counts above 2147483647 are that number | `a{3000000000,2999999999}` |
 | A group that never takes a character goes round once, however often it must | `(){2147483647}` |
+| A text without a character that each match must hold is no match, without a search | `a*a*a*a*b` on `aaaa` |
 | A repeat stops where the rest of the pattern has no room in the text, as in Node: else it tries each way to split the end | `run (?:--all\|[^=]+)+ --name web1` |
 | Alternatives form a tree that is halved again and again, and compile in linear time: a list of any length needs no deep stack | 60,000 words |
 | `Regex::from_ucs2`: a pattern of UTF-16 units, with the most groups inside each other as a number of the caller | |
