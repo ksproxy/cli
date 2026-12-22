@@ -2,7 +2,7 @@
 
 What a session that writes one part needs. It may change only its own crate and add lines to `DIFFERENCES.md`; a change here, in `ksp-base`, in a `Cargo.toml` or a package it needs, it asks of the main session.
 
-**Contents:** [Rules for a part](#rules-for-a-part) · [Where the shared functions go](#where-the-shared-functions-go) · [A kind of target](#a-kind-of-target) · [Not there yet](#not-there-yet) · [ksp-base](#ksp-base)
+**Contents:** [Rules for a part](#rules-for-a-part) · [Where the shared functions go](#where-the-shared-functions-go) · [A kind of target](#a-kind-of-target) · [Not there yet](#not-there-yet) · [ksp-base](#ksp-base) · [The engines](#the-engines)
 
 ## Rules for a part
 
@@ -146,7 +146,7 @@ pub struct Opened {
     /// The `extras` of the JavaScript that are plain values.
     pub extras: Object,
     /// The `extras` that are live things, such as a connection or a child process.
-    pub held: Option<Box<dyn Any + Send + Sync>>,
+    pub held: Option<Arc<dyn Any + Send + Sync>>,
     /// Replaces the UP line with a WARN line.
     pub warn: Option<String>,
     /// A WARN line each, after it.
@@ -584,7 +584,7 @@ mod tests {
 }
 ```
 
-The rules' answer, in `allowlist`:
+The rules' answer and errors, in `allowlist` (`markedWith` of the JavaScript is the `trace` field with `allowlist::trace_when_marking`):
 
 ```rust
 /// The allow list of a target: everything, or the calls that a rule matches.
@@ -609,13 +609,38 @@ pub enum Decision {
     Allowed { rule: String, trace: Option<Trace> },
     Refused(Refused),
 }
+
+/// A refusal of a reader. `at`, when given, is the place in the text, in UTF-16 units, of the character it refuses.
+pub struct AllowError {
+    pub message: String,
+    pub short: String,
+    pub at: Option<usize>,
+}
+
+/// A refusal of a check. `needs` says what the owner can set so that the call is allowed. `at` holds the indexes of the
+/// words it refuses and `character` the place of the refused character in the first of them, only while decisions are
+/// marked.
+pub struct Refusal {
+    pub reason: String,
+    pub short: String,
+    pub needs: Option<String>,
+    pub at: Option<Vec<usize>>,
+    pub character: Option<usize>,
+}
+
+// In `checks`:
+/// An error of the inventory, with its whole text.
+pub struct InventoryError(pub String);
+
+/// What a check gives.
+pub type Checked<T> = Result<T, InventoryError>;
 ```
 
 `stand_ins` has for the tests of one part: `kinds()` (names, tools and log texts of the 14 kinds), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`.
 
 ## Not there yet
 
-- Waiting for the branch of the engines: `resolveProgram`.
+- The engines that are not in yet: the HTTP client over a stream (`send`), `validateBaseUrl` (the package `url`), br and zstd replies.
 - Waiting for a package: `rules_id::rules_id` (sha256), `trust` (reading a certificate), what reads a URL (`checkServiceUrl`, `plainHttpWarnings`, the findings of an address).
 - The `vault` and `terminal` of a browser login (`LoginCtx`): the part `mcp` asks the main session for them.
 - Not ported: `credentialRefs`.
@@ -1162,3 +1187,257 @@ src/kinds/command/block-words.js: the warnings of a block rule that surely never
 - `struct Fields`: The cleaned text of every field of a log line.
 - `fn Fields::to_object(&self) -> Object`: The fields as the JavaScript writes them.
 - `fn log_fields(kinds: &Kinds, entry: &Object, options: FieldOptions) -> Option<Fields>`: The fields of the line of an entry, or None for an event that has no line.
+
+## The engines
+
+What the brokered kinds and `local` stand on. `http::tls::connect` fails every TLS connection until the package for TLS is there; nothing is sent in the clear for one.
+
+### `command`
+
+src/kinds/engines/command.js: runs one client program for a brokered kind: no shell, an empty private working folder, a small environment with the entries the kind gives, and a stop at the output limit.
+
+- `const WORK_FOLDER: &str`
+- `fn work_root(env: &Env) -> io::Result<String>`: The folder under the state folder that holds the working folder of each call: mode 0700, never a link or a file.
+- `fn resolve_program(program: &str, env: &Env) -> Result<String, String>`: The program as it will run, with an absolute path (`resolveProgram` of src/kinds/command/index.js).
+- `struct Client<'a>`: What a client program is run with.
+- `struct Output`: What a call gave.
+- `async fn run_client(client: Client<'_>) -> io::Result<Output>`: Runs the program.
+
+### `connection_string`
+
+src/kinds/engines/connection-string.js: reads the connection string of a database target: postgres, mysql and redis. It knows nothing of secrets, targets or inventory files; a kind gives the schemes it takes and the checks of its written fields. One function, `cut`, splits the raw text, and both `read_connection_string` and `hidden_parts` use it, so that the two never disagree on where the password is.  The texts. Every text here is meant to follow the name of the variable that held the string, directly: a sentence starts with a space and the text of a part's check with a colon. No text holds any part of the string: only fixed words, the allowed schemes, and option names from fixed lists.
+
+- `struct Strings`: The schemes, the drivers that may follow a "+", and whether "jdbc:" may stand in front.
+- `const POSTGRES_STRINGS: Strings`
+- `const MYSQL_STRINGS: Strings`
+- `const REDIS_STRINGS: Strings`
+- `const MAX_STRING_BYTES: usize`: The longest string, in UTF-8 bytes.
+- `const CANNOT_READ: &str`
+- `const LATER_FORM: &str`
+- `const SEVERAL_SERVERS: &str`
+- `const NO_SERVER: &str`
+- `const LOGIN_TWICE: &str`
+- `const TLS_UNKNOWN: &str`
+- `const NO_USER: &str`
+- `const NO_PASSWORD: &str`
+- `const NO_DATABASE: &str`
+- `const USER_WITHOUT_PASSWORD: &str`
+- `const NO_LOGIN: &str`
+- `fn other_scheme(schemes: &[&str]) -> String`: The text for a string whose scheme is not one of `schemes`.
+- `fn option_refused(name: &str) -> String`: The text for an option that would change the server, the login or the database; `name` is from the fixed list.
+- `fn describe(name: &str, result: &str) -> String`: The whole text: the name of the variable, then a text of this file.
+- `fn option_key(name: &str) -> String`: The name of an option, or its value, as names are compared: without case, "-" and "_".
+- `fn later_form(text: &str) -> bool`: Whether the text holds a connection string in a form that is left for later: key=value (psql, .NET, Azure for redis), Go's tcp( or unix(, or JSON.
+- `struct ConnectionOption`: One option of a read string
+- `struct ConnectionString`: What a connection string holds.
+- `type TextCheck<'a> = &'a dyn Fn(&str) -> Result<(), String>`: A check of one written field; its error is the text of that field without the value, such as "user: must be ...".
+- `struct Checks<'a>`
+- `fn read_connection_string(text: &str, strings: &Strings, check: &Checks<'_>) -> Result<ConnectionString, String>`: Reads a connection string.
+- `fn is_tls_option(key: &str) -> bool`: Whether an option is a TLS option.
+- `enum Level`: What a TLS option asks for, the weakest first.
+- `struct TlsAsked`
+- `fn is_ca_file_option(key: &str) -> bool`: Whether an option names a CA file (sslrootcert, ssl_ca and the like), by its key.
+- `fn tls_asked(read: &ConnectionString) -> TlsAsked`: What the TLS options of a read string ask for, the strongest of them. rediss:// asks for verify at least.
+- `fn channel_binding(read: &ConnectionString) -> Level`: What channel_binding of a read string asks for
+- `enum RequireAuth`
+- `fn require_auth(read: &ConnectionString) -> RequireAuth`: What require_auth of a read string asks for: nothing when it is absent or empty once; its methods when it is there once and lists methods of `AUTH_METHODS` as written, comma-separated, each once, with a "!" in front of all of them or of none; else unknown.
+- `fn gss_required(read: &ConnectionString) -> bool`: Whether gssencmode of a read string is require, in any letter case and spelling, once or more.
+- `struct Used`: The options that the kind uses by itself, so that the note does not name them.
+- `struct Unused`
+- `fn unused_options(read: &ConnectionString, used: Used) -> Unused`
+- `fn unused_note(unused: &Unused) -> Option<String>`: The note on unused options, to follow the name of the variable, or `None` when there are none.
+- `fn hidden_parts(text: &str, printed_forms: impl Fn(&str) -> Vec<String>) -> Vec<String>`: Every text that must be hidden for a connection string, also a broken one.
+- `fn json_printed(value: &str) -> Vec<String>`: The printed forms that `hidden_parts` takes when a kind has none of its own.
+
+### `doctor`
+
+src/kinds/engines/doctor.js: the answers of the doctor checks of the brokered kinds: how a result of an engine becomes `ok` and a detail. A detail is short, plain, free of control characters, and never holds a secret value or a hidden form.
+
+- `const DOCTOR_MAX_BYTES: usize`
+- `struct Verdict`
+- `struct Checked<'a>`: What an engine gave for a check.
+- `fn shown<S: AsRef<str>>(value: &str, hidden: &[S]) -> String`: The text of a detail: every hidden text replaced, control characters and runs of spaces made one space, cut short.
+- `fn hidden_of<'a>(secrets: impl IntoIterator<Item = &'a str>, forms: &[String]) -> Vec<String>`: Every secret value of the target and the forms the kind hides with them.
+- `fn reason_of(failure: &str) -> Option<&'static str>`: The short reason a failure text gives, or `None`: authentication first, then a refused connection, then any other.
+- `fn stopped(by_owner: bool) -> &'static str`: The answer of a call that was stopped: the time limit, or Ctrl-C.
+- `fn http_verdict<S: AsRef<str>>(result: &Checked<'_>, request: &str, describe: &dyn Fn(&Value) -> Option<String>, hidden: &[S], by_owner: bool) -> Verdict`: The answer of an http check.
+- `fn client_verdict<S: AsRef<str>>(result: &Checked<'_>, name: &str, describe: &dyn Fn(&str) -> Option<String>, hidden: &[S], by_owner: bool) -> Verdict`: The answer of a check run through a client program.
+- `fn resp_verdict<S: AsRef<str>>(result: &Checked<'_>, hidden: &[S], by_owner: bool) -> Verdict`: The answer of the redis check.
+
+### `file_roots`
+
+src/kinds/engines/file-roots.js: why a file may not be read through the file roots of a target.
+
+- `fn file_roots_refusal(label: &str, given: &str, roots: &[String], protected: Option<&[String]>, env: &Env, platform: &str) -> Option<Problem>`: Why `given` may not be read through the file roots of a target, or `None` when it may.
+
+### `local_folder`
+
+src/kinds/local/folder.js: which paths a command of a local target may name, and which folders may be one.
+
+- `fn looks_secret(name: &str) -> bool`: True when one part of a path is a name that usually holds secrets.
+- `fn is_inside(child: &str, parent: &str, insensitive: bool) -> bool`
+- `fn realish(p: &str, platform: &str) -> Option<String>`: The real path of the deepest part of `p` that exists, plus the rest appended.
+- `fn session_protected(files: &[String], env: &Env) -> Result<Vec<String>, String>`: What `start` records as protected: the files kept from local targets and its own folders, as it sees them.
+- `fn clean_path(value: &str, folders: &[String], platform: &str) -> String`: PATH for a local command: absolute entries only, none inside any local target folder.
+- `fn crosses_pseudo_fs(p: &str) -> bool`: True when resolving `p` follows a symbolic link whose target lies in a per-process or device file system.
+- `const FOLDER_HOLDS_PROTECTED: &str`
+- `fn local_folder_problem(cwd: &str, env: &Env, protected: &[String], platform: &str) -> Option<String>`: Why `cwd` may not be the folder of a local target, or `None`.
+- `fn plain_values(arg: &str) -> Option<Vec<String>>`: The argument as a one-element list when a wildcard may match it, else `None`.
+- `fn protected_paths(target: &Object, env: &Env, platform: &str) -> Result<Vec<String>, String>`
+- `fn guarded_paths(target: &Object, folder: &str, platform: &str) -> Vec<String>`: The target's own protect entries inside `folder`, as written and by real path.
+- `struct Problem`: Why something is refused.
+- `struct LocalScope`: What one decision needs about the target, worked out once: its real folder, its protected locations and its protect entries.
+- `fn local_scope(target: &Object, env: &Env, platform: &str) -> Result<LocalScope, String>`: An error when ksproxy's own folders cannot be worked out: then nothing may be decided.
+- `fn value_problem(value: &str, target: &Object, scope: &LocalScope, secret_names: bool) -> Option<Problem>`: `None` when the value is acceptable.
+- `fn is_path(word: &str, folder: &str) -> bool`: True when a word is a path: it contains "/", or it, or a part of it after = : @ , + or %, starts with "." or names an existing entry of the folder; the whole word is tested too (prod+creds).
+- `fn covers<S: AsRef<str>>(entry: &str, parts: &[S], insensitive: bool) -> bool`: True when a paths entry matches the parts of a path, or the parts of one of the folders above it: docs covers docs/a.md, docs/* covers what lies below each entry of docs, ** stands for any number of parts and . for the folder.
+- `fn paths_of(target: &Object) -> Option<Vec<String>>`: The paths list of a session target, its texts only, or `None` when it has none.
+- `fn paths_problem(value: &str, allowed: &[String], scope: &LocalScope) -> Option<Problem>`: `None` when a value that passed `value_problem` lies inside `paths`, judged by its real path relative to the real folder.
+- `fn wildcard_problem<'a>(words: impl IntoIterator<Item = &'a str>, target: &Object, scope: &mut LocalScope) -> Option<Problem>`: `None` when every wildcard-matched argument is acceptable; `words` are those of the star and then of the rest.
+- `fn written_values(word: &str) -> Vec<String>`: The values that a word that a regex rule writes out can carry, after the word itself: for a short flag (-fx, not --) every tail from its third character on, since -oout may be -o out; every part of the word cut at = : @ , + and %, as `is_path` cuts it; and the text after each of those separators (--file=a=b opens a=b).
+- `fn written_problem(words: &[String], target: &Object, scope: &LocalScope) -> Option<Problem>`: `None` when every word that a regex rule writes out is acceptable.
+- `fn review_problem(tokens: &[String], target: &Object, scope: &mut LocalScope) -> Option<Problem>`: `None` when an unlisted command may be sent to the reviewer.
+
+### `resp`
+
+src/kinds/engines/resp.js: the Redis protocol spoken directly over TCP or TLS. It writes one command as an array of bulk strings, reads the server's reply with a strict incremental reader, and prints the reply as the usual client does. The bytes the server sends and the words the agent chose are both treated as hostile.
+
+- `const MAX_DEPTH: usize`
+- `struct ReplyError`: A reply the reader refuses.
+- `enum Aggregate`
+- `fn Aggregate::name(self) -> &'static str`
+- `enum Reply`: One reply.
+- `fn encode_command<S: AsRef<str>>(words: &[S]) -> Result<Vec<u8>, &'static str>`: One command as an array of bulk strings: *N, then $len (in bytes) and the word for each word.
+- `struct ReplyReader`: The strict incremental reader.
+- `fn ReplyReader::new(max_bytes: usize, max_depth: usize) -> Self`
+- `fn ReplyReader::push(&mut self, chunk: &[u8]) -> Result<(), ReplyError>`
+- `fn ReplyReader::read(&mut self) -> Result<Option<Reply>, ReplyError>`
+- `fn ReplyReader::rest(&self) -> &[u8]`: The bytes after the replies read so far.
+- `fn read_reply(buffer: &[u8], max_bytes: usize, max_depth: usize) -> Result<Option<(Reply, Vec<u8>)>, ReplyError>`: The first reply in `buffer` and the bytes after it, or `None` when the reply is not complete.
+- `fn escape_text(text: &str) -> String`: A text as `format_reply` would print it inside a string, so that a secret can be found in the reply.
+- `fn format_reply(value: &Reply, max_bytes: usize) -> String`: The reply as the usual client prints it, ending in a newline.
+- `struct Answer`: What a call gives.
+- `type Connect<'a> = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = io::Result<Box<dyn Duplex>>> + Send>> + Send + 'a>`: The way to the server behind a tunnel: one stream for one call.
+- `struct Exchange<'a, S>`
+- `async fn exchange<S: AsRef<str>>(options: Exchange<'_, S>) -> Answer`: One call: connect (TLS when the target says so, the certificate checked against the host name), AUTH when a password is set, SELECT when db is not 0, then the one command, each sent after the answer to the one before; then the socket is closed.
+
+### `string_target`
+
+src/kinds/engines/string-target.js: what the kinds that take a connection string from a variable (`uriEnv`) share, whatever they connect to: the rules of the entry, the stand-in host, the hidden texts as secrets, and the fixed error of a call.
+
+- `const STAND_IN_HOST: &str`: The host that a kind checks an entry with `uriEnv` with, which names none; the target gets null there at once.
+- `const NO_CONNECTION: &str`: What a call says when the secrets of a target no longer make its connection, after an open that checked them.
+- `const LOGINS: [&str; 2]`: The fields that name a login, where a kind names none of its own.
+- `struct UriEnv`: An entry that takes its connection string from a variable.
+- `fn check_uri_env(entry: &Object, place: &str, logins: &[&str]) -> Result<Option<UriEnv>, InventoryError>`: The string of an entry that takes it from a variable, after the rules of the entry, else `None`.
+- `fn hidden_entries(uri_env: &str, texts: &[String]) -> Vec<(String, String)>`: The texts to hide for the string of `uriEnv` under names that are no variable, for the secrets of the kind that runs the connection: its doctor check hides every value of its secrets.
+- `fn with_target<'a>(opened: &'a Opened, target: &Object) -> Cow<'a, Opened>`: The opened entry with the filled target (`withTarget`): the entry itself when the target is the same, else a copy with it that keeps everything else, the tunnel and the live things too.
+
+### `http`
+
+src/kinds/engines/http.js, in the modules below.
+
+
+
+### `http::auth`
+
+The auth and the plain headers of an http target, of src/kinds/engines/http.js. A secret is named by its variable in every text here, never by its value.
+
+- `type Secrets<'a> = [(&'a str, &'a str)]`: The secrets of a target, each the name of its variable and its value.
+- `enum Auth`: The one way a target logs in; a target without auth has none.
+- `fn Auth::of(value: &Value) -> Option<Auth>`: The `auth` object of a validated target; `None` for one of no known form.
+- `fn Auth::variables(&self) -> Vec<String>`: The environment variables that it names, in a fixed order.
+- `fn scheme_prefix(scheme: &str) -> String`: What goes before the key in the header of the scheme form of auth: "GenieKey " for a scheme word, the scheme as it is when it ends in "=" ("Token token="), nothing for the empty scheme, which sends the key alone.
+- `fn auth_problem(auth: Option<&Auth>, secrets: &Secrets<'_>) -> Option<String>`: `None` when the secrets can be put into the auth header, else the text that skips the target.
+- `fn secret_headers_problem(headers: &Secrets<'_>, secrets: &Secrets<'_>) -> Option<String>`: `None` when every variable of the secret headers holds a text that can go into a header (printable ASCII, not only spaces), else the text that skips the target.
+- `fn extra_headers(plain: &Secrets<'_>, secret_headers: &Secrets<'_>, secrets: &Secrets<'_>) -> Vec<(String, String)>`: The headers of the target's plain headers and secret headers for one request, the names in lower case: the plain values, then the secret ones.
+- `fn auth_header(auth: Option<&Auth>, secrets: &Secrets<'_>) -> Vec<(String, String)>`: The one auth header; none without auth.
+- `fn trimmed_forms(value: &str) -> Vec<String>`: The value as it is sent, in a list: empty when that is the value itself or empty.
+- `fn encoded_forms(auth: Option<&Auth>, secrets: &Secrets<'_>, more: &[String]) -> Vec<String>`: The forms of the secrets that are not a secret value as it is: the base64 credential that basic auth sends with the user name and the password each without the spaces at its ends, or the bearer token or header value as it is sent, and each value and that form as a JSON body shows it, and the forms a server may print.
+
+### `http::decode`
+
+The body of a reply of src/kinds/engines/http.js: decoded as `fetch` decoded it, and read up to a limit that counts the decoded bytes. A reply that stops too early gives its text, as Node gives it.
+
+- `struct Body`: The body as text, at most the limit of bytes of it.
+- `struct BodyReader`
+- `fn BodyReader::new(codings: &[&str], max_bytes: usize) -> Self`: `codings` are those of Content-Encoding in lower case, in the order they were applied.
+- `fn BodyReader::push(&mut self, chunk: &[u8], halt: &dyn Fn() -> bool) -> bool`: Decodes one piece as it came.
+- `fn BodyReader::broke(&mut self)`: The stream of the reply broke: what was read stays.
+- `fn BodyReader::finish(mut self) -> Body`: The text of what was read.
+
+### `http::header_name`
+
+The header name that the header form of auth uses, of src/kinds/engines/http.js.
+
+- `fn header_name_problem(name: &Value) -> Option<String>`: Why `name` may not be the header of a login: letters, digits and "-", never one ksproxy sets itself, and never one that makes a server act on another method, path or host than the rule allowed.
+- `fn header_name_warnings(name: &str, field: &str) -> Vec<String>`: The warning for a header name of auth that ksproxy or the server reads for another purpose than a login and that `header_name_problem` lets through: none or one text, by field.
+
+### `http::hide`
+
+`hideSecrets` of src/kinds/engines/http.js: every place of a text that a secret covers, hidden.
+
+- `fn hide_secrets<S: AsRef<str>>(text: &str, values: &[S], lines: bool) -> String`: Every occurrence of every value is found in the text as it came, also where two overlap, and each run of covered characters becomes one `[hidden]`; two occurrences that only touch give two.
+
+### `http::matching`
+
+How the rules of the http engine match a request, of src/kinds/engines/http.js: which words a rule names, the checks that a rule passes only by naming what they test, and the decision.
+
+- `const METHOD_OVERRIDES: [&str; 4]`: Query names that many web frameworks read as the method of the request: a rule that allows a POST could send a DELETE.
+- `fn match_request_named(words: &[String], rule: &str, vhost: bool, way: usize) -> Option<Vec<bool>>`: Whether a rule matches the words of a request, and which words it names.
+- `fn match_request_rule(words: &[String], rule: &str, vhost: bool) -> bool`: Whether a rule matches the words of a request.
+- `fn rule_endings(rule: Option<&str>, vhost: bool) -> Option<Split>`: The +key: and +query: names of a rule that matched; `None`, which names none, for a regex rule and for no rule.
+- `struct Checked`: A refusal of a check.
+- `fn not_named(what: impl Into<String>, short: impl Into<String>) -> Checked`: A refusal that a rule can pass: what it refuses, and the reason that ends in `NOT_NAMED`.
+- `fn request_refusal(request: &Request, named: &[bool], queries: &[String]) -> Option<Checked>`: The checks of the reader that a rule passes by naming what they test.
+- `type Check<'a> = dyn Fn(&Request, &[String], &[bool], Option<&str>) -> Option<Checked> + 'a`: The check of a kind: the request, its words, which of them are named, and the rule that names them.
+- `fn decide_request(request: &Request, allow: &Allow, check: &Check<'_>, vhost: bool) -> Decision`: The decision of a request on the http engine: the decision of the allow list with the check of the kind, every way of a regex rule included.
+
+### `http::proxy`
+
+The proxy of the environment, of src/kinds/engines/http.js: how NO_PROXY is read.
+
+- `fn widen_no_proxy(value: &str) -> String`: A NO_PROXY value as `fetch` read it, for the matching of Node: the entries split on commas and white space, the empty ones dropped, each with its forms, joined by commas.
+
+### `http::reason`
+
+`reachReason` of src/kinds/engines/http.js: why a request got no reply, from a fixed list and chosen by the code of the error only, never by its message, which may hold a header value. For the doctor checks and the MCP client.
+
+- `fn reach_reason(code: &str) -> Option<&'static str>`: The fixed reason for a code of a failed request, or `None` when the code is not in the list.
+
+### `http::request`
+
+The strict reader of a request of src/kinds/engines/http.js, and the words of it that rules and a reviewer see. Every field of the request is treated as hostile.
+
+- `const METHODS: [&str; 6]`: The methods that need no rule to name them; a rule that names another method allows it.
+- `const BODY_WORD: &str`
+- `const MAX_PATH_BYTES: usize`
+- `const MAX_BODY_BYTES: usize`
+- `const MAX_QUERY_NAMES: usize`
+- `struct Refusal`: A request that is refused: the text the agent gets, and its short form for the log.
+- `struct Request`: A request that passed the reader: the segments of the path as written, the query in the order given, and the body as the JSON text that is sent.
+- `fn read_request(input: &Value, vhost: bool) -> Result<Request, Refusal>`: The reader.
+- `fn request_words(request: &Request) -> Vec<String>`: The method, one word per path segment written with its leading slash, then +body when a body is sent.
+- `fn review_words(request: &Request) -> Vec<String>`: The words a reviewer sees: those of `request_words`, then one word per query name, a question mark and the name and value encoded as they are sent.
+
+### `http::rule`
+
+How a word rule of the http engine is split, and what is wrong with a rule that cannot be.
+
+- `struct Split`: A word rule split as a request is: the words of the method and the path, whether it ends in +body, and the names of its +key: and +query: endings.
+- `fn split_rule(rule: &str, vhost: bool) -> Option<Split>`: The rule split, or `None` when it is not a rule.
+- `fn rule_problem(rule: &str, form: &str, vhost: bool) -> Option<String>`: `None` when a word rule is good, else the text of the inventory error: the problem of the rule, or `form`, the kind's text for a rule that is not a method and a path.
+- `fn ending_problem(split: &Split, key: &dyn Fn(&str) -> bool, keys_text: &str, query_names: &[&str]) -> Option<String>`: A +key: or +query: ending of a split rule that names nothing the kind refuses, as the text of the inventory error.
+
+### `http::tcp`
+
+The one way to open a TCP connection, for every part of ksproxy: the addresses of a name are tried as Node tries them (autoSelectFamily), so that a dead first address does not hold the call until the system gives up. Open no TCP connection with `TcpStream::connect` of a name elsewhere.
+
+- `fn code_of(error: &io::Error) -> Option<&'static str>`: The code of a failed connection, as Node names it: for the fixed reason of the doctor checks.
+- `async fn connect_tcp(host: &str, port: u16) -> io::Result<TcpStream>`: A connection to `host`, a name or an address, at `port`.
+
+### `http::tls`
+
+The one place that makes a TLS connection, so that the package for it is named nowhere else.
+
+- `async fn connect(_stream: Box<dyn Duplex>, _host: &str) -> io::Result<Box<dyn Duplex>>`: The handshake over `stream`, with the certificate checked against `host`.
