@@ -83,3 +83,18 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/private-files-protect.test.js | offLimits: a `file:` word, separators in names and in the state folder, very many parts, a trailing slash, a loop (the cases through the kinds are for their parts) | `file_limits::*` |
 | src/tools.js | the decision after a review | `traits::a_reviewed_call_keeps_the_words_and_the_prefix` |
 | review of audit | a half line before an append; rotations of the same second; offsets of a time | `audit::a_line_after_a_half_line_is_read`, `audit::logs_rotated_at_the_same_second_do_not_replace_each_other`, `time::an_offset_is_read_as_node_reads_it` |
+
+## Lines without a test
+
+Measured with `-C instrument-coverage` over the tests of ksp-base, run as root and as another user. The tests of a module and `vendor/` are not counted.
+
+| File | Why no test reaches the lines |
+| --- | --- |
+| started.rs | the signal handler and the ending of the list run in a helper process that a signal kills, so it writes no profile; the rest needs a pipe, a file of the list or a system call to fail |
+| exec.rs | needs `ps` to be slow or to fail, a program that ends between the list and the signal, a wait that fails, or `ksproxy` that is ending, which would end every other test |
+| local_folder.rs, file_roots.rs, file_limits.rs | a link or a folder that changes between two looks, a working folder that is gone, a machine without a home folder, a path of more steps than a test can make |
+| resp.rs, http/matching.rs, http/tcp.rs, http/rule.rs | a connection that breaks inside a TLS stream (no TLS yet), a resolver that fails for a while, and branches that the reader before them already closes |
+| audit.rs | a file system without hard links; a second rotation between two calls |
+| allowlist/*, block_words.rs, shared.rs, json_place.rs, js.rs, js/path.rs, connection_string.rs, checks/headers.rs, checks/inventory.rs, refs.rs | branches that no input can reach, since the reader before them refuses it, or an error path of a call that was checked before |
+| time.rs, session.rs | the C library that cannot tell a local time; another system than Linux |
+| answers.rs, traits.rs | the text of a failed answer check; a count of a kind of its own, which the parts bring |

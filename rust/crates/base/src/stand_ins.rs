@@ -618,4 +618,41 @@ mod tests {
             "any"
         );
     }
+
+    #[tokio::test]
+    async fn echo_opens_and_an_mcp_call_without_arguments_is_its_tool() {
+        let list = kinds();
+        let mcp = list.by_key("mcp").unwrap();
+        assert_eq!(mcp.detail_text(&object(json!({"tool": "t"}))).as_deref(), Some("t"));
+        assert_eq!(EchoKind.detail_text(&Object::new()), None);
+        let (env, say): (Env, crate::traits::Say) = (Env::default(), Arc::new(|_, _| {}));
+        let (ssh, files) = (StandInSsh::default(), StandInFiles::default());
+        let (_send, stop) = tokio::sync::watch::channel(false);
+        let ctx = OpenCtx {
+            env: &env,
+            session_dir: "/run/x",
+            secret_files: &[],
+            secret_files_problem: None,
+            prepared: None,
+            secrets: &env,
+            stop,
+            say,
+            ssh: &ssh,
+            files: &files,
+            tunnel: None,
+            login: None,
+            on_refused: None,
+            askpass: None,
+            missing_secrets: None,
+            reconnect: false,
+            extra_ca_bundle: None,
+            verbose: false,
+            in_screen: false,
+        };
+        let target = object(json!({"name": "say"}));
+        assert_eq!(
+            EchoKind.open(&target, ctx).await.map(|opened| opened.target),
+            Ok(target.clone())
+        );
+    }
 }
