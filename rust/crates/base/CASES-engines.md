@@ -77,3 +77,13 @@ The JavaScript cases that go through the local kind (`decide`, `callTool`, `scru
 | doctor-hooks-services | the client checks: a short reason, never the text of the program | `doctor::tests::a_client_check_says_what_went_wrong_without_the_text_of_the_program`, `the_reason_of_a_failure_text_is_the_login_then_a_refusal_then_any_other` |
 | doctor-hooks-services | the redis check | `doctor::tests::a_redis_check_wants_pong` |
 | http-engine | hideSecrets replaces every value | `http::hide::tests` (answers and three tests) |
+
+## http, the request reader (test/http-engine.test.js)
+
+| JavaScript | Test | Rust (`http::request::tests::`) |
+| --- | --- | --- |
+| http-engine | readRequest gives the method, the segments, the query and the body | `a_good_request_gives_the_method_the_segments_the_query_and_the_body` |
+| http-engine | every hostile path is refused | `every_hostile_path_is_refused_with_its_short_text` |
+| http-engine | a bad request, method, query or body | `a_bad_request_method_query_or_body_is_refused_with_its_short_text`; a cyclic body and a BigInt cannot exist in Rust |
+| http-engine | requestWords, reviewWords | answers |
+| http-engine | requestRefusal | waits (the session "rules": `allowlist`) |

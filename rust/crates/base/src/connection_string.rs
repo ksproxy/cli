@@ -303,7 +303,7 @@ fn server_of(server: &str) -> Option<(String, bool, Option<u16>)> {
 }
 
 /// The text percent-decoded as `decodeURIComponent` does it, or `None` where it throws.
-fn try_decoded(text: &str) -> Option<String> {
+pub(crate) fn try_decoded(text: &str) -> Option<String> {
     let mut out = String::with_capacity(text.len());
     let mut run = Vec::new();
     let mut rest = text;
