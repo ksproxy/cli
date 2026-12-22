@@ -332,3 +332,15 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | test/inventory-access-run.test.js | the same files that nobody else can write refuse nothing | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
 | test/inventory-access-run.test.js | secrets and reconnect refuse an unsafe inventory with the same text, and list, check and mcp-template do not | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
 | review | the real path as `fs.realpathSync` of Node gives it | `access::the_real_path_is_the_one_that_node_gives` |
+
+## doctor-folder
+
+| JavaScript | Test | Rust |
+| --- | --- | --- |
+| test/doctor-leftovers.test.js | a doctor killed with SIGKILL leaves its short folder, its proxy and its ssh master: the next doctor stops them and removes the folder | `doctor_folder::tests::a_folder_has_six_random_signs_mode_0700_and_the_record_of_its_owner`; the run of doctor and its clean-up by the real kinds: the node rust-node-app |
+| test/doctor-leftovers.test.js | the next doctor stops what a killed doctor of an older version left, with the line of its own clean-up | a run of doctor: the node rust-node-app |
+| test/doctor-leftovers.test.js | the next start stops what a killed doctor of an older version left, one without a list of its programs, with the line of its own clean-up, removes the folder, and opens the cluster on that port | a run of start: the node rust-node-app |
+| test/doctor-leftovers.test.js | a doctor folder is cleaned only when its owner record names a process that is gone, and a folder that resists is left | `doctor_folder::tests::a_folder_is_cleaned_only_when_its_owner_is_gone_and_a_folder_that_resists_is_left` |
+| test/doctor-leftovers.test.js | two clean-ups at once, as the starts of several projects run them: the first takes the folder over, the second leaves it | `doctor_folder::tests::two_clean_ups_at_once_and_no_root_folder` |
+| test/doctor-leftovers.test.js | the clean-up of leftovers leaves the folder vault of the store and its files alone | `doctor_folder::tests::the_folder_of_the_secret_store_is_left_alone` |
+| test/doctor-leftovers.test.js | a connection that arrives while doctor binds a --listen address is closed, and the check does not wait for it | `ksproxy doctor --listen`: the node rust-node-app |
