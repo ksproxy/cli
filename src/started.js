@@ -12,8 +12,8 @@ import { sanitizeForTerminal } from './text.js';
 // this process, one file started/PID-RANDOM.json in the root state folder, and endListed kills what is still in it when
 // the process ends. What a ksproxy that was killed could not end is ended by the next start, doctor or portforward, of
 // any project (endLeftovers). The list holds no argument, environment or credential: only the pid of a program, its
-// start time, the base name of its program, whether it leads a process group, and for a shared ssh connection its
-// socket path. Only runEntry (src/entry.js) opens a list, so a call of main in a test has none.
+// start time and born, the base name of its program, whether it leads a process group, and for a shared ssh connection
+// its socket path, and of its owner the same start time and born with the mark of the computer. Only runEntry (src/entry.js) opens a list, so a call of main in a test has none.
 //
 // On Linux a program and the owner of a list are known by their born (bornOf of src/session.js), which no step of the
 // clock changes; elsewhere by their start time, as ps gives it. The mark of a list (machineMark) says where its pids mean
@@ -31,7 +31,7 @@ const OTHER_MS = 30 * 24 * 60 * 60 * 1000;
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
 // The list of this process, or null: { file, proc, pid, born, processStartedAt, programs: a Set of the records, heard:
-// the listeners for SIGNALS while a program is in it, else null }.
+// the listeners for SIGNALS once a program was in it, else null }.
 let list = null;
 let machine;
 
@@ -67,23 +67,31 @@ function writeList(file, {
   })}\n`);
 }
 
-// Listens for SIGNALS only while a program is in the list: without a listener a signal ends the process at once, so that
-// no 'exit' comes, and with one a Ctrl-C would wait until a spawnSync is over. A signal that no other part of the process
-// hears ends the programs, and is then sent again, so that the process ends by it as before. Where another listens,
-// that part ends in its own way. The listener is the first one, so that it counts a listener of once before that one
-// takes itself away.
-function watch(held) {
-  const wanted = held.programs.size > 0;
-  if (wanted === (held.heard !== null)) return;
-  if (!wanted) {
-    for (const [name, listener] of held.heard) held.proc.removeListener(name, listener);
-    held.heard = null;
-    return;
+// Takes a terminal out of raw mode, which a question for a hidden value leaves on until it is answered.
+function rawOff(stdin) {
+  try {
+    if (stdin?.isTTY === true && stdin.isRaw === true) stdin.setRawMode(false);
+  } catch {
+    // the terminal is gone
   }
-  held.heard = SIGNALS.map((name) => [name, () => {
-    if (held.proc.listenerCount(name) > 1) return;
-    // The list is empty after it, so its listeners are gone, and the signal ends the process.
+}
+
+// Listens for SIGNALS from the first program of the list on: without a listener a signal ends the process at once, so
+// that no 'exit' comes. The listeners stay when the list is empty again, as taking them away would lose a signal that is
+// on its way, and would put the default of the system in the place of the handler of Node, which resets the terminal.
+// With them a Ctrl-C waits until a spawnSync is over; ksproxy runs only ps that way. A signal that no other part of the
+// process hears ends the programs and the raw mode of the terminal, and is then sent again, so that the process ends by
+// it as before. Where another listens, that part ends in its own way. A signal of the system comes with its name; one
+// that a part emits by hand for a typed Ctrl-C has none, and is not taken. The listener is the first one, so that it
+// counts a listener of once before that one takes itself away.
+function watch(held) {
+  if (held.heard !== null || held.programs.size === 0) return;
+  held.heard = SIGNALS.map((name) => [name, (signalName) => {
+    if (signalName !== name || held.proc.listenerCount(name) > 1) return;
     endListed();
+    rawOff(held.proc.stdin);
+    // Only now, so that the signal that is sent again ends the process.
+    for (const [other, listener] of held.heard) held.proc.removeListener(other, listener);
     process.kill(held.pid, name);
   }]);
   for (const [name, listener] of held.heard) held.proc.prependListener(name, listener);

@@ -10757,7 +10757,7 @@ The programs that this ksproxy started, so that they end when it ends. While a p
 
 `born` is `bornOf` of `src/session.js`: on Linux the fork time of the process, which no step of the clock changes; elsewhere it is left out and the start time speaks. `mark` is `machineMark`, read once by `markHere`: on Linux the boot id and the pid namespace, else the platform. `bornField` leaves an unknown born out, `listName` makes the file name, `writeList` writes a file.
 
-`runEntry` calls `openList` for the part `cli` only. `noted` gives `forget`, called when the program is gone; `save` writes the list and never lets a failure break a call. `endListed` runs at the `exit` of the process, so after `process.exit` and after an error that nothing caught too. A signal without a listener ends a process with no `exit`: `watch` listens while the list holds a program.
+`runEntry` calls `openList` for the part `cli` only. `noted` gives `forget`, called when the program is gone; `save` writes the list and never lets a failure break a call. `endListed` runs at the `exit` of the process, so after `process.exit` and after an error that nothing caught too. A signal without a listener ends a process with no `exit`: `watch` listens from the first program of the list on, and keeps listening, since taking the listeners away loses a signal that is on its way and puts the default of the system in the place of the handler of Node, which resets the terminal. For the same reason `rawOff` takes the terminal out of raw mode before the signal is sent again. Such a listener holds a Ctrl-C back while a `spawnSync` runs; ksproxy runs only `ps` that way.
 
 ```mermaid
 flowchart TD
@@ -10778,16 +10778,16 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    W1["watch of the list"] --> W2{"a program in the list?"}
-    W2 -->|"yes, and not listening"| W3["a listener for SIGINT, SIGTERM and SIGHUP, the first of each"]
-    W2 -->|"no, and listening"| W4["take the listeners away"]
-    H1["one of those signals"] --> H2{"another listener of it?"}
-    H2 -->|"yes"| H3["nothing: that part ends in its own way"]
-    H2 -->|"no"| H4["endListed, which takes the listeners away"]
-    H4 --> H5["send the signal to this process again, which ends by it"]
+    W1["watch of the list"] --> W2{"not listening yet, and a program in the list?"}
+    W2 -->|"yes"| W3["a listener for SIGINT, SIGTERM and SIGHUP, the first of each, for as long as the process runs"]
+    H1["one of those signals"] --> H2{"with its name, as the system sends it, and no other listener of it?"}
+    H2 -->|"no"| H3["nothing: a part ends in its own way, or a typed Ctrl-C was emitted by hand"]
+    H2 -->|"yes"| H4["endListed"]
+    H4 --> H5["rawOff of stdin: a terminal in raw mode leaves it"]
+    H5 --> H6["take the listeners away, send the signal to this process again, which ends by it"]
 ```
 
-`endLeftovers` is called by `start`, `doctor` and `ksproxy portforward`, before `reapDoctorFolders`. The calls of one process go one after the other, so of several projects run at once none opens anything while the programs of an earlier run still run. Each call is one look, `endEach`; `whatever` only marks that the look before has ended, however it ended. A list of an owner that is gone is taken over (`takeOver`): its programs are written into a new list of this process, then the old file is removed, and of two processes only the one whose removal succeeds goes on. A clean-up that is killed is done by the next one.
+`endLeftovers` is called by `start`, `doctor` and `ksproxy portforward`, before `reapDoctorFolders`. The calls of one process go one after the other, so of several projects run at once none opens anything while the programs of an earlier run still run. Each call is one look, `endEach`; `whatever` only marks that the look before has ended, however it ended. A list of an owner that is gone is taken over (`takeOver`): its programs are written into a new list of this process, then the old file is removed, and of two processes only the one whose removal succeeds goes on. A clean-up that is killed is done by the next one. A list of another mark is removed once its file is 30 days old: that can also be the list of a ksproxy that runs on another computer for longer than that without a new program, and then only its clean-up after a kill is lost.
 
 ```mermaid
 flowchart TD

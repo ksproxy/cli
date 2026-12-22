@@ -744,6 +744,7 @@ ${setup}
 const child = spawn('sleep', ['300'], { detached: true, stdio: 'ignore' });
 child.unref();
 globalThis.forget = noted(child.pid, { program: 'sleep', group: true });
+process.on('SIGUSR2', () => { globalThis.forget(); process.stdout.write('forgot\\n'); });
 process.stdout.write(child.pid + '\\n');
 setTimeout(() => {}, 600000);`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', code], { env, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -782,19 +783,71 @@ for (const how of ['on', 'once']) {
   });
 }
 
-test('the list listens for signals only while it holds a program', () => {
+const heardBy = (proc) => ['SIGINT', 'SIGTERM', 'SIGHUP'].map((name) => proc.listenerCount(name));
+
+test('the list listens for signals from its first program on, and goes on when it is empty again', () => {
   const env = newEnv();
   const proc = fakeProcess();
-  const heard = () => ['SIGINT', 'SIGTERM', 'SIGHUP'].map((name) => proc.listenerCount(name));
   openList(env, proc);
-  assert.deepEqual(heard(), [0, 0, 0]);
+  assert.deepEqual(heardBy(proc), [0, 0, 0]);
   const one = noted(4100, { program: 'node', group: true });
-  const two = noted(4200, { program: 'node', group: true });
-  assert.deepEqual(heard(), [1, 1, 1]);
+  assert.deepEqual(heardBy(proc), [1, 1, 1]);
   one();
-  assert.deepEqual(heard(), [1, 1, 1]);
-  two();
-  assert.deepEqual(heard(), [0, 0, 0]);
+  noted(4200, { program: 'node', group: true })();
+  assert.deepEqual(heardBy(proc), [1, 1, 1]);
+});
+
+test('a signal after the last listed program ended takes the terminal out of raw mode, then ends the process', async () => {
+  const modes = [];
+  for (const [stdin, expected] of [
+    [{ isTTY: true, isRaw: true, setRawMode: (raw) => modes.push(raw) }, [false]],
+    [{ isTTY: true, isRaw: false, setRawMode: (raw) => modes.push(raw) }, []],
+    [{ isTTY: true, isRaw: true, setRawMode: () => { modes.push('gone'); throw new Error('EIO'); } }, ['gone']],
+    [{ isTTY: false }, []],
+  ]) {
+    modes.length = 0;
+    const proc = fakeProcess({ stdin });
+    openList(newEnv(), proc);
+    noted(4100, { program: 'node', group: true })();
+    assert.deepEqual(await signalsOf(() => proc.emit('SIGINT', 'SIGINT')), [[process.pid, 'SIGINT']]);
+    assert.deepEqual(modes, expected);
+    assert.deepEqual(heardBy(proc), [0, 0, 0]);
+  }
+});
+
+test('a signal that a part emits by hand, without its name, is not taken for one of the system', async () => {
+  const env = newEnv();
+  const proc = fakeProcess();
+  openList(env, proc);
+  noted(4100, { program: 'node', group: true });
+  assert.deepEqual(await signalsOf(() => proc.emit('SIGINT')), []);
+  assert.deepEqual(listed(env).map((p) => p.pid), [4100]);
+  assert.deepEqual(heardBy(proc), [1, 1, 1]);
+});
+
+test('a signal that is on its way when the last program ends is not lost: the process ends by it', async () => {
+  const env = newEnv();
+  const code = `import { noted, openList } from ${JSON.stringify(STARTED)};
+openList(process.env, process);
+const forget = noted(4100, { program: 'sleep', group: true });
+setTimeout(() => { process.stdout.write('still here'); process.exit(0); }, 2000);
+setImmediate(() => { process.kill(process.pid, 'SIGINT'); forget(); });`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  pids.add(child.pid);
+  let out = '';
+  child.stdout.on('data', (chunk) => { out += chunk; });
+  const ended = await new Promise((resolve) => { child.once('close', (status, signal) => resolve(signal ?? status)); });
+  assert.deepEqual([ended, out], ['SIGINT', '']);
+});
+
+test('a signal after the last listed program ended ends the process by it', async () => {
+  const env = newEnv();
+  const run = await listed1(env);
+  run.child.kill('SIGUSR2');
+  await waitFor(() => run.out.includes('forgot'), 5000, 'the program to be forgotten');
+  run.child.kill('SIGTERM');
+  assert.equal(await run.exited, 'SIGTERM');
+  process.kill(-run.pid, 'SIGKILL');
 });
 
 // A kubectl proxy of start -i, in a group of its own, whose login opened a browser in that group.
