@@ -34,7 +34,7 @@ Reach a database, a cache or a web service that only a server of yours can reach
    ```json
    {
      "name": "orders",
-     "uriEnv": "ORDERS_MONGO_URI",
+     "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_URI" } },
      "database": "shop",
      "tunnel": { "host": "bastion1" },
      "allow": ["find orders"]
@@ -46,7 +46,7 @@ Reach a database, a cache or a web service that only a server of yours can reach
    ```json
    {
      "name": "orders",
-     "uriEnv": "ORDERS_MONGO_URI",
+     "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_URI" } },
      "database": "shop",
      "tunnel": {
        "host": "bastion1",
@@ -67,15 +67,21 @@ Reach a database, a cache or a web service that only a server of yours can reach
 | `tunnel` | Optional object on a `postgres`, `mysql`, `redis`, `mongodb`, `http`, `elasticsearch`, `rabbitmq` or `sqlite` target. Unknown keys are an error. |
 | `host` | Required. The first server, as the `host` of an ssh target: a name from your ssh configuration, or a login and an address such as `deploy@192.0.2.10`. |
 | `jumps` | Optional. 0 to 5 ssh commands, in order ([JUMPS.md](JUMPS.md#how-a-jump-must-be-written)). A `~` is refused: a path without a leading `/` starts in the home folder of that login on the server before the jump. |
-| `identityFile` | Optional. The key for `host` ([Your own key and ssh settings](kinds/ssh.md#your-own-key-and-ssh-settings)). The jumps do not use it: a jump names its own key with `-i`. |
 | `options` | Optional. 1 to 16 settings `Key=Value` for `host` ([ssh](kinds/ssh.md#the-fields)), such as `["Port=2222", "StrictHostKeyChecking=accept-new"]`. |
-| `passwordEnv` | Optional. The variable with the login password of `host` ([A saved password](kinds/ssh.md#a-saved-password); a key is the better way). The jumps get no field: their ssh runs on the servers, in batch mode. |
+| `credentials` | Optional. The key file and the login password of `host`, in the table below. |
+
+| Key of `tunnel.credentials` | Takes |
+|---|---|
+| `identityFile` | Optional. `{ "from": "file", "key": PATH }` only: the key for `host` ([Your own key and ssh settings](kinds/ssh.md#your-own-key-and-ssh-settings)). The jumps do not use it: a jump names its own key with `-i`. |
+| `password` | Optional. The login password of `host`, from one of [the four sources](SECRETS.md#the-four-sources) ([A saved password](kinds/ssh.md#a-saved-password); a key is the better way). The jumps get no field: their ssh runs on the servers, in batch mode. |
+
+Old fields: `tunnel.identityFile` and `tunnel.passwordEnv` still work with a warning until 1.0: [The old fields](SECRETS.md#the-old-fields).
 
 - **No port is written.** The service address is the one the target already has. For `sqlite` see [A client on a server](#a-client-on-a-server); more in the fold below.
 - **IPv6 only without jumps.**
 
 > [!IMPORTANT]
-> **Targets that share a `host` must agree.** In one inventory every target with the same `tunnel.host` must give the same `identityFile` (the same file after `~/` is expanded), the same `options` (the same settings in the same order) and the same `passwordEnv`, or all must leave them out. Otherwise the inventory is refused.
+> **Targets that share a `host` must agree.** In one inventory every target with the same `tunnel.host` must give the same `identityFile` (the same file after `~/` is expanded), the same `options` (the same settings in the same order) and the same password source, or all must leave them out. Otherwise the inventory is refused. An old `passwordEnv` and a new `password` do not count as the same source, so move those targets together.
 
 ```json
 {
@@ -83,16 +89,16 @@ Reach a database, a cache or a web service that only a server of yours can reach
     "mongodb": [
       {
         "name": "orders",
-        "uriEnv": "ORDERS_MONGO_URI",
+        "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_URI" } },
         "database": "shop",
-        "tunnel": { "host": "bastion1", "identityFile": "~/.ssh/shop_key" },
+        "tunnel": { "host": "bastion1", "credentials": { "identityFile": { "from": "file", "key": "~/.ssh/shop_key" } } },
         "allow": ["find orders"]
       },
       {
         "name": "carts",
-        "uriEnv": "CARTS_MONGO_URI",
+        "credentials": { "uri": { "from": "secret", "key": "CARTS_MONGO_URI" } },
         "database": "shop",
-        "tunnel": { "host": "bastion1", "identityFile": "~/.ssh/shop_key" },
+        "tunnel": { "host": "bastion1", "credentials": { "identityFile": { "from": "file", "key": "~/.ssh/shop_key" } } },
         "allow": ["find carts"]
       }
     ]
@@ -111,7 +117,7 @@ Reach a database, a cache or a web service that only a server of yours can reach
 - **IPv6.** An IPv6 service address is allowed only without `jumps`: in a nested command its brackets would be shell characters.
 - **Not the kubernetes `tunnel`.** The `tunnel` of a `kubernetes` target is another field with the same name (`host`, `localPort` and `remote`). It is not changed.
 
-- Different `identityFile`, `options` or `passwordEnv` behind one `host`: `KIND "NAME": tunnel: every target behind HOST must give the same identityFile, options and passwordEnv, or none (they share one connection)`
+- Different key file, `options` or password source behind one `host`: `KIND "NAME": tunnel: every target behind HOST must give the same identityFile, options and passwordEnv, or none (they share one connection)`
 - A `tunnel` on a kind that cannot use one: `this kind cannot use a tunnel`
 - A `~` in a jump: `tunnel.jumps[0]: "~" is not allowed; a path without a leading "/" starts in the home folder of that login`
 
@@ -184,8 +190,8 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 | `the address of the service could not be found`, `the service address must be host:port or [IPv6]:port`, `an IPv6 service address cannot be used with jumps` | The target gives no address that a tunnel can use. |
 
 - **In `ksproxy doctor`** a failed first server is a `FAIL` line with `its first server failed:` before that text, and names no host.
-- **`passwordEnv` with an `identityFile` and no value,** where `start` cannot ask (no terminal, doctor): the first server is tried with the key alone, in batch mode. A refused key ends `ssh exited with code 255; the key alone was tried: NAME is not set`. Without an `identityFile`, the targets behind it are `SKIPPED` with `NAME is not set`.
-- **A typed password** is remembered as soon as that login works, before the targets behind it have opened. With `passwordEnv`, the value is looked up once per server.
+- **A password, a key file and no value,** where `start` cannot ask (no terminal, doctor): the first server is tried with the key alone, in batch mode. With a `secret` source, a refused key ends `ssh exited with code 255; the key alone was tried: tunnel.credentials.password: secrets NAME is not set; run ksproxy secrets set NAME`. Without a key file, the targets behind it are `SKIPPED` with `tunnel.credentials.password: secrets NAME is not set; run ksproxy secrets set NAME`.
+- **A typed password** is remembered as soon as that login works, before the targets behind it have opened. A password is looked up once per server.
 - **The route failed.** What follows is ssh's own text, on one line, at most 300 characters. Or it is ksproxy's own reason when no connection could be made (`the shared connection is not open`, or a limit of connections with jumps). Or, when the trial failed with no word from ssh and the shared connection no longer answers its check: `the shared connection of its tunnel does not answer`.
 - **A `sqlite` target** reaches no service: its reason is the text of the failed check as it is (see [A client on a server](#a-client-on-a-server)).
 - **TLS on postgres and mysql.** With `"tls": "verify"` or `"require"`, the reason is the one the target gets without a tunnel when TLS fails, such as `the server does not offer TLS`. The same way out stands on a line of its own just before it, never cut to the width of the terminal (see "TLS" under [postgres](kinds/postgres.md)). A route that failed in the same trial is still `the route failed: ...`.
@@ -233,23 +239,22 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
   "name": "shop-db",
   "host": "10.0.0.5",
   "port": 5432,
-  "user": "readonly",
   "database": "shop",
   "tls": "verify",
-  "passwordEnv": "SHOP_DB_PASSWORD",
+  "credentials": { "user": "readonly", "password": { "from": "secret", "key": "SHOP_DB_PASSWORD" } },
   "tunnel": { "host": "bastion1" },
   "allow": ["select count(\\*) from orders"]
 }
 ```
 
 <details>
-<summary>uriEnv strings, mongodb strings, and exact texts</summary>
+<summary>Connection strings, mongodb strings, and exact texts</summary>
 
-- **With `uriEnv`** (`postgres`, `mysql`, `redis`) the target is written as without a tunnel: the string names the service as this machine would reach it, and is read when the target opens. The name and port of postgres, the host and port of mysql, and the real host and port of redis are those of the string. `rediss://` works (the entry still needs `"tls": true`).
+- **With `credentials.uri`** (`postgres`, `mysql`, `redis`) the target is written as without a tunnel: the string names the service as this machine would reach it, and is read when the target opens. The name and port of postgres, the host and port of mysql, and the real host and port of redis are those of the string. `rediss://` works (the entry still needs `"tls": true`).
 - **A bad string skips the target** before any tunnel is made, with the texts of the kind's page: a string that cannot be read, or that asks for more TLS than the entry gives.
 - **mysql, a checked certificate in a string** (`sslmode=verify-full`, `ssl-mode=VERIFY_IDENTITY`) skips a `mysql` target with a tunnel, as `"tls": "verify"` is refused there: `a checked certificate is not possible through a tunnel; name "tls": "require" or "prefer" to accept less`
 - **`localhost` on mysql is kept.** Without a tunnel it is refused, since the client would use the local socket. Through a tunnel the client connects over TCP, and the route goes to `localhost` as the last server sees it.
-- **A reconnect reads the string again.** It may name another server; the route then goes to it, and `ksproxy reconnect` says `now connects to another server (SHOP_DB_URI changed)`.
+- **A reconnect reads the string again.** It may name another server; the route then goes to it, and `ksproxy reconnect` says `now connects to another server (secret SHOP_DB_URI changed)` for a `secret` source.
 - **mongodb options.** Any `directConnection` option is replaced by `directConnection=true`, empty options are dropped, and a `/` is added when the string has no path. `serverSelectionTimeoutMS=30000` is the driver's own wait of 30 seconds for the server: any spelling of the name counts as written, a value you write is kept, and the default of `mongosh` (2 seconds) is too short for a route with jumps. The rest is kept as written.
 - **A mongodb string that is refused** when the target opens (`SKIPPED`), with a reason: `mongodb+srv`, no host, several hosts, a socket or percent-encoded host, any TLS option (a name that starts with `tls` or `ssl`), `loadBalanced`, a proxy option (a name that starts with `proxy`), an `@` that is not percent-encoded other than the one before the host, or a `/` in the user information that is not percent-encoded. An IPv6 host is refused with jumps. These are checked when the target opens because the connection string is a secret that the inventory does not hold.
 - **A kind that cannot use a tunnel:** `this kind cannot use a tunnel`
@@ -395,10 +400,10 @@ A reconnect of one target behind a first server, for example `ksproxy reconnect 
 3. **The new connection cannot be opened:** the reconnect ends `SKIPPED` with the reason, such as `ssh exited with code 255`, as at `start`.
 
 > [!IMPORTANT]
-> A password value that a server refused is never sent again to that server (the same variable, `host`, `User` and `Port`) in the same `start`, whether an ssh target, a cluster tunnel or a service tunnel uses it. A reconnect may try it again.
+> A password value that a server refused is never sent again to that server (the same password name or source, `host`, `User` and `Port`) in the same `start`, whether an ssh target, a cluster tunnel or a service tunnel uses it. A reconnect may try it again.
 
 > [!NOTE]
-> A first server that needs a typed password or passphrase is not opened again by a reconnect: ssh cannot ask there. The reconnect ends `SKIPPED`; run `ksproxy start` again. With `passwordEnv` the value is looked up again and used instead.
+> A first server that needs a typed password or passphrase is not opened again by a reconnect: ssh cannot ask there. The reconnect ends `SKIPPED`; run `ksproxy start` again. With `credentials.password` the value is looked up again and used instead.
 
 <details>
 <summary>Rare cases of a reconnect, and exact texts</summary>
@@ -406,7 +411,7 @@ A reconnect of one target behind a first server, for example `ksproxy reconnect 
 - **A check that passes again.** When a later check passes, for example after one that was too slow, calls and the loopback port work again, and the target's own state is asked as for any other target. It is `UP` again, with the same line as other targets that come back, only when its own state is up too. When the state is down, it stays `DOWN` and no new line is written.
 - **First server not opened at `start`.** Every target behind it was skipped. A reconnect of one of them opens the connection and that target; the others stay skipped until their own reconnect.
 - **No questions.** The reconnect runs with `-o BatchMode=yes` before the `options` of the route, and, with OpenSSH 8.4 or later, an ssh that it starts for a `ProxyJump` cannot ask either. What ssh writes still shows in the terminal of `start`.
-- **With `passwordEnv`,** the reconnect looks the value up again (the variable, the command of `secrets`, the store) and gives it once to the ssh of the shared connection, without `-o BatchMode=yes`. Any other question ends the login: `ssh asked a question that a reconnect cannot answer`. With an `identityFile` and no value found, the key alone is tried.
+- **With a password,** the reconnect looks the value up again ([At a reconnect](SECRETS.md#at-a-reconnect)) and gives it once to the ssh of the shared connection, without `-o BatchMode=yes`. Any other question ends the login: `ssh asked a question that a reconnect cannot answer`. With a key file and no value found, the key alone is tried.
 - **After a stop was asked,** a reconnect starts no new ssh for a shared connection and does not open its target, and an ssh of a reconnect that is still connecting is ended at once.
 
 </details>

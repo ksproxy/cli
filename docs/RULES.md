@@ -37,7 +37,7 @@ The fields that every kind shares, every rule token, `block`, and how to test a 
     "kubernetes": [
       {
         "name": "lab",
-        "kubeconfig": "~/.kube/lab-agent.yaml",
+        "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/lab-agent.yaml" } },
         "proxyPort": 8001,
         "tunnel": { "host": "bastion.example.com", "localPort": 16443, "remote": "127.0.0.1:6443" },
         "manifestRoots": ["~/projects/lab/manifests"],
@@ -67,10 +67,11 @@ ssh "web1": unknown key "blok"
 
 | Field | Rule |
 |---|---|
-| top level | An object with optional `targets`, `reviewers`, `extraCaFiles` ([SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), `portforwards` ([TUNNELS.md](PORTFORWARDS.md#in-short)) and `secrets` ([SECRETS.md](SECRETS.md)). No key may stand twice, here or directly in `targets` or `portforwards`. |
+| top level | An object with optional `targets`, `reviewers`, `extraCaFiles` ([SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), `portforwards` ([TUNNELS.md](PORTFORWARDS.md#in-short)) and `secrets` (a command for an old field only, [SECRETS.md](SECRETS.md#a-secret-from-a-command)). No key may stand twice, here or directly in `targets` or `portforwards`. |
 | `targets` | An object with optional `ssh`, `kubernetes`, `local`, the service-kind arrays ([SERVICES.md](SERVICES.md)) and `mcp` ([kinds/mcp.md](kinds/mcp.md)). |
 | `reviewers`, `review` | Optional. Model review of commands no rule matches: [MODEL-REVIEW.md](MODEL-REVIEW.md). |
 | `name` | `^[a-z0-9][a-z0-9-]{0,30}$`, used once in one inventory file, whatever the kind. A second target with an earlier name (order of the kinds, then of the file) is refused. So is a port forward with the name of a target, or of another port forward. Two inventory files may use the same name. |
+| `credentials` | Optional. Where each secret of the entry comes from, never the value. The keys of each kind: [SECRETS.md](SECRETS.md#the-keys-of-each-kind). |
 | `description` | Optional. A string shown in the selection list and to the agent. |
 | `maxOutputKiB` | Optional, any kind. The limit of each of the two output streams of a call, in KiB: an integer from 256 to 4096. Default 256. It only raises the limit; the agent cannot ask for more. `list_targets` and `AGENT.md` show it when it is not 256. |
 | `fileRoots` | Optional, any kind. A list of absolute or `~/` folders that a command may read data files from; `~/` is expanded, and an empty list is valid. Only kubectl `create configmap` with `--from-file` reads from it ([the command gate](kinds/kubernetes.md#the-kubernetes-command-gate)). On other kinds the key is checked and nothing reads it. It is not `manifestRoots`: `fileRoots` never opens `-f`, and `manifestRoots` never opens `--from-file`. |
@@ -268,9 +269,9 @@ Example: three Kubernetes targets, and `get secrets`.
 
 ```json
 [
-  { "name": "dev1", "kubeconfig": "~/dev1.yaml", "proxyPort": 8003, "allow": ["get ..."] },
-  { "name": "dev2", "kubeconfig": "~/dev2.yaml", "proxyPort": 8004, "allow": ["get ...", "get secrets ..."] },
-  { "name": "dev3", "kubeconfig": "~/dev3.yaml", "proxyPort": 8005, "allow": ["regex(get (pods|secrets) -n \\S+)"] }
+  { "name": "dev1", "credentials": { "kubeconfig": { "from": "file", "key": "~/dev1.yaml" } }, "proxyPort": 8003, "allow": ["get ..."] },
+  { "name": "dev2", "credentials": { "kubeconfig": { "from": "file", "key": "~/dev2.yaml" } }, "proxyPort": 8004, "allow": ["get ...", "get secrets ..."] },
+  { "name": "dev3", "credentials": { "kubeconfig": { "from": "file", "key": "~/dev3.yaml" } }, "proxyPort": 8005, "allow": ["regex(get (pods|secrets) -n \\S+)"] }
 ]
 ```
 
@@ -329,7 +330,7 @@ A rule **names** a word when the naming test proves it, by running the pattern. 
 ```json
 {
   "name": "shop",
-  "kubeconfig": "~/shop.yaml",
+  "credentials": { "kubeconfig": { "from": "file", "key": "~/shop.yaml" } },
   "proxyPort": 8002,
   "allow": ["get ...", "logs ...", "rollout restart deployment *"],
   "block": ["get secrets ...", "regex(.*kube-system.*)"]
@@ -464,7 +465,7 @@ ALLOWED by rule: git status
 <details>
 <summary>What `check` cannot show</summary>
 
-- **`command` and `kafka` targets need their programs.** `check` first looks up the program, or the Kafka client programs and the `clientConfig` file, as it checks the folder of a `local` target, and refuses when they are missing. Their rules cannot be tried on a machine that does not have them.
+- **`command` and `kafka` targets need their programs.** `check` first looks up the program, or the Kafka client programs and the file of `credentials.clientConfig`, as it checks the folder of a `local` target, and refuses when they are missing. Their rules cannot be tried on a machine that does not have them.
 - **A body is sent as `{}`** for `http`, `elasticsearch` and `rabbitmq`. A refusal that depends on the body, such as a key that holds `script` in an Elasticsearch body, cannot be shown with `check`.
 
 </details>

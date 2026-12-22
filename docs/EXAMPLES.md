@@ -8,7 +8,7 @@ How to read the examples:
 - **Everything else is refused.** A call runs when a rule, a listed program or the reviewer allows it, and no fixed refusal applies. An entry without `allow` refuses every call.
 - **Sample calls** are written as `ksproxy check` takes them, with the answer it gives: allowed (exit 0) or refused (exit 1). The word after `check` is the flag of the kind (`kube`, `pg`, `mongo` and so on), or `mcp`. `ksproxy check` opens nothing and contacts nothing; for a `local`, `command` or `kafka` target it first looks for the folder, the program, or the client programs and the client file. The tests of ksproxy run every sample of these pages.
 - **Quotes are for your shell.** A SQL statement, a JSON document or a word with `*` is quoted, so that the shell passes it unchanged.
-- **No secret in the inventory.** A credential is always named, never written: an environment variable (`passwordEnv`, `tokenEnv`, `fromEnv` and the like) that `ksproxy start` reads, which may be a command of your password manager ([SECRETS.md](SECRETS.md)); for `postgres`, `mysql` and `redis` also the whole connection string (`uriEnv`) or the user name (`userEnv`); or a file you name, such as a kubeconfig or a Kafka client file.
+- **No secret in the inventory.** A secret is always named, never written: `credentials` (or `env`) says where it comes from, such as `{ "from": "secret", "key": "SHOP_DB_PASSWORD" }`. Only a `user` may be a plain name. A kubeconfig or a Kafka client file is a `{ "from": "file" }`. See [SECRETS.md](SECRETS.md).
 - **Made-up values.** Hosts end in `example.com`, and names such as `web1`, `shop` and `orders` are examples.
 
 > [!IMPORTANT]
@@ -41,7 +41,7 @@ The `portforwards` section of an inventory names a way to a service once. A targ
     "kubernetes": [
       {
         "name": "k8s-dev",
-        "kubeconfig": "~/.kube/dev-viewer.yaml",
+        "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/dev-viewer.yaml" } },
         "proxyPort": 8001,
         "allow": ["get ...", "logs ..."]
       }
@@ -51,8 +51,7 @@ The `portforwards` section of an inventory names a way to a service once. A targ
         "name": "orders-db",
         "portforward": "orders-route",
         "database": "orders",
-        "user": "agent_ro",
-        "passwordEnv": "ORDERS_DB_PASSWORD",
+        "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "ORDERS_DB_PASSWORD" } },
         "tls": "verify",
         "caFile": "~/certs/orders-ca.pem",
         "allow": ["select count(\\*) from orders"]
@@ -61,8 +60,7 @@ The `portforwards` section of an inventory names a way to a service once. A targ
         "name": "billing-db",
         "portforward": "billing-route",
         "database": "billing",
-        "user": "agent_ro",
-        "passwordEnv": "BILLING_DB_PASSWORD",
+        "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "BILLING_DB_PASSWORD" } },
         "tls": "verify",
         "caFile": "~/certs/billing-ca.pem",
         "allow": ["select count(\\*) from invoices"]
@@ -87,7 +85,7 @@ The `portforwards` section of an inventory names a way to a service once. A targ
       },
       {
         "name": "reports-ui",
-        "kubeconfig": "~/.kube/reports.yaml",
+        "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/reports.yaml" } },
         "to": "reports.reports.svc:8080",
         "localPort": 18080,
         "description": "the reports page"

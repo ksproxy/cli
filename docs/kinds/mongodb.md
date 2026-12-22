@@ -36,7 +36,7 @@ Run one MongoDB command at a time through `mongosh`, with the `mongodb_command` 
        "mongodb": [
          {
            "name": "orders-db",
-           "uriEnv": "ORDERS_MONGO_URI",
+           "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_URI" } },
            "database": "shop",
            "description": "orders, read only",
            "allow": ["find orders", "count *", "aggregate orders", "listCollections"]
@@ -46,10 +46,10 @@ Run one MongoDB command at a time through `mongosh`, with the `mongodb_command` 
    }
    ```
 
-2. Put the connection string in the variable that `uriEnv` names:
+2. Remember the connection string, typed hidden, such as `mongodb://db1.example.com:27017` ([SECRETS.md](../SECRETS.md#set-it-up)):
 
    ```
-   export ORDERS_MONGO_URI='mongodb://db1.example.com:27017'
+   ksproxy secrets set ORDERS_MONGO_URI
    ```
 
 3. Test a rule. Nothing is opened: `ksproxy check mongo orders-db '{"find": "orders", "limit": 10}'`
@@ -65,12 +65,20 @@ Run one MongoDB command at a time through `mongosh`, with the `mongodb_command` 
 
 | Field | Takes |
 |---|---|
-| `uriEnv` | The variable that holds the connection string. It must start with `mongodb://` or `mongodb+srv://`. |
+| `credentials` | One key, `uri` (below). |
 | `database` | 1 to 63 characters, without `/ \ . " $ * < > : \| ?`, spaces or control characters. |
 | `writes` | `false` unless you write `true`. [Writes and joins](#writes-and-joins) |
 | `joins` | `false` unless you write `true`. [Writes and joins](#writes-and-joins) |
 | `block` | Optional. Rules that refuse a command whatever `allow` holds. [Block rules](#block-rules) |
 | `tunnel`, `portforward` | Optional, not both. [Behind a server](#behind-a-server-tunnel-and-port-forward) |
+
+| Key of `credentials` | Takes |
+|---|---|
+| `uri` | A source: the connection string. It must start with `mongodb://` or `mongodb+srv://`. |
+
+- **Sources.** A source is `{ "from": "secret", "key": "NAME" }`, or `env`, `file` or `bash`: [the four sources](../SECRETS.md#the-four-sources).
+- **Old fields.** `uriEnv` still works, with a warning, until 1.0: [The old fields](../SECRETS.md#the-old-fields).
+- **Tunnel login.** The ssh password and key of a `tunnel` go in `tunnel.credentials` ([SECRETS.md](../SECRETS.md#the-keys-of-each-kind)).
 
 ## How commands arrive
 
@@ -239,7 +247,7 @@ Add `tunnel` when this machine cannot reach the server. Write the connection str
 ```json
 {
   "name": "orders-db-via",
-  "uriEnv": "ORDERS_MONGO_URI",
+  "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_URI" } },
   "database": "shop",
   "tunnel": { "host": "bastion1", "jumps": ["ssh -i .ssh/app_key opsuser@192.0.2.10"] },
   "allow": ["find orders"]
@@ -289,7 +297,7 @@ When `ksproxy start` or `ksproxy doctor` opens a target without `"writes": true`
 ```json
 {
   "name": "orders-db",
-  "uriEnv": "ORDERS_MONGO_URI",
+  "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_URI" } },
   "database": "shop",
   "writes": true,
   "allow": ["find *", "insert orders", "update *"],
@@ -358,7 +366,7 @@ Tests pin these in `test/mongodb-block.test.js`. A block rule misses:
 ```json
 {
   "name": "orders-db",
-  "uriEnv": "ORDERS_MONGO_URI",
+  "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_URI" } },
   "database": "shop",
   "description": "orders, read only",
   "allow": ["find orders", "count orders", "aggregate orders", "listCollections"]
@@ -375,7 +383,7 @@ Tests pin these in `test/mongodb-block.test.js`. A block rule misses:
 ```json
 {
   "name": "orders-rw",
-  "uriEnv": "ORDERS_MONGO_RW_URI",
+  "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_RW_URI" } },
   "database": "shop",
   "writes": true,
   "description": "orders, may update orders and add notes",
@@ -393,7 +401,7 @@ Tests pin these in `test/mongodb-block.test.js`. A block rule misses:
 ```json
 {
   "name": "orders-db-via",
-  "uriEnv": "ORDERS_MONGO_URI",
+  "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_URI" } },
   "database": "shop",
   "tunnel": {
     "host": "bastion1",
@@ -409,7 +417,7 @@ Tests pin these in `test/mongodb-block.test.js`. A block rule misses:
 }
 ```
 
-- **Can do:** the same reads, through `bastion1`. `ORDERS_MONGO_URI` names one host (such as `10.0.0.5`) and no TLS option.
+- **Can do:** the same reads, through `bastion1`. The string `ORDERS_MONGO_URI` names one host (such as `10.0.0.5`) and no TLS option.
 - **Allowed:** `ksproxy check mongo orders-db-via '{"count": "orders"}'`
 - **Refused:** `ksproxy check mongo orders-db-via '{"delete": "orders", "deletes": [{"q": {}, "limit": 0}]}'`: `delete` is not a read command and the target does not allow writes.
 - **Safety:** a server on the route can read the traffic. See [TUNNELS.md](../TUNNELS.md).
@@ -419,7 +427,7 @@ Tests pin these in `test/mongodb-block.test.js`. A block rule misses:
 ```json
 {
   "name": "orders-report",
-  "uriEnv": "ORDERS_MONGO_URI",
+  "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_URI" } },
   "database": "shop",
   "joins": true,
   "description": "orders joined with customers, read only",
@@ -437,7 +445,7 @@ Tests pin these in `test/mongodb-block.test.js`. A block rule misses:
 ```json
 {
   "name": "orders-where",
-  "uriEnv": "ORDERS_MONGO_URI",
+  "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_URI" } },
   "database": "shop",
   "description": "orders, a find may use $where",
   "allow": ["find orders +key:$where", "count orders"]
@@ -454,7 +462,7 @@ Tests pin these in `test/mongodb-block.test.js`. A block rule misses:
 ```json
 {
   "name": "orders-guarded",
-  "uriEnv": "ORDERS_MONGO_RW_URI",
+  "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_RW_URI" } },
   "database": "shop",
   "writes": true,
   "description": "any collection, but not customers or secrets",
@@ -473,7 +481,7 @@ Tests pin these in `test/mongodb-block.test.js`. A block rule misses:
 ```json
 {
   "name": "orders-explain",
-  "uriEnv": "ORDERS_MONGO_URI",
+  "credentials": { "uri": { "from": "secret", "key": "ORDERS_MONGO_URI" } },
   "database": "shop",
   "description": "find on two collections, with explain",
   "allow": ["regex(find (orders|customers))", "regex(explain find (orders|customers))"]

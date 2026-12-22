@@ -30,7 +30,7 @@ Use the tools of an MCP server, local or remote, without holding its credential.
 
 ## In short
 
-- **Local (`command`) or remote (`url`).** A remote server takes `login` `none`, `token`, `basic` or `oauth` (a login in your browser). Secrets go in `env` with `fromEnv`, or in `login`.
+- **Local (`command`) or remote (`url`).** A remote server takes `login` `none`, `token`, `basic` or `oauth` (a login in your browser). Secrets go in `env` as a source object (local), or in `credentials` (remote). [SECRETS.md](../SECRETS.md#the-four-sources) has the sources.
 - **Every call is checked.** `ksproxy start` starts the server (or connects) with the credential it holds. Each call is checked against your rules (everything not allowed is refused), run, cleaned of secrets and logged.
 - **No new command and no new flag.** Choose `mcp` targets in the picker or with `--all`, like any target.
 - **Tools appear as `TARGET__TOOL`.** After you add your first `mcp` target, reconnect the agent's ksproxy server once (in Claude Code, `/mcp`). After its table, `ksproxy start` prints the hint `ksproxy mcp-template claude`, the command that prints the line that adds ksproxy to Claude Code ([PROJECTS.md](../PROJECTS.md#one-mcp-entry-for-every-project)).
@@ -54,7 +54,7 @@ Use the tools of an MCP server, local or remote, without holding its credential.
            "command": ["uvx", "mcp-atlassian@0.24.8"],
            "env": {
              "JIRA_URL": "https://jira.example.com",
-             "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" }
+             "JIRA_API_TOKEN": { "from": "secret", "key": "JIRA_TOKEN" }
            },
            "allow": ["jira_get_issue", { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }]
          }
@@ -68,7 +68,7 @@ Use the tools of an MCP server, local or remote, without holding its credential.
 4. Open it: pick it in `ksproxy start`, or `ksproxy start --all`. The first `uvx` run downloads the package, so it can take a while.
 
 > [!TIP]
-> A remote server needs `url` and `login` in place of `command` and `env`: see the examples at the end.
+> A remote server needs `url`, `login` and `credentials` in place of `command` and `env`: see the examples at the end.
 
 ## The fields
 
@@ -78,29 +78,48 @@ Each target has exactly one of `command` and `url`.
 |---|---|
 | `command` | A local server over stdio: a list of words, started without a shell, in an empty private folder. `uvx`, `npx`, `pipx`, `bunx`, `docker run -i --rm` and a program on your `PATH` all work. `command[0]` is checked as the `command` kind checks its program, and a package runner must be pinned ([Pinning](#pinning)). |
 | `url` | A remote server over HTTP. `https` or `http`, any host: TLS is your choice. Any other scheme, a user name or a password in it is refused. A query such as `?tools=all` is allowed. No redirect is followed. Plain `http` to a host other than `localhost`, `127.0.0.1` or `[::1]` gives a warning at `start` and `check`: anyone on the way can read the credential and every answer. |
-| `login` | With `url`: `none` (default), `token` (`tokenEnv`, sent as a bearer token), `basic` (`userEnv` and `tokenEnv`) or `oauth` ([a login in your browser](#the-oauth-login-in-a-browser); no `tokenEnv` or `userEnv`). |
-| `headers`, `secretHeaders` | Only with `url`, with any `login`. `headers`: 1 to 16 header names to a plain text. `secretHeaders`: 1 to 8 header names to variables, hidden everywhere. Details below. |
+| `login` | With `url`: `none` (default), `token` (`credentials.token`, sent as a bearer token), `basic` (`credentials.user` and `credentials.token`) or `oauth` ([a login in your browser](#the-oauth-login-in-a-browser); no `credentials.token` or `user`). |
+| `credentials` | Only with `url`: the keys below. |
+| `headers` | Only with `url`, with any `login`: 1 to 16 header names to a plain text. Secret headers go in `credentials.headers`. Details below. |
 | `pingTimeoutSeconds` | Only with `url`: 1 to 60, default 10. How long `start` waits for the answer of its [health check](#the-health-check) before it counts the check as failed. The 5-minute ping interval and `timeoutSeconds` do not change. A long wait delays the health checks of the targets after it in that round. |
 | `scopes` | Only with `login` `oauth`: 1 to 64 scope names, each 1 to 128 characters without spaces, double quotes or backslashes, such as `["user:read", "dns.read"]`. Left out, the login asks for the scopes the server names when it refuses the first request, else those its metadata lists, else none, and adds `offline_access` when the authorization server lists it. |
 | `callbackPort` | Only with `login` `oauth`: an integer from 1024 to 65535, the port on `127.0.0.1` where the browser's answer is waited for. Left out, a free port is used. |
-| `env` | With `command`: the server's environment variables. A plain string, or `{ "fromEnv": "NAME" }` for a value `ksproxy start` holds: it is a secret, hidden everywhere (also without the spaces and line ends at its ends, as a server that trims it shows it). A name that starts with `LD_` or `DYLD_` is refused, as for the `command` kind. |
+| `env` | With `command`: the server's environment variables. A plain string, or a source object such as `{ "from": "secret", "key": "NAME" }`: it is a secret, hidden everywhere (also without the spaces and line ends at its ends, as a server that trims it shows it). A name that starts with `LD_` or `DYLD_` is refused, as for the `command` kind. |
 | `arguments` | Pins arguments: [Pinned arguments](#pinned-arguments). |
 | `block` | Rules that refuse a call whatever `allow` holds: [Block rules](#block-rules). |
 | `timeoutSeconds` | 1 to 600, default 60. The time limit of one call. A tool argument named `timeout_seconds` goes to the server unchanged. |
 | `review` | Not available for `mcp`: it is an inventory error. |
 
-- **`start` warns** when a plain `env` value looks like a secret (a name with `TOKEN`, `PASSWORD`, `KEY` or `SECRET`, or such a value): use `fromEnv`.
+- **`start` warns** when a plain `env` value looks like a secret (a name with `TOKEN`, `PASSWORD`, `KEY` or `SECRET`, or such a value): use a source object. The warning writes it as `{"fromEnv": NAME}`, the old form.
 - **Short secret header values.** A value shorter than 8 characters is matched as a whole piece of an address (a host label in any letter case, the port, a query name or value, a path part) or as a whole scope word, client id or token, not inside a longer word, and fails the login. A shorter value that holds `.`, `/`, `=`, `&`, `?` or `:` is matched anywhere. Such an address ends the login with `an address of the login holds the value of a secret header`.
-- **`headers` and `secretHeaders`** follow the rules, the weak-match warning and the refused names of the [http kind](http.md#the-fields), and also refuse `Mcp-*`, `Last-Event-ID` and `Accept`. They go only to the address of the server itself, also with the first request that looks for its login, and never to an address of the login (metadata, issuer, token, registration, revocation), to the browser or to a redirect. ksproxy's own headers and the `Authorization` of the login win. A header such as `X-Gitlab-Mcp-Server-Read-Only: true` is a help, not the lock: the lock is the `allow` list.
+- **`headers` and `credentials.headers`** follow the rules, the weak-match warning and the refused names of the [http kind](http.md#the-fields), and also refuse `Mcp-*`, `Last-Event-ID` and `Accept`. They go only to the address of the server itself, also with the first request that looks for its login, and never to an address of the login (metadata, issuer, token, registration, revocation), to the browser or to a redirect. ksproxy's own headers and the `Authorization` of the login win. A header such as `X-Gitlab-Mcp-Server-Read-Only: true` is a help, not the lock: the lock is the `allow` list.
 
 <details>
-<summary>More on `secretHeaders`, and the warnings about secrets</summary>
+<summary>More on secret headers, and the warnings about secrets</summary>
 
 - **A browser login** drops a scope word of its servers that holds a secret header value, and uses no address, client id or token that holds one. Such an address ends the login with `an address of the login holds the value of a secret header`.
 - **Matching.** Values of 8 or more characters are hidden everywhere. A shorter value is matched as a whole piece of an address (a host label in any letter case, the port, a query name or value, a path part) or as a whole scope word, client id or token, not inside a longer word, and fails the login. A shorter value that holds `.`, `/`, `=`, `&`, `?` or `:` is matched anywhere.
 - **A `401` or `403` at the open** skips the target as refused, also with `login` `none`; a ping that gets one refuses it. A call that gets a `403` keeps that status.
 
 </details>
+
+**The keys of `credentials`** (remote servers):
+
+| Key | Takes |
+|---|---|
+| `token` | a source; the token of `login` `token`, or the second half of `basic` |
+| `user` | a plain text or a source; the user of `login` `basic` |
+| `headers` | 1 to 8 header names, each to a source. Hidden everywhere. |
+
+```json
+{ "name": "tickets", "url": "https://mcp.example.com/mcp", "login": "basic",
+  "credentials": { "user": "agent@example.com", "token": { "from": "secret", "key": "TICKETS_TOKEN" } },
+  "allow": ["search"] }
+```
+
+A local server takes its secrets in `env`, never in `credentials`.
+
+Old fields: `tokenEnv`, `userEnv`, `secretHeaders` and `env.NAME.fromEnv` still work with a warning until 1.0: [The old fields](../SECRETS.md#the-old-fields).
 
 ### The server's environment
 
@@ -114,7 +133,7 @@ Each target has exactly one of `command` and `url`.
 > `start` and `check` warn when a part of the path of `url`, a query name or a query value looks like a secret, and when a word of `command` does: an option such as `--token`, a setting such as `-e GH_TOKEN=...` (write `-e GH_TOKEN` and set it in `env` instead), a header such as `Authorization: Bearer ...`, or a URL with a password.
 
 - **Shown:** `session.json` and the `OPENING` entry of the log show the command. For a remote server they show the origin and the path of the URL only, never its query; a part of the path that looks like a secret shows as `[hidden]`. The terminal shows neither: its `OPENING` row has the description.
-- **Put keys elsewhere:** `env` with `fromEnv` for a local server; `login` or `secretHeaders` for a remote one. `session.json` and the log hold the names of the headers only.
+- **Put keys elsewhere:** a source object in `env` for a local server; `credentials` for a remote one. `session.json` and the log hold the names of the headers only.
 
 > [!WARNING]
 > A remote server that only takes its key in the URL cannot be given one safely.
@@ -298,7 +317,7 @@ A target with `"login": "oauth"` uses its remembered login at a reconnect, and r
 
 ### The OAuth login in a browser
 
-Some remote servers take no token you make yourself: you log in in your browser, once. Set `"login": "oauth"`; the target has no `tokenEnv` or `userEnv`, since the login is the secret and ksproxy keeps it.
+Some remote servers take no token you make yourself: you log in in your browser, once. Set `"login": "oauth"`; the target has no `credentials.token` or `user`, since the login is the secret and ksproxy keeps it.
 
 1. Run `ksproxy start` in a terminal.
 2. ksproxy asks the server without a login, finds its authorization server, registers itself there (dynamic registration, a public client with no secret; the client is kept for that authorization server and answer address, so a fixed `callbackPort` reuses it), prints the login address as one whole line and opens it in your browser (macOS, or a Linux desktop).
@@ -395,7 +414,7 @@ These depend on the agent program, not on ksproxy, so try them once in Claude Co
 
 ```json
 { "name": "jira", "command": ["uvx", "mcp-atlassian@0.24.8"],
-  "env": { "JIRA_URL": "https://jira.example.com", "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" } },
+  "env": { "JIRA_URL": "https://jira.example.com", "JIRA_API_TOKEN": { "from": "secret", "key": "JIRA_TOKEN" } },
   "allow": ["jira_get_issue", "jira_add_comment", "jira_delete_issue"],
   "block": ["jira_delete_issue", { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(HR-.*)" } }] }
 ```
@@ -467,7 +486,7 @@ An allowed tool appears as `TARGET__TOOL`. In `ksproxy check` the word is `mcp`,
   "env": {
     "JIRA_URL": "https://jira.example.com",
     "JIRA_USERNAME": "agent@example.com",
-    "JIRA_API_TOKEN": { "fromEnv": "JIRA_READ_TOKEN" }
+    "JIRA_API_TOKEN": { "from": "secret", "key": "JIRA_READ_TOKEN" }
   },
   "allow": ["jira_get_issue", "jira_search"]
 }
@@ -488,7 +507,7 @@ An allowed tool appears as `TARGET__TOOL`. In `ksproxy check` the word is `mcp`,
   "env": {
     "JIRA_URL": "https://jira.example.com",
     "JIRA_USERNAME": "agent@example.com",
-    "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" }
+    "JIRA_API_TOKEN": { "from": "secret", "key": "JIRA_TOKEN" }
   },
   "allow": [
     "jira_get_issue",
@@ -511,7 +530,7 @@ An allowed tool appears as `TARGET__TOOL`. In `ksproxy check` the word is `mcp`,
   "description": "GitHub issues, read only",
   "url": "https://api.githubcopilot.com/mcp/x/issues/readonly",
   "login": "token",
-  "tokenEnv": "GH_TOKEN",
+  "credentials": { "token": { "from": "secret", "key": "GH_TOKEN" } },
   "allow": ["list_issues"]
 }
 ```
@@ -528,7 +547,7 @@ An allowed tool appears as `TARGET__TOOL`. In `ksproxy check` the word is `mcp`,
   "name": "gh",
   "description": "GitHub issues of example/shop, read only",
   "command": ["github-mcp-server", "stdio", "--read-only", "--toolsets", "issues"],
-  "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": { "fromEnv": "GH_TOKEN" } },
+  "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": { "from": "secret", "key": "GH_TOKEN" } },
   "allow": [{ "tool": "list_issues", "arguments": { "owner": "example", "repo": "shop" } }]
 }
 ```
@@ -546,8 +565,10 @@ An allowed tool appears as `TARGET__TOOL`. In `ksproxy check` the word is `mcp`,
   "description": "Atlassian site 0123-example",
   "url": "https://atlassian-mcp.example.com/v1/mcp?tools=all",
   "login": "basic",
-  "userEnv": "ATLASSIAN_USER",
-  "tokenEnv": "ATLASSIAN_TOKEN",
+  "credentials": {
+    "user": { "from": "env", "key": "ATLASSIAN_USER" },
+    "token": { "from": "secret", "key": "ATLASSIAN_TOKEN" }
+  },
   "arguments": { "cloudId": "0123-example" },
   "allow": ["getJiraIssue", "searchJiraIssuesUsingJql", "addCommentToJiraIssue"],
   "block": [{ "tool": "addCommentToJiraIssue", "arguments": { "issueIdOrKey": "regex(HR-.*)" } }]

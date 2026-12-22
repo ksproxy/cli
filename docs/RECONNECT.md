@@ -24,7 +24,7 @@ ksproxy reconnect [--project NAME] TARGET
 
 - **One target, one command.** Only the target you name is closed and opened. It comes back at the same address: the same record, the same socket or port, and a new connection behind it.
 - **Only you can ask.** The command talks to a private socket of your own session. The agent has no tool for it.
-- **It never asks for a secret.** The credential is looked up again from its sources. A name that no source gives is `NAME is not set`, and the target is `SKIPPED`.
+- **It never asks for a secret.** The credential is looked up again from its source. A value that no source gives skips the target: `SKIPPED`.
 - **The agent waits.** While the target is `connecting`, a call to it is refused at once, and the agent may try again a little later.
 
 > [!IMPORTANT]
@@ -106,7 +106,7 @@ ksproxy reconnect --project shop web1
 <summary>Sockets and what is remembered</summary>
 
 - **Each project has its own control socket,** in its own state folder, also when one `start` runs several projects (`--project shop,ops`). A reconnect of `web1` of `shop` closes and opens nothing of `ops`. When one session stops, the control socket of a session of another `start` still answers.
-- **A value remembered in the store** is kept by its variable name for the whole user, so a reconnect in any project reads the same value for that name.
+- **A value remembered in the store** is kept by its name for the whole user, so a reconnect in any project reads the same value for that name.
 - **A browser login** is kept for its project and its target: `cloudflare` in `shop` and `cloudflare` in `ops` are two logins.
 
 </details>
@@ -286,19 +286,17 @@ Then `start` closes its other targets as usual, so no connection of the reconnec
 
 ## Where the credential comes from
 
-A reconnect looks the secrets of the target up again, in this order:
-
-1. The value that its variable had when `start` began.
-2. The command that the inventory names for it, run again without the terminal.
-3. The value remembered in the store, read again.
-
-It never asks for a secret: a name that no source gives is `NAME is not set`, and the target is `SKIPPED`.
+A reconnect looks the secrets of the target up again, each from its one source ([SECRETS.md](SECRETS.md#at-a-reconnect)). It never asks for a secret, and the target is `SKIPPED` when there is no value.
 
 | Your credential comes from | At a reconnect |
 |---|---|
-| The store | Run `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`. |
-| A command | It runs again, so a new value in your password manager is used. Its input is not the terminal and its stderr is not shown, so a command that must ask you something fails. |
-| A variable | It keeps the value it had when `start` began: a variable cannot change while `start` runs. Stop `start` and start it again with the new value. |
+| The store (`secret`) | Run `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`. |
+| A file (`file`) | It is read again. |
+| A command (`bash`) | It runs again, so a new value in your password manager is used. Its input is not the terminal and its stderr is not shown, so a command that must ask you something fails. |
+| A variable (`env`) | It keeps the value it had when `start` began: a variable cannot change while `start` runs. Stop `start` and start it again with the new value. |
+
+- **An old field** such as `passwordEnv` keeps its order: the variable as it was when `start` began, then the command of `secrets`, then the store. A name that none gives is `NAME is not set`.
+- **A `secret` source** with nothing in the store ends with a text such as `credentials.password: secrets NAME is not set; run ksproxy secrets set NAME`.
 
 ```
 ksproxy secrets set CLOUDFLARE_API_TOKEN
@@ -311,11 +309,11 @@ ksproxy reconnect cloudflare
 <details>
 <summary>A saved ssh password</summary>
 
-It applies to `passwordEnv` of an `ssh` target, of the `tunnel` of a service target or a `kubernetes` target, or of an entry under `portforwards` ([A saved password](kinds/ssh.md#a-saved-password)). It is looked up again by the same three sources, and given once to the ssh that logs in, without `-o BatchMode=yes`.
+It applies to `credentials.password` of an `ssh` target or a new server under `portforwards`, and to `tunnel.credentials.password` of a service or `kubernetes` target or a new cluster ([A saved password](kinds/ssh.md#a-saved-password)). It is looked up again from its source, and given once to the ssh that logs in, without `-o BatchMode=yes`.
 
 - **Any other question of that ssh** (a host key, a one-time code, a question of a jump) ends the login with `ssh asked a question that a reconnect cannot answer`, since a reconnect cannot ask.
-- **With an `identityFile` and no value found,** the reconnect tries the key alone; the text of a failure then adds why the password was not given. `start` does the same when it cannot ask for the value.
-- **Without an `identityFile`,** a missing value is `NAME is not set` and the target is `SKIPPED`.
+- **With a key file and no value found,** the reconnect tries the key alone; the text of a failure then adds why the password was not given. `start` does the same when it cannot ask for the value.
+- **Without a key file,** a missing value skips the target, with the text of its source (above).
 - **A value that the server refused** ends `ssh exited with code 255 after it got NAME; if the server refused it, replace it`, with the way to replace it on the next line: `ksproxy secrets set NAME` for a stored value, then `ksproxy reconnect TARGET` again. A reconnect may try a value again, also one that the server refused at `start`, since you may have replaced it.
 
 </details>

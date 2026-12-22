@@ -287,7 +287,7 @@ $ ksproxy init --project Bad_Name
 Nothing is shared between two project files, with the exceptions below. A target written in two files is opened twice, once for each running project.
 
 - **Same target name is fine.** A name is used once in one inventory file; `--project` picks the file. With `--all-projects` the name has the project in front: `shop/web1`.
-- **Remembered secrets are by variable name,** for the whole user: every project that names `NAME` gets the value of `ksproxy secrets set NAME`. Two values need two names.
+- **Remembered secrets are by name,** for the whole user: every project with `{ "from": "secret", "key": "NAME" }` (or an old field that names `NAME`) gets the value of `ksproxy secrets set NAME`. Two values need two names.
 - **A browser login of an `mcp` target** is kept for its project and its target: `cloudflare` in `shop` and in `ops` are two logins.
 - **Extra CA files are trusted by the whole process.** With `--project shop,ops`, the `extraCaFiles` of every project and every `--extra-ca-file` are trusted by all of them, once. See [Trusting a proxy's CA](SERVICES.md#trusting-a-proxys-ca).
 

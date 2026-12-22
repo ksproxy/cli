@@ -134,7 +134,7 @@ $ ksproxy doctor tools --listen 127.0.0.1:0
 
 Targets are checked one after another. For each, doctor:
 
-1. Reads its credential from its variable, from the command that the inventory names for it, or from the value remembered in the store, but never from a question (see [In ksproxy doctor](SECRETS.md#in-ksproxy-doctor)).
+1. Reads its secrets from their sources (`secret`, `env`, `file`, `bash`), but never from a question (see [In ksproxy doctor](SECRETS.md#in-ksproxy-doctor)).
 2. Applies the inventory checks and prints the warnings that `start` prints.
 3. Opens the target the way a session does.
 4. Runs **one fixed, read-only check** of its kind.
@@ -142,7 +142,7 @@ Targets are checked one after another. For each, doctor:
 
 | Kind | The check |
 |---|---|
-| `ssh` | The connection opens, with the saved password of `passwordEnv` ([A saved password](kinds/ssh.md#a-saved-password)). Nothing is run on the server, but with `init` the check is `echo ksproxy-init-ok` sent through `init` ([init](kinds/ssh.md#commands-that-run-first-init)). |
+| `ssh` | The connection opens, with the saved password of `credentials.password` ([A saved password](kinds/ssh.md#a-saved-password)). Nothing is run on the server, but with `init` the check is `echo ksproxy-init-ok` sent through `init` ([init](kinds/ssh.md#commands-that-run-first-init)). |
 | `kubernetes` | `GET /version` through the opened proxy. |
 | `local` | The folder checks. |
 | `http` | The host answers on its port (TLS for https). No request is sent. Through a `tunnel`: `OPTIONS *` on plain http, the TLS handshake on https. |
@@ -183,7 +183,7 @@ Targets are checked one after another. For each, doctor:
 
 It is `FAIL` with the text of `start`:
 
-- `NAME is not set` when no source gives it.
+- The text of its source, such as `credentials.password: secrets NAME is not set; run ksproxy secrets set NAME` or `credentials.password: env NAME is not set`; `NAME is not set` for an old field.
 - A text of the command, such as `NAME: the command failed (exit code N)`.
 - `NAME: the remembered value cannot be read; replace it with ksproxy secrets set NAME`.
 - A text of a store that cannot be unlocked, such as `the store is locked: no terminal to ask for the passphrase`.
@@ -195,9 +195,9 @@ The texts are listed in [docs/SECRETS.md](SECRETS.md#a-secret-from-a-command) an
 <details>
 <summary>A saved ssh password</summary>
 
-It applies to `passwordEnv` of an `ssh` target, of the `tunnel` of a service or `kubernetes` target, or of a new server of the port forwards. The value is read from the variable, the command or the store.
+It applies to `credentials.password` of an `ssh` target or of a new server of the port forwards, and to `tunnel.credentials.password` of a service or `kubernetes` target (old field: `passwordEnv`). The value is read from its source.
 
-- **Missing value.** `FAIL` with `NAME is not set`, unless the entry has an `identityFile`. Doctor then tries the key alone, in batch mode with no password. The line is `FAIL` with `ssh exited with code 255; the key alone was tried: NAME is not set` only when the key is refused.
+- **Missing value.** `FAIL` with the text of its source (above), unless the entry has an `identityFile`. Doctor then tries the key alone, in batch mode with no password. The line is `FAIL` with `ssh exited with code 255; the key alone was tried: `, then that text, only when the key is refused.
 - **Refused value.** `FAIL` with `ssh exited with code 255 after it got NAME; if the server refused it, replace it`. It is not sent again to the same server in the same run.
 - **Any other question** of ssh, such as an unknown host key, is asked in the terminal of doctor, hidden.
 - **OpenSSH 8.4 or later** is needed: `passwordEnv needs OpenSSH 8.4 or later on this machine`.

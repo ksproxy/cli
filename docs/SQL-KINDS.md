@@ -285,25 +285,24 @@ The same in `mysql`: `select sleep(*)` allows `select sleep(3600)`, and `select 
 
 ## A connection string and a user name from variables
 
-For `postgres` and `mysql`. `sqlite` has no login. The user name, the password or the whole connection string can come from a variable, even from a command of your password manager: [SECRETS.md](SECRETS.md#a-secret-from-a-command). The URL forms and the options of each kind are on its page.
+For `postgres` and `mysql`. `sqlite` has no login. The user name, the password or the whole connection string can come from a source, even from a command of your password manager: [SECRETS.md](SECRETS.md#a-secret-from-a-command). The URL forms and the options of each kind are on its page.
 
-**The three ways to write it** (`postgres`; the fields are the same in `mysql`):
+**The three ways to write it** (`postgres`; the keys are the same in `mysql`):
 
 1. **One string** holds everything:
 
    ```json
-   { "name": "shop-db", "uriEnv": "SHOP_DB_URI", "allow": ["select count(\\*) from orders"] }
+   { "name": "shop-db", "credentials": { "uri": { "from": "secret", "key": "SHOP_DB_URI" } }, "allow": ["select count(\\*) from orders"] }
    ```
 
-2. **The address in the file,** the login in two variables:
+2. **The address in the file,** the login from two sources:
 
    ```json
    {
      "name": "crm-db",
-     "host": "db1.example.test",
+     "host": "db1.example.com",
      "database": "crm",
-     "userEnv": "CRM_DB_USER",
-     "passwordEnv": "CRM_DB_PASSWORD",
+     "credentials": { "user": { "from": "secret", "key": "CRM_DB_USER" }, "password": { "from": "secret", "key": "CRM_DB_PASSWORD" } },
      "allow": ["select count(\\*) from orders"]
    }
    ```
@@ -313,21 +312,21 @@ For `postgres` and `mysql`. `sqlite` has no login. The user name, the password o
    ```json
    {
      "name": "erp-db",
-     "uriEnv": "ERP_DB_URL",
-     "userEnv": "ERP_DB_USER",
-     "passwordEnv": "ERP_DB_PASSWORD",
+     "credentials": { "uri": { "from": "secret", "key": "ERP_DB_URL" }, "user": { "from": "secret", "key": "ERP_DB_USER" }, "password": { "from": "secret", "key": "ERP_DB_PASSWORD" } },
      "allow": ["select count(\\*) from orders"]
    }
    ```
 
-In `mysql` the same entry reads `{ "name": "crm-db", "uriEnv": "CRM_DB_URI", "allow": ["show tables", "describe customers"] }`.
+In `mysql` the same entry reads `{ "name": "crm-db", "credentials": { "uri": { "from": "secret", "key": "CRM_DB_URI" } }, "allow": ["show tables", "describe customers"] }`.
+
+**Old fields:** `user`, `userEnv`, `passwordEnv` and `uriEnv` still work, with a warning, until 1.0: [The old fields](SECRETS.md#the-old-fields).
 
 > [!IMPORTANT]
-> Whoever controls the string chooses the server that gets the password of `passwordEnv`. A string that names another host sends the password there. Take the string from a place that only you write to.
+> Whoever controls the string chooses the server that gets the password of `credentials.password`. A string that names another host sends the password there. Take the string from a place that only you write to.
 
 ### What ksproxy refuses
 
-`ksproxy check` and `start` refuse an entry that gives `uriEnv` and `host`, `user` and `userEnv`, or one variable twice, or a `userEnv` named like a password, or `uriEnv` with a user and no `passwordEnv`.
+`ksproxy check` and `start` refuse an entry that gives `credentials.uri` and `host`, `user` and `credentials.user`, or one source twice, or a `credentials.user` named like a password, or `credentials.uri` with a user and no `credentials.password`.
 
 <details>
 <summary>The exact text of each refusal</summary>
@@ -336,32 +335,32 @@ In `mysql` the same entry reads `{ "name": "crm-db", "uriEnv": "CRM_DB_URI", "al
 
 | The entry | Text |
 |---|---|
-| has `uriEnv` and `host` | `give uriEnv or host, not both` (the string names the server) |
-| has `user` and `userEnv` | `give user or userEnv, not both` |
+| has `credentials.uri` and `host` | `give credentials.uri or host, not both` (the string names the server) |
+| has `user` and `credentials.user` | `give user or credentials.user, not both` |
 | has `host` and neither of them | `user: must be 1 to 63 letters, digits, "_", "-" and ".", not starting with "-"` |
-| has `user` or `userEnv` next to `uriEnv`, and no `passwordEnv` | `userEnv next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string` |
-| has one variable in two of `uriEnv`, `userEnv`, `passwordEnv` | `userEnv: names the same variable as passwordEnv; the user name and the password each need a variable of their own` |
-| has `userEnv` named like a password | `userEnv: SHOP_DB_PASSWORD is named like a password; a password belongs in passwordEnv, and userEnv names the variable of the user name` |
+| has a user next to `credentials.uri`, and no `credentials.password` | `credentials.user next to credentials.uri needs credentials.password; the password in the string belongs to the user in the string` |
+| has one source in two of `uri`, `user`, `password` | `credentials.user: names the same variable as credentials.password; the user name and the password each need a variable of their own` |
+| has `credentials.user` named like a password | `credentials.user: SHOP_DB_PASSWORD is named like a password; a password belongs in credentials.password, and credentials.user names the variable of the user name` |
 
-- **Named like a password:** the name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`. So a password swapped into `userEnv` never goes to the client as the user name.
-- **Why one variable twice is refused:** the password would then be shown as the user name. For `uriEnv` and `passwordEnv` the text is `uriEnv: names the same variable as passwordEnv; the connection string and the password each need a variable of their own`.
+- **Named like a password:** the name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`. So a password swapped into `credentials.user` never goes to the client as the user name.
+- **Why one source twice is refused:** the password would then be shown as the user name. For `uri` and `password` the text is `credentials.uri: names the same variable as credentials.password; the connection string and the password each need a variable of their own`.
 
 </details>
 
 > [!WARNING]
-> If you swap `userEnv` and `passwordEnv` by mistake, with names that do not show it, the password goes to the client as the user name, on its command line and in its error. The error is not hidden. See [SECURITY.md](../SECURITY.md).
+> If you swap the sources of `credentials.user` and `credentials.password` by mistake, with names that do not show it, the password goes to the client as the user name, on its command line and in its error. The error is not hidden. See [SECURITY.md](../SECURITY.md).
 
 ### What is checked when the target opens
 
 ksproxy cannot read a string before the secret is read. So the string is checked when the target opens, and a string that is wrong skips the target.
 
 - **Every part is checked** like the field of the same name (`host`, `port`, `user`, `database`). So a database such as `x host=evil` never reaches the client.
-- **The texts name the variable and never a part of the string.**
+- **The texts name the source and never a part of the string.** It is `secret NAME`, `env NAME`, `file #N` or `bash #N`; for an old field, the variable alone.
 
 <details>
 <summary>Which part wins</summary>
 
-- **`database`** may be left out with `uriEnv`: the string names it.
+- **`database`** may be left out with `credentials.uri`: the string names it.
 - **A part you write wins** over the string's own part, but the string's own part is checked all the same.
 - **Every part is checked** with the check of the field that is written: the host and port as `host` and `port`, the user and the database as `user` and `database`. So a database such as `x host=evil` never reaches the client.
 
@@ -370,20 +369,22 @@ ksproxy cannot read a string before the secret is read. So the string is checked
 <details>
 <summary>The texts of a string that is wrong</summary>
 
-- `SHOP_DB_URI names no user; the target needs "user" or "userEnv", and "passwordEnv"`
-- `SHOP_DB_URI holds no password; add "passwordEnv" to the target`
-- `SHOP_DB_URI names no database; add "database" to the target`
-- `SHOP_DB_URI cannot be read as a connection string; write @ : / ? # % & and + in a user name or password as %40 %3A %2F %3F %23 %25 %26 %2B`
-- `SHOP_DB_URI names several servers; ksproxy connects to one`
-- `SHOP_DB_URI holds a connection string in a form that ksproxy does not read; use a URL, or "host" with "userEnv" and "passwordEnv"`
-- `SHOP_DB_URI sets the option host, which ksproxy does not take from a string`
+- `secret SHOP_DB_URI names no user; the target needs "user" or "userEnv", and "passwordEnv"`
+- `secret SHOP_DB_URI holds no password; add "passwordEnv" to the target`
+- `secret SHOP_DB_URI names no database; add "database" to the target`
+- `secret SHOP_DB_URI cannot be read as a connection string; write @ : / ? # % & and + in a user name or password as %40 %3A %2F %3F %23 %25 %26 %2B`
+- `secret SHOP_DB_URI names several servers; ksproxy connects to one`
+- `secret SHOP_DB_URI holds a connection string in a form that ksproxy does not read; use a URL, or "host" with "userEnv" and "passwordEnv"`
+- `secret SHOP_DB_URI sets the option host, which ksproxy does not take from a string`
+
+Where these texts say `userEnv` and `passwordEnv`, write `credentials.user` and `credentials.password`.
 
 </details>
 
 ### What is hidden
 
 > [!IMPORTANT]
-> The whole string and the password are hidden in every answer, as written and decoded. The host, port, user and database of a string are never written to `session.json`, the audit log, the `OPENING` line, `AGENT.md` or `list_targets`. They name the variable only (`connection string from SHOP_DB_URI`).
+> The whole string and the password are hidden in every answer, as written and decoded. The host, port, user and database of a string are never written to `session.json`, the audit log, the `OPENING` line, `AGENT.md` or `list_targets`. They name the source only (`connection string from secret SHOP_DB_URI`).
 
 A message of the client itself may still name them to the agent, as it does for a written address.
 
@@ -392,21 +393,21 @@ A message of the client itself may still name them to the agent, as it does for 
 
 - **In every answer:** the whole string, the password as written and decoded, and the forms of both that the client may print.
 - **Options that hold another secret** (`sslpassword`, `trustCertificateKeyStorePassword`, `clientCertificateKeyStorePassword`, `keyStorePassword`, `trustStorePassword`, `password1` to `password3`): their values, at any length, as written and decoded, in any letter case, with `_` or `-` in the name, and with a raw `+` also read as a space. None is used, and only its name may appear in the note `not used`.
-- **Not hidden:** `passwordCharacterEncoding`, which holds no secret. The user name from `userEnv` or from a string is not hidden on `postgres`, so that a user `shop` does not turn `shop_orders` into `[hidden]_orders`. `ksproxy doctor` still hides it on your screen.
-- **Never written** to `session.json`, the audit log, the `OPENING` line, `AGENT.md` or `list_targets`: the host, port, user and database of a string. They name the variable only (`connection string from SHOP_DB_URI`).
+- **Not hidden:** `passwordCharacterEncoding`, which holds no secret. The user name from `credentials.user` or from a string is not hidden on `postgres`, so that a user `shop` does not turn `shop_orders` into `[hidden]_orders`. `ksproxy doctor` still hides it on your screen.
+- **Never written** to `session.json`, the audit log, the `OPENING` line, `AGENT.md` or `list_targets`: the host, port, user and database of a string. They name the source only (`connection string from secret SHOP_DB_URI`).
 
 </details>
 
 ### Reconnect, tunnel and port forward
 
-- **At a reconnect** the command of the variable runs again, so a new string can name another server. `ksproxy reconnect` then says `now connects to another server (SHOP_DB_URI changed)` and never names the server.
+- **At a reconnect** the source is read again (a command runs again), so a new string can name another server. `ksproxy reconnect` then says `now connects to another server (secret SHOP_DB_URI changed)` and never names the server.
 - **Tunnel.** The route goes to the host of the string: [TUNNELS.md](TUNNELS.md#what-each-kind-does).
 - **Port forward.** The server of the string must be the `to` of the port forward.
 
 <details>
 <summary>More on reconnect and tunnel</summary>
 
-- **At a reconnect** the command of the variable runs again, so a new string can name another server. `ksproxy reconnect` then says `now connects to another server (SHOP_DB_URI changed)` after the kind and the name, and never names the server.
+- **At a reconnect** the source is read again (a command runs again), so a new string can name another server. `ksproxy reconnect` then says `now connects to another server (secret SHOP_DB_URI changed)` after the kind and the name, and never names the server.
 - **Tunnel.** The route goes to the host of the string. The string is read when the target opens, so a string that does not make a connection skips the target before a tunnel is made. See [TUNNELS.md](TUNNELS.md#what-each-kind-does).
 - **Port forward.** With a `portforward`, the server of the string must be the `to` of the port forward.
 
@@ -429,8 +430,7 @@ A message of the client itself may still name them to the agent, as it does for 
   "name": "app-db-rw",
   "host": "db.example.com",
   "database": "app",
-  "user": "agent_rw",
-  "passwordEnv": "APP_DB_RW_PASSWORD",
+  "credentials": { "user": "agent_rw", "password": { "from": "secret", "key": "APP_DB_RW_PASSWORD" } },
   "readOnly": false,
   "allow": ["select ...", "update orders set status = * where id = *"],
   "block": ["select \\* ...", "regex(.*password.*)"]

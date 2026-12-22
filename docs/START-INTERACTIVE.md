@@ -74,8 +74,8 @@ ksproxy start --all --interactive
 
 - **`r` on a target that is not up** reconnects at once.
 - **`r` on an `UP` target** asks `NAME is up: reconnect? y/n` first.
-- **`s` shows only for a target `SKIPPED` for a missing secret.** It asks `VAR (typed hidden): ` on the bottom line and echoes nothing. It saves the value in the store, as `ksproxy secrets set VAR` does ([SECRETS.md](SECRETS.md)). Then it reconnects the target.
-- **The box of a target** shows its status and reason, its description and how much it allows. It also shows the names of its credential variables, its limits, and its `allow` and `block` rules as texts.
+- **`s` shows only for a target `SKIPPED` with `NAME is not set`,** the text of an [old field](SECRETS.md#the-old-fields). For a `secret` source of `credentials`, run `ksproxy secrets set NAME` in another terminal, then press `r`. `s` asks `VAR (typed hidden): ` on the bottom line and echoes nothing. It saves the value in the store, as `ksproxy secrets set VAR` does ([SECRETS.md](SECRETS.md)). Then it reconnects the target.
+- **The box of a target** shows its status and reason, its description and how much it allows. It also shows where its secrets come from, its limits, and its `allow` and `block` rules as texts.
 - **Scroll the box** with `↑` `↓`. `esc` closes it.
 
 ## Keys in the log

@@ -30,7 +30,7 @@ Any provider with an OpenAI-compatible chat API works. Review is set per target.
        "groq": {
          "baseUrl": "https://api.groq.com/openai/v1",
          "model": "<model id>",
-         "keyEnv": "GROQ_API_KEY"
+         "credentials": { "apiKey": { "from": "secret", "key": "GROQ_API_KEY" } }
        }
      },
      "targets": {
@@ -58,13 +58,13 @@ Any provider with an OpenAI-compatible chat API works. Review is set per target.
    }
    ```
 
-2. Export the key in your shell (`export GROQ_API_KEY=...`), then start: `ksproxy start --ssh web1`
+2. Remember the key, hidden, in your own terminal: `ksproxy secrets set GROQ_API_KEY`. Then start: `ksproxy start --ssh web1`
 
 | Field | Meaning |
 |---|---|
 | `reviewers.<name>.baseUrl` | `https://` or `http://`, for any host. |
 | `reviewers.<name>.model` | The model id. |
-| `reviewers.<name>.keyEnv` | Optional. The variable that holds the API key at `ksproxy start`. |
+| `reviewers.<name>.credentials.apiKey` | Optional. Where the API key comes from: [SECRETS.md](SECRETS.md#the-four-sources). Old field: `keyEnv`, which still works with a warning until 1.0. |
 | `reviewers.<name>.timeoutSeconds`, `maxCalls` | Optional. Default 10 seconds and 200 calls per session. Failed calls count. |
 | `review.reviewer` | A name from `reviewers`. |
 | `review.policy` | What the agent may do, in plain words. Up to 1000 characters. |
@@ -154,22 +154,22 @@ A reviewed call shows the model's reason, or why the review failed:
 
 ## The key and the policy
 
-- **Sources, in order:** the variable named by `keyEnv`, the command that `secrets` names for it, the store, one hidden question ([SECRETS.md](SECRETS.md)). It is never written to a file in the clear or to a log.
-- **Hidden from programs:** the variable is removed from the environment of every program the session starts.
+- **One source:** that of `credentials.apiKey`. A `secret` source reads the store, then asks one hidden question ([SECRETS.md](SECRETS.md)). The key is never written to a file in the clear or to a log.
+- **Hidden from programs:** the variable that a `secret` or `env` source names is removed from the environment of every program the session starts.
 - **The policy and the reviewer settings stay in memory** of `ksproxy start`. The session folder only records that review is on, and the `programs` of a local target.
 - **No key:** the log says `review is off: ` and the reason, and the target runs with its allow list only.
 
 > [!WARNING]
-> `keyEnv` may not name a variable the session needs, such as `PATH`, `HOME` or `SSH_*`.
+> The `key` of a `secret` or `env` source may not name a variable the session needs, such as `PATH`, `HOME` or `SSH_*`.
 
 <details>
 <summary>The question, the typed key, the reasons for "review is off", and the refused names</summary>
 
-Refused names for `keyEnv`: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `PWD`, `OLDPWD`, `TERM`, `TMPDIR`, `LANG`, `LANGUAGE`, `TZ`, `DISPLAY`, `KUBECONFIG`, or a name starting with `LC_`, `SSH_`, `NODE_`, `NPM_`, `XDG_` or `KSPROXY_`.
+Refused names for the `key` (and the old `keyEnv`): `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `PWD`, `OLDPWD`, `TERM`, `TMPDIR`, `LANG`, `LANGUAGE`, `TZ`, `DISPLAY`, `KUBECONFIG`, or a name starting with `LC_`, `SSH_`, `NODE_`, `NPM_`, `XDG_` or `KSPROXY_`.
 
-When the variable is not set, the last source is one hidden question: `NAME for the reviewer REVIEWER (hidden, Enter to skip): `. A typed key is remembered in the store at once, before any call, since nothing checks it at start.
+When the store holds no value of a `secret` source, `start` asks one hidden question: `NAME for the reviewer REVIEWER (hidden, Enter to skip): `. A typed key is remembered in the store at once, before any call, since nothing checks it at start.
 
-The reason after `review is off: ` is `NAME is not set`, a text of the command, such as `NAME: the command failed (exit code N)`, `NAME: the remembered value cannot be read; replace it with ksproxy secrets set NAME`, or a text of a store that cannot be unlocked (see [How the store is unlocked](SECRETS.md#how-the-store-is-unlocked)).
+The reason after `review is off: ` is such as `credentials.apiKey: secrets NAME is not set; run ksproxy secrets set NAME` (`NAME is not set` for the old `keyEnv`), a text of the command, such as `NAME: the command failed (exit code N)`, `NAME: the remembered value cannot be read; replace it with ksproxy secrets set NAME`, or a text of a store that cannot be unlocked (see [How the store is unlocked](SECRETS.md#how-the-store-is-unlocked)).
 
 </details>
 
@@ -206,7 +206,7 @@ The policy, the kind and name of the target, and the words of the command. Nothi
 - **Local targets:** the model decides which flags are fine; with a rule you write each flag yourself. Put no program in `programs` that starts other programs or writes outside the folder: `find`, `xargs`, `env`, `make`, `git`, interpreters.
 - **Names that do not exist** pass the folder checks, and so does a glued value that names nothing yet (`-onew`), unless it names a `protect` entry. The checks say nothing about what a program does with the word.
 - **The reason is in the audit log.** An agent that can read ksproxy's state folder can read it there.
-- **A reviewer on `localhost`** is whatever program listens on that port. If your model server is down, another local program can answer, and it gets the key if `keyEnv` is set.
+- **A reviewer on `localhost`** is whatever program listens on that port. If your model server is down, another local program can answer, and it gets the key if it has one.
 - **The review socket** is as open as the ssh sockets and the proxy ports. An agent with an unrestricted local shell can use up the call budget, but it cannot make a command run that way.
 - **State folder:** a program that can write there can pretend to be the review service, the same power as editing the session files.
 - **Check and run:** the folder checks run before the model is asked, so the gap between check and run is a few seconds longer than for a rule.

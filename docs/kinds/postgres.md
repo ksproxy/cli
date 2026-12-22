@@ -37,8 +37,7 @@ Let the agent run one SQL statement at a time on a PostgreSQL database, through 
            "name": "shop-db",
            "host": "db.example.com",
            "database": "shop",
-           "user": "agent_ro",
-           "passwordEnv": "SHOP_DB_PASSWORD",
+           "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "SHOP_DB_PASSWORD" } },
            "tls": "verify",
            "allow": ["select count(\\*) from orders"]
          }
@@ -47,7 +46,7 @@ Let the agent run one SQL statement at a time on a PostgreSQL database, through 
    }
    ```
 
-2. Put the password in the variable `SHOP_DB_PASSWORD`, in the terminal that runs `ksproxy start` (see [SECRETS.md](../SECRETS.md)).
+2. Remember the password, hidden ([SECRETS.md](../SECRETS.md#set-it-up)): `ksproxy secrets set SHOP_DB_PASSWORD`
 3. Test a rule. Nothing is opened: `ksproxy check pg shop-db "select count(*) from orders"`
 4. Check the connection: `ksproxy doctor --pg shop-db`
 5. Open it: `ksproxy start --pg shop-db`
@@ -61,9 +60,8 @@ Let the agent run one SQL statement at a time on a PostgreSQL database, through 
 |---|---|
 | `host` | Letters, digits, `.` and `-`, not starting with `-`. Not a Unix socket and not `::1`. |
 | `port` | Optional. Default 5432. |
-| `database`, `user` | 1 to 63 letters, digits, `_`, `-` and `.`, not starting with `-`. |
-| `passwordEnv` | The variable that holds the password. |
-| `userEnv`, `uriEnv` | The user name, or the whole connection string, from a variable: [below](#a-connection-string-and-a-user-name-from-variables). |
+| `database` | 1 to 63 letters, digits, `_`, `-` and `.`, not starting with `-`. |
+| `credentials` | The login: the keys below. |
 | `readOnly` | On unless you write `false`. |
 | `tls`, `caFile` | [TLS](#tls). |
 | `tunnel` | Optional. `psql` connects to `127.0.0.1` and a loopback port of `start` (`PGHOSTADDR`), while `--host` stays the real name, so `"tls": "verify"` still checks the certificate against it. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does). |
@@ -71,6 +69,15 @@ Let the agent run one SQL statement at a time on a PostgreSQL database, through 
 | `allow` | A list of statements ([how a rule reads](../SQL-KINDS.md#how-a-statement-becomes-words)). |
 | `block` | Rules that refuse: [Block rules](#block-rules). |
 
+| Key of `credentials` | Takes |
+|---|---|
+| `user` | The user name as plain text (1 to 63 letters, digits, `_`, `-` and `.`, not starting with `-`), or a source. |
+| `password` | A source: the password. |
+| `uri` | A source: the whole connection string ([below](#a-connection-string-and-a-user-name-from-variables)). |
+
+- **Sources.** A source is `{ "from": "secret", "key": "NAME" }`, or `env`, `file` or `bash`: [the four sources](../SECRETS.md#the-four-sources).
+- **Old fields.** `user`, `passwordEnv`, `userEnv` and `uriEnv` still work, with a warning, until 1.0: [The old fields](../SECRETS.md#the-old-fields).
+- **Tunnel login.** The ssh password and key of a `tunnel` go in `tunnel.credentials` ([SECRETS.md](../SECRETS.md#the-keys-of-each-kind)).
 - **Flag and label.** `ksproxy start --pg a,b`. Label `pg`.
 - **Tool.** `postgres_query { target, query, timeout_seconds? }`.
 
@@ -139,8 +146,7 @@ The agent sends one statement. ksproxy turns it into words and matches them agai
   "name": "shop-db",
   "host": "db.example.com",
   "database": "shop",
-  "user": "agent_ro",
-  "passwordEnv": "SHOP_DB_PASSWORD",
+  "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "SHOP_DB_PASSWORD" } },
   "allow": ["select \\* from orders where id = *", "select count(\\*) from orders", "show server_version", "select ..."]
 }
 ```
@@ -259,13 +265,13 @@ On a read-only target the field `readOnly` decides, and a rule does not open it:
 
 ## A connection string and a user name from variables
 
-The inventory can hold no login at all: the user name, the password or the whole connection string comes from a variable. The three ways to write it, the refusals of the entry, what is hidden, the reconnect and the tunnel are in [the shared text](../SQL-KINDS.md#a-connection-string-and-a-user-name-from-variables). This section holds what is postgres only.
+The inventory can hold no login at all: the user name, the password or the whole connection string comes from a source. The three ways to write it, the refusals of the entry, what is hidden, the reconnect and the tunnel are in [the shared text](../SQL-KINDS.md#a-connection-string-and-a-user-name-from-variables). This section holds what is postgres only.
 
 ```json
-{ "name": "shop-db", "uriEnv": "SHOP_DB_URI", "tls": "require", "allow": ["select count(\\*) from orders"] }
+{ "name": "shop-db", "credentials": { "uri": { "from": "secret", "key": "SHOP_DB_URI" } }, "tls": "require", "allow": ["select count(\\*) from orders"] }
 ```
 
-With `SHOP_DB_URI=postgres://agent_ro:PASSWORD@db1.example.com:5432/shop?sslmode=require` in the terminal of `ksproxy start`.
+With `postgres://agent_ro:PASSWORD@db1.example.com:5432/shop?sslmode=require` remembered as `SHOP_DB_URI`.
 
 - **The forms that are read:**
   - `postgres://` and `postgresql://` (Heroku, Neon, Supabase, Render, DigitalOcean, Aiven, Prisma, Rails, Django and others).
@@ -275,20 +281,20 @@ With `SHOP_DB_URI=postgres://agent_ro:PASSWORD@db1.example.com:5432/shop?sslmode
 - **The user name is not hidden** on `postgres`, so that a user `shop` does not turn `shop_orders` into `[hidden]_orders`; `ksproxy doctor` still hides it on your screen.
 
 > [!IMPORTANT]
-> **The forms that are refused:** several servers (`SHOP_DB_URI names several servers; ksproxy connects to one`), a socket file, an IPv6 address (as a written `host`), a raw `@`, `/`, `?`, `#` or a bare `%` in a user name or password, a control character, a space at either end, and a string over 8 KiB. Nothing is guessed: write the signs as escapes.
+> **The forms that are refused:** several servers (`secret SHOP_DB_URI names several servers; ksproxy connects to one`), a socket file, an IPv6 address (as a written `host`), a raw `@`, `/`, `?`, `#` or a bare `%` in a user name or password, a control character, a space at either end, and a string over 8 KiB. Nothing is guessed: write the signs as escapes.
 
 <details>
 <summary>The forms that are left for later</summary>
 
-The forms that are left for later are the `host=... dbname=...` form, the `.NET` form (`Server=...;User ID=...`), a Go form (`user:pass@tcp(...)`) and JSON; they give `SHOP_DB_URI holds a connection string in a form that ksproxy does not read; use a URL, or "host" with "userEnv" and "passwordEnv"`.
+The forms that are left for later are the `host=... dbname=...` form, the `.NET` form (`Server=...;User ID=...`), a Go form (`user:pass@tcp(...)`) and JSON; they give `secret SHOP_DB_URI holds a connection string in a form that ksproxy does not read; use a URL, or "host" with "userEnv" and "passwordEnv"`. The text names the old fields: write `credentials.user` and `credentials.password`.
 
 </details>
 
 ### Options after the `?`
 
-- **Refused:** an option that would change the server, the login or the database (`host`, `hostaddr`, `port`, `user`, `password`, `dbname`, `service`, `passfile`, `options` and others): `SHOP_DB_URI sets the option host, which ksproxy does not take from a string`.
+- **Refused:** an option that would change the server, the login or the database (`host`, `hostaddr`, `port`, `user`, `password`, `dbname`, `service`, `passfile`, `options` and others): `secret SHOP_DB_URI sets the option host, which ksproxy does not take from a string`.
 - **Kept:** the TLS options, `channel_binding`, `require_auth` and `gssencmode=require` follow below.
-- **Not used:** every other option, for example `schema`, `connection_limit`, `application_name`, `connect_timeout`, `sslsni`, `sslcompression` and `gsslib`. `start` shows a note that names the ones it knows and counts the rest, such as `SHOP_DB_URI: not used: schema, connection_limit and 1 more`. A name it does not know is never printed, because in a broken string it could be a piece of the password.
+- **Not used:** every other option, for example `schema`, `connection_limit`, `application_name`, `connect_timeout`, `sslsni`, `sslcompression` and `gsslib`. `start` shows a note that names the ones it knows and counts the rest, such as `secret SHOP_DB_URI: not used: schema, connection_limit and 1 more`. A name it does not know is never printed, because in a broken string it could be a piece of the password.
 
 ### TLS in the string
 
@@ -300,9 +306,9 @@ The forms that are left for later are the `host=... dbname=...` form, the `.NET`
 | `verify-ca`, `verify-full`, `ssl=true` (or `tls=true`) in any string, `sslrootcert=system` | `verify` |
 | a certificate file in `sslrootcert` | `verify` and a `caFile` |
 | `disable`, `allow`, `prefer`, no option | nothing |
-| a value ksproxy cannot read, or a client certificate (`sslcert`, `sslkey`) | refused: `SHOP_DB_URI sets a TLS option that ksproxy cannot read; name "tls" on the target` |
+| a value ksproxy cannot read, or a client certificate (`sslcert`, `sslkey`) | refused: `secret SHOP_DB_URI sets a TLS option that ksproxy cannot read; name "tls" on the target` |
 
-- **Skipped with the way out.** When the TLS options ask for more than the entry gives, and the entry does not name `tls`, the target is skipped: `SHOP_DB_URI asks for TLS; set "tls": "require" on the target, or name "tls" yourself to accept less`.
+- **Skipped with the way out.** When the TLS options ask for more than the entry gives, and the entry does not name `tls`, the target is skipped: `secret SHOP_DB_URI asks for TLS; set "tls": "require" on the target, or name "tls" yourself to accept less`.
 - **An entry that names `tls` wins,** also with less than the string asks for: you wrote it on purpose, and the TLS options of the string are then not used. A `caFile` of the entry without `tls` is `verify` already.
 
 <details>
@@ -322,8 +328,8 @@ The TLS options of the string are every option whose name holds `ssl`, `tls`, `c
 <summary>The three options, word for word</summary>
 
 - **`channel_binding=require`** (Neon adds it to each string) is kept: `psql` gets `PGCHANNELBINDING=require`, which only makes the login stricter, also through a tunnel. A proxy that replaces certificates (`extraCaFiles`) makes the login fail, as it should. `prefer` and `disable` are not used, and any other value is refused.
-- **`require_auth`** is kept when it lists only methods that ksproxy knows: `password`, `md5`, `gss`, `sspi`, `scram-sha-256` and `none`, comma-separated, each once, with a `!` in front of all of them or of none (`require_auth=scram-sha-256`, `require_auth=!password,!md5`). `psql` then gets `PGREQUIREAUTH` with that list, which only makes the login stricter: `psql` refuses a server that asks for another method, so the password is never sent in a way the string did not allow. An empty value is not used. Any other value, another letter case, or the option twice is refused: `SHOP_DB_URI sets the option require_auth to a value that ksproxy does not know; list password, md5, gss, sspi, scram-sha-256 or none, each once, with a "!" in front of all of them or of none`.
-- **`gssencmode=require`** is refused, in any letter case: `SHOP_DB_URI sets the option gssencmode to require, which ksproxy does not take from a string; for an encrypted connection set "tls" on the target`. ksproxy does not pass `gssencmode` on, so without the refusal `psql` could connect without the encryption that the string asks for. `prefer`, `disable` and the other values are not used.
+- **`require_auth`** is kept when it lists only methods that ksproxy knows: `password`, `md5`, `gss`, `sspi`, `scram-sha-256` and `none`, comma-separated, each once, with a `!` in front of all of them or of none (`require_auth=scram-sha-256`, `require_auth=!password,!md5`). `psql` then gets `PGREQUIREAUTH` with that list, which only makes the login stricter: `psql` refuses a server that asks for another method, so the password is never sent in a way the string did not allow. An empty value is not used. Any other value, another letter case, or the option twice is refused: `secret SHOP_DB_URI sets the option require_auth to a value that ksproxy does not know; list password, md5, gss, sspi, scram-sha-256 or none, each once, with a "!" in front of all of them or of none`.
+- **`gssencmode=require`** is refused, in any letter case: `secret SHOP_DB_URI sets the option gssencmode to require, which ksproxy does not take from a string; for an encrypted connection set "tls" on the target`. ksproxy does not pass `gssencmode` on, so without the refusal `psql` could connect without the encryption that the string asks for. `prefer`, `disable` and the other values are not used.
 
 </details>
 
@@ -333,7 +339,7 @@ The TLS options of the string are every option whose name holds `ssl`, `tls`, `c
 <details>
 <summary>What is hidden: the options that hold a secret</summary>
 
-The whole string, the password as written and decoded, and the forms of both that the client may print are hidden in every answer. So are the values of the options that hold another secret, at any length, as written and decoded: `sslpassword`, `trustCertificateKeyStorePassword`, `clientCertificateKeyStorePassword`, `keyStorePassword`, `trustStorePassword` and `password1` to `password3`, in any letter case and with `_` or `-` in the name, and with a raw `+` also read as a space. None of them is used, and only its name may appear in the note `not used`. `passwordCharacterEncoding` holds no secret and is not hidden. The host, port, user and database of a string are never written to `session.json`, the audit log, the `OPENING` line, `AGENT.md` or `list_targets`, which name the variable only (`connection string from SHOP_DB_URI`). A message of `psql` itself may still name them to the agent, as it does for a written address.
+The whole string, the password as written and decoded, and the forms of both that the client may print are hidden in every answer. So are the values of the options that hold another secret, at any length, as written and decoded: `sslpassword`, `trustCertificateKeyStorePassword`, `clientCertificateKeyStorePassword`, `keyStorePassword`, `trustStorePassword` and `password1` to `password3`, in any letter case and with `_` or `-` in the name, and with a raw `+` also read as a space. None of them is used, and only its name may appear in the note `not used`. `passwordCharacterEncoding` holds no secret and is not hidden. The host, port, user and database of a string are never written to `session.json`, the audit log, the `OPENING` line, `AGENT.md` or `list_targets`, which name the source only (`connection string from secret SHOP_DB_URI`). A message of `psql` itself may still name them to the agent, as it does for a written address.
 
 </details>
 
@@ -346,8 +352,7 @@ The whole string, the password as written and decoded, and the forms of both tha
   "name": "shop-db-rw",
   "host": "db.example.com",
   "database": "shop",
-  "user": "agent_rw",
-  "passwordEnv": "SHOP_DB_RW_PASSWORD",
+  "credentials": { "user": "agent_rw", "password": { "from": "secret", "key": "SHOP_DB_RW_PASSWORD" } },
   "readOnly": false,
   "allow": ["select ...", "update orders set status = * where id = *"],
   "block": ["select \\* ...", "regex(.*password.*)"]
@@ -389,8 +394,7 @@ One SQL statement per call. `*` is one value and `\*` is the SQL star, written `
   "name": "shop-db",
   "host": "db.example.com",
   "database": "shop",
-  "user": "agent_ro",
-  "passwordEnv": "SHOP_DB_PASSWORD",
+  "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "SHOP_DB_PASSWORD" } },
   "caFile": "~/certs/db-ca.pem",
   "description": "shop database, read only",
   "allow": [
@@ -413,8 +417,7 @@ One SQL statement per call. `*` is one value and `\*` is the SQL star, written `
   "name": "shop-db-rw",
   "host": "db.example.com",
   "database": "shop",
-  "user": "agent_rw",
-  "passwordEnv": "SHOP_DB_RW_PASSWORD",
+  "credentials": { "user": "agent_rw", "password": { "from": "secret", "key": "SHOP_DB_RW_PASSWORD" } },
   "caFile": "~/certs/db-ca.pem",
   "readOnly": false,
   "description": "shop database, may change the status of an order",
@@ -431,12 +434,12 @@ One SQL statement per call. `*` is one value and `\*` is the SQL star, written `
 - **Refused:** `ksproxy check pg shop-db-rw "update orders set status = 'shipped'"`: without `where id = ...` no rule matches, so a change of every row is refused.
 - **Safety:** `"readOnly": false` turns off the read-only transaction for every statement of this target. Give `agent_rw` only `SELECT` on `orders` and `UPDATE` of its `status` column.
 
-**Another example:** a reporting entry whose whole login is one connection string in a variable, read-only, with counts on two tables.
+**Another example:** a reporting entry whose whole login is one remembered connection string, read-only, with counts on two tables.
 
 ```json
 {
   "name": "reports-db",
-  "uriEnv": "REPORTS_DB_URI",
+  "credentials": { "uri": { "from": "secret", "key": "REPORTS_DB_URI" } },
   "tls": "require",
   "description": "reports database from one connection string, read only",
   "allow": [
@@ -446,7 +449,7 @@ One SQL statement per call. `*` is one value and `\*` is the SQL star, written `
 }
 ```
 
-- **Can do:** count the rows of `orders` or of `customers`, and count the orders in each status. The server, the user and the password are in `REPORTS_DB_URI`, never in the file.
+- **Can do:** count the rows of `orders` or of `customers`, and count the orders in each status. The server, the user and the password are in the string `REPORTS_DB_URI`, never in the file.
 - **Allowed:** `ksproxy check pg reports-db "select count(*) from customers"`
 - **Refused:** `ksproxy check pg reports-db "select count(*) from payments"`: the regex names two tables (its words are joined by single spaces, so it writes `count \( \* \)`), and `payments` is not one of them.
 - **Safety:** take the string from a place that only you write to: whoever controls it chooses the server that gets the password ([the shared text](../SQL-KINDS.md#a-connection-string-and-a-user-name-from-variables)).
@@ -458,8 +461,7 @@ One SQL statement per call. `*` is one value and `\*` is the SQL star, written `
   "name": "orders-guarded",
   "host": "db.example.com",
   "database": "shop",
-  "user": "agent_rw",
-  "passwordEnv": "SHOP_DB_RW_PASSWORD",
+  "credentials": { "user": "agent_rw", "password": { "from": "secret", "key": "SHOP_DB_RW_PASSWORD" } },
   "readOnly": false,
   "description": "orders may be read and updated, customers are blocked",
   "allow": ["select ...", "update orders set status = * where id = *"],
@@ -473,26 +475,28 @@ One SQL statement per call. `*` is one value and `\*` is the SQL star, written `
 - **Refused:** `ksproxy check pg orders-guarded "select pg_read_file('/tmp/x')"`: a wide `select ...` still meets the fixed refusals.
 - **Safety:** a block rule only sees words. It does not see a view or a function that reaches `customers` without naming it, so give the database user no rights on that table.
 
-**Another example:** the user name and the password from two variables, with a wide `allow`.
+**Another example:** the user name from a variable and the password from a command, with a wide `allow`.
 
 ```json
 {
   "name": "crm-db",
   "host": "db1.example.com",
   "database": "crm",
-  "userEnv": "CRM_DB_USER",
-  "passwordEnv": "CRM_DB_PASSWORD",
+  "credentials": {
+    "user": { "from": "env", "key": "CRM_DB_USER" },
+    "password": { "from": "bash", "args": "pass show shop/crm" }
+  },
   "tls": "verify",
-  "description": "crm database, login from two variables, read only",
+  "description": "crm database, login from a variable and a command, read only",
   "allow": ["select ..."]
 }
 ```
 
-- **Can do:** any `select`, on a login that is not in the file. A variable may come from a command of your password manager ([SECRETS.md](../SECRETS.md#a-secret-from-a-command)).
+- **Can do:** any `select`, on a login that is not in the file. The command is your password manager ([SECRETS.md](../SECRETS.md#a-secret-from-a-command)).
 - **Allowed:** `ksproxy check pg crm-db "select id, name from accounts limit 5"`
 - **Refused:** `ksproxy check pg crm-db "select pg_sleep(30)"`: `select ...` names none of the words of the function call, so the fixed refusal for waiting functions stands.
 - **Refused:** `ksproxy check pg crm-db "delete from accounts"`: the target is read-only, and no rule allows it.
-- **Safety:** `userEnv` is not a place for a password: a name such as `CRM_DB_PASSWORD` in `userEnv` is refused.
+- **Safety:** `credentials.user` is not a place for a password: a source with a name such as `CRM_DB_PASSWORD` there is refused.
 
 **Another example:** the read-only target of this kind, for a database that only `bastion1` can reach.
 
@@ -501,8 +505,7 @@ One SQL statement per call. `*` is one value and `\*` is the SQL star, written `
   "name": "shop-db-via",
   "host": "10.0.0.5",
   "database": "shop",
-  "user": "agent_ro",
-  "passwordEnv": "SHOP_DB_PASSWORD",
+  "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "SHOP_DB_PASSWORD" } },
   "tls": "verify",
   "caFile": "~/certs/db-ca.pem",
   "tunnel": {

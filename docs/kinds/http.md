@@ -22,7 +22,7 @@ Send one request to a custom HTTP API, with a credential that `ksproxy start` ho
 
 ## Set it up
 
-1. Export the token in the terminal that runs `ksproxy start`: `export GRAFANA_TOKEN=...`
+1. Remember the token, hidden, in your own terminal: `ksproxy secrets set GRAFANA_TOKEN`. Or skip this: `start` asks once. Other sources: [SECRETS.md](../SECRETS.md#the-four-sources).
 2. Add the API under `http` in `~/.config/ksproxy/inventory.json`:
 
    ```json
@@ -32,7 +32,7 @@ Send one request to a custom HTTP API, with a credential that `ksproxy start` ho
          {
            "name": "grafana",
            "baseUrl": "https://grafana.example.com",
-           "auth": { "bearerEnv": "GRAFANA_TOKEN" },
+           "credentials": { "token": { "from": "secret", "key": "GRAFANA_TOKEN" } },
            "allow": ["GET /api/search", "GET /api/dashboards/uid/*"]
          }
        ]
@@ -60,8 +60,7 @@ Send one request to a custom HTTP API, with a credential that `ksproxy start` ho
 | Field | Takes |
 |---|---|
 | `baseUrl` | `https` or `http`, for any host. No user name, password, query or fragment. Any other scheme is an inventory error. |
-| `auth` | Optional. One of four forms, below. Leave it out when the API needs no credential. |
-| `secretHeaders` | Optional. 1 to 8 header names, each to a variable. Hidden everywhere. |
+| `credentials` | Optional. The keys below. Leave it out when the API needs no credential. |
 | `headers` | Optional. 1 to 16 header names, each to a plain text. Not hidden. |
 | `allow` | Rules: `METHOD /path`, then optional endings. A list, or `"any"`. |
 | `block` | Optional. Rules that refuse a request whatever `allow` holds. [Block rules](#block-rules) |
@@ -70,30 +69,39 @@ Send one request to a custom HTTP API, with a credential that `ksproxy start` ho
 
 Flag and label: `ksproxy start --http a,b`, label `http`. Nothing is installed on the machine.
 
-**The four `auth` forms:**
+**The keys of `credentials`.** Each value but a plain `user` says where it comes from: [SECRETS.md](../SECRETS.md#the-four-sources).
 
-| Form | Sends |
+| Key | Sends |
 |---|---|
-| `{ "bearerEnv": NAME }` | `Authorization: Bearer <value>` |
-| `{ "basicUserEnv": NAME, "basicPasswordEnv": NAME }` | `Authorization: Basic` with the user and the password |
-| `{ "scheme": WORD, "tokenEnv": NAME }` | `Authorization: WORD <value>`, for a service with its own word (`GenieKey`, `SSWS`, `Token token=`). |
-| `{ "headerName": "X-Api-Key", "headerEnv": NAME }` | That one header with the value. |
+| `token` | `Authorization: Bearer <value>` |
+| `scheme` with `token` | `Authorization: WORD <value>`, for a service with its own word (`GenieKey`, `SSWS`, `Token token=`). `scheme` is a plain text, `Bearer` when left out. |
+| `user` with `password` | `Authorization: Basic` with the two. `user` may be a plain text. |
+| `headers` | 1 to 8 header names, each to a source, such as `X-Api-Key`. Hidden everywhere. May stand beside any of the above. |
+
+Give `token`, or `user` with `password`, not both.
+
+Old fields: `auth` (`bearerEnv`, `basicUserEnv` with `basicPasswordEnv`, `scheme` with `tokenEnv`, `headerName` with `headerEnv`) and `secretHeaders` still work with a warning until 1.0: [The old fields](../SECRETS.md#the-old-fields).
 
 <details>
-<summary>Rules for `scheme` and `headerName`</summary>
+<summary>Rules for `scheme`, and for the old `auth.headerName`</summary>
 
-- **`scheme`** is letters and `-`, at most 32, then optionally one space and `name=`; no digits. `""` sends the key alone. `Bearer` and `Basic` are refused, with the field to use. A variable that already starts with the word skips the target.
-- **`headerName`** is letters, digits and `-`, and may not be `host`, `content-length`, `transfer-encoding`, `connection`, `cookie`, `authorization`, `accept`, `content-type`, `proxy-authorization`, `proxy-connection` or `trailer`, nor a name that makes a server use another method, path or host (`X-HTTP-Method-Override`, `X-Original-URL`, `X-Host` and the like). A name that a server or a proxy reads for another purpose (`Keep-Alive`, `Origin`, `Referer`, `X-Forwarded-For`, `Sec-*`) gives a warning.
+- **`scheme`** is letters and `-`, at most 32, then optionally one space and `name=`; no digits. `""` sends the token alone. `Basic` is refused: `credentials.scheme: Basic is sent by credentials.user and credentials.password`. `bearer` in another letter case is refused: leave `scheme` out. A value that already starts with the word skips the target.
+- **`auth.headerName`** (old) is letters, digits and `-`, and may not be `host`, `content-length`, `transfer-encoding`, `connection`, `cookie`, `authorization`, `accept`, `content-type`, `proxy-authorization`, `proxy-connection` or `trailer`, nor a name that makes a server use another method, path or host (`X-HTTP-Method-Override`, `X-Original-URL`, `X-Host` and the like). A name that a server or a proxy reads for another purpose (`Keep-Alive`, `Origin`, `Referer`, `X-Forwarded-For`, `Sec-*`) gives a warning. In `credentials.headers` the refused names are those of the fold below.
 
 </details>
 
-**Extra headers.** `secretHeaders` and `headers` may stand beside any `auth`:
+**Extra headers.** `credentials.headers` and the plain `headers` may stand beside a token or a user and password:
 
 ```json
 {
   "name": "datadog",
   "baseUrl": "https://api.datadoghq.com",
-  "secretHeaders": { "DD-API-KEY": "DD_API_KEY", "DD-APPLICATION-KEY": "DD_APP_KEY" },
+  "credentials": {
+    "headers": {
+      "DD-API-KEY": { "from": "secret", "key": "DD_API_KEY" },
+      "DD-APPLICATION-KEY": { "from": "secret", "key": "DD_APP_KEY" }
+    }
+  },
   "headers": { "X-Team": "team1" },
   "allow": ["GET /api/v1/monitor"]
 }
@@ -107,12 +115,12 @@ Flag and label: `ksproxy start --http a,b`, label `http`. Nothing is installed o
 <details>
 <summary>Header values, refused header names, and the characters a secret may hold</summary>
 
-- **`secretHeaders` values** are printable ASCII. They are hidden everywhere: as they are, trimmed, inside JSON, and percent-encoded when they have 8 characters or more.
+- **`credentials.headers` values** are printable ASCII. They are hidden everywhere: as they are, trimmed, inside JSON, and percent-encoded when they have 8 characters or more.
 - **`headers` values** are 1 to 256 printable ASCII characters, with no space at the ends. `Accept` is allowed and takes the place of ksproxy's own.
-- **Refused names.** A header name that makes a server use another method, path or host than the rule allowed (`X-HTTP-Method-Override`, `X-Original-URL`, `X-Host` and the like), `Authorization` (use `auth`), `Cookie` and the connection and body headers are refused. The full list is in the fold below.
-- **A plain value that looks like a secret is refused:** `put it in a variable and name it in "secretHeaders"`. A weak match, such as a long random value, only gets a warning and is not hidden. Give every real secret through `secretHeaders`.
-- **Refused names,** in any letter case, in `headers` and `secretHeaders`: the connection and body headers (`Host`, `Content-Length`, `Content-Type`, `Accept-Encoding`, `Range`, `Proxy-*` and the like), `Authorization` (use `auth`), `Cookie`, a header that makes a server use another method, path or host than the rule allowed (`X-HTTP-Method-Override`, `X-Original-URL`, `X-Host` and the like), `Origin`, `Referer`, `Forwarded`, `Via`, `X-Real-IP`, `X-Forwarded-*` and `Sec-*`. A name given twice, or also named by `auth.headerName`, is refused too.
-- **Secrets in a header.** A bearer token, header value or API key must be printable ASCII, a basic-auth user name may not hold `:`, and neither basic value may hold a control character. Otherwise the target is `SKIPPED` with `<VAR> holds a character that is not allowed`. A secret value is also hidden as a JSON body writes it (a quote, a backslash and the control characters escaped, a slash escaped as PHP does, and the signs less-than, greater-than and ampersand escaped as Go and Rails do).
+- **Refused names.** A header name that makes a server use another method, path or host than the rule allowed (`X-HTTP-Method-Override`, `X-Original-URL`, `X-Host` and the like), `Authorization` (use `credentials.token`, or `user` with `password`), `Cookie` and the connection and body headers are refused. The full list is in the fold below.
+- **A plain `headers` value that looks like a secret is refused:** `put it in a variable and name it in "secretHeaders"`. Give it under `credentials.headers`. A weak match, such as a long random value, only gets a warning and is not hidden. Give every real secret through `credentials.headers`.
+- **Refused names,** in any letter case, in `headers` and `credentials.headers`: the connection and body headers (`Host`, `Content-Length`, `Content-Type`, `Accept-Encoding`, `Range`, `Proxy-*` and the like), `Authorization` (use `credentials.token`, or `user` with `password`), `Cookie`, a header that makes a server use another method, path or host than the rule allowed (`X-HTTP-Method-Override`, `X-Original-URL`, `X-Host` and the like), `Origin`, `Referer`, `Forwarded`, `Via`, `X-Real-IP`, `X-Forwarded-*` and `Sec-*`. A name given twice, in one object or in both, is refused too.
+- **Secrets in a header.** A bearer token, header value or API key must be printable ASCII, a basic-auth user name may not hold `:`, and neither basic value may hold a control character. Otherwise the target is `SKIPPED` with `<SOURCE> holds a character that is not allowed`, such as `env SHOP_TOKEN holds a character that is not allowed`. It never holds the value; an old field names its variable. A secret value is also hidden as a JSON body writes it (a quote, a backslash and the control characters escaped, a slash escaped as PHP does, and the signs less-than, greater-than and ampersand escaped as Go and Rails do).
 
 </details>
 
@@ -198,7 +206,7 @@ The tool is `http_request { target, method, path, query?, body?, timeout_seconds
 {
   "name": "shop",
   "baseUrl": "https://web1.example.com",
-  "auth": { "bearerEnv": "SHOP_TOKEN" },
+  "credentials": { "token": { "from": "secret", "key": "SHOP_TOKEN" } },
   "allow": ["GET /api/...", "POST /api/orders +body", "DELETE /api/orders/*"],
   "block": ["DELETE /api/orders/archive", "regex(.*admin.*)"]
 }
@@ -269,7 +277,7 @@ Any HTTP API. In `ksproxy check`, the word `+body` stands for a JSON body.
 {
   "name": "grafana",
   "baseUrl": "https://grafana.example.com",
-  "auth": { "bearerEnv": "GRAFANA_TOKEN" },
+  "credentials": { "token": { "from": "secret", "key": "GRAFANA_TOKEN" } },
   "description": "dashboards, read only",
   "allow": ["GET /api/search", "GET /api/dashboards/uid/*", "GET /api/annotations"]
 }
@@ -288,7 +296,7 @@ Any HTTP API. In `ksproxy check`, the word `+body` stands for a JSON body.
 {
   "name": "grafana-notes",
   "baseUrl": "https://grafana.example.com",
-  "auth": { "bearerEnv": "GRAFANA_NOTES_TOKEN" },
+  "credentials": { "token": { "from": "secret", "key": "GRAFANA_NOTES_TOKEN" } },
   "description": "dashboards, may add annotations",
   "allow": ["GET /api/search", "GET /api/dashboards/uid/*", "GET /api/annotations", "POST /api/annotations +body"]
 }
@@ -306,7 +314,7 @@ Any HTTP API. In `ksproxy check`, the word `+body` stands for a JSON body.
 {
   "name": "grafana-via",
   "baseUrl": "https://grafana.internal.example.com",
-  "auth": { "bearerEnv": "GRAFANA_TOKEN" },
+  "credentials": { "token": { "from": "secret", "key": "GRAFANA_TOKEN" } },
   "tunnel": { "host": "bastion1" },
   "description": "dashboards through bastion1, read only",
   "allow": ["GET /api/..."],
@@ -326,7 +334,7 @@ Any HTTP API. In `ksproxy check`, the word `+body` stands for a JSON body.
 {
   "name": "alerts",
   "baseUrl": "https://alerts.example.com",
-  "auth": { "scheme": "GenieKey", "tokenEnv": "ALERTS_KEY" },
+  "credentials": { "scheme": "GenieKey", "token": { "from": "secret", "key": "ALERTS_KEY" } },
   "headers": { "X-Team": "team1" },
   "allow": ["GET /v2/alerts", "GET /v2/alerts/*", "POST /v2/alerts/*/acknowledge +body"]
 }

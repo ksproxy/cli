@@ -38,7 +38,7 @@ You edit the inventory and start ksproxy in your own terminal.
 > Do not give the agent a shell of yours. Run it without a general shell, in a sandbox or as another user, as the README says: "Run the agent without a shell of yours, in a sandbox, or as another user." See [SECURITY.md](../SECURITY.md#hardening-the-agent).
 
 - **No start, no doctor.** The agent never runs `ksproxy start`, and does not run `ksproxy doctor` either. `start` runs in your terminal, holds the secrets and may ask you for a password there. `doctor` with no names opens every target with your keys and your environment.
-- **No secret.** The agent never sees a secret. It names an environment variable, for example `SHOP_DB_PASSWORD`, and you set the value before you start ksproxy.
+- **No secret.** The agent never sees a secret. It names where one comes from, such as `{ "from": "secret", "key": "SHOP_DB_PASSWORD" }`. You give the value: `ksproxy secrets set SHOP_DB_PASSWORD`, or type it when `start` asks. See [SECRETS.md](SECRETS.md).
 
 ## The prompt
 
@@ -55,7 +55,8 @@ below), such as postgres: that page has the fields, the rules and
 the examples of the kind. RULES.md has the fields that every kind
 shares and the rule tokens. For a service kind, also read
 SERVICES.md, and for a target behind a server, TUNNELS.md, both in
-the same folder as RULES.md.
+the same folder as RULES.md. SECRETS.md there says how an entry
+names a secret, under "credentials".
 
 When I ask for access to something:
 1. Propose ONE inventory entry as a JSON code block. Say which list of
@@ -81,8 +82,12 @@ When I ask for access to something:
    a rule with `...` unless I asked for any arguments. If I asked for
    a change, list the write rules separately and say what each one
    lets you do.
-3. Never write a secret. Name an environment variable for it and tell
-   me to set it before I start ksproxy.
+3. Never write a secret. Name its source under "credentials" in the
+   entry, such as {"from": "secret", "key": "SHOP_DB_PASSWORD"} (for a
+   command target or a local mcp server, as a value in "env"), and tell
+   me to run `ksproxy secrets set NAME` before I start ksproxy. Do not
+   propose "from": "bash": it runs a command as me. Use "from": "file"
+   only for a file that I name.
 4. Give me `ksproxy check KIND NAME CALL` lines for two calls that
    must be allowed and two that must be refused, so that I can test
    the rules. KIND is one of: ssh, kube, local, http, command, es, mq,
@@ -184,8 +189,10 @@ You ask: "Let me read the orders table of the shop database. Only bastion1 can r
   "name": "shop-db",
   "host": "db1.example.com",
   "database": "shop",
-  "user": "agent_ro",
-  "passwordEnv": "SHOP_DB_PASSWORD",
+  "credentials": {
+    "user": "agent_ro",
+    "password": { "from": "secret", "key": "SHOP_DB_PASSWORD" }
+  },
   "tls": "verify",
   "caFile": "~/certs/db-ca.pem",
   "tunnel": { "host": "bastion1" },
@@ -211,46 +218,46 @@ You ask: "Let me read the orders table of the shop database. Only bastion1 can r
 - **Refused:** `ksproxy check pg shop-db "select id, status, total from orders where id = 42 or 1 = 1"`: the statement has more words than the rule: `DENIED: not on the allowlist for this target`.
 - **Refused:** `ksproxy check pg shop-db "select * from orders"`: the rules name three columns: `DENIED: not on the allowlist for this target`.
 
-**3. Run it.** If a session already runs, stop it with Ctrl-C in its terminal before you run `doctor`, then start again with every target you want: `start` opens only the targets you name. Set the password in your own terminal and run both commands there. `ksproxy start` may ask for the ssh password of `bastion1`:
+**3. Run it.** If a session already runs, stop it with Ctrl-C in its terminal before you run `doctor`, then start again with every target you want: `start` opens only the targets you name. Remember the password, hidden, in your own terminal, and run both commands there. `doctor` never asks, so do this first. `ksproxy start` may ask for the ssh password of `bastion1`:
 
 ```text
-export SHOP_DB_PASSWORD='the password of agent_ro'
+ksproxy secrets set SHOP_DB_PASSWORD
 ksproxy doctor --pg shop-db
 ksproxy start --pg shop-db
 ```
 
 > [!WARNING]
-> Warning from the agent: "If you leave out `tls`, the servers on the route can read and change the traffic, and ksproxy warns about it. I did not write the password: you set `SHOP_DB_PASSWORD`."
+> Warning from the agent: "If you leave out `tls`, the servers on the route can read and change the traffic, and ksproxy warns about it. I did not write the password: you set it with `ksproxy secrets set SHOP_DB_PASSWORD`."
 
 ## Every kind
 
-The prompt works for every kind. Each row of the table gives the list, the flag of `start`, the secret, the `tunnel` and a sample request. Each kind has its own page, `docs/kinds/LIST.md`, with its reference and at least two full examples: the last column links to its examples.
+The prompt works for every kind. Each row of the table gives the list, the flag of `start`, the secret, the `tunnel` and a sample request. The secret is named by keys under `credentials`; the old fields still work with a warning until 1.0 ([SECRETS.md](SECRETS.md#the-old-fields)). Each kind has its own page, `docs/kinds/LIST.md`, with its reference and at least two full examples: the last column links to its examples.
 
 <details>
 <summary>The table of every kind</summary>
 
 | Kind | List in the inventory | Flag of `start` | Secret you set | `tunnel` | A request | Examples |
 |---|---|---|---|---|---|---|
-| `ssh` | `"ssh"` | `--ssh` | none: your own ssh keys, which is the better way. Or `passwordEnv`, the variable of the login password of a server that has no key ([ssh](kinds/ssh.md#a-saved-password)); a password in the terminal of `start` works as before | no (a server behind a server uses `jumps`) | "Let me see the disks of web1." | [ssh](kinds/ssh.md#examples) |
-| `kubernetes` | `"kubernetes"` | `--kube` | none in the entry: the file named by `kubeconfig` | its own, with other fields: see [kinds/kubernetes.md](kinds/kubernetes.md#the-fields) | "Let me look at the pods of the cluster lab." | [kubernetes](kinds/kubernetes.md#examples) |
+| `ssh` | `"ssh"` | `--ssh` | none: your own ssh keys, which is the better way. Or `credentials.password`, the login password of a server that has no key ([ssh](kinds/ssh.md#a-saved-password)); old: `passwordEnv`. A password in the terminal of `start` works as before | no (a server behind a server uses `jumps`) | "Let me see the disks of web1." | [ssh](kinds/ssh.md#examples) |
+| `kubernetes` | `"kubernetes"` | `--kube` | none in the entry: the file of `credentials.kubeconfig` (`"from": "file"` only); old: `kubeconfig` | its own, with other fields: see [kinds/kubernetes.md](kinds/kubernetes.md#the-fields) | "Let me look at the pods of the cluster lab." | [kubernetes](kinds/kubernetes.md#examples) |
 | `local` | `"local"` | `--local` | none | no | "Let me read the git log of my project folder." | [local](kinds/local.md#examples) |
-| `http` | `"http"` | `--http` | none, or `bearerEnv`, or `basicUserEnv` with `basicPasswordEnv`, or `headerEnv` (with `headerName`), inside `auth` | yes | "Let me read the dashboards of Grafana." | [http](kinds/http.md#examples) |
-| `command` | `"command"` | `--command` | each `fromEnv` in `env` | no | "Let me list the open issues with the GitHub CLI." | [command](kinds/command.md#examples) |
-| `elasticsearch` | `"elasticsearch"` | `--es` | none, or `userEnv` with `passwordEnv`, or `apiKeyEnv` | yes | "Let me search the log indices for errors." | [elasticsearch](kinds/elasticsearch.md#examples) |
-| `rabbitmq` | `"rabbitmq"` | `--mq` | none, or `userEnv` with `passwordEnv` | yes | "Let me see the size of the queues." | [rabbitmq](kinds/rabbitmq.md#examples) |
-| `redis` | `"redis"` | `--redis` | none, or `passwordEnv`, or `userEnv` with `passwordEnv`, or `uriEnv` (the whole connection string) | yes | "Let me read the cache keys of the shop." | [redis](kinds/redis.md#examples) |
-| `postgres` | `"postgres"` | `--pg` | `passwordEnv` (with `userEnv` for the user name), or `uriEnv` (the whole connection string) | yes | "Let me read the orders table." | [postgres](kinds/postgres.md#examples) |
-| `mysql` | `"mysql"` | `--mysql` | `passwordEnv` (with `userEnv` for the user name), or `uriEnv` (the whole connection string) | yes, without `"tls": "verify"` or `caFile` (see [TUNNELS.md](TUNNELS.md)) | "Let me read the customers of the crm database." | [mysql](kinds/mysql.md#examples) |
+| `http` | `"http"` | `--http` | none, or `credentials.token` (with `scheme`), or `credentials.user` with `password`, or `credentials.headers`; old, inside `auth`: `bearerEnv`, `basicUserEnv` with `basicPasswordEnv`, `headerEnv` (with `headerName`) | yes | "Let me read the dashboards of Grafana." | [http](kinds/http.md#examples) |
+| `command` | `"command"` | `--command` | a source object for each secret value in `env`; old: `fromEnv` | no | "Let me list the open issues with the GitHub CLI." | [command](kinds/command.md#examples) |
+| `elasticsearch` | `"elasticsearch"` | `--es` | none, or `credentials.user` with `password`, or `credentials.apiKey`; old: `userEnv` with `passwordEnv`, or `apiKeyEnv` | yes | "Let me search the log indices for errors." | [elasticsearch](kinds/elasticsearch.md#examples) |
+| `rabbitmq` | `"rabbitmq"` | `--mq` | none, or `credentials.user` with `password`; old: `userEnv` with `passwordEnv` | yes | "Let me see the size of the queues." | [rabbitmq](kinds/rabbitmq.md#examples) |
+| `redis` | `"redis"` | `--redis` | none, or `credentials.password`, or `user` with `password`, or `uri` (the whole connection string); old: `passwordEnv`, `userEnv`, `uriEnv` | yes | "Let me read the cache keys of the shop." | [redis](kinds/redis.md#examples) |
+| `postgres` | `"postgres"` | `--pg` | `credentials.password` (with `user` for the user name), or `credentials.uri` (the whole connection string); old: `passwordEnv`, `userEnv`, `uriEnv` | yes | "Let me read the orders table." | [postgres](kinds/postgres.md#examples) |
+| `mysql` | `"mysql"` | `--mysql` | `credentials.password` (with `user` for the user name), or `credentials.uri` (the whole connection string); old: `passwordEnv`, `userEnv`, `uriEnv` | yes, without `"tls": "verify"` or `caFile` (see [TUNNELS.md](TUNNELS.md)) | "Let me read the customers of the crm database." | [mysql](kinds/mysql.md#examples) |
 | `sqlite` | `"sqlite"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | none | yes, read-only: `sqlite3` runs on the last server of the route | "Let me read the orders in the shop database file." | [sqlite](kinds/sqlite.md#examples) |
-| `mongodb` | `"mongodb"` | `--mongo` | `uriEnv` (the whole connection string) | yes, for a `mongodb://` string with one host and none of the options that [TUNNELS.md](TUNNELS.md) names | "Let me read the orders of the shop database." | [mongodb](kinds/mongodb.md#examples) |
-| `kafka` | `"kafka"` | `--kafka` | none in the entry: the file named by `clientConfig` | no | "Let me see the lag of the consumer group billing." | [kafka](kinds/kafka.md#examples) |
-| `mcp` | `"mcp"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | each `fromEnv` in `env` for a local server, or `tokenEnv` (and `userEnv`) with `login` for a remote one, or none with `"login": "oauth"`: a login in your browser, kept in the store | no | "Let me read the issues of the Jira project SHOP." | [mcp](kinds/mcp.md#examples) |
+| `mongodb` | `"mongodb"` | `--mongo` | `credentials.uri` (the whole connection string); old: `uriEnv` | yes, for a `mongodb://` string with one host and none of the options that [TUNNELS.md](TUNNELS.md) names | "Let me read the orders of the shop database." | [mongodb](kinds/mongodb.md#examples) |
+| `kafka` | `"kafka"` | `--kafka` | none in the entry: the file of `credentials.clientConfig` (`"from": "file"` only); old: `clientConfig` | no | "Let me see the lag of the consumer group billing." | [kafka](kinds/kafka.md#examples) |
+| `mcp` | `"mcp"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | a source object for each secret value in `env` for a local server (old: `fromEnv`); `credentials.token` (and `user`) with `login` for a remote one (old: `tokenEnv`, `userEnv`); or none with `"login": "oauth"`: a login in your browser, kept in the store | no | "Let me read the issues of the Jira project SHOP." | [mcp](kinds/mcp.md#examples) |
 
 </details>
 
 - **A route written once.** A `postgres`, `mysql` or `redis` target may name a `portforward` in place of its host and port, and an `http`, `elasticsearch`, `rabbitmq` or `mongodb` target beside its address, never with a `tunnel`: see [TUNNELS.md](PORTFORWARDS.md#in-short).
 - **The word for `ksproxy check`** is the flag without `--` (`kube`, `pg`, `mongo`, `es`, `mq`), or `mcp` or `sqlite`.
-- **A secret that is a file** (a kubeconfig, a Kafka client file) is named in the entry and is never written in it. Tell the agent that the file exists, and do not let it read the file.
+- **A secret that is a file** (a kubeconfig, a Kafka client file) is named in the entry as `{ "from": "file", "key": PATH }` and is never written in it. Tell the agent that the file exists, and do not let it read the file.
 - **For `mcp`,** `ksproxy start` with no flag asks which targets to open (or use `ksproxy start --all`), and `ksproxy doctor` checks it by its name (`ksproxy doctor jira`) or with `--all`. `ksproxy doctor` does not print the names of the tools of an MCP server: it prints how many the server listed and how many the rules export, and it names any tool of the rules that the server does not list.
 
 ## Read the proposal before you use it
@@ -270,5 +277,7 @@ Look for these before you copy an entry into your inventory:
 - **More than you asked for.** A proposal for "the keys of a cache" that also allows `GET *` lets the agent read every value. Ask for less.
 - **Write words on a read target.** Look for `update`, `delete`, `insert`, `restart`, `apply`, `sudo` and the like, and for `"readOnly": false` (postgres, mysql, sqlite), `"writes": true` (mongodb, kafka), `"joins": true` (mongodb: `$lookup` and the like read other collections), `manifestRoots` (kubernetes: allows `apply -f`), `fileRoots` (kubernetes: allows `create configmap --from-file`, which sends the files of those folders to the cluster, where the agent can read them back), and `programs` with `paths` on a local target.
 - **A login with more rights than the task needs.** The account behind the target is the real boundary. A rule only matches words.
-- **A connection string or a user name.** A proposal may write `uriEnv` or `userEnv` for a `postgres`, `mysql` or `redis` target. `uriEnv`, `userEnv` and `passwordEnv` name a variable, never a value. Look that no variable stands in two fields, and that `userEnv` and `passwordEnv` are not swapped: a password that goes to the client as the user name is shown on its command line and in its error.
-- **A password for an ssh server.** A proposal may write `passwordEnv` for an `ssh` target, the `tunnel` of a service or `kubernetes` target, or an entry under `portforwards`. It names a variable, never a value, and a key is the better way: ask whether the owner can install one. Look that `options` has no `StrictHostKeyChecking` other than `yes`, `true` or `ask` (ksproxy refuses it with `passwordEnv`), and that no `jumps` entry holds a password: a jump has no field for one.
+- **A connection string or a user name.** A proposal may name `credentials.uri` or `user` for a `postgres`, `mysql` or `redis` target. A source names where a value is, never the value. Only `user` may be a plain name. Look that no source stands in two keys, and that `user` and `password` are not swapped: a password that goes to the client as the user name is shown on its command line and in its error.
+- **A password for an ssh server.** A proposal may name `credentials.password` for an `ssh` target, the `tunnel.credentials.password` of a service or `kubernetes` target, or an entry under `portforwards`. It names a source, never a value, and a key is the better way: ask whether the owner can install one. Look that `options` has no `StrictHostKeyChecking` other than `yes`, `true` or `ask` (ksproxy refuses it with a password), and that no `jumps` entry holds a password: a jump has no field for one.
+- **A `"from": "bash"` source.** It runs a command as you, at `start` and `doctor`. Read the line before you use it.
+- **A `"from": "file"` or `"env"` source.** It reads that file or variable and sends it to the target's server. Look that it is the one you meant, and that the address is yours.

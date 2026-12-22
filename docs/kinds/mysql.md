@@ -40,8 +40,7 @@ Run one SQL statement at a time on a MySQL or MariaDB database, through the `mys
            "host": "crm-db.internal.example",
            "port": 3306,
            "database": "crm",
-           "user": "agent_ro",
-           "passwordEnv": "CRM_DB_PASSWORD",
+           "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "CRM_DB_PASSWORD" } },
            "client": "mysql",
            "readOnly": true,
            "caFile": "~/certs/db-ca.pem",
@@ -53,9 +52,10 @@ Run one SQL statement at a time on a MySQL or MariaDB database, through the `mys
    }
    ```
 
-2. Test a rule. Nothing is opened: `ksproxy check mysql crm-db "describe customers"`
-3. Check the connection: `ksproxy doctor --mysql crm-db`
-4. Open it: `ksproxy start --mysql crm-db`
+2. Remember the password, hidden ([SECRETS.md](../SECRETS.md#set-it-up)): `ksproxy secrets set CRM_DB_PASSWORD`
+3. Test a rule. Nothing is opened: `ksproxy check mysql crm-db "describe customers"`
+4. Check the connection: `ksproxy doctor --mysql crm-db`
+5. Open it: `ksproxy start --mysql crm-db`
 
 > [!TIP]
 > Ready entries to copy: [Examples](#examples).
@@ -64,18 +64,26 @@ Run one SQL statement at a time on a MySQL or MariaDB database, through the `mys
 
 | Field | Takes |
 |---|---|
-| `host` | Letters, digits, `.` and `-`; at most 253 characters; may not start with `-`. Not with `uriEnv`. |
+| `host` | Letters, digits, `.` and `-`; at most 253 characters; may not start with `-`. Not with `credentials.uri`. |
 | `port` | 1 to 65535. Default 3306. |
-| `database`, `user` | 1 to 63 letters, digits, `_`, `-` and `.`, not starting with `-`. |
-| `passwordEnv` | The variable that holds the password ([SECRETS.md](../SECRETS.md)). |
+| `database` | 1 to 63 letters, digits, `_`, `-` and `.`, not starting with `-`. |
+| `credentials` | The login: the keys below. |
 | `client` | `mysql` (default) or `mariadb`: the program to run. Another value is an error: `client: must be "mysql" or "mariadb"`. |
 | `readOnly` | On unless you write `false`. |
 | `tls`, `caFile` | [TLS](#tls). |
 | `tunnel`, `portforward` | Below. |
-| `uriEnv`, `userEnv` | [A connection string and a user name from variables](#a-connection-string-and-a-user-name-from-variables). |
 | `allow`, `block`, `review` | Rules that allow, [rules that refuse](#block-rules), and the reviewer for what no rule matches ([MODEL-REVIEW.md](../MODEL-REVIEW.md)). |
 | `description` | Optional text for the agent. |
 
+| Key of `credentials` | Takes |
+|---|---|
+| `user` | The user name as plain text (1 to 63 letters, digits, `_`, `-` and `.`, not starting with `-`), or a source. |
+| `password` | A source: the password. |
+| `uri` | A source: the whole connection string ([below](#a-connection-string-and-a-user-name-from-variables)). |
+
+- **Sources.** A source is `{ "from": "secret", "key": "NAME" }`, or `env`, `file` or `bash`: [the four sources](../SECRETS.md#the-four-sources).
+- **Old fields.** `user`, `passwordEnv`, `userEnv` and `uriEnv` still work, with a warning, until 1.0: [The old fields](../SECRETS.md#the-old-fields).
+- **Tunnel login.** The ssh password and key of a `tunnel` go in `tunnel.credentials` ([SECRETS.md](../SECRETS.md#the-keys-of-each-kind)).
 - **Tunnel.** The client connects to `127.0.0.1` and a loopback port of `start`, over TCP. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
 - **Port forward.** `portforward` replaces `host`, `port` and `tunnel`: they come from its `to` ([TUNNELS.md](../PORTFORWARDS.md#in-short)).
 - **Installed.** The `client` program must be on the `PATH` of `ksproxy start`. `KSPROXY_MYSQL` may name another.
@@ -273,26 +281,25 @@ Most other items act on the database server. Never write a rule that opens a wor
 
 ## A connection string and a user name from variables
 
-The user name, the password or the whole string comes from a variable, which can come from a command ([SECRETS.md](../SECRETS.md#a-secret-from-a-command)). The ways to write it, the refusals and what is hidden: [the shared part](../SQL-KINDS.md#a-connection-string-and-a-user-name-from-variables). Refused forms and what the string can never set: [postgres](postgres.md#a-connection-string-and-a-user-name-from-variables). MySQL only:
+The user name, the password or the whole string comes from a source, such as a command ([SECRETS.md](../SECRETS.md#a-secret-from-a-command)). The ways to write it, the refusals and what is hidden: [the shared part](../SQL-KINDS.md#a-connection-string-and-a-user-name-from-variables). Refused forms and what the string can never set: [postgres](postgres.md#a-connection-string-and-a-user-name-from-variables). MySQL only:
 
 ```json
-{ "name": "crm-db", "uriEnv": "CRM_DB_URI", "allow": ["show tables", "describe customers"] }
+{ "name": "crm-db", "credentials": { "uri": { "from": "secret", "key": "CRM_DB_URI" } }, "allow": ["show tables", "describe customers"] }
 ```
 
 ```json
 {
   "name": "crm-db",
-  "host": "db1.example.test",
+  "host": "db1.example.com",
   "database": "crm",
-  "userEnv": "CRM_DB_USER",
-  "passwordEnv": "CRM_DB_PASSWORD",
+  "credentials": { "user": { "from": "secret", "key": "CRM_DB_USER" }, "password": { "from": "secret", "key": "CRM_DB_PASSWORD" } },
   "allow": ["show tables", "describe customers"]
 }
 ```
 
 - **The forms that are read.** `mysql://`, `mariadb://` and `mysql2://` (Rails); `mysql+DRIVER://` with `pymysql`, `mysqldb`, `mysqlconnector`, `aiomysql` or `asyncmy`; `jdbc:mysql://` and `jdbc:mariadb://`, where the user and the password may stand in `?user=` and `&password=`.
 - **Port and client.** `port` is 3306 when the string names none. The string does not choose `client`.
-- **`localhost` is refused** in a string without a `tunnel` or a `portforward` (`CRM_DB_URI names no server that ksproxy can use`). The client takes it as a socket file. Write `127.0.0.1`.
+- **`localhost` is refused** in a string without a `tunnel` or a `portforward` (`secret CRM_DB_URI names no server that ksproxy can use`). The client takes it as a socket file. Write `127.0.0.1`.
 - **`tls` of the entry is the only switch.** A string that asks for more than the entry gives, when the entry names no `tls`, skips the target.
 
 <details>
@@ -310,7 +317,7 @@ The user name, the password or the whole string comes from a variable, which can
 - **`trustServerCertificate`** lowers `useSSL=true` to `require` only in a `mariadb://` or `jdbc:mariadb` string, and only when each of its values is `true` or `1` in exactly this spelling; any other value, such as `yes` or `TRUE`, leaves `verify`.
 - **A value that cannot be read, or a client certificate, is refused.**
 - **A driver word** such as `srv` in `mysql+srv://` is refused, since it means another server than the one written there.
-- **At a reconnect and through a tunnel** it is the same as for `postgres`: a new string can name another server, `ksproxy reconnect` says so (`now connects to another server (CRM_DB_URI changed)`), and the route goes to the host of the string. With a `portforward`, the server of the string must be the `to` of the port forward.
+- **At a reconnect and through a tunnel** it is the same as for `postgres`: a new string can name another server, `ksproxy reconnect` says so (`now connects to another server (secret CRM_DB_URI changed)`), and the route goes to the host of the string. With a `portforward`, the server of the string must be the `to` of the port forward.
 
 </details>
 
@@ -323,8 +330,7 @@ The user name, the password or the whole string comes from a variable, which can
   "name": "crm-db-rw",
   "host": "crm-db.example.com",
   "database": "crm",
-  "user": "agent_rw",
-  "passwordEnv": "CRM_DB_RW_PASSWORD",
+  "credentials": { "user": "agent_rw", "password": { "from": "secret", "key": "CRM_DB_RW_PASSWORD" } },
   "readOnly": false,
   "allow": ["select ...", "update customers set status = * where id = *"],
   "block": ["select \\* ...", "regex(.*password.*)"]
@@ -367,8 +373,7 @@ A MySQL or MariaDB database, through the `mysql` or `mariadb` client. A result h
   "name": "crm-db",
   "host": "crm-db.example.com",
   "database": "crm",
-  "user": "agent_ro",
-  "passwordEnv": "CRM_DB_PASSWORD",
+  "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "CRM_DB_PASSWORD" } },
   "caFile": "~/certs/db-ca.pem",
   "description": "crm database, read only",
   "allow": ["show tables", "describe customers", "select \\* from customers where id = *"]
@@ -387,8 +392,7 @@ A MySQL or MariaDB database, through the `mysql` or `mariadb` client. A result h
   "name": "crm-db-rw",
   "host": "crm-db.example.com",
   "database": "crm",
-  "user": "agent_rw",
-  "passwordEnv": "CRM_DB_RW_PASSWORD",
+  "credentials": { "user": "agent_rw", "password": { "from": "secret", "key": "CRM_DB_RW_PASSWORD" } },
   "caFile": "~/certs/db-ca.pem",
   "client": "mariadb",
   "readOnly": false,
@@ -413,8 +417,7 @@ A MySQL or MariaDB database, through the `mysql` or `mariadb` client. A result h
   "name": "crm-maria",
   "host": "crm-db.example.com",
   "database": "crm",
-  "user": "agent_ro",
-  "passwordEnv": "CRM_DB_PASSWORD",
+  "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "CRM_DB_PASSWORD" } },
   "client": "mariadb",
   "tls": "verify",
   "caFile": "~/certs/db-ca.pem",
@@ -430,13 +433,13 @@ A MySQL or MariaDB database, through the `mysql` or `mariadb` client. A result h
 - **Refused:** `ksproxy check mysql crm-maria "explain delete from customers where id = 7"`: the target is read-only, and `explain` holds a write.
 - **Safety:** with `verify` and a `caFile`, the CA and the host name are checked. Without a `caFile` a MariaDB client of 11.4 or later may accept a certificate on the password proof alone.
 
-**Another example:** the whole connection string comes from a variable, and nothing about the server is in the file.
+**Another example:** the whole connection string is remembered, and nothing about the server is in the file.
 
 ```json
 {
   "name": "crm-uri",
-  "uriEnv": "CRM_DB_URI",
-  "description": "crm database, address and login from the variable CRM_DB_URI",
+  "credentials": { "uri": { "from": "secret", "key": "CRM_DB_URI" } },
+  "description": "crm database, address and login from the string CRM_DB_URI",
   "allow": ["show tables", "describe customers", "select count(\\*) from customers"]
 }
 ```
@@ -453,8 +456,7 @@ A MySQL or MariaDB database, through the `mysql` or `mariadb` client. A result h
   "name": "crm-guard",
   "host": "crm-db.example.com",
   "database": "crm",
-  "user": "agent_rw",
-  "passwordEnv": "CRM_DB_RW_PASSWORD",
+  "credentials": { "user": "agent_rw", "password": { "from": "secret", "key": "CRM_DB_RW_PASSWORD" } },
   "readOnly": false,
   "description": "crm database, reads and updates, but no email, password or status",
   "allow": ["select ...", "update customers set ..."],
@@ -475,8 +477,7 @@ A MySQL or MariaDB database, through the `mysql` or `mariadb` client. A result h
   "name": "crm-via",
   "host": "192.0.2.5",
   "database": "crm",
-  "user": "agent_ro",
-  "passwordEnv": "CRM_DB_PASSWORD",
+  "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "CRM_DB_PASSWORD" } },
   "tls": "prefer",
   "tunnel": {
     "host": "bastion1"

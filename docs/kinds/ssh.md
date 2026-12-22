@@ -49,36 +49,42 @@ Run one command at a time on a server, through your own ssh setup. The agent use
 | Field | Takes |
 |---|---|
 | `host` | An ssh destination: a name your ssh config resolves, or a login and an address such as `deploy@192.0.2.10`. `^[A-Za-z0-9][A-Za-z0-9._@-]*$`; may not start with `-`. |
-| `identityFile` | Optional. Path of the private key, absolute or starting with `~/`. No `%`, `$` or control character (ssh would change such a path). The file must exist and be a plain file when `ksproxy start` opens the connection. |
 | `options` | Optional. 1 to 16 settings for the connection to `host`, each one word `Key=Value`, such as `["Port=2222", "StrictHostKeyChecking=accept-new"]`. Rules below. |
-| `passwordEnv` | Optional. The variable that holds the login password: capitals, digits and `_`, not starting with `KSPROXY_`. A key is better: [A saved password](#a-saved-password). |
+| `credentials` | Optional. The key file and the login password, in the table below. |
 | `jumps` | Optional. 1 to 5 ssh commands that follow `host`, in order, for a server that only the first one reaches. Each is `ssh`, then any of `-i -p -l -J` or `-o Key=Value` (listed settings only) with its value as a separate word, then one server. `allow` must be a list, not `"any"`. [JUMPS.md](../JUMPS.md) |
 | `init` | Optional. 1 to 10 commands that run on the server before each command of the agent, such as `["sudo su", "cd /var/log"]`. Plain words only. `allow` must be a list, not `"any"`. [init](#commands-that-run-first-init) |
 | `block` | Optional. Rules that refuse a command whatever `allow` holds. [Block rules](#block-rules) |
+
+| Key of `credentials` | Takes |
+|---|---|
+| `identityFile` | Optional. `{ "from": "file", "key": PATH }` only: the private key, absolute or starting with `~/`. No `%`, `$` or control character (ssh would change such a path). The file must exist and be a plain file when `ksproxy start` opens the connection. |
+| `password` | Optional. The login password, from one of [the four sources](../SECRETS.md#the-four-sources). A key is better: [A saved password](#a-saved-password). |
+
+Old fields: `identityFile` and `passwordEnv` still work with a warning until 1.0: [The old fields](../SECRETS.md#the-old-fields).
 
 <details>
 <summary>Rules for `options`</summary>
 
 Rules for `options`:
 
-- **Keys:** one of the [settings a jump may use](../JUMPS.md#how-a-jump-must-be-written), or `WarnWeakCrypto`, in any letter case. Not `IdentityFile` (use `identityFile`). Each key once.
+- **Keys:** one of the [settings a jump may use](../JUMPS.md#how-a-jump-must-be-written), or `WarnWeakCrypto`, in any letter case. Not `IdentityFile` (use `credentials.identityFile`). Each key once.
 - **A word** holds only letters, digits and `_ @ % + = : , . / -`. As a word of a jump it may not start with `=` or contain `==` or `:=` (ssh runs a `ProxyJump` through your shell).
 - **A value** may not start with `-`. Neither may the login or the host of a hop of a `ProxyJump` list, after `ssh://` and `user@` (`ProxyJump=deploy@bastion1:2222,bastion2`). The same holds for `-J` in `jumps`.
 - **A `ProxyJump` value may not contain `%`:** ssh replaces a `%` token such as `%h` with a text ksproxy never checks. Other values may (`UserKnownHostsFile=/x/%h`).
 
 </details>
 
-An entry of the list `ssh` in `portforwards` goes through an ssh target with `"target": "NAME"`, or through a new server with `host`, `identityFile`, `options`, `jumps` and `passwordEnv`, with the same rules ([TUNNELS.md](../PORTFORWARDS.md#in-short)).
+An entry of the list `ssh` in `portforwards` goes through an ssh target with `"target": "NAME"`, or through a new server with `host`, `options`, `jumps` and `credentials`, with the same rules ([TUNNELS.md](../PORTFORWARDS.md#in-short)).
 
 ## Your own key and ssh settings
 
-Without `identityFile` and `options`, ssh takes the key and the settings for `host` from your ssh configuration or agent. With them, the server needs no entry in your ssh configuration:
+Without `credentials.identityFile` and `options`, ssh takes the key and the settings for `host` from your ssh configuration or agent. With them, the server needs no entry in your ssh configuration:
 
 ```json
 {
   "name": "web1",
   "host": "deploy@192.0.2.10",
-  "identityFile": "~/.ssh/shop_key",
+  "credentials": { "identityFile": { "from": "file", "key": "~/.ssh/shop_key" } },
   "options": ["Port=2222", "StrictHostKeyChecking=accept-new"],
   "allow": ["uptime", "df -h"]
 }
@@ -105,7 +111,7 @@ Without `identityFile` and `options`, ssh takes the key and the settings for `ho
 - **Put it in `options` only when every machine that runs `start` or `doctor` has OpenSSH 10.1 or later.** An older ssh ends `Bad configuration option`, the target is skipped (`ssh exited with code 255`), and `doctor` shows `SKIPPED`, then FAIL. Otherwise leave it out of the inventory and write it in your ssh configuration after the line `IgnoreUnknown WarnWeakCrypto`, which an older ssh accepts.
 - **It holds for the connection to `host` only.** The ssh that ssh starts for a `ProxyJump` gets no setting of `options`, and a jump cannot hold it.
 
-**The order on the ssh command line,** for the ssh that opens the connection only: (1) ksproxy's `ControlPath`, `ControlPersist` and `ExitOnForwardFailure`, (2) your `options`, (3) `-i PATH -o IdentitiesOnly=yes`, (4) ksproxy's `ServerAliveInterval` and `ServerAliveCountMax`. ssh takes the first value for a setting: yours wins over `IdentitiesOnly` and the last two, and you can never change those in (1). With `passwordEnv`, ksproxy also puts `-o BatchMode=no -o NumberOfPasswordPrompts=1` before your `options`, so they cannot change those. Without an `identityFile` it adds `-o PreferredAuthentications=keyboard-interactive,password` after them; a `PreferredAuthentications` in `options` wins over it.
+**The order on the ssh command line,** for the ssh that opens the connection only: (1) ksproxy's `ControlPath`, `ControlPersist` and `ExitOnForwardFailure`, (2) your `options`, (3) `-i PATH -o IdentitiesOnly=yes`, (4) ksproxy's `ServerAliveInterval` and `ServerAliveCountMax`. ssh takes the first value for a setting: yours wins over `IdentitiesOnly` and the last two, and you can never change those in (1). With a password, ksproxy also puts `-o BatchMode=no -o NumberOfPasswordPrompts=1` before your `options`, so they cannot change those. Without a key file it adds `-o PreferredAuthentications=keyboard-interactive,password` after them; a `PreferredAuthentications` in `options` wins over it.
 
 </details>
 
@@ -115,13 +121,13 @@ Without `identityFile` and `options`, ssh takes the key and the settings for `ho
 ## A saved password
 
 > [!IMPORTANT]
-> **A key is still the better way.** A password can be typed into a wrong place and guessed; a key cannot. Use `passwordEnv` only for a server where you cannot install a key.
+> **A key is still the better way.** A password can be typed into a wrong place and guessed; a key cannot. Use a password only for a server where you cannot install a key.
 
 ```json
 {
   "name": "web1",
   "host": "deploy@web1.example.com",
-  "passwordEnv": "WEB1_PASSWORD",
+  "credentials": { "password": { "from": "secret", "key": "WEB1_PASSWORD" } },
   "allow": ["uptime", "df -h"]
 }
 ```
@@ -130,17 +136,17 @@ Without `identityFile` and `options`, ssh takes the key and the settings for `ho
 2. When the login worked, it says `remembered WEB1_PASSWORD`. Then nothing is asked.
 3. To replace the value: `ksproxy secrets set WEB1_PASSWORD`.
 
-The value comes from the same sources as every secret ([SECRETS.md](../SECRETS.md)): the variable, a command of `secrets`, the store, or one hidden question.
+These steps are for a `secret` source. The other sources: [SECRETS.md](../SECRETS.md#the-four-sources).
 
 - **Who gets it:** only the one `ssh` that ksproxy starts for this server, when it asks for the password. The value is never in an argument, a variable of `ssh`, a file, a log line or an error.
-- **A server on the way never gets it.** A hop of a `ProxyJump` in `options` or of `jumps` does not. A password that a hop of a `ProxyJump` asks for is asked in your terminal at each `start`, and a reconnect cannot answer it. A `jump` has no `passwordEnv`: its `ssh` runs on the servers, in batch mode.
+- **A server on the way never gets it.** A hop of a `ProxyJump` in `options` or of `jumps` does not. A password that a hop of a `ProxyJump` asks for is asked in your terminal at each `start`, and a reconnect cannot answer it. A `jump` has no `credentials`: its `ssh` runs on the servers, in batch mode.
 - **Only a password question gets it.** Every other question (an unknown host key, a one-time code, a passphrase, a question of a jump) is asked hidden in the terminal and never saved.
 - **The value:** one line of at most 1023 bytes, no NUL. **OpenSSH 8.4 or later** is needed on your machine.
-- **Key and password together.** Without `identityFile`, ksproxy adds `-o PreferredAuthentications=keyboard-interactive,password`, so ssh tries no key of your agent first and the server does not close the login after too many keys. With one, ssh tries the key first, and when it is enough the typed value is not tried and not remembered.
+- **Key and password together.** Without `credentials.identityFile`, ksproxy adds `-o PreferredAuthentications=keyboard-interactive,password`, so ssh tries no key of your agent first and the server does not close the login after too many keys. With one, ssh tries the key first, and when it is enough the typed value is not tried and not remembered.
 - **Once per login, and never twice.** `start` gives the value to the `ssh` that logs in, once per login. A value the server refused is not sent again to the same server in the same `start`, so that an account is not locked ([SECRETS.md](../SECRETS.md#a-saved-ssh-password)).
 
 > [!WARNING]
-> **The host key is checked before the password is sent.** With `passwordEnv`, `StrictHostKeyChecking` in `options` may only be `yes`, `true` or `ask` (any letter case), or be left out. `no`, `false`, `off` and `accept-new` are refused (`options may set StrictHostKeyChecking only to yes, true or ask`), since ssh would give the password to any server that answers at that address. Your own `~/.ssh/config` can still set it, and ksproxy does not read that file: check it yourself.
+> **The host key is checked before the password is sent.** With `credentials.password`, `StrictHostKeyChecking` in `options` may only be `yes`, `true` or `ask` (any letter case), or be left out. `no`, `false`, `off` and `accept-new` are refused (`options may set StrictHostKeyChecking only to yes, true or ask`), since ssh would give the password to any server that answers at that address. Your own `~/.ssh/config` can still set it, and ksproxy does not read that file: check it yourself.
 
 The cases with no value, a wrong value, a reconnect, `doctor`, `ksproxy portforward`, a shared first server and `KSPROXY_SSH`, with their messages: [SECRETS.md](../SECRETS.md#a-saved-ssh-password).
 
@@ -299,10 +305,10 @@ A block rule that never blocks, or a rule that allows nothing, gets a warning. T
 
 ## Examples
 
-A server you reach with your own ssh setup. Without `passwordEnv` there is no secret in the entry: `ksproxy start` opens the connection with your keys, and may ask for a password or a passphrase in its terminal.
+A server you reach with your own ssh setup. Without `credentials.password` the entry needs no secret: `ksproxy start` opens the connection with your keys, and may ask for a password or a passphrase in its terminal.
 
 > [!NOTE]
-> [`ksproxy reconnect`](../RECONNECT.md) opens a target again with `-o BatchMode=yes` before your `options`, and, with OpenSSH 8.4 or later, an ssh that it starts for a `ProxyJump` cannot ask either. What ssh writes still shows in the terminal of `start`. A server that needs a typed password or passphrase is therefore **not** opened again by a reconnect: it ends `SKIPPED ssh exited with code 255`, and you run `ksproxy start` again. A password that ksproxy should remember needs `passwordEnv` ([A saved password](#a-saved-password)); a reconnect then gives the saved value.
+> [`ksproxy reconnect`](../RECONNECT.md) opens a target again with `-o BatchMode=yes` before your `options`, and, with OpenSSH 8.4 or later, an ssh that it starts for a `ProxyJump` cannot ask either. What ssh writes still shows in the terminal of `start`. A server that needs a typed password or passphrase is therefore **not** opened again by a reconnect: it ends `SKIPPED ssh exited with code 255`, and you run `ksproxy start` again. A password that ksproxy should remember needs `credentials.password` with `"from": "secret"` ([A saved password](#a-saved-password)); a reconnect then gives the saved value.
 
 **Read-only:** the health, the services and the nginx logs of one web server.
 
@@ -428,7 +434,7 @@ exec awk -F, -v col="$1" -v op="$2" -v val="$3" '
 - **Allowed:** `ksproxy check ssh app1 uptime`
 - **Refused:** `ksproxy check ssh app1 reboot`: no rule allows it.
 - **Refused:** `ksproxy check ssh app1 "df -h;id"`: `;` is not a plain character.
-- **Safety:** every server on the way reads the command, so every word must be plain, and `"allow": "any"` is refused with `jumps`. A jump has no `passwordEnv`: its key is stored on the first server and must work without a prompt ([JUMPS.md](../JUMPS.md)).
+- **Safety:** every server on the way reads the command, so every word must be plain, and `"allow": "any"` is refused with `jumps`. A jump has no `credentials`: its key is stored on the first server and must work without a prompt ([JUMPS.md](../JUMPS.md)).
 
 **Another example:** read logs as root with `init`, and nothing else.
 
@@ -455,7 +461,7 @@ exec awk -F, -v col="$1" -v op="$2" -v val="$3" '
 {
   "name": "old1",
   "host": "deploy@old1.example.com",
-  "passwordEnv": "OLD1_PASSWORD",
+  "credentials": { "password": { "from": "secret", "key": "OLD1_PASSWORD" } },
   "description": "old server with no key, read only",
   "allow": ["uptime", "df -h"],
   "block": ["regex(.*shadow.*)"]
@@ -465,4 +471,4 @@ exec awk -F, -v col="$1" -v op="$2" -v val="$3" '
 - **Can do:** `uptime` and `df -h`. The password is asked once, hidden, and remembered.
 - **Allowed:** `ksproxy check ssh old1 uptime`
 - **Refused:** `ksproxy check ssh old1 cat /etc/shadow`: refused with the block text, since `block` runs first and names `shadow`.
-- **Safety:** a key is the better way. Use `passwordEnv` only where you cannot install a key. `StrictHostKeyChecking` may only be `yes`, `true` or `ask` here.
+- **Safety:** a key is the better way. Use a password only where you cannot install a key. `StrictHostKeyChecking` may only be `yes`, `true` or `ask` here.

@@ -22,8 +22,8 @@ Send one request at a time to the REST API of an Elasticsearch (or OpenSearch) c
 
 ## Set it up
 
-1. Copy the **Read-only** entry of [Examples](#examples) under `elasticsearch` in `~/.config/ksproxy/inventory.json` (inside `"targets"`), and change `url` and the variable names.
-2. Export the key in the shell that runs `ksproxy start`: `export ES_LOGS_API_KEY=...`
+1. Copy the **Read-only** entry of [Examples](#examples) under `elasticsearch` in `~/.config/ksproxy/inventory.json` (inside `"targets"`), and change `url` and the names under `credentials`.
+2. Remember the key, hidden ([SECRETS.md](../SECRETS.md#set-it-up)): `ksproxy secrets set ES_LOGS_API_KEY`
 3. Test a rule. Nothing is opened: `ksproxy check es es-logs GET /_cluster/health`
 4. Check the connection: `ksproxy doctor --es es-logs`
 5. Open it: `ksproxy start --es es-logs`
@@ -36,11 +36,19 @@ Send one request at a time to the REST API of an Elasticsearch (or OpenSearch) c
 | Field | Takes |
 |---|---|
 | `url` | `http` or `https`. Plain `http` to another host: `ksproxy start` and `ksproxy check` warn that the credential and every answer can be read by anyone on the way. Use `https`. A proxy that replaces certificates: [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca). |
-| `userEnv` + `passwordEnv` | Basic auth: two variable names. |
-| `apiKeyEnv` | Sent as `Authorization: ApiKey <value>`. Use one form, or neither; both is an error. |
+| `credentials` | Optional. The login: the keys below. |
 | `tunnel` | Optional. For a cluster that only a server reaches. No port is opened; with `https` the certificate is still checked against the real host, and a proxy of the environment is never used for such a request. [TUNNELS.md](../TUNNELS.md#what-each-kind-does) |
 | `portforward` | Optional. A port forward of the inventory in place of `tunnel`; `url` must be its `to`. [TUNNELS.md](../PORTFORWARDS.md#in-short) |
 | `block` | Optional. Rules that refuse a request whatever `allow` holds. [Block rules](#block-rules) |
+
+| Key of `credentials` | Takes |
+|---|---|
+| `user` with `password` | Basic auth. `user` is plain text (1 to 256 printable characters) or a source; `password` is a source. |
+| `apiKey` | A source. Sent as `Authorization: ApiKey <value>`. Use one form, or neither; both is an error. |
+
+- **Sources.** A source is `{ "from": "secret", "key": "NAME" }`, or `env`, `file` or `bash`: [the four sources](../SECRETS.md#the-four-sources).
+- **Old fields.** `userEnv`, `passwordEnv` and `apiKeyEnv` still work, with a warning, until 1.0: [The old fields](../SECRETS.md#the-old-fields).
+- **Tunnel login.** The ssh password and key of a `tunnel` go in `tunnel.credentials` ([SECRETS.md](../SECRETS.md#the-keys-of-each-kind)).
 
 The flag is `ksproxy start --es a,b`, the label `es`. Nothing is installed on the machine. Other fields: [SERVICES.md](../SERVICES.md).
 
@@ -149,7 +157,7 @@ To refuse a word wherever it stands in the method and the path, write `regex(.*W
 {
   "name": "es-logs",
   "url": "https://es.example.com:9200",
-  "apiKeyEnv": "ES_LOGS_API_KEY",
+  "credentials": { "apiKey": { "from": "secret", "key": "ES_LOGS_API_KEY" } },
   "description": "logs, read only",
   "allow": [
     "GET /_cluster/health",
@@ -174,8 +182,7 @@ To refuse a word wherever it stands in the method and the path, write `regex(.*W
 {
   "name": "search-rw",
   "url": "https://es.example.com:9200",
-  "userEnv": "ES_SEARCH_USER",
-  "passwordEnv": "ES_SEARCH_PASSWORD",
+  "credentials": { "user": { "from": "secret", "key": "ES_SEARCH_USER" }, "password": { "from": "secret", "key": "ES_SEARCH_PASSWORD" } },
   "description": "products index, may update documents",
   "allow": [
     "GET /_cluster/health",
@@ -198,7 +205,7 @@ To refuse a word wherever it stands in the method and the path, write `regex(.*W
 {
   "name": "es-shop",
   "url": "https://es.example.com:9200",
-  "apiKeyEnv": "ES_SHOP_API_KEY",
+  "credentials": { "apiKey": { "from": "secret", "key": "ES_SHOP_API_KEY" } },
   "description": "orders and products, read only, no audit index",
   "allow": ["POST /orders/_search +body", "POST /products/_search +body", "POST /*/_search +body", "GET /_cat/indices"],
   "block": ["regex(.*audit.*)"]
@@ -217,7 +224,7 @@ To refuse a word wherever it stands in the method and the path, write `regex(.*W
 {
   "name": "es-via",
   "url": "https://es.internal.example.com:9200",
-  "apiKeyEnv": "ES_LOGS_API_KEY",
+  "credentials": { "apiKey": { "from": "secret", "key": "ES_LOGS_API_KEY" } },
   "tunnel": {
     "host": "bastion1"
   },

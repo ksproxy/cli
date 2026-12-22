@@ -36,15 +36,14 @@ Ports on your machine that reach a service, which may be inside a cluster, for y
          { "name": "web1", "host": "deploy@192.0.2.40", "allow": ["uptime"] }
        ],
        "kubernetes": [
-         { "name": "k8s-dev", "kubeconfig": "~/.kube/dev.yaml", "proxyPort": 8001, "allow": ["get ..."] }
+         { "name": "k8s-dev", "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/dev.yaml" } }, "proxyPort": 8001, "allow": ["get ..."] }
        ],
        "postgres": [
          {
            "name": "billing-db",
            "portforward": "billing",
            "database": "billing",
-           "user": "agent_ro",
-           "passwordEnv": "BILLING_DB_PASSWORD",
+           "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "BILLING_DB_PASSWORD" } },
            "allow": ["select ..."]
          }
        ]
@@ -52,12 +51,12 @@ Ports on your machine that reach a service, which may be inside a cluster, for y
      "portforwards": {
        "kubernetes": [
          { "name": "billing", "target": "k8s-dev", "to": "billing-db.billing.svc:5432", "localPort": 15432 },
-         { "name": "reports", "kubeconfig": "~/.kube/reports.yaml", "to": "reports.reports.svc:8080", "localPort": 18080,
+         { "name": "reports", "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/reports.yaml" } }, "to": "reports.reports.svc:8080", "localPort": 18080,
            "tunnel": { "host": "bastion2.example.com", "localPort": 16443, "remote": "127.0.0.1:6443" } }
        ],
        "ssh": [
          { "name": "cache-route", "target": "web1", "to": "192.0.2.30:6379" },
-         { "name": "orders", "host": "bastion1.example.com", "identityFile": "~/.ssh/bastion1", "to": "192.0.2.20:5432", "localPort": 15433 }
+         { "name": "orders", "host": "bastion1.example.com", "credentials": { "identityFile": { "from": "file", "key": "~/.ssh/bastion1" } }, "to": "192.0.2.20:5432", "localPort": 15433 }
        ]
      }
    }
@@ -84,7 +83,7 @@ Each port forward goes one of two ways, and exactly one.
 | Way | Written as | Fields |
 |---|---|---|
 | **Through a target** | `"target": "NAME"` | An ssh target for the list `ssh`, a kubernetes target for the list `kubernetes`. |
-| **Through a new server or cluster** | the connection fields of a target of that kind | List `ssh`: `host`, and optional `identityFile`, `options`, `jumps`, `passwordEnv`. List `kubernetes`: `kubeconfig`, and an optional `tunnel` (which may have `passwordEnv`). |
+| **Through a new server or cluster** | the connection fields of a target of that kind | List `ssh`: `host`, and optional `options`, `jumps`, `credentials` (`identityFile`, `password`). List `kubernetes`: `credentials.kubeconfig`, and an optional `tunnel` (which may have `tunnel.credentials`). |
 
 Each field has the same rules and the same refusal texts as on a target.
 
@@ -107,8 +106,16 @@ Both ways: `portforwards.ssh "orders": give one way, not both: either "target", 
 | `localPort` | Optional. A port from 1024 to 65535 that no other port of the file or of your other inventory files uses. [A port for yourself](#a-port-for-yourself-localport) |
 | `description` | Optional. The screens, `ksproxy list`, the log and `session.json` show it beside the name. |
 | `target` | The first way: the name of a target of the file of the kind of the list. |
-| `host`, `identityFile`, `options`, `jumps`, `passwordEnv` | The second way, in the list `ssh`: a new server, written as an ssh target writes it. A key is better than `passwordEnv`: [A saved password](kinds/ssh.md#a-saved-password). |
-| `kubeconfig`, `tunnel` | The second way, in the list `kubernetes`: a new cluster, written as a kubernetes target writes it. |
+| `host`, `options`, `jumps`, `credentials` | The second way, in the list `ssh`: a new server, written as an ssh target writes it. A key is better than a password: [A saved password](kinds/ssh.md#a-saved-password). |
+| `credentials`, `tunnel` | The second way, in the list `kubernetes`: a new cluster, written as a kubernetes target writes it. |
+
+| Key of `credentials` | Takes |
+|---|---|
+| `identityFile` | List `ssh`. `{ "from": "file", "key": PATH }` only. |
+| `password` | List `ssh`. The login password, from one of [the four sources](SECRETS.md#the-four-sources). |
+| `kubeconfig` | List `kubernetes`. `{ "from": "file", "key": PATH }` only. |
+
+Old fields: `identityFile`, `passwordEnv`, `kubeconfig`, `tunnel.identityFile` and `tunnel.passwordEnv` still work with a warning until 1.0: [The old fields](SECRETS.md#the-old-fields).
 
 > [!IMPORTANT]
 > A port forward has no rules, since the agent cannot use it. `allow`, `block`, `review`, `init`, `manifestRoots`, `fileRoots`, `maxOutputKiB` and `proxyPort` are refused, never ignored.
@@ -130,7 +137,7 @@ A target names a port forward with its field `portforward`.
 | Kind | What `portforward` does |
 |---|---|
 | `postgres`, `mysql`, `redis` | The target takes its host and port from `to`. `host` or `port` beside `portforward` is refused. |
-| `postgres`, `mysql`, `redis` with `uriEnv` | The connection string names the server, and it must be the one of `to`, in any letter case. A string without a port has the usual port of the kind. |
+| `postgres`, `mysql`, `redis` with `credentials.uri` | The connection string names the server, and it must be the one of `to`, in any letter case. A string without a port has the usual port of the kind. |
 | `http`, `elasticsearch`, `rabbitmq`, `mongodb` | The target keeps its own address (the URL, or the host of the connection string). It must be the same as `to`, in any letter case. |
 | every other kind (`ssh`, `kubernetes`, `local`, `command`, `sqlite`, `kafka`, `mcp`) | Refused. |
 
@@ -154,7 +161,7 @@ A target that reaches `redis` through the ssh route of `web1`:
 <summary>Texts of the uses</summary>
 
 - `host` and `port` beside `portforward`: `host and port come from portforward NAME; leave them out`.
-- A string of `uriEnv` for another server: `SKIPPED its address is not the one of portforward NAME`. This is checked when the target opens, also at a reconnect. No text shows the server of the string.
+- A connection string for another server: `SKIPPED its address is not the one of portforward NAME`. This is checked when the target opens, also at a reconnect. No text shows the server of the string.
 - An address of `http`, `elasticsearch`, `rabbitmq` or `mongodb` that differs from `to`: `its address is not the one of portforward NAME`. A `mongodb` address is in a secret, so this is checked when the connection is made.
 - Another kind: `this kind cannot use a portforward`.
 - A name that is not in the section: `portforward: there is no entry "NAME" in the portforwards section of this file`.
@@ -300,12 +307,12 @@ $ ksproxy portforward --kube k8s-dev
 
 A target that uses a port forward of the list `ssh` opens as a target with a `tunnel` to the same server does. It has the same shared connection for each first server, the same trial, the same limits and the same `NO_CERTIFICATE` warning when it does not check the certificate of the service: `the servers on the route can read and change the traffic`. Everything about tunnels holds: [who can read the traffic](TUNNELS.md#who-can-read-the-traffic), [limits](TUNNELS.md#limits), [keys limited on the servers](TUNNELS.md#keys-limited-on-the-servers).
 
-- **Through an ssh target** (`"target": "web1"`). The route is the connection of that target: its `host`, `identityFile`, `options`, `passwordEnv` and `jumps` travel over the shared connection to that `host`, the one every tunnel to it uses. The ssh target need not be picked, its rules do not matter, and nothing the agent may do changes.
+- **Through an ssh target** (`"target": "web1"`). The route is the connection of that target: its `host`, `options`, `credentials` and `jumps` travel over the shared connection to that `host`, the one every tunnel to it uses. The ssh target need not be picked, its rules do not matter, and nothing the agent may do changes.
 - **Through a new server** (`"host"`). The route is that server, with the fields given.
 - **Jumps:** [JUMPS.md](JUMPS.md).
 
 > [!IMPORTANT]
-> Port forwards, tunnels and their targets behind one first server share one connection. They must give the same `identityFile`, the same `options` and the same `passwordEnv`, or none. A port forward through an ssh target takes them from that target, so two ssh targets on one server with other ones cannot both carry a port forward.
+> Port forwards, tunnels and their targets behind one first server share one connection. They must give the same `identityFile`, the same `options` and the same password source, or none. A port forward through an ssh target takes them from that target, so two ssh targets on one server with other ones cannot both carry a port forward.
 
 A port forward through a new server, with a key:
 
@@ -313,7 +320,7 @@ A port forward through a new server, with a key:
 {
   "portforwards": {
     "ssh": [
-      { "name": "orders", "host": "bastion1.example.com", "identityFile": "~/.ssh/bastion1", "to": "192.0.2.20:5432", "localPort": 15433 }
+      { "name": "orders", "host": "bastion1.example.com", "credentials": { "identityFile": { "from": "file", "key": "~/.ssh/bastion1" } }, "to": "192.0.2.20:5432", "localPort": 15433 }
     ]
   }
 }
@@ -321,11 +328,11 @@ A port forward through a new server, with a key:
 
 ### A saved password
 
-A new server of the list `ssh`, and the `tunnel` of a new cluster, may have `passwordEnv`, with the same rules, texts and reconnect as on a target ([SECRETS.md](SECRETS.md)).
+A new server of the list `ssh` may have `credentials.password`, and the `tunnel` of a new cluster `tunnel.credentials.password`. Rules, texts and reconnect are as on a target ([SECRETS.md](SECRETS.md#a-saved-ssh-password)).
 
-- **`ksproxy start`** asks for the value and remembers it, as for a target.
-- **`ksproxy portforward`** never asks for it. It reads the variable, a command of `secrets` or the store.
-- **A key first.** With an `identityFile` it tries the key alone first.
+- **`ksproxy start`** asks for the value of a `secret` source and remembers it, as for a target.
+- **`ksproxy portforward`** never asks for it. It reads the source.
+- **A key first.** With a key file it tries the key alone first.
 
 <details>
 <summary>Texts through ssh</summary>
@@ -335,7 +342,7 @@ A new server of the list `ssh`, and the `tunnel` of a new cluster, may have `pas
 - Other settings on one server: `portforwards.ssh "orders": every port forward and every tunnel through one first server must give the same identityFile, options and passwordEnv, or none (they share one connection)`.
 - Through an ssh target with other settings: `portforwards.ssh "cache-2": target: the ssh target "web2" gives other identityFile, options or passwordEnv than another port forward or tunnel through its first server; they share one connection, so give them the same ones`.
 - Any other question of ssh (a host key) is asked in its terminal.
-- A missing value in `ksproxy portforward`: `NAME is not set`. A refused key ends `ssh exited with code 255; the key alone was tried: NAME is not set`.
+- A missing value of a `secret` source in `ksproxy portforward`: `credentials.password: secrets NAME is not set; run ksproxy secrets set NAME` (`tunnel.credentials.password` for a cluster). A refused key ends `ssh exited with code 255; the key alone was tried: ` and that text.
 - A tunnel port of a cluster that another program holds: `port PORT of its tunnel is already in use`, also when `ksproxy portforward` holds it. It is not taken for a wrong password.
 
 </details>
@@ -351,7 +358,7 @@ The cluster is one of these:
 
 - **A picked kubernetes target** (`"target": "k8s-dev"`, with `--kube k8s-dev` or in the picker). It opens first, as a target, and the second proxy opens once it is open.
 - **A kubernetes target that is not picked.** It opens for the port forwards only, as a new cluster does: no row, no proxy of the agent and nothing for the agent.
-- **A new cluster** (`"kubeconfig"`). It opens for the port forwards only: its ssh `tunnel`, when it has one, and the second proxy. There is no proxy of the agent, no `proxyPort`, no kubeconfig for the agent, no tool, no line in AGENT.md, no entry in `list_targets` and no record in `session.json`.
+- **A new cluster** (with `credentials.kubeconfig`). It opens for the port forwards only: its ssh `tunnel`, when it has one, and the second proxy. There is no proxy of the agent, no `proxyPort`, no kubeconfig for the agent, no tool, no line in AGENT.md, no entry in `list_targets` and no record in `session.json`.
 
 Two port forwards with the same `kubeconfig` share one cluster, and their `tunnel` must be the same. The same `tunnel.localPort` in both is no duplicate. A new cluster with the `kubeconfig` of a kubernetes target is refused: write `"target"`.
 
@@ -360,12 +367,12 @@ A service through a picked cluster, and a pod through a new one:
 ```json
 {
   "targets": {
-    "kubernetes": [{ "name": "k8s-dev", "kubeconfig": "~/.kube/dev.yaml", "proxyPort": 8001, "allow": ["get ..."] }]
+    "kubernetes": [{ "name": "k8s-dev", "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/dev.yaml" } }, "proxyPort": 8001, "allow": ["get ..."] }]
   },
   "portforwards": {
     "kubernetes": [
       { "name": "billing", "target": "k8s-dev", "to": "billing-db.billing.svc:5432", "localPort": 15432 },
-      { "name": "one-pod", "kubeconfig": "~/.kube/reports.yaml", "to": "reports-0.reports.reports.svc:8080", "localPort": 18081 }
+      { "name": "one-pod", "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/reports.yaml" } }, "to": "reports-0.reports.reports.svc:8080", "localPort": 18081 }
     ]
   }
 }
@@ -476,10 +483,10 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 ```json
 {
   "targets": {
-    "kubernetes": [{ "name": "k8s-dev", "kubeconfig": "~/.kube/dev.yaml", "proxyPort": 8001, "allow": ["get ..."] }],
+    "kubernetes": [{ "name": "k8s-dev", "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/dev.yaml" } }, "proxyPort": 8001, "allow": ["get ..."] }],
     "postgres": [
-      { "name": "billing-db", "portforward": "billing", "database": "billing", "user": "agent_ro",
-        "passwordEnv": "BILLING_DB_PASSWORD", "allow": ["select ..."] }
+      { "name": "billing-db", "portforward": "billing", "database": "billing",
+        "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "BILLING_DB_PASSWORD" } }, "allow": ["select ..."] }
     ]
   },
   "portforwards": {
@@ -512,7 +519,7 @@ Open it: `ksproxy start --portforward billing-ui`. Browse `http://127.0.0.1:1808
 {
   "portforwards": {
     "kubernetes": [
-      { "name": "reports", "kubeconfig": "~/.kube/reports.yaml", "to": "reports.reports.svc:8080", "localPort": 18080,
+      { "name": "reports", "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/reports.yaml" } }, "to": "reports.reports.svc:8080", "localPort": 18080,
         "tunnel": { "host": "bastion2.example.com", "localPort": 16443, "remote": "127.0.0.1:6443" } }
     ]
   }

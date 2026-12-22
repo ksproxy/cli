@@ -270,7 +270,8 @@ passwordEnv is old; write "credentials": { "password": { "from": "secret", "key"
 | `passwordEnv`, `identityFile` (`ssh`) | `password`, `identityFile` |
 | `kubeconfig`, `clientConfig` | `kubeconfig`, `clientConfig` |
 | `tunnel.passwordEnv`, `tunnel.identityFile` | `tunnel.credentials.password`, `tunnel.credentials.identityFile` |
-| `uriEnv`, `userEnv`, `passwordEnv`, `apiKeyEnv`, `user` (`postgres`, `mysql`) | `uri`, `user`, `password`, `apiKey` |
+| `uriEnv`, `userEnv`, `passwordEnv`, `apiKeyEnv` | `uri`, `user`, `password`, `apiKey` |
+| `user` (`postgres`, `mysql`) | `user` |
 | `auth.bearerEnv`; `auth.scheme` with `auth.tokenEnv`; `auth.basicUserEnv` with `auth.basicPasswordEnv`; `auth.headerName` with `auth.headerEnv`; `secretHeaders` | `token` with `scheme`; `user` with `password`; `headers` |
 | `tokenEnv`, `userEnv`, `secretHeaders` (`mcp`) | `token`, `user`, `headers` |
 | `env.NAME.fromEnv` | a source object in `env.NAME` |

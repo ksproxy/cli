@@ -36,7 +36,7 @@ Run one kubectl call at a time on a cluster, through `kubectl proxy` and a kubec
        "kubernetes": [
          {
            "name": "shop-lab",
-           "kubeconfig": "~/.kube/shop-lab.yaml",
+           "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/shop-lab.yaml" } },
            "proxyPort": 8001,
            "allow": ["get ...", "describe ...", "logs ..."]
          }
@@ -63,13 +63,19 @@ ksproxy check kube shop-lab get pods --context other    DENIED: the flag --conte
 
 | Field | Takes |
 |---|---|
-| `kubeconfig` | A path; `~/` is expanded. Your real kubeconfig for that cluster. Only `kubectl proxy` reads it. |
+| `credentials` | Required: `kubeconfig`, in the table below. |
 | `proxyPort`, `tunnel.localPort` | Integers 1024-65535, unique across the whole file, and not named in any other inventory file ([PROJECTS.md](../PROJECTS.md#what-two-projects-share)). |
 | `tunnel` | Optional. An ssh tunnel to the API server. Details: the fold below. |
 | `manifestRoots` | Optional. Absolute or `~/` directories. The only places `-f` and `--patch-file` may read a single file from. |
 | `fileRoots` | Optional. Absolute or `~/` folders (a key of every kind, [RULES.md](../RULES.md#the-fields)). The only places `--from-file` of `create configmap` may read from. |
 | `block` | Optional. Rules that refuse a command whatever `allow` holds. [Block rules](#block-rules) |
 | `allow` | A list of rules, or `"any"` (the gate still applies). |
+
+| Key of `credentials` | Takes |
+|---|---|
+| `kubeconfig` | `{ "from": "file", "key": PATH }` only: your real kubeconfig for that cluster. PATH is absolute or starts with `~/`. Only `kubectl proxy` reads it. |
+
+Old fields: `kubeconfig`, `tunnel.identityFile` and `tunnel.passwordEnv` still work with a warning until 1.0: [The old fields](../SECRETS.md#the-old-fields).
 
 - **`manifestRoots` never opens `--from-file`, and `fileRoots` never opens `-f` or `--patch-file`.**
 - **A rule that cannot work** gets a warning at `ksproxy start` and `ksproxy check`: `apply -f *` without `manifestRoots` gets `allow[N]: this rule never allows anything: set "manifestRoots" on the target`, and `create configmap * --from-file *` without `fileRoots` gets the same with `"fileRoots"`.
@@ -79,9 +85,9 @@ ksproxy check kube shop-lab get pods --context other    DENIED: the flag --conte
 <summary>The <code>tunnel</code> field in full</summary>
 
 - **`host`** as `ssh[].host` ([ssh](ssh.md#the-fields)). **`remote`** is `host:port`.
-- **`identityFile` and `options`** (optional) as `ssh[].identityFile` and `ssh[].options`, for the ssh connection of the tunnel ([Your own key and ssh settings](ssh.md#your-own-key-and-ssh-settings)).
-- **`passwordEnv`** (optional) as `ssh[].passwordEnv`, the variable of the login password of the tunnel's server, with the same rules and the same reconnect ([A saved password](ssh.md#a-saved-password); a key is the better way).
-- **With `passwordEnv`,** `ksproxy start` looks at `tunnel.localPort` before it runs ssh, and a port that another program holds is said as `port PORT of its tunnel is already in use`, not taken for a wrong password.
+- **`options`** (optional) as `ssh[].options`, for the ssh connection of the tunnel ([Your own key and ssh settings](ssh.md#your-own-key-and-ssh-settings)).
+- **`credentials`** (optional) takes `identityFile` and `password`, as on an [ssh target](ssh.md#the-fields). `password` is the login password of the tunnel's server, with the same rules and the same reconnect ([A saved password](ssh.md#a-saved-password); a key is the better way).
+- **With a password,** `ksproxy start` looks at `tunnel.localPort` before it runs ssh, and a port that another program holds is said as `port PORT of its tunnel is already in use`, not taken for a wrong password.
 - **A missing key file** skips the cluster with the reason `ssh tunnel: identity file not found: PATH`.
 - **When a tunnel is present,** point the kubeconfig's server at `https://127.0.0.1:<localPort>`; the tool does not verify this.
 
@@ -252,7 +258,7 @@ The gate is an allowlist: a verb, flag or spelling that is not on a built-in lis
 
 ## The second proxy for port-forwards
 
-A service target, or a port for yourself, can reach a service inside this cluster through an entry of the list `kubernetes` of the section `portforwards` with `"target": "k8s-dev"` ([The portforwards section](../PORTFORWARDS.md#in-short)). An entry may instead name a cluster with its own `kubeconfig` and `tunnel`: such a cluster is opened for the port forwards only, and no agent gets a proxy, a kubeconfig or a tool of it. For that, `ksproxy start` runs a second `kubectl proxy` for the cluster, only for a cluster that a selected target or port goes through.
+A service target, or a port for yourself, can reach a service inside this cluster through an entry of the list `kubernetes` of the section `portforwards` with `"target": "k8s-dev"` ([The portforwards section](../PORTFORWARDS.md#in-short)). An entry may instead name a cluster with its own `credentials.kubeconfig` and `tunnel`: such a cluster is opened for the port forwards only, and no agent gets a proxy, a kubeconfig or a tool of it. For that, `ksproxy start` runs a second `kubectl proxy` for the cluster, only for a cluster that a selected target or port goes through.
 
 - **It is not the proxy of the agent.** The agent's own `kubectl proxy`, its `proxyPort` and its rules are unchanged. The agent never reaches it, and `port-forward` stays refused for the agent.
 - **It listens on a socket file, not on a port,** in the private socket folder of the session. Its log is `fwd-k8s-dev.log` in the session folder and its pid file is `fwd-k8s-dev.pid`. A proxy left by a `start` that was killed is stopped at the next start.
@@ -327,7 +333,7 @@ Bind it to the identity of the kubeconfig with a RoleBinding. Without the rule f
 2. Just before the cluster opens again, its ports are checked again, against every other inventory file and the live sessions of other projects. A port that is named there now skips the cluster, and so does an inventory file that cannot be read.
 3. It starts a new `kubectl proxy` with the same kubeconfig, at the same `proxyPort` and `tunnel.localPort`. The `kubeconfig` of the session and the record in `session.json` stay the same. A port that a program still listens on gives `port N is already in use`.
 
-- **A tunnel with `passwordEnv`:** the reconnect looks the value up again and gives it once to the ssh of the tunnel. Any other question of that ssh ends the login.
+- **A tunnel with a password:** the reconnect looks the value up again and gives it once to the ssh of the tunnel. Any other question of that ssh ends the login.
 - **Targets through the cluster by a port forward:** the reconnect ends the second proxy first, reconnects the cluster, and opens the second proxy again. Each target comes back `UP` at its next health check ([RECONNECT.md](../RECONNECT.md#a-target-through-a-cluster)).
 - **A skipped cluster** leaves `session.json` and the `kubeconfig` of the session. `ksproxy reconnect` prints the `SKIPPED` line and exits with code 1. Give the port back (stop the other project, or change its inventory file) and run it again.
 
@@ -339,7 +345,7 @@ Bind it to the identity of the kubeconfig with a RoleBinding. Without the rule f
 
 2. Just before the cluster opens again, its ports are checked again, as `start` checks them when it begins: against every other inventory file and the live sessions of the other projects. A port that is named there now skips the cluster, for example `kube lab SKIPPED port 8001 is also used by project ops; give each project its own port`, and so does an inventory file that cannot be read (`cannot read FILE to check its ports`).
 
-With `passwordEnv` in the tunnel, the reconnect looks the value up again and gives it once to the ssh of the tunnel. Any other question of that ssh ends the login. With an `identityFile` and no value found, the key alone is tried, as before. `start` and `doctor` do the same when they cannot ask for the value (no terminal, `doctor`); a refused key then ends `ssh tunnel: ssh exited with code 255; the key alone was tried: NAME is not set`.
+With a password in the tunnel, the reconnect looks the value up again and gives it once to the ssh of the tunnel. Any other question of that ssh ends the login. With a key file and no value found, the key alone is tried. `start` and `doctor` do the same when they cannot ask for the value (no terminal, `doctor`). With a `secret` source, a refused key then ends `ssh tunnel: ssh exited with code 255; the key alone was tried: tunnel.credentials.password: secrets NAME is not set; run ksproxy secrets set NAME`.
 
 A reconnect does not work out the files that ksproxy protects again. The protected files of a cluster with `fileRoots`, and whether they could all be worked out, stay the ones that `start` found when it began. For example, when another inventory file could not be read as `start` began, the cluster was skipped then by its ports. Once you fix that file, `ksproxy reconnect` opens the cluster, but `--from-file` is still refused with `--from-file is refused: the files that ksproxy protects could not be worked out`. A reconnect is not enough here: stop `start` and start it again. The other commands of the cluster are decided by its rules as usual after the reconnect.
 
@@ -352,7 +358,7 @@ A `block` rule refuses a command whatever `allow` holds. `block` never allows an
 ```json
 {
   "name": "shop-guard",
-  "kubeconfig": "~/.kube/shop-guard.yaml",
+  "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/shop-guard.yaml" } },
   "proxyPort": 8004,
   "allow": ["get ...", "describe ...", "logs ..."],
   "block": ["get secrets ...", "regex(.*kube-system.*)"]
@@ -432,7 +438,7 @@ A cluster reached with a kubeconfig that you name. `ksproxy start` runs `kubectl
 ```json
 {
   "name": "lab",
-  "kubeconfig": "~/.kube/lab-viewer.yaml",
+  "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/lab-viewer.yaml" } },
   "proxyPort": 8001,
   "description": "lab cluster, read only",
   "allow": ["get ...", "describe ...", "logs ...", "top pods ...", "events ..."]
@@ -450,7 +456,7 @@ A cluster reached with a kubeconfig that you name. `ksproxy start` runs `kubectl
 ```json
 {
   "name": "lab-deploy",
-  "kubeconfig": "~/.kube/lab-deployer.yaml",
+  "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/lab-deployer.yaml" } },
   "proxyPort": 8002,
   "description": "lab cluster, may restart and scale shop/web",
   "allow": [
@@ -476,7 +482,7 @@ A cluster reached with a kubeconfig that you name. `ksproxy start` runs `kubectl
 ```json
 {
   "name": "lab-config",
-  "kubeconfig": "~/.kube/lab-config.yaml",
+  "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/lab-config.yaml" } },
   "proxyPort": 8003,
   "fileRoots": ["/srv/shop/config"],
   "description": "lab cluster, may make ConfigMaps in shop from /srv/shop/config",
@@ -496,7 +502,7 @@ A cluster reached with a kubeconfig that you name. `ksproxy start` runs `kubectl
 ```json
 {
   "name": "lab-guard",
-  "kubeconfig": "~/.kube/lab-guard.yaml",
+  "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/lab-guard.yaml" } },
   "proxyPort": 8004,
   "description": "lab cluster, read only, never secrets or kube-system",
   "allow": ["get ...", "describe ...", "logs ..."],
@@ -515,7 +521,7 @@ A cluster reached with a kubeconfig that you name. `ksproxy start` runs `kubectl
 ```json
 {
   "name": "lab-exec",
-  "kubeconfig": "~/.kube/lab-exec.yaml",
+  "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/lab-exec.yaml" } },
   "proxyPort": 8005,
   "description": "lab cluster, may list /app in the pods of shop",
   "allow": ["get pods -n shop", "logs * -n shop", "exec * -n shop -- ls -la /app"]

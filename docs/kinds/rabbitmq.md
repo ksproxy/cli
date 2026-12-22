@@ -24,8 +24,8 @@ Send one request at a time to the management HTTP API of a RabbitMQ broker. The 
 
 ## Set it up
 
-1. Copy the **Read-only** entry of [Examples](#examples) under `rabbitmq` in `~/.config/ksproxy/inventory.json` (inside `"targets"`), and change `url` and the variable names.
-2. Export `MQ_USER` and `MQ_PASSWORD` in the shell that runs `ksproxy start`.
+1. Copy the **Read-only** entry of [Examples](#examples) under `rabbitmq` in `~/.config/ksproxy/inventory.json` (inside `"targets"`), and change `url` and the names under `credentials`.
+2. Remember the two values, hidden ([SECRETS.md](../SECRETS.md#set-it-up)): `ksproxy secrets set MQ_USER`, then `ksproxy secrets set MQ_PASSWORD`
 3. Test a rule. Nothing is opened: `ksproxy check mq mq-prod GET /api/overview`
 4. Check the connection: `ksproxy doctor --mq mq-prod`
 5. Open it: `ksproxy start --mq mq-prod`
@@ -38,10 +38,18 @@ Send one request at a time to the management HTTP API of a RabbitMQ broker. The 
 | Field | Takes |
 |---|---|
 | `url` | `http` or `https`. With plain `http` to another host, `ksproxy start` and `ksproxy check` warn that the credential and every answer can be read by anyone on the way. Use `https`. A proxy that replaces certificates: [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca). |
-| `userEnv` + `passwordEnv` | The names of two variables. |
+| `credentials` | The login: the keys below. |
 | `tunnel` | Optional. For a broker that only a server reaches. No port is opened. Plain `http` is allowed but warns that the servers on the route can read and change the traffic; with `https` the certificate is checked against the real host. [TUNNELS.md](../TUNNELS.md#what-each-kind-does) |
 | `portforward` | Optional. A port forward of the inventory in place of `tunnel`; `url` must be its `to`. [TUNNELS.md](../PORTFORWARDS.md#in-short) |
 | `block` | Optional. Rules that refuse a request whatever `allow` holds. [Block rules](#block-rules) |
+
+| Key of `credentials` | Takes |
+|---|---|
+| `user` with `password` | Basic auth. `user` is plain text (1 to 256 printable characters) or a source; `password` is a source. |
+
+- **Sources.** A source is `{ "from": "secret", "key": "NAME" }`, or `env`, `file` or `bash`: [the four sources](../SECRETS.md#the-four-sources).
+- **Old fields.** `userEnv` and `passwordEnv` still work, with a warning, until 1.0: [The old fields](../SECRETS.md#the-old-fields).
+- **Tunnel login.** The ssh password and key of a `tunnel` go in `tunnel.credentials` ([SECRETS.md](../SECRETS.md#the-keys-of-each-kind)).
 
 The flag is `ksproxy start --mq a,b`, the label `mq`. Nothing is installed on the machine. Other fields: [SERVICES.md](../SERVICES.md).
 
@@ -127,8 +135,7 @@ To refuse a word wherever it stands in the method and the path, write `regex(.*W
 {
   "name": "mq-prod",
   "url": "https://mq.example.com:15671",
-  "userEnv": "MQ_USER",
-  "passwordEnv": "MQ_PASSWORD",
+  "credentials": { "user": { "from": "secret", "key": "MQ_USER" }, "password": { "from": "secret", "key": "MQ_PASSWORD" } },
   "description": "management API, read only",
   "allow": ["GET /api/overview", "GET /api/nodes", "GET /api/queues/%2F/...", "GET /api/exchanges/%2F/..."]
 }
@@ -147,8 +154,7 @@ To refuse a word wherever it stands in the method and the path, write `regex(.*W
 {
   "name": "mq-ops",
   "url": "https://mq.example.com:15671",
-  "userEnv": "MQ_OPS_USER",
-  "passwordEnv": "MQ_OPS_PASSWORD",
+  "credentials": { "user": { "from": "secret", "key": "MQ_OPS_USER" }, "password": { "from": "secret", "key": "MQ_OPS_PASSWORD" } },
   "description": "management API, may set up orders-retry",
   "allow": [
     "GET /api/overview",
@@ -171,8 +177,7 @@ To refuse a word wherever it stands in the method and the path, write `regex(.*W
 {
   "name": "mq-shop",
   "url": "https://mq.example.com:15671",
-  "userEnv": "MQ_SHOP_USER",
-  "passwordEnv": "MQ_SHOP_PASSWORD",
+  "credentials": { "user": { "from": "secret", "key": "MQ_SHOP_USER" }, "password": { "from": "secret", "key": "MQ_SHOP_PASSWORD" } },
   "description": "queues of the shop vhost, read only",
   "allow": ["GET /api/queues/shop/...", "GET /api/overview"],
   "block": ["GET /api/queues/shop/secret-queue"]
@@ -191,8 +196,7 @@ To refuse a word wherever it stands in the method and the path, write `regex(.*W
 {
   "name": "mq-via",
   "url": "https://mq.internal.example.com:15671",
-  "userEnv": "MQ_USER",
-  "passwordEnv": "MQ_PASSWORD",
+  "credentials": { "user": { "from": "secret", "key": "MQ_USER" }, "password": { "from": "secret", "key": "MQ_PASSWORD" } },
   "tunnel": {
     "host": "bastion1",
     "jumps": [

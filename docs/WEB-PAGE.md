@@ -75,7 +75,7 @@ When `start` ends by itself (an error, or nothing was opened), the tab says it h
 <details>
 <summary>Words, layout rules and counts</summary>
 
-- **Settings and rules.** A target shows its `description`, `maxOutputKiB`, the name of its port forward, and a few settings of its kind: the scheme of a URL as `tls` (`https` or `http`), `readOnly`, `writes`, and the names of the variables that hold a credential, a plain value as `set`. A setting that has its default is left out. Never a field of a connection, never a credential, and no field that a later version adds. The rules are shown whole, as the agent sees them.
+- **Settings and rules.** A target shows its `description`, `maxOutputKiB`, the name of its port forward, and a few settings of its kind: the scheme of a URL as `tls` (`https` or `http`), `readOnly`, `writes`, and where each secret comes from (such as `secret NAME`, `env NAME`, `file #1`, `bash #1`, or the variable's name of an old field), a plain value as `set`. A setting that has its default is left out. Never a field of a connection, never a credential, and no field that a later version adds. The rules are shown whole, as the agent sees them.
 - **A project** has one word for its session:
 
   | Word | Means |
@@ -117,13 +117,16 @@ The main area, at full width, holds the target: name, kind, state and since when
 
 The search looks in name, target, project and source; the filters State and Project stand in one box with a funnel, and there is no Clear button. Since is in your local time, such as `15 Dec 14:03`, with the year only when it is not this year; the whole time is the tooltip. The heading says `3 secrets` and, when some are missing, `1 missing` in red. On a phone (480 px or less) each secret is two lines, with no sideways scroll: its name and state, then its source and since, in the muted colour; Used by is in the panel that opens with a click on the secret.
 
+- **What is listed.** The names of `secret` and `env` sources, and of old fields. A `file` or `bash` source has no name.
+- **`missing`.** It comes from a log line `NAME is not set`, the text of an old field.
+
 </details>
 
 ### Settings: Table and JSON
 
 The header of the Settings panel of a target has a switch `Table` | `JSON` and, in JSON mode only, a copy icon `Copy JSON`. `JSON` shows the entry of the target as written in the inventory, with every value that is not shown as `[hidden]`; the server does the hiding, so a hidden value never reaches the page. The copy icon copies exactly the text shown, `[hidden]` in place.
 
-What the JSON view shows is an allow-list. It shows the `name`, the rules (`allow` and `block`) whole, as the table does (`allow` `any` stays `any`), and each field that the table shows, as it is written: a description, a limit, `readOnly`, `writes` and `tls` of a database, the name of a port forward, and a credential only as the name of its variable (`passwordEnv`, `userEnv`, `uriEnv`, `tokenEnv`, the `Env` names of `auth`, a `{"fromEnv": NAME}` of an environment).
+What the JSON view shows is an allow-list. It shows the `name`, the rules (`allow` and `block`) whole, as the table does (`allow` `any` stays `any`), and each field that the table shows, as it is written: a description, a limit, `readOnly`, `writes` and `tls` of a database, the name of a port forward, and, of the old fields, the name of a variable (`passwordEnv`, `userEnv`, `uriEnv`, `tokenEnv`, the `Env` names of `auth`, a `{"fromEnv": NAME}` of an environment). The values under `credentials`, and a source object in `env`, show as `[hidden]`.
 
 Every other key is still there, with the value `[hidden]`: the host, port, user, database, URL (not even its scheme, which the table gives as `tls`), folder, file, program, tunnel, jumps, options, headers, init commands, key files, a plain value of an environment, the review, and every field that a later version adds. A key that holds an object keeps its own keys with `[hidden]` for each value, a list is one `[hidden]` (so its length does not show), and a value of the wrong type is `[hidden]` too. The entry of a file that is not valid shows its name only, as the table shows `set` for its fields.
 

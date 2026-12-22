@@ -256,7 +256,7 @@ A stream that did not end on its own (the time limit, a broken reply, a program 
 
 - **Pinned versions.** A package run by `npx`, `bunx`, `uvx`, `pipx`, `docker run` or `podman run` must name an exact version or image tag. A tag can still be moved by its publisher; only a digest (`@sha256:...`) fixes it. `go run` of a module needs an exact version.
 - **Refused as the program:** `npm`, `pnpm`, `yarn`, `bun`, `uv`, `deno` and other runners that can download and run a package in a way the check cannot read. Any other program is yours and is not checked. A package's dependencies are not pinned (`uvx --exclude-newer DATE` fixes them to a date).
-- **Secrets:** `command` and `url` are not secret fields. Put a key in `env` with `fromEnv`, or in `login`.
+- **Secrets:** `command` and `url` are not secret fields. Put a key in `env` as a source (`{ "from": "secret", ... }`; old: `fromEnv`), or in `login`.
 - **Size limits:** 16 MiB for a message and for the list of tools; 1 MiB for answers to a local server that does not read its input.
 - **The server's stderr never reaches the agent or the audit log.** It can hold a token; its cleaned last lines show only in the `start` terminal.
 - **Nothing is dropped for being the start of a secret,** since a drop would tell whether an agent's guess is right. The tool list comes only from the live session, and a `TARGET__TOOL` name widens nothing.
@@ -287,7 +287,7 @@ A stream that did not end on its own (the time limit, a broken reply, a program 
 > [!WARNING]
 > Descriptions and answers come from the server and can try to steer the agent, as any output can. A number shorter than 8 characters in a tool schema is matched only by its text, so `00000042` written as `42` shows.
 
-**Do:** read a local server before you add it; pin versions and digests; keep keys in `env` with `fromEnv` or in `login`; log in on a machine whose users you trust.
+**Do:** read a local server before you add it; pin versions and digests; keep keys in `env` as a source or in `login`; log in on a machine whose users you trust.
 
 <details>
 <summary>MCP server size limits</summary>
@@ -334,7 +334,7 @@ A secret in a schema is hidden also when the server wrote it as a number, or as 
 <details>
 <summary>How a reconnect works</summary>
 
-- **A reconnect asks for no secret value.** `ksproxy reconnect`, which only you run, makes the running `start` run the inventory's credential command again, without the terminal (its input is not the terminal and its stderr is not shown). It reads the store again, and when the store is locked asks its passphrase in the terminal of `start`.
+- **A reconnect asks for no secret value.** `ksproxy reconnect`, which only you run, makes the running `start` run the inventory's credential command (`bash`, or of `secrets`) again, without the terminal (its input is not the terminal and its stderr is not shown). It reads the store again, and when the store is locked asks its passphrase in the terminal of `start`.
 - **A browser login done again** is done by the running `start`: it listens on its own port of `127.0.0.1`, as at its begin, and gives the command only the login address, which the command prints and opens in your browser, with the opener started without the credential variables of the inventory. The code comes back to the listener of `start`; tokens stay in `start` and the store.
 - **The control socket** carries no secret and no passphrase: the name of the target, a fixed wait message, the login address (no token, code or verifier; it holds the authorization server's address, the client id, the answer address, the scopes, the MCP server's address, the `state` and the PKCE challenge), an error line or the result line, and the end. The command prints and opens only an `http` or `https` address. The socket is private to your user (mode 0600, in a private folder), and the agent has no tool that reaches it; a program that runs as you can reach it, which is outside what ksproxy protects against.
 
@@ -484,7 +484,7 @@ The token file keeps the dates it was made, expires (one year later) and was rev
 > [!WARNING]
 > **A value given on the command line** (`ksproxy secrets set NAME VALUE`) is in the shell history, and other programs on this machine can see it in the list of running programs while the command runs. This is a documented limit: leave `VALUE` out to type it hidden.
 
-- **A command in the inventory's `secrets`** runs as you, on your terminal. An AI agent can never make it run unless it can write the inventory file or the folders above it ([Inventory permissions](#inventory-permissions); an agent that runs as you can write a file you own). It gets no credential variables of any project or valid inventory file (if the projects folder cannot be listed, a variable that only other project files name is not kept from it), and its output is never shown. A keychain program gets none either, and not `NAME` in `secrets set NAME`; it has a ten-second limit.
+- **A command in the inventory** (a `bash` source, or one of `secrets`) runs as you, on your terminal. An AI agent can never make it run unless it can write the inventory file or the folders above it ([Inventory permissions](#inventory-permissions); an agent that runs as you can write a file you own). It gets no credential variables of any project or valid inventory file (if the projects folder cannot be listed, a variable that only other project files name is not kept from it), and its output is never shown. A keychain program gets none either, and not `NAME` in `secrets set NAME`; it has a ten-second limit.
 - **Prompts and the passphrase go to your terminal only,** never to the audit log, the session folder or the agent. After a stop of `start`, nothing is asked or remembered, and no command or keychain program starts.
 
 **Do:** give the agent no shell of the owner's user; leave `VALUE` out of `secrets set`; use a passphrase to protect values while `start` is not running.
@@ -511,7 +511,7 @@ The token file keeps the dates it was made, expires (one year later) and was rev
 
 - **The hint of `ksproxy secrets`** (the list and the text of `set`) shows the first two characters and the last character of a remembered secret (only when the output is a terminal, made when shown and not stored), such as `ab***z`, or only `***` for a value of fewer than 12 characters. It never goes to the audit log or the session folder, and `ksproxy start` shows no hint. No MCP tool gives a hint to an agent. That is no protection against an agent with a shell of the owner's user, which can make a terminal of its own, and with a store in the keychain nothing asks the owner. More below.
 
-- **A command in the inventory's `secrets`** runs as the owner, at `start` and `doctor`, when its variable is not set, on the owner's terminal. An AI agent can never make it run: it cannot name a command in a call, and it cannot change the inventory when it cannot write the file and the folders above it (see [Inventory permissions](#inventory-permissions); an agent that runs as you can write a file you own). It runs on the owner's terminal, so a password manager can ask there. It never gets the credential variables of every project of that `start` or of any other valid inventory file (a file that cannot be read or is not valid is skipped, and when the projects folder cannot be listed a variable that only other projects name is not kept from it, nor from a keychain program), and its output is never shown, not even in an error. A keychain program gets none of those variables either, and in `ksproxy secrets set NAME` not `NAME` either; it has a ten-second limit.
+- **A command in the inventory** runs as the owner, at `start` and `doctor`, on the owner's terminal: a `bash` source, and a command of `secrets` (old fields only) when its variable is not set. An AI agent can never make it run: it cannot name a command in a call, and it cannot change the inventory when it cannot write the file and the folders above it (see [Inventory permissions](#inventory-permissions); an agent that runs as you can write a file you own). It runs on the owner's terminal, so a password manager can ask there. It never gets the credential variables of every project of that `start` or of any other valid inventory file (a file that cannot be read or is not valid is skipped, and when the projects folder cannot be listed a variable that only other projects name is not kept from it, nor from a keychain program), and its output is never shown, not even in an error. A keychain program gets none of those variables either, and in `ksproxy secrets set NAME` not `NAME` either; it has a ten-second limit.
 
 - **A typed value is remembered only after its target opened,** a reviewer's key at once. After a stop of `start`, nothing is asked or remembered, and no command or keychain program starts. The question, the passphrase and the line `remembered NAME` go to the owner's terminal only, never to the audit log, the session folder or the agent. More below.
 
@@ -716,14 +716,14 @@ Its `--accept-paths` let through only, for a service entry, a GET of the service
 
 ## What a saved ssh password changes
 
-**Who:** anyone who uses the field `passwordEnv` (see [docs/kinds/ssh.md](docs/kinds/ssh.md#a-saved-password)), for a server where you cannot install a key.
+**Who:** anyone who uses `credentials.password` of an ssh server, or the old field `passwordEnv` (see [docs/kinds/ssh.md](docs/kinds/ssh.md#a-saved-password)), for a server where you cannot install a key.
 
 > [!TIP]
 > A key is still the better way: a password can be typed into a wrong place and guessed, a key cannot.
 
 - **The password is in the memory of `ksproxy start` while it runs,** as every credential it holds. It is not an argument, a variable of `ssh`, a file, a line of a log or an error text, and the agent never sees it.
 - **Only the final server gets it,** after `ssh` checked its host key, through a private socket. A jump, a `ProxyJump` and every other question never get it.
-- **`StrictHostKeyChecking`** in `options` may only be `yes`, `true` or `ask` with `passwordEnv`. Your own `~/.ssh/config` can still set a weaker value: ksproxy does not read that file.
+- **`StrictHostKeyChecking`** in `options` may only be `yes`, `true` or `ask` with a saved password. Your own `~/.ssh/config` can still set a weaker value: ksproxy does not read that file.
 - **A refused value is sent once** per server in one `start` of one project (separate `start --project` runs, `doctor` and `portforward` each may send it once), so a wrong password does not lock the account.
 - **Enter alone at a question that does not look like a password question** (such as `LDAP Password:` of a jump, or a prompt in another language) sends an empty answer to that question: this is the owner's decision, and it is kept. The saved password itself is never sent empty.
 - **Another process of the same user can read the login token** during a login; it is worth nothing after it, and that process is already out of scope.
@@ -759,7 +759,7 @@ Its `--accept-paths` let through only, for a service entry, a GET of the service
 
 - **No empty saved password is sent.** When the helper cannot answer, the asking `ssh` is ended.
 
-- **A key and no value.** With an `identityFile` and no value found where nothing can ask, `start` tries the key alone: `ssh` runs with `BatchMode=yes`, with no helper and no password, so none can be sent, empty or not. A refused key fails the target with a text that names the variable, never a value.
+- **A key and no value.** With an `identityFile` and no value found where nothing can ask, `start` tries the key alone: `ssh` runs with `BatchMode=yes`, with no helper and no password, so none can be sent, empty or not. A refused key fails the target with a text that names the secret or variable, never a value.
 
 - **With a store in the keychain** a program that runs as you can ask the keychain for the key and read the remembered value, as for every secret ([What the encrypted store changes](#what-the-encrypted-store-changes)).
 
@@ -898,7 +898,7 @@ Inside your home the folders above the file are yours, so the only way is a conf
 - A program that can write to ksproxy's state folder can impersonate the review service, as it can edit the session files there.
 - `logs/rules.jsonl` is only shown, never used to decide a call.
 - A session file edited by hand can raise an output limit, but never past 4 MiB per stream.
-- A reviewer on `localhost` is whatever program listens on that port. If your model server is not running, another local program can answer in its place and receives the key if `keyEnv` is set.
+- A reviewer on `localhost` is whatever program listens on that port. If your model server is not running, another local program can answer in its place and receives the key if `credentials.apiKey` (old: `keyEnv`) is set.
 - Connections and proxies can outlive a process killed with SIGKILL until the next `ksproxy start`.
 
 **ssh:**
@@ -931,20 +931,20 @@ Inside your home the folders above the file are yours, so the only way is a conf
 
 **Secrets and hiding:**
 
-- On `postgres` and `mysql`, the user name from `userEnv` is not hidden in the output of a call, so that a name such as `shop` does not hide `shop_orders`.
+- On `postgres` and `mysql`, the user name from `credentials.user` (old: `userEnv`) is not hidden in the output of a call, so that a name such as `shop` does not hide `shop_orders`.
 - Hiding covers each credential ksproxy holds and the encoded forms a kind sends or shows. It does not cover other encodings or output the agent can shape to test a guess, so `start` warns about a secret shorter than 8 characters.
-- **Never put a key in `headers` or in a plain `env` of a `command` target:** it is shown as written. Use `secretHeaders` for headers. A read-only header is a help, not the lock; the account behind the credential is the boundary.
+- **Never put a key in `headers` or in a plain `env` of a `command` target:** it is shown as written. Use `credentials.headers` (old: `secretHeaders`) for headers. A read-only header is a help, not the lock; the account behind the credential is the boundary.
 
 > [!WARNING]
 > **Hiding has limits.** Not covered, so shown: JSON inside a JSON string; other JSON writers; a secret inside base64 or another binary form; HTML entities; a body that is not UTF-8; the record form of PostgreSQL; a value whose spaces a server squeezes or splits. Four things stay open in the output of a service target: a cut after a newline for a stream with more than 27 KiB of hiding work, the raw-size refusals of Redis and mcp, and a user name the agent knows beside the password. Do not build a password from its user name. A credential that is only spaces is sent as an empty value.
 
 > [!WARNING]
-> **A swap of `userEnv` and `passwordEnv`** sends the password as the user name, on the client's command line and into its error, which reaches the agent unhidden. Only a `userEnv` whose name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` between `_` is refused; other swaps go through, also with a connection string. Keep the two variables apart.
+> **A swap of the `user` and `password` sources** sends the password as the user name, on the client's command line and into its error, which reaches the agent unhidden. Only a `user` source whose name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` between `_` is refused; other swaps go through, also with a connection string. Keep the two variables apart.
 
 > [!WARNING]
 > **With `NODE_USE_ENV_PROXY=1`,** a plain `http` URL is sent to the proxy with the target's credential in its headers, and an answer the proxy makes itself reaches the agent as if the service had sent it. Use `https`.
 
-- A connection string chooses the server that gets the password, and ksproxy cannot tell the server you meant from another one. A swap of `uriEnv` and `passwordEnv` is refused.
+- A connection string chooses the server that gets the password, and ksproxy cannot tell the server you meant from another one. A swap of the `uri` and `password` sources is refused.
 
 **More limits:**
 
@@ -952,7 +952,7 @@ Inside your home the folders above the file are yours, so the only way is a conf
 - A later `init` entry that opens a shell or changes the user gets an ended standard input; ksproxy refuses only the programs it knows for this.
 - A service with no login is reached directly through a tunnel port.
 - A server's own ssh configuration (`ProxyCommand`, `Match exec`) can start a child process whose standard error reaches the answer.
-- Keep `passwordEnv` and the command that fills it where only you can write, since a connection string chooses the server that gets the password.
+- Keep the `password` source and the command that fills it where only you can write, since a connection string chooses the server that gets the password.
 - With a proxy login, a user name with a password and a secret under 8 characters are not hidden; a `NO_PROXY` entry with a port covers only that name.
 
 <details>
@@ -1006,15 +1006,15 @@ Four things are still open in the output of a service target. A stream that the 
 
 - Hiding covers the exact value of each credential that ksproxy holds and the encoded forms a kind sends or shows, such as the base64 credential of basic auth or an escaped password. It does not cover other encodings of a value, or output that the agent can shape to test a guess, which is why `ksproxy start` warns about a secret shorter than 8 characters. The exact list is in the details below.
 
-- **Headers and plain values.** A value in `secretHeaders` (`http` and remote `mcp`) is a credential and is hidden like one. A value in `headers`, and a plain text in `env` of a `command` target, is not: it is shown as written, so a key must not go there. A plain value that looks like a secret is refused, and a weak match is a warning. The headers go only to the address of the server itself, never to an address of a login, to the browser or to a redirect. The names of the headers, never the values, are written to `session.json` and the log. Names that make a server or a program use another method, path, host, file or program than the rule allowed are refused. A read-only header such as `X-Gitlab-Mcp-Server-Read-Only` is a help, not the lock: the lock is the `allow` list, and the real boundary is the account behind the credential.
+- **Headers and plain values.** A value of `credentials.headers` (old: `secretHeaders`; `http` and remote `mcp`) is a credential and is hidden like one. A value in `headers`, and a plain text in `env` of a `command` target, is not: it is shown as written, so a key must not go there. A plain value that looks like a secret is refused, and a weak match is a warning. The headers go only to the address of the server itself, never to an address of a login, to the browser or to a redirect. The names of the headers, never the values, are written to `session.json` and the log. Names that make a server or a program use another method, path, host, file or program than the rule allowed are refused. A read-only header such as `X-Gitlab-Mcp-Server-Read-Only` is a help, not the lock: the lock is the `allow` list, and the real boundary is the account behind the credential.
 
 **Hiding has limits.** Not covered, so shown: JSON inside a JSON string (escaped twice); other JSON writers (letters outside ASCII written as `\u` escapes, upper-case escapes, a quote as `\u0022`); a secret inside base64 or another binary form of a value (a MongoDB binary field, a PostgreSQL bytea); HTML entities; a body that is not UTF-8; and the record form of PostgreSQL. A token or header value with a space inside it is not hidden when a server or a proxy squeezes or splits the spaces inside it before it shows it back. Four things are still open in the output of a service target: a stream stopped by the read limit from which hiding takes more than 27 KiB (27648 bytes) is cut after a newline counted from an end that moves with the secret's length; the Redis reader refuses a reply by its raw size at the read limit; the mcp kind refuses a message over 16 MiB by its raw size (both can tell something of a secret's length); and when a target hides a user name that the agent knows beside the password, the output can show whether the password starts with the last characters of the user name (or ends with its first ones), so do not build a password from its user name. The whole connection string counts as a secret; for a string of more than 128 characters the cut end of an unfinished call is 8 KiB instead of 1 KiB (8 KiB for each begun 1024 characters of a longer one). A credential that is only spaces is sent as an empty value, and every run of at least that many spaces in an answer is shown as `[hidden]`. The full text is below.
 
-**A swap of `userEnv` and `passwordEnv`.** If the owner swaps them by mistake, the password goes to the client as the user name: on its command line (`--username`, `--user=`) and into its error, which reaches the agent unhidden. Keep the two variables apart and check which one holds what. ksproxy refuses a `userEnv` whose name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`, but a swap between names that do not show it still goes through, and with a connection string `userEnv` and `passwordEnv` can still be swapped. Whoever controls a connection string chooses the server that gets the password of `passwordEnv`, so a string that names another host sends the password there: keep the variable, and the command that fills it, where only you can write.
+**A swap of the `user` and `password` sources** (old: `userEnv`, `passwordEnv`). If the owner swaps them by mistake, the password goes to the client as the user name: on its command line (`--username`, `--user=`) and into its error, which reaches the agent unhidden. Keep the two variables apart and check which one holds what. ksproxy refuses a `user` source whose name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`, but a swap between names that do not show it still goes through, and with a connection string `user` and `password` can still be swapped. Whoever controls a connection string chooses the server that gets the password of the `password` source, so a string that names another host sends the password there: keep that source, and the command that fills it, where only you can write.
 
 **With `NODE_USE_ENV_PROXY=1`,** a plain `http` URL of an `http`, `elasticsearch` or `rabbitmq` target (without a `tunnel`) is sent to the proxy of the environment as `GET http://...`, with the target's credential in its headers, and an answer the proxy makes itself (an error page such as a 502, or a reply from its cache) reaches the agent as if the service had sent it. Plain `http` could always be read by that proxy; use `https`, which goes through the proxy with `CONNECT` and is checked against the real host. When the proxy address holds a login, a user name with a password and a shorter secret are not hidden in what reaches the agent. A `NO_PROXY` entry with a port covers only that exact name on that port, so its sub-names on that port go to the proxy. A proxy value with an upper-case scheme, a space before it or `socks5://` is not used by Node, so such a request goes direct. A header may not be named `proxy-authorization`, `proxy-connection` or `trailer`. The rest is in the details below.
 
-- Connection strings: ksproxy checks every part of a string (the host, port, user and database with the checks of the written fields) and refuses what it cannot read, but cannot tell the server you meant from another one. It refuses one variable named in two fields, but cannot tell two variables apart by their values. A swap of `uriEnv` and `passwordEnv` is refused when the target opens, and the text names the variable and shows no value. More is in the details below.
+- Connection strings: ksproxy checks every part of a string (the host, port, user and database with the checks of the written fields) and refuses what it cannot read, but cannot tell the server you meant from another one. It refuses one source named for two keys, but cannot tell two sources apart by their values. A swap of the `uri` and `password` sources is refused when the target opens, and the text names the source and shows no value. More is in the details below.
 
 </details>
 

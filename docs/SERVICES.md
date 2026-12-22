@@ -26,8 +26,8 @@ The README has the short version.
 
 A service target lets the agent send one request, one query or one command to a service that needs a password or a token.
 
-- **The agent never holds the credential.** You name it in the inventory as the name of an environment variable. `ksproxy start` reads it once, keeps it in its own memory, removes it from the environment of everything else it runs, and uses it to carry out the call.
-- **Two kinds differ.** `sqlite` has no credential: it reads a database file. `kafka` keeps its credentials in the client configuration file that you name. `ksproxy start` never reads or hides that file, and the Kafka client reads it on every call.
+- **The agent never holds the credential.** The `credentials` of a target say where each value comes from ([SECRETS.md](SECRETS.md)). `ksproxy start` reads it once, keeps it in its own memory, removes the variables that hold credentials from the environment of everything else it runs, and uses it to carry out the call.
+- **Two kinds differ.** `sqlite` has no credential: it reads a database file. `kafka` keeps its credentials in the client configuration file that you name (`credentials.clientConfig`, from a file only). `ksproxy start` never reads or hides that file, and the Kafka client reads it on every call.
 - **`ksproxy mcp` only forwards.** The program on the agent's side checks the shape of the call and forwards it to `ksproxy start` over a private socket. The exact steps: "Brokered kinds" in [KINDS.md](KINDS.md).
 
 **Every call is default-deny.** A call runs only when all of these hold:
@@ -44,7 +44,7 @@ Then the call runs, with the limits below, and one entry is written to the audit
 
 ### Set it up
 
-1. Export the secret in the terminal that runs `ksproxy start`: `export SHOP_DB_PASSWORD=...`
+1. Remember the secret, hidden ([the other sources](SECRETS.md#the-four-sources)): `ksproxy secrets set SHOP_DB_PASSWORD`
 2. Add the target under its kind in `~/.config/ksproxy/inventory.json`:
 
    ```json
@@ -55,8 +55,7 @@ Then the call runs, with the limits below, and one entry is written to the audit
            "name": "shop-db",
            "host": "db1.example.com",
            "database": "shop",
-           "user": "app",
-           "passwordEnv": "SHOP_DB_PASSWORD",
+           "credentials": { "user": "app", "password": { "from": "secret", "key": "SHOP_DB_PASSWORD" } },
            "maxOutputKiB": 1024,
            "allow": ["select ..."],
            "block": ["regex(.*pg_sleep.*)"]
@@ -88,18 +87,18 @@ Then the call runs, with the limits below, and one entry is written to the audit
 
 - **`name`, `description`, `allow`, `block`, `review`** work as for the other kinds. Each kind is an array in `targets`, named after the kind: `"postgres": [ ... ]`. Unknown keys are errors.
 - **`maxOutputKiB`** and **`fileRoots`** are keys of every kind. A service kind accepts and checks `fileRoots`, and nothing reads from it yet ([RULES.md](RULES.md#the-fields)).
-- **A field that names a secret** always holds the name of an environment variable: capital letters, digits and `_`, not starting with `KSPROXY_` and not a variable the session needs (`PATH`, `HOME`, `SSH_*` and similar).
-- **A missing secret.** When the variable is not set or is empty, the target is `SKIPPED` with `<VAR> is not set`, and the other targets still open.
-- **A connection string or a user name from a variable.** `postgres`, `mysql` and `redis` take a connection string from a variable (`uriEnv`), and `postgres` and `mysql` a user name (`userEnv`). A string that cannot be read, or that asks for more TLS than the target gives, skips the target with a text that names the variable and never a part of the string. See [SECRETS.md](SECRETS.md#the-keys-of-each-kind).
-- **Headers and plain values.** A secret value is hidden like any credential. `secretHeaders` maps header names to variables (1 to 8), `headers` to plain text (1 to 16). A plain value is not hidden, and one that looks like a secret is refused. Names that make a server or a program do something else than the rule allowed are refused. See the page of each kind.
+- **A secret's name** (`key` of a `secret` or `env` source, and the value of an old field) is capital letters, digits and `_`, not starting with `KSPROXY_` and not a variable the session needs (`PATH`, `HOME`, `SSH_*` and similar).
+- **A missing secret.** The target is `SKIPPED` with the reason, such as `credentials.password: env SHOP_DB_PASSWORD is not set`, and the other targets still open. For an old field the reason is `<VAR> is not set`.
+- **A connection string or a user name from a source.** `postgres`, `mysql` and `redis` take a connection string (`credentials.uri`), as `mongodb` does, and `postgres` and `mysql` a user name (`credentials.user`). A string that cannot be read, or that asks for more TLS than the target gives, skips the target with a text that names the source and never a part of the string. See [SECRETS.md](SECRETS.md#the-keys-of-each-kind).
+- **Headers and plain values.** A secret value is hidden like any credential. `credentials.headers` maps header names to sources (1 to 8), `headers` to plain text (1 to 16). A plain value is not hidden, and one that looks like a secret is refused. Names that make a server or a program do something else than the rule allowed are refused. See the page of each kind.
 
 <details>
 <summary>Connection strings and headers: the forms and the checks</summary>
 
-- **A connection string or a user name from a variable.** `postgres`, `mysql` and `redis` take the whole connection string from a variable (`uriEnv`, as `mongodb` does). `postgres` and `mysql` take the user name from one too (`userEnv`, as `redis` does), so that the inventory holds no login. The pages of [postgres](kinds/postgres.md#a-connection-string-and-a-user-name-from-variables), [mysql](kinds/mysql.md#a-connection-string-and-a-user-name-from-variables) and [redis](kinds/redis.md#a-connection-string-from-a-variable).
-- **Headers and plain values.** `http` takes `secretHeaders` (1 to 8), `headers` (1 to 16) and `auth.scheme` with `auth.tokenEnv`. A remote `mcp` target takes `headers` and `secretHeaders`, and a `command` target takes plain texts in `env`. A secret value is hidden like any credential. A plain value is not hidden, and one that looks like a secret is refused: name it in `secretHeaders`, or with `fromEnv`. `session.json` and the log hold the names only.
+- **A connection string or a user name from a source.** `postgres`, `mysql` and `redis` take the whole connection string from one (`credentials.uri`, as `mongodb` does). `postgres` and `mysql` take the user name from one too (`credentials.user`, as `redis` does), so that the inventory holds no login. The pages of [postgres](kinds/postgres.md#a-connection-string-and-a-user-name-from-variables), [mysql](kinds/mysql.md#a-connection-string-and-a-user-name-from-variables) and [redis](kinds/redis.md#a-connection-string-from-a-variable).
+- **Headers and plain values.** `http` takes `credentials.headers` (1 to 8), `headers` (1 to 16) and `credentials.scheme` with `credentials.token`. A remote `mcp` target takes `headers` and `credentials.headers`, and a `command` target takes plain texts in `env`. A secret value is hidden like any credential. A plain value is not hidden, and one that looks like a secret is refused: name it in `credentials.headers`, or with a source in `env`. `session.json` and the log hold the names only.
 
-- **A connection string** is read by ksproxy itself, and each part is checked as the written field is checked. A string that cannot be read, or that asks for more TLS than the target gives, skips the target with a text that names the variable and never a part of the string. The whole string counts as one secret: when it has more than 128 characters, the end of a call that did not end on its own is cut longer (see [A call that did not end on its own](#the-reply)).
+- **A connection string** is read by ksproxy itself, and each part is checked as the written field is checked. A string that cannot be read, or that asks for more TLS than the target gives, skips the target with a text that names the source and never a part of the string. The whole string counts as one secret: when it has more than 128 characters, the end of a call that did not end on its own is cut longer (see [A call that did not end on its own](#the-reply)).
 - **Header names** that make a server or a program do something else than the rule allowed are refused. The page of each kind lists them.
 
 </details>
@@ -129,7 +128,7 @@ A call that no rule matches can go to the model reviewer when the target has `re
 The reply starts with `exit code: N` (or a note that the call timed out), then the standard output and the standard error. Every secret value of the target is replaced by `[hidden]`. The Kafka client configuration file is not a secret value that ksproxy holds, so nothing of it is hidden.
 
 - **No size tells a secret's length,** except how much of the end of a call that did not end on its own is left out.
-- **A short secret.** A secret shorter than 8 characters gives a `WARN` line at `ksproxy start` that names its variable or file. Hiding so short a value also hides ordinary text that matches it, which can give it away.
+- **A short secret.** A secret shorter than 8 characters gives a `WARN` line at `ksproxy start` that names its source or file. Hiding so short a value also hides ordinary text that matches it, which can give it away.
 - **A cut output.** A line right after the first one says so, before the output: `[stdout cut at 256 KiB: the rest was left out]`. The reply shows the first 256 KiB once secrets are hidden, and nothing of its end.
 - **A call that did not end on its own** loses the end of each stream, so a short output of a call that timed out is not shown at all. Make such a call end on its own, with a limit on what it reads or a shorter wait of its own.
 - **A hint of the kind** follows, such as `narrow it: fewer columns, a WHERE and a LIMIT, or count(*) first` for `postgres` and `mysql`. It only suggests: the rules still decide.
@@ -169,8 +168,7 @@ A `postgres`, `mysql`, `redis`, `mongodb`, `http`, `elasticsearch` or `rabbitmq`
   "name": "shop-db",
   "host": "db1.internal.example.com",
   "database": "shop",
-  "user": "app",
-  "passwordEnv": "SHOP_DB_PASSWORD",
+  "credentials": { "user": "app", "password": { "from": "secret", "key": "SHOP_DB_PASSWORD" } },
   "tunnel": { "host": "bastion1" },
   "allow": ["select ..."]
 }
@@ -187,7 +185,7 @@ A `postgres`, `mysql`, `redis`, `mongodb`, `http`, `elasticsearch` or `rabbitmq`
 
 - **Limit.** One target may hold at most 6 of the 8 connections with jumps over one shared connection.
 - **`sqlite`.** A `sqlite` target may have a `tunnel` too, but `sqlite3` then runs on the last server, and the target is read-only only ([sqlite](kinds/sqlite.md)).
-A `postgres`, `mysql` or `redis` target may write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`. An `http`, `elasticsearch`, `rabbitmq` or `mongodb` target may write it beside its own address, which must be the `to` of the entry. So must the server of a connection string (`uriEnv`).
+A `postgres`, `mysql` or `redis` target may write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`. An `http`, `elasticsearch`, `rabbitmq` or `mongodb` target may write it beside its own address, which must be the `to` of the entry. So must the server of a connection string (`credentials.uri`).
 
 - **The entry** is in the top-level section `portforwards`. It reaches the service through ssh, as a `tunnel` does, or through a Kubernetes cluster: through a target of the file, or through a new server or cluster. Several targets may use one entry.
 - **Kinds that cannot.** `ssh`, `kubernetes`, `local`, `command`, `sqlite`, `kafka` and `mcp`: `this kind cannot use a portforward`. See [The portforwards section](PORTFORWARDS.md#in-short).
@@ -206,7 +204,7 @@ Some networks have a proxy that replaces the TLS certificate of every server wit
      "extraCaFiles": ["~/certs/proxy-root.pem"],
      "targets": {
        "http": [
-         { "name": "grafana", "baseUrl": "https://grafana.example.com", "auth": { "bearerEnv": "GRAFANA_TOKEN" }, "allow": ["GET /api/search"] }
+         { "name": "grafana", "baseUrl": "https://grafana.example.com", "credentials": { "token": { "from": "secret", "key": "GRAFANA_TOKEN" } }, "allow": ["GET /api/search"] }
        ]
      }
    }
@@ -259,7 +257,7 @@ Some networks have a proxy that replaces the TLS certificate of every server wit
 
 - **The rules do not understand what a request does.** They match words: a method and a path, a Redis command, a SQL statement, a MongoDB command name. A search body, a Redis argument, a SQL function that is not on the fixed list or a MongoDB filter is allowed when a rule matches and no fixed refusal applies. A hole (`*`) accepts any one word.
 - **Output is not searched for secrets that the service returns.** ksproxy hides the credentials it holds, but a table that holds a password, a document with a token or a configuration that a client prints reaches the agent as it is.
-- **A connection string is as trusted as the place it comes from.** Whoever controls the string of a `uriEnv` chooses the server that gets the password of `passwordEnv`. Keep the variable, and the command that fills it, where only you write ([SECURITY.md](../SECURITY.md)).
+- **A connection string is as trusted as the place it comes from.** Whoever controls the string of `credentials.uri` chooses the server that gets the password of `credentials.password`. Keep its source, such as a variable, a file or a command, where only you write ([SECURITY.md](../SECURITY.md)).
 - **TLS is your choice for every kind and is never required.** With plain `http`, with a `postgres` or `mysql` target on `prefer` (the default), or with `redis` and `tls` false (the default), the credential and every answer can be read, and the connection changed, by anyone on the way. Turn TLS on wherever the server offers it.
 - **A tunnel adds servers that can read the traffic.** With `tunnel`, every server on the route can read and change the traffic unless the target checks the certificate of the service. A process on this machine can reach the loopback port of `postgres`, `mysql` and `mongodb` while a call runs (`redis`, `http`, `elasticsearch` and `rabbitmq` open no port). `start` warns for a target that does not check the certificate. See [TUNNELS.md](TUNNELS.md#who-can-read-the-traffic) and [SECURITY.md](../SECURITY.md#what-is-not-in-scope).
 - **A rule is only as safe as the program it allows.** This holds for `command` and `kafka`: a flag you write into a rule that reads a file or starts another program is your choice.

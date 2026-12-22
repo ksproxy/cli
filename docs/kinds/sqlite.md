@@ -31,7 +31,7 @@ Let the agent run one SQL statement at a time on a SQLite file, with `sqlite3` a
 <details>
 <summary>Small details, word for word</summary>
 
-- **No secret.** The kind has no credential, no host and no TLS: no `passwordEnv`, no hidden value and no extra CA file.
+- **No secret.** The kind has no credential, no host and no TLS: no `credentials`, no hidden value and no extra CA file.
 - **The statement is never changed.** ksproxy adds no `BEGIN`, no `COMMIT`, no `;` and no newline around it. `sqlite3` runs a last statement that has no `;` when its input ends.
 - **`file`.** It cannot be a `file:` address or `:memory:`, and it never starts with `-`.
 - **`readOnly`.** A missing file is created by `sqlite3` on a read-write target and is an error on a read-only one.

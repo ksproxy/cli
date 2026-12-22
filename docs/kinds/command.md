@@ -16,7 +16,7 @@ Run one client program that you name, with the secrets it needs. The agent uses 
 - **Tool.** `command_exec { target, command, timeout_seconds? }`. Label in the `ksproxy start` table: `cmd`.
 - **One program, your words.** ksproxy starts the program with its fixed `args`, then the agent's words, as a list: no shell reads them.
 - **The rules say which words may follow.** ksproxy does not know what the program does.
-- **The secret stays in `env`.** The token reaches the program only through `env`, never through the agent.
+- **The secret stays in `env`.** The token reaches the program only through `env`, never through the agent. Each variable names its source: [SECRETS.md](../SECRETS.md#the-four-sources).
 - **A flag runs only when you wrote it** (or `review` approves it). `*` and `...` never match a word that starts with `-`.
 
 > [!WARNING]
@@ -34,7 +34,7 @@ Run one client program that you name, with the secrets it needs. The agent uses 
            "name": "disk-report",
            "program": "/usr/local/bin/report",
            "args": ["--format", "text"],
-           "env": { "REPORT_TOKEN": { "fromEnv": "REPORT_TOKEN" } },
+           "env": { "REPORT_TOKEN": { "from": "secret", "key": "REPORT_TOKEN" } },
            "description": "disk usage report",
            "allow": ["usage *", "summary", "regex(usage (daily|weekly))"]
          }
@@ -68,19 +68,20 @@ ALLOWED by rule: usage *
 |---|---|
 | `program` | An absolute path, a path that starts with `~/`, or a plain name (letters, digits, `_ . + -`). A plain name is looked up once, when the target opens, on the absolute entries of `PATH`. |
 | `args` | Optional. Up to 50 fixed arguments, each at most 1024 bytes, no control character. A leading `~/` is expanded. **Put no secret here:** an argument shows in the process list. |
-| `env` | Optional. Up to 50 variables for the program. Each is `{ "fromEnv": NAME }` (read as a secret) or a plain text. |
+| `env` | Optional. Up to 50 variables for the program. Each is a source object (`{ "from": ..., "key": ... }`, read as a secret) or a plain text. |
 | `block` | Optional. Rules that refuse a command whatever `allow` holds. [Block rules](#block-rules) |
 | `allow` | A list of rules. `"allow": "any"` is not supported on this kind. |
 
-- **Plain `env` values are not hidden.** A value that looks like a secret is refused (use `fromEnv`). Names that make a program run other code are refused (`BASH_ENV`, `PYTHON*`, `GIT_*`, `*_EDITOR`, `*_CONFIG_FILE` and more). Names ending in `_PROXY`, `_HOST` or `_ENDPOINT`, or that point at a certificate or turn its check off, only warn.
+- **Plain `env` values are not hidden.** A value that looks like a secret is refused: `env["NAME"]: looks like a secret; put it in a variable of ksproxy start and name it with {"fromEnv": NAME}`. Write a source object instead. Names that make a program run other code are refused (`BASH_ENV`, `PYTHON*`, `GIT_*`, `*_EDITOR`, `*_CONFIG_FILE` and more). Names ending in `_PROXY`, `_HOST` or `_ENDPOINT`, or that point at a certificate or turn its check off, only warn.
 - **A target is skipped** when the program is not found, is not an executable file, or lies inside ksproxy's own state or configuration folders.
-- **Variable names** follow the rule for secret variables in [SERVICES.md](../SERVICES.md#what-every-service-kind-has-in-common). The program cannot get `PATH`, `HOME` or `NODE_OPTIONS`, and names that start with `LD_` or `DYLD_` are refused.
-- **The program's name for a variable** may differ from the name of the source.
+- **Key names** of `secret` and `env` follow the rule in [SECRETS.md](../SECRETS.md#the-four-sources). The program cannot get `PATH`, `HOME` or `NODE_OPTIONS`, and names that start with `LD_` or `DYLD_` are refused.
+- **The program's name for a variable** may differ from the key of the source.
+- **Old field:** `{ "fromEnv": NAME }` still works with a warning until 1.0: [The old fields](../SECRETS.md#the-old-fields).
 
 <details>
 <summary>Plain values in <code>env</code></summary>
 
-- **Plain values in `env`.** A text is a plain value, such as `"AWS_REGION": "eu-west-1"` or `"TF_VAR_region": "x"`: at most 4,096 bytes, no control character. It is read from the checked target, and `session.json` and the log hold the name only. It is not hidden, so a key does not go there: a value that looks like a secret is refused (name it with `fromEnv`), and a weak match is a warning. Names follow the pattern of `mcp`. Names that make a program run other code, another file or another program are refused, in any letter case: `BASH_ENV`, `PYTHON*`, `GIT_*`, `JAVA_HOME`, `*_EDITOR`, `*_CONFIG_FILE`, `DOCKER_CONFIG`, `TF_CLI_ARGS*` and more (the list is in the change log). An empty text is allowed for `PAGER` and `*_PAGER` (`"AWS_PAGER": ""` switches the pager off). A name that ends in `_PROXY`, `_HOST` or `_ENDPOINT`, or that points at a certificate file or turns its check off, gives a warning.
+- **Plain values in `env`.** A text is a plain value, such as `"AWS_REGION": "eu-west-1"` or `"TF_VAR_region": "x"`: at most 4,096 bytes, no control character. It is read from the checked target, and `session.json` and the log hold the name only. It is not hidden, so a key does not go there: a value that looks like a secret is refused (give a source object), and a weak match is a warning. Names follow the pattern of `mcp`. Names that make a program run other code, another file or another program are refused, in any letter case: `BASH_ENV`, `PYTHON*`, `GIT_*`, `JAVA_HOME`, `*_EDITOR`, `*_CONFIG_FILE`, `DOCKER_CONFIG`, `TF_CLI_ARGS*` and more (the list is in the change log). An empty text is allowed for `PAGER` and `*_PAGER` (`"AWS_PAGER": ""` switches the pager off). A name that ends in `_PROXY`, `_HOST` or `_ENDPOINT`, or that points at a certificate file or turns its check off, gives a warning.
 
 </details>
 
@@ -204,7 +205,7 @@ One program that you name, such as the command-line client of a service. The age
 {
   "name": "gh-shop",
   "program": "gh",
-  "env": { "GH_TOKEN": { "fromEnv": "SHOP_GH_READ_TOKEN" } },
+  "env": { "GH_TOKEN": { "from": "secret", "key": "SHOP_GH_READ_TOKEN" } },
   "description": "issues and pull requests of example/shop, read only",
   "allow": [
     "issue list -R example/shop",
@@ -228,7 +229,7 @@ One program that you name, such as the command-line client of a service. The age
 {
   "name": "gh-triage",
   "program": "gh",
-  "env": { "GH_TOKEN": { "fromEnv": "SHOP_GH_TRIAGE_TOKEN" } },
+  "env": { "GH_TOKEN": { "from": "secret", "key": "SHOP_GH_TRIAGE_TOKEN" } },
   "description": "issues of example/shop, may set two labels",
   "allow": [
     "issue list -R example/shop",
@@ -251,7 +252,7 @@ One program that you name, such as the command-line client of a service. The age
   "program": "report",
   "args": ["--format", "text"],
   "env": {
-    "REPORT_TOKEN": { "fromEnv": "REPORT_READ_TOKEN" },
+    "REPORT_TOKEN": { "from": "secret", "key": "REPORT_READ_TOKEN" },
     "REPORT_REGION": "eu-west-1"
   },
   "description": "usage reports, never the audit log",
@@ -264,4 +265,4 @@ One program that you name, such as the command-line client of a service. The age
 - **Allowed:** `ksproxy check command cloud-report usage weekly` prints `ALLOWED by rule: usage *`.
 - **Refused:** `ksproxy check command cloud-report usage audit-log`: the block rule `regex(.*audit.*)` sees `audit`.
 - **Refused:** `ksproxy check command cloud-report usage --format json`: a word that repeats a fixed argument is refused unless a rule names it.
-- **Safety:** `REPORT_REGION` is a plain value and is not hidden. A key never goes there: use `fromEnv`, as for `REPORT_TOKEN`.
+- **Safety:** `REPORT_REGION` is a plain value and is not hidden. A key never goes there: use a source object, as for `REPORT_TOKEN`.

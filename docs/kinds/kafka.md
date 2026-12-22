@@ -20,7 +20,7 @@ Run one Kafka command-line client at a time against a cluster, with the clients 
 - **Start flag and label:** `ksproxy start --kafka a,b`, label `kfk`.
 
 > [!WARNING]
-> Rules match words, not meaning. The Kafka ACLs of the user in `clientConfig` are the real boundary: give it only what you accept (for reads, Describe on topics and groups, and DescribeConfigs on topics).
+> Rules match words, not meaning. The Kafka ACLs of the user in your client file are the real boundary: give it only what you accept (for reads, Describe on topics and groups, and DescribeConfigs on topics).
 
 ## Set it up
 
@@ -34,7 +34,7 @@ Run one Kafka command-line client at a time against a cluster, with the clients 
          {
            "name": "kafka-prod",
            "bootstrap": "kafka.example.com:9093",
-           "clientConfig": "~/secrets/kafka-client.properties",
+           "credentials": { "clientConfig": { "from": "file", "key": "~/secrets/kafka-client.properties" } },
            "binDir": "/opt/kafka/bin",
            "description": "production cluster, read only",
            "allow": ["topics --list", "topics --describe --topic *", "groups --list", "groups --describe --group *"]
@@ -56,10 +56,16 @@ Run one Kafka command-line client at a time against a cluster, with the clients 
 | Field | Takes |
 |---|---|
 | `bootstrap` | One or more `host:port`, joined by commas. |
-| `clientConfig` | Optional. A file of client settings, absolute or starting with `~/`. It must be an existing regular file, or the target is skipped. ksproxy never reads or prints it. |
+| `credentials` | Optional. `clientConfig`, in the table below. |
 | `binDir` | Optional. The folder of the client programs. Without it, the `PATH` of `ksproxy start` is used. |
 | `writes` | Optional, `false` unless you write `true`. Needed for every write flag and for every client outside the table below. |
 | `block` | Optional. Rules that refuse a command whatever `allow` holds. [Block rules](#block-rules) |
+
+| Key of `credentials` | Takes |
+|---|---|
+| `clientConfig` | Optional. `{ "from": "file", "key": PATH }` only: a file of client settings, absolute or starting with `~/`. It must be an existing regular file, or the target is skipped. ksproxy never reads or prints it. |
+
+Old field: `clientConfig` on the entry still works with a warning until 1.0: [The old fields](../SECRETS.md#the-old-fields).
 
 `name`, `description`, `allow` and `review` work as on every service kind. `"allow": "any"` is not supported on a kafka target.
 
@@ -70,7 +76,7 @@ Run one Kafka command-line client at a time against a cluster, with the clients 
 
 ## How a command arrives
 
-The tool is `kafka_exec { target, command, timeout_seconds? }`. The command is words as for the [command kind](command.md): a word that no rule names is plain, and a word that a rule names may hold any character but a control character. ksproxy gives every client `--bootstrap-server` with your `bootstrap` and, with a `clientConfig`, `--command-config` with that file, before the words of the call. A client that does not accept `--command-config` fails with its own error on such a target.
+The tool is `kafka_exec { target, command, timeout_seconds? }`. The command is words as for the [command kind](command.md): a word that no rule names is plain, and a word that a rule names may hold any character but a control character. ksproxy gives every client `--bootstrap-server` with your `bootstrap` and, with a client file, `--command-config` with that file, before the words of the call. A client that does not accept `--command-config` fails with its own error on such a target.
 
 | First word | Client |
 |---|---|
