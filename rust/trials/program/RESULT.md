@@ -1,0 +1,85 @@
+# Trial 0d: the program file and npm
+
+**WAITING: Linux x64, Linux arm64 and Intel macOS pass; the Apple silicon job has not run yet.**
+
+Nothing was published. All package names are made up (`@example/tool`, `@example/tool-PLATFORM`).
+
+## Asked
+
+Show that a Rust program can be built for the four platforms and installed with `npm install -g` and `npx` ("make sure the npx and npm still able to install").
+
+## Run
+
+- Workflow `rust-npm`, run `51081025648`, commit `097bd8d`.
+- In the container first: Linux x64, Node 24.24.0 and 26.15.1, pnpm 10.28.0, yarn 1.22.22.
+- The program: `tokio`, `hyper`, `rustls`, `serde_json`, `libc` (48 crates on Linux x64, `Cargo.lock` committed). `fetch https://example.com` answered 200 on every platform that ran.
+
+## Builds
+
+| Platform | Runner | Build time | Size | Check |
+| --- | --- | --- | --- | --- |
+| `x86_64-unknown-linux-musl` | `ubuntu-24.04` | 42 s | 2,331,472 bytes | static (`file`, `ldd`) |
+| `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` | 32 s | 1,970,496 bytes | static (`file`, `ldd`) |
+| `x86_64-apple-darwin` | `macos-15-intel` | 114 s | 2,011,096 bytes | `codesign --verify` passed |
+| `aarch64-apple-darwin` | `macos-15` | not run yet | | |
+
+- Both Linux files ran in `debian:11` and `alpine:3` (pulled without a login): version, standard input and output, exit code, one HTTPS request.
+- The runners have Rust 1.100.1. The trial pins 1.97.0 with `rust-toolchain.toml` (`rustup toolchain install` reads it). Proposal: pin the same way, in `rust/rust-toolchain.toml`.
+
+## Installs
+
+Served by `registry.mjs`, about 30 lines of this trial, so no registry package was needed. Same results with Node 24 and Node 26.
+
+| Way | Linux x64 | Linux arm64 | macOS x64 | macOS arm64 |
+| --- | --- | --- | --- | --- |
+| `npm install -g` | ok | ok | ok | not run |
+| old agent line `node --disable-sigusr1 PATH/bin/ksproxy.js mcp` | ok | ok | ok | not run |
+| `npm install -g --ignore-scripts` | ok | ok | ok | not run |
+| `npx`, and with an empty cache | ok, note 1 | ok, note 1 | ok | not run |
+| `npx --ignore-scripts` | ok, note 1 | ok, note 1 | ok | not run |
+| `npm install -g --omit=optional` | installs and works, note 2 | same | same | not run |
+| `npx --omit=optional` | clear message, exit 1 | same | same | not run |
+| `npm install --omit=optional` in a project | clear message, exit 1 | same | same | not run |
+| platform package removed afterwards | clear message, exit 1 | same | same | not run |
+
+"ok" means: version, exit code 7 passed on, lines echoed, SIGTERM ends the program. For the `npm install -g` ways also: the program is the very process that was started, so no `node` stays beside it.
+
+- **Note 1, `npx` keeps processes.** `npm exec` (a `node` process) stays beside the program, on Linux with a `sh` too. SIGTERM sent to `npx` alone ends `npx` but not the program on Linux; the program ends when its standard input closes. Today's ksproxy 0.25.0 did the same in the container. On macOS SIGTERM did reach the program. So "no node process stays" holds for installed ksproxy, not for `npx`.
+- **Note 2.** npm 10 and 11 install optional packages of a global install even with `--omit=optional`. So the message cannot show there, and nothing is broken.
+- **Without `process.execve`** (made by removing the function): one `node` process stays, SIGTERM and the exit code are passed on. Node 24 and 26 both have the function.
+
+### pnpm and yarn (container, Linux x64, Node 24)
+
+| Way | Result |
+| --- | --- |
+| `pnpm add` in a project, `pnpm dlx` | ok; `dlx` keeps a `node` process, as `npx` does |
+| `yarn add` in a project (1.22.22) | ok |
+| `yarn` 2 or later, with corepack | not tried: this session's network refuses `repo.yarnpkg.com` |
+| `pnpm add -g`, `yarn global add` | not tried |
+
+## Found on the way
+
+1. **`ring` or `aws-lc-rs`.** `rustls` uses `aws-lc-rs` unless told otherwise. It did not link for Linux musl without a musl C compiler (`musl-tools`), which I did not install. The trial builds with `ring` and the normal `gcc`. `rustls` 0.23.49 marks `ring` as deprecated: no post-quantum key exchange. `aws-lc-rs` built on Intel macOS: 4,232,972 bytes (about 2 MB more), 210 s for the whole build.
+2. **`ring` with `gcc` for musl** compiles C against the glibc headers. It linked and ran here, but a release build should use a musl compiler.
+3. **Signals come through from Node.** The launcher is started with `--disable-sigusr1`, so the program starts with SIGUSR1 blocked and SIGXFSZ ignored. The Rust program must reset both at its start, or the programs it starts may inherit them.
+4. **A program file that cannot run** (cut off, wrong machine) makes `process.execve` end Node with a stack trace (abort on Node 24, exit 1 on Node 26), without a ksproxy message.
+5. **Artifacts lose the run bit.** A file moved between jobs with upload and download needs `chmod 755` before it is packed. `pack.mjs` does it.
+
+## Packages beyond the plan's list
+
+| Package | Who | Newest release | Licence | Used |
+| --- | --- | --- | --- | --- |
+| `http-body-util` 0.1.5 | hyperium, the authors of `hyper` | 2026-08-12 | MIT | to read an HTTP body |
+| `ring` 0.17.14 | Brian Smith | 2025-03-11 | Apache-2.0 AND ISC | cryptography of `rustls` in this trial |
+
+## Open questions for the owner
+
+1. **Which cryptography library?** Proposal: `aws-lc-rs` (the default of `rustls`, post-quantum, what Node 26 offers too), with the package `musl-tools` installed in the two Linux build jobs. This needs your yes for that package. Then build the two Linux files with it once, before the trunk.
+2. **SIGTERM under `npx`.** Proposal: leave it. It is npm's doing and the same today; agents close standard input when they stop.
+3. **`--omit=optional` on a global install.** Proposal: change the text of section 8 of the plan: the message shows for `npx`, project installs and other systems.
+4. **Licences of the crates.** MIT, Apache and BSD ask that their texts go with the program. Proposal: the release workflow writes them into each platform package and `.tar.gz` (for example with `cargo-about`, a build tool to be looked up and approved).
+5. **A broken program file.** Proposal: leave it; a package that npm verified is not cut off.
+
+## Not tried
+
+The release workflow itself (publish order, waiting for npm), `install.sh` with a Rust file, a real registry, macOS Gatekeeper on a file downloaded with a browser, older macOS versions, `yarn` 2 or later.
