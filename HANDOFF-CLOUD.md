@@ -1,6 +1,6 @@
-# Handoff: ksproxy after 0.22.1
+# Handoff: ksproxy after 0.23.0
 
-Written 2026-12-21 for an agent in a Claude cloud session. It replaces the earlier versions. It stands on the branch `handoff` of `ksproxy/cli`, with the plans beside it. Everything you need is here and in the repository.
+Written 2026-12-22 for an agent in a Claude cloud session. It replaces the earlier versions. It stands on the branch `handoff` of `ksproxy/cli`, with the plans beside it. Everything you need is here and in the repository.
 
 **Leave these files on their branch.** Do not merge that branch, change it, or copy its files to another one. The repository is public.
 
@@ -20,7 +20,7 @@ Items 1 to 3 are done and released. Build items 4 to 7 **in this order, which is
 
 **First check three things.** If one is wrong, stop and tell the owner:
 
-1. `git fetch origin && git show origin/main:package.json` says version `0.22.1`, or a later one that the owner told you about.
+1. `git fetch origin && git show origin/main:package.json` says version `0.23.0`, or a later one that the owner told you about.
 2. `docker info` works. Item 4 needs real MySQL and MariaDB servers. On 2026-12-18 the account had only the environment `Default`, which has no Docker. Propose to the owner that the real-server checks run in the `e2e` workflow on GitHub (section 4, "Tests"), as the trial on `builtin-clients` did.
 3. You can start nested cloud sessions and subagents and choose their model (section 4, "Models").
 
@@ -39,7 +39,9 @@ Items 1 to 3 are done and released. Build items 4 to 7 **in this order, which is
 
 ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowlisted commands on servers, clusters and databases without holding a credential. The owner opens the connections with `ksproxy start`. The agent gets a narrow, logged set of tools through `ksproxy mcp`.
 
-0.22.1 was released on 2026-12-21: `main` = tag `v0.22.1` = `392b23b`, npm `latest` is 0.22.1 with provenance, the GitHub release is out. No change waits for a push. What each version brought stands in `CHANGELOG.md`.
+0.23.0 was released on 2026-12-22: `main` = tag `v0.23.0` = `0c25bf5`, npm `latest` is 0.23.0 with provenance, the GitHub release is out. No change waits for a push.
+
+**`v0.23.0` was moved once, by the owner.** He pushed it a few seconds before `main` had 0.23.0, so it stood on `392b23b` (0.22.1). Its release run stopped at the check of the tag against `package.json` and published nothing. He then moved the tag to `0c25bf5` himself. You never move a tag. What each version brought stands in `CHANGELOG.md`.
 
 **0.20.0 is a tag only.** Its release run failed at the coverage gate, so npm never had it. The tag stays where it is; 0.20.1 carries the fix.
 
@@ -48,13 +50,14 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 - 0.21.0: `pingTimeoutSeconds` on a remote `mcp` target.
 - 0.22.0: `start -v` shows each request ksproxy makes to an MCP server; plain `start` shows a `STARTED` row that becomes its result in place, and an id on each row; `ksproxy start --interactive`, a full screen (targets, log, search, `v` open, `g` id, `f` follow, `r` reconnect, `s` missing secret, `t`, `tab`, `q`), see `docs/START-INTERACTIVE.md`; the old `ksproxy --interactive` is removed.
 - 0.22.1: the health check of a 2026-07-28 MCP server sends `server/discover`, since that version removed `ping` (GitHub's remote MCP server answered `ping` with HTTP 404 and stayed `DOWN`); a `DOWN` reason says whether the server did not answer or which HTTP status it gave; `start -i` is the short form of `--interactive`.
+- 0.23.0: the id of a row in `start`, `start -i` and `ksproxy log` is the first 8 characters of the call's `callId`, the same in every session and in the audit log, in place of a counter from 1; refused calls get a `callId` too, and the agent never gets it; rows that are no call have a blank id; json lines drop `"id"` and keep `"callId"`; `g` in `start -i` takes the first characters of an id.
 
 **Line numbers in the plans are old.** Find the place by its content. When code and plan differ, the aim of the plan decides; say what you changed.
 
 **Remote branches.**
 
 - Needed: `builtin-clients` (item 4).
-- In `main`, the owner may delete them from his Mac: `mcp-discover-check`, `mcp-ping-timeout`, `mcp-verbose`, `remove-interactive`, `start-screen`. The cloud proxy refuses branch deletions (HTTP 403).
+- In `main`, the owner may delete them from his Mac: `mcp-discover-check`, `mcp-ping-timeout`, `mcp-verbose`, `real-call-id`, `remove-interactive`, `start-screen`. The cloud proxy refuses branch deletions (HTTP 403).
 - In `main` as new commits, so git calls them "not merged": `connection-strings`, `claude/focused-curie-qcxfzt`, `fixes-search-mongo`, `fixes-sql`, `interactive-mode`, `port-forward`, `start-lines`, `start-table`.
 - Set aside: `own-oauth-client`.
 - Delete none without the owner's word.
@@ -113,9 +116,10 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 
 - Node 24 is in `/opt/node24/bin`. Put it first on `PATH`.
 - Never run the suite as root: it hangs. Run `useradd -m tester`, copy the tree into a fresh folder of its home, and run `npm test` there with a limit of 15 minutes, **twice**: once with a clean environment (`env -i` with `PATH`, `HOME`, `LANG`, `USER`), and once like CI (the whole environment, `CI=true`, `GITHUB_ACTIONS=true`). The clean run alone hid a branch that only CI reached, and 0.20.0 failed for it.
-- On CI, `392b23b` has 5,620 tests, 0 failures, 2 skipped, 100% coverage. In the container about 8 tests fail on untouched `main` too: the IPv6 `doctor` check of `http`, a remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`, and now and then `--tls-cert` with process substitution or a timing test. Note their names; they do not block you.
-- `scripts/e2e.sh` runs on GitHub as the workflow `e2e`: `gh api -X POST repos/ksproxy/cli/actions/workflows/e2e.yml/dispatches -f ref=BRANCH`. On `392b23b` it says 370, 128 and 100 checks passed. Docker Hub can answer 429; try again later.
+- On CI, `0c25bf5` has 5,624 tests, 0 failures, 2 skipped, 100% coverage. In the container about 8 tests fail on untouched `main` too: the IPv6 `doctor` check of `http`, a remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`, and now and then `--tls-cert` with process substitution or a timing test. Note their names; they do not block you.
+- `scripts/e2e.sh` runs on GitHub as the workflow `e2e`: `gh api -X POST repos/ksproxy/cli/actions/workflows/e2e.yml/dispatches -f ref=BRANCH`. On `0c25bf5` it says 370, 128 and 100 checks passed. Docker Hub can answer 429; try again later.
 - **No overlapping checks.** One whole suite and one e2e run for each final commit. While you work, run only the test files of what you changed.
+- **Waiting.** Wait for a long run with one background command that wakes you when it ends. Never with sleeps: five `sleep 119` sent at once wait 2 minutes, not 10. A container can restart and lose a run; check that its result file exists. A whole run takes about 10 minutes here: one that passes 20 minutes is stuck, most often on a test that waits for a line its pattern never matches.
 
 **Models, the owner's rule**
 
@@ -131,7 +135,7 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 - End every reply with a `## Summary`: the conclusion, or what you need from him.
 - When he asks a question, answer it. Build only when he says so.
 - He wants a preview before a build of anything he will see. Ask a choice with buttons, your proposal first.
-- Mark every preview "PREVIEW, NOT BUILT", with "names and numbers are examples", and say plainly what is built, pushed, released or only previewed. A preview that looked like real output was once taken for a finished build.
+- Mark every preview "PREVIEW, NOT BUILT", with "names and numbers are examples", and say plainly what is built, pushed, released or only previewed. A preview that looked like real output was once taken for a finished build. A plan of steps is marked "NOT DONE YET" too, after a line that says what is done now.
 - On the web page and in the terminal: few words, the original labels kept, safety warnings visible.
 - For a problem: the cause, then the solution, then the action.
 - Questions stand at the end of a message, with their choices in the text.
@@ -141,13 +145,13 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 
 **What you cannot check:** macOS. The owner, or an agent on his Mac, runs `npm test` there before each release. Ask for it together with the question about the release.
 
-**A normal release** goes as `docs/RELEASING.md` says. From the cloud it went like this for 0.18.0 to 0.22.1:
+**A normal release** goes as `docs/RELEASING.md` says. From the cloud it went like this for 0.18.0 to 0.23.0:
 
 1. One commit "Release X.Y.Z: version, tests that hold it, CHANGELOG": `package.json`, `test/cli.test.js`, `test/mcp.test.js` and `CHANGELOG.md`. Documents and site come before it.
 2. The whole suite twice (section 4) and the `e2e` workflow on that commit.
 3. After his yes: `git push origin FULL_SHA:refs/heads/main`, a fast-forward. If the tool that guards actions blocks it, give him the command and wait for his word.
 4. The `ci` workflow on `main` must be green.
-5. The cloud proxy refuses tag pushes, so the owner pushes the tag from his Mac: `git fetch origin && git tag -a vX.Y.Z -m "vX.Y.Z" origin/main && git push origin vX.Y.Z`.
+5. The cloud proxy refuses tag pushes, so the owner pushes the tag from his Mac: `git fetch origin && git tag -a vX.Y.Z -m "vX.Y.Z" origin/main && git push origin vX.Y.Z`. Give him this command only in a message of its own, once CI on `main` is green, opening with "Now push the tag". Never put it in a plan of steps: on 2026-12-22 such a plan read as done, and the tag went on the commit before `main`.
 6. Watch the `release` workflow, then check `npm view @ksproxy/cli dist-tags` (npm needs about 5 to 8 minutes) and the GitHub release. Install it in an empty home and run `ksproxy --version`.
 
 **When a release run fails after the tag:** never move the tag. Fix it on a branch, and propose the next patch version, as 0.20.0 led to 0.20.1.
@@ -174,6 +178,7 @@ Each of these waits for the owner's own word. Do not start one.
   - A real 2026-07-28 MCP server in the `e2e` workflow, and newer server versions there for the other kinds. The official TypeScript SDK still spoke 2025-11-25 at most.
   - The HTTP status (401 or 403) in the `kubernetes` WARN `token rejected by the cluster`, as `doctor` shows it. The owner: "Not now".
   - Client kinds for WebSocket and socket.io. The owner: "Not now".
+  - The whole suite on GitHub for the branch of an item (`workflow_dispatch` in `ci.yml`, as `e2e.yml` has), about 6 minutes, in place of the CI-like run in the container. No answer yet.
 - **Small corrections:**
   - `npm test` on macOS sometimes ends with `coverage file is empty` while every test passes. Probably a test kills a Node process while it writes its coverage file; not proven.
   - `ksproxy start` says only `ssh tunnel: ssh exited with code 255` for a cluster whose tunnel port is held by `ksproxy portforward`. Since 0.18.0 this is said well for a cluster with a saved password only.
@@ -185,7 +190,7 @@ Each of these waits for the owner's own word. Do not start one.
 
 ## Summary
 
-- Items 1 to 3 are released, and more since (0.22.1 is the latest). Item 4 is next, on `builtin-mysql2`, starting from what `builtin-clients` holds.
+- Items 1 to 3 are released, and more since (0.23.0 is the latest). Item 4 is next, on `builtin-mysql2`, starting from what `builtin-clients` holds.
 - Check Docker first; without it, propose the `e2e` workflow on GitHub for real servers.
 - Push only the branches of the items. Ask the owner before any release, tag, merge or push of `main`.
 - Report after each item, then go on with the next one.
