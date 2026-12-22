@@ -3,28 +3,11 @@
 
 mod common;
 
-use common::{Recorded, kinds, lines, outcome, url_check};
+use common::{Recorded, beyond_the_parser, kinds, lines, outcome, url_check};
 use ksp_base::js;
 use ksp_inventory::inventory::{load_inventory_with, sample_inventory};
 use serde_json::{Value, json};
 use std::sync::{Arc, PoisonError};
-
-// What Node takes and `js::parse` refuses (DIFFERENCES.md): a number that no f64 holds, and 128 levels.
-fn beyond_the_parser(text: &str) -> bool {
-    let mut deepest = 0_i32;
-    let mut depth = 0_i32;
-    for c in text.chars() {
-        match c {
-            '[' | '{' => depth += 1,
-            ']' | '}' => depth -= 1,
-            _ => {}
-        }
-        deepest = deepest.max(depth);
-    }
-    let huge = |word: &str| word.parse::<f64>().is_ok_and(f64::is_infinite);
-    let number = |c: char| !(c.is_ascii_digit() || "+-.eE".contains(c));
-    deepest >= 128 || text.split(number).any(huge) || text.contains("\\ud8")
-}
 
 // Runs every case of the file and gives how many there were, and how many Rust refused as no valid JSON.
 fn compare(path: &str) -> (usize, usize) {
@@ -39,6 +22,10 @@ fn compare(path: &str) -> (usize, usize) {
     let (mut count, mut stricter, mut wrong) = (0, 0, Vec::new());
     for line in lines {
         count += 1;
+        if line.is_null() {
+            stricter += 1;
+            continue;
+        }
         let text = line["text"].as_str().expect("a text");
         std::fs::write(file, text).expect("written");
         recorded.load(&line["kinds"]);

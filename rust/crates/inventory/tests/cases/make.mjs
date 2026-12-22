@@ -2,6 +2,7 @@
 // so the Rust test gives those answers back through stand-ins. A call that is not written down fails that test.
 //   node make.mjs from raw.jsonl out.jsonl.gz      the inputs that record.mjs wrote
 //   node make.mjs targeted out.jsonl.gz            the inputs of targeted.mjs
+//   node make.mjs world COUNT SEED out.jsonl.gz bases.jsonl.gz    folders of several projects (world.mjs)
 //   node make.mjs random COUNT SEED out.jsonl.gz bases.jsonl.gz   inputs made from the recorded ones with one change
 import fs from 'node:fs';
 import os from 'node:os';
@@ -179,6 +180,14 @@ if (mode === 'from') {
 } else if (mode === 'targeted') {
   const { TARGETED } = await import('./targeted.mjs');
   await writeAll(rest[0], TARGETED.map((raw) => ({ from: ['targeted'], ...answer(JSON.stringify(raw)) })));
+} else if (mode === 'world') {
+  const { worlds, worldAnswer } = await import('./world.mjs');
+  const [count, seed, target, bases] = rest;
+  const valid = (await readLines(bases)).filter((line) => line.out !== undefined && !JSON.parse(line.out).error).map((line) => line.text);
+  const made = worlds(valid, Number(seed));
+  await writeAll(target, (function* lines() {
+    for (let i = 0; i < Number(count); i += 1) yield worldAnswer(made(), () => { calls = []; return () => calls; }, urlsOf);
+  }()));
 } else if (mode === 'random') {
   const { mutations } = await import('./mutate.mjs');
   const [count, seed, target, bases] = rest;

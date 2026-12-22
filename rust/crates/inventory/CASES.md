@@ -149,12 +149,12 @@ Beside the tests: 220,000 inventories with one random change (`tests/cases/mutat
 | test/inventory-targets.test.js | ksproxy check refuses a local folder that holds one file that another project names, each file alone, in each form | `replay` (45 inventories) |
 | test/inventory-targets.test.js | the files and the ports of a project that misspells "targets" are kept all the same | `replay` (1 inventories) |
 | test/inventory-targets.test.js | another project whose file has a key twice lets no local target open, in both forms, and the refusal says why | `replay` (1 inventories) |
-| test/inventory-targets.test.js | another project whose file has a key twice: no cluster opens, its variables are not named, and the files after it are still read | not yet: comes with `projects` |
-| test/inventory-targets.test.js | start skips and doctor fails a local target whose folder holds a file named under "targets" of another project | not yet: comes with `projects` |
+| test/inventory-targets.test.js | another project whose file has a key twice: no cluster opens, its variables are not named, and the files after it are still read | `worlds` (`tests/worlds.rs`); the start of a cluster is of the part start: the node rust-node-app |
+| test/inventory-targets.test.js | start skips and doctor fails a local target whose folder holds a file named under "targets" of another project | `worlds` (`tests/worlds.rs`) for the files; the start and doctor: the node rust-node-app |
 | test/inventory-targets.test.js | the ports that another project names count as used in the new form and in a file that mixes the forms | `replay` (1 inventories) |
-| test/inventory-targets.test.js | everyCredential names the variables of another project in both forms; a file that is not valid names none, as before | not yet: comes with `projects` |
-| test/inventory-targets.test.js | everyCredential names the variables of a project whose rule has a group with the flag i, on every Node.js | not yet: comes with `projects` |
-| test/inventory-targets.test.js | a command of "secrets" gets no credential variable of another project whose file has the new form | not yet: comes with `projects` |
+| test/inventory-targets.test.js | everyCredential names the variables of another project in both forms; a file that is not valid names none, as before | `worlds` (`tests/worlds.rs`) |
+| test/inventory-targets.test.js | everyCredential names the variables of a project whose rule has a group with the flag i, on every Node.js | not ported: `withCaseGroups` is not needed with the engine here (DIFFERENCES.md) |
+| test/inventory-targets.test.js | a command of "secrets" gets no credential variable of another project whose file has the new form | `worlds` (`tests/worlds.rs`), `projects::tests::no_variable_of_another_project_gets_through`; the running of the command is of the part secrets |
 | test/inventory-targets.test.js | the page reads a valid file in the new form as one in the older form, and the entries of a file that is not valid in each form | the page is of the part web: the node rust-node-app |
 | test/inventory-targets.test.js | the page says why a file with a key twice is refused and shows the entries that are left of it, and none of another object than "targets" | the page is of the part web: the node rust-node-app |
 | test/inventory-targets.test.js | ksproxy init writes the kinds under "targets", and check, list, start and doctor work on that file | `replay` (2 inventories) |
@@ -238,7 +238,38 @@ Beside the tests: 220,000 inventories with one random change (`tests/cases/mutat
 | test/identity-file-protect.test.js | knownHostsFiles: the absolute UserKnownHostsFile of options, ~/ expanded, never one with % or a relative one | `ksp_base::checks::known_hosts_files`, tested in ksp-base |
 | test/identity-file-protect.test.js | the UserKnownHostsFile of options is kept from local targets in the four places | `replay` (1 inventories) |
 | test/identity-file-protect.test.js | UserKnownHostsFile=/dev/null breaks nothing: the ssh target and a local target both open | opening targets is of the part start: the node rust-node-app |
-| test/identity-file-protect.test.js | otherSecretFiles takes identityFile of ssh entries and tunnel.identityFile of every kind in the other files | not yet: comes with `projects` |
-| test/identity-file-protect.test.js | ksproxy check refuses a local folder that holds the key of an ssh target, a Kubernetes tunnel, a service tunnel, or another file | not yet: comes with `projects` |
-| test/identity-file-protect.test.js | start skips and doctor fails a local target whose folder holds the key, with the text of a kubeconfig | not yet: comes with `projects` |
+| test/identity-file-protect.test.js | otherSecretFiles takes identityFile of ssh entries and tunnel.identityFile of every kind in the other files | `worlds` (`tests/worlds.rs`) |
+| test/identity-file-protect.test.js | ksproxy check refuses a local folder that holds the key of an ssh target, a Kubernetes tunnel, a service tunnel, or another file | `worlds` (`tests/worlds.rs`) for the files; `ksproxy check`: the node rust-node-app |
+| test/identity-file-protect.test.js | start skips and doctor fails a local target whose folder holds the key, with the text of a kubeconfig | `worlds` (`tests/worlds.rs`) for the files; the start and doctor: the node rust-node-app |
 | the tests of the kinds that also call validateInventory | their inventories | recorded with the others where the file names `src/inventory.js`; the tests of a kind: the node rust-node-kinds |
+
+## projects
+
+What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.rs`: the files and live sessions of several projects, made at random (`tests/cases/world.mjs`), against what Node answers for every function here; 600 are kept and run, 32,000 were compared.
+
+| JavaScript | Test | Rust |
+| --- | --- | --- |
+| test/projects-ports.test.js | two projects whose files name the same proxyPort, started at the same moment: neither opens the cluster | `worlds` (`tests/worlds.rs`); the start: the node rust-node-app |
+| test/projects-ports.test.js | after the proxy of a running project died, another project with that port is refused, by the file and by the live session | `worlds` (`tests/worlds.rs`); the start: the node rust-node-app |
+| test/projects-ports.test.js | a tunnel.localPort named in another file is refused the same way, in both directions; a free cluster opens | `worlds` (`tests/worlds.rs`); the start: the node rust-node-app |
+| test/projects-ports.test.js | another inventory file that cannot be read or is not JSON refuses every cluster of this start; the other targets open | `worlds` (`tests/worlds.rs`); the start: the node rust-node-app |
+| test/projects-ports.test.js | another inventory file that is a named pipe, a device or over 4 MiB is refused at once, and the refusals say why | `projects::tests::a_pipe_a_device_or_a_file_over_4_mib_is_refused_and_the_refusals_say_why` |
+| test/projects-ports.test.js | a default user with one inventory file opens the cluster as before: no projects folder, no other session | `worlds` (`tests/worlds.rs`); the start: the node rust-node-app |
+| test/projects-ports.test.js | otherInventories reads every other file as JSON, skips its own and the missing ones, and stops at the first it cannot read | `worlds` (`tests/worlds.rs`), `projects::tests::a_projects_folder_that_cannot_be_listed_stops_the_reading` |
+| test/projects-ports.test.js | usedPorts takes the integer ports of the kind from every other file and every other live session, the first place wins | `worlds` (`tests/worlds.rs`) |
+| test/projects-ports.test.js | usedPorts takes the integer ports of the port forwards of another live session too; portTaken says them, and every port while a file cannot be read | `worlds` (`tests/worlds.rs`) |
+| test/projects-ports.test.js | projectNames gives the default first when inventory.json exists, then the project files by name, whatever the project of the env | `ksp_base::projects`, tested in ksp-base |
+| test/projects-ports.test.js | projectNames with no project file, or with a projects folder that cannot be read | `ksp_base::projects`, tested in ksp-base |
+| test/projects-ports.test.js | isProjectFolder is true for the default and for a project that has a folder of its own, as liveSessions finds it | `ksp_base::projects`, tested in ksp-base |
+| test/projects-ports.test.js | init picks for the cluster sample the first ports from its own upward that no other file or live session uses | `worlds` (`tests/worlds.rs`) for the used ports, `replay::the_sample_of_init_is_that_of_node`; `ksproxy init`: the node rust-node-app |
+| test/projects-ports.test.js | without other files init writes the sample ports as before | `replay::the_sample_of_init_is_that_of_node`; `ksproxy init`: the node rust-node-app |
+| test/projects-secrets.test.js | a local target never opens on a folder that holds a file another inventory file names, and check says the same | `worlds` (`tests/worlds.rs`) for the files; the start: the node rust-node-app |
+| test/projects-secrets.test.js | the session of a local target records the files that every inventory file names, so a call can never reach them | `worlds` (`tests/worlds.rs`) for the files; the session: the node rust-node-app |
+| test/projects-secrets.test.js | another inventory file that cannot be read or is not JSON skips every local target of this start; check refuses the same way | `worlds` (`tests/worlds.rs`) for the problem; the start: the node rust-node-app |
+| test/projects-secrets.test.js | otherSecretFiles keeps what secretFiles of each kind gives for the other files, as absolute paths | `worlds` (`tests/worlds.rs`) |
+| test/projects-secrets.test.js | a secret file named only in projects/default.json is in everySecretFile, for the default and for a project | `worlds` (`tests/worlds.rs`), `projects::tests::a_secret_file_of_projects_default_json_is_kept_from_every_command` |
+| test/projects-secrets.test.js | the extra CA files of this inventory and of every other file are among the files that no local target may reach | `worlds` (`tests/worlds.rs`) |
+| test/projects-secrets.test.js | ksproxy check refuses a local folder that holds an extra CA file of this inventory or of another one | `worlds` (`tests/worlds.rs`) for the files; `ksproxy check`: the node rust-node-app |
+| test/portforward-projects.test.js | the files of the new servers and clusters of the port forwards of every other file are kept from local targets, used or not, also where the file is not valid | `worlds` (`tests/worlds.rs`) |
+| test/portforward-projects.test.js | the localPort and the tunnel port of the port forwards of another file are used ports (those of a live session: test/projects-ports.test.js) | `worlds` (`tests/worlds.rs`) |
+| test/portforward-projects.test.js | ksproxy check warns about each port forward that no target uses and that has no localPort, and decides as before | `replay` (the warnings of the section); `ksproxy check`: the node rust-node-app |

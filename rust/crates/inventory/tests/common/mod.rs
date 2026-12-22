@@ -1,6 +1,8 @@
 //! The stand-ins for the kinds, which give back what the kinds of Node answered (cases/make.mjs), and the outcome of an
 //! inventory in the words of the JavaScript.
 
+#![allow(dead_code)] // each test program uses a part of this
+
 use ksp_base::checks::{Checked, InventoryError};
 use ksp_base::traits::{
     Boxed, Decided, Kind, Kinds, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Secrets, Tool, TunnelWay, ValidateCtx,
@@ -31,7 +33,10 @@ impl Recorded {
         self.unknown.lock().unwrap_or_else(PoisonError::into_inner).clear();
         for call in calls.as_array().expect("the calls") {
             let text = |field: &str| call[field].as_str().expect("a text");
-            known.insert(key(text("k"), text("f"), text("a")), call.clone());
+            // As `url_check` does for half a surrogate pair.
+            let arguments = js::parse_lossy(text("a")).map(|a| js::stringify(&a));
+            let arguments = arguments.unwrap_or_else(|_| text("a").to_owned());
+            known.insert(key(text("k"), text("f"), &arguments), call.clone());
         }
     }
 
@@ -155,6 +160,10 @@ impl Kind for StandIn {
         if !self.has("ports") {
             return None;
         }
+        // Asked whether the kind has ports: no entry has none.
+        if entries.is_empty() {
+            return Some(Vec::new());
+        }
         let answer = self.ask("ports", json!([values(entries)])).unwrap_or_default();
         Some(
             answer["r"]
@@ -231,7 +240,11 @@ pub fn lines(path: &str) -> impl Iterator<Item = Value> {
     let lines = BufReader::new(flate2::read::MultiGzDecoder::new(file)).lines();
     lines.map(move |line| {
         let line = line.expect("a line").replace("@@HOME@@", &home);
-        js::parse(&line).expect("JSON")
+        // A line can hold what Node's kinds gave back for a text that is beyond the parser: it is given as null.
+        js::parse(&line).unwrap_or_else(|_| {
+            assert!(beyond_the_parser(&line), "a line that is no JSON: {line:.300}");
+            Value::Null
+        })
     })
 }
 
@@ -326,7 +339,12 @@ pub fn url_check(urls: &Value) -> impl Fn(&Value, &str) -> Checked<String> + use
         .as_array()
         .into_iter()
         .flatten()
-        .map(|line| (line["a"].as_str().unwrap_or_default().to_owned(), line.clone()))
+        .map(|line| {
+            // Half a surrogate pair, which Node asked about, is U+FFFD where Rust reads it (`js::parse_lossy`).
+            let asked = line["a"].as_str().unwrap_or_default();
+            let asked = js::parse_lossy(asked).map(|asked| js::stringify(&asked));
+            (asked.unwrap_or_default(), line.clone())
+        })
         .collect();
     move |value, at| {
         let asked = js::stringify(&json!([value, at]));
@@ -338,4 +356,20 @@ pub fn url_check(urls: &Value) -> impl Fn(&Value, &str) -> Checked<String> + use
             None => Err(InventoryError(line["e"].as_str().unwrap_or_default().to_owned())),
         }
     }
+}
+
+/// What Node takes and `js::parse` refuses (DIFFERENCES.md): a number that no f64 holds, 128 levels, half a surrogate.
+pub fn beyond_the_parser(text: &str) -> bool {
+    let (mut depth, mut deepest) = (0_i32, 0_i32);
+    for c in text.chars() {
+        match c {
+            '[' | '{' => depth += 1,
+            ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        deepest = deepest.max(depth);
+    }
+    let huge = |word: &str| word.parse::<f64>().is_ok_and(f64::is_infinite);
+    let number = |c: char| !(c.is_ascii_digit() || "+-.eE".contains(c));
+    deepest >= 128 || text.split(number).any(huge) || text.contains("\\ud8")
 }

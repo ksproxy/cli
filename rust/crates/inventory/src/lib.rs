@@ -3,5 +3,6 @@
 
 pub mod inventory;
 pub mod portforward;
+pub mod projects;
 pub mod raw_inventory;
 pub mod select;
