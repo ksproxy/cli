@@ -100,3 +100,4 @@ Measured with `-C instrument-coverage` over the tests of ksp-base, run as root a
 | answers.rs, traits.rs | the text of a failed answer check; a count of a kind of its own, which the parts bring |
 | review of file_limits | the path that a URL parser makes of a `file:` word | `file_limits::a_file_url_is_read_as_the_parser_of_node_reads_it` |
 | the pilot of the next wave | a target without a folder | `local_folder::a_target_without_a_folder_has_a_folder_problem` |
+| test/trust.test.js | readLimitedFile: regular files, the limit, a named pipe, a device, the pipe of a process substitution (the case with a test double of fs is not ported) | `trust::only_a_regular_file_is_read_and_only_up_to_the_limit`, `trust::a_pipe_of_a_process_substitution_is_read_when_pipes_are_allowed` |

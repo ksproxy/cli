@@ -1047,9 +1047,11 @@ mod tests {
         ] {
             assert_eq!(found.map(|kind| kind.names().key), Some("echo"));
         }
-        assert!(kinds().by_flag("ssh").is_none());
-        assert_eq!(kinds().by_cli_name("ssh").map(cli_name), Some("ssh"));
-        assert_eq!((list.flagged().count(), kinds().flagged().count()), (1, 0));
+        assert_eq!(kinds().by_flag("kube").map(|kind| kind.names().key), Some("kubernetes"));
+        assert!(kinds().by_flag("sqlite").is_none());
+        // A kind without a flag is named on the command line by its key.
+        assert_eq!(kinds().by_cli_name("sqlite").map(cli_name), Some("sqlite"));
+        assert_eq!((list.flagged().count(), kinds().flagged().count()), (1, 12));
         assert!(list.secret_files_of(&object(json!({"echo": [{}, 1]}))).is_empty());
         for (allow, count) in [
             (json!("any"), "everything allowed"),
