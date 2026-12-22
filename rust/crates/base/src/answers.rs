@@ -404,6 +404,7 @@ mod tests {
         "session.js clearSession",
     ];
 
+    // A reminder and no proof: the name is looked for anywhere in the file, in a comment too.
     #[test]
     fn every_recorded_function_of_a_ported_module_is_compared() {
         let report =

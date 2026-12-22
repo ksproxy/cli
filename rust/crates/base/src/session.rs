@@ -43,7 +43,7 @@ pub fn parse_lstart(text: &str) -> Option<i64> {
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
     // "Fri Nov 20 10:15:30 2026"
-    let words: Vec<&str> = text.split_whitespace().collect();
+    let words: Vec<&str> = text.split_ascii_whitespace().collect();
     let &[_, month, day, time, year] = words.as_slice() else {
         return None;
     };

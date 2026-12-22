@@ -378,7 +378,7 @@ fn ps(args: &[&str]) -> Option<String> {
 // The process group and the state of a process.
 fn row(pid: i32) -> Option<(i32, String)> {
     let out = ps(&["-o", "pgid=", "-o", "stat=", "-p", &pid.to_string()])?;
-    let mut words = out.split_whitespace();
+    let mut words = out.split_ascii_whitespace();
     Some((words.next()?.parse().ok()?, words.next().unwrap_or_default().to_owned()))
 }
 
@@ -432,7 +432,7 @@ fn helpers_of(pid: i32, record: &Value) -> Vec<String> {
     }
     let out = ps(&["-A", "-o", "pid=", "-o", "pgid=", "-o", "stat=", "-o", "comm="]).unwrap_or_default();
     let member = |line: &str| {
-        let mut words = line.split_whitespace();
+        let mut words = line.split_ascii_whitespace();
         let (member, group, stat) = (words.next()?, words.next()?, words.next()?);
         let name = words.collect::<Vec<_>>().join(" ");
         (group.parse() == Ok(pid) && !ended(stat))

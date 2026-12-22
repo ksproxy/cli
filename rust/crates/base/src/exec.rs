@@ -277,7 +277,7 @@ fn list_programs(ps: &str) -> Option<Vec<Row>> {
     let rows: Vec<Row> = text
         .lines()
         .filter_map(|line| {
-            let mut words = line.split_whitespace();
+            let mut words = line.split_ascii_whitespace();
             let (pid, parent) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?);
             let start = session::parse_lstart(&words.collect::<Vec<_>>().join(" ")).map_or(f64::NAN, |ms| ms as f64);
             Some(Row { pid, parent, start })

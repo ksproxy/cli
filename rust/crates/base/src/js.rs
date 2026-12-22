@@ -312,6 +312,9 @@ fn one_form(value: Value) -> Value {
 
 /// `JSON.stringify(value)`: numbers as JavaScript prints them, keys in its order. A `Value` is written with this only,
 /// never with `{}` or `to_string()`, which print numbers as Rust does.
+///
+/// It calls itself once for each level. What `parse` read has fewer than 128; a value that is built in Rust from data
+/// goes through `shared::too_deep` first.
 pub fn stringify(value: &Value) -> String {
     let mut out = String::new();
     write_json(&mut out, value, None);
