@@ -150,3 +150,55 @@ test('a file: word that is no URL is still read as a path', () => {
   assert.equal(offLimits(`file://[bad]${w.key}`, { from: w.proj, env: w.env }), 'state');
   assert.equal(offLimits('file://[bad]/etc/hostname', { from: w.proj, env: w.env }), null);
 });
+
+// A path that itself holds "=", "@", ":" or ",", which also separate the parts of a word.
+function separatorWords(w) {
+  const shop = path.join(w.base, '@shop');
+  fs.mkdirSync(shop);
+  const words = [
+    `${shop}/../st/session/private/web1.identityFile`,
+    `${shop}/../../../proc/meminfo`,
+  ];
+  for (const sign of ['@', ':', ',', '=']) {
+    const link = path.join(w.proj, `s${sign}l`);
+    fs.symlinkSync(w.folder, link);
+    words.push(`${link}/web1.identityFile`);
+  }
+  return words;
+}
+const decorated = (word) => [word, `k=${word}`, `@${word}`, `a:${word}`, `/etc/hostname,${word}`, `${word}:/etc/hostname`];
+const kubeArgs = (word) => ['create', 'configmap', 'x', '--from-env-file', word];
+const envFile = () => one('kubernetes', { name: 'k', kubeconfig: '/k', proxyPort: 18001, allow: ['create configmap * --from-env-file *'] });
+const everyWord = () => one('command', { name: 'c', program: 'cat', allow: ['*'] });
+
+test('a path that holds a separator is checked whole, and as a part of a word', () => {
+  const w = world();
+  for (const word of separatorWords(w).flatMap(decorated)) {
+    assert.equal(allowed('command', everyWord(), word, w.env), false, word);
+    assert.equal(allowed('kubernetes', envFile(), kubeArgs(word), w.env), false, word);
+  }
+});
+
+test('a state folder whose own path holds a separator is checked the same way', () => {
+  for (const sign of ['@', ':', ',', '=']) {
+    const base = fs.realpathSync(tempDir('ksp-'));
+    const state = path.join(base, `u${sign}example.com`, 'st');
+    const folder = path.join(state, 'session', 'private');
+    fs.mkdirSync(folder, { recursive: true });
+    const key = path.join(folder, 'web1.identityFile');
+    fs.writeFileSync(key, 'made-up\n');
+    const env = { ...process.env, KSPROXY_STATE_DIR: state, KSPROXY_CONFIG_DIR: path.join(base, 'cfg') };
+    for (const word of decorated(key)) {
+      assert.equal(allowed('command', everyWord(), word, env), false, word);
+      assert.equal(allowed('kubernetes', envFile(), kubeArgs(word), env), false, word);
+    }
+  }
+});
+
+test('a word of very many parts is checked in time', () => {
+  const w = world();
+  const started = Date.now();
+  offLimits(`${'a:'.repeat(4000)}${w.key}`, { from: w.proj, env: w.env, relative: true });
+  assert.equal(offLimits(`${'a:'.repeat(4000)}${w.key}`, { from: w.proj, env: w.env }), 'state');
+  assert.ok(Date.now() - started < 5000);
+});

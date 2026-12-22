@@ -233,24 +233,42 @@ function urlPaths(word) {
   });
 }
 
+// The most separators that one run of a word holds, and the most characters of a path that a program can open.
+const MAX_SPAN = 16;
+const MAX_PATH = 4096;
+
+// The ways a program may read a path out of word, whose "=", "@", ":" and "," may separate its parts or be part of a
+// name: the whole word, the rest of it after each separator, and each run from its start or a separator to a later one,
+// over at most MAX_SPAN separators, so that the runs grow with the word and not with its square.
+function readings(word) {
+  const cuts = [-1, ...[...word.matchAll(/[=@:,]/g)].map((found) => found.index), word.length];
+  const found = new Set();
+  for (let i = 0; i < cuts.length - 1; i += 1) {
+    const from = cuts[i] + 1;
+    found.add(word.slice(from));
+    for (let j = i + 1; j < cuts.length && j <= i + MAX_SPAN + 1; j += 1) found.add(word.slice(from, cuts[j]));
+  }
+  return [...found];
+}
+
 // What a word of a command reaches that no word may, unless a rule writes it: 'system', a path in SYSTEM_ROOTS; 'state',
 // a path into the root state folder of ksproxy, where the private files of keys and kubeconfigs stand while they are
-// open; else null. The word, each part of it after "=", "@", ":" or ",", and the path of each file: URL in it are looked
-// at: an absolute path, or one with a ".." part, from the folder from that the program runs in; with relative true every
-// other part as well. As written and as walk follows it. With parents true a folder that holds the state folder counts
-// as 'state' too, since a program may read a whole folder.
+// open; else null. Each of the readings of the word and the path of each file: URL in it are looked at: an absolute
+// path, or one with a ".." part, from the folder from that the program runs in; with relative true every other one as
+// well. As written and, up to MAX_PATH characters, as walk follows it. With parents true a folder that holds the state
+// folder counts as 'state' too, since a program may read a whole folder.
 export function offLimits(word, {
   from, env, relative = false, parents = false,
 }) {
   const root = rootStateDir(env);
   const state = [root, realish(root)].filter(Boolean);
   let found = null;
-  for (const part of [...word.split(/[=@:,]/), ...urlPaths(word)]) {
+  for (const part of [...readings(word), ...urlPaths(word)]) {
     if (part === '' || (!relative && !path.isAbsolute(part) && !part.split('/').includes('..'))) continue;
     const written = path.resolve(from, part);
-    const walked = walk(from, part);
+    const walked = part.length > MAX_PATH ? {} : walk(from, part);
     if (walked.system || inSystem(written)) return 'system';
-    const spellings = [written, realish(written), walked.real];
+    const spellings = [written, ...(part.length > MAX_PATH ? [] : [realish(written), walked.real])];
     if (spellings.some((spelling) => spelling !== null
       && state.some((dir) => isInside(spelling, dir) || (parents && isInside(dir, spelling))))) found = 'state';
   }

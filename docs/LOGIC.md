@@ -10043,11 +10043,11 @@ flowchart TD
     Q3 -->|"yes"| Q5["lookup of the reference: its error as it is,<br/>stopped once the signal fired, else place"]
 ```
 
-`offLimits` is for the gates of `command` and `kubernetes`: what a word, a part of it after `=`, `@`, `:` or `,`, or the path of a `file:` URL in it (`urlPaths`: as a URL parser gives it and as written, without the host) reaches. `system`: a path through `/proc`, `/dev/fd` or `/sys` (`inSystem`). `state`: a path into the state folder. `walk` follows a path one name at a time, each link before the names after it, so `..` is that of the folder the link leads to.
+`offLimits` is for the gates of `command` and `kubernetes`: what a word reaches in any of its `readings` (the whole word, the rest after each `=`, `@`, `:` or `,`, and each run from its start or one of them to a later one, since a name may hold them), or the path of a `file:` URL in it (`urlPaths`: as a URL parser gives it and as written, without the host) reaches. `system`: a path through `/proc`, `/dev/fd` or `/sys` (`inSystem`). `state`: a path into the state folder. `walk` follows a path one name at a time, each link before the names after it, so `..` is that of the folder the link leads to.
 
 ```mermaid
 flowchart TD
-    S1["offLimits of a word, from a folder"] --> S2["each part of it, and each path of urlPaths"]
+    S1["offLimits of a word, from a folder"] --> S2["each of its readings, and each path of urlPaths"]
     S2 --> S3{"absolute, with two dots, or relative asked for?"}
     S3 -->|"no"| S4["the next part"]
     S3 -->|"yes"| S5{"walk or the path as written in /proc, /dev/fd or /sys?"}
