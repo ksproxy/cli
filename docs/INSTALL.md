@@ -16,7 +16,7 @@ How to install ksproxy as one program file without Node.js, or with npm, and how
 curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 ```
 
-- **One file.** `ksproxy` holds its own Node.js (26.15.1) and needs no other. It is about 125 to 155 MB.
+- **One file.** `ksproxy` holds its own Node.js (26.15.1) and needs no other. It is about 150 to 160 MB, and about 45 to 50 MB to download. Program files start with version 0.25.0.
 - **What the line does.** It finds your system and processor, downloads the file of the newest release from GitHub, checks it against `SHA256SUMS`, and puts `ksproxy` in `~/.local/bin`.
 - **Another version or folder.** Set `KSPROXY_VERSION` or `KSPROXY_INSTALL_DIR` for `sh`, after the pipe:
 
@@ -35,8 +35,8 @@ curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 | System | Needs |
 |---|---|
 | macOS | 13.5 or later, Apple silicon or Intel |
-| Linux | glibc 2.28 or later, x86_64 or arm64, and the library `libatomic.so.1` |
-| Alpine and other musl Linux | not possible: use npm |
+| Linux | glibc 2.28 or later, x86_64 or arm64, and the libraries `libatomic.so.1`, `libstdc++.so.6` and `libgcc_s.so.1` |
+| Alpine and other musl Linux | not possible: use npm, with GNU coreutils (`apk add coreutils`) |
 | Windows | not possible: run the line inside WSL |
 
 - **Both ways** need `ssh`, and the client of a kind that you use, such as `kubectl` or `psql`.
@@ -47,10 +47,11 @@ curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 
 - **Update:** run the install line again, then stop `ksproxy start` and start it again.
 - **Remove:** delete `~/.local/bin/ksproxy`. Your inventory and `~/.ksproxy` stay.
+- **Your own folder:** if you set `KSPROXY_INSTALL_DIR`, set it again for an update, and delete the file there.
 - **Node.js fixes** reach the program file only with a new ksproxy release.
 
 > [!TIP]
-> After a move from npm, connect your agent again: `ksproxy mcp-template claude` prints a new line with the path of the program.
+> After a move from npm, connect your agent again. Run `npm uninstall -g @ksproxy/cli`, then `claude mcp remove ksproxy`, then the line that `ksproxy mcp-template claude` prints.
 
 ## With npm
 

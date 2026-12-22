@@ -25,7 +25,7 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 
 ## Install
 
-One program file, without Node.js:
+One program file, without Node.js (from version 0.25.0):
 
 ```
 curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
