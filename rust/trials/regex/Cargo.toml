@@ -1,0 +1,21 @@
+[package]
+name = "ksproxy-regex-trial"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+regress = { version = "0.12", features = ["utf16"] }
+rquickjs = { version = "0.15", optional = true }
+
+[features]
+# Only with regress changed by tools/regress-0.12.0.patch, see RESULT.md.
+steps = []
+# Asks QuickJS in place of regress, for the comparison of engines.
+quickjs = ["dep:rquickjs"]
+
+[profile.release]
+debug = 1
+
+# Alone, not part of a workspace above it.
+[workspace]

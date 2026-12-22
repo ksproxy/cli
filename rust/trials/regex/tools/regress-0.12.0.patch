@@ -1,0 +1,447 @@
+diff --git a/src/api.rs b/src/api.rs
+index c8815c7..cfcc320 100644
+--- a/src/api.rs
++++ b/src/api.rs
+@@ -533,6 +533,20 @@ impl Regex {
+         )
+     }
+ 
++    /// Searches UCS-2 text for the first match, with at most `steps` steps (a multiple of 4096) and not after `until`.
++    /// Err when a limit was reached before the answer was known.
++    #[cfg(feature = "utf16")]
++    pub fn find_ucs2_within(
++        &self,
++        text: &[u16],
++        steps: u64,
++        until: Option<std::time::Instant>,
++    ) -> Result<Option<Match>, ()> {
++        let input = Ucs2Input::new(text, self.cr.flags.unicode);
++        super::classicalbacktrack::BacktrackExecutor::new(input, MatchAttempter::new(&self.cr, input.left_end()))
++            .first(super::classicalbacktrack::Limits { steps, until, reached: false })
++    }
++
+     /// Replaces the first match of the regex in `text` with the replacement string.
+     ///
+     /// The replacement string may contain capture group references in the form `$1`, `$2`, etc.,
+diff --git a/src/classicalbacktrack.rs b/src/classicalbacktrack.rs
+index d1e4d26..3852d22 100644
+--- a/src/classicalbacktrack.rs
++++ b/src/classicalbacktrack.rs
+@@ -73,6 +73,32 @@ pub(crate) struct MatchAttempter<'a, Input: InputIndexer> {
+     re: &'a CompiledRegex,
+     bts: Vec<BacktrackInsn<Input>>,
+     s: State<Input::Position>,
++    /// What is left of the steps of one search, and when it must end.
++    pub(crate) limits: Limits,
++}
++
++/// The limits of one search. Once one is reached, every attempt gives up at once, and `reached` says so.
++#[derive(Debug, Clone, Copy)]
++pub(crate) struct Limits {
++    pub steps: u64,
++    pub until: Option<std::time::Instant>,
++    pub reached: bool,
++}
++
++impl Limits {
++    pub(crate) const NONE: Limits = Limits { steps: u64::MAX, until: None, reached: false };
++
++    #[inline(always)]
++    fn step(&mut self) -> bool {
++        self.steps = self.steps.wrapping_sub(1);
++        if self.steps & 0xfff == 0 { self.look() } else { !self.reached }
++    }
++
++    #[cold]
++    fn look(&mut self) -> bool {
++        self.reached |= self.steps == 0 || self.until.is_some_and(|at| std::time::Instant::now() >= at);
++        !self.reached
++    }
+ }
+ 
+ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
+@@ -84,6 +110,7 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
+                 loops: vec![LoopData::new(entry); re.loops as usize],
+                 groups: vec![GroupData::new(); re.groups as usize],
+             },
++            limits: Limits::NONE,
+         }
+     }
+ 
+@@ -643,6 +670,10 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
+         // to.
+         #[allow(clippy::never_loop)]
+         'nextinsn: loop {
++            if !self.limits.step() {
++                self.bts.truncate(1);
++                return None;
++            }
+             'backtrack: loop {
+                 // Helper macro to either increment ip and go to the next insn, or backtrack.
+                 macro_rules! next_or_bt {
+@@ -824,6 +855,11 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
+ 
+                     &Insn::EndCaptureGroup(cg_idx) => {
+                         let cg = self.s.groups.mat(cg_idx as usize);
++                        // Backtracking into the group must open it again, for a back reference inside it.
++                        self.bts.push(BacktrackInsn::SetCaptureGroup {
++                            id: cg_idx,
++                            data: *cg,
++                        });
+                         if Dir::FORWARD {
+                             debug_assert!(
+                                 cg.start_matched(),
+@@ -925,7 +961,13 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
+ 
+                     Insn::EnterLoop(fields) => {
+                         // Entering a loop, not re-entering it.
+-                        self.s.loops.mat(fields.loop_id as usize).iters = 0;
++                        // Backtracking may go back into an earlier entry of the same loop.
++                        let loop_data = self.s.loops.mat(fields.loop_id as usize);
++                        self.bts.push(BacktrackInsn::SetLoopData {
++                            id: fields.loop_id,
++                            data: *loop_data,
++                        });
++                        loop_data.iters = 0;
+                         match self.run_loop(fields, pos, ip) {
+                             Some(next_ip) => {
+                                 ip = next_ip;
+@@ -1010,6 +1052,14 @@ impl<'r, Input: InputIndexer> BacktrackExecutor<'r, Input> {
+     pub(crate) fn new(input: Input, matcher: MatchAttempter<'r, Input>) -> Self {
+         Self { input, matcher }
+     }
++
++    /// The first match, or Err when the search reached a limit first.
++    pub(crate) fn first(mut self, limits: Limits) -> Result<Option<Match>, ()> {
++        self.matcher.limits = limits;
++        let start = self.input.left_end();
++        let found = exec::MatchProducer::next_match(&mut self, start, &mut None);
++        if self.matcher.limits.reached { Err(()) } else { Ok(found) }
++    }
+ }
+ 
+ impl<Input: InputIndexer> BacktrackExecutor<'_, Input> {
+@@ -1086,6 +1136,9 @@ impl<Input: InputIndexer> BacktrackExecutor<'_, Input> {
+                 }
+                 return Some(self.successful_match(pos, end));
+             }
++            if self.matcher.limits.reached {
++                return None;
++            }
+             // Didn't find it at this position, try the next one.
+             pos = inp.next_right_pos(pos)?;
+         }
+diff --git a/src/optimizer.rs b/src/optimizer.rs
+index ced6a86..7046a46 100644
+--- a/src/optimizer.rs
++++ b/src/optimizer.rs
+@@ -209,8 +209,15 @@ fn contains_capture_groups(node: &Node) -> bool {
+ 
+ // If a node can never match, replace it with an always fails node.
+ fn propagate_early_fails(n: &mut Node, _w: &Walk) -> PassAction {
++    // The cheap question first: the search for groups at every node takes quadratic time on many alternatives.
++    let may_fail = match n {
++        Node::Cat(nodes) => nodes.iter().any(Node::match_always_fails),
++        Node::Alt(left, right) => left.match_always_fails() || right.match_always_fails(),
++        Node::Loop { loopee, .. } => loopee.match_always_fails(),
++        _ => false,
++    };
+     // Don't optimize nodes containing capture groups to preserve user-visible group numbers
+-    if contains_capture_groups(n) {
++    if !may_fail || contains_capture_groups(n) {
+         return PassAction::Keep;
+     }
+ 
+diff --git a/src/parse.rs b/src/parse.rs
+index 40e1701..59e26eb 100644
+--- a/src/parse.rs
++++ b/src/parse.rs
+@@ -74,7 +74,7 @@ impl ClassSet {
+ 
+     fn node(self, icase: bool, negate_set: bool) -> ir::Node {
+         let codepoints = if icase {
+-            unicode::add_icase_code_points(self.codepoints)
++            unicode::add_icase_code_points(self.codepoints, true)
+         } else {
+             self.codepoints
+         };
+@@ -339,11 +339,11 @@ fn codepoints_from_class(ct: CharacterClassType, positive: bool) -> CodePointSet
+ 
+ /// \return a Bracket for a given character escape (positive or negative).
+ /// For icase mode, we expand the positive set first, then invert if needed.
+-fn make_bracket_class(ct: CharacterClassType, positive: bool, icase: bool) -> ir::Node {
++fn make_bracket_class(ct: CharacterClassType, positive: bool, icase: bool, unicode: bool) -> ir::Node {
+     // Get the positive (non-inverted) set, perform any icase expansion, then maybe invert.
+     let mut cps = codepoints_from_class_positive(ct);
+     if icase {
+-        cps = unicode::add_icase_code_points(cps);
++        cps = unicode::add_icase_code_points(cps, unicode);
+     }
+     if !positive {
+         cps = cps.inverted();
+@@ -567,6 +567,7 @@ where
+                                 invert: false,
+                                 unicode_icase: self.flags.unicode && self.flags.icase,
+                             });
++                            quantifier_allowed = false;
+                         }
+                         // Term :: Assertion :: \B
+                         'B' => {
+@@ -575,6 +576,7 @@ where
+                                 invert: true,
+                                 unicode_icase: self.flags.unicode && self.flags.icase,
+                             });
++                            quantifier_allowed = false;
+                         }
+                         // Term :: Atom :: \ AtomEscape :: CharacterEscape :: c AsciiLetter
+                         // Term :: ExtendedAtom :: \ [lookahead = c]
+@@ -651,7 +653,7 @@ where
+                         // Capturing group.
+                         self.consume('(');
+                         let group = self.group_count;
+-                        if self.group_count as usize >= MAX_CAPTURE_GROUPS {
++                        if self.group_count as usize >= MAX_CAPTURE_GROUPS - 2 {
+                             return error("Capture group count limit exceeded");
+                         }
+                         self.group_count += 1;
+@@ -847,7 +849,7 @@ where
+                 Some(']') => {
+                     self.consume(']');
+                     if self.flags.icase {
+-                        result.cps = unicode::add_icase_code_points(result.cps);
++                        result.cps = unicode::add_icase_code_points(result.cps, self.flags.unicode);
+                     }
+                     return Ok(ir::Node::Bracket(result));
+                 }
+@@ -1010,6 +1012,8 @@ where
+                             PropertyEscapeKind::StringSet(_) => error("Invalid property escape"),
+                         }
+                     }
++                    // With a named group anywhere, \k is no escape of a class.
++                    'k' if !self.named_group_indices.is_empty() => error("Invalid escape"),
+                     // ClassEscape :: CharacterEscape
+                     _ => {
+                         let cc = self.consume_character_escape()?;
+@@ -1535,7 +1539,7 @@ where
+             }
+             // CharacterEscape :: RegExpUnicodeEscapeSequence
+             'u' => {
+-                if let Some(c) = self.try_escape_unicode_sequence() {
++                if let Some(c) = self.try_escape_unicode_sequence(self.flags.unicode) {
+                     Ok(c)
+                 } else if !self.flags.unicode {
+                     // CharacterEscape :: IdentityEscape :: SourceCharacterIdentityEscape
+@@ -1599,6 +1603,7 @@ where
+                     CharacterClassType::Digits,
+                     c == 'd' as u32,
+                     self.flags.icase,
++                    self.flags.unicode,
+                 ))
+             }
+ 
+@@ -1608,6 +1613,7 @@ where
+                     CharacterClassType::Spaces,
+                     c == 's' as u32,
+                     self.flags.icase,
++                    self.flags.unicode,
+                 ))
+             }
+ 
+@@ -1617,6 +1623,7 @@ where
+                     CharacterClassType::Words,
+                     c == 'w' as u32,
+                     self.flags.icase,
++                    self.flags.unicode,
+                 ))
+             }
+ 
+@@ -1634,9 +1641,9 @@ where
+                             // For \P (inverted): complement before expansion so that case
+                             // variants of the complement are included (existential quantifier).
+                             if negate {
+-                                cps = unicode::add_icase_code_points(cps.inverted());
++                                cps = unicode::add_icase_code_points(cps.inverted(), true);
+                             } else {
+-                                cps = unicode::add_icase_code_points(cps);
++                                cps = unicode::add_icase_code_points(cps, true);
+                             }
+                             Ok(ir::Node::Bracket(BracketContents { invert: false, cps }))
+                         } else {
+@@ -1720,14 +1727,11 @@ where
+                         let backrefs =
+                             group_indices
+                                 .iter()
+-                                .rev()
+                                 .map(|group_index| ir::Node::BackRef {
+                                     group: *group_index + 1,
+                                     icase,
+                                 });
+-                        backrefs
+-                            .reduce(|right, left| ir::Node::Alt(Box::new(left), Box::new(right)))
+-                            .unwrap()
++                        make_cat(backrefs.collect())
+                     }
+                 };
+                 Ok(node)
+@@ -1747,11 +1751,11 @@ where
+     }
+ 
+     #[allow(clippy::branches_sharing_code)]
+-    fn try_escape_unicode_sequence(&mut self) -> Option<u32> {
++    fn try_escape_unicode_sequence(&mut self, unicode: bool) -> Option<u32> {
+         let mut orig_input = self.input.clone();
+ 
+         // Support \u{X..X} (Unicode CodePoint)
+-        if self.try_consume('{') {
++        if unicode && self.try_consume('{') {
+             let mut s = String::new();
+             loop {
+                 match self.next().and_then(char::from_u32) {
+@@ -1793,7 +1797,7 @@ where
+             }
+             match u16::from_str_radix(&s, 16) {
+                 Ok(u) => {
+-                    if (0xD800..=0xDBFF).contains(&u) {
++                    if unicode && (0xD800..=0xDBFF).contains(&u) {
+                         // Found a high surrogate. Try to parse a low surrogate next
+                         // to see if we can rebuild the original `char`
+ 
+@@ -1836,6 +1840,17 @@ where
+         }
+     }
+ 
++    /// The next character of a name, which is read by code point also when the pattern comes in as UTF-16 units.
++    fn next_of_name(&mut self) -> Option<char> {
++        let c = self.next()?;
++        if (0xD800..=0xDBFF).contains(&c)
++            && let Some(low) = self.input.next_if(|c| (0xDC00..=0xDFFF).contains(c))
++        {
++            return char::from_u32(0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00));
++        }
++        char::from_u32(c)
++    }
++
+     fn try_consume_named_capture_group_name(&mut self) -> Option<String> {
+         if !self.try_consume('<') {
+             return None;
+@@ -1844,9 +1859,9 @@ where
+         let orig_input = self.input.clone();
+         let mut group_name = String::new();
+ 
+-        if let Some(mut c) = self.next().and_then(char::from_u32) {
++        if let Some(mut c) = self.next_of_name() {
+             if c == '\\' && self.try_consume('u') {
+-                if let Some(escaped) = self.try_escape_unicode_sequence().and_then(char::from_u32) {
++                if let Some(escaped) = self.try_escape_unicode_sequence(true).and_then(char::from_u32) {
+                     c = escaped;
+                 } else {
+                     self.input = orig_input;
+@@ -1866,10 +1881,10 @@ where
+         }
+ 
+         loop {
+-            if let Some(mut c) = self.next().and_then(char::from_u32) {
++            if let Some(mut c) = self.next_of_name() {
+                 if c == '\\' && self.try_consume('u') {
+                     if let Some(escaped) =
+-                        self.try_escape_unicode_sequence().and_then(char::from_u32)
++                        self.try_escape_unicode_sequence(true).and_then(char::from_u32)
+                     {
+                         c = escaped;
+                     } else {
+diff --git a/src/types.rs b/src/types.rs
+index 205035a..895ce59 100644
+--- a/src/types.rs
++++ b/src/types.rs
+@@ -20,7 +20,7 @@ pub type LoopID = u16;
+ 
+ /// The maximum nesting depth of groups, lookarounds, and nested classes.
+ /// This bounds parser recursion to prevent a stack overflow on adversarial input.
+-pub const MAX_NESTING_DEPTH: u32 = 256;
++pub const MAX_NESTING_DEPTH: u32 = 20000;
+ 
+ #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+ pub enum CharacterClassType {
+diff --git a/src/unicode.rs b/src/unicode.rs
+index 6d8a6bd..3558d33 100644
+--- a/src/unicode.rs
++++ b/src/unicode.rs
+@@ -126,6 +126,14 @@ impl FoldRange {
+         self.transformed_from().contains(cu)
+     }
+ 
++    /// Canonicalize without the flag u: a character that is not ASCII never becomes one that is.
++    fn apply_uppercase(&self, cu: u32) -> u32 {
++        let to = self.apply(cu);
++        // Nor does one change whose uppercase is more than one character, such as U+1F80.
++        let several = char::from_u32(cu).is_some_and(|c| c.to_uppercase().count() != 1);
++        if (cu >= 128 && to < 128) || several { cu } else { to }
++    }
++
+     fn apply(&self, cu: u32) -> u32 {
+         debug_assert!(self.can_apply(cu), "Cannot apply to this code point");
+         let offset = cu - self.first();
+@@ -185,7 +193,7 @@ fn uppercase(cu: u32) -> u32 {
+         } else {
+             TO_UPPERCASE.get(index).expect("Invalid index")
+         };
+-        fr.apply(cu)
++        fr.apply_uppercase(cu)
+     } else {
+         cu
+     }
+@@ -311,7 +319,7 @@ pub(crate) fn unfold_uppercase_char(c: u32) -> Vec<u32> {
+             continue;
+         }
+         for cp in tr.transformed_from().codepoints() {
+-            let tcp = tr.apply(cp);
++            let tcp = tr.apply_uppercase(cp);
+             if tcp == fcp {
+                 res.push(cp);
+             }
+@@ -335,7 +343,11 @@ pub(crate) fn expand_code_point(c: u32, icase: bool, unicode: bool) -> Vec<u32>
+ }
+ 
+ // Fold every character in \p input, then find all the prefolds.
+-pub fn add_icase_code_points(mut input: CodePointSet) -> CodePointSet {
++/// Without the flag u, case is that of toUpperCase, not that of the simple case folding.
++pub fn add_icase_code_points(mut input: CodePointSet, unicode: bool) -> CodePointSet {
++    if !unicode {
++        return add_uppercase_code_points(input);
++    }
+     let mut folded = input.clone();
+     for iv in input.intervals() {
+         fold_interval(*iv, &mut folded)
+@@ -349,6 +361,23 @@ pub fn add_icase_code_points(mut input: CodePointSet) -> CodePointSet {
+     input
+ }
+ 
++fn add_uppercase_code_points(input: CodePointSet) -> CodePointSet {
++    let sources = || TO_UPPERCASE.iter().flat_map(|tr| tr.transformed_from().codepoints().map(move |cp| (cp, tr.apply_uppercase(cp))));
++    let mut upper = input.clone();
++    for (cp, to) in sources() {
++        if input.contains(cp) {
++            upper.add_one(to);
++        }
++    }
++    let mut result = upper.clone();
++    for (cp, to) in sources() {
++        if upper.contains(to) {
++            result.add_one(cp);
++        }
++    }
++    result
++}
++
+ pub(crate) enum PropertyEscapeKind {
+     CharacterClass(&'static [Interval]),
+     StringSet(&'static [&'static [u32]]),
+@@ -549,7 +578,7 @@ mod tests {
+                 }
+                 let mut input = CodePointSet::new();
+                 input.add(Interval { first, last });
+-                let folded = add_icase_code_points(input);
++                let folded = add_icase_code_points(input, true);
+                 assert_eq!(folded, expected);
+                 from = last;
+             }

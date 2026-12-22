@@ -1,0 +1,16 @@
+get (pods|svc
+get pods|svc)
+tail /var/log/[a-z
+*.log
+ls **
+[z-a]+
+tail -n \d{4,1}
+(?i)select .*
+(?P<name>web1)
+C:\logs\
+(?<y>a)(?<y>b)
+(?<y>a)\k<z>
+\b+x
+(?<1a>x)
+a{1}{2}
+(?>a)
