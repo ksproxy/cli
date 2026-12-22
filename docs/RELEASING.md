@@ -64,13 +64,15 @@ Every `uses:` in the workflows is pinned to a full commit SHA. Look the tag up a
 
 | Action | Tag | Commit SHA |
 |---|---|---|
+| `actions/upload-artifact` | v7.0.2 | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
+| `actions/download-artifact` | v8.0.2 | `9000827ccba6bdab643e8b6fd33ac0654aef8333` |
 | `actions/checkout` | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
 | `actions/setup-node` | v7.1.0 | `949feb2413d6458794dcd2491c4babbbce0c15c1` |
 | `actions/configure-pages` | v6.0.0 | `45bfe0192ca1faeb007ade9deae92b16b8254a0d` |
 | `actions/upload-pages-artifact` | v5.0.0 | `fc324d3547104276b827a68afc52ff2a11cc49c9` |
 | `actions/deploy-pages` | v5.0.1 | `368f82528645a54fb793d4d04e342629a3f51346` |
 
-Resolved from the public GitHub API on 2026-11-20 (latest release of each action; all tags pointed directly at commits).
+Resolved from the public GitHub API on 2026-11-20 (latest release of each action; all tags pointed directly at commits). The two artifact actions were read from the releases pages of their repositories on 2026-12-22.
 
 ## Why the workflows look the way they do
 
@@ -98,7 +100,7 @@ The workflow files carry no comments; the reasoning is here.
 
 Builds the program file of each platform and tries it (`scripts/build-binary.mjs`, `scripts/test-binary.mjs`).
 
-- Starts on a push to the branch `binaries`, and by `workflow_call`.
+- Starts on a push to the branch `binaries`, and by `workflow_call` from `release.yml`. Each runner keeps its packed file as an artifact, only after it was tried.
 - One runner for each file, as the program holds compiled code of its own platform: `macos-15` (Apple silicon), `macos-15-intel` (Intel; GitHub retires it in November 2027), `ubuntu-24.04` and `ubuntu-24.04-arm`. `fail-fast` is off, so one platform that fails does not hide the others.
 - Node inside the file is the version that `scripts/build-binary.mjs` names (26.15.1), downloaded from nodejs.org and checked against its `SHASUMS256.txt`. The runner's Node 24 only runs the scripts.
 - `npm ci --ignore-scripts` installs `esbuild` at the version and hash of `package-lock.json`. Its install script is not needed.
@@ -112,6 +114,9 @@ Builds the program file of each platform and tries it (`scripts/build-binary.mjs
 - The job holds `contents: write` (to create the GitHub release) and `id-token: write` (so npm can exchange the workflow's OIDC identity for a short-lived publish credential; this is what Trusted Publishing and provenance need).
 - Trusted Publishing needs a recent npm, so the job installs `npm@latest` before publishing.
 - The tag must equal `v` plus the `package.json` version, so a mistyped tag cannot publish the wrong version.
+- The job `binaries` (`binaries.yml`) builds and tries the four program files first; `publish` needs it. A platform that fails therefore stops the release before npm or GitHub has anything.
+- `SHA256SUMS` names each of the four files, so a file that did not arrive stops the job before the publish.
+- The files and `SHA256SUMS` go up with the GitHub release. When the release exists already, as after a run that stopped half way, `gh release upload --clobber` puts them there again; a new build does not give the same bytes, so all five are replaced together.
 - Tests run before publishing. `npm publish --provenance --access public` attaches a provenance statement linking the package to this workflow run.
 - `gh release create` uses `GH_TOKEN` from `github.token`, with `--verify-tag` and generated notes.
 

@@ -9,7 +9,11 @@ permissions:
   contents: read
 
 jobs:
+  binaries:
+    uses: ./.github/workflows/binaries.yml
+
   publish:
+    needs: binaries
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -38,6 +42,16 @@ jobs:
           fi
       - name: Test
         run: npm test
+      - name: Fetch the program files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: ksproxy-*
+          path: dist
+          merge-multiple: true
+      - name: Sum the program files
+        run: |
+          cd dist
+          sha256sum ksproxy-darwin-arm64.tar.gz ksproxy-darwin-x64.tar.gz ksproxy-linux-x64.tar.gz ksproxy-linux-arm64.tar.gz > SHA256SUMS
       - name: Check whether this version is already on npm
         id: published
         run: |
@@ -57,8 +71,9 @@ jobs:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
+          files="dist/ksproxy-darwin-arm64.tar.gz dist/ksproxy-darwin-x64.tar.gz dist/ksproxy-linux-x64.tar.gz dist/ksproxy-linux-arm64.tar.gz dist/SHA256SUMS"
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            echo "release $TAG already exists"
+            gh release upload "$TAG" $files --repo "$REPO" --clobber
           else
-            gh release create "$TAG" --repo "$REPO" --verify-tag --title "$TAG" --generate-notes
+            gh release create "$TAG" $files --repo "$REPO" --verify-tag --title "$TAG" --generate-notes
           fi
