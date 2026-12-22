@@ -672,3 +672,42 @@ async fn a_long_output_of_a_timed_out_call_shows_its_end() {
         &got.text[got.text.len() - 80..]
     );
 }
+
+// In the view of every project a target without a name is `undefined`, as the template of the JavaScript writes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_view_lists_a_target_without_a_name_as_undefined() {
+    let world = World::new("view-nameless");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let say = |_: &str| {};
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    ctx.view = View {
+        prefix: Some("shop/".into()),
+        gone: None,
+    };
+    world.session(json!([{"kind": "fake"}]));
+    let got = call_tool("fake_exec", &json!({"target": "two", "command": "ls"}), &ctx).await;
+    assert_eq!(
+        got.text,
+        "unknown fake target \"shop/two\". Open targets: shop/undefined"
+    );
+}
+
+// A session edited so that the scrub fails: the call ran and is logged, and no output is shown.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_whose_output_cannot_be_scrubbed_says_what_ran_and_shows_nothing() {
+    let world = World::new("no-scrub-call");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    world.session(json!([fake("one"), null]));
+    world.output("out\n", "");
+    let got = call(
+        &world,
+        &kinds,
+        &link,
+        "fake_exec",
+        json!({"target": "one", "command": "ls"}),
+    )
+    .await;
+    let text = "exit code: 0\nthe output could not be shown".to_owned();
+    assert_eq!(got, Answer { text, is_error: true });
+    assert_eq!(events(&world)[1], ("call".to_owned(), "allowed".to_owned()));
+}
