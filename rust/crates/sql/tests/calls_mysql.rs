@@ -171,3 +171,19 @@ async fn a_call_that_is_dropped_ends_its_client_and_leaves_no_folder() {
     let run = kind.perform(&record, &decided, client.call_ctx(&secrets, &input, &opened));
     assert!(dropped(&client, run).await);
 }
+
+#[tokio::test]
+async fn the_doctor_check_gives_no_advice_after_a_stop() {
+    let (client, kind, secrets) = setup(MYSQL, "8.4.6");
+    let target = target(&kind, entry(json!({})));
+    let (opened, _) = open(&client, &kind, &target, &secrets).await;
+    client.put("err", "ERROR 1235: noop implementation\n");
+    client.put("sleep", "");
+    let check = kind.doctor(client.check_ctx(&secrets, &opened));
+    let stop = async {
+        client.sleeping().await;
+        client.stop_now();
+    };
+    let (check, ()) = tokio::join!(check, stop);
+    assert!(!check.ok && !check.detail.contains("TiDB takes"), "{}", check.detail);
+}

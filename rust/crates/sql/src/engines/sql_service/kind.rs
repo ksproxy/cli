@@ -518,7 +518,10 @@ impl<K: SqlKind> SqlService<K> {
         {
             return not_ok(failure.error, Some(failure.way_out));
         }
-        let password = password_of(&target, &inner.secrets).unwrap_or_default();
+        // Without the password the JavaScript throws here, which ksproxy doctor reports with this text.
+        let Some(password) = password_of(&target, &inner.secrets) else {
+            return not_ok("the check failed".to_owned(), None);
+        };
         let hidden = doctor::hidden_of(
             inner.secrets.values().map(String::as_str),
             &self.0.printed_forms(password),

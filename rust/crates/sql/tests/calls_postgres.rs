@@ -6,6 +6,7 @@ use ksp_sql::engines::sql_service::{NOT_HELD, SqlService};
 use ksp_sql::postgres::{self, Postgres};
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[path = "common/client.rs"]
 mod client;
@@ -309,4 +310,166 @@ async fn a_call_that_is_dropped_ends_its_client_and_leaves_no_folder() {
     let decided = kind.decide(&record, &input, &client.env);
     let run = kind.perform(&record, &decided, client.call_ctx(&secrets, &input, &opened));
     assert!(dropped(&client, run).await);
+}
+
+/// Sends the stop after a moment, and says how long the call took.
+async fn stopped_after<T>(client: &Client, call: impl std::future::Future<Output = T>) -> (T, Duration) {
+    let began = Instant::now();
+    let stop = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        client.stop_now();
+    };
+    let (done, ()) = tokio::join!(call, stop);
+    (done, began.elapsed())
+}
+
+#[tokio::test]
+async fn perform_keeps_the_time_limit_and_says_so() {
+    let (client, kind, secrets) = setup();
+    let target = target(&kind, entry(json!({})));
+    let (opened, record) = open(&client, &kind, &target, &secrets).await;
+    let input = Value::from("select 1");
+    let decided = kind.decide(&record, &input, &client.env);
+    client.put("sleep", "");
+    let mut ctx = client.call_ctx(&secrets, &input, &opened);
+    ctx.time_limit = Duration::from_millis(300);
+    let began = Instant::now();
+    let done = kind.perform(&record, &decided, ctx).await.expect("run");
+    assert!(done.timed_out, "the time limit is said");
+    assert!(
+        began.elapsed() < Duration::from_secs(5),
+        "the time limit of the call is the limit"
+    );
+    assert_eq!(
+        client.runs()[0]
+            .0
+            .iter()
+            .filter(|a| a.ends_with("statement_timeout = 150"))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn perform_ends_at_the_stop() {
+    let (client, kind, secrets) = setup();
+    let target = target(&kind, entry(json!({})));
+    let (opened, record) = open(&client, &kind, &target, &secrets).await;
+    let input = Value::from("select 1");
+    let decided = kind.decide(&record, &input, &client.env);
+    client.put("sleep", "");
+    let run = kind.perform(&record, &decided, client.call_ctx(&secrets, &input, &opened));
+    let (done, took) = stopped_after(&client, run).await;
+    assert!(done.is_ok() && took < Duration::from_secs(5), "{took:?}");
+}
+
+#[tokio::test]
+async fn perform_says_that_the_output_was_cut_off() {
+    let (client, kind, secrets) = setup();
+    let target = target(&kind, entry(json!({})));
+    let (opened, record) = open(&client, &kind, &target, &secrets).await;
+    let input = Value::from("select 1");
+    let decided = kind.decide(&record, &input, &client.env);
+    client.put("hold", "");
+    let done = kind
+        .perform(&record, &decided, client.call_ctx(&secrets, &input, &opened))
+        .await
+        .expect("run");
+    assert!(done.cut_off);
+}
+
+#[tokio::test]
+async fn perform_uses_what_open_learned_and_the_tunnel() {
+    let (client, kind, secrets) = setup();
+    client.put("refuse-options", "");
+    let target = target(&kind, entry(json!({"tls": "verify"})));
+    let tunnel: Arc<dyn ksp_base::traits::Tunnel> = Arc::new(Listening(None));
+    let mut ctx = client.open_ctx(&secrets);
+    ctx.tunnel = Some(tunnel.clone());
+    ctx.extra_ca_bundle = Some("/open/bundle.pem");
+    let mut opened = kind.open(&target, ctx).await.expect("open");
+    opened.tunnel = Some(tunnel);
+    let mut record = opened.target.clone();
+    record.insert("program".to_owned(), opened.extras["program"].clone());
+    client.runs();
+    let input = Value::from("select 1");
+    let decided = kind.decide(&record, &input, &client.env);
+    let done = kind
+        .perform(&record, &decided, client.call_ctx(&secrets, &input, &opened))
+        .await
+        .expect("run");
+    assert_eq!(done.exit_code, Some(0));
+    let runs = client.runs();
+    let (args, env) = &runs[0];
+    assert_eq!(env["PGSSLROOTCERT"], "/open/bundle.pem");
+    assert_eq!(
+        (env["PGHOSTADDR"].as_str(), after(args, "--port").as_str()),
+        ("127.0.0.1", "40001")
+    );
+    assert!(!env.contains_key("PGOPTIONS"), "the pooler refuses them");
+}
+
+#[tokio::test]
+async fn open_keeps_the_note_on_unused_options_after_its_warning() {
+    let (client, kind, _) = setup();
+    client.put("out", "version\nCrateDB 5.0.0\n(1 row)\n");
+    let secrets = Env::from([(
+        "DB_URL".to_owned(),
+        "postgres://u1:p4ss-word@db9.example.com/shop9?connect_timeout=5".to_owned(),
+    )]);
+    let entry_of_uri = json!({"uriEnv": "DB_URL", "host": null, "user": null, "database": null, "passwordEnv": null});
+    let target = target(&kind, entry(entry_of_uri));
+    let opened = kind.open(&target, client.open_ctx(&secrets)).await.expect("open");
+    assert_eq!(opened.notes, [NOT_HELD, "DB_URL: not used: connect_timeout"]);
+}
+
+#[tokio::test]
+async fn open_reads_no_text_of_a_client_that_ran_out_of_time() {
+    let (client, kind, secrets) = setup();
+    client.put("err", "certificate verify failed\n");
+    client.put("code", "2");
+    client.put("sleep", "");
+    let target = target(&kind, entry(json!({"tls": "verify"})));
+    let opened = kind
+        .open(&target, client.open_ctx(&secrets))
+        .await
+        .expect("open all the same");
+    assert!(!opened.extras.contains_key("server"));
+}
+
+#[tokio::test]
+async fn startup_options_are_refused_only_by_a_run_that_failed() {
+    let (client, kind, secrets) = setup();
+    client.put("err", "a warning: unsupported startup parameter is only a word here\n");
+    let target = target(&kind, entry(json!({})));
+    let opened = kind.open(&target, client.open_ctx(&secrets)).await.expect("open");
+    assert!(!opened.extras.contains_key("startupOptions"));
+    assert_eq!(client.runs().len(), 1);
+}
+
+#[tokio::test]
+async fn the_doctor_check_uses_the_bundle_that_open_kept() {
+    let (client, kind, secrets) = setup();
+    let target = target(&kind, entry(json!({"tls": "verify"})));
+    let mut ctx = client.open_ctx(&secrets);
+    ctx.extra_ca_bundle = Some("/open/bundle.pem");
+    let opened = kind.open(&target, ctx).await.expect("open");
+    client.runs();
+    let mut ctx = client.check_ctx(&secrets, &opened);
+    ctx.extra_ca_bundle = Some("/later/bundle.pem");
+    assert!(kind.doctor(ctx).await.ok);
+    assert_eq!(client.runs()[0].1["PGSSLROOTCERT"], "/open/bundle.pem");
+}
+
+/// Node throws here, so ksproxy doctor says that the check failed, whatever the client answered.
+#[tokio::test]
+async fn the_doctor_check_fails_without_the_password() {
+    let (client, kind, secrets) = setup();
+    let target = target(&kind, entry(json!({})));
+    let (opened, _) = open(&client, &kind, &target, &secrets).await;
+    let check = kind.doctor(client.check_ctx(&Env::new(), &opened)).await;
+    assert_eq!(
+        (check.ok, check.detail.as_str(), check.way_out),
+        (false, "the check failed", None)
+    );
 }

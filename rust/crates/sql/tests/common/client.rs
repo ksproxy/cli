@@ -53,7 +53,10 @@ d='{dir}'
 {{ echo RUN; for a in "$@"; do printf 'ARG %s\n' "$a"; done; env | sed 's/^/ENV /'; }} >> "$d/log"
 case "$*" in *--version*) cat "$d/version" 2>/dev/null; exit "$(cat "$d/version-code" 2>/dev/null || echo 0)";; esac
 if [ -e "$d/refuse-options" ] && [ -n "$PGOPTIONS" ]; then echo 'unsupported startup parameter: options' >&2; exit 2; fi
-[ -e "$d/sleep" ] && echo $$ > "$d/pid" && exec sleep 5
+# A run that hangs has said what it says before it does.
+[ -e "$d/sleep" ] && {{ cat "$d/err" >&2 2>/dev/null; echo $$ > "$d/pid"; exec sleep 8; }}
+# A program left behind that keeps the output open.
+[ -e "$d/hold" ] && sleep 4 &
 cat > "$d/input"
 cat "$d/out" 2>/dev/null
 cat "$d/err" >&2 2>/dev/null
