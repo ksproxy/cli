@@ -46,9 +46,11 @@ export async function waitFor(predicate, timeoutMs, what) {
 
 // Ports that are free now, for a test that must name a port before something binds it. They are taken below the
 // range from which the system gives a port to a listener that asks for any (port 0): the other test files run at the
-// same time and bind many such ports, and one of them could take a port between this check and its use.
+// same time and bind many such ports, and one of them could take a port between this check and its use. Each file that
+// runs at the same time has its own number from node --test, and with it a part of the range that no other one picks from.
 const PORT_FLOOR = 15000;
-const PORT_SPAN = 15000;
+const PORT_PARTS = 32;
+const PORT_SPAN = Math.floor(15000 / PORT_PARTS);
 
 function isFree(port) {
   return new Promise((resolve) => {
@@ -58,10 +60,11 @@ function isFree(port) {
   });
 }
 
-export async function freePorts(count) {
+export async function freePorts(count, worker = process.env.NODE_TEST_WORKER_ID) {
+  const floor = PORT_FLOOR + ((Number(worker) || 0) % PORT_PARTS) * PORT_SPAN;
   const ports = [];
   while (ports.length < count) {
-    const port = PORT_FLOOR + Math.floor(Math.random() * PORT_SPAN);
+    const port = floor + Math.floor(Math.random() * PORT_SPAN);
     if (!ports.includes(port) && await isFree(port)) ports.push(port);
   }
   return ports;
