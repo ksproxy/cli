@@ -91,7 +91,8 @@ impl Drop for Guard {
 
 /// An open target, as a call needs it. `secrets` holds credentials, so it has no `Debug`.
 pub struct OpenTarget {
-    /// The inventory target.
+    /// The record of the target, as `session.json` has it: it is decided on and given to `perform`. The inventory
+    /// target is in `opened`.
     pub target: Object,
     pub secrets: Env,
     pub opened: Arc<Opened>,
@@ -196,7 +197,8 @@ async fn perform_within(run: Run, signal: Stop) -> Outcome {
             input: &input,
             opened: &open.opened,
         };
-        kind.perform(&open.opened.target, &decided, ctx).await
+        // The record, not the inventory target, which is only in `opened`.
+        kind.perform(&open.target, &decided, ctx).await
     });
     let limit = async {
         tokio::time::sleep(time_limit).await;

@@ -153,6 +153,12 @@ async function brokerCase() {
   const secrets = some(0.8) ? { PASSWORD: pick(SECRET, SECRET, SHORT, LONG, ''), USER_NAME: 'user-name' } : {};
   if (some(0.3)) t.shown = ['USER_NAME'];
   if (some(0.3)) t.forms = [pick('Zm9vYmFy', `${SECRET}x`, 'é€', SHORT)];
+  t.mark = 'record';
+  // The inventory target of the opened entry is another object: nothing of a call may be read from it.
+  const inventory = {
+    kind: 'fakeb', name: t.name, mark: 'inventory', allow: some(0.5) ? 'any' : [], review: some(0.5), maxOutputKiB: 4096,
+    forms: ['line'], shown: ['PASSWORD'], dirs: [W],
+  };
   const out = chunks();
   const err = some(0.6) ? [] : chunks();
   const extras = {};
@@ -163,14 +169,14 @@ async function brokerCase() {
     ...(some(0.3) ? { httpStatus: pick(200, 404, 99, 600) } : {}),
   };
   const one = {
-    via: 'broker', session: session().text, out, err, secrets, extras, flags, target: JSON.stringify(t),
+    via: 'broker', session: session().text, out, err, secrets, extras, flags, target: JSON.stringify(t), inventory,
     open: some(0.9) ? 'open' : pick('none', 'connecting'),
     request: { kind: some(0.92) ? 'fakeb' : pick('fake', 'zzz'), name: some(0.9) ? t.name : 'none', input: some(0.93) ? command() : ODD(), timeoutSeconds: pick(1, 60) },
     review: review(),
   };
   one.request.origin = origin();
   extras.result = { ...flags, stdout: bytes(out).toString(), stderr: bytes(err).toString() };
-  const open = one.open === 'connecting' ? { connecting: true } : { target: t, secrets, opened: { target: t, extras } };
+  const open = one.open === 'connecting' ? { connecting: true } : { target: t, secrets, opened: { target: inventory, extras } };
   const calls = new Map(one.open === 'none' ? [] : [[`fakeb:${t.name}`, open]]);
   delete extras.result.httpStatus;
   if (flags.httpStatus !== undefined) extras.result.httpStatus = flags.httpStatus;

@@ -133,7 +133,7 @@ async fn broker(kinds: &Kinds, env: &Env, one: &Value) -> (String, bool) {
             target: target.clone(),
             secrets,
             opened: Arc::new(Opened {
-                target,
+                target: object(&one["inventory"]),
                 extras,
                 ..Opened::default()
             }),

@@ -24,7 +24,10 @@ const SECRET: &str = "S3cr3t-value-0123456789";
 struct Call {
     world: World,
     kinds: Kinds,
+    /// The record of the session, which `perform` gets.
     target: Value,
+    /// The inventory target of the opened target, when it is not the same.
+    inventory: Option<Value>,
     extras: Value,
     secrets: Vec<(&'static str, String)>,
     review: Reviewed,
@@ -41,6 +44,7 @@ impl Call {
             world: World::new(name),
             kinds: diff_kinds(),
             target: json!({"kind": "fakeb", "name": "db1", "description": "", "allow": "any"}),
+            inventory: None,
             extras: json!({"result": {"exitCode": 0, "stdout": "ok\n", "stderr": ""}}),
             secrets: vec![("PASSWORD", SECRET.to_owned())],
             review: refused("review not available"),
@@ -62,7 +66,10 @@ impl Call {
             target: target.clone(),
             secrets: self.secrets.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect(),
             opened: Arc::new(Opened {
-                target,
+                target: self
+                    .inventory
+                    .as_ref()
+                    .map_or_else(|| target.clone(), |i| i.as_object().unwrap().clone()),
                 extras: self.extras.as_object().unwrap().clone(),
                 held: Some(Arc::new(Learned::default())),
                 tunnel: self.tunnel.clone(),
@@ -436,4 +443,17 @@ async fn a_request_that_is_too_deep_to_be_written_again_is_a_failed_call() {
     let request = json!({"kind": "mcp", "name": "jira", "input": input, "timeoutSeconds": 1});
     let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
     assert_eq!(got.text, "REFUSED (mcp jira): the call failed inside the session");
+}
+
+// `perform` gets the record, as Node: it holds what `record` added, such as the protected files of sqlite, and every
+// limit and check of the call is that of the record.
+#[tokio::test(flavor = "multi_thread")]
+async fn perform_gets_the_record_and_not_the_inventory_target() {
+    let mut call = Call::new("record");
+    call.target["mark"] = "record".into();
+    call.inventory = Some(
+        json!({"kind": "fakeb", "name": "db1", "mark": "inventory", "allow": [], "maxOutputKiB": 4096,
+        "review": true, "forms": ["ok"]}),
+    );
+    assert_eq!(call.run(60).await.text, "exit code: 0\n--- stdout ---\nok\nrecord");
 }

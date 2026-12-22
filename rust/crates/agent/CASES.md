@@ -553,3 +553,9 @@ Line coverage is measured as `INTERFACES.md` says, read per line from `llvm-cov 
 ## Tests that wait for the package
 
 `tools_diff` and `mcp_diff` take `rulesVersion` out of Node's entries while `rules_id::rules_id` gives None. `all_projects`: direct_name_answers_as_node takes Node's answer for a shortened name while `sha256` fails. Both compare in full by themselves once the package is there.
+
+## Found in review
+
+| Case | Covered by |
+| --- | --- |
+| a brokered call: `perform` gets the record (`open.target`), not the inventory target of `opened`; so do the rules, the reviewer, the limits and the hidden forms | `tools_broker`: perform_gets_the_record_and_not_the_inventory_target; `tools_diff`, whose two targets differ |

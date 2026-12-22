@@ -170,7 +170,7 @@ impl Kind for Fake {
     }
     fn perform<'a>(
         &'a self,
-        _target: &'a Object,
+        target: &'a Object,
         _decided: &'a Decided,
         ctx: CallCtx<'a>,
     ) -> Boxed<'a, Result<Performed, String>> {
@@ -188,6 +188,11 @@ impl Kind for Fake {
         let mut result = extras.get("result").cloned().unwrap_or_default();
         if extras.contains_key("limits") {
             result = serde_json::json!({"exitCode": 0, "stdout": format!("{} {}", ctx.max_bytes, ctx.time_limit.as_secs()), "stderr": ""});
+        }
+        // What the object that `perform` got says, so that a test sees which one it was.
+        if let Some(mark) = target.get("mark").and_then(Value::as_str) {
+            let stdout = format!("{}{mark}", result["stdout"].as_str().unwrap_or_default());
+            result["stdout"] = stdout.into();
         }
         let text = |key: &str| result[key].as_str().unwrap_or_default().to_owned();
         let flag = |key: &str| result[key] == true;

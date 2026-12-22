@@ -50,5 +50,8 @@ export const fakeb = {
   hiddenNow: (opened) => list(opened.extras.now),
   shownSecrets: (target) => list(target.shown),
   refusedReason: (opened) => opened.extras.refused ?? null,
-  perform: async (target, decision, { opened }) => ({ ...opened.extras.result }),
+  // What the object that perform got says, so that a comparison sees which one it was.
+  perform: async (target, decision, { opened }) => ({
+    ...opened.extras.result, stdout: `${opened.extras.result.stdout}${typeof target.mark === 'string' ? target.mark : ''}`,
+  }),
 };
