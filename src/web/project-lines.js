@@ -164,9 +164,14 @@ function routePasswords(inventory, items) {
 // says are not set. own: start told that this project runs here; only then are source, date and set known.
 export function secretsLineOf(w, own, told) {
   const items = new Map();
-  const itemOf = (name) => {
-    if (!items.has(name)) items.set(name, { name, usedBy: [], told: null });
-    return items.get(name);
+  // forms: how the name is read, "env" for a variable of "from": "env", else "other".
+  const itemOf = (name, ref = null) => {
+    if (!items.has(name)) items.set(name, {
+      name, usedBy: [], told: null, forms: new Set(),
+    });
+    const item = items.get(name);
+    if (ref !== null) item.forms.add(ref.startsWith('env ') ? 'env' : 'other');
+    return item;
   };
   for (const item of w.items.values()) {
     if (item.target === null) continue;
@@ -176,19 +181,23 @@ export function secretsLineOf(w, own, told) {
     for (const ref of own.env.filter((one) => !(own.users ?? []).includes(one))) {
       // A source of credentials that names no variable (a file, a command of bash) is no secret by name.
       const name = typeof ref === 'string' ? secretNameOf(ref) : null;
-      if (name !== null) itemOf(name).usedBy.push({ kind: labelOf(item.kind), name: item.name });
+      if (name !== null) itemOf(name, ref).usedBy.push({ kind: labelOf(item.kind), name: item.name });
     }
   }
   const inventory = inventoryOf(w.project);
   if (inventory !== null) {
     for (const { name: ref, kind, by } of routePasswords(inventory, w.items.values())) {
       const name = secretNameOf(ref);
-      if (name !== null) itemOf(name).usedBy.push({ kind, name: by });
+      if (name !== null) itemOf(name, ref).usedBy.push({ kind, name: by });
     }
   }
   for (const one of told ?? []) itemOf(one.name).told = one;
-  const missing = new Set(w.tally.missing.values());
-  for (const name of missing) itemOf(name);
+  const missing = new Set();
+  for (const ref of w.tally.missing.values()) {
+    const name = secretNameOf(ref);
+    missing.add(name);
+    itemOf(name, ref);
+  }
   const stateOfSecret = (item) => {
     if (missing.has(item.name)) return SECRET_STATES.missing;
     if (!own) return null;
@@ -199,6 +208,8 @@ export function secretsLineOf(w, own, told) {
     known: own,
     items: [...items.values()].sort((a, b) => a.name.localeCompare(b.name)).map((item) => ({
       name: item.name,
+      // Only a variable of env: the store cannot give it.
+      ...(item.forms.size === 1 && item.forms.has('env') ? { env: true } : {}),
       source: item.told?.source ?? null,
       since: item.told?.since ?? null,
       state: stateOfSecret(item),

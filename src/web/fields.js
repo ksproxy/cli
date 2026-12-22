@@ -1,4 +1,4 @@
-import { DEFAULT_OUTPUT_KIB, isObject } from '../checks.js';
+import { DEFAULT_OUTPUT_KIB, SECRET_VARIABLE_RE, isObject } from '../checks.js';
 import { describeRule } from '../kinds/mcp/rules.js';
 import { FORWARD_KEY } from '../portforward.js';
 
@@ -68,6 +68,19 @@ function asParts(shown) {
   return withJson(rows, json);
 }
 
+// A source object as written: from, and the name of a secret or a variable. The path of a file and the args of bash
+// are hidden. In another object, such as credentials and its headers, each key stays and each text is hidden.
+const SOURCE_WORDS = ['secret', 'env', 'file', 'bash'];
+const isSource = (value) => isObject(value) && SOURCE_WORDS.includes(value.from);
+function sourcesJson(value, room, depth) {
+  if (!isObject(value) || depth >= JSON_DEPTH) return HIDDEN;
+  if (isSource(value)) {
+    const named = ['secret', 'env'].includes(value.from) && SECRET_VARIABLE_RE.test(value.key);
+    return Object.fromEntries(takeKeys(value, room).map((key) => [key, key === 'from' || (key === 'key' && named) ? value[key] : HIDDEN]));
+  }
+  return Object.fromEntries(takeKeys(value, room).map((key) => [key, sourcesJson(value[key], room, depth + 1)]));
+}
+
 // A variable that is {"fromEnv": NAME}, as written: its name shows, and no other key of it.
 function fromEnvJson(value, room, depth) {
   return Object.fromEntries(takeKeys(value, room).map((key) => [key, key === 'fromEnv' ? value[key] : hide(value[key], room, depth + 1)]));
@@ -77,10 +90,10 @@ const isFromEnv = (value) => isObject(value) && isText(value.fromEnv);
 // The variables of an mcp server: a plain value is never shown, a {"fromEnv": NAME} shows the name of its variable.
 const asServerEnv = asParts(() => withJson(
   (name, value) => [[name, isFromEnv(value) ? String(value.fromEnv) : SET]],
-  (value, room, depth) => (isFromEnv(value) ? fromEnvJson(value, room, depth) : HIDDEN),
+  (value, room, depth) => (isFromEnv(value) ? fromEnvJson(value, room, depth) : (isSource(value) ? sourcesJson(value, room, depth) : HIDDEN)),
 ));
 // The env of a command: a text shows, and a {"fromEnv": NAME} shows its name (the validated target keeps only the name).
-const asCommandEnv = asParts(() => withJson((name, value) => asText(name, value), (value, room, depth) => (isFromEnv(value) ? fromEnvJson(value, room, depth) : textOrHidden(value))));
+const asCommandEnv = asParts(() => withJson((name, value) => asText(name, value), (value, room, depth) => (isFromEnv(value) ? fromEnvJson(value, room, depth) : (isSource(value) ? sourcesJson(value, room, depth) : textOrHidden(value)))));
 // The names of the variables that hold a credential, in auth: each key that ends in Env. The other keys, such as the
 // name of a header, are left out.
 const asAuth = asParts((key) => (key.endsWith('Env') ? asText : undefined));
@@ -201,6 +214,7 @@ export function jsonOf(item, written = item.raw) {
     const value = entry[key];
     if (key === 'name') return typeof value === 'string' ? value : HIDDEN;
     if (valid && (key === 'allow' || key === 'block')) return key === 'allow' && item.target.allow === 'any' ? 'any' : rules[key];
+    if (valid && key === 'credentials') return sourcesJson(value, room, 1);
     if (valid && Object.hasOwn(formats, key)) return formats[key].json(value, room, 1);
     return hide(value, room, 1);
   };

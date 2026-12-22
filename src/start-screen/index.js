@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { notSetName } from '../secret-sources.js';
 import { sanitizeForTerminal } from '../audit.js';
 import { ID_WIDTH, idOf } from '../log-format.js';
 import { makeRows } from '../start-live.js';
@@ -26,7 +27,6 @@ function paintOf(line) {
 }
 const MAX_SECRET_BYTES = 65536;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const NOT_SET = /^([A-Za-z_][A-Za-z0-9_]*) is not set/;
 const QUIT = 'stop ksproxy and close every target? y/n';
 const BOX_WIDTH = 100;
 const MAX_SEARCH = 200;
@@ -40,11 +40,12 @@ const realClock = {
   clearTimeout: (timer) => clearTimeout(timer),
 };
 
-// The variable of a secret that a target was SKIPPED for, or null: only a target that start skipped for a missing secret.
+// The name of a secret that a target was SKIPPED for, or null: only a target that start skipped for a missing secret
+// that the store can give, never for a variable of "from": "env".
 export function secretVarOf(target) {
   if (target === undefined || target.status !== 'SKIPPED') return null;
-  const found = NOT_SET.exec(target.reason);
-  return found !== null && NAME.test(found[1]) ? found[1] : null;
+  const found = notSetName(target.reason);
+  return found !== null && !found.env && NAME.test(found.name) ? found.name : null;
 }
 
 // The controller of the screen. proc is the real process; label what the header says of the projects; several says that

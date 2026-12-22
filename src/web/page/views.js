@@ -689,7 +689,8 @@ export function secretRows(data) {
         name: item.name,
         project,
         state: line.known ? item.state : null,
-        source: line.known ? item.source : null,
+        env: item.env === true,
+        source: item.env === true ? item.source ?? 'env' : (line.known ? item.source : null),
         since: item.since,
         uses: item.usedBy.map((use) => ({ project, kind: use.kind, name: use.name })),
       });
@@ -709,10 +710,11 @@ export function secretRows(data) {
 export function secretCommands(row) {
   const use = row.uses[0];
   const project = use === undefined || use.project === 'default' ? '' : `--project ${use.project} `;
+  // A variable of "from": "env" is set where start runs, not in the store.
   return {
-    set: `ksproxy secrets set ${row.name}`,
+    set: row.env === true ? null : `ksproxy secrets set ${row.name}`,
     reconnect: use === undefined ? null : `ksproxy reconnect ${project}${use.name}`,
-    forget: `ksproxy secrets forget ${row.name}`,
+    forget: row.env === true ? null : `ksproxy secrets forget ${row.name}`,
   };
 }
 

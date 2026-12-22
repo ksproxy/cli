@@ -1,4 +1,5 @@
 import { isCall } from '../log-read.js';
+import { notSetName } from '../secret-sources.js';
 import { LINE_STATES } from './data.js';
 import { describeRule } from '../kinds/mcp/rules.js';
 import { REVIEW_AT, ruleAtPlace } from '../rules-id.js';
@@ -16,11 +17,8 @@ export const UNKNOWN_NAME = 'unknown name';
 export const UNKNOWN_KIND = '--';
 const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
-// The texts of a line that names a secret that is not set: SKIPPED for a target, WARN for the key of its reviewer. The
-// SKIPPED of an ssh login that tried the key alone has the error of that try first (keyAloneText of
-// src/kinds/ssh/password-login.js); the text must end with the name after that prefix, on one line.
-const NOT_SET_RE = /^(?:[^\n]*; the key alone was tried: )?([A-Za-z_][A-Za-z0-9_]{0,127}) is not set$/;
-const REVIEW_OFF_RE = /^review is off: ([A-Za-z_][A-Za-z0-9_]{0,127}) is not set$/;
+// The WARN of a reviewer whose key is missing starts with this; the rest is a text of notSetName.
+const REVIEW_OFF = 'review is off: ';
 // The WARN of ownerWarning of src/owner-ports.js: a port of the owner that every program on this machine can reach.
 const OPEN_RE = /^port \d+ is open to every program on this machine/;
 // The events that mark where a start is.
@@ -35,7 +33,8 @@ const BLOCK_RE = /\bblock\[(\d{1,4})\]/;
 //   marker   the last of target_opening, session_start, session_closing, session_end, or null
 //   states   KIND LABEL:NAME -> { state, at, reconnect }: the state of the last line of LINE_STATES or OPENING
 //            (connecting) of each target, the ts of that line, and whether it was a target_reconnect
-//   missing  KIND LABEL:NAME -> NAME of a secret that is not set; the key of a reviewer as KIND LABEL:NAME review
+//   missing  KIND LABEL:NAME -> NAME of a secret that is not set, "env NAME" for a variable of env; the key of a
+//            reviewer as KIND LABEL:NAME review
 //   open     the keys of the ports with the WARN of ownerWarning
 //   running  callId -> { key, at }: the calls whose call_start came and whose call did not
 export const newTally = () => ({
@@ -54,6 +53,9 @@ function clearTargets(tally) {
   tally.open.clear();
 }
 
+// A missing name as tally.missing holds it: a variable of "from": "env" as "env NAME".
+const missingText = ({ name, env }) => (env ? `env ${name}` : name);
+
 // A line about one target: an OPENING after READY, CLOSING, CLOSED or none begins a new start, unless it is the OPENING
 // of a reconnect, whose last line is its target_reconnect. So a target_skipped before session_start is kept.
 function targetLine(tally, entry, key) {
@@ -69,11 +71,11 @@ function targetLine(tally, entry, key) {
       tally.missing.delete(`${key} review`);
     }
   }
-  const notSet = event === 'target_skipped' ? NOT_SET_RE.exec(message) : null;
-  if (notSet !== null) keep(tally.missing, key, notSet[1]);
+  const notSet = event === 'target_skipped' ? notSetName(message) : null;
+  if (notSet !== null) keep(tally.missing, key, missingText(notSet));
   if (event === 'target_warn') {
-    const reviewOff = REVIEW_OFF_RE.exec(message);
-    if (reviewOff !== null) keep(tally.missing, `${key} review`, reviewOff[1]);
+    const reviewOff = message.startsWith(REVIEW_OFF) ? notSetName(message.slice(REVIEW_OFF.length)) : null;
+    if (reviewOff !== null) keep(tally.missing, `${key} review`, missingText(reviewOff));
     if (OPEN_RE.test(message) && tally.open.size < MAX_NAMES) tally.open.add(key);
   }
 }

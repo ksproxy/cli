@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `ksproxy init` writes its sample with `credentials`.
+- A text names a source without a name by its word and key, such as `bash (password)`. `start -i` and the web page read the missing-secret texts of the new form; a variable of `"from": "env"` has no command to set it in the store. The JSON view of the web page shows the names of `secret` and `env` sources, never the path of a file or the line of `bash`.
 - **The old fields keep working, and `start` and `doctor` warn once for each** (`passwordEnv`, `auth`, `secretHeaders`, `fromEnv`, `kubeconfig` and the others), with the new form to write.
 - A value of more than one line is also hidden line by line, each line of 8 characters or more.
 
