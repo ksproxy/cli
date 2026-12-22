@@ -5,7 +5,7 @@ use crate::allowlist::{
     Allow, Decision, MATCH_TIME, Refusal, Refused, Trace, decide_named_with, is_regex_rule, match_named, match_words,
     trace_when_marking, with_at,
 };
-use crate::http::request::{BODY_WORD, METHODS, Request, request_words};
+use crate::http::request::{BODY_WORD, METHODS, Request, RequestOptions, request_words};
 use crate::http::rule::{Split, split_rule};
 use crate::{js, text};
 use std::cell::RefCell;
@@ -34,11 +34,11 @@ const RULE_CLIP: usize = 64;
 /// spaces, +body included, and names the words that its way number `way` of matching writes; a word rule has the one way
 /// 0. A word rule matches the method and the path, and allows a body only when it ends in +body, and then requires one;
 /// it names the words that its literal method and segments matched, and +body.
-pub fn match_request_named(words: &[String], rule: &str, vhost: bool, way: usize) -> Option<Vec<bool>> {
+pub fn match_request_named(words: &[String], rule: &str, options: RequestOptions, way: usize) -> Option<Vec<bool>> {
     if is_regex_rule(rule) {
         return match_named(words, rule, way);
     }
-    let split = split_rule(rule, vhost)?;
+    let split = split_rule(rule, options)?;
     if way > 0 {
         return None;
     }
@@ -56,14 +56,15 @@ pub fn match_request_named(words: &[String], rule: &str, vhost: bool, way: usize
 }
 
 /// Whether a rule matches the words of a request.
-pub fn match_request_rule(words: &[String], rule: &str, vhost: bool) -> bool {
-    match_request_named(words, rule, vhost, 0).is_some()
+pub fn match_request_rule(words: &[String], rule: &str, options: RequestOptions) -> bool {
+    match_request_named(words, rule, options, 0).is_some()
 }
 
-/// The +key: and +query: names of a rule that matched; `None`, which names none, for a regex rule and for no rule.
-pub fn rule_endings(rule: Option<&str>, vhost: bool) -> Option<Split> {
+/// The +key: and +query: names of a rule that matched. `None` for no rule and for a regex rule, where Node gives empty
+/// lists: a kind reads `None` as "names nothing".
+pub fn rule_endings(rule: Option<&str>, options: RequestOptions) -> Option<Split> {
     rule.filter(|rule| !is_regex_rule(rule))
-        .and_then(|rule| split_rule(rule, vhost))
+        .and_then(|rule| split_rule(rule, options))
 }
 
 /// A refusal of a check. `what` is the thing that was refused, for a refusal that a rule can pass by naming it.
@@ -138,7 +139,7 @@ fn toggle(request: &Request) -> Request {
 fn toggled_ways<T>(
     request: &Request,
     allow: &Allow,
-    vhost: bool,
+    options: RequestOptions,
     until: Instant,
     visit: impl Fn(&str, &[bool], &[bool]) -> Option<T>,
 ) -> Option<T> {
@@ -152,7 +153,7 @@ fn toggled_ways<T>(
             if Instant::now() >= until {
                 return None;
             }
-            let Some(named) = match_request_named(&words, rule, vhost, way) else {
+            let Some(named) = match_request_named(&words, rule, options, way) else {
                 break;
             };
             if previous.as_ref() == Some(&named) {
@@ -183,10 +184,16 @@ fn refused(reason: String, short: String) -> Decision {
 /// The refusal of a request that a rule of the list would allow with a body and not without one, or the other way round:
 /// the first rule with a way that matches the request with the body toggled, passes the checks of that request, and
 /// whose names, with +body named, also pass the checks of the request as it was sent.
-fn body_refusal(request: &Request, allow: &Allow, check: &Check<'_>, vhost: bool, until: Instant) -> Option<Decision> {
+fn body_refusal(
+    request: &Request,
+    allow: &Allow,
+    check: &Check<'_>,
+    options: RequestOptions,
+    until: Instant,
+) -> Option<Decision> {
     let toggled = toggle(request);
     let (words, sent) = (request_words(&toggled), request_words(request));
-    let rule = toggled_ways(request, allow, vhost, until, |rule, named, own| {
+    let rule = toggled_ways(request, allow, options, until, |rule, named, own| {
         let passed =
             check(&toggled, &words, named, Some(rule)).is_none() && check(request, &sent, own, Some(rule)).is_none();
         passed.then(|| text::clip(rule, RULE_CLIP))
@@ -212,11 +219,11 @@ fn toggled_refusal(
     request: &Request,
     allow: &Allow,
     check: &Check<'_>,
-    vhost: bool,
+    options: RequestOptions,
     until: Instant,
 ) -> Option<Checked> {
     let sent = request_words(request);
-    toggled_ways(request, allow, vhost, until, |rule, _, own| {
+    toggled_ways(request, allow, options, until, |rule, _, own| {
         check(request, &sent, own, Some(rule)).filter(|checked| checked.what.is_some())
     })
 }
@@ -228,7 +235,7 @@ fn toggled_refusal(
 /// with its body the other way, the refusal is the one of the request under that rule. None of these is `unmatched`, so
 /// none reaches a reviewer, as the refusal they replace did not. The rules are matched with the other form only while
 /// `OTHER_FORMS_TIME` lasts.
-pub fn decide_request(request: &Request, allow: &Allow, check: &Check<'_>, vhost: bool) -> Decision {
+pub fn decide_request(request: &Request, allow: &Allow, check: &Check<'_>, options: RequestOptions) -> Decision {
     let until = Instant::now() + OTHER_FORMS_TIME;
     let words = request_words(request);
     // The first refusal of the check, and the rule it was made under.
@@ -244,13 +251,13 @@ pub fn decide_request(request: &Request, allow: &Allow, check: &Check<'_>, vhost
                 .get_or_insert_with(|| (checked, rule.map(str::to_owned)));
             Some(refusal)
         },
-        |args, rule, way| match_request_named(args, rule, vhost, way),
+        |args, rule, way| match_request_named(args, rule, options, way),
     );
     match &decision {
         Decision::Refused(found) if !found.unmatched => {}
         _ => return decision,
     }
-    if let Some(body) = body_refusal(request, allow, check, vhost, until) {
+    if let Some(body) = body_refusal(request, allow, check, options, until) {
         return body;
     }
     if let Some((checked, Some(rule))) = first.into_inner() {
@@ -269,7 +276,7 @@ pub fn decide_request(request: &Request, allow: &Allow, check: &Check<'_>, vhost
             ..Refused::default()
         });
     }
-    match toggled_refusal(request, allow, check, vhost, until) {
+    match toggled_refusal(request, allow, check, options, until) {
         Some(checked) => refused(checked.refusal.reason, checked.refusal.short),
         None => decision,
     }

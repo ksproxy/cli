@@ -252,10 +252,17 @@ fn read_body(body: Option<&Value>) -> Result<Option<String>, Refusal> {
     Ok(Some(text))
 }
 
+/// What a kind of target opts in to, as the options of the JavaScript functions. A kind holds one value and hands it to
+/// the reader, the rules and the decision, so that they cannot differ.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RequestOptions {
+    /// Lets a path segment be exactly %2F or %2f.
+    pub vhost_segment: bool,
+}
+
 /// The reader. It checks the form only; what a rule may name (a method outside `METHODS`, a body on GET or HEAD, a
-/// method override in the query) is refused by the rules. `vhost`, off by default, lets a path segment be exactly %2F
-/// or %2f; only a kind that opts in passes it.
-pub fn read_request(input: &Value, vhost: bool) -> Result<Request, Refusal> {
+/// method override in the query) is refused by the rules.
+pub fn read_request(input: &Value, options: RequestOptions) -> Result<Request, Refusal> {
     let Some(input) = input.as_object() else {
         return refuse("the request must be an object", "invalid request");
     };
@@ -270,7 +277,7 @@ pub fn read_request(input: &Value, vhost: bool) -> Result<Request, Refusal> {
         );
     }
     let method = read_method(fields.get("method"))?;
-    let segments = read_path(fields.get("path"), vhost)?;
+    let segments = read_path(fields.get("path"), options.vhost_segment)?;
     let query = read_query(fields.get("query"))?;
     let body = read_body(fields.get("body"))?;
     Ok(Request {

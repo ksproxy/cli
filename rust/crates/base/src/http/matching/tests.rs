@@ -1,7 +1,7 @@
 use super::*;
 use crate::allowlist::{Allow, marked};
 use crate::answers::{self, is_undefined};
-use crate::http::request::{Request, read_request, review_words};
+use crate::http::request::{Request, RequestOptions, read_request, review_words};
 use crate::js;
 use serde_json::{Value, json};
 use std::io::Read as _;
@@ -13,8 +13,10 @@ fn strings(value: &Value) -> Vec<String> {
     list.iter().map(|v| v.as_str().expect("a text").to_owned()).collect()
 }
 
-fn vhost(options: Option<&Value>) -> bool {
-    options.is_some_and(|o| o["vhostSegment"] == true)
+fn options(given: Option<&Value>) -> RequestOptions {
+    RequestOptions {
+        vhost_segment: given.is_some_and(|o| o["vhostSegment"] == true),
+    }
 }
 
 fn named_json(named: Option<Vec<bool>>) -> Value {
@@ -29,17 +31,17 @@ fn the_matching_functions_answer_as_node() {
         Ok(named_json(match_request_named(
             &strings(&a[0]),
             rule,
-            vhost(a.get(2)),
+            options(a.get(2)),
             way,
         )))
     });
     answers::check(MODULE, "matchRequestRule", |a| {
         let rule = a[1].as_str().ok_or("no rule")?;
-        Ok(match_request_rule(&strings(&a[0]), rule, vhost(a.get(2))).into())
+        Ok(match_request_rule(&strings(&a[0]), rule, options(a.get(2))).into())
     });
     answers::check(MODULE, "ruleEndings", |a| {
         let rule = a[0].as_str();
-        Ok(match rule_endings(rule, vhost(a.get(1))) {
+        Ok(match rule_endings(rule, options(a.get(1))) {
             Some(s) => json!({"words": s.words, "body": s.body, "keys": s.keys, "queries": s.queries}),
             None => json!({"keys": [], "queries": []}),
         })
@@ -77,14 +79,16 @@ fn the_matching_functions_answer_as_node() {
 /// rule.
 fn decide_as_the_kind(request: &Request, allow: &Allow) -> Decision {
     let check = |one: &Request, _: &[String], named: &[bool], rule: Option<&str>| {
-        let queries = rule_endings(rule, false).map(|s| s.queries).unwrap_or_default();
+        let queries = rule_endings(rule, RequestOptions::default())
+            .map(|s| s.queries)
+            .unwrap_or_default();
         request_refusal(one, named, &queries)
     };
-    decide_request(request, allow, &check, false)
+    decide_request(request, allow, &check, RequestOptions::default())
 }
 
 fn outcome(text: &str, allow: &Allow, mark: bool) -> Value {
-    match read_request(&js::parse(text).expect("JSON"), false) {
+    match read_request(&js::parse(text).expect("JSON"), RequestOptions::default()) {
         Err(refusal) => {
             let mut out = json!({"allowed": false, "reason": refusal.reason, "short": refusal.short});
             if mark {
@@ -153,7 +157,7 @@ fn words(list: &[&str]) -> Vec<String> {
 }
 
 fn request(value: Value) -> Request {
-    read_request(&value, false).unwrap()
+    read_request(&value, RequestOptions::default()).unwrap()
 }
 
 fn decide(allow: Value, value: Value) -> Decision {
@@ -207,7 +211,7 @@ fn a_rule_matches_the_words_of_a_request() {
         ("GET /x extra", &["GET", "/x"], false),
     ] {
         assert_eq!(
-            match_request_rule(&words(request), rule, false),
+            match_request_rule(&words(request), rule, RequestOptions::default()),
             expected,
             "{rule} on {request:?}"
         );
@@ -215,10 +219,13 @@ fn a_rule_matches_the_words_of_a_request() {
     // A word rule has one way; it names its literal words and +body.
     let sent = words(&["POST", "/orders", "/_search", "+body"]);
     assert_eq!(
-        match_request_named(&sent, "* /*/_search +body", false, 0),
+        match_request_named(&sent, "* /*/_search +body", RequestOptions::default(), 0),
         Some(vec![false, false, true, true])
     );
-    assert_eq!(match_request_named(&sent, "* /*/_search +body", false, 1), None);
+    assert_eq!(
+        match_request_named(&sent, "* /*/_search +body", RequestOptions::default(), 1),
+        None
+    );
 }
 
 // test/http-named.test.js: the built-in refusals pass only under a rule that names what they test.
@@ -344,7 +351,7 @@ fn the_other_forms_of_a_refused_request_are_tried_only_while_its_time_lasts() {
     use std::time::Duration;
     let allow = Allow::read(&json!(["POST /api", "POST /api +body"])).unwrap();
     let sent = request(json!({"method": "POST", "path": "/api"}));
-    let reason = |late| match decide_request(&sent, &allow, &late_check(late), false) {
+    let reason = |late| match decide_request(&sent, &allow, &late_check(late), RequestOptions::default()) {
         Decision::Refused(found) => found.reason,
         other => panic!("{other:?}"),
     };

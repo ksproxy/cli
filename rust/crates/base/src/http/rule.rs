@@ -1,6 +1,6 @@
 //! How a word rule of the http engine is split, and what is wrong with a rule that cannot be.
 
-use crate::http::request::{BODY_WORD, UNSENDABLE, is_vhost, segment_word};
+use crate::http::request::{BODY_WORD, RequestOptions, UNSENDABLE, is_vhost, segment_word};
 use crate::{js, text};
 
 const MAX_ENDING_NAME: usize = 256;
@@ -98,8 +98,8 @@ fn parse(rule: &str, vhost: bool) -> Parsed {
 }
 
 /// The rule split, or `None` when it is not a rule.
-pub fn split_rule(rule: &str, vhost: bool) -> Option<Split> {
-    match parse(rule, vhost) {
+pub fn split_rule(rule: &str, options: RequestOptions) -> Option<Split> {
+    match parse(rule, options.vhost_segment) {
         Parsed::Rule(split) => Some(split),
         _ => None,
     }
@@ -107,8 +107,8 @@ pub fn split_rule(rule: &str, vhost: bool) -> Option<Split> {
 
 /// `None` when a word rule is good, else the text of the inventory error: the problem of the rule, or `form`, the
 /// kind's text for a rule that is not a method and a path.
-pub fn rule_problem(rule: &str, form: &str, vhost: bool) -> Option<String> {
-    match parse(rule, vhost) {
+pub fn rule_problem(rule: &str, form: &str, options: RequestOptions) -> Option<String> {
+    match parse(rule, options.vhost_segment) {
         Parsed::Rule(_) => None,
         Parsed::Problem(problem) => Some(problem),
         Parsed::Other => Some(form.to_owned()),

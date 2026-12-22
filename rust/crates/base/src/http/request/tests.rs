@@ -51,15 +51,21 @@ fn thrown(r: Refusal) -> Thrown {
     Thrown::with_short(r.reason, r.short)
 }
 
+fn options(given: Option<&Value>) -> RequestOptions {
+    RequestOptions {
+        vhost_segment: given.is_some_and(|o| o["vhostSegment"] == true),
+    }
+}
+
 #[test]
 fn read_request_answers_as_node() {
     answers::check(MODULE, "readRequest", |a| {
-        let vhost = a.get(1).is_some_and(|o| o["vhostSegment"] == true);
+        let options = options(a.get(1));
         // A BigInt cannot come from JSON, so no request that Rust reads can hold one.
         if a[0].to_string().contains(r#"{"$":"bigint""#) {
             return Err(Thrown::with_short("body cannot be written as JSON", "invalid body"));
         }
-        let request = read_request(&input(&a[0]), vhost).map_err(thrown)?;
+        let request = read_request(&input(&a[0]), options).map_err(thrown)?;
         Ok(request_json(&request))
     });
     answers::check(MODULE, "requestWords", |a| Ok(request_words(&request_of(&a[0])).into()));
@@ -67,7 +73,7 @@ fn read_request_answers_as_node() {
 }
 
 fn read(input: Value) -> Result<Request, Refusal> {
-    read_request(&input, false)
+    read_request(&input, RequestOptions::default())
 }
 
 fn refused(value: Value, short: &str) -> String {
@@ -114,11 +120,13 @@ fn a_good_request_gives_the_method_the_segments_the_query_and_the_body() {
     }
     // the kind that takes the virtual host "/"
     assert_eq!(
-        read_request(&get("/api/%2F/q"), true).unwrap().segments,
+        read_request(&get("/api/%2F/q"), RequestOptions { vhost_segment: true })
+            .unwrap()
+            .segments,
         ["api", "%2F", "q"]
     );
     assert_eq!(
-        request_words(&read_request(&get("/api/%2f"), true).unwrap()),
+        request_words(&read_request(&get("/api/%2f"), RequestOptions { vhost_segment: true }).unwrap()),
         ["GET", "/api", "/%2F"]
     );
     assert_eq!(read(get("/api/%2F")).unwrap_err().short, "encoded separator");
