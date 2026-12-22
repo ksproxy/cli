@@ -58,6 +58,10 @@ name = "escape_tests"
 path = "tests/escape_tests.rs"
 
 [[test]]
+name = "ksproxy"
+path = "tests/ksproxy.rs"
+
+[[test]]
 name = "pattern_tests"
 path = "tests/pattern_tests.rs"
 

@@ -163,6 +163,8 @@ compile_error!(
 extern crate alloc;
 
 pub use crate::api::*;
+#[cfg(feature = "utf16")]
+pub use crate::classicalbacktrack::OverLimit;
 
 #[macro_use]
 mod util;

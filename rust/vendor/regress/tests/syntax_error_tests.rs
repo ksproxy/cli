@@ -23,31 +23,31 @@ fn test_excessive_capture_groups() {
         captures.push_str("(x)");
         loops.push_str("x{3,5}");
     }
-    test_1_error(captures.as_str(), "Capture group count limit exceeded");
+    test_1_error(captures.as_str(), "Too many captures");
     test_1_error(loops.as_str(), "Loop count limit exceeded");
 }
 
 #[test]
 fn test_excessive_nesting() {
     // Deeply nested constructs must be rejected with an error rather than
-    // overflowing the parser's stack. See the MAX_NESTING_DEPTH limit.
+    // overflowing the parser's stack. See the MAX_GROUP_DEPTH limit.
     let deep = 5000;
 
     // Non-capturing groups: increment no other counter, so this is the purest
     // unbounded-recursion vector.
     let noncap = format!("{}a{}", "(?:".repeat(deep), ")".repeat(deep));
-    test_1_error(&noncap, "too deeply nested");
+    test_1_error(&noncap, "groups inside each other");
 
     // Capturing groups.
     let cap = format!("{}a{}", "(".repeat(deep), ")".repeat(deep));
-    test_1_error(&cap, "too deeply nested");
+    test_1_error(&cap, "groups inside each other");
 
     // Nested `v`-mode class-set expressions recurse on their own path.
     let vclass = format!("{}a{}", "[".repeat(deep), "]".repeat(deep));
     let res = regress::Regex::with_flags(&vclass, "v");
     assert!(res.is_err(), "Deeply nested v-mode class should not parse");
     assert!(
-        res.err().unwrap().text.contains("too deeply nested"),
+        res.err().unwrap().text.contains("groups inside each other"),
         "Expected nesting error for deeply nested v-mode class"
     );
 
@@ -62,36 +62,33 @@ fn test_excessive_nesting() {
 
 #[test]
 fn test_syntax_errors() {
-    test_1_error(r"*", "Invalid atom character");
-    test_1_error(r"x**", "Invalid atom character");
-    test_1_error(r"?", "Invalid atom character");
-    test_1_error(r"{3,5}", "Invalid atom character");
-    test_1_error(r"x{5,3}", "Invalid quantifier");
+    test_1_error(r"*", "Nothing to repeat");
+    test_1_error(r"x**", "Nothing to repeat");
+    test_1_error(r"?", "Nothing to repeat");
+    test_1_error(r"{3,5}", "Nothing to repeat");
+    test_1_error(r"x{5,3}", "numbers out of order in {} quantifier");
 
-    test_1_error(r"]", "Invalid atom character");
-    test_1_error(r"[abc", "Unbalanced bracket");
+    test_1_error(r"]", "Nothing to repeat");
+    test_1_error(r"[abc", "Unterminated character class");
 
-    test_1_error(r"(", "Unbalanced parenthesis");
-    test_1_error(r"(?!", "Unbalanced parenthesis");
-    test_1_error(r"abc)", "Unbalanced parenthesis");
+    test_1_error(r"(", "Unterminated group");
+    test_1_error(r"(?!", "Unterminated group");
+    test_1_error(r"abc)", "Unmatched ')'");
 
-    test_1_error(
-        r"[z-a]",
-        "Range values reversed, start char code is greater than end char code.",
-    );
+    test_1_error(r"[z-a]", "Range out of order in character class");
 
     // In unicode mode this is not allowed.
     test_1_error(r"[a-\s]", "Invalid character range");
 
-    test_1_error("\\", "Incomplete escape");
+    test_1_error("\\", "\\ at end of pattern");
 
-    test_1_error("^*", "Quantifier not allowed here");
-    test_1_error("${3}", "Quantifier not allowed here");
-    test_1_error("(?=abc)*", "Quantifier not allowed here");
-    test_1_error("(?!abc){3,}", "Quantifier not allowed here");
+    test_1_error("^*", "Nothing to repeat");
+    test_1_error("${3}", "Nothing to repeat");
+    test_1_error("(?=abc)*", "Invalid quantifier");
+    test_1_error("(?!abc){3,}", "Invalid quantifier");
 
     test_1_error(r"\2(a)", "Invalid character escape");
-    test_1_error("(?q:abc)", "Invalid group modifier");
+    test_1_error("(?q:abc)", "Invalid group");
 }
 
 #[test]
@@ -102,7 +99,7 @@ fn test_invalid_hex_escape() {
     let res = regress::Regex::with_flags(r"\1\x(", "");
     assert!(res.is_err());
     assert!(
-        res.err().unwrap().text.contains("Unbalanced parenthesis"),
+        res.err().unwrap().text.contains("Unterminated group"),
         "Expected the leftover '(' to be treated as an unterminated group"
     );
 

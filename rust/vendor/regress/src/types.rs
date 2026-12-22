@@ -18,9 +18,9 @@ pub const MAX_CAPTURE_GROUPS: usize = 65535;
 pub const MAX_LOOPS: usize = 65535;
 pub type LoopID = u16;
 
-/// The maximum nesting depth of groups, lookarounds, and nested classes.
+/// The most groups, lookarounds and nested classes inside each other, unless the caller gives a number of its own.
 /// This bounds parser recursion to prevent a stack overflow on adversarial input.
-pub const MAX_NESTING_DEPTH: u32 = 256;
+pub const MAX_GROUP_DEPTH: u32 = 255;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum CharacterClassType {

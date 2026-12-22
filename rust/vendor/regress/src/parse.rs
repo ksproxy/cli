@@ -7,7 +7,7 @@ use crate::{
     ir,
     types::{
         BracketContents, CaptureGroupID, CaptureGroupName, CharacterClassType, MAX_CAPTURE_GROUPS,
-        MAX_LOOPS, MAX_NESTING_DEPTH,
+        MAX_LOOPS,
     },
     unicode::{
         self, PropertyEscapeKind, unicode_property_from_str, unicode_property_name_from_str,
@@ -74,7 +74,7 @@ impl ClassSet {
 
     fn node(self, icase: bool, negate_set: bool) -> ir::Node {
         let codepoints = if icase {
-            unicode::add_icase_code_points(self.codepoints)
+            unicode::add_icase_code_points(self.codepoints, true)
         } else {
             self.codepoints
         };
@@ -299,14 +299,21 @@ fn make_cat(nodes: ir::NodeList) -> ir::Node {
 }
 
 fn make_alt(nodes: ir::NodeList) -> ir::Node {
-    let mut mright = None;
-    for node in nodes.into_iter().rev() {
-        match mright {
-            None => mright = Some(node),
-            Some(right) => mright = Some(ir::Node::Alt(Box::new(node), Box::new(right))),
+    // Halved again and again, so that the depth of the tree grows with the number of digits of their count and not with
+    // the count: every later pass calls itself for each level. The first alternative that fits wins either way.
+    let mut row = nodes;
+    while row.len() > 1 {
+        let mut pairs = Vec::with_capacity(row.len().div_ceil(2));
+        let mut left = row.into_iter();
+        while let Some(node) = left.next() {
+            pairs.push(match left.next() {
+                Some(right) => ir::Node::Alt(Box::new(node), Box::new(right)),
+                None => node,
+            });
         }
+        row = pairs;
     }
-    mright.unwrap_or(ir::Node::Empty)
+    row.pop().unwrap_or(ir::Node::Empty)
 }
 
 /// \return a CodePointSet for a given character escape (positive or negative).
@@ -339,11 +346,16 @@ fn codepoints_from_class(ct: CharacterClassType, positive: bool) -> CodePointSet
 
 /// \return a Bracket for a given character escape (positive or negative).
 /// For icase mode, we expand the positive set first, then invert if needed.
-fn make_bracket_class(ct: CharacterClassType, positive: bool, icase: bool) -> ir::Node {
+fn make_bracket_class(
+    ct: CharacterClassType,
+    positive: bool,
+    icase: bool,
+    unicode: bool,
+) -> ir::Node {
     // Get the positive (non-inverted) set, perform any icase expansion, then maybe invert.
     let mut cps = codepoints_from_class_positive(ct);
     if icase {
-        cps = unicode::add_icase_code_points(cps);
+        cps = unicode::add_icase_code_points(cps, unicode);
     }
     if !positive {
         cps = cps.inverted();
@@ -424,11 +436,26 @@ where
     /// See <https://github.com/tc39/proposal-duplicate-named-capturing-groups>
     named_group_indices: HashMap<CaptureGroupName, Vec<u32>>,
 
+    /// The groups whose name is a duplicate.
+    duplicates: Vec<u32>,
+
+    /// Whether a group opens as a named one, with a valid name or not.
+    has_names: bool,
+
+    /// Whether `\k<name>` names a group that is not there. Told at the end, after every other mistake.
+    missing_name: bool,
+
+    /// Whether the last name that was read has an escape that is none.
+    bad_escape: bool,
+
     /// Whether a lookbehind was encountered.
     has_lookbehind: bool,
 
     /// Current recursion nesting depth.
     depth: u32,
+
+    /// The most groups inside each other.
+    most_groups: u32,
 }
 
 impl<I> Parser<I>
@@ -461,6 +488,11 @@ where
         true
     }
 
+    fn starts_with(&self, s: &str) -> bool {
+        let mut cursor = self.input.clone();
+        s.chars().all(|c| cursor.next() == Some(c as u32))
+    }
+
     /// Build a node matching a code point `c`, optionally with case-insensitivity.
     fn char_node(&self, c: u32) -> ir::Node {
         if !self.flags.icase {
@@ -491,13 +523,14 @@ where
         // something left, it's an error (for example, an excess closing paren).
         let body = self.consume_disjunction()?;
         match self.input.peek().copied() {
-            Some(c) if c == ')' as u32 => error("Unbalanced parenthesis"),
+            Some(c) if c == ')' as u32 => error("Unmatched ')'"),
             Some(c) => error(format!(
                 "Unexpected char: {}",
                 char::from_u32(c)
                     .map(String::from)
                     .unwrap_or_else(|| format!("\\u{c:04X}"))
             )),
+            None if self.missing_name => error("Invalid named capture referenced"),
             None => self.finalize(ir::Regex {
                 node: make_cat(vec![body, ir::Node::Goal]),
                 flags: self.flags,
@@ -508,8 +541,9 @@ where
     /// ES6 21.2.2.3 Disjunction.
     fn consume_disjunction(&mut self) -> Result<ir::Node, Error> {
         self.depth += 1;
-        if self.depth > MAX_NESTING_DEPTH {
-            return error("Regular expression is too deeply nested");
+        // The pattern itself is no group.
+        if self.depth > self.most_groups + 1 {
+            return too_deep(self.most_groups);
         }
         let mut terms = vec![self.consume_term()?];
         while self.try_consume('|') {
@@ -557,7 +591,7 @@ where
                 '\\' => {
                     self.consume('\\');
                     let Some(c) = self.peek() else {
-                        return error("Incomplete escape");
+                        return error("\\ at end of pattern");
                     };
                     match to_char_sat(c) {
                         // Term :: Assertion :: \b
@@ -567,6 +601,7 @@ where
                                 invert: false,
                                 unicode_icase: self.flags.unicode && self.flags.icase,
                             });
+                            quantifier_allowed = false;
                         }
                         // Term :: Assertion :: \B
                         'B' => {
@@ -575,6 +610,7 @@ where
                                 invert: true,
                                 unicode_icase: self.flags.unicode && self.flags.icase,
                             });
+                            quantifier_allowed = false;
                         }
                         // Term :: Atom :: \ AtomEscape :: CharacterEscape :: c AsciiLetter
                         // Term :: ExtendedAtom :: \ [lookahead = c]
@@ -651,20 +687,26 @@ where
                         // Capturing group.
                         self.consume('(');
                         let group = self.group_count;
-                        if self.group_count as usize >= MAX_CAPTURE_GROUPS {
-                            return error("Capture group count limit exceeded");
+                        if self.group_count as usize >= MAX_CAPTURE_GROUPS - 2 {
+                            return error("Too many captures");
                         }
                         self.group_count += 1;
 
                         // Maybe the capture group has a name!
                         let mut group_name = None;
                         if self.try_consume_str("?") {
-                            group_name = self.try_consume_named_capture_group_name();
-                            if group_name.is_none() {
-                                return error("Invalid token at named capture group identifier");
-                            };
+                            // Without the "<" it is no named group.
+                            if self.peek() != Some('<' as u32) {
+                                return error("Invalid group");
+                            }
+                            group_name = Some(self.consume_group_name()?);
                         }
                         let contents = Box::new(self.consume_disjunction()?);
+                        if self.peek() == Some(')' as u32)
+                            && self.duplicates.contains(&u32::from(group))
+                        {
+                            return error("Duplicate capture group name");
+                        }
                         result.push(ir::Node::CaptureGroup {
                             id: group,
                             contents,
@@ -672,7 +714,7 @@ where
                         })
                     }
                     if !self.try_consume(')') {
-                        return error("Unbalanced parenthesis");
+                        return error("Unterminated group");
                     }
                 }
 
@@ -693,7 +735,7 @@ where
                 // Term :: ExtendedAtom :: InvalidBracedQuantifier
                 '{' if !self.flags.unicode => {
                     if self.try_consume_braced_quantifier().is_some() {
-                        return error("Invalid braced quantifier");
+                        return error("Nothing to repeat");
                     }
 
                     // Term :: ExtendedAtom :: ExtendedPatternCharacter
@@ -703,12 +745,12 @@ where
 
                 // Term :: Atom :: PatternCharacter :: SourceCharacter but not ^ $ \ . * + ? ( ) [ ] { } |
                 '*' | '+' | '?' | ']' | '{' | '}' if self.flags.unicode => {
-                    return error("Invalid atom character");
+                    return error("Nothing to repeat");
                 }
 
                 // Term :: ExtendedAtom :: SourceCharacter but not ^ $ \ . * + ? ( ) [ |
                 '*' | '+' | '?' => {
-                    return error("Invalid atom character");
+                    return error("Nothing to repeat");
                 }
 
                 // Term :: Atom :: PatternCharacter
@@ -721,14 +763,19 @@ where
 
             // We just parsed a term; try parsing a quantifier.
             if let Some(quant) = self.try_consume_quantifier()? {
-                if !quantifier_allowed {
-                    return error("Quantifier not allowed here");
-                }
                 // Validate the quantifier.
                 // Note we don't want to do this as part of parsing the quantiifer in some cases
                 // an incomplete quantifier is not recognized as a quantifier, e.g. `/{3/` is
                 // valid.
+                let after_look =
+                    matches!(result.last(), Some(ir::Node::LookaroundAssertion { .. }));
+                if !quantifier_allowed && !after_look {
+                    return error("Nothing to repeat");
+                }
                 if matches!(quant.max, Some(max) if quant.min > max) {
+                    return error("numbers out of order in {} quantifier");
+                }
+                if !quantifier_allowed {
                     return error("Invalid quantifier");
                 }
                 let quantifee = result.split_off(start_offset);
@@ -780,20 +827,20 @@ where
                         _ => unreachable!(),
                     };
                     if target.is_some() {
-                        return error("Invalid group modifier");
+                        return error("Repeated flag in flag group");
                     }
                     *target = Some(value);
                     saw_flag = true;
                 }
                 '-' => {
                     if seen_hyphen {
-                        return error("Invalid group modifier");
+                        return error("Multiple dashes in flag group");
                     }
                     seen_hyphen = true;
                 }
                 ':' => {
                     if !saw_flag {
-                        return error("Invalid group modifier");
+                        return error("Invalid flag group");
                     }
                     self.input = cursor;
                     let mut new_flags = self.flags;
@@ -819,13 +866,13 @@ where
                     return Ok(Some(contents));
                 }
                 _ => {
-                    return error("Invalid group modifier");
+                    return error("Invalid group");
                 }
             }
 
             current = match cursor.next() {
                 Some(next) => next,
-                None => return error("Invalid group modifier"),
+                None => return error("Invalid group"),
             };
         }
     }
@@ -842,12 +889,12 @@ where
         loop {
             match self.peek().map(to_char_sat) {
                 None => {
-                    return error("Unbalanced bracket");
+                    return error("Unterminated character class");
                 }
                 Some(']') => {
                     self.consume(']');
                     if self.flags.icase {
-                        result.cps = unicode::add_icase_code_points(result.cps);
+                        result.cps = unicode::add_icase_code_points(result.cps, self.flags.unicode);
                     }
                     return Ok(ir::Node::Bracket(result));
                 }
@@ -876,9 +923,7 @@ where
             // ES6 21.2.2.15.1 "If i > j, throw a SyntaxError exception"
             if let (ClassAtom::CodePoint(c1), ClassAtom::CodePoint(c2)) = (&first, &second) {
                 if c1 > c2 {
-                    return error(
-                        "Range values reversed, start char code is greater than end char code.",
-                    );
+                    return error("Range out of order in character class");
                 }
                 result.cps.add(Interval {
                     first: *c1,
@@ -915,7 +960,7 @@ where
                 let ec = if let Some(ec) = self.peek() {
                     ec
                 } else {
-                    return error("Unterminated escape");
+                    return error("\\ at end of pattern");
                 };
                 match to_char_sat(ec) {
                     // ClassEscape :: b
@@ -1010,6 +1055,8 @@ where
                             PropertyEscapeKind::StringSet(_) => error("Invalid property escape"),
                         }
                     }
+                    // With a named group anywhere, \k is no escape of a class.
+                    'k' if self.has_names => error("Invalid escape"),
                     // ClassEscape :: CharacterEscape
                     _ => {
                         let cc = self.consume_character_escape()?;
@@ -1178,8 +1225,8 @@ where
             // ClassSetOperand :: NestedClass :: [^ ClassContents[+UnicodeMode, +UnicodeSetsMode] ]
             0x5B /* [ */ => {
                 self.depth += 1;
-                if self.depth > MAX_NESTING_DEPTH {
-                    return error("Regular expression is too deeply nested");
+                if self.depth > self.most_groups + 1 {
+                    return too_deep(self.most_groups);
                 }
                 self.consume('[');
                 let negate_set = self.try_consume('^');
@@ -1465,7 +1512,12 @@ where
                 break;
             }
         }
-        if char_count > 0 { Some(result) } else { None }
+        // The largest count of the engine of Node, which stands for "without end" there: two larger ones are equal.
+        if char_count > 0 {
+            Some(result.min(i32::MAX as usize))
+        } else {
+            None
+        }
     }
 
     fn consume_lookaround_assertion(
@@ -1535,7 +1587,7 @@ where
             }
             // CharacterEscape :: RegExpUnicodeEscapeSequence
             'u' => {
-                if let Some(c) = self.try_escape_unicode_sequence() {
+                if let Some(c) = self.try_escape_unicode_sequence(self.flags.unicode) {
                     Ok(c)
                 } else if !self.flags.unicode {
                     // CharacterEscape :: IdentityEscape :: SourceCharacterIdentityEscape
@@ -1590,7 +1642,7 @@ where
     // AtomEscape
     fn consume_atom_escape(&mut self) -> Result<ir::Node, Error> {
         let Some(c) = self.peek() else {
-            return error("Incomplete escape");
+            return error("\\ at end of pattern");
         };
         match to_char_sat(c) {
             'd' | 'D' => {
@@ -1599,6 +1651,7 @@ where
                     CharacterClassType::Digits,
                     c == 'd' as u32,
                     self.flags.icase,
+                    self.flags.unicode,
                 ))
             }
 
@@ -1608,6 +1661,7 @@ where
                     CharacterClassType::Spaces,
                     c == 's' as u32,
                     self.flags.icase,
+                    self.flags.unicode,
                 ))
             }
 
@@ -1617,6 +1671,7 @@ where
                     CharacterClassType::Words,
                     c == 'w' as u32,
                     self.flags.icase,
+                    self.flags.unicode,
                 ))
             }
 
@@ -1634,9 +1689,9 @@ where
                             // For \P (inverted): complement before expansion so that case
                             // variants of the complement are included (existential quantifier).
                             if negate {
-                                cps = unicode::add_icase_code_points(cps.inverted());
+                                cps = unicode::add_icase_code_points(cps.inverted(), true);
                             } else {
-                                cps = unicode::add_icase_code_points(cps);
+                                cps = unicode::add_icase_code_points(cps, true);
                             }
                             Ok(ir::Node::Bracket(BracketContents { invert: false, cps }))
                         } else {
@@ -1688,20 +1743,19 @@ where
             }
 
             // [+NamedCaptureGroups] k GroupName
-            'k' if self.flags.unicode || !self.named_group_indices.is_empty() => {
+            'k' if self.flags.unicode || self.has_names => {
                 // The sequence `\k` must be the start of a backreference to a named capture group.
                 // Note multiple capture groups may have the same name; we must map all of them to their indices.
                 self.consume('k');
                 // Must have a valid group name.
-                let Some(group_name) = self.try_consume_named_capture_group_name() else {
-                    return error("Invalid named backreference syntax");
-                };
+                if self.peek() != Some('<' as u32) {
+                    return error("Invalid named reference");
+                }
+                let group_name = self.consume_group_name()?;
                 // The group name must be the name of a previously defined capture group.
                 let Some(group_indices) = self.named_group_indices.get(&group_name) else {
-                    return error(format!(
-                        "Backreference to invalid named capture group: {}",
-                        group_name
-                    ));
+                    self.missing_name = true;
+                    return Ok(ir::Node::Empty);
                 };
                 // Note backreferences are 1-based.
                 let node = match group_indices.len() {
@@ -1717,17 +1771,11 @@ where
                         // Unusual case of multiple groups sharing a name: the backref should try each in turn.
                         // Lower to alternations of backreferences. Reverse to keep it right-associative: a | (b | (c | d))...
                         let icase = self.flags.icase;
-                        let backrefs =
-                            group_indices
-                                .iter()
-                                .rev()
-                                .map(|group_index| ir::Node::BackRef {
-                                    group: *group_index + 1,
-                                    icase,
-                                });
-                        backrefs
-                            .reduce(|right, left| ir::Node::Alt(Box::new(left), Box::new(right)))
-                            .unwrap()
+                        let backrefs = group_indices.iter().map(|group_index| ir::Node::BackRef {
+                            group: *group_index + 1,
+                            icase,
+                        });
+                        make_cat(backrefs.collect())
                     }
                 };
                 Ok(node)
@@ -1747,17 +1795,19 @@ where
     }
 
     #[allow(clippy::branches_sharing_code)]
-    fn try_escape_unicode_sequence(&mut self) -> Option<u32> {
+    fn try_escape_unicode_sequence(&mut self, unicode: bool) -> Option<u32> {
+        // from_str_radix also takes a sign, which is no digit of an escape.
+        let digit = |c: &char| c.is_ascii_hexdigit();
         let mut orig_input = self.input.clone();
 
         // Support \u{X..X} (Unicode CodePoint)
-        if self.try_consume('{') {
+        if unicode && self.try_consume('{') {
             let mut s = String::new();
             loop {
                 match self.next().and_then(char::from_u32) {
                     Some('}') => break,
-                    Some(c) => s.push(c),
-                    None => {
+                    Some(c) if digit(&c) => s.push(c),
+                    _ => {
                         // Surrogates not supported in code point escapes.
                         self.input = orig_input;
                         return None;
@@ -1783,7 +1833,7 @@ where
             // Hex4Digits
             let mut s = String::new();
             for _ in 0..4 {
-                if let Some(c) = self.next().and_then(char::from_u32) {
+                if let Some(c) = self.next().and_then(char::from_u32).filter(digit) {
                     s.push(c);
                 } else {
                     // Surrogates are not hex digits.
@@ -1793,7 +1843,7 @@ where
             }
             match u16::from_str_radix(&s, 16) {
                 Ok(u) => {
-                    if (0xD800..=0xDBFF).contains(&u) {
+                    if unicode && (0xD800..=0xDBFF).contains(&u) {
                         // Found a high surrogate. Try to parse a low surrogate next
                         // to see if we can rebuild the original `char`
 
@@ -1809,7 +1859,7 @@ where
                         let result = (|| {
                             let mut s = String::new();
                             for _ in 0..4 {
-                                let c = self.next().and_then(char::from_u32)?;
+                                let c = self.next().and_then(char::from_u32).filter(digit)?;
                                 s.push(c);
                             }
 
@@ -1836,6 +1886,27 @@ where
         }
     }
 
+    /// The next character of a name, which is read by code point also when the pattern comes in as UTF-16 units.
+    fn next_of_name(&mut self) -> Option<char> {
+        let c = self.next()?;
+        if (0xD800..=0xDBFF).contains(&c)
+            && let Some(low) = self.input.next_if(|c| (0xDC00..=0xDFFF).contains(c))
+        {
+            return char::from_u32(0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00));
+        }
+        char::from_u32(c)
+    }
+
+    /// The name of a group from its `<` on, or the mistake in it.
+    fn consume_group_name(&mut self) -> Result<String, Error> {
+        self.bad_escape = false;
+        match self.try_consume_named_capture_group_name() {
+            Some(name) => Ok(name),
+            None if self.bad_escape => error("Invalid Unicode escape"),
+            None => error("Invalid capture group name"),
+        }
+    }
+
     fn try_consume_named_capture_group_name(&mut self) -> Option<String> {
         if !self.try_consume('<') {
             return None;
@@ -1844,12 +1915,18 @@ where
         let orig_input = self.input.clone();
         let mut group_name = String::new();
 
-        if let Some(mut c) = self.next().and_then(char::from_u32) {
+        if let Some(mut c) = self.next_of_name() {
             if c == '\\' && self.try_consume('u') {
-                if let Some(escaped) = self.try_escape_unicode_sequence().and_then(char::from_u32) {
+                if let Some(escaped) = self.try_escape_unicode_sequence(true) {
+                    // Half of a pair is an escape, but no character of a name.
+                    let Some(escaped) = char::from_u32(escaped) else {
+                        self.input = orig_input;
+                        return None;
+                    };
                     c = escaped;
                 } else {
                     self.input = orig_input;
+                    self.bad_escape = true;
                     return None;
                 }
             }
@@ -1866,14 +1943,18 @@ where
         }
 
         loop {
-            if let Some(mut c) = self.next().and_then(char::from_u32) {
+            if let Some(mut c) = self.next_of_name() {
                 if c == '\\' && self.try_consume('u') {
-                    if let Some(escaped) =
-                        self.try_escape_unicode_sequence().and_then(char::from_u32)
-                    {
+                    if let Some(escaped) = self.try_escape_unicode_sequence(true) {
+                        // Half of a pair is an escape, but no character of a name.
+                        let Some(escaped) = char::from_u32(escaped) else {
+                            self.input = orig_input;
+                            return None;
+                        };
                         c = escaped;
                     } else {
                         self.input = orig_input;
+                        self.bad_escape = true;
                         return None;
                     }
                 }
@@ -1907,8 +1988,9 @@ where
         // Pass 1: Collect all named capture groups with their alternative paths
         let named_group_locations = self.collect_named_group_locations()?;
 
-        // Pass 2: Check for conflicts (duplicates in the same alternative path)
-        self.check_duplicate_conflicts(&named_group_locations)?;
+        // Pass 2: Find conflicts (duplicates in the same alternative path). The mistake is told where the parse comes to
+        // it, so that of two mistakes the first one is told.
+        self.duplicates = self.duplicate_names(&named_group_locations);
 
         self.input = orig_input;
 
@@ -1973,6 +2055,9 @@ where
                     let is_capturing;
                     let group_name;
                     if self.try_consume_str("?") {
+                        self.has_names |= self.peek() == Some('<' as u32)
+                            && !self.starts_with("<=")
+                            && !self.starts_with("<!");
                         group_name = self.try_consume_named_capture_group_name();
                         is_capturing = group_name.is_some(); // (?:, (?=, (?!, etc. are non-capturing.
                     } else {
@@ -2009,8 +2094,11 @@ where
                             };
                     }
 
-                    // Entering a new group.
+                    // Entering a new group. Refused here already: the place of each name below holds all depths above it.
                     paren_depth += 1;
+                    if paren_depth > self.most_groups as usize {
+                        return too_deep(self.most_groups);
+                    }
                     alt_indices.insert(paren_depth, 0);
                 }
                 Some(')') => {
@@ -2032,25 +2120,30 @@ where
         Ok(named_group_locations)
     }
 
-    /// Pass 2: Check that named groups with the same name don't conflict.
-    /// Groups conflict if they appear in the same alternative path.
+    /// Pass 2: The groups whose name an earlier group of the same alternative path has already.
     /// Per TC39 proposal, `/(?<a>x)|(?<a>y)/` is valid (different alternatives),
     /// but `/(?<a>x)(?<a>y)/` is invalid (same alternative).
-    fn check_duplicate_conflicts(
+    fn duplicate_names(
         &self,
         named_group_locations: &HashMap<String, Vec<AlternativePath>>,
-    ) -> Result<(), Error> {
-        for paths in named_group_locations.values() {
-            // Check each pair of paths for this group name
-            for i in 0..paths.len() {
-                for j in (i + 1)..paths.len() {
-                    if paths[i].conflicts_with(&paths[j]) {
-                        return error("Duplicate capture group name");
-                    }
+    ) -> Vec<u32> {
+        let mut found = Vec::new();
+        for (name, paths) in named_group_locations {
+            let Some(indices) = self.named_group_indices.get(name) else {
+                continue;
+            };
+            for (j, path) in paths.iter().enumerate() {
+                if paths[..j]
+                    .iter()
+                    .any(|earlier| earlier.conflicts_with(path))
+                {
+                    found.extend(indices.get(j));
+                    // The parse ends at this one.
+                    break;
                 }
             }
         }
-        Ok(())
+        found
     }
 
     fn try_consume_unicode_property_escape(&mut self) -> Result<PropertyEscapeKind, Error> {
@@ -2106,9 +2199,13 @@ where
     }
 }
 
+fn too_deep<T>(most_groups: u32) -> Result<T, Error> {
+    error(format!("more than {most_groups} groups inside each other"))
+}
+
 /// Try parsing a given pattern.
 /// Return the resulting IR regex, or an error.
-pub fn try_parse<I>(pattern: I, flags: api::Flags) -> Result<ir::Regex, Error>
+pub fn try_parse<I>(pattern: I, flags: api::Flags, most_groups: u32) -> Result<ir::Regex, Error>
 where
     I: Iterator<Item = u32> + Clone,
 {
@@ -2119,8 +2216,13 @@ where
         group_count: 0,
         named_group_indices: HashMap::new(),
         group_count_max: 0,
+        duplicates: Vec::new(),
+        has_names: false,
+        missing_name: false,
+        bad_escape: false,
         has_lookbehind: false,
         depth: 0,
+        most_groups,
     };
     p.try_parse()
 }

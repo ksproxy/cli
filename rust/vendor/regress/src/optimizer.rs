@@ -209,8 +209,15 @@ fn contains_capture_groups(node: &Node) -> bool {
 
 // If a node can never match, replace it with an always fails node.
 fn propagate_early_fails(n: &mut Node, _w: &Walk) -> PassAction {
+    // The cheap question first: the search for groups at every node takes quadratic time on many alternatives.
+    let may_fail = match n {
+        Node::Cat(nodes) => nodes.iter().any(Node::match_always_fails),
+        Node::Alt(left, right) => left.match_always_fails() || right.match_always_fails(),
+        Node::Loop { loopee, .. } => loopee.match_always_fails(),
+        _ => false,
+    };
     // Don't optimize nodes containing capture groups to preserve user-visible group numbers
-    if contains_capture_groups(n) {
+    if !may_fail || contains_capture_groups(n) {
         return PassAction::Keep;
     }
 

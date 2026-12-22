@@ -5,7 +5,7 @@ use crate::indexing;
 use crate::insn::CompiledRegex;
 use crate::optimizer;
 use crate::parse;
-use crate::types::MAX_CAPTURE_GROUPS;
+use crate::types::{MAX_CAPTURE_GROUPS, MAX_GROUP_DEPTH};
 
 #[cfg(feature = "utf16")]
 use crate::{
@@ -425,12 +425,17 @@ impl Regex {
         F: Into<Flags>,
     {
         let flags = flags.into();
-        let mut ire = parse::try_parse(pattern, flags)?;
-        if !flags.no_opt {
+        let ire = parse::try_parse(pattern, flags, MAX_GROUP_DEPTH)?;
+        Ok(Self::from_ir(ire))
+    }
+
+    fn from_ir(mut ire: crate::ir::Regex) -> Regex {
+        if !ire.flags.no_opt {
             optimizer::optimize(&mut ire);
         }
-        let cr = emit::emit(&ire);
-        Ok(Regex { cr })
+        Regex {
+            cr: emit::emit(&ire),
+        }
     }
 
     /// Searches `text` to find the first match.
@@ -531,6 +536,33 @@ impl Regex {
             ),
             start,
         )
+    }
+
+    /// Reads a pattern of UTF-16 units without flags, one unit at a time, as `RegExp(pattern)` of JavaScript does. An
+    /// error for a pattern with more than `most_groups` groups inside each other.
+    pub fn from_ucs2(pattern: &[u16], most_groups: u32) -> Result<Regex, Error> {
+        let ire = parse::try_parse(
+            pattern.iter().copied().map(u32::from),
+            Flags::default(),
+            most_groups,
+        )?;
+        Ok(Self::from_ir(ire))
+    }
+
+    /// Searches UCS-2 text for the first match. Err when it was not known at `until`, or when the ways to go back to
+    /// took too much memory.
+    #[cfg(feature = "utf16")]
+    pub fn find_ucs2_within(
+        &self,
+        text: &[u16],
+        until: std::time::Instant,
+    ) -> Result<Option<Match>, super::classicalbacktrack::OverLimit> {
+        let input = Ucs2Input::new(text, self.cr.flags.unicode);
+        super::classicalbacktrack::BacktrackExecutor::new(
+            input,
+            MatchAttempter::new(&self.cr, input.left_end()),
+        )
+        .first(super::classicalbacktrack::Limits::until(until))
     }
 
     /// Replaces the first match of the regex in `text` with the replacement string.

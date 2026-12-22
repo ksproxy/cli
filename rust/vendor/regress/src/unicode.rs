@@ -126,6 +126,18 @@ impl FoldRange {
         self.transformed_from().contains(cu)
     }
 
+    /// Canonicalize without the flag u: a character that is not ASCII never becomes one that is.
+    fn apply_uppercase(&self, cu: u32) -> u32 {
+        let to = self.apply(cu);
+        // Nor does one change whose uppercase is more than one character, such as U+1F80.
+        let several = char::from_u32(cu).is_some_and(|c| c.to_uppercase().count() != 1);
+        if (cu >= 128 && to < 128) || several {
+            cu
+        } else {
+            to
+        }
+    }
+
     fn apply(&self, cu: u32) -> u32 {
         debug_assert!(self.can_apply(cu), "Cannot apply to this code point");
         let offset = cu - self.first();
@@ -185,7 +197,7 @@ fn uppercase(cu: u32) -> u32 {
         } else {
             TO_UPPERCASE.get(index).expect("Invalid index")
         };
-        fr.apply(cu)
+        fr.apply_uppercase(cu)
     } else {
         cu
     }
@@ -311,7 +323,7 @@ pub(crate) fn unfold_uppercase_char(c: u32) -> Vec<u32> {
             continue;
         }
         for cp in tr.transformed_from().codepoints() {
-            let tcp = tr.apply(cp);
+            let tcp = tr.apply_uppercase(cp);
             if tcp == fcp {
                 res.push(cp);
             }
@@ -335,7 +347,11 @@ pub(crate) fn expand_code_point(c: u32, icase: bool, unicode: bool) -> Vec<u32> 
 }
 
 // Fold every character in \p input, then find all the prefolds.
-pub fn add_icase_code_points(mut input: CodePointSet) -> CodePointSet {
+/// Without the flag u, case is that of toUpperCase, not that of the simple case folding.
+pub fn add_icase_code_points(mut input: CodePointSet, unicode: bool) -> CodePointSet {
+    if !unicode {
+        return add_uppercase_code_points(input);
+    }
     let mut folded = input.clone();
     for iv in input.intervals() {
         fold_interval(*iv, &mut folded)
@@ -347,6 +363,29 @@ pub fn add_icase_code_points(mut input: CodePointSet) -> CodePointSet {
         unfold_interval(*iv, &mut input);
     }
     input
+}
+
+fn add_uppercase_code_points(input: CodePointSet) -> CodePointSet {
+    let sources = || {
+        TO_UPPERCASE.iter().flat_map(|tr| {
+            tr.transformed_from()
+                .codepoints()
+                .map(move |cp| (cp, tr.apply_uppercase(cp)))
+        })
+    };
+    let mut upper = input.clone();
+    for (cp, to) in sources() {
+        if input.contains(cp) {
+            upper.add_one(to);
+        }
+    }
+    let mut result = upper.clone();
+    for (cp, to) in sources() {
+        if upper.contains(to) {
+            result.add_one(cp);
+        }
+    }
+    result
 }
 
 pub(crate) enum PropertyEscapeKind {
@@ -549,7 +588,7 @@ mod tests {
                 }
                 let mut input = CodePointSet::new();
                 input.add(Interval { first, last });
-                let folded = add_icase_code_points(input);
+                let folded = add_icase_code_points(input, true);
                 assert_eq!(folded, expected);
                 from = last;
             }

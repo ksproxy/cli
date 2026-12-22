@@ -73,6 +73,58 @@ pub(crate) struct MatchAttempter<'a, Input: InputIndexer> {
     re: &'a CompiledRegex,
     bts: Vec<BacktrackInsn<Input>>,
     s: State<Input::Position>,
+    /// When one search must end.
+    pub(crate) limits: Limits,
+}
+
+/// The most ways to go back to that one search keeps, about 100 MB. A text of 1,000 characters comes near it only in a
+/// loop that must go round very often and takes no character, such as `(?:a?){2147483647}`.
+const MOST_WAYS_BACK: usize = 1 << 21;
+
+/// A search was given up before its answer was known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverLimit;
+
+/// The limits of one search. Once one is reached, every attempt gives up at once, and `reached` says so.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    steps: u32,
+    until: Option<std::time::Instant>,
+    reached: bool,
+}
+
+impl Limits {
+    const NONE: Limits = Limits {
+        steps: 0,
+        until: None,
+        reached: false,
+    };
+
+    pub(crate) fn until(at: std::time::Instant) -> Limits {
+        Limits {
+            until: Some(at),
+            ..Limits::NONE
+        }
+    }
+
+    /// Whether the search may go on. It looks at the clock every 4096 steps: more often would cost more than the steps.
+    #[inline(always)]
+    fn step(&mut self, ways_back: usize) -> bool {
+        self.steps = self.steps.wrapping_add(1);
+        if self.steps & 0xfff == 0 {
+            self.look(ways_back)
+        } else {
+            !self.reached
+        }
+    }
+
+    #[cold]
+    fn look(&mut self, ways_back: usize) -> bool {
+        if let Some(at) = self.until {
+            self.reached |= ways_back > MOST_WAYS_BACK || std::time::Instant::now() >= at;
+        }
+        !self.reached
+    }
 }
 
 impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
@@ -84,6 +136,7 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
                 loops: vec![LoopData::new(entry); re.loops as usize],
                 groups: vec![GroupData::new(); re.groups as usize],
             },
+            limits: Limits::NONE,
         }
     }
 
@@ -643,6 +696,10 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
         // to.
         #[allow(clippy::never_loop)]
         'nextinsn: loop {
+            if !self.limits.step(self.bts.len()) {
+                self.bts.truncate(1);
+                return None;
+            }
             'backtrack: loop {
                 // Helper macro to either increment ip and go to the next insn, or backtrack.
                 macro_rules! next_or_bt {
@@ -824,6 +881,11 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
 
                     &Insn::EndCaptureGroup(cg_idx) => {
                         let cg = self.s.groups.mat(cg_idx as usize);
+                        // Backtracking into the group must open it again, for a back reference inside it.
+                        self.bts.push(BacktrackInsn::SetCaptureGroup {
+                            id: cg_idx,
+                            data: *cg,
+                        });
                         if Dir::FORWARD {
                             debug_assert!(
                                 cg.start_matched(),
@@ -925,7 +987,13 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
 
                     Insn::EnterLoop(fields) => {
                         // Entering a loop, not re-entering it.
-                        self.s.loops.mat(fields.loop_id as usize).iters = 0;
+                        // Backtracking may go back into an earlier entry of the same loop.
+                        let loop_data = self.s.loops.mat(fields.loop_id as usize);
+                        self.bts.push(BacktrackInsn::SetLoopData {
+                            id: fields.loop_id,
+                            data: *loop_data,
+                        });
+                        loop_data.iters = 0;
                         match self.run_loop(fields, pos, ip) {
                             Some(next_ip) => {
                                 ip = next_ip;
@@ -1010,6 +1078,18 @@ impl<'r, Input: InputIndexer> BacktrackExecutor<'r, Input> {
     pub(crate) fn new(input: Input, matcher: MatchAttempter<'r, Input>) -> Self {
         Self { input, matcher }
     }
+
+    /// The first match, or Err when the search reached a limit first.
+    pub(crate) fn first(mut self, limits: Limits) -> Result<Option<Match>, OverLimit> {
+        self.matcher.limits = limits;
+        let start = self.input.left_end();
+        let found = exec::MatchProducer::next_match(&mut self, start, &mut None);
+        if self.matcher.limits.reached {
+            Err(OverLimit)
+        } else {
+            Ok(found)
+        }
+    }
 }
 
 impl<Input: InputIndexer> BacktrackExecutor<'_, Input> {
@@ -1085,6 +1165,9 @@ impl<Input: InputIndexer> BacktrackExecutor<'_, Input> {
                     *next_start = inp.next_right_pos(end);
                 }
                 return Some(self.successful_match(pos, end));
+            }
+            if self.matcher.limits.reached {
+                return None;
             }
             // Didn't find it at this position, try the next one.
             pos = inp.next_right_pos(pos)?;
