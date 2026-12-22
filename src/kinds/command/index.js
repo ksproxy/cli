@@ -14,6 +14,7 @@ import { commandPlaces } from '../../spans.js';
 import { REVIEWED, echoForms, jsonBodyForms } from '../shared.js';
 import { isInside, realish } from '../local/folder.js';
 import { WORK_FOLDER, runClient } from '../engines/command.js';
+import { reachesState } from '../../secret-file.js';
 import { trimmedForms } from '../engines/http.js';
 import { neverBlocksText, ruleWords } from './block-words.js';
 
@@ -220,24 +221,13 @@ function neverBlocks(target) {
 
 const blockIndex = (warning) => Number(/^block\[(\d+)\]/.exec(warning)[1]);
 
-// Whether a word, or its part after "=" or "@", is a path into the root state folder of ksproxy, which holds the private
-// files of keys and kubeconfigs while they are open: absolute, or with a ".." part from the folder of its own that the
-// program runs in, as written and with links resolved. Another relative word names a file of that empty folder.
-function reachesState(word, env) {
-  const state = [rootStateDir(env), realish(rootStateDir(env))].filter(Boolean);
-  const from = path.join(stateDir(env), WORK_FOLDER, 'call');
-  return word.split(/[=@]/).some((part) => {
-    if (!path.isAbsolute(part) && !part.split('/').includes('..')) return false;
-    const resolved = path.resolve(from, part);
-    return [resolved, realish(resolved)].some((spelling) => spelling !== null && state.some((dir) => isInside(spelling, dir)));
-  });
-}
-
 // The first word that reaches the state folder and that no rule writes out: null or the refusal.
 function stateRefusal(words, named, env) {
-  const at = words.findIndex((word, i) => !named[i] && reachesState(word, env));
+  // The folder of its own that the program runs in: a word without ".." names a file of it, which is empty.
+  const from = path.join(stateDir(env), WORK_FOLDER, 'call');
+  const at = words.findIndex((word, i) => !named[i] && reachesState(word, { from, env, parents: true }));
   if (at === -1) return null;
-  return withAt({ reason: `"${words[at]}" is a path into ksproxy's own files, which are off limits: no rule of this target writes it`, short: 'ksproxy files' }, [at]);
+  return withAt({ reason: `"${words[at]}" is a path into ksproxy's own files, or to a folder that holds them, which are off limits: no rule of this target writes it`, short: 'ksproxy files' }, [at]);
 }
 
 function decideCommand(target, input, env = process.env) {

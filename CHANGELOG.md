@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A `command` target refuses a word that is a path into ksproxy's own state folder, unless a rule writes that word, and `kubectl -f` and `--patch-file` refuse a file of that folder whatever `manifestRoots` holds.
+- A `command` target refuses a word that is a path into ksproxy's own state folder, or to a folder that holds it (`/`, `/home`, your home folder), and a `kubernetes` target a word that is a path into it, unless a rule writes that word. `kubectl -f` and `--patch-file` refuse a file of that folder whatever `manifestRoots` holds.
 - `ksproxy init` writes its sample with `credentials`.
 - Hints and refusals name the new form: `credentials` and `{ "from": ..., "key": ... }`.
 - A text names a source without a name by its word and key, such as `bash (password)`. `start -i` and the web page read the missing-secret texts of the new form; a variable of `"from": "env"` has no command to set it in the store. The JSON view of the web page shows the names of `secret` and `env` sources, never the path of a file or the line of `bash`.

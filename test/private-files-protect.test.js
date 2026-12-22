@@ -67,11 +67,12 @@ test('a command target refuses a word into the state folder unless a rule writes
   const w = world();
   const target = one('command', { name: 'c', program: 'cat', allow: ['*', '* *'] });
   const up = `../../session/private/web1.identityFile`;
-  for (const word of [...spellings(w), `file=${w.key}`, `@${w.key}`, up]) {
+  const url = `file://${w.key.replace('/session/', '/%73ession/')}`;
+  for (const word of [...spellings(w), `file=${w.key}`, `@${w.key}`, `x:${w.key}`, `x,${w.key}`, `file://${w.key}`, url, up, w.base, '/', w.state]) {
     const got = kindByKey('command').decide(target, word, w.env);
     assert.deepEqual([got.allowed, got.short], [false, 'ksproxy files'], word);
   }
-  for (const word of [path.join(w.proj, 'plain.txt'), '/', 'plain.txt', 'a=b', '../../../../../../../../../../etc/hostname']) {
+  for (const word of [path.join(w.proj, 'plain.txt'), 'plain.txt', 'a=b', 'file:%zz', 'http://web1.example.com/a', '../../../../../../../../../../etc/hostname']) {
     assert.equal(kindByKey('command').decide(target, word, w.env).short === 'ksproxy files', false, word);
   }
   const written = one('command', { name: 'c', program: 'cat', allow: [w.key] });
@@ -85,4 +86,20 @@ test('a kafka target refuses a path to them unless a rule writes it', () => {
     assert.equal(allowed('kafka', target, `topics ${file}`, w.env), false, file);
     assert.equal(allowed('kafka', target, `topics --command-config ${file}`, w.env), false, file);
   }
+});
+
+test('a kubernetes target refuses a path into the state folder for every flag that no rule names', () => {
+  const w = world();
+  const target = one('kubernetes', {
+    name: 'k', kubeconfig: '/k', proxyPort: 18001, allow: ['create configmap * --from-env-file *', 'create secret tls * --cert * --key *'],
+  });
+  for (const file of spellings(w)) {
+    for (const args of [['create', 'configmap', 'x', '--from-env-file', file], ['create', 'configmap', 'x', `--from-env-file=${file}`], ['create', 'secret', 'tls', 'x', '--cert', file, '--key', file]]) {
+      const got = kindByKey('kubernetes').decide(target, args, w.env);
+      assert.equal(got.allowed, false, args.join(' '));
+    }
+  }
+  const up = path.relative(process.cwd(), w.key);
+  assert.equal(kindByKey('kubernetes').decide(target, ['create', 'configmap', 'x', '--from-env-file', up], w.env).short, 'ksproxy files');
+  assert.equal(allowed('kubernetes', target, ['create', 'configmap', 'x', '--from-env-file', path.join(w.proj, 'plain.txt')], w.env), true);
 });

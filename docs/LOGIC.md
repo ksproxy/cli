@@ -6290,6 +6290,8 @@ The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`, with `argsRef
 
 The gate takes `named` in its options: one boolean per argument, true when the rule that `decideNamed` of `src/allowlist.js` tries writes that argument (`matchNamed`). Nothing is named by default, and then the gate decides as before this option, with new texts. A named argument passes the built-in lists. `CLOSED_FLAGS` (`--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s`, `--proxy-url`), the verb `config`, the shape of the arguments, the verb first and the path checks of `manifestRoots` and `fileRoots` hold for every argument. `NOT_NAMED` is the end of a text that a rule could open: no rule of this target names it. The verb `config` is refused with the short reason `verb "config" unavailable`, and a word of `CLOSED_FLAGS` with `flag NAME unavailable`, as before. `ADDRESS_FLAGS` (`--server`, `-s`, `--proxy-url`) are the closed flags that choose where the call goes, which ksproxy decides for the target: their text says so, and the other closed flags are set by ksproxy. A refusal that no rule can lift (a verb that is not first, `config`, a word of `CLOSED_FLAGS`, a combined word that may hold `-f`, a `--` right after a flag) also holds `never: true`, which `ruleWarnings` of `src/kinds/kubernetes/index.js` reads; `decideNamed` drops it. For a verb outside `VERBS`, `EVERY_VERB_FLAGS` (`-n`, `--namespace`) are the only flags that pass without a rule naming them, and `CONTAINER_VERBS` (`exec`, `run`, `debug`) are the verbs whose words after `--` are a command for a container. `PATH_LIKE` is a word that starts with a slash, a dot or a tilde, or holds a scheme and two slashes.
 
+`hardRefusalDetail` refuses, for every verb, a word before the command of a container that no rule names and that `reachesState` finds in the state folder of ksproxy, relative words from the folder that kubectl runs in too (short: `ksproxy files`).
+
 ### hardRefusalDetail, in order
 
 ```mermaid
@@ -10037,6 +10039,18 @@ flowchart TD
     Q2 -->|"yes"| Q3{"files and lookup given?"}
     Q3 -->|"no"| Q4["ERROR: NAME was not looked up for this connection"]
     Q3 -->|"yes"| Q5["lookup of the reference: its error as it is,<br/>stopped once the signal fired, else place"]
+```
+
+`reachesState` is for the gates of `command` and `kubernetes`: whether a word, or a part of it after `=`, `@`, `:` or `,` (and the decoded text of a `file:` word), is a path into the state folder, as written or with links resolved.
+
+```mermaid
+flowchart TD
+    S1["reachesState of a word, from a folder"] --> S2["each part of it, decoded too for file:"]
+    S2 --> S3{"absolute, with two dots, or relative asked for?"}
+    S3 -->|"no"| S4["not a path into the state folder"]
+    S3 -->|"yes"| S5{"resolved or its real path inside the state folder,<br/>or with parents, holding it?"}
+    S5 -->|"yes"| S6["true"]
+    S5 -->|"no"| S4
 ```
 
 `labelOf` names the secret of a reference in a text: its variable or secret, else the reference itself.
@@ -14967,16 +14981,7 @@ flowchart TD
     D5 --> D6["OK: the decision. A refusal of check is fixed, never reviewed"]
 ```
 
-`stateRefusal` runs with the other checks of the words. `reachesState` looks at a word and at each part of it after `=` or `@`: an absolute path, or one with `..` from the empty folder that the program runs in, is refused when it lies in the root state folder, as written or with links resolved.
-
-```mermaid
-flowchart TD
-    S1["a word that no rule writes out"] --> S2{"a part of it an absolute path or with two dots?"}
-    S2 -->|"no"| S3["null: it names a file of the empty folder, or no file"]
-    S2 -->|"yes"| S4{"resolved, or its real path, in the state folder?"}
-    S4 -->|"no"| S3
-    S4 -->|"yes"| S5["refused: a path into the own files of ksproxy"]
-```
+`stateRefusal` runs with the other checks of the words: a word that no rule writes out and that `reachesState` finds in the state folder, or as a folder that holds it, is refused (`src/secret-file.js`). The words are read from the empty folder that the program runs in, so only an absolute path or one with `..` counts.
 
 ### matchNamedFlags, repeatedRefusal and withArgv
 
@@ -16182,6 +16187,8 @@ flowchart TD
     K4 -->|"an error"| K5["not opened, with its text"]
     K4 -->|"a path"| K6["the programs, the target with that path, privatePaths"]
 ```
+
+`propertySecrets` gives the values of the properties of a client file from a source that hold a secret (a name with password, secret or token) and each quoted password of a JAAS line; `hiddenForms` and `doctor` hide them alone too.
 
 ### kafka entries: validate and checkBootstrap
 

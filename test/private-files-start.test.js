@@ -136,7 +136,7 @@ test('kafka: a client file from env; its path and content are hidden in the answ
   const bin = path.join(w.base, 'kafka-bin');
   fs.mkdirSync(bin);
   // Prints its arguments, then the file of --command-config, as a client that names both in an error would.
-  fs.writeFileSync(path.join(bin, 'kafka-topics'), '#!/bin/sh\necho "$@"\ncat "$4"\necho "$4" >&2\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'kafka-topics'), '#!/bin/sh\necho "$@"\ncat "$4"\necho "$4" >&2\necho "Invalid value made-up-client-password for sasl.password"\n', { mode: 0o755 });
   fs.writeFileSync(path.join(w.env.KSPROXY_CONFIG_DIR, 'inventory.json'), JSON.stringify({
     targets: {
       kafka: [{
@@ -215,4 +215,25 @@ test('doctor: writes its private files in its own folder, removes them, and says
   for (const part of ['made-up-key', 'made-up-kube-token', ssh.file]) assert.ok(!out.includes(part), out);
   // What was left stays for the next start.
   assert.deepEqual(privateNames(w), ['web1.identityFile']);
+});
+
+test('reconnect of a cluster opens its forwards again with a kubeconfig from a source', async () => {
+  const [proxyPort, localPort] = await freePorts(2);
+  const w = await world({}, { LAB_KUBECONFIG: kubeconfig(), KSPROXY_FAKE_KUBECTL_API: '{}' });
+  fs.writeFileSync(path.join(w.env.KSPROXY_CONFIG_DIR, 'inventory.json'), JSON.stringify({
+    targets: {
+      kubernetes: [{
+        name: 'lab', proxyPort, allow: ['get ...'], credentials: { kubeconfig: env('LAB_KUBECONFIG') },
+      }],
+    },
+    portforwards: { kubernetes: [{ name: 'api', to: 'web.shop.svc:80', localPort, target: 'lab' }] },
+  }));
+  const run = launch(w, { all: true });
+  await ready(run);
+  const said = await reconnect(w, 'lab');
+  assert.doesNotMatch(said, /was not looked up/);
+  assert.match(said, /lab UP/);
+  assert.ok(privateNames(w).some((name) => name.startsWith('forward_lab')), privateNames(w).join(' '));
+  assert.equal(await stopWith(run), 0);
+  assert.equal(fs.existsSync(w.private), false);
 });

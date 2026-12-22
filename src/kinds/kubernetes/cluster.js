@@ -14,6 +14,7 @@ import { blockWarnings } from '../../block.js';
 import { commandLine, pidGone, processStartTime } from '../../session.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
 import { savedPasswordLogin } from '../ssh/password-login.js';
+import { reachesState } from '../../secret-file.js';
 import { fileRootsRefusal } from '../engines/file-roots.js';
 
 // The verbs that work on no resource, so that a secret word after them reads no secret.
@@ -1112,6 +1113,12 @@ export function hardRefusalDetail(args, manifestRoots, {
     const result = flagCheck(args, i, isNamed, manifestRoots, options);
     if (result.refusal) return withAt(result.refusal, [i]);
     i += result.consumed;
+  }
+  // Whatever the verb and the flag, such as --from-env-file or --cert: a word that no rule names is never a path into
+  // ksproxy's own state folder, also not a relative one from the folder that kubectl runs in.
+  const state = args.slice(0, tested).findIndex((arg, i) => !isNamed(i) && reachesState(arg, { from: process.cwd(), env, relative: true }));
+  if (state !== -1) {
+    return withAt({ reason: `"${args[state]}" is a path into ksproxy's own files, which are off limits: no rule of this cluster writes it`, short: 'ksproxy files' }, [state]);
   }
   return localPathRefusal(args, isNamed, dash) ?? (verb === 'kustomize' ? kustomizeRefusal(args, isNamed, dash, rule) : null);
 }

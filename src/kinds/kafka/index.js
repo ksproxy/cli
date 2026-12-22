@@ -144,6 +144,16 @@ function findClient(name, binDir, env) {
   return undefined;
 }
 
+// The values of the properties of a client file that hold a secret, and each quoted password of a JAAS line.
+function propertySecrets(text) {
+  const values = text.split('\n').flatMap((line) => {
+    const found = /^\s*[^#!=:\s][^=:]*?(?:password|secret|token)[^=:\s]*\s*[=:]\s*(\S.*?)\s*$/i.exec(line);
+    return found === null ? [] : [found[1]];
+  });
+  const quoted = [...text.matchAll(/(?:password|secret|token)\s*=\s*"([^"]+)"/gi)].map((found) => found[1]);
+  return [...values, ...quoted];
+}
+
 // What the target needs on this machine: { programs, missing } or { error }. programs maps a first word to a path.
 function locate(target, env) {
   // One from a source is written when the target opens.
@@ -455,6 +465,11 @@ export default {
       notes: found.missing.map((name) => `${name} was not found: calls that need it are refused`),
     };
   },
+  // A client names one property in an error, not its whole line: the values of the secret ones of a client file from a
+  // source are hidden alone too, such as sasl.password and the password of sasl.jaas.config.
+  hiddenForms(target, secrets) {
+    return Object.values(secrets).flatMap(propertySecrets);
+  },
   hiddenNow(opened) {
     return opened?.privatePaths ?? [];
   },
@@ -516,7 +531,7 @@ export default {
         const count = text.split('\n').filter((line) => line.trim() !== '').length;
         return `${count} ${count === 1 ? 'topic' : 'topics'}`;
       },
-      hidden: hiddenOf(secrets, privatePaths),
+      hidden: hiddenOf(secrets, [...privatePaths, ...Object.values(secrets).flatMap(propertySecrets)]),
       signal,
     });
   },

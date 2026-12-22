@@ -4,7 +4,8 @@ import path from 'node:path';
 import { isObject } from './checks.js';
 import { secretNameOf } from './credentials.js';
 import { run } from './exec.js';
-import { kubectlBin } from './paths.js';
+import { isInside, realish } from './kinds/local/folder.js';
+import { kubectlBin, rootStateDir } from './paths.js';
 
 // The private files of a secret that is a whole file: a kubeconfig, an ssh key or the client file of Kafka. They stand
 // in one folder of their own, private, inside a folder that the caller gives (the session folder of the project), so
@@ -176,6 +177,32 @@ export async function checkKubeconfig({
   if (!isObject(config)) return unreadable;
   const problem = kubeconfigProblem(config, path.dirname(file));
   return problem === null ? null : `${name}: ${problem}`;
+}
+
+// Whether a word of a command is a path into the root state folder of ksproxy, where the private files of keys and
+// kubeconfigs stand while they are open. The word and each part of it after "=", "@", ":" or "," is looked at, and for a
+// "file:" word the decoded text too: an absolute path, or one with a ".." part, from the folder from that the program
+// runs in; with relative true every other part as well. As written and with links resolved. With parents true a folder
+// that holds the state folder counts too, since a program may read a whole folder.
+export function reachesState(word, {
+  from, env, relative = false, parents = false,
+}) {
+  const root = rootStateDir(env);
+  const state = [root, realish(root)].filter(Boolean);
+  const texts = [word];
+  if (/^file:/i.test(word)) {
+    try {
+      texts.push(decodeURIComponent(word));
+    } catch {
+      // Not encoded: the word as it is.
+    }
+  }
+  return texts.flatMap((text) => text.split(/[=@:,]/)).some((part) => {
+    if (part === '' || (!relative && !path.isAbsolute(part) && !part.split('/').includes('..'))) return false;
+    const resolved = path.resolve(from, part);
+    return [resolved, realish(resolved)].some((spelling) => spelling !== null
+      && state.some((dir) => isInside(spelling, dir) || (parents && isInside(dir, spelling))));
+  });
 }
 
 // The private files of one folder dir, the session folder of a project. name is what a text calls the secret, such as
