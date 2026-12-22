@@ -254,7 +254,7 @@ const leftByDoctor = await leftOver('the processes of doctor to end');
 checks.check('doctor leaves no ssh connection, MCP server, client program or kubectl proxy', leftByDoctor.length === 0, leftByDoctor.join('\n'));
 
 // A start killed with SIGKILL leaves its kubectl proxies running. The kubectl of k3s shows only its name in the process
-// list, never " proxy ", so the next start closes them by the program name its pid records hold.
+// list, never " proxy ". The next start ends them from the list of the programs that the killed one started, and names each.
 if (group.kinds.includes('kubernetes')) {
   checks.begin('hard kill');
   const proxyPids = () => pidsOf((cmd) => /^(\S*\/)?kubectl(\s|$)/.test(cmd));
@@ -266,8 +266,8 @@ if (group.kinds.includes('kubernetes')) {
   await new Promise((resolve) => { setTimeout(resolve, 500); });
   checks.check('after a SIGKILL of start, its kubectl proxies still run', before.every((pid) => proxyPids().includes(pid)), `left: ${proxyPids().join(', ')}`);
   const next = await startPlain(ownerEnv);
-  const closed = new RegExp(`closed ${opened.length} proxy process\\(es\\) left by an earlier run`);
-  checks.check('the next start closes the proxies the killed one left', closed.test(next.output()), next.output());
+  const ended = next.output().split('\n').find((line) => line.startsWith(`ended ${opened.length} programs that an earlier run left: `)) ?? '';
+  checks.check('the next start ends the proxies the killed one left, and names each', before.every((pid) => ended.includes(`kubectl (pid ${pid})`)), next.output());
   checks.check('the old proxies are gone', before.every((pid) => !proxyPids().includes(pid)), `still: ${proxyPids().join(', ')}`);
   const ups = next.output().split('\n').filter(upRow).length;
   checks.check('the next start opens every target again', ups === opened.length, next.output());
