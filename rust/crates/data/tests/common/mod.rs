@@ -47,3 +47,41 @@ pub fn random_files(name: &str) -> Vec<std::path::PathBuf> {
         ))],
     }
 }
+
+pub fn object(value: &Value) -> ksp_base::Object {
+    value.as_object().cloned().unwrap_or_default()
+}
+
+pub fn env(value: &Value) -> ksp_base::Env {
+    let mut env = ksp_base::Env::new();
+    for (name, v) in object(value) {
+        env.insert(name, text(&v).to_owned());
+    }
+    env
+}
+
+/// What the answer does not wait for.
+pub fn now<T>(future: impl std::future::Future<Output = T>) -> T {
+    use std::task::{Context, Poll, Waker};
+    match std::pin::pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(value) => value,
+        Poll::Pending => panic!("the kind waited"),
+    }
+}
+
+/// One recorded call has a block rule that Node gave up after 100 ms, so that it blocked, and that ends in time here
+/// without matching (DIFFERENCES.md, `regex(...)` rules).
+pub fn node_ran_out_of_time(target: &Value, command: &Value, got: Value) -> Value {
+    let rule = "regex(GET .*.*.*.*.*.*.*.*.*.*.*.*x)";
+    if target["block"] != serde_json::json!([rule]) || text(command).len() < 100 || got["allowed"] != true {
+        return got;
+    }
+    serde_json::json!({
+        "allowed": false,
+        "blocked": true,
+        "reason": format!(
+            "blocked for this target: the rule block[0] {rule} took longer than 100 ms on this command, so it counts as matching"
+        ),
+        "short": "blocked",
+    })
+}
