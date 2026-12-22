@@ -6,7 +6,8 @@ program=$(realpath "$1")
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
 work=$(mktemp -d)
-export E2E_PROGRAM_DIR="$work/program" E2E_BUILD_CA="$work/build_ca" E2E_K3S_IMAGES="$work"
+# The empty CA file lies in a build context, as in scripts/e2e.sh: Compose lets a build read only those.
+export E2E_PROGRAM_DIR="$work/program" E2E_BUILD_CA="$work/program/build_ca" E2E_K3S_IMAGES="$work"
 mkdir "$E2E_PROGRAM_DIR"
 : >"$E2E_BUILD_CA"
 compose=(docker compose --project-name ksproxy-tls --file "$root/e2e/compose.yaml" --profile a --profile b)
