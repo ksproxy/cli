@@ -993,6 +993,9 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
                     }
 
                     Insn::EnterLoop(fields) => {
+                        if input.try_move_right(pos, fields.rest).is_none() {
+                            break 'backtrack;
+                        }
                         // Entering a loop, not re-entering it.
                         // Backtracking may go back into an earlier entry of the same loop.
                         let loop_data = self.s.loops.mat(fields.loop_id as usize);
@@ -1014,7 +1017,12 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
 
                     &Insn::LoopAgain { begin } => {
                         let act = match re.insns.iat(begin as IP) {
-                            Insn::EnterLoop(fields) => self.run_loop(fields, pos, begin as IP),
+                            Insn::EnterLoop(fields) => {
+                                if input.try_move_right(pos, fields.rest).is_none() {
+                                    break 'backtrack;
+                                }
+                                self.run_loop(fields, pos, begin as IP)
+                            }
                             _ => rs_unreachable!("EnterLoop should always refer to loop field"),
                         };
                         match act {
@@ -1030,7 +1038,18 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
                         min_iters,
                         max_iters,
                         greedy,
+                        rest,
                     } => {
+                        // What the rest of the pattern needs, the loop need not try to take.
+                        let mut max_iters = max_iters;
+                        if Dir::FORWARD && Input::UNIT_IS_CHAR {
+                            let left =
+                                input.pos_to_offset(input.right_end()) - input.pos_to_offset(pos);
+                            match left.checked_sub(rest) {
+                                Some(room) if room >= min_iters => max_iters = max_iters.min(room),
+                                _ => break 'backtrack,
+                            }
+                        }
                         if let Some(next_ip) = self
                             .run_scm_loop(input, dir, &mut pos, min_iters, max_iters, ip, greedy)
                         {

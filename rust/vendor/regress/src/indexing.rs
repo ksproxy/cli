@@ -57,6 +57,9 @@ where
     /// This is true for ASCII and UTF8, but not for UCS2 or UTF16.
     const CODE_UNITS_ARE_BYTES: bool;
 
+    /// Whether a character is always one unit, so that any place in the text is the start of one.
+    const UNIT_IS_CHAR: bool = false;
+
     /// \return whether we are using unicode for case-folding.
     fn unicode(&self) -> bool;
 
@@ -1144,6 +1147,7 @@ impl<'a> InputIndexer for Ucs2Input<'a> {
     type Element = u32;
     type CharProps = matchers::Utf16CharProperties;
     const CODE_UNITS_ARE_BYTES: bool = false;
+    const UNIT_IS_CHAR: bool = true;
 
     #[inline(always)]
     fn unicode(&self) -> bool {

@@ -393,24 +393,25 @@ struct LookaroundParams {
 /// Represents an alternative path in a regex pattern.
 /// For example, in `/(?<a>x)|(?<a>y)/`, the two occurrences of 'a' are in different
 /// alternative paths (separated by |), so they don't conflict.
-/// Each element in the vector is (depth, alternative_index) where:
-/// - depth: parenthesis nesting level (0 = top level)
-/// - alternative_index: which alternative at that depth (0 = first, 1 = second after |, etc.)
+/// Each element is (group, alternative_index), from the outermost group in:
+/// - group: the number of the group in the pattern, of any kind (0 = the pattern itself)
+/// - alternative_index: which alternative of that group (0 = first, 1 = second after |, etc.)
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct AlternativePath {
-    /// Vector of (depth, alternative_index) pairs representing the path through alternatives
     segments: Vec<(usize, usize)>,
 }
 
 impl AlternativePath {
-    /// Check if two alternative paths conflict (i.e., are in the same alternative branch).
-    /// Two paths conflict if they share the same alternative indices at all common depth levels.
+    /// Check if two alternative paths conflict: both can take part in one match, unless they stand in different
+    /// alternatives of the innermost group that holds both.
     /// Example:
     ///   - [(0, 0)] and [(0, 0), (1, 0)] conflict (second is nested within first)
-    ///   - [(0, 0)] and [(0, 1)] don't conflict (different alternatives at depth 0)
+    ///   - [(0, 0)] and [(0, 1)] don't conflict (different alternatives of the pattern)
+    ///   - [(0, 0), (1, 1)] and [(0, 0), (2, 0)] conflict (different groups of one alternative)
     fn conflicts_with(&self, other: &AlternativePath) -> bool {
-        let min_len = self.segments.len().min(other.segments.len());
-        self.segments[..min_len] == other.segments[..min_len]
+        let mut pairs = self.segments.iter().zip(&other.segments);
+        let apart = pairs.find(|(one, two)| one != two);
+        apart.is_none_or(|((group, _), (other_group, _))| group != other_group)
     }
 }
 
@@ -2019,11 +2020,9 @@ where
     fn collect_named_group_locations(
         &mut self,
     ) -> Result<HashMap<String, Vec<AlternativePath>>, Error> {
-        // Track parenthesis depth and alternative index at each depth
-        let mut paren_depth: usize = 0;
-        // Map from depth to current alternative index at that depth
-        let mut alt_indices: HashMap<usize, usize> = HashMap::new();
-        alt_indices.insert(0, 0);
+        // The groups that are open here, each with its number and the index of its alternative.
+        let mut open: Vec<(usize, usize)> = vec![(0, 0)];
+        let mut groups = 0;
 
         // Map from group name to all alternative paths where it appears
         let mut named_group_locations: HashMap<String, Vec<AlternativePath>> = HashMap::new();
@@ -2084,11 +2083,7 @@ where
                     }
 
                     if let Some(name) = group_name {
-                        // Build current alternative path from depth 0 to current depth.
-                        let mut segments = Vec::new();
-                        for d in 0..=paren_depth {
-                            segments.push((d, *alt_indices.get(&d).unwrap_or(&0)));
-                        }
+                        let segments = open.clone();
 
                         // Record this location.
                         named_group_locations
@@ -2112,23 +2107,24 @@ where
                             };
                     }
 
-                    // Entering a new group. Refused here already: the place of each name below holds all depths above it.
-                    paren_depth += 1;
-                    if paren_depth > self.most_groups as usize {
+                    // Entering a new group. Refused here already: the place of each name holds all groups around it.
+                    if open.len() > self.most_groups as usize {
                         return too_deep(self.most_groups);
                     }
-                    alt_indices.insert(paren_depth, 0);
+                    groups += 1;
+                    open.push((groups, 0));
                 }
                 Some(')') => {
                     // Exiting a group
-                    if paren_depth > 0 {
-                        alt_indices.remove(&paren_depth);
-                        paren_depth -= 1;
+                    if open.len() > 1 {
+                        open.pop();
                     }
                 }
                 Some('|') => {
-                    // Moving to next alternative at current depth
-                    *alt_indices.entry(paren_depth).or_insert(0) += 1;
+                    // Moving to next alternative of the innermost group
+                    if let Some((_, alternative)) = open.last_mut() {
+                        *alternative += 1;
+                    }
                 }
                 Some(_) => continue,
                 None => break,
@@ -2156,8 +2152,6 @@ where
                     .any(|earlier| earlier.conflicts_with(path))
                 {
                     found.extend(indices.get(j));
-                    // The parse ends at this one.
-                    break;
                 }
             }
         }
