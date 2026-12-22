@@ -2,12 +2,12 @@
 
 use super::call::{
     CallEntry, STOPPED_DURING, allowed_fields, audited_detail, decide_marked, detail_problem, origin_fields,
-    output_failed, review_step, stopped,
+    output_failed, review_step, stop_of,
 };
 use super::output::{self, Ended, Fit, Given};
 use super::{CONNECTING_WHY, Stderr, js_string, scrub};
 use ksp_base::broker::{Answer, answer_bytes, call_failed, call_refusal};
-use ksp_base::traits::{Boxed, CallCtx, Decided, Kind, Kinds, Opened, Performed, Stop, Tunnel};
+use ksp_base::traits::{Boxed, CallCtx, Decided, Kind, Kinds, Opened, Performed, Reviewed, Stop, Tunnel};
 use ksp_base::{Env, Object, mcp_names, paths, refs, rules_id, shared};
 use serde_json::{Value, json};
 use std::any::Any;
@@ -109,7 +109,7 @@ pub enum OpenState {
 }
 
 /// Asks the reviewer about `{ kind, name, argv }` inside `ksproxy start`.
-pub type Review = dyn Fn(Value) -> Boxed<'static, Value> + Send + Sync;
+pub type Review = dyn Fn(Value) -> Boxed<'static, Reviewed> + Send + Sync;
 
 /// What a brokered call is answered with.
 pub struct BrokerContext<'a> {
@@ -205,8 +205,8 @@ async fn perform_within(run: Run, signal: Stop) -> Outcome {
     };
     tokio::select! {
         biased;
-        () = stopped(Some(signal)) => { abort.send_replace(true); Outcome::Stopped }
-        () = stopped(cut) => { abort.send_replace(true); Outcome::Stopped }
+        () = stop_of(Some(signal)) => { abort.send_replace(true); Outcome::Stopped }
+        () = stop_of(cut) => { abort.send_replace(true); Outcome::Stopped }
         done = &mut work => match done {
             Ok(Ok(performed)) => Outcome::Done(performed),
             // The error of a kind is never shown, and a panic is one.

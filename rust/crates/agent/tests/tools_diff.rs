@@ -2,7 +2,7 @@
 //! KSP_DIFF names another file of cases, for a longer run.
 
 use ksp_agent::tools::{BrokerContext, CallContext, OpenState, OpenTarget, View, answer_call, call_tool};
-use ksp_base::traits::{Boxed, Kinds, Opened};
+use ksp_base::traits::{Boxed, Certainty, Kinds, Opened, Reviewed};
 use ksp_base::{Env, Object, js, rules_id, stand_ins::StandInLink};
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
@@ -71,7 +71,7 @@ fn audit() -> Vec<String> {
 // What Node wrote, with half a surrogate pair as U+FFFD (DIFFERENCES.md), and without rulesVersion while the hash
 // waits for its package.
 fn expected(one: &Value) -> (String, bool, Vec<String>) {
-    let hashed = rules_id::sha256(b"").is_ok();
+    let hashed = rules_id::rules_id("ssh", None, None).is_some();
     let audit = one["audit"].as_array().expect("audit").iter().map(|line| {
         let Ok(Value::Object(mut entry)) = js::parse_lossy(line.as_str().expect("a line")) else {
             panic!("an audit line");
@@ -87,6 +87,26 @@ fn expected(one: &Value) -> (String, bool, Vec<String>) {
         answer["isError"] == true,
         audit.collect(),
     )
+}
+
+// What the reviewer of make.mjs says; one that throws is no review.
+fn reviewed(one: &Value) -> Reviewed {
+    let given = &one["review"];
+    let text = |key: &str| given[key].as_str().unwrap_or_default().to_owned();
+    match given["allowed"].as_bool() {
+        Some(true) => Reviewed::Approved {
+            certainty: if given["certainty"] == "sure" {
+                Certainty::Sure
+            } else {
+                Certainty::Likely
+            },
+            reason: text("reason"),
+        },
+        Some(false) => Reviewed::Not { short: text("short") },
+        None => Reviewed::Not {
+            short: "review not available".to_owned(),
+        },
+    }
 }
 
 fn object(value: &Value) -> Object {
@@ -124,10 +144,10 @@ async fn broker(kinds: &Kinds, env: &Env, one: &Value) -> (String, bool) {
     let key = format!("fakeb:{name}");
     let session = one["session"].as_str().expect("a session").replace("\"@PID\"", "1");
     let session = js::parse_lossy(&session).expect("JSON");
-    let given = one.get("review").cloned().unwrap_or_default();
-    let review = move |_subject: Value| -> Boxed<'static, Value> {
+    let given = reviewed(one);
+    let review = move |_subject: Value| -> Boxed<'static, Reviewed> {
         let given = given.clone();
-        Box::pin(async move { if given == "throw" { Value::Null } else { given } })
+        Box::pin(async move { given })
     };
     let (_send, signal) = watch::channel(false);
     let ctx = BrokerContext {
@@ -149,13 +169,12 @@ async fn call(kinds: &Kinds, env: &Env, one: &Value) -> (String, bool) {
     std::fs::write(format!("{W}/st/session/session.json"), session).expect("written");
     std::fs::write(format!("{W}/st/session/out"), bytes(&one["out"])).expect("written");
     std::fs::write(format!("{W}/st/session/err"), bytes(&one["err"])).expect("written");
-    let given = one.get("review").cloned().unwrap_or_default();
     let link = StandInLink {
         answer: ksp_base::broker::CallAnswer {
             answer: ksp_base::broker::call_refusal("not used", None),
             not_sent: None,
         },
-        review: if given == "throw" { Value::Null } else { given },
+        review: reviewed(one),
     };
     let mut ctx = CallContext::new(kinds, &link, env, &|_| {});
     if let Some(prefix) = one["project"].as_str() {

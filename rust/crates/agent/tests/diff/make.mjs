@@ -89,9 +89,10 @@ function session() {
   return { text: JSON.stringify(s), names };
 }
 
+// What askReview can give.
 const review = () => pick(
-  { allowed: true, certainty: 'high', reason: 'it only reads' }, { allowed: true, certainty: 'high' },
-  { allowed: false, short: 'no' }, { allowed: false }, { allowed: 'true' }, { allowed: true, short: 5 }, null, 'throw',
+  { allowed: true, certainty: 'sure', reason: 'it only reads' }, { allowed: true, certainty: 'likely', reason: '' },
+  { allowed: false, short: 'no' }, { allowed: false, short: 'review not available' }, 'throw',
 );
 const askOf = (given) => async () => {
   if (given === 'throw') throw new Error('no reviewer');

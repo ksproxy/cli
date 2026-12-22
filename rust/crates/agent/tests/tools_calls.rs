@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 mod common;
-use common::{Link, World, diff_kinds, routed_kinds};
+use common::{Link, World, approved, diff_kinds, routed_kinds};
 
 fn fake(name: &str) -> Value {
     json!({"kind": "fake", "name": name, "description": "", "allow": "any", "state": "up"})
@@ -253,7 +253,7 @@ async fn the_reviewer_is_asked_over_its_socket_and_an_approved_call_names_it() {
     let world = World::new("review");
     let kinds = diff_kinds();
     let link = Link {
-        review: json!({"allowed": true, "certainty": "high", "reason": "it only reads"}),
+        review: approved(),
         ..Link::default()
     };
     let mut target = fake("one");
@@ -281,7 +281,7 @@ async fn the_reviewer_is_asked_over_its_socket_and_an_approved_call_names_it() {
     );
     for entry in world.audit() {
         assert_eq!(entry["ruleAt"], "review");
-        assert_eq!(entry["review"], json!({"certainty": "high", "reason": "it only reads"}));
+        assert_eq!(entry["review"], json!({"certainty": "sure", "reason": "it only reads"}));
     }
 }
 
@@ -290,7 +290,7 @@ async fn a_review_socket_path_that_is_too_long_refuses() {
     let world = World::new(&"long-review-".repeat(8));
     let kinds = diff_kinds();
     let link = Link {
-        review: json!({"allowed": true}),
+        review: approved(),
         ..Link::default()
     };
     let mut target = fake("one");

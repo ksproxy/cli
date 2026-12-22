@@ -8,7 +8,7 @@ use ksp_agent::tools::{
 };
 use ksp_base::Env;
 use ksp_base::broker::Answer;
-use ksp_base::traits::{Boxed, Kinds, Opened, Tunnel};
+use ksp_base::traits::{Boxed, Kinds, Opened, Reviewed, Tunnel};
 use serde_json::{Value, json};
 use std::any::Any;
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 mod common;
-use common::{Learned, World, diff_kinds};
+use common::{Learned, World, approved, diff_kinds, refused};
 
 const SECRET: &str = "S3cr3t-value-0123456789";
 
@@ -27,7 +27,7 @@ struct Call {
     target: Value,
     extras: Value,
     secrets: Vec<(&'static str, String)>,
-    review: Value,
+    review: Reviewed,
     stop: watch::Sender<bool>,
     cut: watch::Sender<bool>,
     running: Running,
@@ -43,7 +43,7 @@ impl Call {
             target: json!({"kind": "fakeb", "name": "db1", "description": "", "allow": "any"}),
             extras: json!({"result": {"exitCode": 0, "stdout": "ok\n", "stderr": ""}}),
             secrets: vec![("PASSWORD", SECRET.to_owned())],
-            review: Value::Null,
+            review: refused("review not available"),
             stop: watch::channel(false).0,
             cut: watch::channel(false).0,
             running: Running::default(),
@@ -74,7 +74,7 @@ impl Call {
         let reply = self.review.clone();
         let hook = self.before_review;
         let stop = self.stop.clone();
-        let review: Box<Review> = Box::new(move |_| -> Boxed<'static, Value> {
+        let review: Box<Review> = Box::new(move |_| -> Boxed<'static, Reviewed> {
             if let Some(hook) = hook {
                 hook(&stop);
             }
@@ -211,7 +211,7 @@ async fn a_call_that_was_approved_after_the_stop_or_the_cut_never_runs() {
     let mut call = Call::new("stop-in-review");
     call.target["allow"] = json!([]);
     call.target["review"] = true.into();
-    call.review = json!({"allowed": true});
+    call.review = approved();
     call.before_review = Some(|stop| {
         stop.send_replace(true);
     });
@@ -367,7 +367,7 @@ async fn a_session_whose_scrub_fails_says_what_ran_and_shows_nothing() {
         running: None,
         cut: None,
     });
-    let review: Box<Review> = Box::new(|_| Box::pin(async { Value::Null }));
+    let review: Box<Review> = Box::new(|_| Box::pin(async { refused("not asked") }));
     let session = json!({"targets": [null]});
     let ctx = BrokerContext {
         kinds: &call.kinds,

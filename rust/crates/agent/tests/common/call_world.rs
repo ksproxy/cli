@@ -2,7 +2,7 @@
 
 use super::Scratch;
 use ksp_base::broker::{CallAnswer, NotSent, call_refusal};
-use ksp_base::traits::{Boxed, CallOptions, SessionLink, Stop};
+use ksp_base::traits::{Boxed, CallOptions, Certainty, Reviewed, SessionLink, Stop};
 use ksp_base::{Env, js};
 use serde_json::{Value, json};
 use std::sync::Mutex;
@@ -68,10 +68,25 @@ impl World {
     }
 }
 
+/// A review that did not approve.
+pub fn refused(short: &str) -> Reviewed {
+    Reviewed::Not {
+        short: short.to_owned(),
+    }
+}
+
+/// An approval of the reviewer.
+pub fn approved() -> Reviewed {
+    Reviewed::Approved {
+        certainty: Certainty::Sure,
+        reason: "it only reads".to_owned(),
+    }
+}
+
 /// Notes what it is asked and gives the answers that it was made with.
 pub struct Link {
     pub answer: CallAnswer,
-    pub review: Value,
+    pub review: Reviewed,
     pub calls: Mutex<Vec<Value>>,
     pub reviews: Mutex<Vec<Value>>,
 }
@@ -83,7 +98,7 @@ impl Default for Link {
                 answer: call_refusal("no session here", None),
                 not_sent: None,
             },
-            review: Value::Null,
+            review: refused("review not available"),
             calls: Mutex::default(),
             reviews: Mutex::default(),
         }
@@ -125,7 +140,7 @@ impl SessionLink for Link {
         subject: &'a Value,
         _wait: Duration,
         _leave: Option<Stop>,
-    ) -> Boxed<'a, Value> {
+    ) -> Boxed<'a, Reviewed> {
         let asked = json!({"socket": socket, "subject": subject});
         self.reviews.lock().expect("the lock").push(asked);
         Box::pin(async { self.review.clone() })

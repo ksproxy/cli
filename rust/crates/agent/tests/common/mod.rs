@@ -21,4 +21,4 @@ pub use recorded_kinds::recorded_kinds;
 mod diff_kinds;
 pub use diff_kinds::{Learned, diff_kinds, routed_kinds};
 mod call_world;
-pub use call_world::{Link, World};
+pub use call_world::{Link, World, approved, refused};

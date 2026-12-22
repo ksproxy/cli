@@ -10,7 +10,9 @@ use ksp_base::broker::{self, Answer, call_failed, call_refusal};
 use ksp_base::checks::{DEFAULT_OUTPUT_KIB, output_kib};
 use ksp_base::session::{self, SESSION_FILE};
 use ksp_base::text::clip;
-use ksp_base::traits::{CallOptions, CommandCtx, Decided, Detail, Kind, Kinds, SessionLink, Stop};
+use ksp_base::traits::{
+    self, CallOptions, Certainty, CommandCtx, Decided, Detail, Kind, Kinds, REVIEW_WAIT, Reviewed, SessionLink, Stop,
+};
 use ksp_base::{Env, Object, allowlist, exec, js, paths, rules_id};
 use serde_json::{Value, json};
 use std::future::Future;
@@ -21,8 +23,6 @@ use tokio::sync::watch;
 
 // How much longer than the call's own time limit the mcp side waits for start: the review and the grace after it.
 const CALL_MARGIN: Duration = Duration::from_millis(75_000);
-// How long a reviewer is waited for.
-const REVIEW_WAIT: Duration = Duration::from_millis(70_000);
 // How often the session of a program that runs here is looked at.
 const SESSION_LOOK: Duration = Duration::from_millis(1000);
 // The reason of a call that the stop of its session ended.
@@ -100,6 +100,9 @@ pub(super) fn origin_fields(origin: Option<&Object>) -> Object {
     out
 }
 
+/// What the reviewer said when it approved a call.
+pub(super) type Approval = (Certainty, String);
+
 /// The entry of one call, and its end in the log when it is refused.
 pub(super) struct CallEntry<'a> {
     pub entry: Object,
@@ -128,7 +131,7 @@ impl CallEntry<'_> {
 
     /// Just before an allowed call runs: a new callId, and the call_start entry, so that a call cut off by a killed
     /// process still has a line in the log.
-    pub fn start(&mut self, reviewed: Option<&Value>) {
+    pub fn start(&mut self, reviewed: Option<&Approval>) {
         self.set("callId", new_call_id());
         self.write("call_start", allowed_fields(reviewed));
     }
@@ -148,33 +151,16 @@ fn new_call_id() -> String {
 }
 
 // The fields of an allowed call: the decision, and what the reviewer said when a model approved it.
-pub(super) fn allowed_fields(reviewed: Option<&Value>) -> Object {
+pub(super) fn allowed_fields(reviewed: Option<&Approval>) -> Object {
     let mut out = Object::new();
     out.insert("decision".into(), "allowed".into());
-    if let Some(reviewed) = reviewed {
-        let mut review = Object::new();
-        for key in ["certainty", "reason"] {
-            if let Some(value) = reviewed.get(key) {
-                review.insert(key.to_owned(), value.clone());
-            }
-        }
-        out.insert("review".into(), review.into());
+    if let Some((certainty, reason)) = reviewed {
+        out.insert(
+            "review".into(),
+            json!({"certainty": certainty.as_str(), "reason": reason}),
+        );
     }
     out
-}
-
-// The version id of the rules that decide, from the lists of the very target. None while it cannot be made.
-fn rules_version(kind: &str, target: &Object) -> Option<String> {
-    let allow = target.get("allow").cloned().unwrap_or(Value::Null);
-    let block = rules_id::block_list(target.get("block").unwrap_or(&Value::Null));
-    let text = rules_id::canonical_json(&json!([kind, allow, block]));
-    let hash = rules_id::sha256(text.as_bytes()).ok()?;
-    Some(
-        hash.iter()
-            .take(rules_id::ID_LENGTH / 2)
-            .map(|b| format!("{b:02x}"))
-            .collect(),
-    )
 }
 
 /// The decision of the kind, made while marking, and the fields that every entry of the call has from then on: the rule
@@ -187,7 +173,7 @@ pub(super) fn decide_marked(kind: &dyn Kind, target: &Object, input: &Value, env
     if let Some(at) = rules_id::rule_at_of(&decided.to_json(), allow) {
         fields.insert("ruleAt".into(), at.into());
     }
-    if let Some(version) = rules_version(kind.names().key, target) {
+    if let Some(version) = rules_id::target_rules_id(kind.names().key, target) {
         fields.insert("rulesVersion".into(), version.into());
     }
     match &mut decided.ruled {
@@ -212,9 +198,9 @@ pub(super) async fn review_step<F>(
     first: Decided,
     review_on: bool,
     ask: impl FnOnce(Value) -> F,
-) -> Result<(Decided, Option<Value>), Refusal>
+) -> Result<(Decided, Option<Approval>), Refusal>
 where
-    F: Future<Output = Value>,
+    F: Future<Output = Reviewed>,
 {
     let word = kind.names().word;
     let refused = match &first.ruled {
@@ -233,19 +219,14 @@ where
     let start = format!("REFUSED ({word} {}): ", clip(name, 64));
     match route {
         Some(ReviewRoute::Argv(argv)) => {
-            let reviewed = ask(json!({"kind": kind.names().key, "name": name, "argv": argv})).await;
-            if reviewed.get("allowed") != Some(&Value::Bool(true)) {
-                let short = reviewed
-                    .get("short")
-                    .and_then(Value::as_str)
-                    .unwrap_or("review not available");
-                return Err(Refusal {
+            match ask(json!({"kind": kind.names().key, "name": name, "argv": argv})).await {
+                Reviewed::Approved { certainty, reason } => Ok((first.reviewed(), Some((certainty, reason)))),
+                Reviewed::Not { short } => Err(Refusal {
                     text: format!("{start}{reason}. The reviewer did not approve it."),
-                    short: short.to_owned(),
+                    short,
                     reason,
-                });
+                }),
             }
-            Ok((first.reviewed(), Some(reviewed)))
         }
         route => {
             let reason = match route {
@@ -473,13 +454,11 @@ fn session_gone(dir: &str, session: &Object) -> bool {
 }
 
 // Ends when `stop` turns true; never when there is none or it can no longer turn.
-pub(super) async fn stopped(stop: Option<Stop>) {
-    if let Some(mut stop) = stop
-        && stop.wait_for(|on| *on).await.is_ok()
-    {
-        return;
+pub(super) async fn stop_of(stop: Option<Stop>) {
+    match stop {
+        Some(stop) => traits::stopped(stop).await,
+        None => std::future::pending().await,
     }
-    std::future::pending().await
 }
 
 // Runs the program. `signal` and the end of the session kill it. Also gives whether the session ended.
@@ -508,7 +487,7 @@ async fn run_call(
             }
         };
         tokio::select! {
-            () = stopped(ctx.signal.clone()) => {}
+            () = stop_of(ctx.signal.clone()) => {}
             () = look => gone = true,
         }
         send.send_replace(true);
@@ -626,7 +605,9 @@ async fn exec_tool(
     let ask = |subject: Value| async move {
         match paths::review_socket_path(ctx.env) {
             Ok(socket) => ctx.link.review(&socket, &subject, REVIEW_WAIT, ctx.leave.clone()).await,
-            Err(_) => Value::Null,
+            Err(_) => Reviewed::Not {
+                short: "review not available".to_owned(),
+            },
         }
     };
     let step = review_step(kind, name, first, review_on, ask).await;
