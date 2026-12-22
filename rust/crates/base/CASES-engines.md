@@ -120,3 +120,16 @@ The JavaScript cases that go through the local kind (`decide`, `callTool`, `scru
 | command-engine | input on standard input, never on the command line; /dev/null without | `input_goes_to_standard_input_whole_and_without_it_that_is_dev_null` |
 | command-engine | workRoot | answers, `work_root_is_a_private_folder_and_never_a_link_or_a_file` |
 | command-engine | run with stopAtLimit and a signal | the tests of `exec` (the session "trunk") |
+
+## http, the body of a reply (test/http-transport.test.js, http-engine.test.js)
+
+The cases that need the request itself wait for `send`.
+
+| JavaScript | Test | Rust (`http::decode::tests::`) |
+| --- | --- | --- |
+| http-transport | gzip, x-gzip, deflate both ways, several codings and members | `gzip_and_deflate_are_decoded_the_last_coding_first` |
+| http-transport | an unknown coding gives the body as it came | `an_unknown_coding_gives_the_body_as_it_came` |
+| http-transport | a reply cut short gives its text | `a_reply_that_stops_too_early_gives_the_text_that_node_gives` |
+| http-transport | a body that does not decode is cut off | `a_body_that_does_not_decode_is_cut_off`, `what_follows_a_stream_is_read_as_node_reads_it` |
+| http-transport | the limit counts decoded bytes; a bomb | `the_limit_counts_decoded_bytes_and_stops_a_bomb` |
+| http-transport | br, zstd | waits (brotli-decompressor, ruzstd) |
