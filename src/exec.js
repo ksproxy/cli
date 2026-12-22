@@ -19,23 +19,28 @@ function lastBytes(size) {
   };
 }
 
-// The pids of the programs that pid started, and of those that they started, as ps lists them now; none when ps fails.
-// A program whose own parent ended before is not found.
-export function descendants(pid, ps = 'ps') {
-  const out = spawnSync(ps, ['-A', '-o', 'pid=,ppid='], {
-    encoding: 'utf8', env: { PATH: process.env.PATH }, timeout: 2000, maxBuffer: 16 * 1024 * 1024,
+// The programs of roots that still run and every program below them, as ps lists them now: a Map of each pid to its start
+// time. roots is such a Map; a root whose time differs is another program with the same number and is left out, and
+// null stands for any time. Empty when ps fails. A program whose own parent ended before is not found.
+export function programsBelow(roots, ps = 'ps') {
+  const out = spawnSync(ps, ['-A', '-o', 'pid=,ppid=,lstart='], {
+    encoding: 'utf8', env: { PATH: process.env.PATH, LC_ALL: 'C' }, timeout: 2000, maxBuffer: 16 * 1024 * 1024,
   });
-  const rows = (out.stdout ?? '').split('\n').map((line) => line.trim().split(/\s+/).map(Number));
-  const found = [pid];
+  const rows = (out.stdout ?? '').split('\n').map((line) => {
+    const [pid, parent, ...start] = line.trim().split(/\s+/);
+    return { pid: Number(pid), parent: Number(parent), start: start.join(' ') };
+  });
+  const found = new Map();
+  for (const { pid, start } of rows) if (roots.has(pid) && [null, start].includes(roots.get(pid))) found.set(pid, start);
   // found grows while it is walked. A pid is taken once, so a list that changed while it was read cannot loop.
-  for (const parent of found) {
-    for (const [child, of] of rows) if (of === parent && !found.includes(child)) found.push(child);
+  for (const above of found.keys()) {
+    for (const { pid, parent, start } of rows) if (parent === above && !found.has(pid)) found.set(pid, start);
   }
-  return found.slice(1);
+  return found;
 }
 
 // Sends signal to each pid; one that ended is passed over.
-function signalEach(pids, signal) {
+export function signalEach(pids, signal) {
   for (const pid of pids) {
     try {
       process.kill(pid, signal);
@@ -56,8 +61,8 @@ function signalEach(pids, signal) {
 // stdoutBuffer, the bytes kept, in this mode. keepStdout: the result gains stdoutBuffer without terminal too, for a
 // credential command run without the terminal; nothing else changes with it. onSpawn(pid): called once, right after
 // the spawn, with the pid of the child; not when the spawn failed.
-// tree: with terminal, a signal to the child goes to every program below it too (descendants), and those that it did not
-// end are killed when the run finishes: left alive, they would go on reading the terminal, and so the next answer typed.
+// tree: with terminal, a signal to the child goes to every program below it too (programsBelow), and those that it did not
+// end, with what they started since, are killed when the run finishes: left alive, they would go on reading the terminal, and so the next answer typed.
 // cutOff is true when the grace period after the exit ended with a stream still open (a child of the program still
 // writing): the streams were destroyed there, so they did not end on their own.
 export function run(file, args, {
@@ -87,7 +92,7 @@ export function run(file, args, {
     let graceTimer = null;
     let onAbort = null;
     // The programs below the child that got a signal (tree).
-    let below = [];
+    let below = new Map();
 
     const finish = () => {
       if (settled) return;
@@ -100,7 +105,7 @@ export function run(file, args, {
           // the group is already gone
         }
       }
-      signalEach(below, 'SIGKILL');
+      if (below.size > 0) signalEach(programsBelow(below).keys(), 'SIGKILL');
       clearTimeout(timer);
       clearTimeout(killTimer);
       clearTimeout(graceTimer);
@@ -155,8 +160,11 @@ export function run(file, args, {
     const signalChild = (signal) => {
       if (!grouped) {
         // Listed before the signal: once the child ended, they are no longer below it.
-        if (tree && terminal && Number.isInteger(child.pid)) below = [...new Set([...below, ...descendants(child.pid)])];
-        signalEach(below, signal);
+        if (tree && terminal && !exited && Number.isInteger(child.pid)) {
+          below = programsBelow(new Map([...below, [child.pid, null]]));
+          below.delete(child.pid);
+          signalEach(below.keys(), signal);
+        }
         child.kill(signal);
         return;
       }

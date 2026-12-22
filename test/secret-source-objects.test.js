@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { InventoryError } from '../src/checks.js';
-import { descendants, run } from '../src/exec.js';
+import { programsBelow, run, signalEach } from '../src/exec.js';
 import { SECRET_COMMAND_MS, SECRET_MAX_BYTES, UNUSABLE_VALUE, valueOf } from '../src/secret-command.js';
 import { checkSource, secretSources } from '../src/secret-sources.js';
 import { tempDir } from './temp.js';
@@ -367,15 +367,36 @@ for (const [how, text] of [['the time limit', 'the command took too long'], ['a 
   });
 }
 
-test('descendants: every program below a pid, none when ps cannot run', { timeout: 20000 }, async () => {
+test('bash on the terminal: a program that the line starts after the first signal ends too', { timeout: 30000 }, async () => {
+  const place = path.join(tempDir('ksp-source-'), 'pids');
+  const runner = (program, args, options) => run(program, args, { ...options, timeoutMs: 1000 });
+  const pid = `sh -c 'echo $$ >> ${place}; exec sleep 300'`;
+  const got = await setup({ runner }).sources.read({ from: 'bash', args: `bash -c 'trap : TERM; while :; do sleep 0.1; ${pid.replaceAll("'", '"').replace('$$', '\\$\\$')}; done' | tail -n 1` }, 'shop-db');
+  assert.deepEqual(got, { error: 'bash: the command took too long' });
+  const pids = fs.readFileSync(place, 'utf8').trim().split('\n').map(Number);
+  assert.ok(pids.length >= 1 && pids.every((one) => one > 1));
+  await until(() => !pids.some(alive));
+});
+
+test('programsBelow: every program below a root, no other program with its number, none when ps cannot run', { timeout: 20000 }, async () => {
   const child = spawn('sh', ['-c', 'sh -c "sleep 300; true" & wait'], { stdio: 'ignore' });
+  const root = new Map([[child.pid, null]]);
   try {
-    await until(() => descendants(child.pid).length === 2);
-    assert.deepEqual(descendants(child.pid, '/no/such/ps'), []);
+    await until(() => programsBelow(root).size === 3);
+    const all = programsBelow(root);
+    assert.deepEqual(programsBelow(all), all);
+    assert.deepEqual(programsBelow(new Map([[child.pid, 'another time']])), new Map());
+    assert.deepEqual(programsBelow(root, '/no/such/ps'), new Map());
   } finally {
-    for (const pid of [...descendants(child.pid), child.pid]) process.kill(pid, 'SIGKILL');
+    for (const pid of programsBelow(root).keys()) process.kill(pid, 'SIGKILL');
   }
-  assert.deepEqual(descendants(2 ** 30), []);
+});
+
+test('signalEach passes over a program that ended', async () => {
+  const child = spawn('sleep', ['300'], { stdio: 'ignore' });
+  const ended = new Promise((resolve) => { child.on('exit', (code, signal) => resolve(signal)); });
+  signalEach([2 ** 30, child.pid], 'SIGTERM');
+  assert.equal(await ended, 'SIGTERM');
 });
 
 test('bash: run once for each text, on the terminal inside its lock, with 120 seconds; at a reconnect without both', async () => {

@@ -97,7 +97,6 @@ export function secretSources({
 }) {
   // By the name of an old field, or by the text of a source object: never the same key for both.
   const cache = new Map();
-  const bashEnv = Object.fromEntries(Object.entries(commandEnv).filter(([name]) => !BASH_SETTINGS.includes(name)));
   // What the store or the question gave, by name, for both.
   const kept = new Map();
   const notSet = (name) => ({ error: `${name} is not set` });
@@ -189,7 +188,8 @@ export function secretSources({
       return fromFile(key);
     },
     async bash({ args }) {
-      return fromCommand('bash', ['bash', '-c', args], 'bash', { error: 'bash: stopped' }, { env: bashEnv, tree: true });
+      const env = Object.fromEntries(Object.entries(commandEnv).filter(([name]) => !BASH_SETTINGS.includes(name)));
+      return fromCommand('bash', ['bash', '-c', args], 'bash', { error: 'bash: stopped' }, { env, tree: true });
     },
   };
 

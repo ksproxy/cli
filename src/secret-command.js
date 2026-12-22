@@ -33,7 +33,7 @@ export function valueOf(bytes) {
 // input is /dev/null, so it cannot ask a question, its standard error is collected by run and never shown or given,
 // and it runs in its own process group. The limits and the texts are the same; its standard error counts towards the
 // output limit of run as its standard output does. tree, for a line of shell on the terminal: a command that is stopped
-// ends with every program that it started (see run).
+// ends with the programs below it (see run).
 export async function runSecretCommand(name, command, {
   env, signal, timeoutMs = SECRET_COMMAND_MS, runner = run, terminal = true, tree = false,
 } = {}) {
