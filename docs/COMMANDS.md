@@ -5,6 +5,7 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 **Contents**
 
 - [The commands](#the-commands)
+- [ksproxy validate](#ksproxy-validate)
 - [The first run, step by step](#the-first-run-step-by-step)
 - [The log](#the-log)
 - [Ids and STARTED rows](#ids-and-started-rows)
@@ -16,6 +17,7 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | `ksproxy init` | Write a sample inventory. |
 | `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)), `-v` (more on each line: [what it shows](#the-log)), `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`, `-i` or `--interactive` (a [full screen](START-INTERACTIVE.md), not with `--log-format`). |
 | `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format` or `--portforward`), without opening a session. |
+| `ksproxy validate [--project NAME \| --all-projects]` | Check the inventory and every credential source without contacting a target ([ksproxy validate](#ksproxy-validate)). It runs your `bash` sources. |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
 | `ksproxy status` | Live sessions and the state of each target. |
 | `ksproxy list [KIND]` | Every target the inventory files define, by project and kind. It needs no running `start`. |
@@ -29,10 +31,43 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | `ksproxy mcp-template claude`, `ksproxy mcp-template json` | Print the line that adds ksproxy to Claude Code, or the `mcpServers` JSON for another agent. `--project NAME` or `--all-projects`. |
 
 > [!NOTE]
-> Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor`, `portforward`, `mcp` and `mcp-template` also take `--all-projects`, in place of `--project`.
+> Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor`, `validate`, `portforward`, `mcp` and `mcp-template` also take `--all-projects`, in place of `--project`.
 
 > [!WARNING]
 > `ksproxy secrets set NAME VALUE` puts the value in your shell history. Leave VALUE out to type it hidden.
+
+## ksproxy validate
+
+Checks a project offline: the inventory loads, and every credential of every target, reviewer, tunnel and port forward can be read.
+
+> [!WARNING]
+> **It runs programs.** Each `bash` source, and each command of [`secrets`](SECRETS.md#a-secret-from-a-command), runs once, as you. A password manager may be opened.
+
+> [!IMPORTANT]
+> It is your command, for your terminal. Do not put it on an agent's allow list.
+
+```text
+$ ksproxy validate --project shop
+--    inventory   WARN      you can change the inventory, so an agent that runs as you could change the rules before your next start; see Inventory permissions in the README
+--    inventory   OK        loaded, 4 targets
+ssh   web1        WARN      passwordEnv is old; write "credentials": { "password": { "from": "secret", "key": "WEB1_PASSWORD" } }
+http  jira        FAIL      token: env JIRA_TOKEN is not set
+http  grafana     FAIL      token: secrets GRAFANA_TOKEN is not set; run ksproxy secrets set GRAFANA_TOKEN
+pg    shop-db     OK        user: plain; password: bash, ran, 16 bytes
+2 of 4 targets OK, 1 warning
+```
+
+- **What it checks:** a `secret` is remembered, an `env` variable is set, a `file` can be read, a `bash` source runs. Old fields are a `WARN`.
+- **What `start` would refuse** is a `FAIL` too, such as a line end in a token or a connection string that cannot be read.
+- **Never:** it contacts no target, opens no tunnel or cluster, shows no value and writes nothing. It asks for no missing value.
+- **A kubeconfig:** what is inside it (a relative path, a current context) is not checked. `start` and `doctor` check it.
+- **Commands run without the terminal.** A program that must ask you there fails, and nothing that a program prints is shown.
+- **The store** is opened to see what is remembered. A store with a passphrase asks for it once.
+- **Exit code:** 0 when no line is `FAIL` (a `WARN` counts as OK), 1 otherwise, 2 for a usage error.
+- **The last line counts targets.** A `FAIL` of a reviewer or a port forward only changes the exit code.
+- **Arguments:** `--project NAME`, `--all-projects`, or none for the default project.
+
+`doctor` is the check that also connects ([DOCTOR.md](DOCTOR.md)).
 
 ## The first run, step by step
 

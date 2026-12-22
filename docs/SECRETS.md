@@ -9,6 +9,7 @@ How you give ksproxy a password, a token or a connection string: the `credential
 - [The four sources](#the-four-sources)
 - [A secret from a command](#a-secret-from-a-command)
 - [The keys of each kind](#the-keys-of-each-kind)
+- [Check without connecting](#check-without-connecting)
 - [The old fields](#the-old-fields)
 - [Asked once and remembered](#asked-once-and-remembered)
 - [With several projects](#with-several-projects)
@@ -256,6 +257,19 @@ The pages of [postgres](kinds/postgres.md), [mysql](kinds/mysql.md) and [redis](
 Why the user name is not hidden: a user `shop` would turn `shop_orders` into `[hidden]_orders` in a result. `ksproxy doctor` still hides it on your screen.
 
 </details>
+
+## Check without connecting
+
+`ksproxy validate` reads every source of a project and contacts no target. A `secret` must be remembered, an `env` variable set, a `file` readable.
+
+```text
+ksproxy validate --project shop
+```
+
+> [!WARNING]
+> **It runs programs:** each `bash` source and each command of `secrets`, once, as you, without the terminal. It is your command, not one for an agent's allow list.
+
+It does not check what is inside a kubeconfig; `start` and `doctor` do. All it checks: [ksproxy validate](COMMANDS.md#ksproxy-validate).
 
 ## The old fields
 

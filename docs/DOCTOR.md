@@ -14,6 +14,7 @@ Find out, target by target, whether your inventory still works, without changing
 - [Output](#output)
 - [A project with a running session](#a-project-with-a-running-session)
 - [What it writes, and what it contacts](#what-it-writes-and-what-it-contacts)
+- [Check without connecting](#check-without-connecting)
 
 ## In short
 
@@ -376,3 +377,22 @@ If doctor is killed before it can remove the folder, the next `ksproxy doctor` o
 - **It contacts every checked target** with your credentials, with the one read of its kind (for `postgres` or `mysql` with `tls` `verify` or `require`, also the TLS check of opening).
 - **After a kill:** if doctor is killed, the next `ksproxy doctor` or `ksproxy start` stops the cluster proxies and ssh connections it left and removes its folder.
 - **It does not run your `allow` rules** and repairs nothing.
+
+## Check without connecting
+
+`ksproxy validate` checks the inventory and every credential source, and contacts no target.
+
+```text
+ksproxy validate --project shop
+```
+
+| | `doctor` | `validate` |
+|---|---|---|
+| Contacts a target | yes | never |
+| Checks what is inside a kubeconfig | yes | no |
+| Commands of your inventory | run, in your terminal | run once, without the terminal |
+
+> [!WARNING]
+> **`validate` runs programs** (`bash` sources and commands of `secrets`). It is your command, not one for an agent's allow list.
+
+Its lines and exit codes: [ksproxy validate](COMMANDS.md#ksproxy-validate).

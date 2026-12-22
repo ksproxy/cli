@@ -169,7 +169,7 @@ Every field and what each token matches on each kind: [docs/RULES.md](docs/RULES
 <details>
 <summary>The main commands</summary>
 
-The main commands: `init`, `start` (add `--view` for a page in your browser, or `--interactive` for a [full screen](docs/START-INTERACTIVE.md)), `doctor`, `check`, `status`, `list`, `log`, `reconnect`, `secrets`, `mcp`, `mcp-template`, `portforward` and `token`. Every option, the log columns and `--log-format`: [docs/COMMANDS.md](docs/COMMANDS.md). Every command but `token` and `secrets` takes `--project NAME`.
+The main commands: `init`, `start` (add `--view` for a page in your browser, or `--interactive` for a [full screen](docs/START-INTERACTIVE.md)), `doctor`, `validate`, `check`, `status`, `list`, `log`, `reconnect`, `secrets`, `mcp`, `mcp-template`, `portforward` and `token`. Every option, the log columns and `--log-format`: [docs/COMMANDS.md](docs/COMMANDS.md). Every command but `token` and `secrets` takes `--project NAME`.
 
 </details>
 
