@@ -5,8 +5,10 @@ use crate::inventory::{Inventory, UrlCheck, validate_inventory_with};
 use crate::portforward::FORWARD_KINDS;
 use crate::raw_inventory::{forward_items, raw_items, repeated_key_problem};
 use ksp_base::checks::known_hosts_files;
+use ksp_base::json_place::json_error_place;
 use ksp_base::paths::{self, PROJECT_DEFAULT};
-use ksp_base::projects::live_sessions;
+use ksp_base::projects::{live_sessions, project_folders};
+use ksp_base::session::SESSION_FILE;
 use ksp_base::traits::{Kind, Kinds};
 use ksp_base::trust::{MAX_FILE_BYTES, ReadError, read_limited_file};
 use ksp_base::{Env, Object, js, refs};
@@ -78,10 +80,17 @@ fn project_files(folder: &str) -> std::io::Result<Vec<String>> {
     Ok(names)
 }
 
-// Why a file gives nothing: it is not there, or it cannot be used, with what a refusal says of it.
+// Why a file gives nothing: it is not there, it cannot be used (with what a refusal says of it), or it is JSON that
+// Node reads and `parse` does not, such as 128 levels or a number that no f64 holds (DIFFERENCES.md).
 enum Unread {
     Missing,
     Bad(Option<String>),
+    Unparsed,
+}
+
+// A text that `parse` refuses and that is JSON all the same.
+fn unparsed(text: &str, parse: fn(&str) -> Result<Value, js::NotJson>) -> bool {
+    parse(text).is_err() && json_error_place(text).is_none()
 }
 
 // `parse` reads the text of the file: `js::parse`, or `js::parse_lossy` where a file that cannot be read would let a
@@ -93,6 +102,9 @@ fn read_other(file: &str, parse: fn(&str) -> Result<Value, js::NotJson>) -> Resu
         ReadError::File(_) => Unread::Bad(Some(error.message(file))),
     })?;
     let text = String::from_utf8_lossy(&bytes);
+    if unparsed(&text, parse) {
+        return Err(Unread::Unparsed);
+    }
     let raw = parse(&text).map_err(|_| Unread::Bad(None))?;
     match repeated_key_problem(&text) {
         Some(problem) => Err(Unread::Bad(Some(problem))),
@@ -102,15 +114,17 @@ fn read_other(file: &str, parse: fn(&str) -> Result<Value, js::NotJson>) -> Resu
 
 // The other files: the default inventory.json, then each projects/NAME.json. With `stop_at_first` the reading ends at
 // the first that exists and cannot be read; else such a file is passed over.
-fn read_others(env: &Env, stop_at_first: bool) -> Result<Others, String> {
+// The second value: the files that were passed over although Node reads them.
+fn read_others(env: &Env, stop_at_first: bool) -> Result<(Others, Vec<String>), String> {
     let own = paths::project_of(env)?;
     let folder = paths::projects_dir(env)?;
     let mut found = Others::default();
+    let mut passed = Vec::new();
     let names = match project_files(&folder) {
         Ok(names) => names,
         Err(_) if stop_at_first => {
             found.unreadable = Some(folder);
-            return Ok(found);
+            return Ok((found, passed));
         }
         Err(_) => Vec::new(),
     };
@@ -128,26 +142,34 @@ fn read_others(env: &Env, stop_at_first: bool) -> Result<Others, String> {
         let parse = if stop_at_first { js::parse } else { js::parse_lossy };
         match read_other(&file, parse) {
             Ok(raw) => found.others.push((where_of(project), raw)),
-            Err(Unread::Bad(reason)) if stop_at_first => {
+            Err(Unread::Missing) => {}
+            Err(why) if stop_at_first => {
                 found.unreadable = Some(file);
-                found.reason = reason;
+                found.reason = match why {
+                    Unread::Bad(reason) => reason,
+                    Unread::Missing | Unread::Unparsed => None,
+                };
                 break;
             }
-            Err(_) => {}
+            Err(Unread::Unparsed) => passed.push(file),
+            Err(Unread::Bad(_)) => {}
         }
     }
-    Ok(found)
+    Ok((found, passed))
 }
 
 /// Every inventory file but the one of this command, up to the first that cannot be read (`otherInventories`).
 pub fn other_inventories(env: &Env) -> Result<Others, String> {
-    read_others(env, true)
+    Ok(read_others(env, true)?.0)
 }
 
 /// Every other inventory file that can be read, the files after a bad one too (`readableInventories`).
 pub fn readable_inventories(env: &Env) -> Result<Vec<(String, Value)>, String> {
-    Ok(read_others(env, false)?.others)
+    Ok(read_others(env, false)?.0.others)
 }
+
+// The end of the refusal of an address that cannot be read yet: of `check_service_url`, which reviewers and kinds use.
+const WAITING: &str = "(the package for it is not built in)";
 
 /// `every_credential` with the check of the address of a reviewer given.
 pub fn every_credential_with(
@@ -156,32 +178,42 @@ pub fn every_credential_with(
     kinds: &Kinds,
     url: &UrlCheck,
 ) -> Result<Vec<String>, String> {
+    let unknown = |why: String| format!("the credential variables of every inventory cannot be named: {why}");
+    let beyond = |file: &str| unknown(format!("{file} holds JSON that cannot be read here"));
+    let file = paths::inventory_path(env)?;
+    let own = match read_other(&file, js::parse_lossy) {
+        Ok(raw) => Some(raw),
+        Err(Unread::Unparsed) => return Err(beyond(&file)),
+        Err(Unread::Missing | Unread::Bad(_)) => None,
+    };
     let all;
     let readable = if inventories.unreadable.is_none() {
         &inventories.others
     } else {
-        all = readable_inventories(env)?;
+        let (others, passed) = read_others(env, false)?;
+        if let Some(file) = passed.first() {
+            return Err(beyond(file));
+        }
+        all = others.others;
         &all
     };
-    let own = read_other(&paths::inventory_path(env)?, js::parse_lossy).ok();
-    let raws = own.iter().chain(readable.iter().map(|(_, raw)| raw));
-    // A file that cannot be read or is no valid inventory names none.
-    let valid = raws.filter_map(|raw| validate_inventory_with(raw, kinds, url).ok());
-    Ok(valid
-        .flat_map(|inventory| inventory.credential_variables(kinds))
-        .collect())
+    let mut names = Vec::new();
+    for raw in own.iter().chain(readable.iter().map(|(_, raw)| raw)) {
+        match validate_inventory_with(raw, kinds, url) {
+            Ok(inventory) => names.extend(inventory.credential_variables(kinds)),
+            Err(error) if error.0.ends_with(WAITING) => return Err(unknown(error.0)),
+            // A file that is no valid inventory names none.
+            Err(_) => {}
+        }
+    }
+    Ok(names)
 }
 
 /// The credential variables that every valid inventory file names, this project's first (`everyCredential`). A
-/// credential command and a keychain program never get any of them.
+/// credential command and a keychain program never get any of them: on an error the caller runs none, since the names
+/// are then not known.
 pub fn every_credential(env: &Env, inventories: &Others, kinds: &Kinds) -> Result<Vec<String>, String> {
-    every_credential_with(env, inventories, kinds, &|value, at| {
-        ksp_base::checks::check_service_url(value, at).or_else(|error| {
-            // While no address can be read (the package `url`), a file with a reviewer must still name its variables.
-            let waiting = error.0.ends_with("(the package for it is not built in)");
-            value.as_str().filter(|_| waiting).map(str::to_owned).ok_or(error)
-        })
-    })
+    every_credential_with(env, inventories, kinds, &ksp_base::checks::check_service_url)
 }
 
 // The entries of one kind in a file read as JSON: the objects of its lists, wherever they stand.
@@ -249,11 +281,34 @@ pub fn used_ports(env: &Env, inventories: &Others, kinds: &Kinds) -> Result<Used
             name(port, &where_of(live.project.as_deref()));
         }
     }
+    let unreadable = inventories.unreadable.clone();
+    let unreadable = match unreadable {
+        Some(file) => Some(file),
+        None => unread_session(env, own)?,
+    };
     Ok(UsedPorts {
         used: listed,
-        unreadable: inventories.unreadable.clone(),
+        unreadable,
         reason: inventories.reason.clone(),
     })
+}
+
+// The session file of another project that Node reads and ksproxy cannot: whether it runs, and what ports it holds,
+// is not known.
+fn unread_session(env: &Env, own: Option<&str>) -> Result<Option<String>, String> {
+    let folders = project_folders(env);
+    for project in std::iter::once(None).chain(folders.iter().map(|name| Some(name.as_str()))) {
+        if project == own {
+            continue;
+        }
+        let folder = paths::session_dir(&paths::with_project(env, project))?;
+        let file = js::path::join(&[&folder, SESSION_FILE]);
+        let text = std::fs::read(&file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        if text.is_ok_and(|text| unparsed(&text, js::parse_lossy)) {
+            return Ok(Some(file));
+        }
+    }
+    Ok(None)
 }
 
 // The key file that the tunnel of a raw entry names, whatever it is, and the known hosts files of its options.
