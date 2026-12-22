@@ -2618,7 +2618,7 @@ export async function start(options, startEnv = process.env, host = {}) {
             if (forwarded && slot.state === 'open') {
               // The proxy of the forwards needs a kubeconfig from a source looked up again, as the target just did.
               const fresh = credentialsOf(t, slot.signal, send);
-              const again = { lookup: fresh.lookup, say: (text) => send({ error: text }), name: firstServerLabel(slot.key) };
+              const again = { lookup: fresh.lookup };
               try {
                 const opened = await terminal.ctrlCCancels(() => masters.openAgain(clusterHost(t.name), undefined, slot.signal, again), { stop: slot.signal, beforeBlock: fresh.tell });
                 said = forwardsAgain(slot.earlier, said, opened);
