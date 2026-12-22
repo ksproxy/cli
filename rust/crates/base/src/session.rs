@@ -314,8 +314,11 @@ mod tests {
     #[test]
     fn a_command_line_is_given_whole() {
         let word = format!("ControlPath=/tmp/{}/ssh-web1", "x".repeat(300));
-        let mut child = std::process::Command::new("/bin/sh")
-            .args(["-c", "sleep 30; :", &word])
+        // The shell waits for a line that never comes, so it has no child that could stay behind.
+        let mut shell = std::process::Command::new("/bin/sh");
+        let mut child = shell
+            .args(["-c", "read line", &word])
+            .stdin(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         let pid = child.id() as i32;
