@@ -205,6 +205,18 @@ pub fn check_in_real_tmp(
     check(module, function, replayed_under(&real_tmp(), port))
 }
 
+/// `check_marked` with the folders of `/tmp` replayed as `check_in_real_tmp` does.
+pub fn check_marked_in_real_tmp(
+    module: &str,
+    function: &str,
+    mut port: impl FnMut(&mut [Value], bool) -> Result<Value, Thrown>,
+) -> usize {
+    let real = real_tmp();
+    check_marked(module, function, |args, marked| {
+        replayed_under(&real, |moved: &mut [Value]| port(moved, marked))(args)
+    })
+}
+
 fn real_tmp() -> String {
     std::fs::canonicalize("/tmp").map_or_else(|_| "/tmp".into(), |path| path.display().to_string())
 }
