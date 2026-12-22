@@ -20,6 +20,7 @@ for (const text of fs.readFileSync(from, 'utf8').split('\n')) {
   const first = !seen.has(key);
   seen.add(key);
   if (!first) continue;
+  if (call.tree !== undefined) call.tree = shared(call.tree);
   call.a = call.a.map(shared);
   if (call.r !== undefined) call.r = shared(call.r);
   calls.add(JSON.stringify(call));

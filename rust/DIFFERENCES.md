@@ -87,3 +87,9 @@ A target that no inventory gives is refused here where Node goes on with what it
 ## A `decide` that throws
 
 Where `decide` of a kind throws, as on a session file that was edited, Node gives the agent `internal error: ...` for a kind that is not brokered and writes no line in the log. Rust refuses the call, with a line in the log. This holds for every kind.
+
+## A command target of a session file that was edited
+
+As for redis, a target that no inventory gives is refused here where Node goes on with what it holds: an `allow` that is not `"any"` and not a list of texts, or a `block` with a rule that is no text, refuses every call. Example: `"allow": ["list ...", 5]` lets Node run `list a`.
+
+A `file:` URL with a host that Node cannot read, such as `file://call%2Fid`, is checked here as a path (above), so a word of a command target with such a URL can be refused where Node passes it on.

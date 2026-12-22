@@ -117,3 +117,71 @@ targets of broken and wrong types. The texts of the kind object are those of Nod
 | start: "tls": false with rediss:// uses the plain socket and names rediss as not used; the user default gives no short warning | replay |
 | ksproxy doctor: a target with a string passes, and nothing of the string is on the screen | replay |
 | start: a redis target with a string behind a tunnel: the tunnel goes to the host and port of the string | replay |
+
+## command
+
+`replay` is `tests/command_replay.rs`, on Linux: every call that the JavaScript tests make to the command kind, in the
+folders it was made in (`tests/cases/record.sh command "<test files>"`). `command_kind` compares the recorded answers,
+`command_random` random calls with targets of broken and wrong types and words that name files in and around the
+state folder. What a test asserts beyond the kind (a session, the log, a tool answer) is covered by the part that
+does it.
+
+Lines without a test (`src/command.rs`): the empty list for an `allow` that is `any`, which was refused a line before.
+
+The calls of `command-engine` (the runner is `ksp-base`), `allowlist-named`, `kafka-command-named` and
+`doctor-hooks-core` to this kind are in `replay` too.
+
+### test/command-kind.test.js
+
+| Case | Covered by |
+| --- | --- |
+| command is a brokered kind appended to the list and meets the contract | replay |
+| a command entry is validated into a target | replay |
+| every mistake in a command entry is an inventory error that names the field | replay |
+| a regex rule with a lookaround is an inventory error on a command target | replay |
+| resolveProgram: an absolute path, a name on the PATH of start, and every reason a program is refused | command_cases::a_program_is_found_on_the_path_and_never_inside_ksproxys_own_folders; command_kind (resolveProgram); ksp-base `command` |
+| resolveProgram of project shop refuses a program anywhere in the root state folder, every project included | command_cases::a_program_is_found_on_the_path_and_never_inside_ksproxys_own_folders; ksp-base `command` |
+| decide: plain words only, flags only where a rule writes them, the fixed options never repeated | replay |
+| a regex rule allows a word that starts with "-" only when the pattern writes it as a whole word | replay |
+| a flag in a group that allows zero times is named only when the group was used | replay |
+| the opening line, the secrets, open, the record, the notes and the clean-up | replay |
+| perform runs the recorded program with the fixed arguments, the words and the secret under the child name | command_cases::perform_runs_the_program_with_the_fixed_arguments_the_words_and_the_secret |
+| the tool is listed when the inventory holds a command target, and AGENT.md lists it for a session that has one | replay |
+| ksproxy check command takes the words of a call, and refuses a program that cannot be found | replay |
+| a session with a command target: the exact call, refusals before any run, the folder removed, every audit once, no secret anywhere | replay |
+| a stop of the session during a call kills the child and removes its folder; an unlisted command goes to the reviewer | replay |
+| a working folder left by a killed run is removed when the next session starts | replay |
+| plain env: a text value beside the secrets, in plainEnv, with the names of the mcp pattern | replay |
+| plain env: every refused name, in three letter cases, and the PAGER exception | replay |
+| plain env: a plain value that looks like a secret is refused, a weak one warns, refused names in fromEnv warn | replay |
+| plain env: the record holds names only, the child gets the values from the opened target | replay |
+| plain env: a session keeps the marker secret of fromEnv out of every place, and the plain names only in the record | replay |
+
+### test/command-block.test.js
+
+| Case | Covered by |
+| --- | --- |
+| block is a key of the kind: a missing list and [] give [], a list is copied, anything else is an error | replay |
+| block wins over a matching rule, a regex rule, a rule that names a word and a wide rule | replay |
+| a blocked command is never sent to a reviewer: no unmatched mark, and reviewRoute gives null | replay |
+| the block list comes after the shape checks of the words and before every other check | replay |
+| a block rule sees the words that follow the program and its fixed arguments, and nothing else | replay |
+| a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too | replay |
+| only narrower (a): no block, a missing block and [] decide as the head did, every field the same | replay |
+| only narrower (b): with block a command is refused with the block text, or decided exactly as without the field | replay |
+| block opens nothing: a command that no rule allows is not allowed by a block rule, and the first matching rule is named | replay |
+| forms a block rule does not see: --x=v, the order of flags, a short form, one dash, letter case, a file, another command | replay |
+| the same words: an empty word is never there, and one word never holds a space | replay |
+| the warning of a regex block rule that surely never matches: a space at the start or end, two spaces, a tab, a line break | replay |
+| every "never matches" text is true: a command whose words joined are over 1000 characters is blocked by the warned rule | replay |
+| no warned pattern matches any command of a table, and the silent patterns that can match do | replay |
+| the warning of a block rule that starts with the program name, which the words do not hold | replay |
+| the warning of a block rule with a control character in a word: it never matches | replay |
+| the warnings: a slow or never matching block rule first, then the old warnings, then an allow rule that a block rule makes dead | replay |
+| the warnings of the block list come in the order of the rules: slow, never matching and first word together | replay |
+| the warnings of allow stay as before for a target without block | replay |
+| the agent notes: one line after the allowed line for a target with a block list, none without | replay |
+| the record carries block only when it is not empty, and the session target decides with it | replay |
+| command_exec: a blocked call is refused and no program runs, also with review; other calls run as before | replay |
+| the example of the page loads without a warning, and does what the page says | replay |
+| the sentences of the page about the words and about rules that stop nothing you meant are true | replay |

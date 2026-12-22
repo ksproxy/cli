@@ -69,19 +69,121 @@ pub fn now<T>(future: impl std::future::Future<Output = T>) -> T {
     }
 }
 
-/// One recorded call has a block rule that Node gave up after 100 ms, so that it blocked, and that ends in time here
+/// Some recorded calls have a block rule that Node gave up after 100 ms, so that it blocked, and that ends in time here
 /// without matching (DIFFERENCES.md, `regex(...)` rules).
 pub fn node_ran_out_of_time(target: &Value, command: &Value, got: Value) -> Value {
-    let rule = "regex(GET .*.*.*.*.*.*.*.*.*.*.*.*x)";
-    if target["block"] != serde_json::json!([rule]) || text(command).len() < 100 || got["allowed"] != true {
+    let slow = ".*.*.*.*.*.*.*.*.*.*.*.*x)";
+    let rule = target["block"]
+        .as_array()
+        .and_then(|rules| rules.iter().map(text).find(|r| r.ends_with(slow)));
+    let Some(rule) = rule else { return got };
+    if text(command).len() < 30 || got["allowed"] != true {
         return got;
     }
+    let at = target["block"]
+        .as_array()
+        .and_then(|rules| rules.iter().position(|r| text(r) == rule));
+    let at = at.unwrap_or_default();
     serde_json::json!({
         "allowed": false,
         "blocked": true,
         "reason": format!(
-            "blocked for this target: the rule block[0] {rule} took longer than 100 ms on this command, so it counts as matching"
+            "blocked for this target: the rule block[{at}] {rule} took longer than 100 ms on this command, so it counts as matching"
         ),
         "short": "blocked",
     })
+}
+
+/// The words of a command, as the reader of the kinds splits it.
+pub fn words(command: &Value) -> Vec<&str> {
+    text(command)
+        .split([' ', '\t'])
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// A folder of one test, removed when it goes out of scope. `path` is its real path.
+pub struct Scratch {
+    pub path: String,
+}
+
+impl Scratch {
+    pub fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("ksp-data-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        let real = std::fs::canonicalize(&dir).expect("its real path");
+        Scratch {
+            path: real.to_str().expect("UTF-8").to_owned(),
+        }
+    }
+
+    /// A folder whose path has exactly `length` bytes, where the temporary folder leaves room for that: an answer that
+    /// holds places in a text depends on the length of the folder that the text names.
+    pub fn sized(n: usize, length: usize) -> Self {
+        let tmp = std::env::temp_dir();
+        let mut name = format!("k{}-{n}-", std::process::id());
+        let short = length.saturating_sub(tmp.as_os_str().len() + 1 + name.len());
+        name.push_str(&"x".repeat(short));
+        let dir = tmp.join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        let real = std::fs::canonicalize(&dir).expect("its real path");
+        Scratch {
+            path: real.to_str().expect("UTF-8").to_owned(),
+        }
+    }
+
+    pub fn at(&self, name: &str) -> String {
+        format!("{}/{name}", self.path)
+    }
+
+    pub fn dir(&self, name: &str) -> String {
+        std::fs::create_dir_all(self.at(name)).expect("a folder");
+        self.at(name)
+    }
+
+    pub fn file(&self, name: &str, text: &str, mode: u32) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(self.at(name), text).expect("a file");
+        std::fs::set_permissions(self.at(name), std::fs::Permissions::from_mode(mode)).expect("the mode");
+        self.at(name)
+    }
+
+    pub fn link(&self, to: &str, name: &str) {
+        std::os::unix::fs::symlink(to, self.at(name)).expect("a link");
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// Two recorded rules have more than 250 groups inside each other, which the engine here refuses (DIFFERENCES.md,
+/// `regex(...)` rules): such an allow rule matches nothing here. The call must be refused, and the answer of the check
+/// is then Node's.
+pub fn too_deep_for_the_engine(target: &Value, got: &Value) -> bool {
+    let deep = |rule: &Value| text(rule).matches("(?:").count() > 250;
+    let rules = target["allow"].as_array();
+    rules.is_some_and(|rules| rules.iter().any(deep)) && got["allowed"] == false
+}
+
+/// One recorded call has an allow rule that Node gave up after 100 ms, so that it matched nothing, and that ends in time
+/// here without matching: the same refusal, and Node's answer says that the rule was too slow.
+pub fn node_said_too_slow(target: &Value, command: &Value, mut got: Value) -> Value {
+    let rule = "regex((a+)+b)";
+    let has_rule = target["allow"]
+        .as_array()
+        .is_some_and(|rules| rules.iter().any(|r| text(r) == rule));
+    if has_rule && text(command) == "a".repeat(28) && got["short"] == "not on allowlist" {
+        let reason = format!(
+            "{}. The rule {rule} took longer than 100 ms on this command, so it was treated as not matching",
+            text(&got["reason"])
+        );
+        got["reason"] = reason.into();
+        got["short"] = "regex rule too slow".into();
+    }
+    got
 }
