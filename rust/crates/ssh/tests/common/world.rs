@@ -27,7 +27,8 @@ impl Scratch {
     pub fn new() -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let name = format!("ksp-w{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        let dir = std::env::temp_dir().join(name);
+        // As the tests of the JavaScript: the temporary folder of a Mac is too long for a socket.
+        let dir = std::path::Path::new("/tmp").join(name);
         fs::create_dir_all(&dir).expect("a scratch folder");
         let real = fs::canonicalize(&dir).expect("its real path");
         Scratch {
