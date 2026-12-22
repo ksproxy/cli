@@ -502,7 +502,7 @@ export function checkHeaderFields(entry, where, { mcp }) {
           throw new InventoryError(`${at}: must be 1 to 256 printable ASCII characters, with no space at its ends`);
         }
         if (secretStrength(name, value) === 'strong') {
-          throw new InventoryError(`${at}: looks like a secret; put it in a variable and name it in "secretHeaders"`);
+          throw new InventoryError(`${at}: looks like a secret; remember it with ksproxy secrets set NAME and name it in "credentials": { "headers": { ... } }`);
         }
       }
       out[field][name] = value;
@@ -514,6 +514,6 @@ export function checkHeaderFields(entry, where, { mcp }) {
 // The warnings for the plain headers that may hold a secret (secretStrength gives 'weak'), by place, never the value.
 export function headerWarnings(headers, field = 'headers') {
   return Object.entries(headers ?? {}).flatMap(([name, value], n) => (secretStrength(name, value) === 'weak'
-    ? [`${headerPlace(field, name, n)}: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in a variable named in "secretHeaders"`]
+    ? [`${headerPlace(field, name, n)}: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in "credentials": { "headers": { ... } }`]
     : []));
 }

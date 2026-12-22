@@ -217,8 +217,8 @@ test('start: ssh older than 8.4 skips the target before any question, and is loo
   const run = launch(w, { all: true }, { terminal, vault: fakeVault() });
   assert.equal(await run.done, 1);
   const text = run.proc.stderr.text;
-  assert.match(text, new RegExp(`${SKIP} +web1 +passwordEnv needs OpenSSH 8.4 or later on this machine`));
-  assert.match(text, new RegExp(`${SKIP} +web2 +passwordEnv needs OpenSSH 8.4 or later on this machine`));
+  assert.match(text, new RegExp(`${SKIP} +web1 +a saved password needs OpenSSH 8.4 or later on this machine`));
+  assert.match(text, new RegExp(`${SKIP} +web2 +a saved password needs OpenSSH 8.4 or later on this machine`));
   assert.deepEqual(terminal.asked, []);
   assert.equal(masters(w).length, 0);
   assert.equal(versions(w).length, 1);
@@ -447,7 +447,7 @@ test('doctor: ssh older than 8.4 fails the target with the reason', async () => 
   const w = await world([entry()], { extraEnv: { [key('FAKE', 'SSH', 'VERSION')]: 'OpenSSH_7.4p1\n' } });
   const proc = fakeProcess();
   assert.equal(await main(['doctor'], w.env, { process: proc }), 1);
-  assert.match(proc.stdout.text, /passwordEnv needs OpenSSH 8.4 or later on this machine/);
+  assert.match(proc.stdout.text, /a saved password needs OpenSSH 8.4 or later on this machine/);
 });
 
 // The functions of the helper of start, on their own.
@@ -495,7 +495,7 @@ test('loginMemory: a server is skipped after a login that failed with the value,
   memory.worked(entry({ host: 'web2.example.com' }));
   memory.failed(entry({ host: 'web2.example.com' }));
   assert.equal(memory.problem(entry({ host: 'web2.example.com' })), null);
-  assert.equal(loginMemory({ tooOld: true }).problem(web1), 'passwordEnv needs OpenSSH 8.4 or later on this machine');
+  assert.equal(loginMemory({ tooOld: true }).problem(web1), 'a saved password needs OpenSSH 8.4 or later on this machine');
   assert.equal(loginMemory({ tooOld: true }).problem({ name: 'x', host: 'h' }), null);
 });
 
@@ -573,7 +573,7 @@ test('openTarget: at a reconnect an ssh older than 8.4 still skips the target be
       env: {}, signal: new AbortController().signal, say() {}, askpass: { memory: loginMemory({ tooOld: true }) }, reconnect: true,
     },
   });
-  assert.deepEqual(got, { skipped: 'passwordEnv needs OpenSSH 8.4 or later on this machine' });
+  assert.deepEqual(got, { skipped: 'a saved password needs OpenSSH 8.4 or later on this machine' });
   assert.equal(looked, 0);
 });
 
@@ -645,7 +645,7 @@ test('loginMemory: at a reconnect only an ssh older than 8.4 is a problem, never
   memory.failed(entry());
   assert.match(memory.problem(entry()), /^not tried/);
   assert.equal(memory.problem(entry(), { reconnect: true }), null);
-  assert.equal(loginMemory({ tooOld: true }).problem(entry(), { reconnect: true }), 'passwordEnv needs OpenSSH 8.4 or later on this machine');
+  assert.equal(loginMemory({ tooOld: true }).problem(entry(), { reconnect: true }), 'a saved password needs OpenSSH 8.4 or later on this machine');
   assert.equal(loginMemory({ tooOld: true }).problem({ name: 'x', host: 'h' }, { reconnect: true }), null);
 });
 
@@ -682,7 +682,7 @@ test('openTarget: the memory of the ssh logins never skips a kind without passwo
     open: (call) => call(),
     context: { env: {}, signal: new AbortController().signal, say() {}, askpass: { memory } },
   });
-  assert.equal(skipped.skipped, 'passwordEnv needs OpenSSH 8.4 or later on this machine');
+  assert.equal(skipped.skipped, 'a saved password needs OpenSSH 8.4 or later on this machine');
 });
 
 test('start: a question that was not answered after the value was given has no way out line and marks no server', async () => {

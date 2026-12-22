@@ -359,7 +359,7 @@ export async function readSecrets(kind, target, lookup, { reconnect = false } = 
 // The line of the way out of a secret that a server refused: src/kinds/ssh/password-login.js, where the tunnels use it.
 export { wayOutOf };
 
-const OLD_SSH = 'passwordEnv needs OpenSSH 8.4 or later on this machine';
+const OLD_SSH = 'a saved password needs OpenSSH 8.4 or later on this machine';
 const SSH_VERSION_RE = /OpenSSH_(\d+)\.(\d+)/;
 
 // Whether the ssh of this machine is older than OpenSSH 8.4, which ignores SSH_ASKPASS_REQUIRE: one ssh -V. A version

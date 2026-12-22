@@ -119,7 +119,7 @@ test('checkSshOptions: every refusal with its exact text', () => {
   assert.equal(refusal(() => checkSshOptions(['ProxyCommand=/bin/false'], at)), `${at}[0]: the setting ProxyCommand is not supported; supported: ${supported}`);
   assert.equal(refusal(() => checkSshOptions(['LocalCommand=x'], at)), `${at}[0]: the setting LocalCommand is not supported; supported: ${supported}`);
   for (const key of ['IdentityFile', 'identityfile', 'IDENTITYFILE']) {
-    assert.equal(refusal(() => checkSshOptions([`${key}=/k`], at)), `${at}[0]: the setting IdentityFile is not supported here; use "identityFile"`);
+    assert.equal(refusal(() => checkSshOptions([`${key}=/k`], at)), `${at}[0]: the setting IdentityFile is not supported here; use "credentials": { "identityFile": ... }`);
   }
   assert.equal(refusal(() => checkSshOptions(['Port=22', 'User=a', 'port=2222'], at)), `${at}[2]: names port twice`);
   // The zsh rule of a jump: ssh runs ProxyJump through the user's shell, so a word that zsh may rewrite is refused.
@@ -346,7 +346,7 @@ test('checkTunnel of a service target accepts and keeps both fields, and only wh
     message: 'redis "r1": tunnel.identityFile: may not contain "%", "$" or a control character',
   });
   assert.throws(() => checkTunnel({ host: 'bastion1', options: ['IdentityFile=/k'] }, 'redis "r1"'), {
-    message: 'redis "r1": tunnel.options[0]: the setting IdentityFile is not supported here; use "identityFile"',
+    message: 'redis "r1": tunnel.options[0]: the setting IdentityFile is not supported here; use "credentials": { "identityFile": ... }',
   });
 });
 

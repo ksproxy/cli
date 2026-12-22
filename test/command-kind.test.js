@@ -138,10 +138,10 @@ test('every mistake in a command entry is an inventory error that names the fiel
   for (const value of [undefined, '', 5, './report', 'bin/report', '-x', '.hidden', 'a b', '~', '~user/x', 'x\ny', `/${'p'.repeat(1024)}`]) fails({ program: value }, program);
   const args = 'command "r": args: must be a list of at most 50 strings, each at most 1024 bytes and without control characters';
   for (const value of ['--format text', [5], ['a\tb'], ['a\u007f'], Array(51).fill('x'), ['x'.repeat(1025)], {}]) fails({ args: value }, args);
-  const env = 'command "r": env: must be an object of at most 50 variables, each a text or {"fromEnv": NAME}';
+  const env = 'command "r": env: must be an object of at most 50 variables, each a text or { "from": "secret", "key": NAME }';
   for (const value of [[], 'X', null]) fails({ env: value }, env);
   fails({ env: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`V${i}`, { fromEnv: 'S' }])) }, env);
-  const form = (name) => `command "r": env["${name}"]: must be a text or {"fromEnv": NAME}`;
+  const form = (name) => `command "r": env["${name}"]: must be a text or { "from": "secret", "key": NAME }`;
   for (const value of [5, null, {}, { fromEnv: 'S', extra: 1 }, ['S']]) fails({ env: { TOKEN: value } }, form('TOKEN'));
   // An object with from is a source of credentials.
   fails({ env: { TOKEN: { from: 'S' } } }, 'command "r": env["TOKEN"]: from: must be "secret", "env", "file" or "bash"');
@@ -583,13 +583,13 @@ test('plain env: every refused name, in three letter cases, and the PAGER except
 });
 
 test('plain env: a plain value that looks like a secret is refused, a weak one warns, refused names in fromEnv warn', () => {
-  const text = (name) => `command "r": env["${name}"]: looks like a secret; put it in a variable of ksproxy start and name it with {"fromEnv": NAME}`;
+  const text = (name) => `command "r": env["${name}"]: looks like a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`;
   for (const [name, value] of [['X', 'ghp_abcdefghijklmnopqrstuv'], ['MY_TOKEN', 'abcdefghijkl'], ['PGPASSWORD', 'hunter2hunter2'], ['MYSQLPASSWORD', 'hunter2hunter2'],
     ['MYSQL_PWD', 'hunter2hunter2'], ['REDISCLI_AUTH', 'hunter2hunter2'], ['X', 'Bearer abcdefghijklmnop']]) {
     fails({ env: { [name]: value } }, text(name));
   }
   const warnings = (env) => commandKind.ruleWarnings(one({ env }));
-  const weak = (name) => `env["${name}"]: holds a plain text that may be a secret; put it in a variable of ksproxy start and name it with {"fromEnv": NAME}`;
+  const weak = (name) => `env["${name}"]: holds a plain text that may be a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`;
   assert.deepEqual(warnings({ PGPASSWORD: 'short' }), [weak('PGPASSWORD')]);
   assert.deepEqual(warnings({ X: 'abcdefghijklmnopqrst1234' }), [weak('X')]);
   assert.deepEqual(warnings({ AWS_REGION: 'eu-west-1', TF_VAR_region: 'x' }), []);

@@ -66,7 +66,7 @@ test('the fields go only with url, two names that differ in case are one name, a
   const bad = 'mcp "g": headers["X-Plain"]: must be 1 to 256 printable ASCII characters, with no space at its ends';
   for (const value of ['a\r\nb', 'a\nb', 'a\u0000b', 'é', 'x'.repeat(257), '']) fails({ headers: { 'X-Plain': value } }, bad);
   assert.deepEqual(one({ headers: { 'X-Plain': 'x'.repeat(256) } }).headers, { 'X-Plain': 'x'.repeat(256) });
-  fails({ headers: { 'X-Api-Key': 'abcdefghijkl' } }, 'mcp "g": headers["X-Api-Key"]: looks like a secret; put it in a variable and name it in "secretHeaders"');
+  fails({ headers: { 'X-Api-Key': 'abcdefghijkl' } }, 'mcp "g": headers["X-Api-Key"]: looks like a secret; remember it with ksproxy secrets set NAME and name it in "credentials": { "headers": { ... } }');
   fails({ secretHeaders: { 'X-Key': 'HOME' } }, 'mcp "g": secretHeaders["X-Key"]: HOME is a variable the session needs; name a variable that must hold only the header value');
   // secretHeaders goes with every login.
   const logins = [{}, { login: 'token', tokenEnv: 'T_VAR' }, { login: 'basic', userEnv: 'U_VAR', tokenEnv: 'T_VAR' }, { login: 'oauth' }];
@@ -96,7 +96,7 @@ test('the record holds the names of the headers only; a weak plain header is a w
   assert.deepEqual([oauth.login, oauth.secretHeaders, 'headers' in oauth], ['oauth', ['X-Tenant-Key'], false]);
   assert.equal('secretHeaders' in mcp.record(opened(one({}))), false);
   assert.deepEqual(mcp.ruleWarnings(token).filter((line) => line.startsWith('headers')), [
-    'headers["X-Atlassian-Token"]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in a variable named in "secretHeaders"',
+    'headers["X-Atlassian-Token"]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in "credentials": { "headers": { ... } }',
   ]);
   const forms = mcp.hiddenForms(one({ secretHeaders: { 'X-A': 'K_VAR' } }), { K_VAR: '  pad  ' });
   assert.ok(forms.includes('pad'));

@@ -53,8 +53,8 @@ const SECRET_OPTION = /^-[^=]*(?:token|passw(?:or)?d|secret|api[-_]?key)/i;
 const SETTING = /^([A-Za-z_][A-Za-z0-9_]*)=./;
 const HEADER = /^([A-Za-z0-9-]+)\s*:\s*\S/;
 const SECRET_HEADER = /auth|token|secret|key|passw(?:or)?d/i;
-const WHOLE_COMMAND = 'the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}';
-const HOLD_IT = 'write {"fromEnv": NAME} so that start holds it and hides it';
+const WHOLE_COMMAND = 'the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }';
+const HOLD_IT = 'write { "from": "secret", "key": NAME } so that start holds it and hides it';
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const MAX_WORDS = 50;
 const MAX_WORD_BYTES = 1024;
@@ -135,7 +135,7 @@ function checkCommand(value, where) {
 function checkServerEnv(value, where) {
   if (value === undefined) return {};
   if (!isObject(value) || Object.keys(value).length > MAX_ENV) {
-    throw new InventoryError(`${where}: env: must be an object of at most ${MAX_ENV} variables, each a text or {"fromEnv": NAME}`);
+    throw new InventoryError(`${where}: env: must be an object of at most ${MAX_ENV} variables, each a text or { "from": "secret", "key": NAME }`);
   }
   return Object.fromEntries(Object.entries(value).map(([name, source]) => {
     const at = `${where}: env[${JSON.stringify(clip(name, 64))}]`;
@@ -150,7 +150,7 @@ function checkServerEnv(value, where) {
       return [name, source];
     }
     if (!isObject(source) || Object.keys(source).length !== 1 || !Object.hasOwn(source, 'fromEnv')) {
-      throw new InventoryError(`${at}: must be a text or {"fromEnv": NAME}`);
+      throw new InventoryError(`${at}: must be a text or { "from": "secret", "key": NAME }`);
     }
     return [name, { fromEnv: checkSecretVariable(source.fromEnv, `${at}.fromEnv`) }];
   }));
@@ -200,7 +200,7 @@ function checkLogin(entry, where) {
   }
   const tokenEnv = entry.tokenEnv === undefined ? null : checkSecretVariable(entry.tokenEnv, `${where}: tokenEnv`, 'the token');
   const userEnv = entry.userEnv === undefined ? null : checkSecretVariable(entry.userEnv, `${where}: userEnv`, 'the user name');
-  if (login !== 'none' && tokenEnv === null) throw new InventoryError(`${where}: login "${login}" needs tokenEnv`);
+  if (login !== 'none' && tokenEnv === null) throw new InventoryError(`${where}: login "${login}" needs credentials.token`);
   if (login === 'none' && tokenEnv !== null) throw new InventoryError(`${where}: tokenEnv needs login "token" or "basic"`);
   if ((login === 'basic') !== (userEnv !== null)) throw new InventoryError(`${where}: userEnv goes with login "basic", and login "basic" needs it`);
   return { login, tokenEnv, userEnv };
@@ -281,7 +281,7 @@ function headerHidden(target, secrets) {
 
 // What the warnings for a secret in the url say is done with it.
 const PATH_WHY = 'the log and session.json show it as [hidden], but the inventory file holds it as written';
-const QUERY_WHY = 'the log and session.json hold the origin and the path only, and answers hide its value when it has 8 characters or more, but the inventory file holds it as written; give the secret through login "token" or "basic" with tokenEnv, which start holds and hides';
+const QUERY_WHY = 'the log and session.json hold the origin and the path only, and answers hide its value when it has 8 characters or more, but the inventory file holds it as written; give the secret through login "token" or "basic" with credentials.token, which start holds and hides';
 
 // The warnings of a url: each piece of its path and each value of its query that looks like a secret, and each query
 // name that looks like one, by its index, never the name or the value.

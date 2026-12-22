@@ -142,7 +142,7 @@ test('command: the hidden forms of a secret, and a warning for an argument that 
     }],
   }).command[0];
   const warnings = command.ruleWarnings(target);
-  const args = (i) => `args[${i}]: holds a text that looks like a secret; the arguments are written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`;
+  const args = (i) => `args[${i}]: holds a text that looks like a secret; the arguments are written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }`;
   assert.deepEqual(warnings.filter((text) => text.startsWith('args')), [args(2), args(4), args(7), args(8)]);
   assert.ok(!warnings.join('\n').includes(PIECE));
   assert.deepEqual(command.ruleWarnings({ ...target, args: ['--ok'] }), command.ruleWarnings({ ...target, args: [] }));

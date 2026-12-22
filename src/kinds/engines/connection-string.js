@@ -27,15 +27,15 @@ export const MAX_STRING_BYTES = 8192;
 const HOW_TO_WRITE = 'write @ : / ? # % & and + in a user name or password as %40 %3A %2F %3F %23 %25 %26 %2B';
 export const STRING_TEXTS = Object.freeze({
   cannotRead: ` cannot be read as a connection string; ${HOW_TO_WRITE}`,
-  laterForm: ' holds a connection string in a form that ksproxy does not read; use a URL, or "host" with "userEnv" and "passwordEnv"',
+  laterForm: ' holds a connection string in a form that ksproxy does not read; use a URL, or "host" with credentials.user and credentials.password',
   severalServers: ' names several servers; ksproxy connects to one',
   noServer: ' names no server that ksproxy can use',
   loginTwice: ' gives a login in two places',
   tlsUnknown: ' sets a TLS option that ksproxy cannot read; name "tls" on the target',
-  noUser: ' names no user; the target needs "user" or "userEnv", and "passwordEnv"',
-  noPassword: ' holds no password; add "passwordEnv" to the target',
+  noUser: ' names no user; the target needs credentials.user and credentials.password',
+  noPassword: ' holds no password; add credentials.password to the target',
   noDatabase: ' names no database; add "database" to the target',
-  userWithoutPassword: ' names a user without a password; add "passwordEnv" to the target',
+  userWithoutPassword: ' names a user without a password; add credentials.password to the target',
   noLogin: ' holds no login',
 });
 

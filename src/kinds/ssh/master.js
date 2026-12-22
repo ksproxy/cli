@@ -76,7 +76,7 @@ export function checkSshOptions(value, where) {
     }
     if (zshEqualsWord(item)) throw new InventoryError(`${at}: a word may not start with "=" or contain "==" or ":="`);
     const key = match[1].toLowerCase();
-    if (key === 'identityfile') throw new InventoryError(`${at}: the setting IdentityFile is not supported here; use "identityFile"`);
+    if (key === 'identityfile') throw new InventoryError(`${at}: the setting IdentityFile is not supported here; use "credentials": { "identityFile": ... }`);
     if (!OPTION_SETTINGS.some((setting) => setting.toLowerCase() === key)) {
       throw new InventoryError(`${at}: the setting ${match[1]} is not supported; supported: ${OPTION_SETTINGS.join(' ')}`);
     }

@@ -122,12 +122,12 @@ test('headers: 1 to 16 entries, each 1 to 256 printable ASCII characters without
 test('a plain header that looks like a secret is refused, a weak one is a warning, and the value is never named', () => {
   const strong = [['X-Api-Key', 'abcdefghijkl'], ['X-Token', 'a'.repeat(12)], ['X-Any', 'ghp_abcdefghijklmnop'], ['X-Any', 'Bearer abcdefghijklmnop'], ['Authorization-Token', 'x'.repeat(40)]];
   for (const [name, value] of strong) {
-    fails({ headers: { [name]: value } }, `http "g": headers["${name}"]: looks like a secret; put it in a variable and name it in "secretHeaders"`);
+    fails({ headers: { [name]: value } }, `http "g": headers["${name}"]: looks like a secret; remember it with ksproxy secrets set NAME and name it in "credentials": { "headers": { ... } }`);
   }
   for (const [name, value] of [['X-Atlassian-Token', 'no-check'], ['X-CSRF-Token', 'Fetch'], ['X-Api-Key', 'abc']]) {
     assert.deepEqual(one({ headers: { [name]: value } }).headers, { [name]: value });
     assert.deepEqual(httpKind.ruleWarnings(one({ headers: { [name]: value } })), [
-      `headers["${name}"]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in a variable named in "secretHeaders"`,
+      `headers["${name}"]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in "credentials": { "headers": { ... } }`,
     ]);
   }
   const maybe = 'abcdefghij0123456789klmnop';
@@ -136,8 +136,8 @@ test('a plain header that looks like a secret is refused, a weak one is a warnin
     assert.deepEqual(httpKind.ruleWarnings(one({ headers: { [name]: value } })), [], name);
   }
   assert.deepEqual(headerWarnings(undefined), []);
-  assert.deepEqual(headerWarnings({ 'X-Atlassian-Token': 'no-check' }, 'mcp headers'), ['mcp headers["X-Atlassian-Token"]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in a variable named in "secretHeaders"']);
-  assert.deepEqual(headerWarnings({ 'bad name': 'abcdefghij0123456789klmnop' }), ['headers[#1]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in a variable named in "secretHeaders"']);
+  assert.deepEqual(headerWarnings({ 'X-Atlassian-Token': 'no-check' }, 'mcp headers'), ['mcp headers["X-Atlassian-Token"]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in "credentials": { "headers": { ... } }']);
+  assert.deepEqual(headerWarnings({ 'bad name': 'abcdefghij0123456789klmnop' }), ['headers[#1]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in "credentials": { "headers": { ... } }']);
 });
 
 test('auth.scheme with tokenEnv: the scheme is letters and a dash, at most 32, with one space and name= at most; Bearer and Basic say the field to use', () => {

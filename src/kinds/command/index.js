@@ -86,7 +86,7 @@ const warnedName = (name, value) => WARNED.test(name.toUpperCase()) || (name.toU
 function checkEnv(value, where) {
   if (value === undefined) return { env: {}, plainEnv: {} };
   if (!isObject(value) || Object.keys(value).length > MAX_ENV) {
-    throw new InventoryError(`${where}: env: must be an object of at most ${MAX_ENV} variables, each a text or {"fromEnv": NAME}`);
+    throw new InventoryError(`${where}: env: must be an object of at most ${MAX_ENV} variables, each a text or { "from": "secret", "key": NAME }`);
   }
   const env = {};
   const plainEnv = {};
@@ -111,12 +111,12 @@ function checkEnv(value, where) {
         throw new InventoryError(`${at}: ${name} makes a program run other code, another file or another program; name another variable`);
       }
       if (secretStrength(name, source) === 'strong') {
-        throw new InventoryError(`${at}: looks like a secret; put it in a variable of ksproxy start and name it with {"fromEnv": NAME}`);
+        throw new InventoryError(`${at}: looks like a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`);
       }
       plainEnv[name] = source;
     } else {
       if (!isObject(source) || Object.keys(source).length !== 1 || !Object.hasOwn(source, 'fromEnv')) {
-        throw new InventoryError(`${at}: must be a text or {"fromEnv": NAME}`);
+        throw new InventoryError(`${at}: must be a text or { "from": "secret", "key": NAME }`);
       }
       env[name] = checkSecretVariable(source.fromEnv, `${at}.fromEnv`);
     }
@@ -132,7 +132,7 @@ function envWarnings(target) {
   const names = [...Object.keys(target.env).map((name) => [name]), ...Object.entries(plain)].filter(([name, value]) => warnedName(name, value)).map(([name]) => name)
     .map((name) => `env[${JSON.stringify(clip(name, 64))}]: ${name} may point the program at another server or switch off a check of a certificate; check it`);
   const weak = Object.entries(plain).filter(([name, value]) => secretStrength(name, value) === 'weak')
-    .map(([name]) => `env[${JSON.stringify(clip(name, 64))}]: holds a plain text that may be a secret; put it in a variable of ksproxy start and name it with {"fromEnv": NAME}`);
+    .map(([name]) => `env[${JSON.stringify(clip(name, 64))}]: holds a plain text that may be a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`);
   return [...refused, ...names, ...weak];
 }
 
@@ -389,7 +389,7 @@ export default {
   ruleWarnings(target) {
     const block = blockWarnings(target.allow, target.block);
     const args = target.args.flatMap((arg, i) => (textHoldsSecret(arg)
-      ? [`args[${i}]: holds a text that looks like a secret; the arguments are written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`]
+      ? [`args[${i}]: holds a text that looks like a secret; the arguments are written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }`]
       : []));
     const slow = block.filter((warning) => warning.startsWith('block['));
     const dead = block.filter((warning) => !warning.startsWith('block['));

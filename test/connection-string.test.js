@@ -35,7 +35,7 @@ const RD = { ...REDIS_STRINGS, check: REDIS_CHECKS };
 
 const NAME = 'SHOP_DB_URI';
 const CANNOT_READ = `${NAME} cannot be read as a connection string; write @ : / ? # % & and + in a user name or password as %40 %3A %2F %3F %23 %25 %26 %2B`;
-const LATER = `${NAME} holds a connection string in a form that ksproxy does not read; use a URL, or "host" with "userEnv" and "passwordEnv"`;
+const LATER = `${NAME} holds a connection string in a form that ksproxy does not read; use a URL, or "host" with credentials.user and credentials.password`;
 const PG_SCHEME = `${NAME} does not hold a connection string that starts with postgres:// or postgresql://`;
 const MY_SCHEME = `${NAME} does not hold a connection string that starts with mysql://, mariadb:// or mysql2://`;
 const RD_SCHEME = `${NAME} does not hold a connection string that starts with redis:// or rediss://`;
@@ -346,10 +346,10 @@ test('the reader runs each check it is given on each part the string holds, and 
 });
 
 test('describe and the texts: each follows the name of the variable', () => {
-  assert.equal(describe(NAME, STRING_TEXTS.noUser), `${NAME} names no user; the target needs "user" or "userEnv", and "passwordEnv"`);
-  assert.equal(describe(NAME, STRING_TEXTS.noPassword), `${NAME} holds no password; add "passwordEnv" to the target`);
+  assert.equal(describe(NAME, STRING_TEXTS.noUser), `${NAME} names no user; the target needs credentials.user and credentials.password`);
+  assert.equal(describe(NAME, STRING_TEXTS.noPassword), `${NAME} holds no password; add credentials.password to the target`);
   assert.equal(describe(NAME, STRING_TEXTS.noDatabase), `${NAME} names no database; add "database" to the target`);
-  assert.equal(describe('SHOP_CACHE_URI', STRING_TEXTS.userWithoutPassword), 'SHOP_CACHE_URI names a user without a password; add "passwordEnv" to the target');
+  assert.equal(describe('SHOP_CACHE_URI', STRING_TEXTS.userWithoutPassword), 'SHOP_CACHE_URI names a user without a password; add credentials.password to the target');
   assert.equal(describe('SHOP_CACHE_URI', STRING_TEXTS.noLogin), 'SHOP_CACHE_URI holds no login');
   assert.equal(describe(NAME, STRING_TEXTS.tlsUnknown), `${NAME} sets a TLS option that ksproxy cannot read; name "tls" on the target`);
   assert.equal(describe(NAME, otherScheme(['redis'])), `${NAME} does not hold a connection string that starts with redis://`);

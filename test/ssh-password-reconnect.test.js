@@ -247,9 +247,9 @@ test('reconnect: without an identityFile a missing value skips the target, and n
 test('reconnect: an ssh older than 8.4 skips the target, as at start', LIMIT, async () => {
   const w = await world([entry()], { extraEnv: { [key('FAKE', 'SSH', 'VERSION')]: 'OpenSSH_8.3p1\n' } });
   const run = await begin(w, { vault: storeVault(VALUE), terminal: fakeTerminal([]) });
-  assert.match(run.proc.stderr.text, /SKIPPED +web1 +passwordEnv needs OpenSSH 8.4/);
+  assert.match(run.proc.stderr.text, /SKIPPED +web1 +a saved password needs OpenSSH 8.4/);
   assert.deepEqual(await reconnect(w, 'web1'), {
-    messages: [{ line: 'ssh web1 SKIPPED passwordEnv needs OpenSSH 8.4 or later on this machine' }], result: { end: 1 },
+    messages: [{ line: 'ssh web1 SKIPPED a saved password needs OpenSSH 8.4 or later on this machine' }], result: { end: 1 },
   });
   assert.equal(masters(w).length, 0);
 });
