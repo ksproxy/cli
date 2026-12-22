@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod decode;
+pub mod header_name;
 pub mod hide;
 pub mod matching;
 pub mod proxy;

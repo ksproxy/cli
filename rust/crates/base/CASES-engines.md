@@ -110,7 +110,8 @@ The JavaScript cases that go through the local kind (`decide`, `callTool`, `scru
 | http-engine, http-wide | authVariables, authHeader, authProblem, schemePrefix | `http::auth::tests::each_form_of_auth_names_its_variables_and_makes_one_header`, `a_secret_that_cannot_go_into_a_header_skips_the_target_and_is_not_told` |
 | http-wide | secretHeadersProblem, extraHeaders | the two tests above and `the_plain_and_the_secret_headers_come_with_names_in_lower_case` |
 | http-engine, http-wide | encodedForms | `the_forms_to_hide_hold_the_secret_as_it_is_sent_and_as_a_body_shows_it` |
-| http-engine | headerNameProblem, validateBaseUrl | waits (the session "trunk": `checks`) |
+| http-engine, http-wide | headerNameProblem, headerNameWarnings | answers, `http::header_name::tests` |
+| http-engine | validateBaseUrl | waits (the package `url`) |
 | http-transport | widenNoProxy | `http::proxy::tests::widen_no_proxy_gives_node_the_reading_that_fetch_had` |
 
 ## command (test/command-engine.test.js)
