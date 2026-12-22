@@ -37,7 +37,7 @@ jobs:
   macos:
     name: rust on macOS
     if: github.ref == 'refs/heads/rust'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     defaults:
       run:
