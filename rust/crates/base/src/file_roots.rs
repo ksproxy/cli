@@ -90,7 +90,7 @@ fn walk_path(given: &str) -> Walk {
             if hops > MAX_HOPS {
                 return Walk::NotFound;
             }
-            if in_pseudo_fs(&path::resolve(&[&current, &link])) {
+            if in_pseudo_fs(&path::resolve_in("/", &[&current, &link])) {
                 return Walk::Pseudo;
             }
             if path::is_absolute(&link) {
@@ -109,7 +109,7 @@ fn walk_path(given: &str) -> Walk {
 /// The first name that looks secret, of the parts of the real path below the root, then of the parts of the path as
 /// given below the root: a part of those counts when the real place after it lies strictly below the real root.
 fn secret_part(real: &str, root: &str, places: &[Place]) -> Option<String> {
-    let below = path::relative(root, real);
+    let below = path::relative_in("/", root, real);
     let given = places
         .iter()
         .filter(|p| !p.part.is_empty() && p.part != "." && p.place != root && holds(root, &p.place))

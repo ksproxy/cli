@@ -29,7 +29,7 @@ fn env_of(value: Option<&Value>) -> Env {
 
 /// The home folder of the recording: the process of the test had the HOME of its environment.
 fn home_of(env: &Env) -> String {
-    env.get("HOME").cloned().unwrap_or_else(paths::home_dir)
+    env.get("HOME").cloned().unwrap_or_else(|| paths::home_dir().unwrap())
 }
 
 fn strings(value: &Value) -> Vec<String> {
@@ -82,10 +82,10 @@ fn the_functions_of_a_folder_answer_as_node() {
         Ok(guarded_paths(&object(&a[0]), text(&a[1]), platform_of(a.get(2))).into())
     });
     answers::check(MODULE, "protectedPaths", |a| {
-        Ok(protected_paths(&object(&a[0]), &env_of(a.get(1)), platform_of(a.get(2))).into())
+        Ok(protected_paths(&object(&a[0]), &env_of(a.get(1)), platform_of(a.get(2)))?.into())
     });
     answers::check(MODULE, "sessionProtected", |a| {
-        Ok(session_protected(&strings(&a[0]), &env_of(a.get(1))).into())
+        Ok(session_protected(&strings(&a[0]), &env_of(a.get(1)))?.into())
     });
     answers::check(MODULE, "localFolderProblem", |a| {
         let env = env_of(a.get(1));
@@ -99,7 +99,7 @@ fn the_functions_of_a_folder_answer_as_node() {
 #[test]
 fn the_checks_of_a_value_answer_as_node() {
     answers::check(MODULE, "localScope", |a| {
-        let scope = local_scope(&object(&a[0]), &env_of(a.get(1)), platform_of(a.get(2)));
+        let scope = local_scope(&object(&a[0]), &env_of(a.get(1)), platform_of(a.get(2))).unwrap();
         Ok(json!({
             "platform": scope.platform,
             "cwdReal": scope.cwd_real,
@@ -110,20 +110,20 @@ fn the_checks_of_a_value_answer_as_node() {
     });
     answers::check(MODULE, "valueProblem", |a| {
         let (target, env) = (object(&a[1]), env_of(a.get(2)));
-        let scope = local_scope(&target, &env, "linux");
+        let scope = local_scope(&target, &env, "linux").unwrap();
         let names = a.get(4).and_then(Value::as_bool).unwrap_or(true);
         Ok(problem_json(value_problem(text(&a[0]), &target, &scope, names)))
     });
     answers::check(MODULE, "wildcardProblem", |a| {
         let (target, env) = (object(&a[1]), env_of(a.get(2)));
-        let mut scope = local_scope(&target, &env, "linux");
+        let mut scope = local_scope(&target, &env, "linux").unwrap();
         let (star, rest) = (strings(&a[0]["star"]), strings(&a[0]["rest"]));
         let words = star.iter().chain(&rest).map(String::as_str);
         Ok(problem_json(wildcard_problem(words, &target, &mut scope)))
     });
     answers::check(MODULE, "reviewProblem", |a| {
         let (target, env) = (object(&a[1]), env_of(a.get(2)));
-        let mut scope = local_scope(&target, &env, "linux");
+        let mut scope = local_scope(&target, &env, "linux").unwrap();
         Ok(problem_json(review_problem(&strings(&a[0]), &target, &mut scope)))
     });
 }
@@ -177,7 +177,7 @@ fn target(cwd: &str, extra: Value) -> Object {
 }
 
 fn short(value: &str, target: &Object, env: &Env) -> Option<String> {
-    let scope = local_scope(target, env, "linux");
+    let scope = local_scope(target, env, "linux").unwrap();
     value_problem(value, target, &scope, true).map(|p| p.short)
 }
 
@@ -232,7 +232,7 @@ fn a_padded_argument_is_judged_by_what_it_opens() {
     let fill = |n: usize| format!("{}n", &"nnnnnnnnn/".repeat(n.div_ceil(10))[..n - 1]);
     assert_eq!(fill(512).len(), 512);
     assert_eq!(of(&fill(512)), None);
-    let scope = local_scope(&t, &env, "linux");
+    let scope = local_scope(&t, &env, "linux").unwrap();
     assert_eq!(
         value_problem(&fill(513), &t, &scope, true),
         Some(Problem {
@@ -409,7 +409,7 @@ fn session_protected_lists_the_files_then_the_own_folders_once() {
     env.insert("KSPROXY_STATE_DIR".into(), base.at("state-link"));
     let files = ["/k/one.yaml".to_owned(), "/k/one.yaml".to_owned()];
     assert_eq!(
-        session_protected(&files, &env),
+        session_protected(&files, &env).unwrap(),
         [
             "/k/one.yaml".to_owned(),
             base.at("state-link"),
@@ -417,10 +417,13 @@ fn session_protected_lists_the_files_then_the_own_folders_once() {
             base.at("cfg")
         ]
     );
-    assert_eq!(session_protected(&[], &base.env()), [base.at("st"), base.at("cfg")]);
+    assert_eq!(
+        session_protected(&[], &base.env()).unwrap(),
+        [base.at("st"), base.at("cfg")]
+    );
     let recorded = target(
         &base.at("work"),
-        json!({"protected": session_protected(&[], &base.env())}),
+        json!({"protected": session_protected(&[], &base.env()).unwrap()}),
     );
     let elsewhere = Env::new();
     for file in ["cfg", "cfg/inventory.json", "st", "st/session/session.json"] {
@@ -564,7 +567,7 @@ fn a_link_into_proc_dev_or_sys_is_refused() {
     base.link("chain38", "work/short");
     let env = base.env();
     let t = target(&base.at("work"), json!({"protected": []}));
-    let scope = local_scope(&t, &env, "linux");
+    let scope = local_scope(&t, &env, "linux").unwrap();
     assert_eq!(
         value_problem("devnull", &t, &scope, true),
         Some(Problem {
@@ -684,7 +687,7 @@ fn protected_and_secret_looking_paths_are_refused() {
     assert_eq!(short(".", &plain, &env), None);
     assert_eq!(short("secrets/deep/token", &plain, &env), None);
     assert_eq!(short(".env", &plain, &env).as_deref(), Some("secret file"));
-    let scope = local_scope(&t, &env, "linux");
+    let scope = local_scope(&t, &env, "linux").unwrap();
     assert_eq!(
         value_problem("secrets/deep/token", &t, &scope, true).unwrap().reason,
         "the argument secrets/deep/token is, lies inside or contains a path this target protects"
@@ -704,7 +707,7 @@ fn protected_and_secret_looking_paths_are_refused() {
     );
 
     let review = |target: &Object, words: &[&str]| {
-        let mut scope = local_scope(target, &env, "linux");
+        let mut scope = local_scope(target, &env, "linux").unwrap();
         let words: Vec<String> = words.iter().map(|w| (*w).to_owned()).collect();
         review_problem(&words, target, &mut scope).map(|p| p.short)
     };
@@ -739,7 +742,7 @@ fn a_written_word_is_checked_with_each_value_it_carries() {
     let base = Base::new("written");
     base.folder("work/secrets");
     let t = target(&base.at("work"), json!({"protect": ["secrets"]}));
-    let scope = local_scope(&t, &base.env(), "linux");
+    let scope = local_scope(&t, &base.env(), "linux").unwrap();
     let of = |word: &str| written_problem(&[word.to_owned()], &t, &scope).map(|p| p.short);
     assert_eq!(of("--in=~/x").as_deref(), Some("home folder"));
     assert_eq!(
@@ -757,7 +760,7 @@ fn a_target_without_a_folder_allows_no_word() {
     let env = Env::from([("KSPROXY_STATE_DIR".into(), "/nonexistent-ksp".into())]);
     for extra in [json!({}), json!({"cwd": ""}), json!({"cwd": 5}), json!({"cwd": null})] {
         let t = object(&extra);
-        let scope = local_scope(&t, &env, "linux");
+        let scope = local_scope(&t, &env, "linux").unwrap();
         assert_eq!(scope.cwd_real, None, "{extra}");
         // Cargo.toml lies in the folder that the test runs in.
         for word in ["Cargo.toml", ".", "new.txt"] {
@@ -778,7 +781,7 @@ fn a_target_without_a_folder_allows_no_word() {
 fn a_written_word_that_is_too_long_is_refused_before_its_parts_are_made() {
     let base = Base::new("long");
     let t = target(&base.0, json!({}));
-    let scope = local_scope(&t, &base.env(), "linux");
+    let scope = local_scope(&t, &base.env(), "linux").unwrap();
     let word = format!("-{}", "a=".repeat(20_000));
     let started = std::time::Instant::now();
     let got = written_problem(std::slice::from_ref(&word), &t, &scope).unwrap();
@@ -809,7 +812,7 @@ fn a_reviewed_command_stays_inside_the_listed_paths() {
     );
     let env = base.env();
     let review = |words: &[&str]| {
-        let mut scope = local_scope(&t, &env, "linux");
+        let mut scope = local_scope(&t, &env, "linux").unwrap();
         let words: Vec<String> = words.iter().map(|w| (*w).to_owned()).collect();
         review_problem(&words, &t, &mut scope)
     };
@@ -849,7 +852,7 @@ fn an_argument_is_checked_once_in_a_decision_and_a_folder_that_cannot_be_resolve
     base.folder("work");
     let env = base.env();
     let t = target(&base.at("work"), json!({}));
-    let mut scope = local_scope(&t, &env, "linux");
+    let mut scope = local_scope(&t, &env, "linux").unwrap();
     for _ in 0..2 {
         assert_eq!(wildcard_problem(["a.txt", "a.txt"], &t, &mut scope), None);
         let found = wildcard_problem(["/etc/x", ".env"], &t, &mut scope).unwrap();

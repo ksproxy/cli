@@ -3,7 +3,8 @@
 //! does. The bytes the server sends and the words the agent chose are both treated as hostile.
 
 use crate::http::tcp::connect_tcp;
-use crate::http::tls::{self, Stream};
+use crate::http::tls;
+use crate::traits::Duplex;
 use std::fmt;
 use std::future::Future;
 use std::io;
@@ -539,7 +540,7 @@ pub struct Answer {
 /// The way to the server behind a tunnel: one stream for one call. Whatever ends the call drops the stream, and with
 /// it the ssh child.
 pub type Connect<'a> =
-    Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = io::Result<Box<dyn Stream>>> + Send>> + Send + 'a>;
+    Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = io::Result<Box<dyn Duplex>>> + Send>> + Send + 'a>;
 
 pub struct Exchange<'a, S> {
     pub host: &'a str,
@@ -624,8 +625,8 @@ pub async fn exchange<S: AsRef<str>>(options: Exchange<'_, S>) -> Answer {
     }
 }
 
-async fn open(host: &str, port: u16, use_tls: bool, connect: Option<Connect<'_>>) -> io::Result<Box<dyn Stream>> {
-    let stream: Box<dyn Stream> = match connect {
+async fn open(host: &str, port: u16, use_tls: bool, connect: Option<Connect<'_>>) -> io::Result<Box<dyn Duplex>> {
+    let stream: Box<dyn Duplex> = match connect {
         Some(connect) => connect().await?,
         None => Box::new(connect_tcp(host, port).await?),
     };
@@ -707,7 +708,7 @@ async fn session(
 }
 
 /// True when the command of the step is on its way.
-async fn written(socket: &mut Box<dyn Stream>, step: &Step) -> bool {
+async fn written(socket: &mut Box<dyn Duplex>, step: &Step) -> bool {
     let Ok(command) = encode_command(&step.words) else {
         return false;
     };

@@ -137,25 +137,25 @@ pub fn realish(p: &str, platform: &str) -> Option<String> {
 
 /// ksproxy's own folders, as written and resolved: the root state folder, every project included, and the config
 /// folder.
-fn own_dirs(env: &Env, platform: &str) -> Vec<String> {
+fn own_dirs(env: &Env, platform: &str) -> Result<Vec<String>, String> {
     let mut dirs = Vec::new();
-    for dir in [paths::root_state_dir(env), paths::config_dir(env)] {
+    for dir in [paths::root_state_dir(env)?, paths::config_dir(env)?] {
         let real = realish(&dir, platform);
         dirs.push(dir);
         dirs.extend(real);
     }
-    dirs
+    Ok(dirs)
 }
 
 /// What `start` records as protected: the files kept from local targets and its own folders, as it sees them.
-pub fn session_protected(files: &[String], env: &Env) -> Vec<String> {
+pub fn session_protected(files: &[String], env: &Env) -> Result<Vec<String>, String> {
     let mut seen = HashSet::new();
-    files
+    Ok(files
         .iter()
         .cloned()
-        .chain(own_dirs(env, paths::PLATFORM))
+        .chain(own_dirs(env, paths::PLATFORM)?)
         .filter(|dir| seen.insert(dir.clone()))
-        .collect()
+        .collect())
 }
 
 const DEFAULT_PATH: &str = "/usr/bin:/bin";
@@ -193,7 +193,11 @@ fn inside(child: &str, parent: &str) -> bool {
 pub fn crosses_pseudo_fs(p: &str) -> bool {
     let split = |p: &str| -> Vec<String> { p.split('/').filter(|s| !s.is_empty()).map(str::to_owned).collect() };
     // The next part is the last of the list.
-    let mut pending = split(&path::resolve(&[p]));
+    // Without a working folder a relative path cannot be followed, which counts as crossing.
+    let Ok(start) = path::resolve(&[p]) else {
+        return true;
+    };
+    let mut pending = split(&start);
     pending.reverse();
     let mut current = "/".to_owned();
     let mut hops = 0;
@@ -213,7 +217,7 @@ pub fn crosses_pseudo_fs(p: &str) -> bool {
         let Ok(link) = fs::read_link(&next) else {
             return true;
         };
-        let target = path::resolve(&[&current, &link.to_string_lossy()]);
+        let target = path::resolve_in("/", &[&current, &link.to_string_lossy()]);
         if PSEUDO_ROOTS
             .iter()
             .any(|root| target == *root || target.starts_with(&format!("{root}/")))
@@ -232,7 +236,11 @@ pub const FOLDER_HOLDS_PROTECTED: &str = "folder contains a file that ksproxy ke
 
 /// Why `cwd` may not be the folder of a local target, or `None`.
 pub fn local_folder_problem(cwd: &str, env: &Env, protected: &[String], platform: &str) -> Option<String> {
-    local_folder_problem_at(cwd, env, protected, platform, &paths::home_dir())
+    match paths::home_dir() {
+        Ok(home) => local_folder_problem_at(cwd, env, protected, platform, &home),
+        // Without a home folder nothing can be judged, so the folder is refused with that error.
+        Err(error) => Some(error),
+    }
 }
 
 fn local_folder_problem_at(cwd: &str, env: &Env, protected: &[String], platform: &str, home: &str) -> Option<String> {
@@ -247,7 +255,11 @@ fn local_folder_problem_at(cwd: &str, env: &Env, protected: &[String], platform:
     if real == "/" || inside(&home, &real) {
         return Some(format!("folder is too broad: pick a project folder, not {cwd}"));
     }
-    for dir in own_dirs(env, platform) {
+    let own = match own_dirs(env, platform) {
+        Ok(own) => own,
+        Err(error) => return Some(error),
+    };
+    for dir in own {
         if inside(&dir, &real) || inside(&real, &dir) {
             return Some("folder overlaps ksproxy's own files".into());
         }
@@ -283,8 +295,8 @@ fn entries<'a>(target: &'a Object, field: &str) -> impl Iterator<Item = &'a str>
         .filter(|entry| !entry.is_empty())
 }
 
-pub fn protected_paths(target: &Object, env: &Env, platform: &str) -> Vec<String> {
-    let own = [paths::root_state_dir(env), paths::config_dir(env)];
+pub fn protected_paths(target: &Object, env: &Env, platform: &str) -> Result<Vec<String>, String> {
+    let own = [paths::root_state_dir(env)?, paths::config_dir(env)?];
     let listed = own
         .iter()
         .map(String::as_str)
@@ -295,7 +307,7 @@ pub fn protected_paths(target: &Object, env: &Env, platform: &str) -> Vec<String
         out.push(p.to_owned());
         out.extend(realish(p, platform));
     }
-    out
+    Ok(out)
 }
 
 /// The target's own protect entries inside `folder`, as written and by real path.
@@ -340,19 +352,20 @@ pub struct LocalScope {
     checked: HashMap<String, Option<Problem>>,
 }
 
-pub fn local_scope(target: &Object, env: &Env, platform: &str) -> LocalScope {
+/// An error when ksproxy's own folders cannot be worked out: then nothing may be decided.
+pub fn local_scope(target: &Object, env: &Env, platform: &str) -> Result<LocalScope, String> {
     let cwd = cwd_of(target);
     let cwd_real = cwd.and_then(|cwd| realish(cwd, platform));
-    LocalScope {
+    Ok(LocalScope {
         platform: platform.to_owned(),
-        protected_list: protected_paths(target, env, platform),
+        protected_list: protected_paths(target, env, platform)?,
         guarded: cwd_real
             .as_deref()
             .or(cwd)
             .map_or_else(Vec::new, |folder| guarded_paths(target, folder, platform)),
         cwd_real,
         checked: HashMap::new(),
-    }
+    })
 }
 
 /// Drops empty and "." segments: a/./b and a//b mean a/b. ".." is never simplified.
@@ -415,7 +428,9 @@ pub fn value_problem(value: &str, target: &Object, scope: &LocalScope, secret_na
         }
         return problem(format!("the argument {value} cannot be examined"), "cannot be examined");
     };
-    let resolved = path::resolve(&[&joined]);
+    let Ok(resolved) = path::resolve(&[&joined]) else {
+        return problem(format!("the argument {value} cannot be examined"), "cannot be examined");
+    };
     for dir in &scope.protected_list {
         if inside(&resolved, dir) || inside(&real, dir) || inside(dir, &real) {
             return problem("ksproxy's own files are off limits", "ksproxy files");
@@ -438,7 +453,7 @@ pub fn value_problem(value: &str, target: &Object, scope: &LocalScope, secret_na
     if !secret_names {
         return None;
     }
-    let below = path::relative(cwd_real, &real);
+    let below = path::relative_in("/", cwd_real, &real);
     if simple.split('/').chain(below.split('/')).any(looks_secret) {
         return problem(
             format!("the argument {value} names a file or folder that usually holds secrets"),
@@ -531,7 +546,7 @@ pub fn paths_problem(value: &str, allowed: &[String], scope: &LocalScope) -> Opt
     let parts = scope.cwd_real.as_deref().and_then(|folder| {
         let real = realish(&path::join(&[folder, value]), &scope.platform)?;
         Some(
-            path::relative(folder, &real)
+            path::relative_in("/", folder, &real)
                 .split('/')
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)

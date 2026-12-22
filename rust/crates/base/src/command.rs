@@ -15,7 +15,7 @@ pub const WORK_FOLDER: &str = "run";
 /// The folder under the state folder that holds the working folder of each call: mode 0700, never a link or a file.
 pub fn work_root(env: &Env) -> io::Result<String> {
     let root = crate::js::path::join(&[&paths::state_dir(env).map_err(io::Error::other)?, WORK_FOLDER]);
-    paths::ensure_dir(&root)?;
+    paths::ensure_dir(&root).map_err(io::Error::other)?;
     if !std::fs::symlink_metadata(&root)?.is_dir() {
         return Err(io::Error::other("the working folder root is not a folder"));
     }
