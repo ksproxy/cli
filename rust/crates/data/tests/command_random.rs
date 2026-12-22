@@ -7,9 +7,6 @@
 //! KSPROXY_RANDOM=/tmp/r cargo test --release -p ksp-data --test command_random -- --nocapture
 //! ```
 
-// Recorded on Linux: another system resolves the folders, and compares their names, in its own way.
-#![cfg(target_os = "linux")]
-
 use ksp_base::{allowlist, js, paths};
 use serde_json::{Value, json};
 

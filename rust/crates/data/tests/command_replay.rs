@@ -1,9 +1,6 @@
 //! The calls that the JavaScript tests make to the command kind (cases/record.sh command), against what Node answered.
 //! CASES.md names the JavaScript tests.
 
-// Recorded on Linux: another system resolves the folders, and compares their names, in its own way.
-#![cfg(target_os = "linux")]
-
 mod command_calls;
 mod common;
 mod replay_common;

@@ -197,7 +197,6 @@ pub fn node_said_too_slow(target: &Value, command: &Value, mut got: Value) -> Va
 /// Drops `call` once the program that it runs has written its pid to `pid_file`: a future is dropped half way by a
 /// select, an early return or a stop, where a promise of Node always reaches its `finally`. The program must be gone
 /// soon after, and the folder of the call with it.
-#[cfg(target_os = "linux")]
 pub async fn drop_half_way(call: impl std::future::Future, pid_file: &str, work: &str) {
     use std::time::Duration;
     let started = async {
@@ -214,13 +213,14 @@ pub async fn drop_half_way(call: impl std::future::Future, pid_file: &str, work:
         _ = call => panic!("the call ended by itself"),
         pid = tokio::time::timeout(Duration::from_secs(10), started) => pid.expect("the program started"),
     };
-    // Gone, or ended and only not yet collected.
+    // Gone, or ended and only not yet collected: waitpid collects such a one. No /proc, which macOS has not.
+    let pid: libc::pid_t = pid.parse().expect("a pid");
     let running = || {
-        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
-            stat.rsplit(')')
-                .next()
-                .is_some_and(|rest| !rest.trim_start_matches(' ').starts_with('Z'))
-        })
+        let mut status = 0;
+        // SAFETY: waitpid writes only to `status`.
+        #[allow(unsafe_code)]
+        let found = unsafe { libc::waitpid(pid, &raw mut status, libc::WNOHANG) };
+        found == 0
     };
     for _ in 0..200 {
         if !running() {

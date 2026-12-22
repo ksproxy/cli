@@ -378,7 +378,6 @@ fn every_escape_of_a_client_file_is_read_as_java_reads_it() {
 }
 
 /// Both ways that run a client: a call and the doctor.
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_call_or_doctor_that_is_dropped_half_way_ends_its_client_and_removes_its_folder() {
     let world = world("kafka-dropped");

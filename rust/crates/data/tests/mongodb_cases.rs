@@ -341,7 +341,6 @@ async fn an_answer_that_ends_before_the_output_does_is_cut_off() {
     assert_eq!((got.stdout.as_str(), got.cut_off), ("out\n", true));
 }
 
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_call_that_is_dropped_half_way_ends_its_client_and_removes_its_folder() {
     let pid = "echo $$ > \"$here/pid\"; exec /bin/sleep 60";

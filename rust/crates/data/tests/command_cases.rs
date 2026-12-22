@@ -321,7 +321,6 @@ fn the_doctor_detail_holds_no_control_character() {
     );
 }
 
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_call_that_is_dropped_half_way_ends_its_program_and_removes_its_folder() {
     let world = world("command-dropped");

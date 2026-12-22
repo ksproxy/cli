@@ -1,9 +1,6 @@
 //! The calls that the JavaScript tests make to the mongodb kind (cases/record.sh mongodb), against what Node answered.
 //! CASES.md names the JavaScript tests.
 
-// Recorded on Linux, as the other replays.
-#![cfg(target_os = "linux")]
-
 mod common;
 mod mongodb_calls;
 mod replay_common;
