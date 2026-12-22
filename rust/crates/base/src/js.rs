@@ -120,6 +120,90 @@ pub fn object_order(object: Map<String, Value>) -> Map<String, Value> {
     first.into_iter().chain(rest).collect()
 }
 
+/// `JSON.stringify(value)`: numbers as JavaScript prints them, keys in its order.
+pub fn stringify(value: &Value) -> String {
+    let mut out = String::new();
+    write_json(&mut out, value, None);
+    out
+}
+
+/// `JSON.stringify(value, null, 2)`.
+pub fn stringify_pretty(value: &Value) -> String {
+    let mut out = String::new();
+    write_json(&mut out, value, Some(0));
+    out
+}
+
+// `indent` is the number of spaces at the start of the line that the value stands on; None writes one line. The depth of
+// a value is bounded by what serde_json reads (128), so the recursion is too.
+fn write_json(out: &mut String, value: &Value, indent: Option<usize>) {
+    match value {
+        Value::Number(number) => {
+            let number = number.as_f64().unwrap_or(f64::NAN);
+            out.push_str(&if number.is_finite() {
+                number_text(number)
+            } else {
+                "null".into()
+            });
+        }
+        Value::Array(items) => {
+            write_level(out, '[', ']', indent, items.iter().map(|item| (None, item)));
+        }
+        Value::Object(object) => {
+            let index = |key: &str| {
+                key.parse::<u32>()
+                    .ok()
+                    .filter(|n| *n != u32::MAX && n.to_string() == key)
+            };
+            let mut entries: Vec<_> = object.iter().collect();
+            entries.sort_by_key(|(key, _)| index(key).map_or((true, 0), |n| (false, n)));
+            write_level(
+                out,
+                '{',
+                '}',
+                indent,
+                entries.into_iter().map(|(key, item)| (Some(key), item)),
+            );
+        }
+        // null, true, false and a string are written by serde_json as JavaScript writes them.
+        other => out.push_str(&other.to_string()),
+    }
+}
+
+fn write_level<'a>(
+    out: &mut String,
+    open: char,
+    close: char,
+    indent: Option<usize>,
+    items: impl Iterator<Item = (Option<&'a String>, &'a Value)>,
+) {
+    out.push(open);
+    let inner = indent.map(|spaces| spaces + 2);
+    let new_line = |out: &mut String, spaces: Option<usize>| {
+        if let Some(spaces) = spaces {
+            out.push('\n');
+            out.extend(std::iter::repeat_n(' ', spaces));
+        }
+    };
+    let mut any = false;
+    for (key, item) in items {
+        if any {
+            out.push(',');
+        }
+        any = true;
+        new_line(out, inner);
+        if let Some(key) = key {
+            out.push_str(&Value::from(key.as_str()).to_string());
+            out.push_str(if inner.is_some() { ": " } else { ":" });
+        }
+        write_json(out, item, inner);
+    }
+    if any {
+        new_line(out, indent);
+    }
+    out.push(close);
+}
+
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// `buffer.toString('base64')`.
@@ -296,5 +380,19 @@ mod tests {
             assert_eq!(base64_decode(row[3].as_str().unwrap()).unwrap(), text.as_bytes());
         }
         assert_eq!(base64_decode("ab!d"), None);
+    }
+
+    #[test]
+    fn json_is_written_as_node_writes_it() {
+        for row in table(include_str!("../tests/data/js-json.json")).as_array().unwrap() {
+            let value: Value = serde_json::from_str(row[0].as_str().unwrap()).unwrap();
+            assert_eq!(stringify(&value), row[1].as_str().unwrap());
+            assert_eq!(stringify_pretty(&value), row[2].as_str().unwrap());
+        }
+        // A number that a file writes with a fraction of zero is a whole number to JavaScript.
+        assert_eq!(
+            stringify(&serde_json::from_str::<Value>("[1.0, -0.0, 1e2]").unwrap()),
+            "[1,0,100]"
+        );
     }
 }

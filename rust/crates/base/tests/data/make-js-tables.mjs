@@ -74,3 +74,7 @@ out('js-paths.json', {
 
 const { getSystemErrorMap } = await import('node:util');
 out('js-errors.json', [...getSystemErrorMap()].filter(([n]) => n > -4000).map(([n, [code, text]]) => [-n, code, text]));
+
+const values = [null, true, 0, -0, 1.5, 1e21, 1e-7, 123456789012345680000, 9007199254740993, '', 'a"b\\c\n\t\u0007\u007f é😀\u2028', [], {}, [1, [], {}, [null]],
+  { b: 1, a: { c: [], d: {} }, 2: 'x', 1: 'y' }, { 'k"ey\n': [{ x: 1 }] }];
+out('js-json.json', values.map((v) => [JSON.stringify(v), JSON.stringify(v), JSON.stringify(v, null, 2)]));
