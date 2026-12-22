@@ -97,7 +97,7 @@ test('every mistake in an entry is an inventory error; no value can become an op
       const message = `${label}: ${field}: must be 1 to 63 letters, digits, "_", "-" and ".", not starting with "-"`;
       for (const value of [undefined, '', '--host=evil', '-x', 'a b', 'a;b', 'a=b', 'd'.repeat(64), 5, 'é']) fails(one, { [field]: value }, message);
     }
-    fails(one, { passwordEnv: undefined }, `${label}: passwordEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_`);
+    fails(one, { passwordEnv: undefined }, `${label}: credentials.password is needed: { from, key }`);
     fails(one, { passwordEnv: 'KSPROXY_PW' }, `${label}: passwordEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_`);
     fails(one, { passwordEnv: 'HOME' }, `${label}: passwordEnv: HOME is a variable the session needs; name a variable that must hold only the password`);
     fails(one, { readOnly: 'yes' }, `${label}: readOnly: must be true or false`);

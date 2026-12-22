@@ -158,7 +158,8 @@ test('a mongodb entry is validated into a target', () => {
 test('every mistake in a mongodb entry is an inventory error that names the field', () => {
   fails({ host: 'x' }, 'mongodb "o": unknown key "host"');
   const variable = 'mongodb "o": uriEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_';
-  for (const value of [undefined, '', 'lower', 'KSPROXY_URI', 5]) fails({ uriEnv: value }, variable);
+  fails({ uriEnv: undefined }, 'mongodb "o": credentials.uri is needed: { from, key }');
+  for (const value of ['', 'lower', 'KSPROXY_URI', 5]) fails({ uriEnv: value }, variable);
   fails({ uriEnv: 'PATH' }, 'mongodb "o": uriEnv: PATH is a variable the session needs; name a variable that must hold only the connection string');
   const database = 'mongodb "o": database: must be 1 to 63 characters without / \\ . " $ * < > : | ?, spaces or control characters';
   for (const value of [undefined, '', 5, 'd'.repeat(64), 'a/b', 'a\\b', 'a.b', 'a"b', 'a$b', 'a*b', 'a<b', 'a>b', 'a:b', 'a|b', 'a?b', 'a b', 'a\u0000b', 'a\nb']) {
