@@ -1115,4 +1115,112 @@ mod tests {
             assert!(!text.contains("hunter2") && !text.contains("104, 117"), "{text}");
         }
     }
+
+    // What the core gets from a kind, a tunnel and a list of kinds that have none of the optional fields.
+    #[tokio::test]
+    async fn the_defaults_of_a_kind_and_of_a_tunnel() {
+        let list = kinds();
+        let kind = list.by_key("ssh").unwrap();
+        assert!(list.shared("ssh").is_some() && list.shared("none").is_none() && list.by_tool("ssh_exec").is_some());
+        let (target, env, value) = (Object::new(), Env::default(), Value::Null);
+        let opened = Opened::default();
+        let decided = kind.decide(&target, &value, &env);
+        assert!(!decided.is_allowed() && kind.listed());
+        assert!(kind.audited_detail(&value).is_none() && kind.detail_text(&target).is_none());
+        assert!(kind.free_sample(&BTreeSet::new()).is_none() && kind.ports(&[]).is_none());
+        assert!(kind.secret_files(&[]).is_empty() && kind.reap_stale("/nowhere", &env).await.is_empty());
+        assert!(kind.prepare(&[], &env).unwrap().is_empty());
+        assert!(kind.password_way(&target).is_none() && !kind.ssh_may_ask(&target));
+        assert!(kind.count(&target, &opened, None).is_none() && kind.close_limit().is_none());
+        kind.close(&opened, &env).await;
+        kind.on_close_timeout(&opened);
+        assert!(kind.session_files(&[], &env).is_empty());
+        assert_eq!(kind.state(&target, &env).await, "up");
+        let (_send, stop) = watch::channel(false);
+        let check = || CheckCtx {
+            env: &env,
+            secrets: &env,
+            time_limit: Duration::ZERO,
+            stop: stop.clone(),
+            opened: &opened,
+            extra_ca_bundle: None,
+        };
+        let said = kind.doctor(check()).await;
+        assert_eq!((said.ok, said.detail.as_str(), said.way_out), (true, "opened", None));
+        assert_eq!(kind.probe(&target, check()).await, None);
+        let ctx = CommandCtx {
+            dir: "/nowhere",
+            env: &env,
+            session: &target,
+            input: &value,
+        };
+        assert!(kind.command(&target, &decided, &ctx).is_err());
+        assert!(kind.words_not_for_review(&[]).is_none() && kind.not_for_review(&[]).is_none());
+        assert!(kind.review_server_check(&target, &target) && kind.scrub_dirs(&[]).is_empty());
+        assert_eq!(kind.scrub_text("x".into(), &[]), "x");
+        let ctx = ForCheckCtx {
+            env: &env,
+            secret_files: &[],
+            secret_files_problem: None,
+            route: None,
+        };
+        assert_eq!(kind.for_check(&target, &ctx), Ok(Object::new()));
+        assert!(kind.check_extra(&target, &decided).is_empty() && kind.rule_warnings(&target).is_none());
+        let kube = list.by_key("kubernetes").unwrap();
+        assert_eq!(kube.check_input(&["get".into(), "pods".into()]), json!(["get", "pods"]));
+        assert!(!kind.has_word_places() && kind.word_places(&value).is_none());
+        assert!(kind.list_fields(&target).is_empty() && kind.cut_hint().is_none() && !kind.brokered());
+        let call = CallCtx {
+            env: &env,
+            secrets: &env,
+            time_limit: Duration::ZERO,
+            max_bytes: 0,
+            stop: stop.clone(),
+            input: &value,
+            opened: &opened,
+        };
+        assert!(kind.perform(&target, &decided, call).await.is_err());
+        assert_eq!(kind.secrets(&target), Secrets::default());
+        assert!(kind.refused_reason(&opened).is_none() && kind.hidden_now(&opened).is_empty());
+        assert!(kind.hidden_forms(&target, &env).is_empty() && kind.shown_secrets(&target).is_empty());
+        assert!(kind.user_forms(&target, &env).is_empty() && kind.value_problem(&target, &env, false).is_none());
+        assert_eq!(kind.tunnel_way(), TunnelWay::None);
+        assert!(kind.tunnel_to(&target, &env).is_err() && kind.tunnel_problem(&target).is_none());
+        assert!(!kind.tunnel_checks_certificate(&target));
+
+        struct NoTunnel;
+        impl Tunnel for NoTunnel {}
+        assert!(NoTunnel.address().is_none() && NoTunnel.hold().is_none());
+        assert!(NoTunnel.connect().await.is_err());
+        assert!(NoTunnel.run(&[], &[], Duration::ZERO, 0, stop).await.is_err());
+
+        assert_eq!(OpenFailed::from("x".to_owned()).gave_secret, None);
+        let say: Say = Arc::new(|_, _| {});
+        let ssh = crate::stand_ins::StandInSsh::default();
+        let files = crate::stand_ins::StandInFiles::default();
+        let (_send, stop) = watch::channel(false);
+        let open = OpenCtx {
+            env: &env,
+            session_dir: "/run/x",
+            secret_files: &[],
+            secret_files_problem: None,
+            prepared: None,
+            secrets: &env,
+            stop,
+            say,
+            ssh: &ssh,
+            files: &files,
+            tunnel: None,
+            login: None,
+            on_refused: None,
+            askpass: None,
+            missing_secrets: None,
+            reconnect: true,
+            extra_ca_bundle: None,
+            verbose: false,
+            in_screen: false,
+        };
+        assert!(format!("{open:?}").contains("/run/x"));
+        assert!(kind.open(&target, open).await.is_ok());
+    }
 }

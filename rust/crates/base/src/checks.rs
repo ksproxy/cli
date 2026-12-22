@@ -557,4 +557,35 @@ mod tests {
             Err("an IPv6 service address cannot be used with jumps".into())
         );
     }
+
+    #[test]
+    fn what_is_left_out_and_what_is_no_setting() {
+        assert_eq!(InventoryError("x".into()).to_string(), "x");
+        assert_eq!(check_integer(None, json!(5), 1, 9, "e"), Ok(json!(5)));
+        let options = ["Compression".to_owned()];
+        let got = check_password_env(Some(&json!("PASSWORD")), "e", &options);
+        assert_eq!(got, Ok(Some("PASSWORD".to_owned())));
+        let files = json!([
+            "UserKnownHostsFile=/etc/hosts_of_web1",
+            "UserKnownHostsFile=rel",
+            "Port=1",
+            "x",
+            1
+        ]);
+        assert_eq!(known_hosts_files(&files), ["/etc/hosts_of_web1"]);
+        assert!(known_hosts_files(&json!("x")).is_empty());
+    }
+
+    // Lines of the rules that no recorded answer reaches; here, so that the files of the rules stay theirs.
+    #[test]
+    fn the_text_of_a_refused_word_and_escapes_that_write_one_sign() {
+        use crate::allowlist::{AllowError, rule_warning, run_ways};
+        assert_eq!(AllowError::new("m", "s").to_string(), "m");
+        for escape in ["\\r", "\\t", "\\f", "\\v", "\\n"] {
+            assert!(run_ways(&format!("a{escape}b"), "a b") >= 0.0);
+        }
+        for pattern in ["((a)+)+", "(a(b))c", "a{2,}a{2,}", "[ab]*[bc]*x"] {
+            let _ = rule_warning(&format!("regex({pattern})"));
+        }
+    }
 }

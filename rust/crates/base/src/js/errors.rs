@@ -142,4 +142,10 @@ mod tests {
         assert_eq!(error_code(&other), None);
         assert_eq!(system_error(&other, "open", &["x"]), "strange");
     }
+
+    #[test]
+    fn an_unknown_number_keeps_the_words_of_rust() {
+        let error = io::Error::from_raw_os_error(9999);
+        assert_eq!(system_error(&error, "open", &["x"]), error.to_string());
+    }
 }

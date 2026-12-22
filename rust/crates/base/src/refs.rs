@@ -185,4 +185,12 @@ mod tests {
             assert_eq!(name(no), None, "{no:?}");
         }
     }
+
+    #[test]
+    fn a_line_that_only_looks_like_the_text_of_a_secret_that_is_not_set() {
+        assert_eq!(
+            not_set_name("secrets X is not set; run ksproxy secrets set X now"),
+            None
+        );
+    }
 }

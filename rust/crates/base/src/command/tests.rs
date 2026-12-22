@@ -374,3 +374,10 @@ fn a_program_is_found_on_the_path_and_refused_for_every_reason() {
     symlink(format!("{state}/tool"), &link).unwrap();
     assert_eq!(resolve_program(&link, &env), own(&link));
 }
+
+#[test]
+fn what_cannot_be_run_or_made() {
+    let env = Env::default();
+    assert!(resolve_program("/bin/s\0h", &env).is_err());
+    assert!(WorkFolder::new("/nonexistent").is_err());
+}

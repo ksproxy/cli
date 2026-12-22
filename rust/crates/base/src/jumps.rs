@@ -181,4 +181,10 @@ mod tests {
         assert_eq!(option_settings().count(), 20);
         assert!(option_settings().any(|s| s == "WarnWeakCrypto") && option_settings().all(|s| s != "IdentityFile"));
     }
+
+    #[test]
+    fn a_setting_of_a_jump_that_is_no_proxy_is_taken() {
+        let words = ["ssh", "-o", "User=deploy", "bastion1"].map(str::to_owned);
+        assert!(parse_jump(&words).is_ok());
+    }
 }

@@ -341,3 +341,13 @@ fn debug_names_only_the_options_of_the_fixed_lists() {
     );
     assert!(shown.contains("sslmode"), "{shown}");
 }
+
+#[test]
+fn require_auth_is_written_without_its_value() {
+    let all = [
+        RequireAuth::Nothing,
+        RequireAuth::Require("x".into()),
+        RequireAuth::Unknown,
+    ];
+    assert_eq!(format!("{all:?}"), "[Nothing, Require(***), Unknown]");
+}
