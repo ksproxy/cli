@@ -742,3 +742,6 @@ pub(crate) fn programs_problem(
 fn cwd_real(scope: &LocalScope) -> &str {
     scope.cwd_real.as_deref().unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests;

@@ -57,14 +57,6 @@ fn control(c: char) -> bool {
     c <= '\u{1f}' || c == '\u{7f}'
 }
 
-/// The object of a `json!` that is one.
-fn object(value: Value) -> Object {
-    match value {
-        Value::Object(map) => map,
-        _ => Object::new(),
-    }
-}
-
 fn text_of<'a>(target: &'a Object, key: &str) -> &'a str {
     target.get(key).and_then(Value::as_str).unwrap_or_default()
 }
@@ -673,12 +665,13 @@ impl Kind for LocalKind {
     }
 
     fn sample(&self) -> Vec<Object> {
-        vec![object(json!({
+        let entry = json!({
             "name": "infra",
             "cwd": "~/projects/infra",
             "description": "terraform repo",
             "allow": ["git status", "git log --oneline -n * ...", "terraform plan", "ls -l ..."],
-        }))]
+        });
+        entry.as_object().cloned().into_iter().collect()
     }
 
     fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
@@ -688,10 +681,8 @@ impl Kind for LocalKind {
         // Absolute already, so this only tidies it.
         let cwd = js::path::resolve_in("/", &[&cwd]);
         let allow = check_allow(entry, place, false, true)?;
-        let rules: &[String] = match &allow {
-            Allow::Rules(rules) => rules,
-            Allow::Any => &[],
-        };
+        // `check_allow` takes no "any" here, so these are the rules of the entry.
+        let rules = strings(entry.get("allow"));
         let nameless = |rule: &&String| allowlist::is_regex_rule(rule) && regex_program(rule).is_none();
         if let Some(i) = rules.iter().position(|rule| nameless(&rule)) {
             return Err(invalid(format!(
@@ -1017,3 +1008,6 @@ impl Kind for LocalKind {
         lines.join("\n")
     }
 }
+
+#[cfg(test)]
+mod tests;

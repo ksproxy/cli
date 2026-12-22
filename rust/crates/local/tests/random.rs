@@ -7,16 +7,16 @@
 //! KSPROXY_RANDOM=/tmp/random cargo test --release -p ksp-local --test random -- --nocapture
 //! ```
 
-use ksp_base::traits::{Kind, ValidateCtx};
-use ksp_base::{Env, Object, allowlist, js};
-use ksp_local::LocalKind;
+// Recorded on Linux: another system resolves the folders, and compares their names, in its own way.
+#![cfg(target_os = "linux")]
+
+use ksp_base::{allowlist, js};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
 mod common;
-use common::{Scratch, decision};
+use common::{Scratch, call, decide};
 
 fn files() -> Vec<PathBuf> {
     match std::env::var_os("KSPROXY_RANDOM") {
@@ -66,29 +66,17 @@ fn random_calls_answer_as_node() {
                 .iter()
                 .map(|a| here(a.as_str().expect("a text")))
                 .collect();
-            let object = |v: &Value| -> Object { v.as_object().cloned().unwrap_or_default() };
             let got = if case["f"] == "validate" {
-                let reviewers = Object::new();
-                let mut seen_ports = BTreeSet::new();
-                let mut ctx = ValidateCtx {
-                    reviewers: &reviewers,
-                    seen_ports: &mut seen_ports,
-                };
-                match LocalKind.validate(&object(&raw[0]), "local \"infra\"", &mut ctx) {
-                    Ok(target) => Ok(Value::Object(target)),
-                    Err(e) => Err(e.0),
-                }
+                let ctx = json!({ "reviewers": {} });
+                call("validate", &[raw[0].clone(), "local \"infra\"".into(), ctx])
             } else {
-                let mut env = Env::new();
-                for (name, value) in object(&raw[2]) {
-                    env.insert(name, value.as_str().expect("a text").to_owned());
-                }
-                let run = || LocalKind.decide(&object(&raw[0]), &raw[1], &env);
-                Ok(decision(if case["marked"] == true {
+                let env = common::env(&raw[2]);
+                let run = || decide(&raw[0], &raw[1], &env);
+                Ok(if case["marked"] == true {
                     allowlist::marked(run)
                 } else {
                     run()
-                }))
+                })
             };
             let got = match got {
                 Ok(value) => js::parse(&js::stringify(&value).replace(&scratch.path, "@B")).expect("JSON"),
