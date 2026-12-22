@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-22
+
 ### Added
 
 - **`ksproxy validate [--project NAME | --all-projects]`** checks that the inventory is well formed, that each `secret` is remembered and that each `env` variable is set, without contacting anything or running a program of the inventory. A `file` or `bash` source and a command of `secrets` are only named: `start` and `doctor` use them. It says when a value is one that `start` would refuse, such as a line end in a token. It never shows a value or a path. Exit code 0 when no line is FAIL (a WARN counts as OK), else 1.
@@ -24,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A text names a source without a name by its word and key, such as `bash (password)`. `start -i` and the web page read the missing-secret texts of the new form; a variable of `"from": "env"` has no command to set it in the store. The JSON view of the web page shows the names of `secret` and `env` sources, never the path of a file or the line of `bash`.
 - **The old fields keep working, and `start` and `doctor` warn once for each** (`passwordEnv`, `auth`, `secretHeaders`, `fromEnv`, `kubeconfig` and the others), with the new form to write.
 - Since a secret can now be a whole file, a value of more than one line is also hidden line by line, each line of 8 characters or more.
+- On a `command` and a `kubernetes` target, a word with a part in `/proc`, `/dev/fd` (also `/dev/stdin`) or `/sys` is refused unless a rule writes it (not the words after `--` of `kubectl exec`, `run` and `debug`, which name files in the container): under the rule `*`, `cat /proc/meminfo` needs a rule that writes `/proc/meminfo`. A path is read after its links, and a `file:` URL as its path. A word that holds too many paths to check is refused.
+- The password values of a Kafka client file (`clientConfig`) are hidden in what a call returns, whatever its source, the old field included. The file is read as a Java `.properties` file.
+- A command of `secrets` that is stopped or runs out of time ends every program it started, as a `bash` source does.
 
 ## [0.23.0] - 2026-12-21
 
@@ -582,6 +587,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.24.0]: https://github.com/ksproxy/cli/releases/tag/v0.24.0
 [0.23.0]: https://github.com/ksproxy/cli/releases/tag/v0.23.0
 [0.22.1]: https://github.com/ksproxy/cli/releases/tag/v0.22.1
 [0.22.0]: https://github.com/ksproxy/cli/releases/tag/v0.22.0
