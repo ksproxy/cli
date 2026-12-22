@@ -153,3 +153,9 @@ The cases that need the request itself wait for `send`.
 | What | State |
 | --- | --- |
 | `http::tls::connect` fails every TLS connection. It must not ship so | open: waits for `rustls` |
+
+## http, the reason of a request that got no reply (test/http-transport.test.js)
+
+| JavaScript | Test | Rust (`http::reason::tests::`) |
+| --- | --- | --- |
+| http-transport | the fixed reason of the code of the error | answers, `each_code_of_the_list_has_its_fixed_reason_and_no_other_code_has_one`; putting it on the result of a failed request waits for `send` |

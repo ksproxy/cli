@@ -4,6 +4,7 @@ pub mod auth;
 pub mod decode;
 pub mod hide;
 pub mod proxy;
+pub mod reason;
 pub mod request;
 pub mod rule;
 pub mod tcp;
