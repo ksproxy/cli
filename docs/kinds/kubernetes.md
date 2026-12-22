@@ -116,7 +116,7 @@ The gate is an allowlist: a verb, flag or spelling that is not on a built-in lis
 > **ksproxy's own state folder is off limits** (`~/.ksproxy`, or `KSPROXY_STATE_DIR`). An argument that is a path into it (also a relative one, from the folder that `kubectl` runs in, or a part after `=`, `@`, `:` or `,`) is refused unless a rule of this cluster writes that word: `"ARGUMENT" is a path into ksproxy's own files, which are off limits: no rule of this cluster writes it`. The words after `--` of `exec`, `run` and `debug` are not tested. A manifest file (`-f`, `--filename`, `--patch-file`) is never one of ksproxy's own files, whatever the rules and `manifestRoots` say: `-f: ksproxy's own files are off limits`.
 
 > [!IMPORTANT]
-> **An argument with a part in `/proc`, `/dev/fd` (also `/dev/stdin`) or `/sys` is refused** unless a rule of this cluster writes it: `"ARGUMENT" has a part in /proc, /dev/fd or /sys, which is refused: no rule of this cluster writes it`. A `..` is read after the links before it, and a `file:` URL is read as its path. The words after `--` of `exec`, `run` and `debug` are not tested.
+> **An argument with a part in `/proc`, `/dev/fd` (also `/dev/stdin`) or `/sys` is refused** unless a rule of this cluster writes it: `"ARGUMENT" has a part in /proc, /dev/fd or /sys, which is refused: no rule of this cluster writes it`. A `..` is read after the links before it, and a `file:` URL is read as its path. The words after `--` of `exec`, `run` and `debug` are not tested. A word that holds too many paths to check is refused: `too many paths in one word to check`. Ordinary lists, JSON and column lists are not affected.
 
 **Verbs.** The verb must be the first argument; flags go after it.
 
