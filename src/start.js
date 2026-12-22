@@ -9,7 +9,7 @@ import { targetWarnings } from './checks.js';
 import { reapDoctorFolders } from './doctor-folder.js';
 import { CAN_CHANGE, checkAccess, checkNamed } from './inventory-access.js';
 import {
-  InventoryError, credentialVariables, loadInventory, tunnelRoute,
+  InventoryError, credentialVariables, loadInventory, oldFieldWarnings, referencesOf, sharedOldFieldWarnings, tunnelRoute,
 } from './inventory.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
 import {
@@ -261,7 +261,9 @@ export function fileSize(file) {
 // tunnels of its own clusters too. A kind without secrets gives nothing, and a held name that nothing names is not kept.
 export function keptValues(slots, held, connections = slots.map((slot) => slot.route).filter((route) => route !== undefined)) {
   const kept = new Map();
-  const keep = (name) => {
+  // A reference "env NAME" of credentials keeps the variable NAME, which is what it reads again.
+  const keep = (ref) => {
+    const name = ref.startsWith('env ') ? ref.slice(4) : ref;
     const value = held.get(name);
     if (value) kept.set(name, value);
   };
@@ -329,7 +331,8 @@ export async function readSecrets(kind, target, lookup, { reconnect = false } = 
     const { value } = got;
     secrets[name] = value;
     from[name] = got.from;
-    if (isShort(value) && !users.includes(name)) short.push(name);
+    // A plain user name of credentials is no secret, as a variable that the kind names in users holds none.
+    if (isShort(value) && !users.includes(name) && got.from !== 'plain') short.push(name);
   }
   for (const file of files) {
     let text;
@@ -344,7 +347,7 @@ export async function readSecrets(kind, target, lookup, { reconnect = false } = 
     if (isShort(text)) short.push(file);
   }
   return {
-    secrets, short, shortForms: shortFormSources(kind, target, secrets, [...users, ...short]), from, missing,
+    secrets, short, shortForms: shortFormSources(kind, target, secrets, [...users, ...names.filter((name) => from[name] === 'plain'), ...short]), from, missing,
   };
 }
 
@@ -850,13 +853,14 @@ export function upFields(kind, t, opened, entries) {
 // line (upFields), or undefined, the default, as for doctor.
 export async function openTarget(kind, t, {
   lookup, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route, opening, countEntries = () => undefined,
+  oldFields = [],
 }) {
   const line = (event, message) => lifecycle({
     event, kind: kind.label, target: t.name, message,
   });
   // A local target with a programs list runs commands without a rule, so an empty allow list refuses nothing there.
   if (Array.isArray(t.allow) && t.allow.length === 0 && t.programs === undefined) line('target_warn', EMPTY_ALLOW);
-  for (const warning of targetWarnings(kind, t)) {
+  for (const warning of [...targetWarnings(kind, t), ...oldFields]) {
     line('target_warn', warning);
   }
   const connection = kind.openingMessage(t, context);
@@ -1765,6 +1769,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     sources = secretSources({
       held,
       commands: inventory.secrets,
+      refs: referencesOf(inventory),
       commandEnv: bare,
       vault,
       terminal,
@@ -1930,6 +1935,8 @@ export async function start(options, startEnv = process.env, host = {}) {
           route: slot.route, masters, stepMs: limits.tunnelStepMs, moved: movedWarning(inventory, slot.route, selection.kubernetes),
         },
         lookup,
+        // The old fields of the entry are said once, at the start, never at a reconnect.
+        oldFields: reconnecting ? [] : oldFieldWarnings(inventory, kind.key, t.name),
         ports,
         context: {
           env,
@@ -1987,6 +1994,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       askpassRun = await askpassStart;
       const header = table?.header(logOptionsFor(shaped('stderr'), env)) ?? null;
       if (header !== null) write('stderr', `${header}\n`, true);
+      for (const text of sharedOldFieldWarnings(inventory, slots.map((slot) => slot.target), selection[FORWARD_KEY])) say(`WARN ${text}`);
       for (const slot of slots) {
         if (stopping) break;
         // Before the first target with a route, every first server of this start, once.
@@ -2274,6 +2282,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         const fresh = secretSources({
           held: kept,
           commands: inventory.secrets,
+          refs: referencesOf(inventory),
           commandEnv: bare,
           vault: store,
           terminal,

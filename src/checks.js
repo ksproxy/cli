@@ -473,7 +473,7 @@ export function headerNameRefusal(name, { mcp, plain }) {
 }
 
 // The place of a header in a message: headers["X-Key"], or its number when its name is not a header name (it is not shown).
-const headerPlace = (field, name, n) => (HEADER_NAME.test(name) ? `${field}["${name}"]` : `${field}[#${n + 1}]`);
+export const headerPlace = (field, name, n) => (HEADER_NAME.test(name) ? `${field}["${name}"]` : `${field}[#${n + 1}]`);
 
 // The value of the header fields of an entry, checked. Gives { headers?, secretHeaders? } with the fields that the entry
 // has, as plain objects. where is the start of the message. mcp: see headerNameRefusal. Never names a value.

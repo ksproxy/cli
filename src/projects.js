@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isObject } from './checks.js';
 import {
-  credentialVariables, loadInventory, routeKeyFiles, validateInventory,
+  credentialFiles, credentialVariables, loadInventory, routeKeyFiles, validateInventory,
 } from './inventory.js';
 import { KINDS, secretFilesOf } from './kinds/index.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
@@ -194,6 +194,20 @@ export function usedPorts(env, inventories = otherInventories(env)) {
 const tunnelKeyOf = (entry) => (isObject(entry.tunnel)
   ? [entry.tunnel.identityFile, ...knownHostsFiles(entry.tunnel.options)] : []);
 
+// The keys of every { "from": "file" } source anywhere in a file read as JSON, valid or not: the files of credentials.
+function sourceFiles(raw) {
+  const found = [];
+  // A list of what is left to read, never a recursion: the file may be nested as deep as it likes.
+  const left = [raw];
+  while (left.length > 0) {
+    const item = left.pop();
+    if (item === null || typeof item !== 'object') continue;
+    if (item.from === 'file') found.push(item.key);
+    for (const child of Object.values(item)) left.push(child);
+  }
+  return found;
+}
+
 // The files that local targets may never reach in the other inventory files: what secretFiles of each kind gives for
 // its entries there, the new servers and clusters of the port forwards among them (rawItems), then tunnelKeyOf of the
 // entries of every kind, then the extra CA files of each file, each kept when it is a text that is an absolute path once
@@ -206,6 +220,7 @@ export function otherSecretFiles(inventories) {
       : inventories.others.flatMap(({ raw }) => kind.secretFiles(entriesOf(raw, kind.key))))),
     ...KINDS.flatMap((kind) => inventories.others.flatMap(({ raw }) => entriesOf(raw, kind.key).flatMap(tunnelKeyOf))),
     ...inventories.others.flatMap(({ raw }) => rawItems(raw, 'extraCaFiles')),
+    ...inventories.others.flatMap(({ raw }) => sourceFiles(raw)),
   ].filter((file) => typeof file === 'string').map(expandHome).filter((file) => path.isAbsolute(file))
     .map((file) => path.resolve(file)))];
 }
@@ -221,6 +236,7 @@ export function everySecretFile(inventory, inventories) {
   return {
     files: [
       ...secretFilesOf(inventory), ...routeKeyFiles(inventory), ...inventory.extraCaFiles.map((entry) => entry.path),
+      ...credentialFiles(inventory),
       ...otherSecretFiles(inventories),
     ],
     problem: inventories.unreadable === null ? null : `cannot read ${inventories.unreadable} to protect the files it names${reasonOf(inventories)}`,

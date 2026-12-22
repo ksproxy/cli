@@ -10,6 +10,7 @@ import { PORT_KIND } from '../audit.js';
 import {
   forwardLine, projectLine, secretsLine, targetLine,
 } from './lines.js';
+import { secretNameOf } from '../credentials.js';
 
 // The lines of one project for the web page, from what the state holds of it (a Watched, see src/web/state.js) and what
 // start told: never from a raw entry of a file. Settings, rules and the JSON view come only from fieldsOf, rulesOf and jsonOf of
@@ -172,14 +173,17 @@ export function secretsLineOf(w, own, told) {
     const kind = kindByKey(item.kind);
     const own = kind.secrets === undefined ? { env: [] } : kind.secrets(item.target);
     // A user-name variable holds no secret: start leaves it out of the pipe, so it is no secret here.
-    for (const name of own.env.filter((one) => !(own.users ?? []).includes(one))) {
-      if (typeof name === 'string') itemOf(name).usedBy.push({ kind: labelOf(item.kind), name: item.name });
+    for (const ref of own.env.filter((one) => !(own.users ?? []).includes(one))) {
+      // A source of credentials that names no variable (a file, a command of bash) is no secret by name.
+      const name = typeof ref === 'string' ? secretNameOf(ref) : null;
+      if (name !== null) itemOf(name).usedBy.push({ kind: labelOf(item.kind), name: item.name });
     }
   }
   const inventory = inventoryOf(w.project);
   if (inventory !== null) {
-    for (const { name, kind, by } of routePasswords(inventory, w.items.values())) {
-      itemOf(name).usedBy.push({ kind, name: by });
+    for (const { name: ref, kind, by } of routePasswords(inventory, w.items.values())) {
+      const name = secretNameOf(ref);
+      if (name !== null) itemOf(name).usedBy.push({ kind, name: by });
     }
   }
   for (const one of told ?? []) itemOf(one.name).told = one;

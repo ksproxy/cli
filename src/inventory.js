@@ -3,6 +3,7 @@ import {
   DEFAULT_OUTPUT_KIB, InventoryError, MAX_OUTPUT_KIB, NAME_RE, SECRET_VARIABLE_RE, absolutePath, checkCommon, checkFileRoots,
   checkInteger, checkKeys, checkSecretVariable, checkServiceUrl, isObject,
 } from './checks.js';
+import { credentialRefs, secretNameOf } from './credentials.js';
 import { jsonErrorPlace } from './json-place.js';
 import { KINDS } from './kinds/index.js';
 import { checkTunnel } from './kinds/engines/tunnel.js';
@@ -29,7 +30,7 @@ const REVIEWER_KEYS = ['baseUrl', 'model', 'keyEnv', 'timeoutSeconds', 'maxCalls
 const MODEL_RE = /^[\x21-\x7e]{1,200}$/;
 const LONE_STAR_ESCAPE = /(?<!\\)\\\*/;
 
-function checkReviewers(raw) {
+function checkReviewers(raw, credentials) {
   if (raw === undefined) return {};
   if (!isObject(raw)) throw new InventoryError('inventory: reviewers: must be an object');
   const out = {};
@@ -37,21 +38,23 @@ function checkReviewers(raw) {
     const where = `reviewer "${name}"`;
     if (!NAME_RE.test(name)) throw new InventoryError(`${where}: name: must match ${NAME_RE}`);
     if (!isObject(entry)) throw new InventoryError(`${where}: must be an object`);
-    checkKeys(entry, REVIEWER_KEYS, where);
+    const taken = credentials.take('reviewer', entry, where, `the reviewer ${name}`);
+    credentials.keep(`reviewer:${name}`, taken.warnings);
+    checkKeys(taken.entry, REVIEWER_KEYS, where);
     const url = checkServiceUrl(entry.baseUrl, `${where}: baseUrl`);
     if (typeof entry.model !== 'string' || !MODEL_RE.test(entry.model)) {
       throw new InventoryError(`${where}: model: must be 1 to 200 printable characters without spaces`);
     }
-    const { keyEnv } = entry;
+    const { keyEnv } = taken.entry;
     if (keyEnv !== undefined) checkSecretVariable(keyEnv, `${where}: keyEnv`, 'the key');
-    out[name] = {
+    out[name] = taken.restore({
       name,
       baseUrl: url.href.endsWith('/') ? url.href : `${url.href}/`,
       model: entry.model,
       keyEnv: keyEnv ?? null,
       timeoutSeconds: checkInteger(entry.timeoutSeconds, 10, 1, 60, `${where}: timeoutSeconds`),
       maxCalls: checkInteger(entry.maxCalls, 200, 1, 100000, `${where}: maxCalls`),
-    };
+    });
   }
   return out;
 }
@@ -74,14 +77,22 @@ function checkExtraCaFiles(raw) {
   });
 }
 
-// Every variable that holds a credential: the key of each reviewer that names one, then the variables that a kind
-// with secrets names for each of its inventory entries, selected or not, then the saved password (passwordEnv) of each
-// connection of the file that no target opens itself: each route of a service tunnel or a port forward, then the tunnel
-// of each new cluster of the port forwards. validateInventory gives those connections (connections), as the routes are
-// not kept yet when it calls this; every other caller leaves it out, and the routes of the inventory are read, so that
-// it throws for an inventory that validateInventory did not give, as tunnelRoute does: a name that is missed quietly
-// would leave its variable in the environment of kubectl proxy and of every other program.
+// Every variable that holds a credential, for the environment of the programs that ksproxy runs: the name of each
+// old field, and the key of each source from "secret" or "env". The other sources name no variable. See
+// namedSecrets for what is read.
 export function credentialVariables(inventory, connections = undefined) {
+  return namedSecrets(inventory, connections).map(secretNameOf).filter((name) => name !== null);
+}
+
+// What holds a credential, each a variable's name or a reference of credentials: the key of each reviewer that names
+// one, then what a kind with secrets names for each of its inventory entries, selected or not, then the saved password
+// (passwordEnv) of each connection of the file that no target opens itself: each route of a service tunnel or a port
+// forward, then the tunnel of each new cluster of the port forwards. validateInventory gives those connections
+// (connections), as the routes are not kept yet when it calls this; every other caller leaves it out, and the routes
+// of the inventory are read, so that it throws for an inventory that validateInventory did not give, as tunnelRoute
+// does: a name that is missed quietly would leave its variable in the environment of kubectl proxy and of every other
+// program.
+function namedSecrets(inventory, connections) {
   const ways = connections ?? connectionsOf(inventory);
   const names = Object.values(inventory.reviewers).map((r) => r.keyEnv).filter((name) => name !== null);
   for (const kind of KINDS) {
@@ -90,6 +101,33 @@ export function credentialVariables(inventory, connections = undefined) {
   }
   for (const way of ways) if (way.passwordEnv !== undefined) names.push(way.passwordEnv);
   return names;
+}
+
+// What validateInventory kept of the credentials of an inventory that it gave; any other object throws.
+function credentialsOf(inventory) {
+  const kept = CREDENTIALS.get(inventory);
+  if (kept === undefined) throw new Error('credentials: not an inventory that validateInventory gave');
+  return kept;
+}
+
+// The references of an inventory that validateInventory gave, for lookup of src/secret-sources.js.
+export const referencesOf = (inventory) => credentialsOf(inventory).refs;
+
+// The paths of the file sources of an inventory, which no local target may reach.
+export const credentialFiles = (inventory) => credentialsOf(inventory).files;
+
+// The warnings for the old fields of one entry: kind a kind key, "portforward" or "reviewer".
+export const oldFieldWarnings = (inventory, kind, name) => credentialsOf(inventory).warnings.get(`${kind}:${name}`) ?? [];
+
+// The warnings for old fields that stand on no target: those of the reviewers that the targets given use, then those
+// of the port forwards given, each with its name in front.
+export function sharedOldFieldWarnings(inventory, targets, forwards) {
+  const reviewers = [...new Set(targets.flatMap((target) => (target.review ? [target.review.reviewer] : [])))];
+  const of = (kind, label, name) => oldFieldWarnings(inventory, kind, name).map((text) => `${label} "${name}": ${text}`);
+  return [
+    ...reviewers.flatMap((name) => of('reviewer', 'reviewer', name)),
+    ...forwards.flatMap((forward) => of('portforward', 'portforward', forward.name)),
+  ];
 }
 
 // The connections of an inventory that validateInventory gave which may name a saved password: its routes, then the
@@ -135,6 +173,9 @@ function checkSecrets(raw, used) {
 // structuredClone or inspect of either can carry a route (jump commands with key paths) into session.json, AGENT.md,
 // list_targets or any other output. Neither a kind key nor a target name holds a ":".
 const ROUTES = new WeakMap();
+
+// The references, the files and the warnings for old fields, per inventory that validateInventory gave.
+const CREDENTIALS = new WeakMap();
 
 // The route of one target of an inventory that validateInventory gave: { host, jumps }, frozen, jumps a list of jump
 // texts, or null when the target has no tunnel. Any other object, a copy of such an inventory included, throws: a
@@ -251,7 +292,8 @@ export function validateInventory(raw) {
   if (!isObject(raw)) throw new InventoryError('inventory: top level must be an object');
   const lists = kindLists(raw);
 
-  const ctx = { reviewers: checkReviewers(raw.reviewers), seenPorts: new Set() };
+  const credentials = credentialRefs(isObject(raw.secrets) ? raw.secrets : {});
+  const ctx = { reviewers: checkReviewers(raw.reviewers, credentials), seenPorts: new Set() };
   const extraCaFiles = checkExtraCaFiles(raw.extraCaFiles);
   const validated = {};
   const routes = new Map();
@@ -263,7 +305,7 @@ export function validateInventory(raw) {
   // checked, as an entry may go through one of them. The route of each entry is kept as "portforward:NAME", for its key
   // files, the port of the owner and, through ssh, the same-server rule, which the routes of the entries meet first.
   const section = checkSection(raw[SECTION_KEY], {
-    seenNames, seenPorts: ctx.seenPorts, held: heldByTargets(lists, KINDS.map((kind) => kind.key)),
+    seenNames, seenPorts: ctx.seenPorts, held: heldByTargets(lists, KINDS.map((kind) => kind.key)), credentials,
   });
   const forwards = section.entries;
   let settled = false;
@@ -282,30 +324,40 @@ export function validateInventory(raw) {
       const { maxOutputKiB, fileRoots, ...rest } = entry;
       const limit = checkInteger(maxOutputKiB, undefined, DEFAULT_OUTPUT_KIB, MAX_OUTPUT_KIB, `${where}: maxOutputKiB`);
       const roots = checkFileRoots(fileRoots, where);
-      const { own: unforwarded, forward } = takeForward(kind, rest, where, forwards);
-      const { own, route: written } = takeTunnel(kind, unforwarded, where);
-      const route = forward === null ? written : forward.route;
-      const checked = validateForwarded(kind, own, where, ctx, forward);
-      const limited = limit === undefined ? checked : { ...checked, maxOutputKiB: limit };
-      const target = roots === undefined ? limited : { ...limited, fileRoots: roots };
-      if (forward !== null) {
-        checkForwardAddress(kind, target, where, forward);
-        uses.set(`${kind.key}:${target.name}`, forward.name);
+      // The object credentials, written into the fields of the kind; its references are put back after the check.
+      const taken = credentials.take(kind.key, rest, where, entry.name);
+      credentials.keep(`${kind.key}:${entry.name}`, taken.warnings);
+      try {
+        const { own: unforwarded, forward } = takeForward(kind, taken.entry, where, forwards);
+        const { own, route: written } = takeTunnel(kind, unforwarded, where);
+        const route = forward === null ? taken.restore(written) : forward.route;
+        const checked = taken.restore(validateForwarded(kind, own, where, ctx, forward));
+        const limited = limit === undefined ? checked : { ...checked, maxOutputKiB: limit };
+        const target = roots === undefined ? limited : { ...limited, fileRoots: roots };
+        if (forward !== null) {
+          checkForwardAddress(kind, target, where, forward);
+          uses.set(`${kind.key}:${target.name}`, forward.name);
+        }
+        if (route !== null) {
+          // tunnelProblem is pure and sees no secret: a text it gives refuses the route of this target.
+          const problem = kind.tunnelProblem === undefined ? null : kind.tunnelProblem(target);
+          if (typeof problem === 'string') throw new InventoryError(`${where}: tunnel: ${problem}`);
+          if (forward === null) checkSharedRoute(route, where, shared, TUNNEL_SHARED(route.host));
+          routes.set(`${kind.key}:${target.name}`, frozenRoute(route, forward));
+        }
+        return target;
+      } catch (err) {
+        throw taken.rename(err);
       }
-      if (route !== null) {
-        // tunnelProblem is pure and sees no secret: a text it gives refuses the route of this target.
-        const problem = kind.tunnelProblem === undefined ? null : kind.tunnelProblem(target);
-        if (typeof problem === 'string') throw new InventoryError(`${where}: tunnel: ${problem}`);
-        if (forward === null) checkSharedRoute(route, where, shared, TUNNEL_SHARED(route.host));
-        routes.set(`${kind.key}:${target.name}`, frozenRoute(route, forward));
-      }
-      return target;
     });
   }
   const connections = [...routes.values(), ...[...section.clusters.values()].map((c) => c.tunnel).filter((tunnel) => tunnel !== null)];
-  const secrets = checkSecrets(raw.secrets, credentialVariables({ ...validated, reviewers: ctx.reviewers }, connections));
+  // A command of secrets is for an old field, which names a variable: a source of credentials never runs one.
+  const used = namedSecrets({ ...validated, reviewers: ctx.reviewers }, connections).filter((name) => !name.includes(' '));
+  const secrets = checkSecrets(raw.secrets, used);
   const inventory = { ...validated, reviewers: ctx.reviewers, extraCaFiles, secrets };
   ROUTES.set(inventory, routes);
+  CREDENTIALS.set(inventory, { refs: credentials.refs, files: credentials.files, warnings: credentials.warnings });
   keepForwards(inventory, section, uses);
   return inventory;
 }

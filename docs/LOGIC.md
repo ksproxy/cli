@@ -4559,6 +4559,15 @@ flowchart TD
 
 Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field. A file has one of two forms: the kinds under `targets`, as `ksproxy init` writes them, or the kinds at the top level, the older form. `kindLists` finds the form and refuses a file that mixes them, with the text of `leftText` for the kinds that are left at the top level; everything after it is the same for both, so both give the same inventory. Before that, `loadInventory` refuses a file in which a key stands twice at the top level, directly in `targets` or directly in `portforwards`, since `JSON.parse` would drop the first one without a word (`repeatedKeyProblem` of `src/raw-inventory.js`). `SETTINGS` holds the keys of the whole file, `reviewers`, `extraCaFiles` and `secrets`, which stand at the top level in both forms, as the section of the port forwards does, `portforwards` (`SECTION_KEY` of `src/portforward.js`), which `kindLists` refuses inside `targets` with a text of its own. The readers of a file that is not checked use `rawItems` of `src/raw-inventory.js` instead. `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes; a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files. The `secrets` key, a command for the value of a variable, is checked by `checkSecrets` after the kinds, against the names that `credentialVariables` gives; `credentialVariables` lives here, and `src/start.js`, `src/start-many.js` and `src/doctor.js` import it from this file.
 
+`validateInventory` also keeps, per inventory it gave, what `credentialRefs` of `src/credentials.js` found. `referencesOf` gives the references for `lookup`, `credentialFiles` the files of the `file` sources, `oldFieldWarnings` the warnings of one entry and `sharedOldFieldWarnings` those of the reviewers and port forwards, each with its name; `credentialsOf` throws for a copy. `namedSecrets` lists what holds a credential, names and references alike, and `credentialVariables` turns them into variable names with `secretNameOf`.
+
+```mermaid
+flowchart TD
+    C1["credentialVariables"] --> C2["namedSecrets: the keys of reviewers, secrets of each target, passwordEnv of each connection"]
+    C2 --> C3["secretNameOf of each: the name, the key of secret and env, or nothing"]
+    S1["sharedOldFieldWarnings of the targets and port forwards"] --> S2["oldFieldWarnings of each reviewer they use, once, and of each forward, with its name in front"]
+```
+
 `routeKnownHosts` gives the known hosts files that the options of the routes of an inventory name, for `namedFiles` of `src/inventory-access.js`; none for a value that `validateInventory` did not give.
 
 ### sampleInventory
@@ -4597,7 +4606,7 @@ flowchart TD
     V3 -->|"refused"| E5["ERROR: the text of kindLists"]
     V3 -->|"OK"| V7["reviewers first, then checkExtraCaFiles, see the diagrams below,<br/>then one seenNames map for the whole file, shared by the port forwards and the targets,<br/>then checkSection of the portforwards section with heldByTargets of that object, see the src/portforward.js section"]
     V7 --> V5["then for each kind in list order and each of its entries: checkCommon, then one entry, see the diagram below.<br/>Before the first kind that is not ssh or kubernetes: settleForwards, the routes of the port forwards,<br/>each kept as frozenRoute under portforward:NAME"]
-    V5 --> V11["checkSecrets of the secrets value and credentialVariables of the targets and reviewers just checked,<br/>with the routes and the tunnels of the new clusters as its connections, see the diagrams below"]
+    V5 --> V11["checkSecrets of the secrets value and the old names of namedSecrets of the targets and reviewers just checked,<br/>with the routes and the tunnels of the new clusters as its connections, see the diagrams below"]
     V11 --> V6["OK: one list per kind in list order, the reviewers, extraCaFiles and secrets, the routes kept beside this inventory"]
 ```
 
@@ -7707,7 +7716,8 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    S1["hideSecrets of text and values"] --> S2["spans: for each different value that is not empty, the start and the end of every occurrence in the text,<br/>found by indexOf from one character after the one before, so overlapping ones are found"]
+    S1["hideSecrets of text and values"] --> S0["withLines of each value: the value, and for one of more than a line each line of 8 characters or more"]
+    S0 --> S2["spans: for each different value that is not empty, the start and the end of every occurrence in the text,<br/>found by indexOf from one character after the one before, so overlapping ones are found"]
     S2 --> S3{"any span?"}
     S3 -->|"no"| S4["OK: the text as it is"]
     S3 -->|"yes"| S5["the spans in the order of their starts, and the first one as the run"]
@@ -9526,13 +9536,14 @@ flowchart TD
     S2 --> S3["secretFiles of the kind for entriesOf of that file and the key of the kind"]
     S3 --> S10["then for each kind in list order and each other file: tunnelKeyOf of each of its entries,<br/>the identityFile of its tunnel when the tunnel is an object, whatever it is, and knownHostsFiles of its options"]
     S10 --> S9["then rawItems of each other file in order and extraCaFiles, see src/raw-inventory.js"]
-    S9 --> S4{"each value a text?"}
+    S9 --> S11["then sourceFiles of each other file: the key of every from file source anywhere in it"]
+    S11 --> S4{"each value a text?"}
     S4 -->|"no, such as a missing field"| S5["dropped"]
     S4 -->|"yes"| S6["expandHome of it"]
     S6 --> S7{"an absolute path?"}
     S7 -->|"no, such as a relative or empty path"| S5
     S7 -->|"yes"| S8["kept, normalised by path.resolve, and kept once when it comes more than once"]
-    A1["everySecretFile of the inventory of this command and the other inventories"] --> A2["files: secretFilesOf of the inventory, as before projects,<br/>then routeKeyFiles of the inventory, see src/inventory.js, which throws for an inventory that validateInventory did not give,<br/>then the path of each of its extraCaFiles, then otherSecretFiles"]
+    A1["everySecretFile of the inventory of this command and the other inventories"] --> A2["files: secretFilesOf of the inventory, as before projects,<br/>then routeKeyFiles of the inventory, see src/inventory.js, which throws for an inventory that validateInventory did not give,<br/>then the path of each of its extraCaFiles, then credentialFiles, the files of its file sources, then otherSecretFiles"]
     A2 --> A3{"unreadable is set?"}
     A3 -->|"yes"| A4["problem: cannot read FILE to protect the files it names,<br/>then reasonOf of the inventories: a colon and the reason, or nothing when it is null"]
     A3 -->|"no"| A5["problem: null"]
@@ -14045,9 +14056,54 @@ flowchart TD
 
 The numbers of scrypt in a `key.json` have upper limits, N 2^18, r 8 and p 2, so that one try of a passphrase takes about two seconds and 256 MiB at most: a `key.json` with larger numbers is refused with `LOCKED_BAD_FILE` before anything is derived.
 
+## src/credentials.js
+
+The object `credentials` of an entry, the same keys in every kind, and a source object as a value of `env` of a `command` target or of a local `mcp` server. `credentialRefs` gives, for one inventory, `take`, which `validateInventory` of `src/inventory.js` calls for every target and reviewer, and `checkEntry` of `src/portforward.js` for every new server or cluster. The kinds know nothing of it: before a kind checks an entry, each key is written into the field that the kind reads (`FIELD_KEYS`, `TUNNEL_FIELDS`), so every rule of the kind holds for the new keys too. In place of a variable's name the field holds a placeholder, the key of the source for `secret` and `env`, so that a rule about the name holds, else `KSREF_N`. After the check `restore` puts the reference of the source there: `secret NAME`, `env NAME`, `file #N`, `bash #N` or `user #N`, the same for the same source. A reference stands wherever a variable's name stands: `secrets` of a kind, `ctx.secrets`, `lookup`. A variable's name holds no space, so the two never meet, and `secretNameOf` gives the name that a reference stands for, or null. `rename` puts the keys of `credentials` in place of the field names in a refusal of the kind. `refs` maps each reference to its source and to the key that asked, by the name of the entry; `files` holds the paths of the `file` sources; `keep` and `warnings` hold the warnings for the old fields. No text repeats a value that was written where a source belongs.
+
+```mermaid
+flowchart TD
+    T1["take of the kind, the entry, its place and its name"] --> T2["warnOld, and warnAuth for the auth of an http target: one warning for each old field, with its new form"]
+    T2 --> T3{"credentials, and the kind has keys?"}
+    T3 -->|"yes"| T4["takeOwn: objectAt and keysOf, then fill for each key that fills one field,<br/>takeHttpAuth for token, scheme, user and password of http, takeHeaders for headers"]
+    T3 -->|"no"| T5
+    T4 --> T5{"tunnel.credentials?"}
+    T5 -->|"yes"| T6["takeTunnelKeys: fill for password and identityFile of the tunnel"]
+    T5 -->|"no"| T7
+    T6 --> T7{"env of a command or mcp entry?"}
+    T7 -->|"yes"| T8["takeEnv: a source object becomes fromEnv, and fromEnv itself is an old field"]
+    T7 -->|"no"| T9["the entry for the kind, with restore, rename and the warnings"]
+    T8 --> T9
+```
+
+`fill` writes one key.
+
+```mermaid
+flowchart TD
+    F1["fill of holder, key, field and value"] --> F2{"the old field is given too?"}
+    F2 -->|"yes"| E1["ERROR by both: give OLD or credentials.KEY, not both"]
+    F2 -->|"no"| F3{"kubeconfig, identityFile or clientConfig?"}
+    F3 -->|"yes"| F4{"from file?"}
+    F4 -->|"no"| E2["ERROR: only from file works here"]
+    F4 -->|"yes"| F5["the field gets the path as written"]
+    F3 -->|"no"| F6{"user with a plain text?"}
+    F6 -->|"yes, postgres or mysql"| F7["the field user gets it"]
+    F6 -->|"yes, another kind"| F8["userName checks it: a source plain"]
+    F6 -->|"no"| F9["sourceAt: checkSource, a plain text is refused without repeating it"]
+    F8 --> F10["place: add makes the reference with refOf, the field gets the placeholder"]
+    F9 --> F10
+```
+
+The warnings: `newForm` gives a command of `secrets` as a `bash` source and any other name as a `secret` source, `inCredentials` and `inTunnel` say where it stands, and a path or a user name is never repeated.
+
+```mermaid
+flowchart TD
+    W1["old of a field and the text"] --> W2["found: FIELD is old, write TEXT"]
+    R1["restore of what the kind gave"] --> R2["walk every object: a placeholder under a name of VALIDATED, or at its path, gives way to the reference"]
+```
+
 ## src/secret-sources.js
 
-`checkSource` checks a source object of the inventory, and `secretSources` gives the object through which one project of a start, or `doctor`, gets the value of a secret: `lookup` by the name that an old field holds, `read` by a source object. No kind uses `checkSource` and `read` yet. `secretSources` takes `held`, the `Map` of the variables read at start; `commands`, the inventory's `secrets`; `commandEnv`, the environment that a command gets (without the credential variables); `vault`, the store of `src/vault-access.js`; `terminal`, from `makeTerminal` of `src/terminal.js`; `ask`, false for `doctor`; `label`, the project prefix such as `[shop] ` in a start of several projects, empty otherwise; `signal`, the stop of the start; `say`, which writes one line to the terminal; `runner`, given on to `runSecretCommand` of `src/secret-command.js`; and two options for a reconnect, whose defaults keep `start` and `doctor` as before. `commandsOnTerminal`, true by default, is false to run a command without the terminal (`runSecretCommand` with `terminal: false`: its input is /dev/null and its standard error is never shown) and outside the terminal lock, so it never waits behind a question. `beforeStore`, a function that does nothing by default, is called once per object, with nothing, just before its first read of the store, also when that read then fails, and never when the store is not read (a value of a variable, a command, or a stop that was asked); its result is not used, and a throw of it rejects that lookup before the store is read; it counts as called only once it returned, so after a throw the next read calls it again. `clear` does not call it again.
+`checkSource` checks a source object of the inventory, and `secretSources` gives the object through which one project of a start, or `doctor`, gets the value of a secret: `lookup` by the name that an old field holds or by a reference of `refs` (see `src/credentials.js`), `read` by a source object. A reference is read as its source, and its error starts with the key of `credentials` that holds it; the source `plain`, a user name written in the inventory, is given as it is. `secretSources` takes `held`, the `Map` of the variables read at start; `commands`, the inventory's `secrets`; `commandEnv`, the environment that a command gets (without the credential variables); `vault`, the store of `src/vault-access.js`; `terminal`, from `makeTerminal` of `src/terminal.js`; `ask`, false for `doctor`; `label`, the project prefix such as `[shop] ` in a start of several projects, empty otherwise; `signal`, the stop of the start; `say`, which writes one line to the terminal; `runner`, given on to `runSecretCommand` of `src/secret-command.js`; and two options for a reconnect, whose defaults keep `start` and `doctor` as before. `commandsOnTerminal`, true by default, is false to run a command without the terminal (`runSecretCommand` with `terminal: false`: its input is /dev/null and its standard error is never shown) and outside the terminal lock, so it never waits behind a question. `beforeStore`, a function that does nothing by default, is called once per object, with nothing, just before its first read of the store, also when that read then fails, and never when the store is not read (a value of a variable, a command, or a stop that was asked); its result is not used, and a throw of it rejects that lookup before the store is read; it counts as called only once it returned, so after a throw the next read calls it again. `clear` does not call it again.
 
 It keeps one cache entry per name of `lookup` and per source object of `read` until `clear`: the promise of `{ value, from }`, `from` being `env`, `command`, `store`, `typed`, `file` or `bash`, or of `{ error }`, and whether `remember` already took the name. So a name is looked up once, also when several targets use it or two look it up at once, and a failed command or an empty answer is not tried again. The terminal lock (`exclusive`) is taken by itself for a command and by itself for a question, never one inside the other; the store is read and written outside it, since its own unlock takes the lock when it asks for the passphrase. No text it gives or says holds a value: every error text of `lookup` is `NAME is not set`, the text of a damaged remembered value, or a text of `runSecretCommand` or of the store, given unchanged; those of `read` are in its diagram. A stored value that is not a text, or is empty, counts as damaged. `remember` handles each name on its own: an error thrown by a lookup or by the store stops no other name, and the first one is thrown again once the list is done.
 

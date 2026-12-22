@@ -7,7 +7,9 @@ import { hideSecrets } from './kinds/engines/http.js';
 import {
   CAN_CHANGE, checkAccess, checkNamed, refusalText,
 } from './inventory-access.js';
-import { credentialVariables, tunnelRoute } from './inventory.js';
+import {
+  credentialVariables, oldFieldWarnings, referencesOf, sharedOldFieldWarnings, tunnelRoute,
+} from './inventory.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { secretSources } from './secret-sources.js';
 import { KINDS } from './kinds/index.js';
@@ -241,7 +243,7 @@ export async function doctor(plan, env, host) {
   // Every credential of the project, the target's own secrets and their hidden forms are hidden in each line, also in
   // a line the kind says through ctx.say, which goes with the other lines of the target, never clipped.
   const checkTarget = async (kind, t, {
-    project, lookup, heldValues, ports, context, tunnel,
+    project, lookup, heldValues, ports, context, tunnel, oldFields,
   }) => {
     const { env: openEnv } = context;
     let hide = heldValues;
@@ -263,7 +265,7 @@ export async function doctor(plan, env, host) {
       return { ok: false, late: true };
     };
     const result = await openTarget(kind, t, {
-      lookup: (name) => lookup(name, t.name), ports, context: { ...context, signal: signals.signal(), say }, lifecycle, open, onOpened: () => {}, onSecrets, tunnel,
+      lookup: (name) => lookup(name, t.name), ports, context: { ...context, signal: signals.signal(), say }, lifecycle, open, onOpened: () => {}, onSecrets, tunnel, oldFields,
     });
     if (result.skipped !== undefined) {
       // A failure of a first server says so, without its host: the text of ssh alone does not say which layer failed.
@@ -332,7 +334,7 @@ export async function doctor(plan, env, host) {
     // file, of this project or of another one.
     const commandEnv = withoutVariables(bare, everyCredential(own, inventories));
     const sources = secretSources({
-      held, commands: inventory.secrets, commandEnv, vault, terminal, ask: false, signal: signals.signal(),
+      held, commands: inventory.secrets, commandEnv, vault, terminal, ask: false, signal: signals.signal(), refs: referencesOf(inventory),
     });
     const lookup = async (name, about) => {
       const got = await sources.lookup(name, about);
@@ -340,6 +342,9 @@ export async function doctor(plan, env, host) {
       return got;
     };
     const routes = routesOf(inventory, selection);
+    for (const text of sharedOldFieldWarnings(inventory, chosen.map((one) => one.t), forwards)) {
+      show(project, { event: 'target_warn', message: text }, [], 'inventory');
+    }
     try {
       prepareTargets(selection, bare);
     } catch (err) {
@@ -435,6 +440,7 @@ export async function doctor(plan, env, host) {
         };
         await checkTarget(kind, t, {
           project, lookup, heldValues, ports, context, tunnel: route === undefined ? undefined : { route, masters, stepMs: limits.tunnelStepMs },
+          oldFields: oldFieldWarnings(inventory, kind.key, t.name),
         });
       }
       // Then each new server or cluster of the port forwards: its connection is made, as for the route of a target,

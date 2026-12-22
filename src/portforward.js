@@ -82,7 +82,7 @@ export function heldByTargets(lists, keys) {
   const ports = new Set(kubernetes.flatMap((entry) => [entry.proxyPort, entry.tunnel?.localPort]));
   const kubeconfigs = new Map();
   for (const entry of kubernetes.filter((one) => typeof one.name === 'string')) {
-    const file = fileOf(entry.kubeconfig);
+    const file = fileOf(entry.kubeconfig ?? entry.credentials?.kubeconfig?.key);
     if (file !== null) kubeconfigs.set(file, entry.name);
   }
   return { names, ports, kubeconfigs };
@@ -120,7 +120,7 @@ function checkSshTo(to, where, jumped) {
 // agent come first, each with its own text, then the fields that no entry has. The new clusters of the section are
 // gathered in clusters: a second entry with the same kubeconfig is no new cluster, and must give the same tunnel.
 function checkEntry(kindKey, entry, where, {
-  seenPorts, held, clusters,
+  seenPorts, held, clusters, credentials,
 }) {
   const agent = AGENT_KEYS.find((key) => Object.hasOwn(entry, key));
   if (agent !== undefined) throw new InventoryError(`${where}: ${agent}: ${agentText(agent)}`);
@@ -141,6 +141,20 @@ function checkEntry(kindKey, entry, where, {
       throw new InventoryError(`${where}: to: ${err.message}`);
     }
   }
+  // A new server or cluster takes credentials as a target of its kind does: check gets the entry with them written
+  // into its fields.
+  const taken = () => {
+    const own = credentials.take(kindKey, entry, where, `portforward ${entry.name}`);
+    credentials.keep(`portforward:${entry.name}`, own.warnings);
+    return own;
+  };
+  const connect = (own, check) => {
+    try {
+      return own.restore(check(own.entry));
+    } catch (err) {
+      throw own.rename(err);
+    }
+  };
   let connection = null;
   if (existing) {
     if (typeof entry.target !== 'string') throw new InventoryError(`${where}: target: must be the name of ${A_KIND[kindKey]} target of this file`);
@@ -150,15 +164,17 @@ function checkEntry(kindKey, entry, where, {
     // The jumps of the target are not known yet: an IPv6 address with them is refused once they are (settleForwards).
     if (kindKey === 'ssh') checkSshTo(entry.to, where, false);
   } else if (kindKey === 'ssh') {
-    connection = sshConnection(entry, where);
+    connection = connect(taken(), (own) => sshConnection(own, where));
     checkSshTo(entry.to, where, connection.jumps !== undefined);
   } else {
-    const file = path.resolve(absolutePath(entry.kubeconfig, `${where}: kubeconfig`));
+    // The kubeconfig says which cluster it is, so it is read first, from either place.
+    const written = taken();
+    const file = path.resolve(absolutePath(written.entry.kubeconfig, `${where}: kubeconfig`));
     // That cluster is a kubernetes target of the file, whatever its tunnel: the entry goes through it.
     const same = held.kubeconfigs.get(file);
     if (same !== undefined) throw new InventoryError(`${where}: kubeconfig: it is the one of the kubernetes target "${same}": write "target": "${same}"`);
     const first = clusters.get(file);
-    connection = kubeConnection(entry, where, portsOf(seenPorts, held.ports, first?.tunnel?.localPort));
+    connection = connect(written, (own) => kubeConnection(own, where, portsOf(seenPorts, held.ports, first?.tunnel?.localPort)));
     if (first === undefined) clusters.set(file, { name: entry.name, file, ...connection });
     else if (JSON.stringify(first.tunnel) !== JSON.stringify(connection.tunnel)) {
       throw new InventoryError(`${where}: tunnel: must be the one of portforwards.kubernetes "${first.name}", which has the same kubeconfig: they share one cluster`);
@@ -184,7 +200,9 @@ function checkEntry(kindKey, entry, where, {
 // kubeconfig file of each new cluster to { name, file, kubeconfig, tunnel }, name that of the first entry that has it.
 // The names share seenNames with the targets of the file, and the ports share seenPorts with theirs; held is what
 // heldByTargets gives.
-export function checkSection(raw, { seenNames, seenPorts, held }) {
+export function checkSection(raw, {
+  seenNames, seenPorts, held, credentials,
+}) {
   const entries = new Map();
   const clusters = new Map();
   if (raw === undefined) return { entries, clusters };
@@ -204,7 +222,9 @@ export function checkSection(raw, { seenNames, seenPorts, held }) {
       const where = checkCommon(label, entry, i, seenNames);
       const holder = held.names.get(entry.name);
       if (holder !== undefined) throw new InventoryError(`${where}: name: duplicate name: "${holder}" already has a target of this name`);
-      entries.set(entry.name, checkEntry(kindKey, entry, where, { seenPorts, held, clusters }));
+      entries.set(entry.name, checkEntry(kindKey, entry, where, {
+        seenPorts, held, clusters, credentials,
+      }));
     });
   }
   return { entries, clusters };

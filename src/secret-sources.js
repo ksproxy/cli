@@ -1,6 +1,7 @@
 import {
   InventoryError, absolutePath, isObject, isSecretName, sessionVariable,
 } from './checks.js';
+import { secretNameOf } from './credentials.js';
 import {
   SECRET_MAX_BYTES, UNUSABLE_VALUE, runSecretCommand, valueOf,
 } from './secret-command.js';
@@ -93,7 +94,7 @@ function fromFile(file) {
 // that lookup before the store is read: it counts as called only once it returned, so the next read calls it again.
 export function secretSources({
   held, commands, commandEnv, vault, terminal, ask, label = '', signal, say, runner,
-  commandsOnTerminal = true, beforeStore = () => {}, now = () => new Date(),
+  commandsOnTerminal = true, beforeStore = () => {}, now = () => new Date(), refs = new Map(),
 }) {
   // By the name of an old field, or by the text of a source object: never the same key for both.
   const cache = new Map();
@@ -187,6 +188,10 @@ export function secretSources({
     async file({ key }) {
       return fromFile(key);
     },
+    // A plain user name of credentials: no secret, and no source that origins lists.
+    async plain({ value }) {
+      return { value, from: 'plain' };
+    },
     async bash({ args }) {
       const env = Object.fromEntries(Object.entries(commandEnv).filter(([name]) => !BASH_SETTINGS.includes(name)));
       return fromCommand('bash', ['bash', '-c', args], 'bash', { error: 'bash: stopped' }, { env, tree: true });
@@ -211,21 +216,28 @@ export function secretSources({
   // The key of the cache for a name, or for a source object, whose text is no name.
   const idOf = (wanted) => (typeof wanted === 'string' ? wanted : JSON.stringify([wanted.from, wanted.key ?? wanted.args]));
 
+  function read(source, about) {
+    const name = ['secret', 'env'].includes(source.from) ? source.key : null;
+    return once(idOf(source), name, (entry) => readers[source.from](source, about, entry));
+  }
+
   return {
+    // name is a variable's name, for an old field, or a reference of refs (credentialRefs of src/credentials.js), whose
+    // source is read; its error names the key of credentials of about first.
     lookup(name, about) {
-      return once(name, name, (entry) => find(name, about, entry));
+      const ref = refs.get(name);
+      if (ref === undefined) return once(name, name, (entry) => find(name, about, entry));
+      const field = ref.fields.get(about) ?? ref.field;
+      return read(ref.source, about).then((got) => (got.error === undefined ? got : { ...got, error: `${field}: ${got.error}` }));
     },
-    read(source, about) {
-      const name = ['secret', 'env'].includes(source.from) ? source.key : null;
-      return once(idOf(source), name, (entry) => readers[source.from](source, about, entry));
-    },
+    read,
     // Writes the typed values of these names and source objects to the store, each name at most once, and says what
     // happened, without the value. Each is handled on its own: a throw stops no other name, and the first one is thrown
     // again after the list.
     async remember(wanted) {
       let failure = null;
       for (const one of wanted) {
-        const entry = cache.get(idOf(one));
+        const entry = cache.get(idOf(refs.get(one)?.source ?? one));
         if (entry === undefined || entry.remembered) continue;
         // Marked before the wait, so that two calls at once never write a name twice.
         entry.remembered = true;
@@ -256,7 +268,7 @@ export function secretSources({
     // A file and a bash source have no name and are left out. A name of an old field and of a source object is listed
     // once for each place that its value came from. The caller reads it after the open and before clear.
     origins(skip = []) {
-      const left = new Set(skip);
+      const left = new Set([...skip].map(secretNameOf));
       const out = [];
       for (const { name, got, item } of cache.values()) {
         if (name === null || got === null || got.from === undefined || left.has(name)) continue;

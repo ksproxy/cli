@@ -25,7 +25,7 @@ import {
 import { loadProject, nameOf } from './start-many.js';
 import { makeStartTable, shownDescription } from './start-table.js';
 import { checkAccess, checkNamed } from './inventory-access.js';
-import { credentialVariables } from './inventory.js';
+import { credentialVariables, referencesOf } from './inventory.js';
 import { secretSources } from './secret-sources.js';
 import { makeTerminal } from './terminal.js';
 import { vaultAccess } from './vault-access.js';
@@ -124,6 +124,7 @@ function projectRun({ project, inventory, forwards }, env, {
   const sources = secretSources({
     held: new Map(credentialVariables(inventory).map((name) => [name, own[name]])),
     commands: inventory.secrets,
+    refs: referencesOf(inventory),
     commandEnv: bare,
     vault,
     terminal,

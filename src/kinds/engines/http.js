@@ -918,6 +918,13 @@ async function readLimited(stream, maxBytes) {
   return { text: Buffer.concat(chunks).toString('utf8'), truncated, failed };
 }
 
+// A value and, when it has more than one line, such as a key of a file, each of its lines of LEAST_LINE characters or
+// more: a program may show one line of it alone. A shorter line, such as a brace, is in too many other texts.
+const LEAST_LINE = 8;
+const withLines = (value) => (value.includes('\n')
+  ? [value, ...value.split(/\r?\n/).filter((line) => line.length >= LEAST_LINE)]
+  : [value]);
+
 // Every place of a text that a value covers, hidden, in a text that goes back to the agent: every occurrence of every
 // value is found in the text as it came, also where two overlap, and each run of covered characters becomes one
 // [hidden]; two occurrences that only touch give two. So a value that overlaps another never leaves the rest of that
@@ -926,7 +933,7 @@ async function readLimited(stream, maxBytes) {
 // values: one of a very long value would be refused.
 export function hideSecrets(text, values) {
   const spans = [];
-  for (const value of new Set(values)) {
+  for (const value of new Set(values.flatMap(withLines))) {
     if (value === '') continue;
     for (let at = text.indexOf(value); at !== -1; at = text.indexOf(value, at + 1)) spans.push([at, at + value.length]);
   }

@@ -1,0 +1,529 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { InventoryError } from '../src/checks.js';
+import { credentialRefs, secretNameOf } from '../src/credentials.js';
+import {
+  credentialFiles, credentialVariables, oldFieldWarnings, referencesOf, routeKeyFiles, sharedOldFieldWarnings, tunnelRoute,
+  validateInventory,
+} from '../src/inventory.js';
+import { hideSecrets } from '../src/kinds/engines/http.js';
+import { kindByKey } from '../src/kinds/index.js';
+import { everySecretFile } from '../src/projects.js';
+import { secretSources } from '../src/secret-sources.js';
+import { readProjects } from '../src/web/data.js';
+import { itemsOf, secretsLineOf } from '../src/web/project-lines.js';
+import { newTally } from '../src/web/tally.js';
+import { tempDir } from './temp.js';
+import './guard.js';
+
+// The object credentials of every kind, the source objects in env, and the warnings for the old fields.
+
+const secret = (key) => ({ from: 'secret', key });
+const fromEnv = (key) => ({ from: 'env', key });
+const bash = (args) => ({ from: 'bash', args });
+const file = (key) => ({ from: 'file', key });
+
+const load = (targets, more = {}) => validateInventory({ targets, ...more });
+// The one target of the kind of an inventory with this one entry, and the inventory.
+function one(kind, entry, more = {}) {
+  const inventory = load({ [kind]: [entry] }, more);
+  return { inventory, target: inventory[kind][0] };
+}
+const http = (name, more) => ({
+  name, baseUrl: 'https://web1.example.com', allow: ['GET /a'], ...more,
+});
+const service = (name, more) => ({
+  name, url: 'https://web1.example.com', allow: ['GET /a'], ...more,
+});
+const sql = (name, more) => ({
+  name, host: 'db1', database: 'shop', allow: ['select'], ...more,
+});
+const kube = (name, more) => ({
+  name, proxyPort: 18001, allow: ['get pods'], ...more,
+});
+const names = (kind, target) => kindByKey(kind).secrets(target).env;
+
+const refuses = (targets, text, more = {}) => assert.throws(
+  () => load(targets, more),
+  (err) => {
+    assert.ok(err instanceof InventoryError, String(err));
+    assert.equal(err.message, text);
+    return true;
+  },
+);
+
+test('every kind with a password or a token takes it from credentials, and names its source in the place of a variable', () => {
+  const cases = [
+    ['ssh', {
+      name: 't', host: 'web1', allow: ['ls'], credentials: { password: secret('PW') },
+    }, ['secret PW']],
+    ['postgres', sql('t', { credentials: { user: 'report', password: fromEnv('PW') } }), ['env PW']],
+    ['mysql', sql('t', { credentials: { user: secret('DBU'), password: secret('PW') } }), ['secret DBU', 'secret PW']],
+    ['redis', {
+      name: 't', host: 'db1', allow: ['get'], credentials: { user: 'report', password: bash('echo made-up') },
+    }, ['user #1', 'bash #2']],
+    ['mongodb', {
+      name: 't', database: 'shop', allow: ['find orders'], credentials: { uri: secret('URI') },
+    }, ['secret URI']],
+    ['elasticsearch', service('t', { credentials: { apiKey: secret('KEY') } }), ['secret KEY']],
+    ['elasticsearch', service('t', { credentials: { user: 'report', password: secret('PW') } }), ['user #1', 'secret PW']],
+    ['rabbitmq', service('t', { credentials: { user: secret('MQU'), password: secret('PW') } }), ['secret MQU', 'secret PW']],
+    ['http', http('t', { credentials: { token: secret('TOK') } }), ['secret TOK']],
+    ['http', http('t', { credentials: { scheme: 'Bearer', token: secret('TOK') } }), ['secret TOK']],
+    ['http', http('t', { credentials: { scheme: 'GenieKey', token: secret('TOK') } }), ['secret TOK']],
+    ['http', http('t', { credentials: { user: 'report', password: secret('PW') } }), ['user #1', 'secret PW']],
+    ['http', http('t', { credentials: { headers: { 'X-Key': file('~/keys/x') } } }), ['file #1']],
+    ['mcp', {
+      name: 't', url: 'https://web1.example.com/mcp', login: 'token', allow: ['a'], credentials: { token: secret('TOK'), headers: { 'X-Key': secret('KEY') } },
+    }, ['secret TOK', 'secret KEY']],
+    ['mcp', {
+      name: 't', url: 'https://web1.example.com/mcp', login: 'basic', allow: ['a'], credentials: { user: 'report', token: secret('TOK') },
+    }, ['user #1', 'secret TOK']],
+  ];
+  for (const [kind, entry, wanted] of cases) {
+    const { target, inventory } = one(kind, entry);
+    assert.deepEqual(names(kind, target), wanted, `${kind} ${JSON.stringify(entry.credentials)}`);
+    assert.deepEqual(oldFieldWarnings(inventory, kind, 't'), []);
+  }
+});
+
+test('the auth of an http target made from credentials is one of its own forms', () => {
+  const auth = (credentials) => one('http', http('t', { credentials })).target.auth;
+  assert.deepEqual(auth({ token: secret('TOK') }), { bearerEnv: 'secret TOK' });
+  assert.deepEqual(auth({ scheme: 'GenieKey', token: secret('TOK') }), { scheme: 'GenieKey', tokenEnv: 'secret TOK' });
+  assert.deepEqual(auth({ scheme: '', token: secret('TOK') }), { scheme: '', tokenEnv: 'secret TOK' });
+  assert.deepEqual(auth({ user: 'report', password: fromEnv('PW') }), { basicUserEnv: 'user #1', basicPasswordEnv: 'env PW' });
+  assert.equal(auth({}), null);
+});
+
+test('a plain user of postgres and mysql is the user of the target; a user from a source is as userEnv', () => {
+  const plain = one('postgres', sql('t', { credentials: { user: 'report', password: secret('PW') } })).target;
+  assert.equal(plain.user, 'report');
+  assert.equal(plain.userEnv, undefined);
+  const named = one('postgres', sql('t', { credentials: { user: secret('DBU'), password: secret('PW') } })).target;
+  assert.equal(named.user, null);
+  assert.equal(named.userEnv, 'secret DBU');
+  assert.deepEqual(kindByKey('postgres').secrets(named).users, ['secret DBU']);
+});
+
+test('a uri from credentials: the string names the server, the user and the password of the entry win', () => {
+  const { target } = one('postgres', { name: 't', allow: ['select'], credentials: { uri: secret('URI') } });
+  assert.equal(target.uriEnv, 'secret URI');
+  assert.equal(target.passwordEnv, null);
+  const both = one('redis', { name: 't', allow: ['get'], credentials: { uri: fromEnv('URI'), password: secret('PW') } }).target;
+  assert.deepEqual([both.uriEnv, both.passwordEnv], ['env URI', 'secret PW']);
+});
+
+test('kubeconfig, identityFile and clientConfig take a file, as the plain field does', () => {
+  const lab = one('kubernetes', kube('lab', { credentials: { kubeconfig: file('~/kube/lab.yaml') } })).target;
+  assert.equal(lab.kubeconfig, path.join(process.env.HOME, 'kube/lab.yaml'));
+  const web = one('ssh', {
+    name: 'web1', host: 'web1', allow: ['ls'], credentials: { identityFile: file('/keys/id') },
+  }).target;
+  assert.equal(web.identityFile, '/keys/id');
+  const logs = one('kafka', {
+    name: 'logs', bootstrap: 'kafka1:9092', allow: ['kafka-topics.sh --list'], credentials: { clientConfig: file('/keys/client.properties') },
+  }).target;
+  assert.equal(logs.clientConfig, '/keys/client.properties');
+});
+
+test('a file from any other source is refused until ksproxy can write it', () => {
+  for (const source of [secret('K'), fromEnv('K'), bash('cat x')]) {
+    refuses(
+      { ssh: [{ name: 'web1', host: 'web1', allow: ['ls'], credentials: { identityFile: source } }] },
+      'ssh "web1": credentials.identityFile: only { "from": "file", "key": PATH } works here; a key file from "secret", "env" or "bash" is not supported yet',
+    );
+  }
+  refuses(
+    { kubernetes: [kube('lab', { credentials: { kubeconfig: secret('K') } })] },
+    'kubernetes "lab": credentials.kubeconfig: only { "from": "file", "key": PATH } works here; a kubeconfig from "secret", "env" or "bash" is not supported yet',
+  );
+});
+
+test('a tunnel takes password and identityFile in its own credentials', () => {
+  const tunnel = { host: 'bastion1', credentials: { password: secret('BP'), identityFile: file('/keys/b') } };
+  const { inventory } = one('postgres', sql('shop-db', { credentials: { user: 'report', password: secret('PW') }, tunnel }));
+  const route = tunnelRoute(inventory, 'postgres', 'shop-db');
+  assert.equal(route.passwordEnv, 'secret BP');
+  assert.equal(route.identityFile, '/keys/b');
+  assert.deepEqual(routeKeyFiles(inventory), ['/keys/b']);
+  assert.deepEqual(credentialVariables(inventory), ['PW', 'BP']);
+  const lab = load({
+    kubernetes: [kube('lab', {
+      kubeconfig: '/keys/kube', tunnel: { host: 'bastion1', localPort: 16443, remote: '127.0.0.1:6443', credentials: { password: fromEnv('BP') } },
+    })],
+  });
+  assert.equal(lab.kubernetes[0].tunnel.passwordEnv, 'env BP');
+});
+
+test('a new server and a new cluster of the port forwards take credentials, a way to a target takes none', () => {
+  const inventory = validateInventory({
+    targets: {},
+    portforwards: {
+      ssh: [{
+        name: 'pf1', to: 'db1:5432', host: 'bastion1', credentials: { password: secret('BP') },
+      }],
+      kubernetes: [{
+        name: 'pf2', to: 'web.shop.svc:80', credentials: { kubeconfig: file('/keys/kube') },
+      }],
+    },
+  });
+  assert.equal(tunnelRoute(inventory, 'portforward', 'pf1').passwordEnv, 'secret BP');
+  assert.deepEqual(routeKeyFiles(inventory), ['/keys/kube']);
+  assert.throws(() => validateInventory({
+    targets: {},
+    portforwards: { kubernetes: [{ name: 'pf2', to: 'web.shop.svc:80', credentials: { kubeconfig: secret('K') } }] },
+  }), { message: /^portforwards\.kubernetes "pf2": credentials\.kubeconfig: only / });
+  assert.throws(() => validateInventory({
+    targets: { kubernetes: [kube('lab', { credentials: { kubeconfig: file('/keys/kube') } })] },
+    portforwards: { kubernetes: [{ name: 'pf2', to: 'web.shop.svc:80', credentials: { kubeconfig: file('/keys/kube') } }] },
+  }), { message: 'portforwards.kubernetes "pf2": kubeconfig: it is the one of the kubernetes target "lab": write "target": "lab"' });
+  assert.throws(() => validateInventory({
+    targets: { ssh: [{ name: 'web1', host: 'web1', allow: ['ls'] }] },
+    portforwards: {
+      ssh: [{
+        name: 'pf1', to: 'db1:5432', target: 'web1', credentials: { password: secret('BP') },
+      }],
+    },
+  }), { message: /^portforwards\.ssh "pf1": give one way, not both/ });
+});
+
+test('env of a command target and of a local mcp server takes a source object per variable', () => {
+  const env = {
+    A: secret('AK'), B: fromEnv('BK'), C: 'plain', D: bash('echo made-up'), E: bash('echo made-up'), F: bash('echo other'),
+  };
+  const command = one('command', {
+    name: 'report', program: 'echo', allow: ['now'], env,
+  }).target;
+  assert.deepEqual(command.env, {
+    A: 'secret AK', B: 'env BK', D: 'bash #1', E: 'bash #1', F: 'bash #2',
+  });
+  assert.deepEqual(command.plainEnv, { C: 'plain' });
+  assert.deepEqual(names('command', command), ['secret AK', 'env BK', 'bash #1', 'bash #2']);
+  const mcp = one('mcp', {
+    name: 'm', command: ['server'], allow: ['a'], env: { A: secret('AK'), C: 'plain' },
+  }).target;
+  assert.deepEqual(mcp.env, { A: { fromEnv: 'secret AK' }, C: 'plain' });
+  refuses(
+    { command: [{ name: 'r', program: 'echo', allow: ['now'], env: { A: { from: 'secret', name: 'x' } } }] },
+    'command "r": env["A"]: with "from": "secret", the keys must be exactly "from" and "key"',
+  );
+});
+
+test('a reviewer takes apiKey', () => {
+  const reviewers = { r1: { baseUrl: 'https://web1.example.com', model: 'm', credentials: { apiKey: secret('RK') } } };
+  const inventory = load({}, { reviewers });
+  assert.equal(inventory.reviewers.r1.keyEnv, 'secret RK');
+  assert.deepEqual(credentialVariables(inventory), ['RK']);
+  refuses({}, 'reviewer "r1": credentials.apiKey must be { from, key }, never the API key itself', {
+    reviewers: { r1: { ...reviewers.r1, credentials: { apiKey: 'sk-made-up-123' } } },
+  });
+});
+
+test('only a user takes a plain text; every other key refuses it without repeating it', () => {
+  refuses(
+    { postgres: [sql('shop-db', { credentials: { user: 'u', password: 'made-up-pass' } })] },
+    'postgres "shop-db": credentials.password must be { from, key }, never the password itself',
+  );
+  refuses(
+    { mongodb: [{ name: 't', database: 'shop', allow: ['find a'], credentials: { uri: 'mongodb://u:p@db1' } }] },
+    'mongodb "t": credentials.uri must be { from, key }, never the connection string itself',
+  );
+  refuses(
+    { http: [http('t', { credentials: { token: 'made-up-token' } })] },
+    'http "t": credentials.token must be { from, key }, never the token itself',
+  );
+  refuses(
+    { http: [http('t', { credentials: { headers: { 'X-Key': 'made-up' } } })] },
+    'http "t": credentials.headers["X-Key"] must be { from, key }, never the header value itself',
+  );
+  refuses(
+    { http: [http('t', { credentials: { headers: { 'bad name': 'made-up' } } })] },
+    'http "t": credentials.headers[#1] must be { from, key }, never the header value itself',
+  );
+  refuses(
+    { redis: [{ name: 't', host: 'db1', allow: ['get'], credentials: { user: 'u'.repeat(257), password: secret('PW') } }] },
+    'redis "t": credentials.user: a user name is 1 to 256 printable characters',
+  );
+  refuses(
+    { redis: [{ name: 't', host: 'db1', allow: ['get'], credentials: { user: 'a\nb', password: secret('PW') } }] },
+    'redis "t": credentials.user: a user name is 1 to 256 printable characters',
+  );
+  refuses(
+    { redis: [{ name: 't', host: 'db1', allow: ['get'], credentials: { user: '', password: secret('PW') } }] },
+    'redis "t": credentials.user must be { from, key }, never the user name itself',
+  );
+});
+
+test('old and new for the same key in one entry are refused', () => {
+  const cases = [
+    [{ ssh: [{ name: 't', host: 'web1', allow: ['ls'], passwordEnv: 'A', credentials: { password: secret('B') } }] }, 'ssh "t": give passwordEnv or credentials.password, not both'],
+    [{ ssh: [{ name: 't', host: 'web1', allow: ['ls'], identityFile: '/k', credentials: { identityFile: file('/k') } }] }, 'ssh "t": give identityFile or credentials.identityFile, not both'],
+    [{ postgres: [sql('t', { user: 'a', credentials: { user: 'b', password: secret('B') } })] }, 'postgres "t": give user or credentials.user, not both'],
+    [{ postgres: [sql('t', { user: 'a', credentials: { user: secret('U'), password: secret('B') } })] }, 'postgres "t": give user or credentials.user, not both'],
+    [{ postgres: [sql('t', { userEnv: 'U', credentials: { user: 'b', password: secret('B') } })] }, 'postgres "t": give userEnv or credentials.user, not both'],
+    [{ http: [http('t', { auth: { bearerEnv: 'A' }, credentials: { token: secret('B') } })] }, 'http "t": give auth or credentials.token, credentials.user or credentials.password, not both'],
+    [{ http: [http('t', { secretHeaders: { 'X-A': 'A' }, credentials: { headers: { 'X-B': secret('B') } } })] }, 'http "t": give secretHeaders or credentials.headers, not both'],
+    [{ kubernetes: [kube('t', { kubeconfig: '/k', tunnel: { host: 'b', localPort: 16443, remote: 'a:1', passwordEnv: 'A', credentials: { password: secret('B') } } })] }, 'kubernetes "t": give tunnel.passwordEnv or tunnel.credentials.password, not both'],
+  ];
+  for (const [targets, text] of cases) refuses(targets, text);
+});
+
+test('the shape of credentials', () => {
+  refuses({ ssh: [{ name: 't', host: 'web1', allow: ['ls'], credentials: 'made-up' }] }, 'ssh "t": credentials: must be an object');
+  refuses({ ssh: [{ name: 't', host: 'web1', allow: ['ls'], credentials: { token: secret('A') } }] }, 'ssh "t": credentials: the keys here are password, identityFile');
+  refuses({ http: [http('t', { credentials: { apiKey: secret('A') } })] }, 'http "t": credentials: the keys here are token, scheme, user, password, headers');
+  refuses({ mcp: [{ name: 't', url: 'https://web1.example.com', allow: ['a'], credentials: { password: secret('A') } }] }, 'mcp "t": credentials: the keys here are token, user, headers');
+  refuses({ sqlite: [{ name: 't', file: '/db', allow: ['select'], credentials: {} }] }, 'sqlite "t": unknown key "credentials"');
+  refuses({ postgres: [sql('t', { user: 'u', passwordEnv: 'P', tunnel: { host: 'b', credentials: 'x' } })] }, 'postgres "t": tunnel.credentials: must be an object');
+  refuses({ postgres: [sql('t', { user: 'u', passwordEnv: 'P', tunnel: { host: 'b', credentials: { user: 'x' } } })] }, 'postgres "t": tunnel.credentials: the keys here are password, identityFile');
+  refuses({ http: [http('t', { credentials: { headers: 'x' } })] }, 'http "t": credentials.headers: must be an object of header names, each with { from, key }');
+});
+
+test('the combinations of an http target', () => {
+  const of = (credentials) => ({ http: [http('t', { credentials })] });
+  refuses(of({ scheme: 'GenieKey' }), 'http "t": credentials.scheme: needs credentials.token');
+  refuses(of({ token: secret('A'), user: 'u' }), 'http "t": give credentials.token, or credentials.user and credentials.password, not both');
+  refuses(of({ token: secret('A'), password: secret('B') }), 'http "t": give credentials.token, or credentials.user and credentials.password, not both');
+  refuses(of({ user: 'u' }), 'http "t": credentials.user and credentials.password must be given together');
+  refuses(of({ password: secret('B') }), 'http "t": credentials.user and credentials.password must be given together');
+  assert.throws(() => load(of({ scheme: 'Basic', token: secret('A') })), { message: /^http "t": credentials\.scheme: Basic / });
+});
+
+test('the rules of the old fields hold for the keys, and their texts name the keys', () => {
+  refuses(
+    { postgres: [{ name: 't', host: 'db1', allow: ['select'], credentials: { uri: secret('U') } }] },
+    'postgres "t": give credentials.uri or host, not both',
+  );
+  refuses(
+    { postgres: [{ name: 't', allow: ['select'], credentials: { uri: secret('U'), user: 'u' } }] },
+    'postgres "t": credentials.user next to credentials.uri needs credentials.password; the password in the string belongs to the user in the string',
+  );
+  refuses(
+    { postgres: [sql('t', { credentials: { user: secret('DB_PASSWORD'), password: secret('P') } })] },
+    'postgres "t": credentials.user: DB_PASSWORD is named like a password; a password belongs in credentials.password, and credentials.user names the variable of the user name',
+  );
+  refuses(
+    { mysql: [sql('t', { credentials: { user: secret('P'), password: secret('P') } })] },
+    'mysql "t": credentials.user: names the same variable as credentials.password; the user name and the password each need a variable of their own',
+  );
+  refuses(
+    { elasticsearch: [service('t', { credentials: { apiKey: secret('K'), user: 'u', password: secret('P') } })] },
+    'elasticsearch "t": give credentials.user and credentials.password, or credentials.apiKey, not both',
+  );
+  // A refusal of the kind about something else keeps its own words.
+  refuses({ ssh: [{ name: 't', host: 'web1', credentials: { password: secret('P') }, allow: 7 }] }, (() => {
+    try {
+      load({ ssh: [{ name: 't', host: 'web1', passwordEnv: 'P', allow: 7 }] });
+    } catch (err) {
+      return err.message;
+    }
+    return '';
+  })());
+});
+
+test('the old fields keep working, and each is named once with its new form', () => {
+  const warnings = (kind, entry, more) => oldFieldWarnings(one(kind, entry, more).inventory, kind, entry.name);
+  assert.deepEqual(warnings('ssh', {
+    name: 't', host: 'web1', allow: ['ls'], passwordEnv: 'PW', identityFile: '/keys/id',
+  }), [
+    'passwordEnv is old; write "credentials": { "password": { "from": "secret", "key": "PW" } }',
+    'identityFile is old; write "credentials": { "identityFile": { "from": "file", "key": "..." } }',
+  ]);
+  assert.deepEqual(warnings('postgres', sql('t', { user: 'report', passwordEnv: 'PW', tunnel: { host: 'b', passwordEnv: 'BP', identityFile: '/k' } })), [
+    'passwordEnv is old; write "credentials": { "password": { "from": "secret", "key": "PW" } }',
+    'user is old; write "credentials": { "user": "..." }',
+    'tunnel.passwordEnv is old; write "tunnel": { "credentials": { "password": { "from": "secret", "key": "BP" } } }',
+    'tunnel.identityFile is old; write "tunnel": { "credentials": { "identityFile": { "from": "file", "key": "..." } } }',
+  ]);
+  assert.deepEqual(warnings('http', http('t', { auth: { bearerEnv: 'A' } })), ['auth.bearerEnv is old; write "credentials": { "token": { "from": "secret", "key": "A" } }']);
+  assert.deepEqual(warnings('http', http('t', { auth: { basicUserEnv: 'U', basicPasswordEnv: 'P' } })), [
+    'auth.basicUserEnv is old; write "credentials": { "user": { "from": "secret", "key": "U" } }',
+    'auth.basicPasswordEnv is old; write "credentials": { "password": { "from": "secret", "key": "P" } }',
+  ]);
+  assert.deepEqual(warnings('http', http('t', { auth: { headerName: 'X-Key', headerEnv: 'K' }, secretHeaders: { 'X-B': 'B', 'X-C': 'C' } })), [
+    'auth.headerEnv is old; write "credentials": { "headers": { "X-Key": { "from": "secret", "key": "K" } } }',
+    'secretHeaders is old; write "credentials": { "headers": { "X-B": { "from": "secret", "key": "B" }, "X-C": { "from": "secret", "key": "C" } } }',
+  ]);
+  assert.deepEqual(warnings('http', http('t', { auth: { scheme: 'GenieKey', tokenEnv: 'K' } })), [
+    'auth.tokenEnv is old; write "credentials": { "scheme": "GenieKey", "token": { "from": "secret", "key": "K" } }',
+  ]);
+  assert.deepEqual(warnings('command', {
+    name: 't', program: 'echo', allow: ['a'], env: { A: { fromEnv: 'AK' }, B: 'plain' },
+  }), ['env["A"].fromEnv is old; write "env": { "A": { "from": "secret", "key": "AK" } }']);
+  // A name with a command in secrets is given by that command, which the new form runs through bash.
+  assert.deepEqual(warnings('http', http('t', { auth: { bearerEnv: 'A' } }), { secrets: { A: { command: ['pass', 'show', 'a'] } } }), [
+    'auth.bearerEnv is old; write "credentials": { "token": { "from": "bash", "args": "..." } }',
+  ]);
+});
+
+test('the old fields of a reviewer and of a port forward are said with their names', () => {
+  const inventory = validateInventory({
+    reviewers: { r1: { baseUrl: 'https://web1.example.com', model: 'm', keyEnv: 'RK' } },
+    targets: { command: [{ name: 'c', program: 'echo', allow: ['a'], review: { reviewer: 'r1', policy: 'reads only' } }] },
+    portforwards: {
+      ssh: [{
+        name: 'pf1', to: 'db1:5432', host: 'bastion1', passwordEnv: 'BP',
+      }],
+      kubernetes: [{ name: 'pf2', to: 'web.shop.svc:80', kubeconfig: '/keys/kube' }],
+    },
+  });
+  const forwards = [{ name: 'pf1' }, { name: 'pf2' }];
+  assert.deepEqual(sharedOldFieldWarnings(inventory, [...inventory.command, ...inventory.command, {}], forwards), [
+    'reviewer "r1": keyEnv is old; write "credentials": { "apiKey": { "from": "secret", "key": "RK" } }',
+    'portforward "pf1": passwordEnv is old; write "credentials": { "password": { "from": "secret", "key": "BP" } }',
+    'portforward "pf2": kubeconfig is old; write "credentials": { "kubeconfig": { "from": "file", "key": "..." } }',
+  ]);
+  assert.deepEqual(sharedOldFieldWarnings(inventory, [], []), []);
+});
+
+test('a command of secrets is for an old field only', () => {
+  refuses(
+    { http: [http('t', { credentials: { token: secret('A') } })] },
+    'inventory: secrets: A: no target or reviewer uses it',
+    { secrets: { A: { command: ['pass'] } } },
+  );
+});
+
+test('credentialVariables: the keys of secret and env sources, never a file, a bash source or a plain user', () => {
+  const inventory = load({
+    command: [{
+      name: 'c', program: 'echo', allow: ['a'], env: {
+        A: secret('A'), B: fromEnv('B'), C: file('/c'), D: bash('x'), E: { fromEnv: 'E' },
+      },
+    }],
+    rabbitmq: [service('m', { credentials: { user: 'report', password: secret('P') } })],
+  });
+  assert.deepEqual([...credentialVariables(inventory)].sort(), ['A', 'B', 'E', 'P']);
+});
+
+test('a copy of an inventory has no references, so it throws rather than miss one', () => {
+  const inventory = load({});
+  for (const read of [referencesOf, credentialFiles]) assert.throws(() => read({ ...inventory }), /not an inventory that validateInventory gave/);
+});
+
+test('secretNameOf: a variable, the key of secret and env, and nothing for the other sources', () => {
+  assert.equal(secretNameOf('A'), 'A');
+  assert.equal(secretNameOf('secret A'), 'A');
+  assert.equal(secretNameOf('env A'), 'A');
+  for (const ref of ['file #1', 'bash #2', 'user #3']) assert.equal(secretNameOf(ref), null);
+});
+
+test('credentialRefs: one reference for one source, the field by the name that asks', () => {
+  const refs = credentialRefs();
+  const entry = (credentials) => ({
+    name: 'x', host: 'web1', allow: ['ls'], credentials,
+  });
+  refs.take('ssh', entry({ password: bash('x') }), 'ssh "a"', 'a');
+  refs.take('ssh', entry({ password: bash('x') }), 'ssh "b"', 'b');
+  assert.deepEqual([...refs.refs.keys()], ['bash #1']);
+  assert.deepEqual([...refs.refs.get('bash #1').fields], [['a', 'credentials.password'], ['b', 'credentials.password']]);
+  // A kind without credentials keeps the entry, and an error that is no inventory error is given as it is.
+  const plain = refs.take('sqlite', entry({}), 'sqlite "c"', 'c');
+  assert.deepEqual(plain.entry, entry({}));
+  const failure = new Error('x');
+  assert.equal(refs.take('ssh', entry({ password: bash('x') }), 'ssh "d"', 'd').rename(failure), failure);
+});
+
+test('a file source is a file no local target may reach, in this inventory and in every other one', () => {
+  const inventory = load({ http: [http('t', { credentials: { token: file('/keys/token') } })] });
+  assert.deepEqual(credentialFiles(inventory), ['/keys/token']);
+  const other = {
+    targets: {
+      http: [{ credentials: { token: file('~/keys/other'), headers: { 'X-A': file('/keys/header') } } }],
+      command: [{ env: { A: file('/keys/env') } }],
+      ssh: [{ tunnel: { credentials: { identityFile: file('/keys/tunnel') } } }, null, 7],
+    },
+    reviewers: { r: { credentials: { apiKey: file('relative/is/no/path') } } },
+    portforwards: { kubernetes: [{ credentials: { kubeconfig: file('/keys/kube') } }] },
+  };
+  const { files } = everySecretFile(inventory, { others: [{ where: 'x', raw: other }], unreadable: null });
+  for (const wanted of ['/keys/token', path.join(process.env.HOME, 'keys/other'), '/keys/header', '/keys/env', '/keys/tunnel', '/keys/kube']) {
+    assert.ok(files.includes(wanted), `${wanted}: ${files.join(' ')}`);
+  }
+  assert.ok(!files.some((f) => f.includes('relative')));
+});
+
+// The sources of the references of an inventory, with a store and a terminal that record what they are asked.
+function sourcesOf(inventory, { held = {}, stored = {}, answers = [] } = {}) {
+  const written = {};
+  const said = [];
+  const sources = secretSources({
+    held: new Map(Object.entries(held)),
+    commands: {},
+    commandEnv: { PATH: process.env.PATH },
+    refs: referencesOf(inventory),
+    vault: {
+      read: async (_, name) => (Object.hasOwn(stored, name) ? { value: stored[name] } : { missing: true }),
+      write: async (_, name, value) => {
+        written[name] = value;
+        return { ok: true };
+      },
+    },
+    terminal: { canAsk: true, exclusive: (fn) => fn(), ask: async () => ({ value: answers.shift() ?? '' }) },
+    ask: true,
+    say: (line) => said.push(line),
+  });
+  return { sources, written, said };
+}
+
+test('lookup reads the source of a reference, and its error names the key of credentials', async () => {
+  const dir = tempDir('ks-cred-');
+  fs.writeFileSync(path.join(dir, 'key'), 'from-the-file\n');
+  const inventory = load({
+    http: [
+      http('a', { credentials: { token: secret('TOK') } }),
+      http('b', { credentials: { user: 'report', password: secret('TOK') } }),
+      http('c', { credentials: { token: fromEnv('UNSET') } }),
+      http('d', { credentials: { token: file(path.join(dir, 'key')) } }),
+      http('e', { credentials: { token: bash('printf made-up-value') } }),
+    ],
+  });
+  const { sources, written, said } = sourcesOf(inventory, { answers: ['typed-value'] });
+  const [a, b, c, d, e] = inventory.http.map((target) => target.auth.bearerEnv ?? target.auth.basicUserEnv);
+  const read = async (ref, about) => sources.lookup(ref, about);
+  assert.deepEqual(await read(c, 'c'), { error: 'credentials.token: env UNSET is not set' });
+  assert.equal((await read(c, 'another')).error, 'credentials.token: env UNSET is not set');
+  assert.deepEqual(await read(d, 'd'), { value: 'from-the-file', from: 'file' });
+  assert.deepEqual(await read(e, 'e'), { value: 'made-up-value', from: 'bash' });
+  assert.deepEqual(await read(a, 'a'), { value: 'typed-value', from: 'typed' });
+  assert.deepEqual(await read(b, 'b'), { value: 'report', from: 'plain' });
+  await sources.remember([a, b, c, d]);
+  assert.deepEqual(written, { TOK: 'typed-value' });
+  assert.deepEqual(said, ['remembered TOK']);
+  assert.deepEqual(sources.origins([c]).map((o) => [o.name, o.source]), [['TOK', 'typed']]);
+  assert.deepEqual(sources.origins([a]), []);
+});
+
+test('a value of many lines is hidden line by line, the lines of 8 characters or more', () => {
+  const value = 'first-line-of-key\r\n}\nsecond-line-of-key';
+  assert.equal(hideSecrets('a first-line-of-key b } c second-line-of-key', [value]), 'a [hidden] b } c [hidden]');
+  assert.equal(hideSecrets(value, [value]), '[hidden]');
+});
+
+test('the web page lists the names of secrets of sources, and no file or command', () => {
+  const root = tempDir('ks-cred-web-');
+  const configDir = path.join(root, 'cfg');
+  fs.mkdirSync(configDir, { mode: 0o700 });
+  fs.writeFileSync(path.join(configDir, 'inventory.json'), JSON.stringify({
+    targets: {
+      command: [{
+        name: 'c', program: 'echo', allow: ['a'], env: { A: secret('AK'), B: bash('x'), C: fromEnv('CK') },
+      }],
+      ssh: [{
+        name: 'web1', host: 'web1', allow: ['ls'], tunnel: undefined, credentials: { password: secret('PW') },
+      }],
+      elasticsearch: [service('es', { credentials: { user: 'report', password: file('/keys/es') }, tunnel: { host: 'bastion1', credentials: { password: secret('BP') } } })],
+      rabbitmq: [service('mq', { credentials: { apiKey: undefined, user: 'report', password: secret('MQ') }, tunnel: { host: 'bastion2', credentials: { password: bash('y') } } })],
+    },
+  }));
+  const { projects } = readProjects({ KSPROXY_CONFIG_DIR: configDir, KSPROXY_STATE_DIR: path.join(root, 'st') });
+  assert.equal(projects[0].error, null);
+  const watched = {
+    name: null, project: projects[0], items: itemsOf(projects[0]), tally: newTally(),
+  };
+  const line = secretsLineOf(watched, false, undefined);
+  assert.deepEqual(line.items.map((item) => item.name), ['AK', 'BP', 'CK', 'MQ', 'PW']);
+});

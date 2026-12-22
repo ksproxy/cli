@@ -22,7 +22,7 @@ import { REVIEWED } from '../shared.js';
 const REMOTE_RE = /^[A-Za-z0-9.-]+:\d{1,5}$/;
 // The fields of the connection to a cluster: a kubernetes target has them, and so has a new cluster of a port forward
 // (src/portforward.js). kubeConnection checks them for both.
-export const KUBE_CONNECTION_KEYS = Object.freeze(['kubeconfig', 'tunnel']);
+export const KUBE_CONNECTION_KEYS = Object.freeze(['kubeconfig', 'tunnel', 'credentials']);
 // Every key of a kubernetes target.
 export const KUBE_KEYS = Object.freeze(['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'block', 'review']);
 const TUNNEL_KEYS = ['host', 'localPort', 'remote', 'identityFile', 'options', 'passwordEnv'];

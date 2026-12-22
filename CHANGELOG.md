@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **One `credentials` object in every entry**, with the same keys in every kind (`user`, `password`, `uri`, `token`, `apiKey`, `headers`, `kubeconfig`, `identityFile`, `clientConfig`), also in a `tunnel` (`password`, `identityFile`) and in a reviewer (`apiKey`). A value says where it comes from: `{ "from": "secret" | "env" | "file", "key": ... }` or `{ "from": "bash", "args": "..." }`. Only `user` takes a plain text.
+- **`env` of a `command` target and of a local `mcp` server** takes such an object for a variable.
+- `kubeconfig`, `identityFile` and `clientConfig` take `"from": "file"` only, for now.
+- A `file` named as the source of a value is one that no local target may reach.
+
+### Changed
+
+- **The old fields keep working, and `start` and `doctor` warn once for each** (`passwordEnv`, `auth`, `secretHeaders`, `fromEnv`, `kubeconfig` and the others), with the new form to write.
+- A value of more than one line is also hidden line by line, each line of 8 characters or more.
+
 ## [0.23.0] - 2026-12-21
 
 ### Changed

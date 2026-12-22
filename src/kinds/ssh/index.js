@@ -22,7 +22,7 @@ import { keyAloneText, notNeeded, savedPasswordLogin } from './password-login.js
 
 // The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward
 // (src/portforward.js). sshConnection checks them for both.
-export const SSH_CONNECTION_KEYS = Object.freeze(['host', 'identityFile', 'options', 'jumps', 'passwordEnv']);
+export const SSH_CONNECTION_KEYS = Object.freeze(['host', 'identityFile', 'options', 'jumps', 'passwordEnv', 'credentials']);
 // Every key of an ssh target.
 export const SSH_KEYS = Object.freeze(['name', ...SSH_CONNECTION_KEYS, 'init', 'description', 'allow', 'block', 'review']);
 
