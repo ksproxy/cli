@@ -1,6 +1,6 @@
 # 9. Install without Node.js: one program file per platform
 
-Read `HANDOFF-CLOUD.md` first; its sections 3 and 4 bind here. Branch `binaries`, made from `origin/main` once 0.24.0 is tagged.
+Read `HANDOFF-CLOUD.md` first; its sections 3 and 4 bind here. Branch `binaries`, made from `origin/main` (0.24.0, `ff4f99b`).
 
 **Goal:** a user without Node.js installs ksproxy with one line, and gets one program file:
 
@@ -19,7 +19,7 @@ curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 ## What ships
 
 - One file per platform on the GitHub release of each version: `ksproxy-darwin-arm64`, `ksproxy-darwin-x64`, `ksproxy-linux-x64`, `ksproxy-linux-arm64` (Linux with glibc), each packed as `.tar.gz`, and `SHA256SUMS`.
-- Each file is a Node.js "single executable application": Node's own program with ksproxy inside. About 100 MB on disk, about 40 MB to download (numbers to be measured in step 0).
+- Each file is a Node.js "single executable application": Node's own program with ksproxy inside. About 125 to 155 MB on disk and 45 to 50 MB to download, as step 0 measured.
 - `install.sh` (on the site, also in the repository):
   1. finds the system and processor; refuses others with a plain message (Windows: item 7);
   2. downloads the file of the newest release, or of `KSPROXY_VERSION`, from GitHub;
@@ -64,3 +64,37 @@ Goes out as 0.25.0, after the owner's yes, as every release.
 - On a Mac and on Linux without Node.js, the curl line installs ksproxy, and `ksproxy start` works with an agent.
 - The four files pass their tests in CI; the npm package is unchanged for its users.
 - The suite is at 100% twice, e2e is green with the program file, and the Opus review has no Critical or Important finding open.
+
+## Step 0 found (2026-12-22, Sonnet, on `f4dfb05`, Linux x64; nothing pushed)
+
+**Two decisions for the owner, the trial's proposal first:**
+
+1. **Build tools, in CI only:** `esbuild` 0.28.2 as the one pinned `devDependency`, to make one ES module of `bin/` and `src/`; Node's own `--build-sea` puts it into the program, so no `postject`. Other way: no tool at all, Node 26's virtual file system with the files as they are; it works, but `--version` takes 265 ms and that file system is "early development".
+2. **Node inside the file:** 26.15.1, the newest LTS. The suite passes on it (5,820 tests, only the container's known failures, 100% coverage). Its Linux program needs `libatomic.so.1`, which slim systems may lack. Other way: Node 24.24.0, with `esbuild` to CommonJS and `postject` 1.0.0-alpha.6; also built, every smoke test passed.
+
+**Build:** `esbuild --bundle --platform=node --format=esm --target=node26`; the SEA config with `mainFormat: module`, `useCodeCache: true`, `execArgv: ["--disable-sigusr1"]`, `execArgvExtension: "env"`, the web page files as assets; then `node --build-sea`. Each platform on its own runner (the code cache is per platform).
+
+**What breaks inside the file, and the fix** (about 40 lines; `src/self.js` with `IN_PROGRAM = sea.isSea()`):
+
+- a. The MCP command line in `mcp-template`, `mcp.json`, `claude mcp add` and `AGENT.md` names `bin/ksproxy.js`: inside the file it is the program alone (`src/start.js`, `src/agent-md.js`).
+- b. The same for the commands on the web page (`src/web/state.js`, `src/web/page/agent-text.js`).
+- c. The web page process (`src/web/process.js`): the program starts itself with no arguments and `KSPROXY_PART=page`; Node's permission flags go in `NODE_OPTIONS`, each value quoted.
+- d. The ssh password helper (`src/kinds/ssh/askpass.js`): `KSPROXY_PART=askpass` and the program.
+- e. `startedAsProgram()` in `src/ssh-askpass.js` is true inside one bundled file, so the helper ran twice and hung: it must also check `!IN_PROGRAM`.
+- f. `package.json` is imported (`with { type: 'json' }`), not read from disk (`src/mcp.js`, `src/kinds/engines/mcp-client.js`).
+- g. The web page files come from `sea.getAsset` (`src/web/page-process.js`).
+- The entry reads `KSPROXY_PART`, takes it out of `process.env`, and runs the page, the helper or the CLI. It is a variable, not a command or argument for users.
+
+**Smoke test, Node 26 bundle:** `--version`, `init`, `check`, `validate`, `start` with a `local` target, an MCP call, the web page (`start --view`), `start -i`: all OK. The ssh helper worked against a stand-in socket; a real sshd was not tried.
+
+**Measured** (median of 10 `--version`; from npm 170 to 230 ms): Node 26 ESM bundle 156 MB, `.tar.gz` 49 MB, 90 ms; 122 MB and 43 MB when Node is stripped before the build (stripping after breaks it). Node 24 CommonJS bundle 129 MB, 44 MB, 70 to 85 ms.
+
+**Risks and additions:**
+
+- macOS: sign after the build with `codesign --sign -`; macOS 13.5 or later. Node's docs say a single executable on **macOS x64 (Intel) is "not currently supported"**: test `ksproxy-darwin-x64` on an Intel runner in step 2, or drop it, and ask the owner.
+- Linux arm64: glibc 2.28 or later, no Alpine.
+- Put Node's `LICENSE` in each `.tar.gz` (Node is shipped inside).
+- `install.sh`: replace the file by a rename, then run `ksproxy --version` and say so when a system library is missing.
+- `NODE_OPTIONS` reaches the file as it reaches `node`.
+- Not tried: arm64, macOS, `--listen` and TLS, `--all-projects`, ssh and kubernetes targets, proxy and CA variables, e2e with the file.
+

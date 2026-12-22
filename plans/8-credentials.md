@@ -2,6 +2,8 @@
 
 Read `HANDOFF-CLOUD.md` first; its sections 3 and 4 bind here. Branch `credentials`, made from `origin/main` (0.23.0, `0c25bf5`).
 
+**Released as 0.24.0 on 2026-12-22** (`ff4f99b`). Changed after this plan was approved, by the owner: `ksproxy validate` checks only the inventory, `secret` and `env` ("Env and secrets only"), runs no `bash` source and reads no `file` source; nothing was added that he did not ask for. The review also brought: one source for the two parts of a login is refused; `command` and `kubernetes` words into `/proc`, `/dev/fd` and `/sys` are refused unless a rule writes them ("Fix in 0.24.0"); `ps` start times are read in UTC ("Fix time zone first"). The text about `validate` below is the plan as first approved.
+
 **Goal, three parts:**
 
 1. **One `credentials` object in every entry**, with the same keys in every kind, and one form for where a value comes from: `{ "from": "secret" | "env" | "file", "key": ... }` or `{ "from": "bash", "args": "..." }`.
