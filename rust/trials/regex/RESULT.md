@@ -203,7 +203,7 @@ NODE=$NODE26 RUST=$PROGRAM SIDE=$NAME tools/run.sh $JOBS 1-recorded 2-slow 3-dot
 
 1. **Decided by the owner on 2026-12-22: use the corrected copy.** The question was: may ksproxy carry its own corrected copy of `regress`? Without it, the released engine would allow commands that a rule does not allow. Proposal: yes, in `rust/vendor/regress`, with its licences and the feature `prohibit-unsafe`. Offer the corrections to its author, and go back to the released crate when they are in. If not: QuickJS, with the two rare forms above refused at the start.
 2. **Patterns with a flags group that turns on `i`.** The main session has the details and the proposal.
-3. **100 ms, or more?** Rust needs 3 to 4 times as long for heavy patterns. Proposal: 400 ms in Rust, so that no rule that works today is refused. A slow rule then holds a decision 0.3 s longer.
+3. **Decided by the owner on 2026-12-22: 400 ms in Rust.** The question was: 100 ms, or more? Rust needs 3 to 4 times as long for heavy patterns. Proposal: 400 ms in Rust, so that no rule that works today is refused. A slow rule then holds a decision 0.3 s longer.
 4. **The words of a mistake.** Proposal: the same words as today.
 5. **Nested groups.** Proposal: at most 250 deep, as the released crate has it, with a plain error at the start. No real rule comes near it, and the program then needs no larger stack. Two recorded rules of the tests are nested deeper, so their recorded answers would go to the list of differences.
 
