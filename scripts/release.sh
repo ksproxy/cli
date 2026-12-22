@@ -97,7 +97,10 @@ node -e '
   for (const f of files) console.log("  " + f);
   console.log(`${files.length} files, ${(pack.size / 1024).toFixed(1)} kB packed, ${(pack.unpackedSize / 1024).toFixed(1)} kB unpacked`);
   const allowed = /^(bin\/|src\/|README\.md$|LICENSE$|CHANGELOG\.md$|package\.json$)/;
-  const extra = files.filter((f) => !allowed.test(f));
+  // The packages of package-lock.json ship inside this one (bundleDependencies); peers and development ones do not.
+  const locked = require("./package-lock.json").packages;
+  const inside = Object.keys(locked).filter((key) => key !== "" && !locked[key].dev && !locked[key].peer);
+  const extra = files.filter((f) => !allowed.test(f) && !inside.some((dir) => f.startsWith(dir + "/")));
   if (extra.length > 0) {
     console.error("release: unexpected files in the package: " + extra.join(", "));
     process.exit(1);

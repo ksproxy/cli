@@ -36,7 +36,7 @@ npm install -g @ksproxy/cli
 
 - **Clients only for the kinds you use:** `kubectl`, `psql`, `mysql` or `mariadb`, `sqlite3` 3.37 or later, `mongosh`, the Kafka clients.
 - **`env -S` is needed** (macOS, or GNU coreutils 8.30 or later): `ksproxy` starts Node through it with `--disable-sigusr1`.
-- **From a checkout:** `git clone https://github.com/ksproxy/cli.git ksproxy`, `cd ksproxy`, `npm link`.
+- **From a checkout:** `git clone https://github.com/ksproxy/cli.git ksproxy`, `cd ksproxy`, `npm ci --ignore-scripts`, `npm link`.
 
 </details>
 

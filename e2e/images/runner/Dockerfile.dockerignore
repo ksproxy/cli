@@ -1,5 +1,9 @@
 *
 !package.json
+!package-lock.json
+!README.md
+!LICENSE
+!CHANGELOG.md
 !bin
 !src
 !e2e/images/runner/user-config

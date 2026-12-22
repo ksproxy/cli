@@ -55,5 +55,8 @@
   },
   "dependencies": {
     "mysql2": "3.26.5"
-  }
+  },
+  "bundleDependencies": [
+    "mysql2"
+  ]
 }

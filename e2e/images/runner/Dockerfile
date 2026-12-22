@@ -81,11 +81,20 @@ RUN set -eux; \
 # A stand-in for the GitHub CLI, for the command examples (see the file).
 COPY --chmod=0755 e2e/images/runner/gh /usr/local/bin/gh
 
-# ksproxy from this checkout, as "From a checkout" in the README, and the e2e scripts. These change most, so they come
-# last.
-COPY package.json /opt/ksproxy/package.json
-COPY bin /opt/ksproxy/bin
-COPY src /opt/ksproxy/src
+# ksproxy from this checkout, as the package that npm would publish, so that the tests run what users get, and the e2e
+# scripts. These change most, so they come last. The build secret is the one above.
+COPY package.json package-lock.json README.md LICENSE CHANGELOG.md /tmp/ksproxy/
+COPY bin /tmp/ksproxy/bin
+COPY src /tmp/ksproxy/src
+RUN --mount=type=secret,id=build_ca \
+    set -eu; \
+    if [ -s /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi; \
+    cd /tmp/ksproxy; \
+    npm ci --ignore-scripts --omit=dev; \
+    npm pack --ignore-scripts; \
+    mkdir /opt/ksproxy; \
+    tar -xzf ksproxy-cli-*.tgz --strip-components=1 -C /opt/ksproxy; \
+    rm -rf /tmp/ksproxy
 COPY e2e/setup /opt/ksproxy/e2e/setup
 COPY e2e/driver /opt/ksproxy/e2e/driver
 RUN chmod 0644 /home/node/.ssh/config && ln -s /opt/ksproxy/bin/ksproxy.js /usr/local/bin/ksproxy \
