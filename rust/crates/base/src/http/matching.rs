@@ -2,13 +2,14 @@
 //! that a rule passes only by naming what they test, and the decision.
 
 use crate::allowlist::{
-    Allow, Decision, Refusal, Refused, Trace, decide_named_with, is_regex_rule, match_named, match_words,
+    Allow, Decision, MATCH_TIME, Refusal, Refused, Trace, decide_named_with, is_regex_rule, match_named, match_words,
     trace_when_marking, with_at,
 };
 use crate::http::request::{BODY_WORD, METHODS, Request, request_words};
 use crate::http::rule::{Split, split_rule};
 use crate::{js, text};
 use std::cell::RefCell;
+use std::time::Instant;
 
 /// Query names that many web frameworks read as the method of the request: a rule that allows a POST could send a
 /// DELETE.
@@ -21,6 +22,10 @@ pub const METHOD_OVERRIDES: [&str; 4] = [
 
 /// The ending of the reason of a check that ran with no rule: no rule matched the request, or "any".
 const NOT_NAMED: &str = "no rule of this target matches this request and names it";
+
+/// After this long, counted from the start of a decision, no other form of a refused request is tried: the passes only
+/// choose the words of the refusal, and a slow regex rule would else run once for each.
+const OTHER_FORMS_TIME: std::time::Duration = MATCH_TIME;
 
 /// How much of a rule a refusal shows.
 const RULE_CLIP: usize = 64;
@@ -129,11 +134,12 @@ fn toggle(request: &Request) -> Request {
 
 /// Each way of each rule of the list that matches the request with its body toggled, in order: `visit(rule, named, own)`
 /// with `named` for the toggled request and `own` for the request as sent, +body named when it has a body. The first
-/// result of `visit`, or `None`. "any" has no rules.
+/// result of `visit`, or `None`. "any" has no rules. No way is started from `until` on.
 fn toggled_ways<T>(
     request: &Request,
     allow: &Allow,
     vhost: bool,
+    until: Instant,
     visit: impl Fn(&str, &[bool], &[bool]) -> Option<T>,
 ) -> Option<T> {
     let Allow::Rules(rules) = allow else {
@@ -143,6 +149,9 @@ fn toggled_ways<T>(
     for rule in rules {
         let mut previous: Option<Vec<bool>> = None;
         for way in 0.. {
+            if Instant::now() >= until {
+                return None;
+            }
             let Some(named) = match_request_named(&words, rule, vhost, way) else {
                 break;
             };
@@ -174,10 +183,10 @@ fn refused(reason: String, short: String) -> Decision {
 /// The refusal of a request that a rule of the list would allow with a body and not without one, or the other way round:
 /// the first rule with a way that matches the request with the body toggled, passes the checks of that request, and
 /// whose names, with +body named, also pass the checks of the request as it was sent.
-fn body_refusal(request: &Request, allow: &Allow, check: &Check<'_>, vhost: bool) -> Option<Decision> {
+fn body_refusal(request: &Request, allow: &Allow, check: &Check<'_>, vhost: bool, until: Instant) -> Option<Decision> {
     let toggled = toggle(request);
     let (words, sent) = (request_words(&toggled), request_words(request));
-    let rule = toggled_ways(request, allow, vhost, |rule, named, own| {
+    let rule = toggled_ways(request, allow, vhost, until, |rule, named, own| {
         let passed =
             check(&toggled, &words, named, Some(rule)).is_none() && check(request, &sent, own, Some(rule)).is_none();
         passed.then(|| text::clip(rule, RULE_CLIP))
@@ -199,9 +208,15 @@ fn body_refusal(request: &Request, allow: &Allow, check: &Check<'_>, vhost: bool
 /// For a request that no rule matched: the first refusal, that a rule can pass, of the request as sent under the names of
 /// the first way of a rule that matches it with the body toggled. Its reason ends in `NOT_NAMED`, which is true, as no
 /// rule matched.
-fn toggled_refusal(request: &Request, allow: &Allow, check: &Check<'_>, vhost: bool) -> Option<Checked> {
+fn toggled_refusal(
+    request: &Request,
+    allow: &Allow,
+    check: &Check<'_>,
+    vhost: bool,
+    until: Instant,
+) -> Option<Checked> {
     let sent = request_words(request);
-    toggled_ways(request, allow, vhost, |rule, _, own| {
+    toggled_ways(request, allow, vhost, until, |rule, _, own| {
         check(request, &sent, own, Some(rule)).filter(|checked| checked.what.is_some())
     })
 }
@@ -211,8 +226,10 @@ fn toggled_refusal(request: &Request, allow: &Allow, check: &Check<'_>, vhost: b
 /// reason of a refusal by a check: when a rule would allow the request with its body the other way, the refusal says so;
 /// else a refusal that came from a rule that matched the request names that rule; else, when a rule matches the request
 /// with its body the other way, the refusal is the one of the request under that rule. None of these is `unmatched`, so
-/// none reaches a reviewer, as the refusal they replace did not.
+/// none reaches a reviewer, as the refusal they replace did not. The rules are matched with the other form only while
+/// `OTHER_FORMS_TIME` lasts.
 pub fn decide_request(request: &Request, allow: &Allow, check: &Check<'_>, vhost: bool) -> Decision {
+    let until = Instant::now() + OTHER_FORMS_TIME;
     let words = request_words(request);
     // The first refusal of the check, and the rule it was made under.
     let first: RefCell<Option<(Checked, Option<String>)>> = RefCell::new(None);
@@ -233,7 +250,7 @@ pub fn decide_request(request: &Request, allow: &Allow, check: &Check<'_>, vhost
         Decision::Refused(found) if !found.unmatched => {}
         _ => return decision,
     }
-    if let Some(body) = body_refusal(request, allow, check, vhost) {
+    if let Some(body) = body_refusal(request, allow, check, vhost, until) {
         return body;
     }
     if let Some((checked, Some(rule))) = first.into_inner() {
@@ -252,7 +269,7 @@ pub fn decide_request(request: &Request, allow: &Allow, check: &Check<'_>, vhost
             ..Refused::default()
         });
     }
-    match toggled_refusal(request, allow, check, vhost) {
+    match toggled_refusal(request, allow, check, vhost, until) {
         Some(checked) => refused(checked.refusal.reason, checked.refusal.short),
         None => decision,
     }

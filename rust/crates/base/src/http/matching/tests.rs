@@ -329,3 +329,28 @@ fn a_marked_decision_keeps_the_marks_of_the_check_that_refused() {
     assert_eq!(got["trace"]["at"], 0);
     assert_eq!(got["trace"]["marks"][0]["role"], "refuse");
 }
+
+/// Refuses a request without a body under a rule that asks for none, after `late`.
+fn late_check(late: std::time::Duration) -> impl Fn(&Request, &[String], &[bool], Option<&str>) -> Option<Checked> {
+    move |one, _, _, rule| {
+        std::thread::sleep(late);
+        let asks = rule.is_some_and(|rule| rule.ends_with(BODY_WORD));
+        (one.body.is_none() && !asks).then(|| not_named("x is refused", "x refused"))
+    }
+}
+
+#[test]
+fn the_other_forms_of_a_refused_request_are_tried_only_while_its_time_lasts() {
+    use std::time::Duration;
+    let allow = Allow::read(&json!(["POST /api", "POST /api +body"])).unwrap();
+    let sent = request(json!({"method": "POST", "path": "/api"}));
+    let reason = |late| match decide_request(&sent, &allow, &late_check(late), false) {
+        Decision::Refused(found) => found.reason,
+        other => panic!("{other:?}"),
+    };
+    assert!(reason(Duration::ZERO).starts_with("a JSON body is needed"));
+    assert_eq!(
+        reason(Duration::from_millis(450)),
+        "x is refused: the rule POST /api matches this request and does not name it"
+    );
+}
