@@ -6,7 +6,7 @@ Written 2026-12-22 for an agent in a Claude cloud session. It replaces the earli
 
 ## 1. Your task
 
-Items 1 to 3 are done and released. Build item 8, then items 4 to 7, **in this order, which is the owner's** (he put item 8 first on 2026-12-22). Read the plan of an item when you begin it, not before.
+Items 1 to 3 are done and released. Build item 8, then item 9, then items 4 to 7, **in this order, which is the owner's** (he put item 8 first on 2026-12-22, and item 9 next the same day). Read the plan of an item when you begin it, not before.
 
 | # | Item | Plan | Branch | Goes out as | State |
 | --- | --- | --- | --- | --- | --- |
@@ -17,7 +17,8 @@ Items 1 to 3 are done and released. Build item 8, then items 4 to 7, **in this o
 | 5 | PostgreSQL without `psql`, on the package `pg` | `plans/5-postgres-client.md` | `builtin-pg` | alpha | waits |
 | 6 | New kinds: ClickHouse, Trino, Cassandra, SQL Server, Oracle | `plans/6-new-kinds.md` | `new-kinds` | alpha | waits |
 | 7 | Windows without WSL | `plans/7-windows.md` | `windows` | beta | waits |
-| 8 | One `credentials` form for every kind, files as secrets, `ksproxy validate` | `plans/8-credentials.md` | `credentials` | normal release, 0.24.0 | **in work**, plan approved 2026-12-22 |
+| 8 | One `credentials` form for every kind, files as secrets, `ksproxy validate` | `plans/8-credentials.md` | `credentials` | normal release, 0.24.0 | on `main`, tag waits for the owner's Mac test |
+| 9 | Install without Node.js: one program file per platform, `install.sh` | `plans/9-install.md` | `binaries` | normal release, 0.25.0 | plan proposed 2026-12-22 |
 
 **First check three things.** If one is wrong, stop and tell the owner:
 
