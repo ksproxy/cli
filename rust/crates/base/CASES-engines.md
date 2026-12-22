@@ -106,3 +106,17 @@ The JavaScript cases that go through the local kind (`decide`, `callTool`, `scru
 | http-engine, http-wide | encodedForms | `the_forms_to_hide_hold_the_secret_as_it_is_sent_and_as_a_body_shows_it` |
 | http-engine | headerNameProblem, validateBaseUrl | waits (the session "trunk": `checks`) |
 | http-transport | widenNoProxy | `http::proxy::tests::widen_no_proxy_gives_node_the_reading_that_fetch_had` |
+
+## command (test/command-engine.test.js)
+
+| JavaScript | Test | Rust (`command::tests::`) |
+| --- | --- | --- |
+| command-engine | the exact argument array, a small environment, an empty private folder removed afterwards | `the_exact_arguments_a_small_environment_and_an_empty_folder_that_goes_afterwards` |
+| command-engine | folderPaths, homeInWorkFolder, mode 0700 | `folder_paths_and_home_are_inside_the_working_folder` |
+| command-engine | a failing program, one that cannot be started, a file left in the folder | `a_failing_program_and_one_that_cannot_be_started` |
+| command-engine | the output limit, also with unread input | `the_output_limit_stops_the_program_at_once_and_marks_the_result` |
+| command-engine | an abort, before or during the call | `a_stop_ends_the_program_counts_as_timed_out_and_removes_the_folder` |
+| command-engine | the time limit | `the_time_limit_stops_a_program_that_reads_or_does_not_read_its_input` |
+| command-engine | input on standard input, never on the command line; /dev/null without | `input_goes_to_standard_input_whole_and_without_it_that_is_dev_null` |
+| command-engine | workRoot | answers, `work_root_is_a_private_folder_and_never_a_link_or_a_file` |
+| command-engine | run with stopAtLimit and a signal | the tests of `exec` (the session "trunk") |
