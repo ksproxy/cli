@@ -4467,17 +4467,44 @@ flowchart TD
     F6 --> F7["OK: resolve the result, run never rejects"]
 ```
 
-### programsBelow, and tree
+### programsBelow, endPrograms, and tree
 
-With `terminal`, the child shares the process group of ksproxy, so the group cannot be killed. With `tree` too, for a line of shell, `signalChild` sends each of its signals to the programs below the child as well: a program of a pipeline that is left alive would read the next answer typed in the terminal. Not reached: a program whose own parent ended before, one that the line leaves behind when it ends by itself, and any of them on a machine without `ps`.
+With `terminal`, the child shares the process group of ksproxy, so the group cannot be killed. With `tree` too, `signalChild` sends each of its signals to the programs below the child as well, and `finish` ends those that are left. Not reached: a program whose own parent ended before, one that a command leaves behind when it ends by itself, and any of them on a machine without a `ps` that works.
 
 ```mermaid
 flowchart TD
     G1["signalChild of a signal: the time limit, the output limit or a stop"] --> G2{"tree and terminal, and the child has not exited?"}
     G2 -->|"no"| G3["the group, or the child alone, as above"]
-    G2 -->|"yes"| G4["programsBelow the child, listed before the signal: ps gives each pid, its parent and its start time,<br/>walked from the child down. None when ps fails"]
-    G4 --> G5["signalEach: the signal to each, then to the child; one that ended is passed over"]
-    G5 --> G6["when run finishes: programsBelow those listed, again. A pid with another start time is another program and left out,<br/>a program started since is found. SIGKILL to each, before the result is given"]
+    G2 -->|"yes"| G4{"SIGKILL?"}
+    G4 -->|"no: SIGTERM"| G5["programsBelow the child, listed before the signal; when ps fails, those listed before.<br/>signalEach: the signal to each, then to the child; one that ended is passed over"]
+    G4 -->|"yes"| G7["endPrograms of the child and those listed before"]
+    G5 --> G6["when run finishes: endPrograms of those listed, before the result is given"]
+    G7 --> G6
+```
+
+`programsBelow` walks the list of `listPrograms` from its roots down.
+
+```mermaid
+flowchart TD
+    P1["listPrograms: ps -A with pid, ppid and lstart"] --> P2{"how did it end?"}
+    P2 -->|"another exit code: a ps without lstart, such as that of busybox"| P3["ps -A with pid and ppid: no start is known"]
+    P2 -->|"it could not start, or took over 2 s"| P4["null"]
+    P3 -->|"fails"| P4
+    P2 -->|"well"| P5["each program: pid, parent, and its start after the start of ksproxy,<br/>so a change of the clock moves none"]
+    P3 -->|"well"| P5
+    P5 --> P6["programsBelow: the roots in the list. One that started over 2 s later than the root says<br/>is another program with that number and left out; a start that is not known fits"]
+    P6 --> P7["every program below them, each once"]
+```
+
+`endPrograms` stops each program before it kills any, so that none can start another meanwhile.
+
+```mermaid
+flowchart TD
+    E1["endPrograms of roots"] --> E2["programsBelow of those known; when ps fails, those known stay"]
+    E2 --> E3{"one that is not stopped yet, and fewer than END_TURNS, 5, turns?"}
+    E3 -->|"yes"| E4["SIGSTOP to each new one"]
+    E4 --> E2
+    E3 -->|"no"| E5["SIGKILL to each, and give them"]
 ```
 
 ### Output caps and minimalEnv

@@ -19,19 +19,39 @@ function lastBytes(size) {
   };
 }
 
-// The programs of roots that still run and every program below them, as ps lists them now: a Map of each pid to its start
-// time. roots is such a Map; a root whose time differs is another program with the same number and is left out, and
-// null stands for any time. Empty when ps fails. A program whose own parent ended before is not found.
-export function programsBelow(roots, ps = 'ps') {
-  const out = spawnSync(ps, ['-A', '-o', 'pid=,ppid=,lstart='], {
-    encoding: 'utf8', env: { PATH: process.env.PATH, LC_ALL: 'C' }, timeout: 2000, maxBuffer: 16 * 1024 * 1024,
+// Two starts further apart than this, in milliseconds, are two programs. ps gives whole seconds.
+const SAME_START_MS = 2000;
+// How many times endPrograms looks for a program that was started meanwhile.
+const END_TURNS = 5;
+
+// Every program of this machine as ps lists it now, [{ pid, parent, start }], or null when ps fails. start is in
+// milliseconds after the start of this process, so that a change of the clock moves none; NaN when it is not known: the
+// ps of busybox has no lstart, and is asked again without it.
+function listPrograms(ps) {
+  const ask = (columns) => spawnSync(ps, ['-A', ...columns.flatMap((column) => ['-o', `${column}=`])], {
+    encoding: 'utf8', env: { PATH: process.env.PATH, LC_ALL: 'C', TZ: 'UTC' }, timeout: 2000, maxBuffer: 16 * 1024 * 1024,
   });
-  const rows = (out.stdout ?? '').split('\n').map((line) => {
+  let out = ask(['pid', 'ppid', 'lstart']);
+  // status is null when ps could not start or took too long: it is not asked again then.
+  if (out.status !== 0 && out.status !== null) out = ask(['pid', 'ppid']);
+  if (out.status !== 0) return null;
+  const rows = out.stdout.trim().split('\n').map((line) => {
     const [pid, parent, ...start] = line.trim().split(/\s+/);
-    return { pid: Number(pid), parent: Number(parent), start: start.join(' ') };
+    return { pid: Number(pid), parent: Number(parent), start: Date.parse(`${start.join(' ')} UTC`) };
   });
+  const own = rows.find((row) => row.pid === process.pid)?.start ?? NaN;
+  return rows.map((row) => ({ ...row, start: row.start - own }));
+}
+
+// The programs of roots that still run and every program below them: a Map of each pid to its start (listPrograms), or
+// null when ps fails. roots is such a Map; a root that started later than it says is another program with the same
+// number and is left out, and a start that is not known, NaN, fits any. A program whose own parent ended before is not
+// found.
+export function programsBelow(roots, ps = 'ps') {
+  const rows = listPrograms(ps);
+  if (rows === null) return null;
   const found = new Map();
-  for (const { pid, start } of rows) if (roots.has(pid) && [null, start].includes(roots.get(pid))) found.set(pid, start);
+  for (const { pid, start } of rows) if (roots.has(pid) && !(start - roots.get(pid) > SAME_START_MS)) found.set(pid, start);
   // found grows while it is walked. A pid is taken once, so a list that changed while it was read cannot loop.
   for (const above of found.keys()) {
     for (const { pid, parent, start } of rows) if (parent === above && !found.has(pid)) found.set(pid, start);
@@ -50,6 +70,22 @@ export function signalEach(pids, signal) {
   }
 }
 
+// Kills the programs of roots and every program below them, and gives them as programsBelow does. Each is stopped before
+// they are listed again, so that it starts no other, until a list has no new one. When ps fails, the last list counts.
+export function endPrograms(roots) {
+  let known = roots;
+  const stopped = new Set();
+  for (let turn = 0; turn < END_TURNS; turn += 1) {
+    known = programsBelow(known) ?? known;
+    const fresh = [...known.keys()].filter((pid) => !stopped.has(pid));
+    if (fresh.length === 0) break;
+    signalEach(fresh, 'SIGSTOP');
+    for (const pid of fresh) stopped.add(pid);
+  }
+  signalEach(known.keys(), 'SIGKILL');
+  return known;
+}
+
 // signal: an AbortSignal that kills the child at once. stopAtLimit: kill the child as soon as a stream passes maxBytes.
 // tailBytes: keep the last tailBytes bytes of each stream, whatever maxBytes kept, as stdoutTail and stderrTail.
 // input: a string written whole to the child's standard input, a pipe that is then ended. Without it standard input
@@ -62,7 +98,7 @@ export function signalEach(pids, signal) {
 // credential command run without the terminal; nothing else changes with it. onSpawn(pid): called once, right after
 // the spawn, with the pid of the child; not when the spawn failed.
 // tree: with terminal, a signal to the child goes to every program below it too (programsBelow), and those that it did not
-// end, with what they started since, are killed when the run finishes: left alive, they would go on reading the terminal, and so the next answer typed.
+// end, with what they started since, are killed when the run finishes (endPrograms).
 // cutOff is true when the grace period after the exit ended with a stream still open (a child of the program still
 // writing): the streams were destroyed there, so they did not end on their own.
 export function run(file, args, {
@@ -105,7 +141,7 @@ export function run(file, args, {
           // the group is already gone
         }
       }
-      if (below.size > 0) signalEach(programsBelow(below).keys(), 'SIGKILL');
+      if (below.size > 0) endPrograms(below);
       clearTimeout(timer);
       clearTimeout(killTimer);
       clearTimeout(graceTimer);
@@ -161,9 +197,10 @@ export function run(file, args, {
       if (!grouped) {
         // Listed before the signal: once the child ended, they are no longer below it.
         if (tree && terminal && !exited && Number.isInteger(child.pid)) {
-          below = programsBelow(new Map([...below, [child.pid, null]]));
+          const roots = new Map([...below, [child.pid, NaN]]);
+          below = signal === 'SIGKILL' ? endPrograms(roots) : programsBelow(roots) ?? roots;
           below.delete(child.pid);
-          signalEach(below.keys(), signal);
+          if (signal !== 'SIGKILL') signalEach(below.keys(), signal);
         }
         child.kill(signal);
         return;

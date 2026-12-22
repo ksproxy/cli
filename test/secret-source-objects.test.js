@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { InventoryError } from '../src/checks.js';
-import { programsBelow, run, signalEach } from '../src/exec.js';
+import {
+  endPrograms, programsBelow, run, signalEach,
+} from '../src/exec.js';
 import { SECRET_COMMAND_MS, SECRET_MAX_BYTES, UNUSABLE_VALUE, valueOf } from '../src/secret-command.js';
 import { checkSource, secretSources } from '../src/secret-sources.js';
 import { tempDir } from './temp.js';
@@ -371,25 +373,86 @@ test('bash on the terminal: a program that the line starts after the first signa
   const place = path.join(tempDir('ksp-source-'), 'pids');
   const runner = (program, args, options) => run(program, args, { ...options, timeoutMs: 1000 });
   const pid = `sh -c 'echo $$ >> ${place}; exec sleep 300'`;
-  const got = await setup({ runner }).sources.read({ from: 'bash', args: `bash -c 'trap : TERM; while :; do sleep 0.1; ${pid.replaceAll("'", '"').replace('$$', '\\$\\$')}; done' | tail -n 1` }, 'shop-db');
+  const got = await setup({ runner }).sources.read({ from: 'bash', args: `bash -c 'trap : TERM; while :; do sleep 0.1; ${pid.replaceAll("'", '"').replace('$$', '\\$\\$')}; done' | sh -c 'trap "" TERM; exec cat'` }, 'shop-db');
   assert.deepEqual(got, { error: 'bash: the command took too long' });
   const pids = fs.readFileSync(place, 'utf8').trim().split('\n').map(Number);
-  assert.ok(pids.length >= 1 && pids.every((one) => one > 1));
+  assert.ok(pids.length >= 2 && pids.every((one) => one > 1));
   await until(() => !pids.some(alive));
 });
 
 test('programsBelow: every program below a root, no other program with its number, none when ps cannot run', { timeout: 20000 }, async () => {
   const child = spawn('sh', ['-c', 'sh -c "sleep 300; true" & wait'], { stdio: 'ignore' });
-  const root = new Map([[child.pid, null]]);
+  const root = new Map([[child.pid, NaN]]);
   try {
     await until(() => programsBelow(root).size === 3);
     const all = programsBelow(root);
     assert.deepEqual(programsBelow(all), all);
-    assert.deepEqual(programsBelow(new Map([[child.pid, 'another time']])), new Map());
-    assert.deepEqual(programsBelow(root, '/no/such/ps'), new Map());
+    assert.deepEqual(programsBelow(new Map([[child.pid, all.get(child.pid) - 5000]])), new Map());
+    assert.deepEqual(programsBelow(root, '/no/such/ps'), null);
   } finally {
     for (const pid of programsBelow(root).keys()) process.kill(pid, 'SIGKILL');
   }
+});
+
+// Runs fn with a ps of its own first on PATH: a shell script, which finds the real one as $REAL.
+const withPs = async (script, fn) => {
+  const dir = tempDir('ksp-source-');
+  const before = process.env.PATH;
+  const real = execFileSync('sh', ['-c', 'command -v ps'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(dir, 'ps'), `#!/bin/sh\nDIR=${dir}\nREAL=${real}\n${script}\n`, { mode: 0o755 });
+  process.env.PATH = `${dir}${path.delimiter}${before}`;
+  try {
+    await fn();
+  } finally {
+    process.env.PATH = before;
+  }
+};
+
+test('programsBelow: a ps without lstart is asked again without it, and any start fits', { timeout: 20000 }, async () => {
+  const child = spawn('sleep', ['300'], { stdio: 'ignore' });
+  try {
+    await withPs('case "$*" in *lstart*) exit 1;; esac\nexec "$REAL" "$@"', async () => {
+      assert.deepEqual(programsBelow(new Map([[child.pid, 7]])), new Map([[child.pid, NaN]]));
+    });
+    await withPs('exit 1', async () => assert.equal(programsBelow(new Map([[child.pid, 7]])), null));
+  } finally {
+    child.kill('SIGKILL');
+  }
+});
+
+// The second program ignores SIGTERM. ps works for the first list only, or gives every later start an hour on.
+for (const [how, later] of [['fails', 'exit 1'], ['sees another clock', '"$REAL" "$@" | sed "s/ \\([0-9][0-9]*\\)\\(:[0-9][0-9]:\\)/ 23\\2/"']]) {
+  test(`bash on the terminal: a listed program ends also when ps ${how} later`, { timeout: 30000 }, async () => {
+    const place = path.join(tempDir('ksp-source-'), 'pid');
+    const env = { PATH: process.env.PATH };
+    await withPs(`if [ -e "$DIR/used" ]; then ${later}; else : > "$DIR/used"; exec "$REAL" "$@"; fi`, async () => {
+      const runner = (program, args, options) => run(program, args, { ...options, timeoutMs: 1000 });
+      const line = `sh -c 'trap "" TERM; echo $$ > ${place}; exec sleep 300' | cat`;
+      const got = await setup({ runner, commandEnv: env }).sources.read({ from: 'bash', args: line }, 'shop-db');
+      assert.deepEqual(got, { error: 'bash: the command took too long' });
+    });
+    await until(() => !alive(Number(fs.readFileSync(place, 'utf8'))));
+  });
+}
+
+test('bash on the terminal: with a ps that fails at once, the line itself is still stopped', { timeout: 30000 }, async () => {
+  const env = { PATH: process.env.PATH };
+  await withPs('exit 1', async () => {
+    const runner = (program, args, options) => run(program, args, { ...options, timeoutMs: 300 });
+    const got = await setup({ runner, commandEnv: env }).sources.read({ from: 'bash', args: 'exec sleep 300' }, 'shop-db');
+    assert.deepEqual(got, { error: 'bash: the command took too long' });
+  });
+});
+
+test('endPrograms: a program that keeps starting others ends with all of them', { timeout: 30000 }, async () => {
+  const place = path.join(tempDir('ksp-source-'), 'pids');
+  const child = spawn('sh', ['-c', `while :; do sh -c 'echo $$ >> ${place}; exec sleep 0.02'; done`], { stdio: 'ignore' });
+  await until(() => fs.existsSync(place) && fs.readFileSync(place, 'utf8').split('\n').length > 3);
+  assert.ok(endPrograms(new Map([[child.pid, NaN]])).has(child.pid));
+  await until(() => !alive(child.pid));
+  const last = fs.readFileSync(place, 'utf8');
+  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  assert.equal(fs.readFileSync(place, 'utf8'), last);
 });
 
 test('signalEach passes over a program that ended', async () => {
