@@ -8,3 +8,15 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/audit.test.js | sanitizeForTerminal escapes bidi marks, zero-width characters and the BOM | `text::sanitize_escapes_bidi_marks_zero_width_characters_and_the_bom` |
 | test/audit.test.js | sanitizeForTerminal escapes with lower-case four digit hex | the same |
 | test/cut-help.test.js | sizeText gives bytes below 1 KiB, one decimal below 10 of a unit, and no decimal from 10 up | `text::size_text_answers_as_node`, `text::size_text_gives_one_decimal_below_10_and_none_from_10_up` |
+| test/json-place.test.js | all from `a mistake on the first line` to `empty containers and nested documents are valid` | `json_place::json_error_place_answers_as_node` |
+| test/json-place.test.js | a text nested 200,000 deep does not throw | `json_place::a_deep_text_does_not_overflow` |
+| test/json-place.test.js | the answer holds numbers only, never text of the file | the type: `Place` holds two numbers |
+| test/json-place.test.js | the place is the written place, and the place that Node gives | `json_place::json_error_place_answers_as_node` |
+| test/json-place.test.js | repeatedKey gives the second place; gives null | `json_place::repeated_key_answers_as_node` |
+| test/json-place.test.js | repeatedKey goes through a text nested 200,000 deep | `json_place::repeated_key_goes_through_deep_and_wide_texts` |
+| test/json-place.test.js | repeatedKey never throws for a text that is not JSON | `json_place::a_text_cut_anywhere_does_not_panic` |
+| test/opening-line.test.js | the late OPENING line | `opening_line::the_late_line_is_shown_after_ms_and_never_after_the_end` |
+| test/opening-line.test.js | the line waits for a question of the terminal | `opening_line::an_open_that_ends_during_a_question_shows_nothing`; the part with the real terminal is for the crate that writes the terminal |
+| test/opening-line.test.js | a timer that fires while a question is open starts again | `opening_line::the_time_of_a_question_does_not_count` |
+| test/opening-line.test.js | the signal of the open | `opening_line::no_line_after_a_stop` |
+| test/opening-line.test.js | now: the line at once | `opening_line::now_shows_at_once_after_a_question_and_never_twice` |
