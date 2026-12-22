@@ -371,3 +371,70 @@ The calls of the JavaScript tests of `tools.js` are not recorded and replayed: t
 | checkSecretVariable checks the name of any variable that holds a secret, with the field in the message | `ksp-base` (checks) |
 | a call whose audited form cannot be made is refused and still audited by mcp, with no error text | cannot be: `audited_detail` of Rust does not fail |
 
+
+## The protocol (src/mcp.js)
+
+`mcp_diff` is `tests/mcp_diff.rs`: random streams of request lines through `serve`, every line of the output and of the log against Node's `serve` (`tests/lines/make.mjs`). `mcp_serve` is `tests/mcp_serve.rs`.
+
+## test/mcp.test.js
+
+| Case | Covered by |
+| --- | --- |
+| SERVER_INFO | `mcp_serve`: an_error_while_a_message_is_handled (the version); `mcp_diff` |
+| initialize echoes a known protocol version | `mcp_diff` |
+| initialize falls back for an unknown protocol version | `mcp_diff` |
+| ping | `mcp_diff` |
+| tools/list | `mcp_diff` |
+| a notification gets no response | `mcp_diff` |
+| an unknown method | `mcp_diff` |
+| an invalid request | `mcp_diff` |
+| tools/call with bad params | `mcp_diff` |
+| tools/call list_targets with no session is not an error | `mcp_diff` |
+| the stdio server answers in order and writes only JSON | `mcp_diff` |
+| SIGUSR1 does not open the inspector of the stdio server, and it keeps serving | cannot be: Node's inspector; the program crate answers for its signals |
+| SIGUSR1 in the first milliseconds never opens the inspector, by the shebang or as the MCP config runs it | cannot be: Node's inspector; the program crate answers for its signals |
+| a client response gets no reply | `mcp_diff` |
+| an id that is not a string or a finite number is an invalid request | `mcp_diff` |
+
+## test/mcp-extra.test.js
+
+| Case | Covered by |
+| --- | --- |
+| an error raised while handling a request becomes an internal error response | `mcp_serve`: an_error_while_a_message_is_handled_is_an_internal_error |
+| a value that is not an Error is reported as it is | `mcp_serve`: an_error_while_a_message_is_handled_is_an_internal_error |
+| serve skips blank lines, answers bad JSON with a parse error and keeps going | `mcp_diff` |
+| tools/call arguments must be an object when present | `mcp_diff` |
+
+## test/mcp-stop.test.js
+
+| Case | Covered by |
+| --- | --- |
+| ksproxy mcp that gets ${signal} during a ${kind} call ends the program, logs the end and exits with ${code} | `mcp_serve`: a_signal_during_a_call |
+| a signal while no call runs ends ksproxy mcp with its code, with the input still open | `mcp_serve`: a_signal_while_no_call_runs |
+| a second signal does not wait for the call to end, and the code is that of the first | `mcp_serve`: a_second_signal |
+| serve takes the signals of its process when it is given none, and leaves no listener | `mcp_serve`: a_signal_of_the_process_stops_the_server |
+| a client whose output fails ends the program of the running call, and no waiting call starts | `mcp_serve`: a_client_that_is_gone_at_an_answer; a_client_whose_input_fails (the running program) |
+| a client whose input fails ends the program of the running call | `mcp_serve`: a_client_whose_input_fails |
+| a real ksproxy mcp whose client is gone at an answer starts no further call and ends with 0 | `mcp_serve`: a_client_that_is_gone_at_an_answer |
+| at the end of the input every call that was read is answered, and the exit code is 0 | `mcp_serve`: at_the_end_of_the_input_every_call_is_answered |
+| a signal ends the wait for the reviewer of ksproxy start | `mcp_serve`: a_signal_ends_the_wait_for_the_reviewer |
+| a ${kind} call whose session ${how} ends within about 2 seconds, and the agent is told | `tools_calls`: a_program_ends_with_its_session, a_session_file_of_another_session |
+| a call of ksproxy mcp --all-projects ends with its session too | `mcp_all` |
+| a session file that is written again for the same session ends no call | `tools_calls`: a_session_file_written_again_or_one_that_cannot_be_read_ends_no_call |
+| a session file that ${how} ends no call while the start of the session runs | `tools_calls`: a_session_file_written_again_or_one_that_cannot_be_read_ends_no_call |
+| a call ends when the process of its session is killed and the session file ${how} | `tools_calls`: a_call_ends_when_the_process_of_its_session_is_gone |
+| at the end of the input serve ends only once the output has taken every answer | `mcp_serve`: at_the_end_of_the_input_every_call_is_answered |
+| a call that is not one of ksproxy mcp, as one of the network listener, goes on when the session ends | `tools_calls`: a_session_file_written_again_... (not-stdio) |
+| the look at the session never keeps the process alive and is gone after the call | cannot be: the look is part of the call's future and ends with it |
+
+## test/mcp-direct.test.js: the tool list and the poll (src/mcp.js)
+
+| Case | Covered by |
+| --- | --- |
+| the tools of the live session come after the fixed tools and go with it | `mcp_diff` (tools/list), `tools_answers` |
+| without an mcp target in the inventory, tools/list never reads the session | `mcp_diff` (the inventories) |
+| a name that a fixed tool has, or that comes twice, is neither listed nor routed; an unknown name | `tools_calls`: a_tool_of_the_session_is_routed, `mcp_diff` |
+| the poll: a notification only when the list really changed, only once a list was given | `mcp_serve`: a_notification_only_when_the_list_really_changed |
+| ksproxy mcp declares listChanged and notifies only with an mcp target | `mcp_serve`: the_server_announces_a_changed_list, `mcp_diff` (initialize) |
+| a session through start, each project | the part start and `ksproxy`: they need the whole program |
+

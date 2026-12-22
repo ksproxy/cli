@@ -1,5 +1,7 @@
 //! The part `agent` of ksproxy (plans: rust, section 2): what the agent talks to.
 
 pub mod agent_md;
+pub mod mcp;
 pub mod session_tools;
+pub mod stdio;
 pub mod tools;

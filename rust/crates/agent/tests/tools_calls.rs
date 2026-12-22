@@ -500,3 +500,67 @@ fn a_call_can_cross_threads() {
     let args = json!({});
     crosses(&call_tool("list_targets", &args, &ctx));
 }
+
+// Runs a call that waits, does `meanwhile` to the session, sees that the call still runs, then ends it by a signal.
+async fn goes_on(name: &str, watch_session: bool, meanwhile: fn(&World)) {
+    let world = World::new(name);
+    let (kinds, link) = (diff_kinds(), Link::default());
+    world.session(json!([fake("one")]));
+    fifo(&world, "out");
+    let say = |line: &str| world.say(line);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let (send, signal) = watch::channel(false);
+    ctx.signal = Some(signal);
+    ctx.watch_session = watch_session;
+    let args = json!({"target": "one", "command": "ls"});
+    let look = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        meanwhile(&world);
+        // Two looks at the session go by.
+        tokio::time::sleep(Duration::from_millis(2300)).await;
+        assert_eq!(world.audit().len(), 1, "{name}: the call still runs");
+        send.send_replace(true);
+    };
+    let (got, ()) = tokio::join!(call_tool("fake_exec", &args, &ctx), look);
+    assert_eq!(got.text, "exit code: null", "{name}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_file_written_again_or_one_that_cannot_be_read_ends_no_call() {
+    tokio::join!(
+        goes_on("same-session", true, |world| world.session(json!([]))),
+        goes_on("half-file", true, |world| world
+            .dir
+            .write("st/session/session.json", "{\"pid\":")),
+        // A call of the network listener goes on when its session ends.
+        goes_on("not-stdio", false, |world| std::fs::remove_file(
+            world.dir.at("st/session/session.json")
+        )
+        .unwrap()),
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_ends_when_the_process_of_its_session_is_gone() {
+    let world = World::new("session-process");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    // A process of the test itself stands for the session.
+    #[allow(clippy::disallowed_methods)]
+    let mut other = std::process::Command::new("sleep");
+    let mut other = other.arg("30").spawn().expect("sleep");
+    let mut session = World::session_value(json!([fake("one")]));
+    session["pid"] = other.id().into();
+    world.write_session(&session);
+    fifo(&world, "out");
+    let say = |line: &str| world.say(line);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    ctx.watch_session = true;
+    let end = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        other.kill().expect("killed");
+        other.wait().expect("ended");
+    };
+    let args = json!({"target": "one", "command": "ls"});
+    let (got, ()) = tokio::join!(call_tool("fake_exec", &args, &ctx), end);
+    assert_eq!(got.text, "REFUSED (fake one): the session stopped during the call");
+}

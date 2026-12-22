@@ -92,3 +92,12 @@ Until the SHA-256 package is there, a `call` and `call_start` entry has no `rule
 ## A `decide` that throws
 
 Where `decide` of a kind throws, as on a session file that was edited, Node gives the agent `internal error: ...` for a kind that is not brokered and writes no line in the log. Rust refuses the call, with a line in the log. This holds for every kind.
+
+## A request line that Node reads and Rust does not
+
+Rust answers `-32700 Parse error` and carries out nothing, Node carries the message out:
+
+- half of a surrogate pair, such as the command `"\ud800"` in a `tools/call`. The error carries the id of the request, so the client gets its answer. A notification and a response are passed over, as by Node.
+- 128 or more levels of objects and arrays, and a number that no f64 holds, such as `"id":1e400`. The id of the error is null.
+
+No entry goes to the log, where Node would log the refusal of such a call.
