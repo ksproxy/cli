@@ -84,3 +84,22 @@ test('an ssh open without private files gives its problem with the path as writt
   const got = await sshKind.open({ name: 'web1', host: 'web1', identityFile: '/no/such/key' }, { env: env(), prepared: '/no/socket' });
   assert.deepEqual(got, { ok: false, error: 'identity file not found: /no/such/key' });
 });
+
+test('a close during the lookup of a key opens nothing', async () => {
+  const masters = sharedMasters(env(), {
+    privateFiles: secretFiles(tempDir('ks-pf-')),
+    lookup: async () => {
+      masters.closeAll();
+      return { value: 'made-up' };
+    },
+  });
+  assert.deepEqual(await masters.open('bastion1', { identityFile: 'secret K' }), { ok: false, error: 'the shared connections are closed' });
+});
+
+test('an ssh target with an empty key from a source does not open', async () => {
+  const got = await sshKind.open(
+    { name: 'web1', host: 'web1', identityFile: 'secret K' },
+    { env: env(), prepared: '/no/socket', privateFiles: secretFiles(tempDir('ks-pf-')), secrets: {} },
+  );
+  assert.deepEqual(got, { ok: false, error: 'K is empty' });
+});
