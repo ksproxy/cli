@@ -87,7 +87,7 @@ fn the_functions_of_a_folder_answer_as_node() {
     answers::check_in_real_tmp(MODULE, "sessionProtected", |a| {
         Ok(session_protected(&strings(&a[0]), &env_of(a.get(1)))?.into())
     });
-    answers::check_in_real_tmp(MODULE, "localFolderProblem", |a| {
+    answers::check_in_real_tmp_as_long(MODULE, "localFolderProblem", "ks-lp-tmp001", |a| {
         let env = env_of(a.get(1));
         let protected = a.get(2).map(strings).unwrap_or_default();
         let home = home_of(&env);
@@ -108,11 +108,26 @@ fn the_checks_of_a_value_answer_as_node() {
             "checked": collection("map", Vec::new()),
         }))
     });
+    // A file system that takes "/TMP" for "/tmp", as that of a Mac does, has another right answer for such a path: it
+    // reaches the files of ksproxy. Node compares without the case of letters there too.
+    let folds = paths::is_case_insensitive(paths::PLATFORM) && fs::metadata("/TMP").is_ok();
     answers::check_in_real_tmp(MODULE, "valueProblem", |a| {
         let (target, env) = (object(&a[1]), env_of(a.get(2)));
         let scope = local_scope(&target, &env, "linux").unwrap();
         let names = a.get(4).and_then(Value::as_bool).unwrap_or(true);
-        Ok(problem_json(value_problem(text(&a[0]), &target, &scope, names)))
+        let value = text(&a[0]);
+        let got = problem_json(value_problem(value, &target, &scope, names));
+        if folds && value.starts_with("/TMP/") {
+            assert_eq!(
+                got,
+                json!({"reason": "ksproxy's own files are off limits", "short": "ksproxy files"}),
+                "{value}"
+            );
+            // Checked here; the recording is that of a file system that tells the two apart.
+            let reason = format!("the argument {value} points outside this target's folder");
+            return Ok(json!({"reason": reason, "short": "outside the folder"}));
+        }
+        Ok(got)
     });
     answers::check_in_real_tmp(MODULE, "wildcardProblem", |a| {
         let (target, env) = (object(&a[1]), env_of(a.get(2)));
