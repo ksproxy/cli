@@ -858,7 +858,7 @@ This diagram shows the one step every answer goes through before the next line i
 ```mermaid
 flowchart TD
     Y2["comes from: 6.1 and 6.2, an answer is ready"] --> M21["write one JSON line to stdout"]
-    M21 --> Z4["continues in: 6.1, read the next line"]
+    M21 --> Z4["continues in: 6.1, read the next line,<br/>unless a signal came or the client is gone: then the server ends, see serve"]
 ```
 
 ### 6.4 The tools of MCP servers, and telling the client that they changed
@@ -3464,7 +3464,7 @@ flowchart TD
 
 ## src/cli.js
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `--view`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--view=anything`, and `--view` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --view` is (`startFlags` of `src/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--view needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --view: openWebPage" in `src/start.js`. `[--view]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js`; both get the signals of the process, and `main` ends the process with the code they give. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `--view`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--view=anything`, and `--view` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --view` is (`startFlags` of `src/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--view needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --view: openWebPage" in `src/start.js`. `[--view]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
 
 `secrets` and `reconnect` call `unsafeInventories` first: it checks the default inventory and every project file with `checkAccess` of `src/inventory-access.js`, says a refusal on standard error as `start` says it, and the command gives 1 before it asks or runs anything. `list`, `check` and `mcp` do not check.
 
@@ -3548,8 +3548,9 @@ flowchart TD
     A1["mcp with the arguments left and the project environment"] --> A2{"a word that starts with --all is left: not the flag, which takeProject took?"}
     A2 -->|"yes, with the flag or without it"| A3["usageError: unknown option: WORD (did you mean --all-projects?), 2"]
     A2 -->|"no"| A4{"--all-projects given?"}
-    A4 -->|"no"| A5["serve on stdin and stdout with the project environment until the input ends, then 0"]
+    A4 -->|"no"| A5["serve on stdin and stdout with the project environment, with the signals of the process, until the input ends,<br/>the client is gone or a signal comes: its exit code"]
     A4 -->|"yes"| A6["serveAll on stdin and stdout, with the signals of the process, until the input ends, the client is gone or a signal comes: its exit code"]
+    A5 --> A7
     A6 --> A7["process.exit with that code: the input may still be open, and after a signal an answer that nobody reads, or a program<br/>that a second signal did not wait for, would keep the process alive. At the end of the input every answer is written already.<br/>main then gives the same code, which only a stand-in process with an exit that returns reaches"]
 ```
 
@@ -4420,7 +4421,7 @@ flowchart TD
 
 ## src/exec.js
 
-Runs one program without a shell, with a timeout, a process-group kill, a grace period and output caps (`run`), and builds the small environment it gets (`minimalEnv`). Three options are used by the command engine: `signal`, an AbortSignal that kills the group at once, which `execTool` gives too, for the network listener and for `ksproxy mcp --all-projects`, `stopAtLimit`, which kills the group as soon as a stream passes `maxBytes`, and `input`, for a client that reads its statement on standard input: a string written whole to a pipe that is then ended. Without `input` standard input is /dev/null, and with `inherit` it is the terminal and `input` is not used. The write never holds up the call: the time limit, the output limit and the signal kill the group as before, and the write error that follows (`EPIPE`) is ignored, as it is when the child exits without reading all of its input; the result is then the exit code and output of the child. One is used only by `execTool`: `tailBytes`, the last bytes of each stream that `run` keeps in a ring (`lastBytes`), whatever `maxBytes` kept, as `stdoutTail` and `stderrTail`; it is 0 by default, and the two fields are then null. `cutOff` is true when the grace period after the exit ended with a stream still open, a child of the program still writing: the streams were destroyed there and did not end on their own, so `execTool` and the brokered command kinds (through `runClient`) drop a path that this cut. One is used only by `runSecretCommand`: `terminal`, for a credential command that may ask a question on the terminal. Its standard input and standard error are those of ksproxy, its standard output is collected, and it is not put in its own process group, because a child in its own group cannot read the terminal, and so Ctrl-C reaches it with ksproxy. `inherit` and `input` are not used then, it is stopped with a signal to the child alone, and the result gains `stdoutBuffer`, the bytes kept, as they are. One more is used only by `runSecretCommand` for a command run without the terminal: `keepStdout`, false by default, gives the result `stdoutBuffer` without `terminal` too; the child then runs as any other child without `terminal` (standard input /dev/null, standard error collected, its own process group), and nothing else changes. `onSpawn(pid)`, used only by `openMaster` for a saved ssh password, is called once right after the spawn with the pid of the child, so the pid is known before the child can ask anything; not when the spawn failed. Without them `run` behaves as before.
+Runs one program without a shell, with a timeout, a process-group kill, a grace period and output caps (`run`), and builds the small environment it gets (`minimalEnv`). Three options are used by the command engine: `signal`, an AbortSignal that kills the group at once, which `execTool` gives too, for the network listener and for `ksproxy mcp`, `stopAtLimit`, which kills the group as soon as a stream passes `maxBytes`, and `input`, for a client that reads its statement on standard input: a string written whole to a pipe that is then ended. Without `input` standard input is /dev/null, and with `inherit` it is the terminal and `input` is not used. The write never holds up the call: the time limit, the output limit and the signal kill the group as before, and the write error that follows (`EPIPE`) is ignored, as it is when the child exits without reading all of its input; the result is then the exit code and output of the child. One is used only by `execTool`: `tailBytes`, the last bytes of each stream that `run` keeps in a ring (`lastBytes`), whatever `maxBytes` kept, as `stdoutTail` and `stderrTail`; it is 0 by default, and the two fields are then null. `cutOff` is true when the grace period after the exit ended with a stream still open, a child of the program still writing: the streams were destroyed there and did not end on their own, so `execTool` and the brokered command kinds (through `runClient`) drop a path that this cut. One is used only by `runSecretCommand`: `terminal`, for a credential command that may ask a question on the terminal. Its standard input and standard error are those of ksproxy, its standard output is collected, and it is not put in its own process group, because a child in its own group cannot read the terminal, and so Ctrl-C reaches it with ksproxy. `inherit` and `input` are not used then, it is stopped with a signal to the child alone, and the result gains `stdoutBuffer`, the bytes kept, as they are. One more is used only by `runSecretCommand` for a command run without the terminal: `keepStdout`, false by default, gives the result `stdoutBuffer` without `terminal` too; the child then runs as any other child without `terminal` (standard input /dev/null, standard error collected, its own process group), and nothing else changes. `onSpawn(pid)`, used only by `openMaster` for a saved ssh password, is called once right after the spawn with the pid of the child, so the pid is known before the child can ask anything; not when the spawn failed. Without them `run` behaves as before.
 
 ### run
 
@@ -8762,25 +8763,54 @@ flowchart TD
 
 ## src/mcp.js
 
-The stdio MCP server: `serve` reads JSON-RPC lines and writes answers, `handleMessage` answers one message, `inventoryForTools` reads the inventory for the tool listing, `listedTools` gives the list of `tools/list` (the fixed tools, then the tools of the live session when `mayHaveMcp` says the inventory may have them: it holds an `mcp` target or cannot be read), `instructionsFor` gives the instructions of `initialize`, `oneProject` is the backend of one project, which puts these and `callTool` together, and `SERVER_INFO` gives the name ksproxy and the package version. On stdio only, `serve` declares `tools.listChanged` when `watchesTools` says so and keeps a `listWatch`, which checks every `LIST_POLL_MS` (2000 ms) whether the tool list changed and then writes `notifications/tools/list_changed` (diagram 6.4); `answerOnStdio` connects the two. `listWatch` asks about the list through a source, `oneList` for the project of the env. `handleMessage` takes an origin, `{ from, client }`, and a signal, the AbortSignal of the listener, for a message that came through the network listener of `src/listen.js`, and passes both on to `callTool`: the origin goes into the audit entries of the call, and an abort of the signal, at the close of the listener, kills the program the call runs. `serveAll` of `src/mcp-all.js`, the loop of `ksproxy mcp --all-projects`, gives a signal too, and no origin. `serve` gives neither. The env of `ksproxy mcp --project NAME` carries the project, so `inventoryForTools`, `instructionsFor` and `callTool` all use that project's files and texts.
+The stdio MCP server: `serve` reads JSON-RPC lines and writes answers, `handleMessage` answers one message, `inventoryForTools` reads the inventory for the tool listing, `listedTools` gives the list of `tools/list` (the fixed tools, then the tools of the live session when `mayHaveMcp` says the inventory may have them: it holds an `mcp` target or cannot be read), `instructionsFor` gives the instructions of `initialize`, `oneProject` is the backend of one project, which puts these and `callTool` together, and `SERVER_INFO` gives the name ksproxy and the package version. On stdio only, `serve` declares `tools.listChanged` when `watchesTools` says so and keeps a `listWatch`, which checks every `LIST_POLL_MS` (2000 ms) whether the tool list changed and then writes `notifications/tools/list_changed` (diagram 6.4); `answerOnStdio` connects the two. `listWatch` asks about the list through a source, `oneList` for the project of the env. `handleMessage` takes an origin, `{ from, client }`, and a signal, the AbortSignal of the listener, for a message that came through the network listener of `src/listen.js`, and passes both on to `callTool`: the origin goes into the audit entries of the call, and an abort of the signal, at the close of the listener, kills the program the call runs. `serve`, and `serveAll` of `src/mcp-all.js`, the loop of `ksproxy mcp --all-projects`, give a signal too, and no origin: that of `stopSwitch`, which holds what stops both before their input ends, a signal or a client that is gone. `stdioCall` gives the options of a call of both, and `loopPass` says when a failed write is known. The env of `ksproxy mcp --project NAME` carries the project, so `inventoryForTools`, `instructionsFor` and `callTool` all use that project's files and texts.
 
 ### serve
 
+`serve` answers one message, then takes the next one. `signals` is what gives the signals, the process unless a test gives another emitter.
+
 ```mermaid
 flowchart TD
-    S1["serve of input, output, env, and pollMs, LIST_POLL_MS unless a test lowers it"] --> S0["listWatch of env, writing to output"]
-    S0 --> S2{"next line, or the input ended?"}
-    S2 -->|"ended"| S9["OK: stop of the watch clears its timer, then resolve. A failed input stops it too"]
-    S2 -->|"a line"| S3{"blank?"}
+    S1["serve of input, output, env, signals, and pollMs, LIST_POLL_MS unless a test lowers it"] --> S0["stopSwitch, below: a stop closes the reader of the lines, a second signal ends the server at once.<br/>listWatch of env, and the backend oneProject of env, whose call gets the options of stdioCall.<br/>An error of the input is clientGone too"]
+    S0 --> S2{"next line, or the reader ended or was closed?"}
+    S2 -->|"ended"| S9{"the server stops, or the output took every write?"}
+    S9 -->|"no"| S10["wait: a write that is taken, or that fails, asks again"]
+    S10 --> S9
+    S9 -->|"yes"| S11["OK: stop of the watch, release of stopper, and the code: 0, or that of the stop"]
+    S2 -->|"a line"| SA{"the server stops already?"}
+    SA -->|"yes"| S9
+    SA -->|"no"| S3{"blank?"}
     S3 -->|"yes"| S2
     S3 -->|"no"| S4{"JSON.parse works?"}
     S4 -->|"no"| S5["error -32700 Parse error, id null"]
-    S4 -->|"yes"| S6["answerOnStdio, below"]
+    S4 -->|"yes"| S6["answerOnStdio, below, with the backend and the signal of stopper"]
     S6 --> S7{"answer is null?"}
     S7 -->|"yes"| S2
-    S7 -->|"no"| S8["write the answer as one JSON line"]
+    S7 -->|"no"| S8["write the answer as one JSON line, in one write, unless the server stops already.<br/>A write that fails is clientGone"]
     S5 --> S8
-    S8 --> S2
+    S8 --> SB["loopPass, below: a client that is gone has said so before the next call starts"]
+    SB --> S2
+```
+
+At a stop a program that the running call started here is killed by the signal, and the waits for `ksproxy start` end. The server ends once that call has ended, so its end is in the audit log; its answer is not written. No listener is left, and the input may still be open, so the caller ends the process. When only the input ends, every call that was read is carried out and answered.
+
+### stopSwitch and stdioCall
+
+`STOP_SIGNALS` holds the signals that stop a server on stdio: `SIGTERM`, `SIGINT` and `SIGHUP`. `serve` and `serveAll` of `src/mcp-all.js` make one `stopSwitch` each.
+
+```mermaid
+flowchart TD
+    W1["stopSwitch of signals, output, onStop and onSecondSignal: listen for each of STOP_SIGNALS and for an error of the output"] --> W2["gives signal, code, clientGone and release"]
+    G1["clientGone: the output or the input failed"] --> G2{"the server stops already?"}
+    G2 -->|"no"| P1["stop with 0"]
+    G2 -->|"yes"| P0["nothing: the code of the first stop stays"]
+    S1["a signal of STOP_SIGNALS"] --> S2{"the first one?"}
+    S2 -->|"yes, also after the client is gone"| P2["stop with 128 and the number of the signal: 143, 130 or 129"]
+    S2 -->|"no"| F2["onSecondSignal: nothing is waited for any more"]
+    P1 --> P3["stop: keep the code, abort signal, then onStop"]
+    P2 --> P3
+    R1["release"] --> R2["take away the error listener of the output and each signal handler"]
+    C1["stdioCall of the options of a call"] --> C2["those options, with leave, the same signal, which ends the waits for ksproxy start,<br/>and watchSession true: see callTool in the src/tools.js section"]
 ```
 
 ### handleMessage
@@ -8789,7 +8819,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    H1["handleMessage of message, env, origin and signal, neither from serve, listChanged, only from serve and serveAll,<br/>and backend, oneProject of env by default"] --> H2{"an object with no method and a result or error field?"}
+    H1["handleMessage of message, env, origin and signal, the origin only from the listener, listChanged, only from serve and serveAll,<br/>and backend, oneProject of env by default"] --> H2{"an object with no method and a result or error field?"}
     H2 -->|"yes"| N1["OK: null"]
     H2 -->|"no"| H3{"an object, jsonrpc 2.0, method a string?"}
     H3 -->|"no"| E1["error -32600 Invalid Request, id when a string or finite number, else null"]
@@ -8813,6 +8843,24 @@ flowchart TD
     H6 -->|"a handler throws"| E5["error -32603 Internal error: MESSAGE"]
 ```
 
+### loopPass: when a failed write is known
+
+A call must not start for a client that is gone, and that is known only once the write of an answer has failed. So `serve` takes the next message, and `serveAll` ends the turn of a call, one `loopPass` after the write: two `setImmediate`, one behind the other.
+
+```mermaid
+flowchart TD
+    P1["an answer is written in a pipe or a socket whose reader is gone"] --> P2{"the output still holds data that nobody read?"}
+    P2 -->|"no"| P3["the write is tried at once and fails: the error comes before any setImmediate"]
+    P2 -->|"yes"| P4["the write waits behind that data, and the error comes when the loop polls the output again"]
+    P4 --> P5["the first setImmediate can run before that poll, the one behind it runs after it"]
+    P3 --> P6["clientGone: in serveAll the stop drops every call that waits, serve takes no more message"]
+    P5 --> P6
+    P6 --> P7["only then the pass ends"]
+    Q1["the reader is there, and only reads late"] --> Q2["no error: the pass ends, so a client that reads late does not hold up the calls"]
+```
+
+The stdout of a process is one of these, or a file or a terminal, which Node writes at once, so that an error comes before any `setImmediate` too. Two cases stay, as nothing tells the process: a client on the other side of a network connection, and on macOS a named pipe that still holds data. Behind a network connection such a call is stopped as soon as a write fails. On that named pipe no write fails: the calls run to their end or time limit, and the server ends at a signal.
+
 ### oneProject
 
 This diagram shows the backend of one project, the one of the env. `allProjects`, in the `src/all-projects.js` section, has `instructions` and `tools` for every running project, and `serveAll` of `src/mcp-all.js` adds `call`. With another backend `handleMessage` does not use its env.
@@ -8830,7 +8878,7 @@ This diagram shows what `serve`, and `serveAll` of `src/mcp-all.js`, add to `han
 
 ```mermaid
 flowchart TD
-    A1["answerOnStdio of a parsed message, env, the watch, pollMs, and more options for handleMessage:<br/>none from serve, the backend and the signal from serveAll"] --> A2{"method initialize?"}
+    A1["answerOnStdio of a parsed message, env, the watch, pollMs, and more options for handleMessage:<br/>the backend and the signal from serve and serveAll"] --> A2{"method initialize?"}
     A2 -->|"yes"| A3["listChanged is declare of the watch"]
     A2 -->|"no"| A4["listChanged false"]
     A3 --> A5["handleMessage with the options and listChanged"]
@@ -8908,7 +8956,7 @@ flowchart TD
 
 ## src/mcp-all.js
 
-The loop of `ksproxy mcp --all-projects`: `serveAll` reads JSON-RPC lines from the input and answers them through `allProjects` of `src/all-projects.js`, and gives the exit code. `serve` of `src/mcp.js` answers one message after the other; here only the calls of the same project wait for each other (`callQueues`), so a long call of one project holds up no other project. So at most one call for each project runs. The calls of `list_targets` have a queue of their own, `LISTS`: they wait for each other, for no call of a project, and no call waits for them. Each one asks for the state of every target, which costs a connection to `ksproxy start` or a program for each, and `start` takes 64 connections at once (`MAX_CONNECTIONS`): several at the same time would leave none for a call, which is then refused. `STOP_SIGNALS` holds the signals that stop the server: `SIGTERM`, `SIGINT` and `SIGHUP`. `signals` is what gives them, the process unless a test gives another emitter. The environment is `withProject` of the given one and null, so a project that it names chooses nothing.
+The loop of `ksproxy mcp --all-projects`: `serveAll` reads JSON-RPC lines from the input and answers them through `allProjects` of `src/all-projects.js`, and gives the exit code. `serve` of `src/mcp.js` answers one message after the other; here only the calls of the same project wait for each other (`callQueues`), so a long call of one project holds up no other project. So at most one call for each project runs. The calls of `list_targets` have a queue of their own, `LISTS`: they wait for each other, for no call of a project, and no call waits for them. Each one asks for the state of every target, which costs a connection to `ksproxy start` or a program for each, and `start` takes 64 connections at once (`MAX_CONNECTIONS`): several at the same time would leave none for a call, which is then refused. `stopSwitch` of `src/mcp.js` stops the server at `SIGTERM`, `SIGINT` and `SIGHUP`, and when the client is gone. `signals` is what gives the signals, the process unless a test gives another emitter. The environment is `withProject` of the given one and null, so a project that it names chooses nothing.
 
 ### onLine: one line of the input
 
@@ -8953,24 +9001,6 @@ flowchart TD
     T11 --> T12
 ```
 
-### loopPass: when a failed write is known
-
-A call must not start for a client that is gone, and that is known only once the write of an answer has failed. So a turn ends one `loopPass` after the write: two `setImmediate`, one behind the other.
-
-```mermaid
-flowchart TD
-    P1["an answer is written in a pipe or a socket whose reader is gone"] --> P2{"the output still holds data that nobody read?"}
-    P2 -->|"no"| P3["the write is tried at once and fails: the error comes before any setImmediate"]
-    P2 -->|"yes"| P4["the write waits behind that data, and the error comes when the loop polls the output again"]
-    P4 --> P5["the first setImmediate can run before that poll, the one behind it runs after it"]
-    P3 --> P6["clientGone: the stop drops every call that waits"]
-    P5 --> P6
-    P6 --> P7["only then the turn ends, and the queue is empty"]
-    Q1["the reader is there, and only reads late"] --> Q2["no error: the turn ends after the pass, so a client that reads late does not hold up its project"]
-```
-
-The stdout of a process is one of these, or a file or a terminal, which Node writes at once, so that an error comes before any `setImmediate` too. Two cases stay, as nothing tells the process: a client on the other side of a network connection, and on macOS a named pipe that still holds data. Behind a network connection such a call is stopped as soon as a write fails. On that named pipe no write fails: the calls run to their end or time limit, and the server ends at a signal, as `serve` does.
-
 ### callQueues
 
 ```mermaid
@@ -8994,7 +9024,7 @@ This diagram shows how the server ends. `check` is asked after each message, aft
 
 ```mermaid
 flowchart TD
-    Z1["serveAll: listen for each of STOP_SIGNALS on signals, for an error of the output, and for line, error and close of a readline reader of the input"] --> I1
+    Z1["serveAll: stopSwitch, in the src/mcp.js section, which listens for the signals and for an error of the output,<br/>and listen for line, error and close of a readline reader of the input"] --> I1
     Z1 --> G1
     Z1 --> S1
     W1["write of one line, in one write of the output"] --> W2{"the server stops already?"}
@@ -9008,7 +9038,7 @@ flowchart TD
     S1["a signal of STOP_SIGNALS"] --> S2{"the first one?"}
     S2 -->|"yes, also after the client is gone"| P2["stop with 128 and the number of the signal: 143, 130 or 129"]
     S2 -->|"no"| F2
-    P1 --> P3["stop: drop every call that waits, abort stopper, read no line any more"]
+    P1 --> P3["stop: abort stopper, then drop every call that waits and read no line any more"]
     P2 --> P3
     P3 --> C1{"check: no message is open, and the server stops, or the input ended and the output took every write?"}
     I1["the input ends"] --> C1
@@ -9020,7 +9050,7 @@ What a stop does to a call that runs, by where it runs:
 
 | The call | What happens |
 | --- | --- |
-| `ssh_exec`, `kubectl`, `local_exec` | `signal` kills the process group at once (`run` in the `src/exec.js` section), and `execTool` writes the end entry, with the exit code null, before the server ends |
+| `ssh_exec`, `kubectl`, `local_exec`, also in `serve` | `signal` kills the process group at once (`run` in the `src/exec.js` section), and `execTool` writes the end entry, with the exit code null, before the server ends |
 | the same, while the reviewer is asked | `leave` ends the wait: the call is refused with the short reason `review not available`, and nothing runs |
 | a brokered call that `start` was told to run | `leave` ends the wait. `start` goes on with the call, within its time limit, and writes its end entry; the answer is dropped, see `askCall` |
 | a brokered call that `start` was not told to run yet | `leave` ends the wait: the call never runs, and this side audits it with the short reason `session did not answer` |
@@ -13408,7 +13438,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of mcp with --all-projects, leave: undefined, or the AbortSignal<br/>that ends the waits for start, and view: plainView of env unless one is given"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
+    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of ksproxy mcp, watchSession: true for ksproxy mcp, leave: undefined, or the AbortSignal<br/>that ends the waits for start, and view: plainView of env unless one is given"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
     C2 -->|"no"| C3["callDirect with the view, below: a tool of the live session, else unknown tool: NAME, isError"]
     C2 -->|"yes"| C4["liveSession of the session folder"]
     C4 --> C5{"none, or targets not a list?"}
@@ -13418,7 +13448,7 @@ flowchart TD
     C8 --> C9["OK: JSON with startedAt and each target's kind, name, description, state from targetState, allow, block when<br/>it is a list that is not empty, review true for a reviewed target, outputLimit N KiB per stream when outputKiB of the target is not 256,<br/>and listFieldsOf: what listFields of its kind adds, when the kind has it, today tools of an mcp target. isError false"]
     C7 -->|"no"| C10{"isPlainObject: args an object, not null and not an array?"}
     C10 -->|"no"| C11["invalid arguments: expected an object, isError"]
-    C10 -->|"yes"| C12["execTool with the origin, the signal, leave and the view, next diagrams"]
+    C10 -->|"yes"| C12["execTool with the origin, the signal, leave, watchSession and the view, next diagrams"]
     C1 -->|"anything throws"| C13["internal error: MESSAGE, isError"]
 ```
 
@@ -13609,14 +13639,32 @@ flowchart TD
 flowchart TD
     Y0["visibleLimit of the target as session.json has it: outputKiB times 1024, 262144 by default, at most 4 MiB"] --> Y1["command of the kind, with the target, the decision and dir, env, session and the input,<br/>gives program, args and options, drawn in the kind sections"]
     Y1 --> YS["auditStart: a new callId on the entry of the call, then the call_start entry, see auditStart and allowedFields"]
-    YS --> Y5["run program and args with the timeout in ms, at most the read limit,<br/>readLimit of the visible limit and no hidden texts, the visible limit plus 32768, bytes kept per stream, the last END_RING bytes of each stream, 53248, the kind's options,<br/>and the signal when given: its abort kills the process group at once, the result is audited as any other"]
-    Y5 --> Y6["audit: the entry of the call, with from and client when there is an origin, ruleAt and rulesVersion, and the callId, allowedFields: decision allowed, review certainty and reason when reviewed,<br/>then exitCode, httpStatus (only when the result of an HTTP engine has a whole number from 100 to 599), timedOut, spawnError, durationMs, stdoutBytes, stderrBytes. A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
+    YS --> YW{"watchSession?"}
+    YW -->|"yes"| YL["sessionLook of the session folder and the session, below: its signal is one more that kills the program.<br/>Stopped once run has ended"]
+    YW -->|"no"| Y5
+    YL --> Y5["run program and args with the timeout in ms, at most the read limit,<br/>readLimit of the visible limit and no hidden texts, the visible limit plus 32768, bytes kept per stream, the last END_RING bytes of each stream, 53248, the kind's options,<br/>and the signal when given: its abort kills the process group at once, the result is audited as any other"]
+    Y5 --> YG{"the look aborted, and the signal given did not?"}
+    YG -->|"yes"| YR["REFUSED (word name): the session stopped during the call, audited with the callId of the call_start,<br/>decision refused, short session stopped, isError true"]
+    YG -->|"no"| Y6["audit: the entry of the call, with from and client when there is an origin, ruleAt and rulesVersion, and the callId, allowedFields: decision allowed, review certainty and reason when reviewed,<br/>then exitCode, httpStatus (only when the result of an HTTP engine has a whole number from 100 to 599), timedOut, spawnError, durationMs, stdoutBytes, stderrBytes. A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
     Y6 --> Y7["fitStreams with fitOf: no secret values, counted, ended unless timed out, cut off by the grace or the signal aborted:<br/>fitCounted on stdout and stderr, scrubOutput, drop the end of a stream that reached the read limit, cut to the visible limit"]
     Y7 -->|"the hiding or the scrub throws, after the audit"| YF["outputFailed: the first line of formatResult with no output and no cut line, then the output could not be shown, isError true"]
     Y7 --> Y8["streamsText within the visible limit: could not start, or timed out after N s, or exit code N, then a cut line for each cut stream<br/>and the hint of the kind, then a stdout and a stderr section when not empty. See The cut line, the end part and the hint"]
     Y8 --> Y9{"timed out, spawn error, or exit code not 0?"}
     Y9 -->|"yes"| O1["OK: the text, isError true"]
     Y9 -->|"no"| O2["OK: the text, isError false"]
+```
+
+### sessionLook
+
+Only for a call of `ksproxy mcp`, which is not inside the session: a program that it runs, of `ssh_exec`, `kubectl` or `local_exec`, ends when `ksproxy start` does. A brokered call runs inside `start`, and a call of the network listener runs in the process of the session, so neither needs it.
+
+```mermaid
+flowchart TD
+    K1["sessionLook of the session folder and the session of the call"] --> K2["a timer each SESSION_LOOK_MS, 1000 ms, unref, so it never keeps the process alive.<br/>Gives its signal, and stop, which clears the timer"]
+    K2 --> K3["liveSession with a check of pidAlive alone: signal 0, no ps"]
+    K3 --> K4{"a session, with the same pid, processStartedAt and startedAt?"}
+    K4 -->|"yes"| K5["nothing: also when the file was written again for the same session"]
+    K4 -->|"no: stopped, its process ended, or another session began"| K6["abort the signal, STOPPED_DURING is the reason of the refusal"]
 ```
 
 ### auditStart and allowedFields

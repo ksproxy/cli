@@ -117,6 +117,10 @@ if (argv.includes('proxy') && unixArg !== undefined) {
 } else if (argv.includes('--print-env')) {
   process.stdout.write(`ENV=${JSON.stringify(Object.keys(process.env).sort())}\nKUBERC=${process.env.KUBERC ?? 'unset'}\n`);
   process.exit(0);
+} else if (process.env.KSPROXY_FAKE_KUBECTL_PID_LOG) {
+  // A call that lasts: it writes its pid to the file named, for a test that ends it, and ends by itself after 10 s.
+  fs.appendFileSync(process.env.KSPROXY_FAKE_KUBECTL_PID_LOG, `${process.pid}\n`);
+  setTimeout(() => process.exit(0), 10000);
 } else {
   process.stdout.write(JSON.stringify(argv));
   process.exit(Number(process.env.KSPROXY_FAKE_KUBECTL_EXIT ?? 0));
