@@ -49,7 +49,11 @@ for (const [m, lines] of [...modules].sort()) {
   for (const line of lines) {
     const { f, a, r, e } = JSON.parse(line);
     let got;
-    try { got = { r: enc(module[f](...dec(a))) }; } catch (err) { got = { e: errorOf(err) }; }
+    // "default.decide" is a method: it is called on the object that holds it.
+    const names = f.split('.');
+    const last = names.pop();
+    const holder = names.reduce((object, key) => object[key], module);
+    try { got = { r: enc(holder[last](...dec(a))) }; } catch (err) { got = { e: errorOf(err) }; }
     const same = JSON.stringify(got) === JSON.stringify(e === undefined ? { r } : { e });
     if (same) keep.push(line);
     entry(m, f)[same ? 'kept' : 'dropped'] += 1;

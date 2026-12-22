@@ -1,5 +1,6 @@
 // Records what each exported function of src/ gets and gives while the tests call it: one line of JSON for each call,
-// in REC_OUT. Calls inside src/ are not recorded. Loaded with --import; the tests run as before.
+// in REC_OUT. Calls inside src/ are not recorded, but for the methods of the default export of each kind, which are
+// recorded from everywhere, as "default.decide". Loaded with --import; the tests run as before.
 import { registerHooks } from 'node:module';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -62,7 +63,27 @@ function recorded(m, f, fn) {
   });
 }
 
-globalThis.ksproxyRecord = { enc, errorOf, recorded };
+const unwrapped = new WeakMap(); // a recorded method -> the function of src/
+
+// Puts the recorded function in the place of each method, on the object itself, so that the default export, KINDS and
+// kindByKey stay one object. A method that another kind has recorded already is recorded under its own name.
+function patch(m, object, name = 'default') {
+  for (const [key, { value, writable, get, set }] of Object.entries(Object.getOwnPropertyDescriptors(object))) {
+    if (get || set) throw new Error(`cannot record ${m} ${name}.${key}: an accessor`);
+    if (typeof value === 'function') {
+      const fn = unwrapped.get(value) ?? value;
+      const wrapped = recorded(m, `${name}.${key}`, fn);
+      if (wrapped === fn) continue;
+      if (!writable || Object.isFrozen(object)) throw new Error(`cannot record ${m} ${name}.${key}: it is frozen`);
+      unwrapped.set(wrapped, fn);
+      object[key] = wrapped;
+    } else if (value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+      patch(m, value, `${name}.${key}`);
+    }
+  }
+}
+
+globalThis.ksproxyRecord = { enc, errorOf, recorded, patch };
 process.on('exit', flush);
 
 if (process.env.REC_TREE) registerHooks({
@@ -73,6 +94,14 @@ if (process.env.REC_TREE) registerHooks({
     return own && !from.startsWith(SRC) ? { ...found, url: `${found.url}?rec` } : found;
   },
   load(url, context, next) {
+    // The module of a kind patches its own default export when it has run, also when only src/ imports it.
+    const kind = url.startsWith(SRC) ? /^kinds\/[^/]+\/index\.js$/.exec(url.slice(SRC.length))?.[0] : undefined;
+    if (kind !== undefined) {
+      const found = next(url, context);
+      const self = `import * as ksproxySelf from ${JSON.stringify(url)};`;
+      const call = `globalThis.ksproxyRecord.patch(${JSON.stringify(kind)}, ksproxySelf.default);`;
+      return { ...found, source: `${found.source}\n${self}\n${call}\n`, shortCircuit: true };
+    }
     if (!url.endsWith('?rec')) return next(url, context);
     const real = url.slice(0, -4);
     const text = fs.readFileSync(new URL(real), 'utf8');
