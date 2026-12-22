@@ -1,5 +1,6 @@
 use super::*;
 use crate::answers;
+use crate::http::request::RequestOptions;
 use serde_json::{Value, json};
 
 const MODULE: &str = "kinds.engines.http";
@@ -11,21 +12,27 @@ fn split_json(split: Option<Split>) -> Value {
     )
 }
 
+fn options(given: Option<&Value>) -> RequestOptions {
+    RequestOptions {
+        vhost_segment: given.is_some_and(|o| o["vhostSegment"] == true),
+    }
+}
+
 #[test]
 fn split_rule_and_rule_problem_answer_as_node() {
     answers::check(MODULE, "splitRule", |a| {
-        let vhost = a.get(1).is_some_and(|o| o["vhostSegment"] == true);
-        Ok(split_json(split_rule(a[0].as_str().ok_or("no rule")?, vhost)))
+        let options = options(a.get(1));
+        Ok(split_json(split_rule(a[0].as_str().ok_or("no rule")?, options)))
     });
     answers::check(MODULE, "ruleProblem", |a| {
         let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
-        let vhost = a.get(2).is_some_and(|o| o["vhostSegment"] == true);
-        Ok(rule_problem(&text(&a[0]), &text(&a[1]), vhost).map_or(Value::Null, Value::from))
+        let options = options(a.get(2));
+        Ok(rule_problem(&text(&a[0]), &text(&a[1]), options).map_or(Value::Null, Value::from))
     });
 }
 
 fn split(rule: &str) -> Option<Split> {
-    split_rule(rule, false)
+    split_rule(rule, RequestOptions::default())
 }
 
 fn owned(list: &[&str]) -> Vec<String> {
@@ -88,7 +95,7 @@ fn a_rule_is_split_the_way_a_request_is() {
         assert_eq!(split(rule), None, "{rule}");
     }
     assert_eq!(
-        split_rule("GET /api/%2f", true),
+        split_rule("GET /api/%2f", RequestOptions { vhost_segment: true }),
         parts(&["GET", "/api", "/%2F"], false, &[], &[])
     );
 }
@@ -121,10 +128,14 @@ fn a_bad_rule_says_what_is_wrong_with_it() {
             Some("the method CONNECT cannot be sent: it asks for a tunnel, and ksproxy sends one request and reads its reply".into()),
         ),
     ] {
-        assert_eq!(rule_problem(rule, form, false), want, "{rule}");
+        assert_eq!(rule_problem(rule, form, RequestOptions::default()), want, "{rule}");
     }
     let long = format!("GET /x +query:{}", "q".repeat(257));
-    assert!(rule_problem(&long, form, false).unwrap().starts_with("\"+query:qqq"));
+    assert!(
+        rule_problem(&long, form, RequestOptions::default())
+            .unwrap()
+            .starts_with("\"+query:qqq")
+    );
 }
 
 #[test]
