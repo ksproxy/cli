@@ -595,6 +595,6 @@ It also blocks every read of the table (`select * from orders`). It does not see
 <details>
 <summary>Quoted names and letter case</summary>
 
-A quoted name keeps its letter case, so it does not see `` `Orders` `` (`mysql`), or `[Orders]` and `"Orders"` (`sqlite`), which a server where the letter case of a table name does not count reads as the same table. `regex(.*(?i:orders).*)` sees the name in any letter case.
+A quoted name keeps its letter case, so it does not see `` `Orders` `` (`mysql`), or `[Orders]` and `"Orders"` (`sqlite`), which a server where the letter case of a table name does not count reads as the same table. `regex(.*[Oo][Rr][Dd][Ee][Rr][Ss].*)` sees the name in any letter case.
 
 </details>

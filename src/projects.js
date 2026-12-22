@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { withCaseGroups } from './allowlist.js';
 import { isObject } from './checks.js';
 import {
   credentialFiles, credentialVariables, loadInventory, routeKeyFiles, validateInventory,
@@ -136,12 +137,13 @@ function readOthers(env, stopAtFirst) {
 // reads it, then the others, each checked as loadInventory checks it. inventories is what otherInventories gave for env;
 // when it stopped at a file that cannot be read, every other file is read again with readableInventories. A file that
 // cannot be read, is not JSON, has a key twice or is not a valid inventory names none, and the files after it are still
-// read. A credential command and a keychain program never get any of these variables, of this project or of another one.
+// read. A rule that only this Node.js cannot match right (caseGroupProblem) does not make a file one of these. A
+// credential command and a keychain program never get any of these variables, of this project or of another one.
 export function everyCredential(env, inventories = otherInventories(env)) {
   const readable = inventories.unreadable === null ? inventories.others : readableInventories(env);
   const namesOf = (read) => {
     try {
-      return credentialVariables(read());
+      return credentialVariables(withCaseGroups(read));
     } catch {
       return [];
     }

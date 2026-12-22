@@ -137,7 +137,7 @@ test('blockRefusal: in a regex block rule a dot also matches a line break, and t
   assert.equal(blockRefusal(['a\n'.repeat(600)], [kube]).reason, `blocked for this target: the command is longer than 1000 characters, so the rule block[0] ${kube} counts as matching`);
 });
 
-test('blockRefusal: a regex rule that cannot be tried, which a checked list never holds, counts as matching', () => {
+test('blockRefusal: a regex rule that cannot be tried counts as matching', () => {
   assert.deepEqual(
     blockRefusal(['x'], ['put', 'regex(()']),
     blocked('blocked for this target: the rule block[1] regex(() cannot be tried, so it counts as matching'),

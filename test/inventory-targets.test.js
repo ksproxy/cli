@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { caseGroupProblem, withCaseGroups } from '../src/allowlist.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -657,6 +658,19 @@ test('everyCredential names the variables of another project in both forms; a fi
     writeText(w, 'bad', text);
     assert.deepEqual(everyCredential(withProject(w.env, 'shop')), ['ORDERS_URI', ...names], text.slice(0, 80));
   }
+});
+
+test('everyCredential names the variables of a project whose rule has a group with the flag i, on every Node.js', async () => {
+  const w = await world();
+  const before = caseGroupProblem('(?i:x)');
+  const ssh = [{ name: 'web1', host: 'web1.example.com', allow: ['df -h'], block: ['regex(.*(?i:drop|[d]elete).*)'] }];
+  writeInventory(w, 'shop', { targets: { mongodb: [{ name: 'orders', uriEnv: 'ORDERS_URI', database: 'shop' }] } });
+  writeInventory(w, 'ops', { targets: { ssh, mongodb: [{ name: 'bills', uriEnv: 'BILLS_URI', database: 'ops' }] } });
+  assert.deepEqual(everyCredential(withProject(w.env, 'shop')), ['ORDERS_URI', 'BILLS_URI']);
+  assert.deepEqual(everyCredential(withProject(w.env, 'ops')), ['BILLS_URI', 'ORDERS_URI']);
+  // Only that reading lets the group through, also when it throws.
+  assert.throws(() => withCaseGroups(() => { throw new Error('x'); }), { message: 'x' });
+  assert.equal(caseGroupProblem('(?i:x)'), before);
 });
 
 test('a command of "secrets" gets no credential variable of another project whose file has the new form', async () => {

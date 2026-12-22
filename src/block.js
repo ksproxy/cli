@@ -21,7 +21,8 @@ function refusal(reason) {
 }
 
 // The regex rule as a block rule is tried: its pattern inside the group DOT_ALL_OPEN, so that a dot also matches a line
-// break; null when that does not compile, which a rule that validateRule accepted never gives.
+// break; null when that is no valid rule, which a rule that validateRule accepted gives only on another Node.js than the
+// one that accepted it (caseGroupProblem).
 function dotAll(rule) {
   const tried = `regex(${DOT_ALL_OPEN}${regexSource(rule)}))`;
   try {

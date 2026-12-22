@@ -1,7 +1,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import redisKind from '../src/kinds/redis/index.js';
-import { matchRule } from '../src/allowlist.js';
+import { matchRule, withCaseGroups } from '../src/allowlist.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { regexRuleCase, regexRuleWord } from '../src/kinds/redis/words.js';
 import { reviewRoute } from '../src/tools.js';
@@ -116,7 +116,10 @@ test('a regex block rule sees the command in capitals: small letters in its plai
   assert.equal(decide('get user:1', { allow: [rule] }).allowed, false);
   isBlocked(decide('get user:1', { block: ['regex(GET .*)'] }), blockedText(0, 'regex(GET .*)'));
   isBlocked(decide('GET user:1', { block: ['regex([Gg][Ee][Tt] .*)'] }), blockedText(0, 'regex([Gg][Ee][Tt] .*)'));
-  isBlocked(decide('GET user:1', { block: ['regex((?i:get) .*)'] }), blockedText(0, 'regex((?i:get) .*)'));
+  // Node.js 24 refuses this rule (caseGroupProblem), so its match is tested with that check off.
+  const anyCase = (command) => withCaseGroups(() => decide(command, { allow: 'any', block: ['regex((?i:get) .*)'] }));
+  isBlocked(anyCase('GET user:1'), blockedText(0, 'regex((?i:get) .*)'));
+  assert.equal(anyCase('TTL user:1').allowed, true);
   // A word after the command is as written, so small letters there are fine.
   isBlocked(decide('GET user:1', { block: ['regex(GET user:[0-9]+)'] }), blockedText(0, 'regex(GET user:[0-9]+)'));
   const warn = (block) => redisKind.ruleWarnings(target({ allow: ['GET *'], block }));
@@ -152,7 +155,7 @@ test('a regex block rule sees the command in capitals: small letters in its plai
   for (const word of common) assert.deepEqual(warn([`regex(.*${word}.*)`]), [WORD_WARNING(0, word)], word);
   for (const word of ['strlen', 'persist', 'lindex']) assert.deepEqual(warn([`regex(.*${word}.*)`]), [], word);
   // A flags group that turns on i covers the pattern, so the command name matches: no warning. (?-i: alone does not turn it on.
-  assert.equal(decide('FLUSHDB', { allow: 'any', block: ['regex(.*(?si:flushdb).*)'] }).blocked, true);
+  isBlocked(withCaseGroups(() => decide('FLUSHDB', { allow: 'any', block: ['regex(.*(?si:flushdb).*)'] })), blockedText(0, 'regex(.*(?si:flushdb).*)'));
   assert.deepEqual(warn(['regex(.*(?-i:flushdb).*)']), [WORD_WARNING(0, 'flushdb')]);
   assert.deepEqual(warn(['regex(.*(?s-i:flushdb).*)']), [WORD_WARNING(0, 'flushdb')]);
   assert.equal(regexRuleWord('GET *'), null);

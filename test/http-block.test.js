@@ -272,7 +272,7 @@ test('a regex block rule that looks for +key: or +query: is accepted and warned 
 
 test('a regex block rule that starts with a method in small letters, or a path word without its slash, is warned about only when that is sure', () => {
   for (const key of KEYS) {
-    const warn = (rule) => httpRuleWarnings(one(key, { allow: ['GET /x'], block: [rule] }), KINDS3[key].options);
+    const warn = (rule) => httpRuleWarnings({ ...one(key, { allow: ['GET /x'] }), block: [rule] }, KINDS3[key].options);
     for (const rule of ['regex(get /x)', 'regex(delete /api .*)', 'regex(DELETE api.*)', 'regex(Get .*)', 'regex(DELETE x.*)', 'regex(DELETE logs .*)', 'regex(GET _all)', 'regex(GET a+ .*)', 'regex(GET -x)',
       'regex(get)', 'regex(delete.*)', 'regex(Delete.*)', 'regex(^get .*)', 'regex(get|post)', 'regex((?:delete|put) .*)', 'regex((get) .*)', 'regex(^(?<m>delete) .*)',
       'regex(get|DELETE x)', 'regex(Ge+T .*)', 'regex( x.*)', 'regex(^ _all)']) {
@@ -539,7 +539,8 @@ const SLASH_WARNING = (n, piece, write) => `block[${n}]: this pattern writes "${
 const SPACES_WARNING = (n) => `block[${n}]: this pattern writes two spaces in a row, which never match: the words of a request are joined by single spaces`;
 const VHOST_WARNING = (n, written) => `block[${n}]: this pattern writes "${written}", which never matches: the reader gives the default virtual host as the word "/%2F", in capitals, and refuses every other encoded "/"`;
 const ENCODED_WARNING = (n, written) => `block[${n}]: this pattern writes "${written}", which never matches: the reader refuses an encoded "/" in a path`;
-const warnOne = (key, rule) => httpRuleWarnings(one(key, { allow: 'any', block: [rule] }), KINDS3[key].options);
+// The rule is put in after the inventory is read, which refuses a group such as (?i: on Node.js 24.
+const warnOne = (key, rule) => httpRuleWarnings({ ...one(key, { allow: 'any' }), block: [rule] }, KINDS3[key].options);
 
 // Every pattern that the tests below warn about, with its warning on each kind.
 const WARNED = (key) => {
@@ -566,7 +567,7 @@ const WARNED = (key) => {
 };
 // Patterns that do match a request, or are not judged: no warning.
 const SILENT = (key) => [
-  'regex(DELETE /api /users /.*)', 'regex(.*/admin.*)', 'regex(.* /_bulk)', 'regex((?i:delete) .*)', 'regex(GET /a[/]b)', 'regex(.*/api/?.*)',
+  'regex(DELETE /api /users /.*)', 'regex(.*/admin.*)', 'regex(.* /_bulk)', 'regex((?i:delete) .*)', 'regex([Dd](?:elete|ELETE) .*)', 'regex(GET /a[/]b)', 'regex(.*/api/?.*)',
   'regex(GET /api/*x)', 'regex(.*/api/{0}x.*)', 'regex(.*a/?.*)', 'regex(GET /x|.*a/b.*)', 'regex((?:GET /a/b)?GET .*)', 'regex(.*(?!a/b).*)', 'regex(.*(?=a/b).*)',
   'regex(.* ?  ?.*)', 'regex(.*[ ] .*)', 'regex(.*\\x20 .*)', 'regex(.*%2[fF].*)', 'regex((?i:.*%2f.*))', 'regex(.* .*|.*  .*)', 'regex(.*%2f.*|GET .*)',
   'regex(GET /a\\/?b)', 'regex(GET /@/x)', 'regex(.*%C3.*)', 'regex((?i:(?s:.*%2f.*)))', 'regex(GET /[^\\]x]/b)', ...(key === 'rabbitmq' ? ['regex(.*/%2F .*)'] : []),
@@ -583,9 +584,9 @@ test('a regex block rule that writes a "/" inside a segment, two spaces, or an e
   }
   // The matching patterns above do match.
   isBlocked(decideOf('http', { allow: 'any', block: ['regex(DELETE /api /users /.*)'] }, { method: 'DELETE', path: '/api/users/1' }), blockedText(0, 'regex(DELETE /api /users /.*)'));
-  isBlocked(decideOf('http', { allow: 'any', block: ['regex((?i:delete) .*)'] }, { method: 'DELETE', path: '/x' }), blockedText(0, 'regex((?i:delete) .*)'));
+  isBlocked(decideOf('http', { allow: 'any', block: ['regex([Dd](?:elete|ELETE) .*)'] }, { method: 'DELETE', path: '/x' }), blockedText(0, 'regex([Dd](?:elete|ELETE) .*)'));
   isBlocked(decideOf('elasticsearch', { allow: 'any', block: ['regex(.* /_bulk)'] }, { method: 'POST', path: '/_bulk' }), blockedText(0, 'regex(.* /_bulk)'));
-  isBlocked(decideOf('rabbitmq', { allow: 'any', block: ['regex((?i:.*%2f.*))'] }, { method: 'GET', path: '/api/queues/%2f' }), blockedText(0, 'regex((?i:.*%2f.*))'));
+  isBlocked(decideOf('rabbitmq', { allow: 'any', block: ['regex(.*%2[fF].*)'] }, { method: 'GET', path: '/api/queues/%2f' }), blockedText(0, 'regex(.*%2[fF].*)'));
 });
 
 // Requests of every form that the reader lets through, for the check that a warned pattern matches none.

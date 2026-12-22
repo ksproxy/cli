@@ -4,12 +4,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { withCaseGroups } from '../src/allowlist.js';
 import kubernetesKind from '../src/kinds/kubernetes/index.js';
 import {
   REJECT_PATHS, hardRefusalDetail, proxyArgs, rejectPaths,
 } from '../src/kinds/kubernetes/cluster.js';
 import { steady } from './steady.js';
 import { tempDir } from './temp.js';
+
+// A test whose rules hold a group such as (?i:, which Node.js 24 refuses: it tests the reading of the rule on every
+// Node.js, with that check off.
+const caseTest = (name, fn) => test(name, () => withCaseGroups(fn));
 
 const decide = (allow, args, extra = {}) => steady(() => kubernetesKind.decide({ manifestRoots: [], allow, ...extra }, args));
 const allowedBy = (allow, args, extra) => decide(allow, args, extra).allowed;
@@ -709,7 +714,7 @@ test('the plain pieces of the lock hold ":" and "@"', () => {
 // The rule of the lock and the gate: whenever the gate allows a command that needs a path under a rule, the lock has
 // the path open for that rule or the rule has a warning; whenever the lock opens a path for a rule, the gate allows
 // some command of that path under it.
-test('the lock and the gate agree, or the owner is told', () => {
+caseTest('the lock and the gate agree, or the owner is told', () => {
   const rules = [
     'regex(get secrets( -n \\S+)?)', 'regex(exec( -i)? web1 -- ls)', 'regex(attach( -i)? web1)', 'regex(port-forward( web1)? 8080)',
     'regex(create token( \\S+)?)', 'regex(get secrets( -n x)?|get secrets.*)', 'regex(get (secrets)( -n x)?)',
@@ -755,7 +760,7 @@ test('the lock and the gate agree, or the owner is told', () => {
   assert.ok(allowed > 40 && open > 20, `${allowed} allowed, ${open} open`);
 });
 
-test('the lock reads a word in a group with flags or a name, as the gate names it', () => {
+caseTest('the lock reads a word in a group with flags or a name, as the gate names it', () => {
   for (const [rule, args, key] of [
     ['regex((?i:exec) web1)', ['exec', 'web1'], 'exec'],
     ['regex((?-i:exec) web1)', ['exec', 'web1'], 'exec'],
@@ -974,7 +979,7 @@ test('the "holds" warning reads a space written as \\x20, \\u0020, [ ] or "\\ "'
   }
 });
 
-test('a pattern is judged by its samples only where they are all of its commands; else by its reading', () => {
+caseTest('a pattern is judged by its samples only where they are all of its commands; else by its reading', () => {
   // Written whole: one character for each class, an exact count, a space with a count (a command has one space
   // between its words), a group that may be missing tried both ways. The gate refuses each sample, so nothing opens.
   for (const [rule, key] of [

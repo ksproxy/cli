@@ -40,6 +40,13 @@ const GROUP_OPENER = /^\((?:\?(?:[:=!]|<[=!]|<[A-Za-z_$][\w$]*>|[a-z]*(?:-[a-z]*
 const CONTROL_CHAR = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/;
 const PROBES = [...Array.from({ length: 128 }, (_, code) => String.fromCharCode(code)), '\u00e9', '\u00a0'];
 
+// A group that turns on the flag i: letters with an i before the minus or the colon, such as (?i: or (?si-m:.
+const CASE_ON = /\(\?[a-z]*i[a-z]*[-:]/;
+// Patterns with such a group, each with a text that it matches. The regex engine of Node.js 24 and 25 misses both: one
+// after a "|", one in a repeat that takes as little as it can.
+const CASE_PROBES = [['.*(?i:drop|[d]elete).*', 'DELETE'], ['(?i:[a]??)', 'A']];
+const MISSES_CASE = CASE_PROBES.some(([source, text]) => !RegExp(`^(?:${source})$`).test(text));
+
 // A regex match runs in this context under a time limit, so that a slow pattern cannot hang the process that decides.
 const matchContext = vm.createContext({ re: null, text: '', jobs: null });
 const matchScript = new vm.Script('re.test(text)');
@@ -243,6 +250,28 @@ function compileRegexRule(rule) {
   return RegExp(`^(?:${source})$`);
 }
 
+// Whether the work that runs lets the groups of caseGroupProblem through: see withCaseGroups.
+let caseGroupsPass = false;
+
+// What work gives, with the groups of caseGroupProblem let through: for a reader that takes names out of an inventory
+// and decides no call, such as everyCredential of src/projects.js. Never for a decision.
+export function withCaseGroups(work) {
+  caseGroupsPass = true;
+  try {
+    return work();
+  } finally {
+    caseGroupsPass = false;
+  }
+}
+
+// Why a pattern that compiles may not be used on this Node.js, or null. The regex engine of Node.js 24 and 25 can miss
+// what a group with the flag i matches, and can match what it should not, so a rule could let a call through. No smaller
+// set of such groups is known to be safe, so each of them is refused. An escape and the inside of a class open no group.
+export function caseGroupProblem(source, misses = MISSES_CASE && !caseGroupsPass) {
+  if (!misses || !CASE_ON.test(source.replace(/\\[\s\S]/g, ' ').replace(/\[[^\]]*\]/g, ' '))) return null;
+  return `Node.js ${process.version} can miss a match of a group with the flag i, such as (?i:drop): use Node.js 26 or the ksproxy program file, or write both letters, such as [Dd][Rr][Oo][Pp]`;
+}
+
 export function validateRule(rule) {
   if (typeof rule !== 'string') throw new Error('rule must be a string');
   const trimmed = rule.trim();
@@ -256,6 +285,8 @@ export function validateRule(rule) {
     } catch (err) {
       throw new Error(`regex does not compile: ${err.message}`);
     }
+    const problem = caseGroupProblem(regexSource(trimmed));
+    if (problem !== null) throw new Error(problem);
     return;
   }
   const tokens = ruleTokens(rule);
@@ -266,9 +297,11 @@ export function validateRule(rule) {
   }
 }
 
+// A rule that validateRule refuses for its group with the flag i can come from the session of a start on another Node.js:
+// it matches nothing here.
 function matchRegexRule(args, rule) {
   const joined = args.join(' ');
-  if (joined.length > MAX_REGEX_INPUT) return null;
+  if (joined.length > MAX_REGEX_INPUT || caseGroupProblem(regexSource(rule)) !== null) return null;
   let pattern;
   try {
     pattern = compileRegexRule(rule);

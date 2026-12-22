@@ -59,7 +59,7 @@ curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 npm install -g @ksproxy/cli
 ```
 
-- **You need:** Node.js 24 or later, on macOS or Linux. No npm dependencies.
+- **You need:** Node.js 24 or later, on macOS or Linux. No npm dependencies. A regex rule with `(?i:` needs [Node.js 26](RULES.md#regex-rules).
 - **From a checkout:** `git clone https://github.com/ksproxy/cli.git ksproxy`, `cd ksproxy`, `npm link`.
 
 ## If it does not run

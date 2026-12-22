@@ -210,7 +210,7 @@ test('a slow pattern, a value longer than 1000 characters and a pattern that can
   assert.equal(blockedCall(rule('regex(b)'), 'x', { k: ['a'.repeat(999)] }).short, 'blocked');
   assert.equal(blockedCall(rule('regex(b)'), 'x', { k: 'a'.repeat(1000) }), null);
   assert.equal(blockedCall(rule('regex(.*)'), 'x', { k: `${'a'.repeat(5000)}` }).reason.includes('longer than 1000 characters'), true);
-  // A pattern that cannot be tried, which a checked list never holds.
+  // A pattern that cannot be tried.
   assert.deepEqual(blockedCall(rule('regex(\\)'), 'x', { k: 'v' }), blocked(
     'blocked for this target: the rule block[0] x {"k":"regex(\\\\)"} cannot be tried, so it counts as matching',
   ));
@@ -402,8 +402,8 @@ test('forms a block rule does not see', () => {
   for (const branch of ['MAIN', ' main', ['main'], { name: 'main' }, 'refs/heads/main']) {
     assert.deepEqual(decide(target, 'merge', { branch }), { allowed: true, rule: 'merge' }, JSON.stringify(branch));
   }
-  // regex(.*main.*) with (?i:...) sees each of them.
-  const wide = targetOf(['merge'], [{ tool: 'merge', arguments: { branch: 'regex((?i:.*main.*))' } }]);
+  // regex(.*main.*) with both letters sees each of them.
+  const wide = targetOf(['merge'], [{ tool: 'merge', arguments: { branch: 'regex(.*[Mm][Aa][Ii][Nn].*)' } }]);
   for (const branch of ['MAIN', ' main', ['main'], { name: 'main' }, 'refs/heads/main']) {
     assert.equal(decide(wide, 'merge', { branch }).blocked, true, JSON.stringify(branch));
   }
@@ -426,8 +426,8 @@ test('forms a block rule does not see', () => {
     for (const given of givens) assert.equal(blocks(value, given), true, `${JSON.stringify(value)} ${JSON.stringify(given)}`);
   }
   // The regex of the page that takes more spellings of true.
-  for (const given of [true, 'true', 'TRUE', 'yes', 'On', 'y', 't', 1, '1']) assert.equal(blocks('regex((?i:true|yes|on|y|t|1))', given), true, JSON.stringify(given));
-  for (const given of [false, 'no', 0, 2, 'enable']) assert.equal(blocks('regex((?i:true|yes|on|y|t|1))', given), false, JSON.stringify(given));
+  for (const given of [true, 'true', 'TRUE', 'yes', 'On', 'y', 't', 1, '1']) assert.equal(blocks('regex([Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn]|[Yy]|[Tt]|1)', given), true, JSON.stringify(given));
+  for (const given of [false, 'no', 0, 2, 'enable']) assert.equal(blocks('regex([Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn]|[Yy]|[Tt]|1)', given), false, JSON.stringify(given));
   // A tool name with spaces around it, or another character, is refused as a call before the block list.
   assert.equal(decideCall(target, { tool: 'merge ' }).short, 'invalid tool name');
 });

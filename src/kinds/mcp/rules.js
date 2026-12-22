@@ -1,5 +1,5 @@
 import {
-  MAX_REGEX_INPUT, TOO_SLOW_SHORT, decide, markedWith, isRegexRule, matchRuleDetail, regexSource, ruleWarning, validateRule,
+  MAX_REGEX_INPUT, TOO_SLOW_SHORT, caseGroupProblem, decide, markedWith, isRegexRule, matchRuleDetail, regexSource, ruleWarning, validateRule,
 } from '../../allowlist.js';
 import { negativeLook } from '../../block.js';
 import { InventoryError, checkKeys, isObject } from '../../checks.js';
@@ -60,7 +60,8 @@ function checkArgumentName(name, at) {
   }
 }
 
-// One value of a rule: a string, a number or a boolean; a string that starts with regex( is a pattern that compiles.
+// One value of a rule: a string, a number or a boolean; a string that starts with regex( is a pattern that compiles
+// and that this Node.js matches right (caseGroupProblem).
 function checkRuleValue(value, at) {
   if (typeof value === 'number' || typeof value === 'boolean') return;
   if (typeof value !== 'string' || value.length > MAX_VALUE_CHARS) {
@@ -76,6 +77,8 @@ function checkRuleValue(value, at) {
   } catch (err) {
     throw new InventoryError(`${at}: the regex does not compile: ${err.message}`);
   }
+  const problem = caseGroupProblem(source);
+  if (problem !== null) throw new InventoryError(`${at}: ${problem}`);
 }
 
 // The named arguments of a rule, or the pinned arguments of a target: at most MAX_NAMED, each name checked.
@@ -211,7 +214,8 @@ const LONG = 'long';
 const UNTRIED = 'untried';
 
 // A regex value as a block rule tries it: its pattern inside (?s:...), so that a dot also matches a line break; null
-// when that does not compile, which a checked rule never gives.
+// when that is no valid rule, which a checked rule gives only on another Node.js than the one that checked it
+// (caseGroupProblem).
 function dotAll(value) {
   const tried = `regex((?s:${regexSource(value)}))`;
   try {

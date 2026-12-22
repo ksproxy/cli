@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allowWarnings, decide as decideOnce, isRegexRule, matchRule, matchRuleDetail, regexSource, ruleWarning, validateRule,
+  allowWarnings, caseGroupProblem, decide as decideOnce, isRegexRule, matchNamed, matchRule, matchRuleDetail, regexSource, ruleWarning, validateRule,
 } from '../src/allowlist.js';
+import { blockRefusal } from '../src/block.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import kubeKind from '../src/kinds/kubernetes/index.js';
 import { steady } from './steady.js';
@@ -62,6 +63,65 @@ test('validateRule keeps its old errors and adds the regex ones', () => {
   validateRule('  regex(df -h)  ');
   validateRule('regex((a)(b))');
   validateRule('regex)');
+});
+
+// Patterns with a group that turns on the flag i, each with a text that it matches. Node.js 24 misses both.
+const CASE_GROUPS = [['.*(?i:drop|[d]elete).*', 'DELETE x'], ['(?i:[a]??)', 'A']];
+const nodeMisses = CASE_GROUPS.some(([source, text]) => !RegExp(`^(?:${source})$`).test(text));
+const CASE_PROBLEM = `Node.js ${process.version} can miss a match of a group with the flag i, such as (?i:drop): use Node.js 26 or the ksproxy program file, or write both letters, such as [Dd][Rr][Oo][Pp]`;
+
+test('caseGroupProblem: a group that turns on the flag i, on a Node.js that can miss its matches', () => {
+  const groups = ['(?i:get) .*', '.*(?i:drop).*', '(?si:x)', '(?is-m:x)', '(?i-s:x)', '(?s:.*(?-s:(?i:a)))', '\\\\(?i:x)', '[(](?i:x)', '[\\]](?i:x)', '[^\\]\n](?mi:x)',
+    ...CASE_GROUPS.map(([source]) => source)];
+  for (const source of groups) {
+    assert.equal(caseGroupProblem(source, true), CASE_PROBLEM, source);
+    assert.equal(caseGroupProblem(source, false), null, source);
+  }
+  // No such group: another flag, i turned off, a name, or the same characters escaped or inside a class.
+  for (const source of ['drop|delete', '(?s:.*)', '(?m:^x$)', '(?-i:x)', '(?s-i:x)', '(?:i:x)', '(?<i>x)', '(?=i:x)', '\\(?i:x', '[(?i:x)]', '[\\](?i:x)]']) {
+    assert.doesNotThrow(() => RegExp(source), source);
+    assert.equal(caseGroupProblem(source, true), null, source);
+  }
+});
+
+test('validateRule refuses a group with the flag i exactly on a Node.js that can miss its matches', () => {
+  for (const [source, text] of CASE_GROUPS) {
+    const rule = `regex(${source})`;
+    if (nodeMisses) {
+      assert.throws(() => validateRule(rule), { message: CASE_PROBLEM }, rule);
+    } else {
+      assert.doesNotThrow(() => validateRule(rule), rule);
+    }
+    // Never a silent miss: as a block rule it blocks on every Node.js.
+    assert.equal(steady(() => blockRefusal(text.split(' '), [rule])).blocked, true, rule);
+  }
+  assert.throws(() => validateRule('regex((?i:a)'), (err) => err.message.startsWith('regex does not compile: '));
+});
+
+test('a group with the flag i is refused, or matches the same as with both letters written', () => {
+  // Other forms than the two that caseGroupProblem tries, so that a Node.js with only some of them mended is noticed.
+  const same = [
+    ['.*(?i:stop|kill [a-z]+) .*', '.*(?:[Ss][Tt][Oo][Pp]|[Kk][Ii][Ll][Ll] [A-Za-z]+) .*', ['KILL web1 x', 'kill WEB x', 'Stop x', 'x STOP y', 'halt x']],
+    ['get (?i:pod|[^s].*)', 'get (?:[Pp][Oo][Dd]|[^Ss].*)', ['get SECRETS', 'get secrets', 'get POD', 'get Nodes']],
+    ['git (?!(?i:push|[r]eset)).*', 'git (?!(?:[Pp][Uu][Ss][Hh]|[Rr][Ee][Ss][Ee][Tt])).*', ['git RESET x', 'git Push x', 'git log']],
+    ['(?i:x|[^a])', '(?:[Xx]|[^Aa])', ['A', 'a', 'X', 'b']],
+  ];
+  for (const [source, letters, texts] of same) {
+    if (caseGroupProblem(source) !== null) continue;
+    for (const text of texts) assert.equal(RegExp(`^(?:${source})$`).test(text), RegExp(`^(?:${letters})$`).test(text), `${source} on ${text}`);
+  }
+  // Where the check refuses such groups, each of these forms is one that this Node.js matches wrongly.
+  const wrong = same.filter(([source, letters, texts]) => texts.some((text) => RegExp(`^(?:${source})$`).test(text) !== RegExp(`^(?:${letters})$`).test(text)));
+  assert.equal(wrong.length, nodeMisses ? same.length : 0);
+});
+
+test('an allow rule with the flag i that a session brings from another Node.js never allows what it should not', () => {
+  // The look-around turns a missed match into a call that is let through. validateRule is not asked again here.
+  const rule = 'regex(git (?!.*(?i:drop|[d]elete)).*)';
+  assert.equal(decide(['git', 'status', 'DELETE'], [rule]).allowed, false);
+  assert.equal(decide(['git', 'status'], [rule]).allowed, !nodeMisses);
+  assert.equal(matchRuleDetail(['git', 'status'], rule) === null, nodeMisses);
+  assert.equal(matchNamed(['git', 'status'], rule) === null, nodeMisses);
 });
 
 test('isRegexRule and regexSource', () => {
