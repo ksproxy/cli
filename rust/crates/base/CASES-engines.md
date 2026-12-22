@@ -34,6 +34,7 @@ Every call that the file makes of the reader is in `tests/data/connection-string
 | connection-string | no text of a refusal holds a piece of the string | the same texts, compared exactly |
 | connection-string | hiddenParts stays fast and short for a long string | the long strings are in the cases; no time bound |
 | connection-string | the mongodb kind keeps uriPieces and passwordParts | a case of the data part, not of this module |
+| review | `{:?}` shows no password, user or option value | `debug_shows_no_password_user_or_option_value` |
 
 Not in the cases: a string with half of a surrogate pair (rust/DIFFERENCES.md). `requireAuth`, `gssRequired` and `isCaFileOption` have no case in the JavaScript file: `require_auth_and_gss_required_read_their_option`.
 

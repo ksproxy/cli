@@ -311,3 +311,20 @@ fn a_name_behind_an_equals_sign_is_no_option_name() {
         ["=Zq7", "=Zq7,,token=", "&pass==Zq7,,token="]
     );
 }
+
+// Review: nothing that holds a password may print it, so that no message of another part can.
+#[test]
+fn debug_shows_no_password_user_or_option_value() {
+    let text = "postgres://SHOWN-user:SHOWN-pw@db.example.test/shop?application_name=SHOWN-opt&require_auth=md5";
+    let read = read_connection_string(text, &POSTGRES_STRINGS, &Checks::default()).unwrap();
+    for shown in [
+        format!("{read:?}"),
+        format!("{:?}", read.options),
+        format!("{:?}", require_auth(&read)),
+        format!("{:?}", RequireAuth::Require("SHOWN".into())),
+    ] {
+        assert!(!shown.contains("SHOWN") && !shown.contains("md5"), "{shown}");
+        assert!(shown.contains("***"), "{shown}");
+    }
+    assert!(format!("{read:?}").contains("db.example.test"));
+}

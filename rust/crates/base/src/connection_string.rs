@@ -8,6 +8,7 @@
 //! words, the allowed schemes, and option names from fixed lists.
 
 use crate::{js, shared};
+use std::fmt;
 use std::net::Ipv6Addr;
 use std::str::FromStr;
 
@@ -358,7 +359,7 @@ fn options_of(query: Option<&str>) -> Option<Vec<Written<'_>>> {
 }
 
 /// One option of a read string: `name` as written, `key` as `option_key` gives it, `value` decoded.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConnectionOption {
     pub name: String,
     pub key: String,
@@ -366,7 +367,7 @@ pub struct ConnectionOption {
 }
 
 /// What a connection string holds. `user`, `password` and `database` are '' when the string has none.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConnectionString {
     pub scheme: String,
     pub driver: String,
@@ -378,6 +379,32 @@ pub struct ConnectionString {
     pub password: String,
     pub database: String,
     pub options: Vec<ConnectionOption>,
+}
+
+// A type that holds a secret, or a part of the string that may be one, prints `***` for it, so that no message of a
+// failed assert or unwrap can show it.
+impl fmt::Debug for ConnectionOption {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ConnectionOption { name, key, .. } = self;
+        write!(f, "ConnectionOption {{ name: {name:?}, key: {key:?}, value: *** }}")
+    }
+}
+
+impl fmt::Debug for ConnectionString {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ConnectionString")
+            .field("scheme", &self.scheme)
+            .field("driver", &self.driver)
+            .field("jdbc", &self.jdbc)
+            .field("host", &self.host)
+            .field("ipv6", &self.ipv6)
+            .field("port", &self.port)
+            .field("user", &format_args!("***"))
+            .field("password", &format_args!("***"))
+            .field("database", &self.database)
+            .field("options", &self.options)
+            .finish()
+    }
 }
 
 /// A check of one written field; its error is the text of that field without the value, such as "user: must be ...".
@@ -711,12 +738,22 @@ pub fn channel_binding(read: &ConnectionString) -> Level {
 /// The methods that require_auth of libpq names, each of which may stand with a "!" in front.
 const AUTH_METHODS: &[&str] = &["password", "md5", "gss", "sspi", "scram-sha-256", "none"];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum RequireAuth {
     Nothing,
     /// The value, decoded.
     Require(String),
     Unknown,
+}
+
+impl fmt::Debug for RequireAuth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            RequireAuth::Nothing => "Nothing",
+            RequireAuth::Require(_) => "Require(***)",
+            RequireAuth::Unknown => "Unknown",
+        })
+    }
 }
 
 /// What require_auth of a read string asks for: nothing when it is absent or empty once; its methods when it is there
