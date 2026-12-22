@@ -314,8 +314,10 @@ pub struct OpenCtx<'a> {
     pub secrets: &'a Env,
     pub stop: Stop,
     pub say: Say,
-    pub ssh: &'a dyn SshConnections,
-    pub files: &'a dyn SecretFiles,
+    /// Shared: a kind that closes a connection later keeps it in `held`.
+    pub ssh: Arc<dyn SshConnections>,
+    /// Shared: what reads the lines of a program later keeps it for `hide`.
+    pub files: Arc<dyn SecretFiles>,
     pub tunnel: Option<Arc<dyn Tunnel>>,
     pub login: Option<LoginCtx>,
     /// `ctx.onRefused`: the server refused the credential after the target opened.
@@ -532,8 +534,8 @@ pub trait Kind: Send + Sync {
         Ok(BTreeMap::new())
     }
 
-    /// Where the target leads, for the OPENING entry of the log.
-    fn opening_message(&self, target: &Object) -> String;
+    /// Where the target leads, for the OPENING entry of the log. `extra_ca_bundle`: as `OpenCtx` has it.
+    fn opening_message(&self, target: &Object, extra_ca_bundle: Option<&str>) -> String;
 
     /// `{ name, host, options, passwordEnv }` of a login with a saved password.
     fn password_way(&self, target: &Object) -> Option<Object> {
@@ -863,6 +865,9 @@ pub trait SshConnections: Send + Sync {
     fn check_master<'a>(&'a self, socket: &'a str, host: &'a str, env: &'a Env) -> Boxed<'a, bool>;
 }
 
+/// Takes a text and gives it with each path of a private file hidden (`privateFiles.hide`).
+pub type Hide = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 /// What `open_master` opens.
 pub struct MasterOpen<'a> {
     pub socket: &'a str,
@@ -877,7 +882,8 @@ pub struct MasterOpen<'a> {
     /// A login with a saved password, through the helper (`savedPasswordLogin`).
     pub login: Option<PasswordLogin<'a>>,
     /// `privateFiles.hide`: for each text that may hold the path of a private key.
-    pub hide: &'a (dyn Fn(&str) -> String + Send + Sync),
+    /// What reads the lines of ssh lives as long as the connection and calls it for every line.
+    pub hide: Hide,
 }
 
 impl fmt::Debug for MasterOpen<'_> {
@@ -923,6 +929,8 @@ pub trait SecretFiles: Send + Sync {
     fn place<'a>(&'a self, file: PlaceFile<'a>) -> Boxed<'a, Result<String, String>>;
     /// The text with `[secret NAME]` in place of each private path that this object made.
     fn hide(&self, text: &str) -> String;
+    /// `removeTarget`: removes each private file of a target, once it is closed or did not open; false when one stayed.
+    fn remove_target(&self, target: &str) -> bool;
     /// The paths that this object made.
     fn paths(&self) -> Vec<String>;
 }
@@ -1350,6 +1358,7 @@ mod tests {
             value: "hunter2",
             reconnect: false,
         };
+        let hide: Hide = Arc::new(str::to_owned);
         let master = MasterOpen {
             socket: "s",
             host: "web1",
@@ -1359,7 +1368,7 @@ mod tests {
             stop: None,
             batch: false,
             login: Some(login),
-            hide: &str::to_owned,
+            hide,
         };
         for text in [
             format!("{master:?}"),
@@ -1453,8 +1462,8 @@ mod tests {
 
         assert_eq!(OpenFailed::from("x".to_owned()).gave_secret, None);
         let say: Say = Arc::new(|_, _| {});
-        let ssh = crate::stand_ins::StandInSsh::default();
-        let files = crate::stand_ins::StandInFiles::default();
+        let ssh = Arc::new(crate::stand_ins::StandInSsh::default());
+        let files = Arc::new(crate::stand_ins::StandInFiles::default());
         let (_send, stop) = watch::channel(false);
         let open = OpenCtx {
             env: &env,
@@ -1465,8 +1474,8 @@ mod tests {
             secrets: &env,
             stop,
             say,
-            ssh: &ssh,
-            files: &files,
+            ssh,
+            files,
             tunnel: None,
             login: None,
             on_refused: None,

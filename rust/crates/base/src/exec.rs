@@ -413,7 +413,8 @@ impl Drop for Ending {
     }
 }
 
-fn signal_name(signal: i32) -> Option<&'static str> {
+/// The name of a signal that can end a program, such as "SIGKILL", or None for one that is not in the list.
+pub fn signal_name(signal: i32) -> Option<&'static str> {
     let names = [
         (libc::SIGHUP, "SIGHUP"),
         (libc::SIGINT, "SIGINT"),

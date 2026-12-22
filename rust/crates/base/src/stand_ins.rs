@@ -54,7 +54,7 @@ impl Kind for StandIn {
         Ok(entry.clone())
     }
 
-    fn opening_message(&self, _target: &Object) -> String {
+    fn opening_message(&self, _target: &Object, _extra_ca_bundle: Option<&str>) -> String {
         String::new()
     }
 
@@ -345,7 +345,7 @@ impl Kind for EchoKind {
         Ok(target)
     }
 
-    fn opening_message(&self, target: &Object) -> String {
+    fn opening_message(&self, target: &Object, _extra_ca_bundle: Option<&str>) -> String {
         format!("prints the words of {}", shown(target, "name"))
     }
 
@@ -474,6 +474,15 @@ impl SecretFiles for StandInFiles {
     fn hide(&self, text: &str) -> String {
         let hidden = |out: String, made: &String| out.replace(made.as_str(), "[secret]");
         self.paths().iter().fold(text.to_owned(), hidden)
+    }
+
+    fn remove_target(&self, target: &str) -> bool {
+        let own = format!("/private/{target}.");
+        self.placed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|made| !made.starts_with(&own));
+        true
     }
 
     fn paths(&self) -> Vec<String> {
@@ -645,7 +654,7 @@ mod tests {
             stop: None,
             batch: false,
             login: None,
-            hide: &str::to_owned,
+            hide: Arc::new(str::to_owned),
         };
         assert_eq!(ssh.open_master(open, &env).await, Ok(Master::default()));
         assert!(ssh.check_master("s", "web1", &env).await);
@@ -662,6 +671,16 @@ mod tests {
         assert_eq!(files.place(file).await, Ok("/private/web1.identityFile".to_owned()));
         assert_eq!(files.paths(), ["/private/web1.identityFile"]);
         assert_eq!(files.hide("at /private/web1.identityFile"), "at [secret]");
+        let other = PlaceFile {
+            target: "web10",
+            key: "identityFile",
+            value: "secret KEY",
+            secrets: &env,
+            stop: None,
+        };
+        files.place(other).await.unwrap();
+        assert!(files.remove_target("web1"));
+        assert_eq!(files.paths(), ["/private/web10.identityFile"]);
         let answer = CallAnswer {
             answer: crate::broker::Answer {
                 text: "done".into(),
@@ -710,7 +729,7 @@ mod tests {
                 .0
                 .starts_with("echo \"say\"")
         );
-        assert_eq!(EchoKind.opening_message(&target), "prints the words of say");
+        assert_eq!(EchoKind.opening_message(&target, None), "prints the words of say");
         let env: Env = [("PATH".to_owned(), "/usr/bin:/bin".to_owned())].into_iter().collect();
         let decided = EchoKind.decide(&target, &json!("say  hello"), &env);
         assert!(decided.is_allowed());
@@ -770,7 +789,7 @@ mod tests {
                 seen_ports: &mut ports,
             };
             assert_eq!(kind.validate(&target, "a", ctx), Ok(target.clone()));
-            assert!(kind.sample().is_empty() && kind.opening_message(&target).is_empty());
+            assert!(kind.sample().is_empty() && kind.opening_message(&target, None).is_empty());
             let opened = Opened {
                 target: target.clone(),
                 ..Opened::default()
@@ -829,7 +848,7 @@ mod tests {
         assert_eq!(mcp.detail_text(&object(json!({"tool": "t"}))).as_deref(), Some("t"));
         assert_eq!(EchoKind.detail_text(&Object::new()), None);
         let (env, say): (Env, crate::traits::Say) = (Env::default(), Arc::new(|_, _| {}));
-        let (ssh, files) = (StandInSsh::default(), StandInFiles::default());
+        let (ssh, files) = (Arc::new(StandInSsh::default()), Arc::new(StandInFiles::default()));
         let (_send, stop) = tokio::sync::watch::channel(false);
         let ctx = OpenCtx {
             env: &env,
@@ -840,8 +859,8 @@ mod tests {
             secrets: &env,
             stop,
             say,
-            ssh: &ssh,
-            files: &files,
+            ssh,
+            files,
             tunnel: None,
             login: None,
             on_refused: None,
