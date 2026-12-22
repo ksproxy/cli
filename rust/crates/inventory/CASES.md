@@ -344,6 +344,8 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | test/doctor-leftovers.test.js | two clean-ups at once, as the starts of several projects run them: the first takes the folder over, the second leaves it | `doctor_folder::tests::two_clean_ups_at_once_and_no_root_folder` |
 | test/doctor-leftovers.test.js | the clean-up of leftovers leaves the folder vault of the store and its files alone | `doctor_folder::tests::the_folder_of_the_secret_store_is_left_alone` |
 | test/doctor-leftovers.test.js | a connection that arrives while doctor binds a --listen address is closed, and the check does not wait for it | `ksproxy doctor --listen`: the node rust-node-app |
+| review | two clean-ups on threads of one process take each folder once | `doctor_folder::tests::clean_ups_on_several_threads_take_each_folder_once` |
+| review | a record that only Node can read, and a young folder without a record, are left | `doctor_folder::tests::a_record_that_only_node_can_read_and_a_young_folder_are_left` |
 
 ## Lines without a test
 

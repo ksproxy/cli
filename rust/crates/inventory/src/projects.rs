@@ -89,7 +89,7 @@ enum Unread {
 }
 
 // A text that `parse` refuses and that is JSON all the same.
-fn unparsed(text: &str, parse: fn(&str) -> Result<Value, js::NotJson>) -> bool {
+pub(crate) fn unparsed(text: &str, parse: fn(&str) -> Result<Value, js::NotJson>) -> bool {
     parse(text).is_err() && json_error_place(text).is_none()
 }
 

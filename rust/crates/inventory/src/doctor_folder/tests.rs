@@ -299,3 +299,47 @@ async fn the_folder_of_the_secret_store_is_left_alone() {
         r#"{"format":1}"#
     );
 }
+
+// Two starts in one process (`start --all-projects`): `ps` runs between the read of a record and the new one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn clean_ups_on_several_threads_take_each_folder_once() {
+    let world = World::new("threads");
+    for i in 0..60 {
+        world.folder(&format!("d-gone{i:02}"), Some(DEAD));
+    }
+    let calls = Calls::default();
+    let list = Arc::new(Kinds(vec![Arc::new(Reaping("first", calls.clone()))]));
+    let runs: Vec<_> = (0..4)
+        .map(|_| {
+            let (env, list) = (world.env.clone(), list.clone());
+            tokio::spawn(async move { reap_doctor_folders(&env, own_pid(), &list).await.unwrap() })
+        })
+        .collect();
+    let mut lines = 0;
+    for run in runs {
+        lines += run.await.unwrap().len();
+    }
+    assert_eq!((lines, calls.lock().unwrap().len()), (60, 60));
+    assert!(world.folders().is_empty());
+}
+
+// A record that Node reads and ksproxy cannot may name a live process: its folder stays. So does a young folder
+// without a record, which a doctor may be making.
+#[tokio::test]
+async fn a_record_that_only_node_can_read_and_a_young_folder_are_left() {
+    let world = World::new("unparsed");
+    let deep = format!(r#"{{"pid":{},"x":{}{}}}"#, own_pid(), "[".repeat(200), "]".repeat(200));
+    let huge = format!(r#"{{"pid":{},"x":1e400}}"#, own_pid());
+    world.folder("d-deep01", Some(&deep));
+    world.folder("d-huge01", Some(&huge));
+    fs::create_dir(format!("{}/d-young1", world.root)).unwrap();
+    let calls = Calls::default();
+    reap_doctor_folders(&world.env, own_pid(), &kinds(&calls))
+        .await
+        .unwrap();
+    assert_eq!(world.folders(), ["d-deep01", "d-huge01", "d-young1"]);
+    assert_eq!(
+        fs::read_to_string(format!("{}/d-huge01/owner.json", world.root)).unwrap(),
+        huge
+    );
+}

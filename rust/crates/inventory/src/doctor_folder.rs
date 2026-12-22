@@ -1,5 +1,6 @@
 //! src/doctor-folder.js: the temporary state folders of `ksproxy doctor` and `ksproxy portforward`.
 
+use crate::projects::unparsed;
 use ksp_base::paths::{ensure_dir, random_bytes, root_state_dir, socket_dir, write_file_atomic};
 use ksp_base::session::{is_live, process_start_time};
 use ksp_base::traits::Kinds;
@@ -8,6 +9,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::DirBuilderExt;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 /// The prefix of a folder of `ksproxy doctor`.
@@ -96,14 +98,31 @@ fn remove_abandoned(folder: &str, now: SystemTime) {
 }
 
 // Takes a folder over for `pid`: true once a folder whose owner record names a process that is gone holds the record of
-// `pid` instead. A record that is no JSON names no live process.
+// `pid` instead. A record that is no JSON names no live process; one that is JSON and cannot be read here may name one,
+// so its folder is left.
 fn take_over(folder: &str, pid: i32, now: SystemTime) -> bool {
     let Ok(bytes) = fs::read(js::path::join(&[folder, OWNER])) else {
         remove_abandoned(folder, now);
         return false;
     };
-    let owner = js::parse_lossy(&String::from_utf8_lossy(&bytes)).unwrap_or(Value::Null);
+    let text = String::from_utf8_lossy(&bytes);
+    if unparsed(&text, js::parse_lossy) {
+        return false;
+    }
+    let owner = js::parse_lossy(&text).unwrap_or(Value::Null);
     !is_live(&owner) && write_owner(folder, pid).is_ok()
+}
+
+// Held while folders are taken over: `ps` runs between the read of a record and the new one, so two runs on threads of
+// this process could else both take one folder.
+static TAKING: Mutex<()> = Mutex::new(());
+
+// Takes over every folder of `names` whose owner is gone.
+fn take_all(root: &str, names: &[String], pid: i32) -> Vec<String> {
+    let _one_at_a_time = TAKING.lock().unwrap_or_else(PoisonError::into_inner);
+    let now = SystemTime::now();
+    let folders = names.iter().map(|name| js::path::join(&[root, name]));
+    folders.filter(|folder| take_over(folder, pid, now)).collect()
 }
 
 // Removes a folder that was taken over, its owner record last: a folder that cannot be removed keeps the record, and
@@ -121,7 +140,7 @@ fn remove_folder(folder: &str) {
 /// Cleans up after every killed doctor and portforward (`reapDoctorFolders`): each folder of the root state folder named
 /// d- or f- and something whose owner is not live is taken over for `pid`, then each kind cleans its socket folder, in
 /// reverse list order, and the folder is removed. An entry that is not a folder, a link included, is never followed.
-/// Every folder is taken over before the first wait, so that another run finds it live and leaves it. `env` is that of
+/// Every folder is taken over before the first wait, one run at a time, so that another run finds it live and leaves it. `env` is that of
 /// the caller, without credentials. Gives the lines of the kinds.
 pub async fn reap_doctor_folders(env: &Env, pid: i32, kinds: &Kinds) -> Result<Vec<String>, String> {
     let root = root_state_dir(env)?;
@@ -135,14 +154,8 @@ pub async fn reap_doctor_folders(env: &Env, pid: i32, kinds: &Kinds) -> Result<V
         .filter(|name| name.starts_with(DOCTOR_FOLDER) || name.starts_with(FORWARDS_FOLDER))
         .collect();
     names.sort();
-    let now = SystemTime::now();
-    let taken: Vec<String> = names
-        .iter()
-        .map(|name| js::path::join(&[&root, name]))
-        .filter(|folder| take_over(folder, pid, now))
-        .collect();
     let mut lines = Vec::new();
-    for folder in taken {
+    for folder in take_all(&root, &names, pid) {
         let moved = env.with_state_folder(&folder);
         let sockets = socket_dir(&moved)?;
         for kind in kinds.0.iter().rev() {
