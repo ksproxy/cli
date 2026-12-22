@@ -63,3 +63,14 @@ out('js-slices.json', slices);
 
 const encoded = [...chars.slice(0, 300), 'é', '€', '😀', 'a b c', 'ab', 'abc', ''];
 out('js-encodings.json', encoded.map((t) => [t, encodeURIComponent(t), new URLSearchParams({ a: t }).toString().slice(2), Buffer.from(t).toString('base64')]));
+
+const { posix } = await import('node:path');
+const paths = ['', '.', '..', '/', '//', '///a//b///', 'a', 'a/', 'a/b', '/a', '/a/b/', './a', '../a', 'a/..', 'a/../..', '/..', '/../a',
+  'a/./b', 'a//b/../c/', '.hidden', 'a.txt', '/x/.y', '/x/y.tar.gz', 'x.', '..x', 'x/...', '~', '~/a', 'é/😀.ü', ' ', '/a/b/c', '/a/bc'];
+out('js-paths.json', {
+  one: paths.map((p) => [p, posix.normalize(p), posix.dirname(p), posix.basename(p), posix.extname(p), posix.isAbsolute(p), posix.resolve('/w/d', p)]),
+  two: paths.flatMap((a) => paths.map((b) => [a, b, posix.join(a, b), posix.resolve('/w/d', a, b), posix.relative(posix.resolve('/w/d', a), posix.resolve('/w/d', b)), posix.basename(a, b)])),
+});
+
+const { getSystemErrorMap } = await import('node:util');
+out('js-errors.json', [...getSystemErrorMap()].filter(([n]) => n > -4000).map(([n, [code, text]]) => [-n, code, text]));

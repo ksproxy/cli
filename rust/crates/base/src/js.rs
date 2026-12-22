@@ -1,6 +1,11 @@
 //! What JavaScript does with text, numbers and objects, that Rust does otherwise. Every part uses these and writes no
 //! own ones (plans: rust, section 4).
 
+pub mod path;
+
+mod errors;
+pub use errors::{error_code, system_error};
+
 use serde_json::{Map, Value};
 
 /// `text.length`: UTF-16 units.
