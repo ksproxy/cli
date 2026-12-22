@@ -8,7 +8,7 @@ How to read the examples:
 - **Everything else is refused.** A call runs when a rule, a listed program or the reviewer allows it, and no fixed refusal applies. An entry without `allow` refuses every call.
 - **Sample calls** are written as `ksproxy check` takes them, with the answer it gives: allowed (exit 0) or refused (exit 1). The word after `check` is the flag of the kind (`kube`, `pg`, `mongo` and so on), or `mcp`. `ksproxy check` opens nothing and contacts nothing; for a `local`, `command` or `kafka` target it first looks for the folder, the program, or the client programs and the client file. The tests of ksproxy run every sample of these pages.
 - **Quotes are for your shell.** A SQL statement, a JSON document or a word with `*` is quoted, so that the shell passes it unchanged.
-- **No secret in the inventory.** A secret is always named, never written: `credentials` (or `env`) says where it comes from, such as `{ "from": "secret", "key": "SHOP_DB_PASSWORD" }`. Only a `user` may be a plain name. A kubeconfig or a Kafka client file is a `{ "from": "file" }`. See [SECRETS.md](SECRETS.md).
+- **No secret in the inventory.** A secret is always named, never written: `credentials` (or `env`) says where it comes from, such as `{ "from": "secret", "key": "SHOP_DB_PASSWORD" }`. Only a `user` may be a plain name. A kubeconfig or a Kafka client file takes any source too ([Files as secrets](SECRETS.md#files-as-secrets)). See [SECRETS.md](SECRETS.md).
 - **Made-up values.** Hosts end in `example.com`, and names such as `web1`, `shop` and `orders` are examples.
 
 > [!IMPORTANT]

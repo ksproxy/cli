@@ -57,7 +57,7 @@ Run one command at a time on a server, through your own ssh setup. The agent use
 
 | Key of `credentials` | Takes |
 |---|---|
-| `identityFile` | Optional. `{ "from": "file", "key": PATH }` only: the private key, absolute or starting with `~/`. No `%`, `$` or control character (ssh would change such a path). The file must exist and be a plain file when `ksproxy start` opens the connection. |
+| `identityFile` | Optional. The private key, from any of [the four sources](../SECRETS.md#the-four-sources) ([Files as secrets](../SECRETS.md#files-as-secrets)). With `"from": "file"`, the path is absolute or starts with `~/`, with no `%`, `$` or control character (ssh would change such a path), and the file must exist and be a plain file when `ksproxy start` opens the connection. |
 | `password` | Optional. The login password, from one of [the four sources](../SECRETS.md#the-four-sources). A key is better: [A saved password](#a-saved-password). |
 
 Old fields: `identityFile` and `passwordEnv` still work with a warning until 1.0: [The old fields](../SECRETS.md#the-old-fields).
@@ -90,7 +90,8 @@ Without `credentials.identityFile` and `options`, ssh takes the key and the sett
 }
 ```
 
-- **ksproxy never reads the key; ssh does.** ksproxy checks that the file exists and is a plain file, and gives its path to ssh with `-i`. A key with a passphrase is asked for in the terminal of `ksproxy start`.
+- **With `"from": "file"`, ksproxy never reads the key; ssh does.** ksproxy checks that the file exists and is a plain file, and gives its path to ssh with `-i`. A key with a passphrase is asked for in the terminal of `ksproxy start`.
+- **Any other source works too,** such as `{ "from": "secret", "key": "SHOP_SSH_KEY" }` after `ksproxy secrets set SHOP_SSH_KEY --from-file ~/.ssh/shop_key`. ssh then gets a private copy that ksproxy writes ([Files as secrets](../SECRETS.md#files-as-secrets)).
 - **Only that key is offered** (`IdentitiesOnly=yes`), so ssh does not try every key of your agent. This also ends "Too many authentication failures".
 - **Your ssh configuration is still read,** but a setting in `options` wins. A port other than 22 goes in `options` (`Port=2222`); the login is part of `host` or `User=deploy`.
 - **A missing file skips the target** with the reason (`identity file not found: PATH`): not found, cannot be reached, or not a plain file. `ksproxy doctor` shows FAIL. The other targets still open.

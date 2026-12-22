@@ -38,6 +38,9 @@ Use the tools of an MCP server, local or remote, without holding its credential.
 > [!WARNING]
 > **A local MCP server is third-party code that runs as you.** Read [what the MCP server changes](../../SECURITY.md#what-the-mcp-server-changes) before you add one. Pin its exact version ([Pinning](#pinning)): the pin does not fix the package's dependencies.
 
+> [!WARNING]
+> **A local server's tools can read any file that the server process can,** the [private files](../SECRETS.md#files-as-secrets) of ksproxy included. ksproxy cannot tell which argument of a tool is a path.
+
 > [!IMPORTANT]
 > A rule cannot limit what a query (JQL, a search) reads. The rights of the account behind the credential are the real boundary ([details](#a-rule-cannot-limit-what-a-query-reads)).
 

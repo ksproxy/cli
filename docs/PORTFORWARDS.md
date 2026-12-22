@@ -111,11 +111,13 @@ Both ways: `portforwards.ssh "orders": give one way, not both: either "target", 
 
 | Key of `credentials` | Takes |
 |---|---|
-| `identityFile` | List `ssh`. `{ "from": "file", "key": PATH }` only. |
+| `identityFile` | List `ssh`. The private key, from one of [the four sources](SECRETS.md#the-four-sources). |
 | `password` | List `ssh`. The login password, from one of [the four sources](SECRETS.md#the-four-sources). |
-| `kubeconfig` | List `kubernetes`. `{ "from": "file", "key": PATH }` only. |
+| `kubeconfig` | List `kubernetes`. The kubeconfig, from one of [the four sources](SECRETS.md#the-four-sources). |
 
 Old fields: `identityFile`, `passwordEnv`, `kubeconfig`, `tunnel.identityFile` and `tunnel.passwordEnv` still work with a warning until 1.0: [The old fields](SECRETS.md#the-old-fields).
+
+- **A key file or kubeconfig can be any source,** such as `{ "from": "secret", "key": "LAB_KUBECONFIG" }` after `ksproxy secrets set LAB_KUBECONFIG --from-file ~/.kube/lab.yaml` ([Files as secrets](SECRETS.md#files-as-secrets)).
 
 > [!IMPORTANT]
 > A port forward has no rules, since the agent cannot use it. `allow`, `block`, `review`, `init`, `manifestRoots`, `fileRoots`, `maxOutputKiB` and `proxyPort` are refused, never ignored.
@@ -339,8 +341,9 @@ A new server of the list `ssh` may have `credentials.password`, and the `tunnel`
 
 - The warning: `the servers on the route can read and change the traffic: this target does not check the certificate of the service`.
 - The shared connection stops answering: the target is `DOWN` with `the route of portforward NAME does not answer: if it stays down, run ksproxy reconnect TARGET or ksproxy start again`, where `TARGET` is the target of the line.
-- Other settings on one server: `portforwards.ssh "orders": every port forward and every tunnel through one first server must give the same identityFile, options and passwordEnv, or none (they share one connection)`.
-- Through an ssh target with other settings: `portforwards.ssh "cache-2": target: the ssh target "web2" gives other identityFile, options or passwordEnv than another port forward or tunnel through its first server; they share one connection, so give them the same ones`.
+- Other settings on one server: `portforwards.ssh "orders": every port forward and every tunnel through one first server must give the same credentials.identityFile, options and credentials.password, or none (they share one connection)`.
+- Through an ssh target with other settings: `portforwards.ssh "cache-2": target: the ssh target "web2" gives other credentials.identityFile, options or credentials.password than another port forward or tunnel through its first server; they share one connection, so give them the same ones`.
+- When one side wrote an old field, both texts name `identityFile`, `options` and `passwordEnv`. An old `passwordEnv: "P"` and a secret `P` for one server are refused too, and the text goes on: `. The old field with "P" and the secret "P" are not the same: the old field reads the variable first`.
 - Any other question of ssh (a host key) is asked in its terminal.
 - A missing value of a `secret` source in `ksproxy portforward`: `credentials.password: secrets NAME is not set; run ksproxy secrets set NAME` (`tunnel.credentials.password` for a cluster). A refused key ends `ssh exited with code 255; the key alone was tried: ` and that text.
 - A tunnel port of a cluster that another program holds: `port PORT of its tunnel is already in use`, also when `ksproxy portforward` holds it. It is not taken for a wrong password.
@@ -360,7 +363,7 @@ The cluster is one of these:
 - **A kubernetes target that is not picked.** It opens for the port forwards only, as a new cluster does: no row, no proxy of the agent and nothing for the agent.
 - **A new cluster** (with `credentials.kubeconfig`). It opens for the port forwards only: its ssh `tunnel`, when it has one, and the second proxy. There is no proxy of the agent, no `proxyPort`, no kubeconfig for the agent, no tool, no line in AGENT.md, no entry in `list_targets` and no record in `session.json`.
 
-Two port forwards with the same `kubeconfig` share one cluster, and their `tunnel` must be the same. The same `tunnel.localPort` in both is no duplicate. A new cluster with the `kubeconfig` of a kubernetes target is refused: write `"target"`.
+Two port forwards with the same `kubeconfig` (the same file, or the same other source) share one cluster, and their `tunnel` must be the same. The same `tunnel.localPort` in both is no duplicate. A new cluster with the `kubeconfig` of a kubernetes target is refused: write `"target"`.
 
 A service through a picked cluster, and a pod through a new one:
 

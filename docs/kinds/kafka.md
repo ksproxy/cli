@@ -16,7 +16,7 @@ Run one Kafka command-line client at a time against a cluster, with the clients 
 - **One client command per call.** The first word picks the client (`topics`, `groups`, ...). The other words go to it as arguments, without a shell.
 - **No Kafka protocol.** ksproxy only runs your clients. A rule can name a consuming or producing client (`console-consumer`), only on a target with `"writes": true`.
 - **Every flag is written into a rule.** `*` and `...` never match a word that starts with `-`.
-- **The credentials stay in your client file.** ksproxy never reads or prints it, and local targets cannot read it.
+- **The credentials stay in your client file.** ksproxy never prints it, and local targets cannot read it. With `"from": "file"`, ksproxy never reads it either.
 - **Start flag and label:** `ksproxy start --kafka a,b`, label `kfk`.
 
 > [!WARNING]
@@ -63,9 +63,12 @@ Run one Kafka command-line client at a time against a cluster, with the clients 
 
 | Key of `credentials` | Takes |
 |---|---|
-| `clientConfig` | Optional. `{ "from": "file", "key": PATH }` only: a file of client settings, absolute or starting with `~/`. It must be an existing regular file, or the target is skipped. ksproxy never reads or prints it. |
+| `clientConfig` | Optional. A file of client settings, from any of [the four sources](../SECRETS.md#the-four-sources). With `"from": "file"`, the path is absolute or starts with `~/` and names an existing regular file, or the target is skipped. |
 
 Old field: `clientConfig` on the entry still works with a warning until 1.0: [The old fields](../SECRETS.md#the-old-fields).
+
+- **Any other source works too,** such as `{ "from": "secret", "key": "SHOP_KAFKA_CLIENT" }` after `ksproxy secrets set SHOP_KAFKA_CLIENT --from-file ~/secrets/kafka-client.properties`. The clients then get a private copy that ksproxy writes ([Files as secrets](../SECRETS.md#files-as-secrets)).
+- **Single values are hidden too.** In a client file from a source, the value of each property whose name holds `password`, `secret` or `token` (such as `sasl.password`), and each quoted one of a JAAS line (`sasl.jaas.config`), is also hidden on its own.
 
 `name`, `description`, `allow` and `review` work as on every service kind. `"allow": "any"` is not supported on a kafka target.
 
@@ -244,7 +247,7 @@ Each entry is checked by `ksproxy check`. `*` never matches a flag, so each flag
 {
   "name": "kafka-prod",
   "bootstrap": "kafka.example.com:9093",
-  "clientConfig": "~/secrets/kafka-read.properties",
+  "credentials": { "clientConfig": { "from": "file", "key": "~/secrets/kafka-read.properties" } },
   "binDir": "/opt/kafka/bin",
   "description": "production cluster, read only",
   "allow": ["topics --list", "topics --describe --topic *", "groups --list", "groups --describe --group *"]
@@ -262,7 +265,7 @@ Each entry is checked by `ksproxy check`. `*` never matches a flag, so each flag
 {
   "name": "kafka-ops",
   "bootstrap": "kafka.example.com:9093",
-  "clientConfig": "~/secrets/kafka-ops.properties",
+  "credentials": { "clientConfig": { "from": "file", "key": "~/secrets/kafka-ops.properties" } },
   "binDir": "/opt/kafka/bin",
   "writes": true,
   "description": "production cluster, may create orders-retry and reset billing",
@@ -287,7 +290,7 @@ Each entry is checked by `ksproxy check`. `*` never matches a flag, so each flag
 {
   "name": "kafka-audit",
   "bootstrap": "kafka.example.com:9093",
-  "clientConfig": "~/secrets/kafka-read.properties",
+  "credentials": { "clientConfig": { "from": "file", "key": "~/secrets/kafka-read.properties" } },
   "binDir": "/opt/kafka/bin",
   "description": "settings and ACLs of orders, read only",
   "allow": ["configs --describe --entity-type topics --entity-name orders", "acls --list --topic orders", "log-dirs --describe --topic-list orders"]

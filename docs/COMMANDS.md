@@ -17,7 +17,7 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | `ksproxy init` | Write a sample inventory. |
 | `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)), `-v` (more on each line: [what it shows](#the-log)), `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`, `-i` or `--interactive` (a [full screen](START-INTERACTIVE.md), not with `--log-format`). |
 | `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format` or `--portforward`), without opening a session. |
-| `ksproxy validate [--project NAME \| --all-projects]` | Check the inventory and every credential source without contacting a target ([ksproxy validate](#ksproxy-validate)). It runs your `bash` sources. |
+| `ksproxy validate [--project NAME \| --all-projects]` | Check that the inventory is well formed and every `secret` and `env` value is provided, without contacting a target ([ksproxy validate](#ksproxy-validate)). |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
 | `ksproxy status` | Live sessions and the state of each target. |
 | `ksproxy list [KIND]` | Every target the inventory files define, by project and kind. It needs no running `start`. |
@@ -38,30 +38,29 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 
 ## ksproxy validate
 
-Checks a project offline: the inventory loads, and every credential of every target, reviewer, tunnel and port forward can be read.
-
-> [!WARNING]
-> **It runs programs.** Each `bash` source, and each command of [`secrets`](SECRETS.md#a-secret-from-a-command), runs once, as you. A password manager may be opened.
-
-> [!IMPORTANT]
-> It is your command, for your terminal. Do not put it on an agent's allow list.
+Is every value from `secret` and `env` provided, and is the inventory well formed? It contacts no target and runs none of your programs.
 
 ```text
 $ ksproxy validate --project shop
 --    inventory   WARN      you can change the inventory, so an agent that runs as you could change the rules before your next start; see Inventory permissions in the README
---    inventory   OK        loaded, 4 targets
+--    inventory   OK        loaded, 5 targets
 ssh   web1        WARN      passwordEnv is old; write "credentials": { "password": { "from": "secret", "key": "WEB1_PASSWORD" } }
+ssh   bastion1    OK        identityFile: file, not checked (start and doctor read it)
 http  jira        FAIL      token: env JIRA_TOKEN is not set
 http  grafana     FAIL      token: secrets GRAFANA_TOKEN is not set; run ksproxy secrets set GRAFANA_TOKEN
-pg    shop-db     OK        user: plain; password: bash, ran, 16 bytes
-2 of 4 targets OK, 1 warning
+pg    shop-db     OK        user: plain; password: bash, not run (start and doctor run it)
+3 of 5 targets OK, 1 warning
 ```
 
-- **What it checks:** a `secret` is remembered, an `env` variable is set, a `file` can be read, a `bash` source runs. Old fields are a `WARN`.
-- **What `start` would refuse** is a `FAIL` too, such as a line end in a token or a connection string that cannot be read.
-- **Never:** it contacts no target, opens no tunnel or cluster, shows no value and writes nothing. It asks for no missing value.
-- **A kubeconfig:** what is inside it (a relative path, a current context) is not checked. `start` and `doctor` check it.
-- **Commands run without the terminal.** A program that must ask you there fails, and nothing that a program prints is shown.
+| Checked | Not checked |
+|---|---|
+| The inventory loads (else one `FAIL` line with the text of `start`) | A `file` source: `file, not checked (start and doctor read it)` |
+| A `secret` is remembered | A `bash` source and a command of `secrets`: `not run (start and doctor run it)`. A `bash` source is a `FAIL` when `bash` is not on `PATH` |
+| An `env` variable is set and not empty | What is inside a kubeconfig: `; its content is checked at start` |
+| A value of `secret` or `env` that `start` would refuse, such as a line end in a token | Whether a target answers |
+
+- **Old fields** are a `WARN`.
+- **Never:** it opens no tunnel or cluster, shows no value and writes nothing. It asks for no missing value.
 - **The store** is opened to see what is remembered. A store with a passphrase asks for it once.
 - **Exit code:** 0 when no line is `FAIL` (a `WARN` counts as OK), 1 otherwise, 2 for a usage error.
 - **The last line counts targets.** A `FAIL` of a reviewer or a port forward only changes the exit code.

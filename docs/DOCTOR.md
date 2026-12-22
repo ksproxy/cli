@@ -374,13 +374,14 @@ If doctor is killed before it can remove the folder, the next `ksproxy doctor` o
 
 </details>
 
+- **Private files.** A key, kubeconfig or client file from a source other than `file` is written to a private file in doctor's temporary folder, and removed with it. A kubeconfig is checked first ([Files as secrets](SECRETS.md#files-as-secrets)). When a `start` that did not end left such files, doctor warns: `private files of an earlier ksproxy start are left in its session folder; the next ksproxy start removes them`.
 - **It contacts every checked target** with your credentials, with the one read of its kind (for `postgres` or `mysql` with `tls` `verify` or `require`, also the TLS check of opening).
 - **After a kill:** if doctor is killed, the next `ksproxy doctor` or `ksproxy start` stops the cluster proxies and ssh connections it left and removes its folder.
 - **It does not run your `allow` rules** and repairs nothing.
 
 ## Check without connecting
 
-`ksproxy validate` checks the inventory and every credential source, and contacts no target.
+`ksproxy validate` checks that the inventory is well formed and every `secret` and `env` value is provided.
 
 ```text
 ksproxy validate --project shop
@@ -389,10 +390,7 @@ ksproxy validate --project shop
 | | `doctor` | `validate` |
 |---|---|---|
 | Contacts a target | yes | never |
-| Checks what is inside a kubeconfig | yes | no |
-| Commands of your inventory | run, in your terminal | run once, without the terminal |
-
-> [!WARNING]
-> **`validate` runs programs** (`bash` sources and commands of `secrets`). It is your command, not one for an agent's allow list.
+| `file` and `bash` sources, commands of `secrets` | used | not read, not run |
+| What is inside a kubeconfig from a source | checked | not checked |
 
 Its lines and exit codes: [ksproxy validate](COMMANDS.md#ksproxy-validate).

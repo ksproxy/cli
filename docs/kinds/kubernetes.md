@@ -73,13 +73,17 @@ ksproxy check kube shop-lab get pods --context other    DENIED: the flag --conte
 
 | Key of `credentials` | Takes |
 |---|---|
-| `kubeconfig` | `{ "from": "file", "key": PATH }` only: your real kubeconfig for that cluster. PATH is absolute or starts with `~/`. Only `kubectl proxy` reads it. |
+| `kubeconfig` | Your real kubeconfig for that cluster, from any of [the four sources](../SECRETS.md#the-four-sources). With `"from": "file"`, the path is absolute or starts with `~/`, and only `kubectl proxy` reads the file. |
 
 Old fields: `kubeconfig`, `tunnel.identityFile` and `tunnel.passwordEnv` still work with a warning until 1.0: [The old fields](../SECRETS.md#the-old-fields).
 
+- **A kubeconfig from another source** than a file, such as `{ "from": "secret", "key": "LAB_KUBECONFIG" }` after `ksproxy secrets set LAB_KUBECONFIG --from-file ~/.kube/lab.yaml`, goes to a private copy. ksproxy checks it before use (no relative path, and a complete current context), and a failed check skips the cluster: [Files as secrets](../SECRETS.md#files-as-secrets).
 - **`manifestRoots` never opens `--from-file`, and `fileRoots` never opens `-f` or `--patch-file`.**
 - **A rule that cannot work** gets a warning at `ksproxy start` and `ksproxy check`: `apply -f *` without `manifestRoots` gets `allow[N]: this rule never allows anything: set "manifestRoots" on the target`, and `create configmap * --from-file *` without `fileRoots` gets the same with `"fileRoots"`.
 - **With a `tunnel`,** point the kubeconfig's server at `https://127.0.0.1:<localPort>`. The tool does not verify this.
+
+> [!WARNING]
+> **A kubeconfig from a source with the old `auth-provider` login (OIDC):** the refreshed tokens are written into the private copy, and they are lost when the target closes.
 
 <details>
 <summary>The <code>tunnel</code> field in full</summary>
@@ -108,6 +112,9 @@ The gate is an allowlist: a verb, flag or spelling that is not on a built-in lis
 > [!IMPORTANT]
 > **Never opened, by any rule:** the verb `config`, and the flags `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` and `--proxy-url`, in every form (`--server=URL`, `-s` inside `-As`). They pick another cluster, server or login, or read the session file of ksproxy. `--server http://127.0.0.1:8002` would reach another target with the rules of this one.
 
+> [!IMPORTANT]
+> **ksproxy's own state folder is off limits** (`~/.ksproxy`, or `KSPROXY_STATE_DIR`). An argument that is a path into it (also a relative one, from the folder that `kubectl` runs in, or a part after `=`, `@`, `:` or `,`) is refused unless a rule of this cluster writes that word: `"ARGUMENT" is a path into ksproxy's own files, which are off limits: no rule of this cluster writes it`. The words after `--` of `exec`, `run` and `debug` are not tested. A manifest file (`-f`, `--filename`, `--patch-file`) is never one of ksproxy's own files, whatever the rules and `manifestRoots` say: `-f: ksproxy's own files are off limits`.
+
 **Verbs.** The verb must be the first argument; flags go after it.
 
 - **Built-in:** `get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events`, `auth` (only `auth can-i` and `auth whoami`), `cluster-info`, `apply`, `create`, `delete`, `patch`, `replace`, `rollout`, `scale`, `autoscale`, `label`, `annotate`, `set`, `expose`, `wait`, `diff`, `cordon`, `uncordon`, `drain`, `taint`.
@@ -130,7 +137,7 @@ The gate is an allowlist: a verb, flag or spelling that is not on a built-in lis
 | `cp` | A word after `cp` that holds no `:` is a path on this machine. It is accepted only when the rule writes it. |
 
 > [!IMPORTANT]
-> **`--from-file` sends a file to the cluster, and the agent can read it back** with `get configmap`. Name only folders whose every file the agent may read. No secret-looking name is sent, by the rule of a [local](local.md#names-that-usually-hold-secrets) target. `--from-env-file` reads from anywhere, without these checks, and is refused unless a rule writes it.
+> **`--from-file` sends a file to the cluster, and the agent can read it back** with `get configmap`. Name only folders whose every file the agent may read. No secret-looking name is sent, by the rule of a [local](local.md#names-that-usually-hold-secrets) target. `--from-env-file` reads from anywhere but ksproxy's own state folder (above), without these checks, and is refused unless a rule writes it.
 
 <details>
 <summary>A word that a rule writes, and what no rule can open, in full</summary>
@@ -165,7 +172,7 @@ The gate is an allowlist: a verb, flag or spelling that is not on a built-in lis
   - PATH must be an absolute path without a `..` part (`..data` is a name, not such a part), and it may not pass through `/proc`, `/dev` or `/sys`: ksproxy walks the path part by part, following each link as the system does, and refuses it when any place on the way is one of those folders or lies under one, whether it is written so, reached after a link (a link to `/` followed by `proc/...`), or the target of a link. So a folder of `fileRoots` under one of them, such as under `/dev/shm`, can never be used. A path that cannot be walked, such as a link loop, is not found, and so is a path that takes more than 4,096 steps to walk. It must exist, and its real path, found as the system finds it when kubectl opens it, must be one regular file, or one folder, inside a folder of `fileRoots`. For a folder, kubectl takes only the regular files directly in it. A folder with a symbolic link directly in it is refused; subfolders are not looked into.
   - No name that usually holds secrets may be sent, by the rule of a [local](local.md#names-that-usually-hold-secrets) target. When several folders of `fileRoots` hold the path, the deepest one that can be used counts, whatever their order (a folder that the rule of a local target refuses cannot be used); its own name and the names above it are not tested. Below it, no part of PATH may have such a name, neither as written (a link named `.aws` in the middle, or a link named `.env`) nor in its real path (a file under `.ssh`, or a link `notes` to `real.env`). For a folder, no regular file directly in it may have one either (a folder that holds `id_rsa` or `tls.key` is refused). `.env.example` is fine.
   - A folder of `fileRoots` cannot be used when it is `/`, your home folder or a folder above it, when it overlaps ksproxy's own folders, or when it holds a file that ksproxy protects (a kubeconfig, key, CA or client file named in any inventory file). These are the rules of the folder of a [local](local.md#the-fields) target. When another inventory file cannot be read, the protected files are not known. `ksproxy check` then refuses `--from-file` with `--from-file is refused: the files that ksproxy protects could not be worked out`, and decides every other command as usual. `ksproxy start` and `ksproxy doctor` do not open the cluster at all: its ports cannot be checked either, so it is `SKIPPED` with `cannot read FILE to check its ports` (with a colon and the reason after it when there is one; FILE can also be the projects folder), and `doctor` shows a `FAIL` line for it. For a reconnect after the file is fixed, see [At a reconnect](#at-a-reconnect).
-  - `--from-env-file` is refused unless a rule writes it; it then reads its file from anywhere, without these checks. `create secret generic NAME --from-file=...` is refused as a secret resource unless the rule writes `secret` and `--from-file`.
+  - `--from-env-file` is refused unless a rule writes it; it then reads its file from anywhere but ksproxy's own state folder (above), without these checks. `create secret generic NAME --from-file=...` is refused as a secret resource unless the rule writes `secret` and `--from-file`.
   - The agent can read back what it sent with `get configmap`, so name only folders whose every file the agent may read (see [SECURITY.md](../../SECURITY.md)).
 - **Refused unless a rule writes them.** `create token` (it would hand out a credential), `cluster-info dump`, and secret resources: any argument that, split on `,`, has a part matching `^secrets?([./]|$)` (case-insensitive), including after an `=`. The rule must write that very word where the agent sends it: `get secrets ...` allows `get secrets -n shop`, and `get ...` does not.
 - **Arguments.** Every argument must be a non-empty single-line string of at most 4096 bytes with no control characters.
@@ -250,7 +257,7 @@ The gate is an allowlist: a verb, flag or spelling that is not on a built-in lis
 
 - **A command in a pod** (`exec`, `cp`, `attach`, `run`, `debug`) runs with what the pod holds: it can read the secrets mounted in the pod and its service account token, and act as that account.
 - **A flag with `*` for its value** lets the agent choose the value. `get --raw *` lets it ask for any path of the API that the proxy passes on (the second lock still rejects its paths unless a rule opens them), and `--as *` lets it act as any user your identity may impersonate.
-- **A flag that reads or writes a file here** reaches any place on this machine: `--from-env-file` and `-k` read, and `--cache-dir *` writes. Only `-f`, `--filename`, `--patch-file` and `--from-file` are held to their folders.
+- **A flag that reads or writes a file here** reaches any place on this machine: `--from-env-file` and `-k` read, and `--cache-dir *` writes. Only an argument that is a path into ksproxy's state folder still needs a rule that writes it. Only `-f`, `--filename`, `--patch-file` and `--from-file` are held to their folders.
 - **A verb outside the list acts on this machine too.** `proxy` and `port-forward` open a port here. `proxy` with a written `--www` serves a folder of this machine with no login. `edit` starts an editor. In such a rule, write the flags and the paths out instead of leaving them to `*`.
 - **`kustomize`** reads the files of its folder, and those files may name any other folder or address, for which kustomize runs `git` with the ssh keys of this machine. ksproxy does not read them. Allow `kustomize` only for a folder that the agent cannot write to. Its `-o` names a file to write.
 - **A path that the second lock no longer rejects** is open to every program on this machine, not only to the agent.

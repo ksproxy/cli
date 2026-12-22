@@ -306,16 +306,13 @@ Why the user name is not hidden: a user `shop` would turn `shop_orders` into `[h
 
 ## Check without connecting
 
-`ksproxy validate` reads every source of a project and contacts no target. A `secret` must be remembered, an `env` variable set, a `file` readable.
+`ksproxy validate` checks that the inventory is well formed, every `secret` is remembered and every `env` variable is set.
 
 ```text
 ksproxy validate --project shop
 ```
 
-> [!WARNING]
-> **It runs programs:** each `bash` source and each command of `secrets`, once, as you, without the terminal. It is your command, not one for an agent's allow list.
-
-It does not check what is inside a kubeconfig; `start` and `doctor` do. All it checks: [ksproxy validate](COMMANDS.md#ksproxy-validate).
+It contacts no target, runs no `bash` source or command, and reads no credential file. `start` and `doctor` do. Its lines: [ksproxy validate](COMMANDS.md#ksproxy-validate).
 
 ## The old fields
 

@@ -72,16 +72,18 @@ Reach a database, a cache or a web service that only a server of yours can reach
 
 | Key of `tunnel.credentials` | Takes |
 |---|---|
-| `identityFile` | Optional. `{ "from": "file", "key": PATH }` only: the key for `host` ([Your own key and ssh settings](kinds/ssh.md#your-own-key-and-ssh-settings)). The jumps do not use it: a jump names its own key with `-i`. |
+| `identityFile` | Optional. The key for `host`, from any of [the four sources](SECRETS.md#the-four-sources) ([Your own key and ssh settings](kinds/ssh.md#your-own-key-and-ssh-settings)). The jumps do not use it: a jump names its own key with `-i`. |
 | `password` | Optional. The login password of `host`, from one of [the four sources](SECRETS.md#the-four-sources) ([A saved password](kinds/ssh.md#a-saved-password); a key is the better way). The jumps get no field: their ssh runs on the servers, in batch mode. |
 
 Old fields: `tunnel.identityFile` and `tunnel.passwordEnv` still work with a warning until 1.0: [The old fields](SECRETS.md#the-old-fields).
+
+- **The key can be any source,** such as `{ "from": "secret", "key": "SHOP_SSH_KEY" }` after `ksproxy secrets set SHOP_SSH_KEY --from-file ~/.ssh/shop_key` ([Files as secrets](SECRETS.md#files-as-secrets)).
 
 - **No port is written.** The service address is the one the target already has. For `sqlite` see [A client on a server](#a-client-on-a-server); more in the fold below.
 - **IPv6 only without jumps.**
 
 > [!IMPORTANT]
-> **Targets that share a `host` must agree.** In one inventory every target with the same `tunnel.host` must give the same `identityFile` (the same file after `~/` is expanded), the same `options` (the same settings in the same order) and the same password source, or all must leave them out. Otherwise the inventory is refused. An old `passwordEnv` and a new `password` do not count as the same source, so move those targets together.
+> **Targets that share a `host` must agree.** In one inventory every target with the same `tunnel.host` must give the same `identityFile` (the same file after `~/` is expanded, or the same other source), the same `options` (the same settings in the same order) and the same password source, or all must leave them out. Otherwise the inventory is refused. An old `passwordEnv` and a new `password` do not count as the same source, so move those targets together.
 
 ```json
 {
@@ -117,7 +119,8 @@ Old fields: `tunnel.identityFile` and `tunnel.passwordEnv` still work with a war
 - **IPv6.** An IPv6 service address is allowed only without `jumps`: in a nested command its brackets would be shell characters.
 - **Not the kubernetes `tunnel`.** The `tunnel` of a `kubernetes` target is another field with the same name (`host`, `localPort` and `remote`). It is not changed.
 
-- Different key file, `options` or password source behind one `host`: `KIND "NAME": tunnel: every target behind HOST must give the same identityFile, options and passwordEnv, or none (they share one connection)`
+- Different key source, `options` or password source behind one `host`: `KIND "NAME": tunnel: every target behind HOST must give the same tunnel.credentials.identityFile, tunnel.options and tunnel.credentials.password, or none (they share one connection)`. When one of the two targets wrote an old field, the names are `identityFile, options and passwordEnv`.
+- An old `passwordEnv: "P"` and a secret `P` behind one `host`: that text with the old names, then `. The old field with "P" and the secret "P" are not the same: the old field reads the variable first`
 - A `tunnel` on a kind that cannot use one: `this kind cannot use a tunnel`
 - A `~` in a jump: `tunnel.jumps[0]: "~" is not allowed; a path without a leading "/" starts in the home folder of that login`
 
