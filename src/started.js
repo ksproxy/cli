@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { ensureDir, rootStateDir, writeFileAtomic } from './paths.js';
 import {
-  commandLine, holdsSocket, isLive, isProxyCommand, pidAlive, pidGone, processStartTime, psEnv,
+  bornOf, commandLine, holdsSocket, isLive, isProxyCommand, machineMark, pidAlive, pidGone, processStartTime, psEnv,
 } from './session.js';
 import { sanitizeForTerminal } from './text.js';
 
@@ -14,6 +14,10 @@ import { sanitizeForTerminal } from './text.js';
 // any project (endLeftovers). The list holds no argument, environment or credential: only the pid of a program, its
 // start time, the base name of its program, whether it leads a process group, and for a shared ssh connection its
 // socket path. Only runEntry (src/entry.js) opens a list, so a call of main in a test has none.
+//
+// On Linux a program and the owner of a list are known by their born (bornOf of src/session.js), which no step of the
+// clock changes; elsewhere by their start time, as ps gives it. The mark of a list (machineMark) says where its pids mean
+// something: a list with another mark is left alone.
 
 const FOLDER = 'started';
 const VERSION = 1;
@@ -21,9 +25,26 @@ const NAME_RE = /^\d+-[0-9a-f]{8}\.json$/;
 // The same margin for a start time as isLive of src/session.js.
 const START_MS = 5000;
 const LOOK_MS = 50;
+// A list of another computer or container is removed, with no signal, once its file is this old: a reboot gives a new
+// mark too, and its programs are gone then.
+const OTHER_MS = 30 * 24 * 60 * 60 * 1000;
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
-// The list of this process, or null: { file, pid, processStartedAt, programs: a Set of the records }.
+// The list of this process, or null: { file, proc, pid, born, processStartedAt, programs: a Set of the records, heard:
+// the listeners for SIGNALS while a program is in it, else null }.
 let list = null;
+let machine;
+
+// machineMark, read once.
+function markHere() {
+  machine ??= machineMark();
+  return machine;
+}
+
+// The field born of a list or a record: left out when it is not known.
+const bornField = (born) => (born === null ? {} : { born });
+
+const listName = (dir, pid) => path.join(dir, `${pid}-${randomBytes(4).toString('hex')}.json`);
 
 function signal(target, name) {
   try {
@@ -37,19 +58,48 @@ function signal(target, name) {
 // What is signalled for a program: its process group when it leads one, else the program alone.
 const targetOf = ({ pid, group }) => (group === true ? -pid : pid);
 
+// Writes the file of one list.
+function writeList(file, {
+  pid, born, processStartedAt, programs,
+}) {
+  writeFileAtomic(file, `${JSON.stringify({
+    version: VERSION, mark: markHere(), pid, processStartedAt, ...bornField(born), programs,
+  })}\n`);
+}
+
+// Listens for SIGNALS only while a program is in the list: without a listener a signal ends the process at once, so that
+// no 'exit' comes, and with one a Ctrl-C would wait until a spawnSync is over. A signal that no other part of the process
+// hears ends the programs, and is then sent again, so that the process ends by it as before. Where another listens,
+// that part ends in its own way. The listener is the first one, so that it counts a listener of once before that one
+// takes itself away.
+function watch(held) {
+  const wanted = held.programs.size > 0;
+  if (wanted === (held.heard !== null)) return;
+  if (!wanted) {
+    for (const [name, listener] of held.heard) held.proc.removeListener(name, listener);
+    held.heard = null;
+    return;
+  }
+  held.heard = SIGNALS.map((name) => [name, () => {
+    if (held.proc.listenerCount(name) > 1) return;
+    // The list is empty after it, so its listeners are gone, and the signal ends the process.
+    endListed();
+    process.kill(held.pid, name);
+  }]);
+  for (const [name, listener] of held.heard) held.proc.prependListener(name, listener);
+}
+
 // Writes the list, or removes its file when no program is in it. A failure never breaks a call.
 function save(held) {
+  watch(held);
   try {
     if (held.programs.size === 0) {
       fs.rmSync(held.file, { force: true });
       return;
     }
     ensureDir(path.dirname(held.file));
-    held.processStartedAt ??= processStartTime(held.pid);
-    const { pid, processStartedAt, programs } = held;
-    writeFileAtomic(held.file, `${JSON.stringify({
-      version: VERSION, pid, processStartedAt, programs: [...programs],
-    })}\n`);
+    if (held.born === null) held.processStartedAt ??= processStartTime(held.pid);
+    writeList(held.file, { ...held, programs: [...held.programs] });
   } catch {
     // the programs are still ended by this process; only a killed one would leave them
   }
@@ -58,9 +108,14 @@ function save(held) {
 // Opens the list of this process, and ends what is in it at the exit of proc, after process.exit and after an error that
 // nothing caught too.
 export function openList(env, proc) {
-  const file = path.join(rootStateDir(env), FOLDER, `${proc.pid}-${randomBytes(4).toString('hex')}.json`);
   list = {
-    file, pid: proc.pid, processStartedAt: null, programs: new Set(),
+    file: listName(path.join(rootStateDir(env), FOLDER), proc.pid),
+    proc,
+    pid: proc.pid,
+    born: bornOf(proc.pid),
+    processStartedAt: null,
+    programs: new Set(),
+    heard: null,
   };
   proc.on('exit', endListed);
 }
@@ -74,7 +129,7 @@ export function noted(pid, {
   const held = list;
   if (held === null || !Number.isInteger(pid)) return () => {};
   const record = {
-    pid, startedAt, program: path.basename(program), group, ...(socket === undefined ? {} : { socket }),
+    pid, startedAt, ...bornField(bornOf(pid)), program: path.basename(program), group, ...(socket === undefined ? {} : { socket }),
   };
   held.programs.add(record);
   save(held);
@@ -114,14 +169,19 @@ function row(pid) {
 const ended = (stat) => stat.startsWith('Z');
 
 // The proof, before each signal, that the number of a program of an earlier run is still that program, as the system
-// gives a number to another program again: its start time fits, and a group leader still leads its group; a program
-// without a group is a kubectl proxy by its command line, or a shared ssh connection that holds its socket path.
+// gives a number to another program again: its born is the same, or without one its start time fits, and a group leader
+// still leads its group; a program without a group is a kubectl proxy by its command line, or a shared ssh connection
+// that holds its socket path.
 function proven({
-  pid, startedAt, program, group, socket,
+  pid, startedAt, born, program, group, socket,
 }) {
-  if (!Number.isFinite(startedAt)) return false;
-  const started = processStartTime(pid);
-  if (started === null || Math.abs(started - startedAt) > START_MS) return false;
+  if (typeof born === 'string') {
+    if (bornOf(pid) !== born) return false;
+  } else {
+    if (!Number.isFinite(startedAt)) return false;
+    const started = processStartTime(pid);
+    if (started === null || Math.abs(started - startedAt) > START_MS) return false;
+  }
   if (group === true) {
     const found = row(pid);
     return found !== null && found.pgid === pid && !ended(found.stat);
@@ -165,9 +225,17 @@ async function endProgram(program, graceMs) {
 const usable = (record) => record !== null && typeof record === 'object' && Number.isInteger(record.pid) && record.pid > 1
   && record.pid !== process.pid && typeof record.program === 'string';
 
-// Takes the list in file over for pid when its owner is gone, so that no other start cleans the same one, and a clean-up
-// that is killed is done by the next one. Gives its programs, or null. A file that is no list is removed; one of another
-// version is left alone.
+// Whether the owner of a list of this machine runs.
+function ownerLives(found) {
+  if (typeof found.born !== 'string') return isLive(found);
+  return pidAlive(found.pid) && bornOf(found.pid) === found.born;
+}
+
+// Takes the list in file over for pid when its owner is gone: its programs are written into a new list of this process,
+// and then the old file is removed. Of two processes that take over the same list, the one whose removal succeeds has it;
+// the other one removes its own file again. A clean-up that is killed is done by the next one. Gives { file, programs },
+// the new file and what it holds that may be signalled, or null. A file that is no list is removed; one of another
+// version is left alone, and one of another mark too, until it is OTHER_MS old.
 function takeOver(file, pid) {
   try {
     const text = fs.readFileSync(file, 'utf8');
@@ -183,9 +251,23 @@ function takeOver(file, pid) {
       fs.rmSync(file, { force: true });
       return null;
     }
-    if (isLive(found)) return null;
-    writeFileAtomic(file, `${JSON.stringify({ ...found, pid, processStartedAt: processStartTime(pid) })}\n`);
-    return found.programs.filter(usable);
+    if (found.mark !== markHere()) {
+      if (Date.now() - fs.statSync(file).mtimeMs > OTHER_MS) fs.rmSync(file, { force: true });
+      return null;
+    }
+    if (ownerLives(found)) return null;
+    const own = listName(path.dirname(file), pid);
+    const born = bornOf(pid);
+    writeList(own, {
+      pid, born, processStartedAt: born === null ? processStartTime(pid) : null, programs: found.programs,
+    });
+    try {
+      fs.unlinkSync(file);
+    } catch {
+      remove(own);
+      return null;
+    }
+    return { file: own, programs: found.programs.filter(usable) };
   } catch {
     return null;
   }
@@ -201,10 +283,10 @@ function remove(file) {
 
 const named = ({ name, pid }) => `${sanitizeForTerminal(name)} (pid ${pid})`;
 
-// Ends what each ksproxy that is gone left, of every project: the programs of all its lists at the same time, then the
-// lists are removed. Every list is taken over before the first await, so that another start of this process (several
-// projects run at once) or of another one finds it live and leaves it. Gives the lines to show.
-export async function endLeftovers(env, pid, { graceMs = 2000 } = {}) {
+// One look at the lists: those of a ksproxy that is gone are taken over, their programs ended at the same time, and the
+// new lists removed. A program that two lists name, as a clean-up that was killed while it took one over leaves them, is
+// ended once.
+async function endEach(env, pid, { graceMs = 2000 } = {}) {
   const dir = path.join(rootStateDir(env), FOLDER);
   let entries;
   try {
@@ -213,21 +295,21 @@ export async function endLeftovers(env, pid, { graceMs = 2000 } = {}) {
     return [];
   }
   const files = [];
-  const programs = [];
+  const programs = new Map();
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const file = path.join(dir, entry.name);
     if (NAME_RE.test(entry.name)) {
       const taken = takeOver(file, pid);
       if (taken === null) continue;
-      files.push(file);
-      programs.push(...taken);
+      files.push(taken.file);
+      for (const program of taken.programs) programs.set(`${program.pid} ${program.born ?? program.startedAt}`, program);
     } else if (entry.name.endsWith('.tmp') && !pidAlive(Number.parseInt(entry.name, 10))) {
       // what a ksproxy that was killed while it wrote its list left
       remove(file);
     }
   }
-  const results = await Promise.all(programs.map((program) => endProgram(program, graceMs)));
+  const results = await Promise.all([...programs.values()].map((program) => endProgram(program, graceMs)));
   files.forEach(remove);
   const stopped = results.filter((result) => result.sent).map(({ program }) => named({ name: program.program, pid: program.pid }));
   const lines = [];
@@ -238,4 +320,17 @@ export async function endLeftovers(env, pid, { graceMs = 2000 } = {}) {
     if (helpers.length > 0) lines.push(`WARN a helper of an earlier run may still run: ${helpers.map(named).join(', ')}`);
   }
   return lines;
+}
+
+// The end of the call before, so that the calls of one process go one after the other.
+let before = Promise.resolve();
+const whatever = () => {};
+
+// Ends what each ksproxy that is gone left, of every project (endEach). A call waits until the one before it in this
+// process has ended, then looks itself: so of several projects run at once, none opens anything while the programs of an
+// earlier run still run. Gives the lines to show.
+export function endLeftovers(env, pid, options) {
+  const look = before.then(() => endEach(env, pid, options));
+  before = look.then(whatever, whatever);
+  return look;
 }

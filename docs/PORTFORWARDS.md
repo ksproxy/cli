@@ -397,7 +397,7 @@ A service through a picked cluster, and a pod through a new one:
 - **One stream per connection.** Each connection opens one stream (a WebSocket with the protocol `v4.channel.k8s.io`) to a port of a pod. The service is asked anew each time. The first ready pod, by name, is taken, and a named target port is looked up in the pod.
 - **Each namespace** of the selected port forwards is asked with one GET. A reconnect asks again.
 - **Streams.** The stream stays open until either side closes it. Ending the write does not close it.
-- **A leftover.** A second proxy left by a killed `start` is stopped at the next start, from its pid file `fwd-NAME.pid`, as the proxy of the agent is, and its ssh tunnel is closed. The pid file is written right after the proxy starts, and Ctrl-C while it starts ends that start at once.
+- **A leftover.** A second proxy left by a killed `start` is stopped at the next start, `doctor` or `portforward`, from the list of the programs that ksproxy started (`started/` in the state folder), else from its pid file `fwd-NAME.pid`, as the proxy of the agent is, and its ssh tunnel is closed. The pid file is written right after the proxy starts, and Ctrl-C while it starts ends that start at once.
 - **Names of files.** A new cluster takes the name of its first port forward: `kfw-NAME`, `fwd-NAME.pid`, `tun-NAME` and `fwd-NAME.log`.
 
 </details>

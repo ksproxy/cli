@@ -1433,7 +1433,8 @@ export async function openCluster(target, {
     stop?.addEventListener('abort', onStop);
     let exited = false;
     // In the list of this process (src/started.js) while it runs.
-    const unlist = noted(child.pid, { program: kubectlBin(env), group });
+    // Without a group also when it has one: what it started, such as the browser of a login, is not ended (closeCluster).
+    const unlist = noted(child.pid, { program: kubectlBin(env), group: false });
     child.on('error', () => {
       exited = true;
       forget();

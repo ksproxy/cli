@@ -449,11 +449,23 @@ async function openOnce({
   const mask = routed === null ? null : connectionMask({ host, extra, options });
   const route = routed;
   const follower = route === null ? null : followErrors(`${socket}.err`, socket, (line) => route(mask(hide(line))));
+  // This ssh is in no group of its own, so run does not list it (src/started.js): it is listed here while it runs, as it
+  // may wait long for a login.
+  let forget = () => {};
   const r = await run(sshBin(env), masterArgs(socket, host, extra, {
     identityFile, options, batch, password,
   }), {
-    inherit: true, stderrFile: routed === null ? undefined : `${socket}.err`, timeoutMs, env: sshEnv, signal: stops, onSpawn: askpass?.started,
+    inherit: true,
+    stderrFile: routed === null ? undefined : `${socket}.err`,
+    timeoutMs,
+    env: sshEnv,
+    signal: stops,
+    onSpawn: (pid) => {
+      askpass?.started(pid);
+      forget = noted(pid, { program: sshBin(env), group: false, socket });
+    },
   });
+  forget();
   if (follower !== null) {
     follower.read();
     if (!fs.existsSync(socket)) follower.stop();

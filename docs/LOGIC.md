@@ -6689,7 +6689,7 @@ flowchart TD
 flowchart TD
     O7b["comes from: openCluster"] --> O7["spawn kubectl proxy with proxyArgs and rejectPaths of the allow and block of the target, output appended to kube-NAME.log<br/>in the session folder. With group, in a process group of its own, without the terminal. Without, in the group of ksproxy, as before"]
     O7 --> O7a["with stop, a stop of the run sends SIGINT to the group of the proxy at once, signalProxy: the poll sees it exit, or the probe fails.<br/>Until the proxy exits or fails to start, or openCluster gives one that runs. A stop that came before the spawn does nothing"]
-    O7a --> O7c["noted: the proxy is in the list of this process until it exits, see src/started.js"]
+    O7a --> O7c["noted without a group, so that what it started lives on: in the list of this process until it exits"]
     O7c --> O8{"the child has a pid?"}
     O8 -->|"yes"| O9["write kube-NAME.pid in the socket folder: pid, processStartTime and program, the base name of kubectlBin,<br/>and group true with group"]
     O8 -->|"no"| O10["poll portListening every 250 ms for up to 10 s,<br/>stop early when the child exits or errors"]
@@ -10572,7 +10572,7 @@ flowchart TD
 
 ## src/session.js
 
-Reads, writes and clears session.json (`SESSION_FILE`) and decides whether the session in it is still running: `writeSession`, `readSession`, `liveSession`, `clearSession`, `isLive`, `pidAlive`, `processStartTime`, `parseLstart` and `psEnv`. `pidAlive` alone starts no program: the poll of `ksproxy mcp` uses it through `toolsStamp`. It also holds four helpers about a process that `reapStaleProxies` of `src/kinds/kubernetes/cluster.js`, `stopMaster` of `src/kinds/ssh/master.js` and `src/started.js` share: `commandLine`, `pidGone`, `isProxyCommand` and `holdsSocket`, which moved here from the files of the kinds.
+Reads, writes and clears session.json (`SESSION_FILE`) and decides whether the session in it is still running: `writeSession`, `readSession`, `liveSession`, `clearSession`, `isLive`, `pidAlive`, `processStartTime`, `parseLstart` and `psEnv`. `pidAlive` alone starts no program: the poll of `ksproxy mcp` uses it through `toolsStamp`. It also holds `bornOf` and `machineMark`, by which `src/started.js` knows a process and a computer, and four helpers about a process that `reapStaleProxies` of `src/kinds/kubernetes/cluster.js`, `stopMaster` of `src/kinds/ssh/master.js` and `src/started.js` share: `commandLine`, `pidGone`, `isProxyCommand` and `holdsSocket`, which moved here from the files of the kinds.
 
 ### commandLine and pidGone
 
@@ -10588,6 +10588,18 @@ flowchart TD
     G3 -->|"yes"| G5{"the code is ESRCH?"}
     G5 -->|"yes"| G6["true: the process is gone"]
     G5 -->|"no, EPERM or another"| G4
+```
+
+### bornOf and machineMark
+
+```mermaid
+flowchart TD
+    B1["bornOf of pid"] --> B2{"Linux, and /proc/PID/stat can be read?"}
+    B2 -->|"yes"| B3["the 20th word after the last closing bracket: field 22, the fork time in ticks since boot"]
+    B2 -->|"no"| B4["null"]
+    M1["machineMark"] --> M2{"Linux, and the boot id and the pid namespace can be read?"}
+    M2 -->|"yes"| M3["both in one text"]
+    M2 -->|"no"| M4["the platform"]
 ```
 
 ### holdsSocket and isProxyCommand
@@ -10741,54 +10753,78 @@ flowchart TD
 
 ## src/started.js
 
-The programs that this ksproxy started, so that none stays when it ends. While a program runs it is in the list of this process, one file `started/PID-RANDOM.json` in the root state folder (folder 0700, file 0600): `{ "version": 1, "pid", "processStartedAt", "programs": [{ "pid", "startedAt", "program", "group", "socket"? }] }`. `program` is the base name only; the list holds no argument, environment or credential. The file exists only while a program is in it. Listed: the programs of `run` of `src/exec.js` that have a group of their own, the streams of the service tunnels, the stdio MCP servers, the two kubectl proxies and the shared ssh connections. Not listed: the browser of a login, the web page and a credential command that asks in the terminal. The `.pid` files and `reapStale` of the kinds stay, for what older versions left.
+The programs that this ksproxy started, so that they end when it ends. While a program runs it is in the list of this process, one file `started/PID-RANDOM.json` in the root state folder (folder 0700, file 0600): `{ "version": 1, "mark", "pid", "processStartedAt", "born"?, "programs": [{ "pid", "startedAt", "born"?, "program", "group", "socket"? }] }`. `program` is the base name only; the list holds no argument, environment or credential. The file exists only while a program is in it. Listed: the programs of `run` of `src/exec.js` that have a group of their own, the streams of the service tunnels, the stdio MCP servers, the two kubectl proxies, the ssh that opens a shared connection while it runs, and the shared connection it leaves. Not listed: the browser of a login, the web page and a credential command that asks in the terminal. The `.pid` files and `reapStale` of the kinds stay, for what older versions left.
 
-`runEntry` calls `openList` for the part `cli` only. `noted` gives `forget`, called when the program is gone; `save` writes the list and never lets a failure break a call. `endListed` runs at the `exit` of the process, so after `process.exit` and after an error that nothing caught too. A process that a signal kills has no `exit`: its list is what `endLeftovers` reads.
+`born` is `bornOf` of `src/session.js`: on Linux the fork time of the process, which no step of the clock changes; elsewhere it is left out and the start time speaks. `mark` is `machineMark`, read once by `markHere`: on Linux the boot id and the pid namespace, else the platform. `bornField` leaves an unknown born out, `listName` makes the file name, `writeList` writes a file.
+
+`runEntry` calls `openList` for the part `cli` only. `noted` gives `forget`, called when the program is gone; `save` writes the list and never lets a failure break a call. `endListed` runs at the `exit` of the process, so after `process.exit` and after an error that nothing caught too. A signal without a listener ends a process with no `exit`: `watch` listens while the list holds a program.
 
 ```mermaid
 flowchart TD
-    O1["openList of env and proc"] --> O2["the file name of this process, no programs, and endListed at the exit of proc"]
+    O1["openList of env and proc"] --> O2["the file name, pid and born of this process, no programs, and endListed at the exit of proc"]
     N1["noted of pid, program, group, startedAt and socket"] --> N2{"a list is open, and pid is an integer?"}
     N2 -->|"no"| N3["forget does nothing"]
-    N2 -->|"yes"| N4["the record with the base name of the program, then save"]
+    N2 -->|"yes"| N4["the record with born and the base name of the program, then save"]
     N4 --> N5["forget: take the record out, then save"]
-    S1["save"] --> S2{"any program in the list?"}
+    S1["save"] --> S0["watch"]
+    S0 --> S2{"any program in the list?"}
     S2 -->|"no"| S3["remove the file"]
-    S2 -->|"yes"| S4["ensureDir, the start time of this process once, writeFileAtomic"]
+    S2 -->|"yes"| S4["ensureDir, without a born the start time of this process once, writeList"]
     X1["endListed"] --> X2{"a list is open?"}
     X2 -->|"yes"| X3["for each program: a shared connection only while holdsSocket of its command line"]
     X3 --> X4["signal SIGKILL to targetOf: the group, or the program alone"]
     X4 --> X5["save of the empty list, and no list"]
 ```
 
-`endLeftovers` is called by `start`, `doctor` and `ksproxy portforward`, before `reapDoctorFolders`. Every list whose owner is gone is taken over before the first await (`takeOver`), so two starts at once never clean the same one, and a killed clean-up is done by the next.
+```mermaid
+flowchart TD
+    W1["watch of the list"] --> W2{"a program in the list?"}
+    W2 -->|"yes, and not listening"| W3["a listener for SIGINT, SIGTERM and SIGHUP, the first of each"]
+    W2 -->|"no, and listening"| W4["take the listeners away"]
+    H1["one of those signals"] --> H2{"another listener of it?"}
+    H2 -->|"yes"| H3["nothing: that part ends in its own way"]
+    H2 -->|"no"| H4["endListed, which takes the listeners away"]
+    H4 --> H5["send the signal to this process again, which ends by it"]
+```
+
+`endLeftovers` is called by `start`, `doctor` and `ksproxy portforward`, before `reapDoctorFolders`. The calls of one process go one after the other, so of several projects run at once none opens anything while the programs of an earlier run still run. Each call is one look, `endEach`; `whatever` only marks that the look before has ended, however it ended. A list of an owner that is gone is taken over (`takeOver`): its programs are written into a new list of this process, then the old file is removed, and of two processes only the one whose removal succeeds goes on. A clean-up that is killed is done by the next one.
 
 ```mermaid
 flowchart TD
-    E1["endLeftovers of env, pid and graceMs 2000"] --> E2{"the folder started can be read?"}
+    E1["endLeftovers of env, pid and graceMs 2000"] --> E1a["wait for the call before, then endEach"]
+    E1a --> E2{"the folder started can be read?"}
     E2 -->|"no"| E3["no lines"]
     E2 -->|"yes"| E4["each file, not a link or a folder"]
     E4 --> E5{"its name?"}
     E5 -->|"a list"| E6["takeOver"]
     E5 -->|"a temporary file of a process that is gone"| E7["remove"]
-    E6 --> E8["all programs at the same time: endProgram"]
-    E8 --> E9["remove the files that were taken"]
+    E6 --> E8["all programs at the same time, one that two lists name once: endProgram"]
+    E8 --> E9["remove the new files"]
     E9 --> E10["ended N programs that an earlier run left: named each"]
     E10 --> E11["one WARN line for each group whose helpers may still run"]
+```
+
+```mermaid
+flowchart TD
     T1["takeOver of a file"] --> T2{"a version other than 1?"}
     T2 -->|"yes"| T3["left alone"]
     T2 -->|"no"| T4{"version 1 with a list of programs?"}
     T4 -->|"no, a broken file"| T5["remove it, nothing is ended"]
-    T4 -->|"yes"| T6{"isLive of its owner?"}
-    T6 -->|"yes"| T3
-    T6 -->|"no"| T7["write the owner record new, for pid, and give the usable records"]
+    T4 -->|"yes"| T6{"the mark of this machine?"}
+    T6 -->|"no"| T7["left alone, removed with no signal once 30 days old"]
+    T6 -->|"yes"| T8{"ownerLives: pid alive and born the same, without a born isLive?"}
+    T8 -->|"yes"| T3
+    T8 -->|"no"| T9["write a new list of this process with its programs"]
+    T9 --> T10{"the old file removed by us?"}
+    T10 -->|"no"| T11["remove the new list, nothing is taken"]
+    T10 -->|"yes"| T12["give the new file and the usable records"]
 ```
 
 `usable` passes over a record that could never be signalled: no object, a pid that is no integer above 1 or is this process, or no program name. Before each signal comes the proof (`proven`), since the system gives the number of a program to another one again. When `ps` cannot tell, nothing is ended. A helper of a group whose leader is gone is never signalled: it is said.
 
 ```mermaid
 flowchart TD
-    P1["proven of a record"] --> P2{"processStartTime of its pid within 5 s of startedAt?"}
+    P1["proven of a record"] --> P2{"with a born: bornOf its pid the same? Without: processStartTime within 5 s of startedAt?"}
     P2 -->|"no, or not known"| P0["false"]
     P2 -->|"yes"| P3{"group?"}
     P3 -->|"yes"| P4{"row of ps: its own pid as process group, and not ended, a zombie?"}
@@ -10966,7 +11002,7 @@ flowchart TD
 
 `closeStaleSockets` moved here from `src/start.js`, which no longer exports it.
 
-A shared connection is in the list of this process (`src/started.js`) from the moment its pid is known: `openMaster` calls `list` with the pid of its last check, with the start time that `processStartTime` gives, since that process begins only after the login, and with its socket path.
+The ssh that opens a shared connection is in the list of this process (`src/started.js`) while it runs, noted from its spawn with its socket path, as it may wait long for a login. The connection it leaves is listed from the moment its pid is known: `openMaster` calls `list` with the pid of its last check, with the start time that `processStartTime` gives, since that process begins only after the login, and with its socket path.
 
 ```mermaid
 flowchart TD
