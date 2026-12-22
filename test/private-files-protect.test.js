@@ -234,3 +234,11 @@ test('a state folder written with a trailing slash is the same folder', () => {
   const w = world();
   assert.equal(offLimits(w.key, { from: w.proj, env: { ...w.env, KSPROXY_STATE_DIR: `${w.state}/` } }), 'state');
 });
+
+test('a folder to read from that cannot be resolved is taken as written', () => {
+  const w = world();
+  const loop = path.join(w.base, 'loop');
+  fs.symlinkSync(loop, loop);
+  assert.equal(offLimits('/etc/hostname', { from: loop, env: w.env }), null);
+  assert.equal(offLimits(w.key, { from: loop, env: w.env }), 'state');
+});

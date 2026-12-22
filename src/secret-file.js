@@ -223,7 +223,7 @@ export function limitsChecker({
   const root = rootStateDir(env);
   const state = [path.resolve(root), realish(root)].filter(Boolean);
   // The positions are resolved paths, so their starts tell what holds what, without reading a long path again.
-  const under = (file, dir) => file === dir || file.startsWith(`${dir}/`);
+  const under = (file, dir) => file === dir || file.startsWith(dir === '/' ? dir : `${dir}/`);
   const inState = (file) => state.some((dir) => under(file, dir));
   const holds = (file) => parents && state.some((dir) => under(dir, file));
   // The positions that are not there: nothing below one is, so it needs no look.
