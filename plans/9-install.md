@@ -1,5 +1,7 @@
 # 9. Install without Node.js: one program file per platform
 
+**Released as 0.25.0 on 2026-12-22.** `docs/INSTALL.md` and `docs/RELEASING.md` on `main` say how it works now; this plan is kept as a record.
+
 Read `HANDOFF-CLOUD.md` first; its sections 3 and 4 bind here. Branch `binaries`, made from `origin/main` (0.24.0, `ff4f99b`).
 
 **Goal:** a user without Node.js installs ksproxy with one line, and gets one program file:

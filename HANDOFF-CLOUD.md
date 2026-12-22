@@ -1,4 +1,4 @@
-# Handoff: ksproxy after 0.24.0
+# Handoff: ksproxy after 0.25.0
 
 Written 2026-12-22 for an agent in a Claude cloud session. It replaces the earlier versions. It stands on the branch `handoff` of `ksproxy/cli`, with the plans beside it. Everything you need is here and in the repository.
 
@@ -6,7 +6,7 @@ Written 2026-12-22 for an agent in a Claude cloud session. It replaces the earli
 
 ## 1. Your task
 
-Items 1 to 3 and 8 are done and released. Build item 9, then items 6 and 7, **in this order, which is the owner's** (he put item 8 first on 2026-12-22, and item 9 next the same day). Read the plan of an item when you begin it, not before.
+Items 1 to 3, 8 and 9 are done and released. Item 10 (ksproxy in Rust) is in work since 2026-12-22: only its step 0 has the owner's yes. Items 6 and 7 wait for it and are not started. Read the plan of an item when you begin it, not before.
 
 **Items 4 and 5 are dropped** (the owner, 2026-12-22: "Use the client programs"; building the clients anew "would be more risk"). `mysql`, `mariadb` and `psql` stay the way to those databases, and item 6 uses client programs too. Do not go on with `builtin-mysql2` or `builtin-clients`, and do not merge them.
 
@@ -22,15 +22,16 @@ Items 1 to 3 and 8 are done and released. Build item 9, then items 6 and 7, **in
 | 6 | New kinds: ClickHouse, Trino, Cassandra, SQL Server, Oracle | `plans/6-new-kinds.md` | `new-kinds` | alpha | waits for the owner's word; with client programs |
 | 7 | Windows without WSL | `plans/7-windows.md` | `windows` | beta | waits for the owner's word |
 | 8 | One `credentials` form for every kind, files as secrets, `ksproxy validate` | `plans/8-credentials.md` | `credentials` | normal release | released, 0.24.0 |
-| 9 | Install without Node.js: one program file per platform, `install.sh` | `plans/9-install.md` | `binaries` | normal release, 0.25.0 | **in work**: plan approved 2026-12-22; step 0 (trial) done, its two decisions wait for the owner |
+| 9 | Install without Node.js: one program file per platform, `install.sh` | `plans/9-install.md` | `binaries`, in `main` | normal release | released, 0.25.0 |
+| 10 | ksproxy in Rust, built by many nested sessions at once | `plans/10-rust.md` | `rust`, `rust-*` | alpha, then a normal release | **step 0 in work** (safety net and trials) since 2026-12-22; ends at gate 0, where the owner decides go or stop |
 
 **First check three things.** If one is wrong, stop and tell the owner:
 
-1. `git fetch origin && git show origin/main:package.json` says version `0.24.0`, or a later one that the owner told you about.
+1. `git fetch origin && git show origin/main:package.json` says version `0.25.0`, or a later one that the owner told you about.
 2. `docker info` works. Item 6 needs real database servers. On 2026-12-18 the account had only the environment `Default`, which has no Docker. Propose to the owner that the real-server checks run in the `e2e` workflow on GitHub (section 4, "Tests"), as the trial on `builtin-clients` did.
 3. You can start nested cloud sessions and subagents and choose their model (section 4, "Models").
 
-**Also look for work that exists already:** `git branch -r`. For item 9, read the step 0 findings in `plans/9-install.md` first; the trial pushed no code. `builtin-clients` and `builtin-mysql2` hold work for item 4, which is dropped.
+**Also look for work that exists already:** `git branch -r`. `builtin-clients` and `builtin-mysql2` hold work for item 4, which is dropped.
 
 ### How one item goes
 
@@ -45,7 +46,9 @@ Items 1 to 3 and 8 are done and released. Build item 9, then items 6 and 7, **in
 
 ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowlisted commands on servers, clusters and databases without holding a credential. The owner opens the connections with `ksproxy start`. The agent gets a narrow, logged set of tools through `ksproxy mcp`.
 
-0.24.0 was released on 2026-12-22: `main` = tag `v0.24.0` = `ff4f99b`, npm `latest` is 0.24.0 with provenance, the GitHub release is out. No change waits for a push.
+0.25.0 was released on 2026-12-22: `main` = tag `v0.25.0` = `b8d516c`, npm `latest` is 0.25.0 with provenance, the GitHub release holds the four program files and `SHA256SUMS`. `install.sh` was tried with the real download on Linux, `npm install -g` and `npx` with the real package. No change waits for a push.
+
+**How 0.25.0 went, to learn from:** the first release run stopped before anything was published, because GitHub had no Apple silicon machine free for 15 minutes ("The job was not acquired by Runner"). "Re-run failed jobs" on the same run, after the owner's yes, kept the three finished files and published. npm showed the version after 5 minutes and its file after about 7.
 
 **`v0.23.0` was moved once, by the owner.** He pushed it a few seconds before `main` had 0.23.0, so it stood on `392b23b` (0.22.1). Its release run stopped at the check of the tag against `package.json` and published nothing. He then moved the tag to `0c25bf5` himself. You never move a tag. What each version brought stands in `CHANGELOG.md`.
 
@@ -58,6 +61,7 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 - 0.22.1: the health check of a 2026-07-28 MCP server sends `server/discover`, since that version removed `ping` (GitHub's remote MCP server answered `ping` with HTTP 404 and stayed `DOWN`); a `DOWN` reason says whether the server did not answer or which HTTP status it gave; `start -i` is the short form of `--interactive`.
 - 0.23.0: the id of a row in `start`, `start -i` and `ksproxy log` is the first 8 characters of the call's `callId`, the same in every session and in the audit log, in place of a counter from 1; refused calls get a `callId` too, and the agent never gets it; rows that are no call have a blank id; json lines drop `"id"` and keep `"callId"`; `g` in `start -i` takes the first characters of an id.
 - 0.24.0 (item 8): one `credentials` object in every kind, with sources `{ "from": "secret" | "env" | "file", "key" }` and `{ "from": "bash", "args" }`; the old fields work with a warning until 1.0; a kubeconfig, ssh key or Kafka client file from a source is a private 0600 file in `<session>/private/` only while its target is open; `ksproxy secrets set NAME --from-file PATH`; `ksproxy validate`, which checks only the inventory, `secret` and `env` (the owner: "Env and secrets only"), and runs no program and reads no credential file; one source for the two parts of a login is refused; a `command` or `kubernetes` word into the state folder, `/proc`, `/dev/fd` or `/sys` is refused unless a rule writes it; `ps` start times are read in UTC.
+- 0.25.0 (item 9): one program file per platform (Node 26.15.1 with ksproxy inside, `node --build-sea`), `install.sh`, `docs/INSTALL.md`, two install boxes on the site; the key bar of `start -i` says `v view`, `v` also hides, and the keys have a colour; `docs/RULES.md` says that `KSPROXY_SSH` and `KSPROXY_KUBECTL` are needed for `start` and for the agent's `ksproxy mcp`.
 
 **How 0.24.0 went, to learn from:** CI on `main` failed once at the coverage gate (a branch of `src/kinds/ssh/master.js` that depends on timing, never missed in the container, not even with a real OpenSSH); a test that forces each order of events fixed it. The owner's `npm test` on macOS then failed in 8 tests that assumed Linux temp folders and UTC (macOS temp paths start with `/private/`, and the time zone may not be UTC); they were fixed before the tag, and the TZ check found a real bug (`ps` times read in the wrong zone). The tag waited for both, so no version was lost.
 
@@ -65,8 +69,9 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 
 **Remote branches.**
 
-- In `main`, the owner may delete them from his Mac: `credentials`, `real-call-id`. The cloud proxy refuses branch deletions (HTTP 403).
+- In `main`, the owner may delete them from his Mac: `binaries`, `credentials`, `real-call-id`. The cloud proxy refuses branch deletions (HTTP 403).
 - In `main` as new commits, so git calls them "not merged": `connection-strings`, `claude/focused-curie-qcxfzt`, `fixes-search-mongo`, `fixes-sql`, `interactive-mode`, `port-forward`, `start-lines`, `start-table`.
+- In `main` through a cherry-pick: `claude/gracious-pascal-6ymo33` (the key bar).
 - Set aside: `own-oauth-client`; `builtin-clients` and `builtin-mysql2` (item 4, dropped).
 - Delete none without the owner's word.
 
@@ -75,6 +80,7 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 **Allowed by the owner:**
 
 - Push the branches of items 6 and 7, with plain `git push`.
+- For step 0 of item 10 (the owner, 2026-12-22: "Push plan, start step 0"): push branches whose names start with `rust`, with 4 nested sessions at once. Steps 1 to 5 need a new yes.
 - Pull the images and packages that `scripts/e2e.sh` downloads, and `mysql:8.4` and `mariadb:11.4`. Run them as throw-away containers with made-up users.
 - Log in with `ssh` to throw-away containers of your own, with made-up users and passwords.
 - Start the `e2e` workflow on GitHub for a branch of an item.
@@ -96,6 +102,7 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 - No new command, flag or inventory field unless the plan names it.
 - Nothing an agent can run may widen its access.
 - **No safety rule he did not ask for** (the owner, 2026-12-22: "dont overcomplicate the safety, if I dont ask dont add, when we use the ksproxy, we know what we are doing with allow and block"). Fix bugs in what an item builds; do not propose new refusals or guards. A reviewer reports only bugs in the item and in what the owner approved.
+- Every client program must also run from a path that the user gives (`KSPROXY_SSH`, `KSPROXY_PSQL` and so on, `binDir` for Kafka), those of item 6 too (the owner, 2026-12-22: "make sure we still suport the client from path that user provided").
 - ksproxy never changes the agent's statement. It runs it as written or refuses it.
 - The raw status that an agent gets stays as it is (`REFUSED`, exit codes, HTTP codes).
 - `ksproxy start`, `ksproxy start --interactive` and the web page show kind, status, name, description and count for a target, never its connection (host, port, user, database, URL). Text of another program that ksproxy shows (the lines of ssh on the screen) has the connection taken out first (`[host]`, `[user]`, `[port]`, `[address]`).
@@ -125,7 +132,7 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 
 - Node 24 is in `/opt/node24/bin`. Put it first on `PATH`.
 - Never run the suite as root: it hangs. Run `useradd -m tester`, copy the tree into a fresh folder of its home, and run `npm test` there with a limit of 15 minutes, **twice**: once with a clean environment (`env -i` with `PATH`, `HOME`, `LANG`, `USER`), and once like CI (the whole environment, `CI=true`, `GITHUB_ACTIONS=true`). The clean run alone hid a branch that only CI reached, and 0.20.0 failed for it.
-- On CI, `ff4f99b` (0.24.0) has 5,822 tests, 0 failures, 2 skipped, 100% coverage. In the container about 8 tests fail on untouched `main` too: the IPv6 `doctor` check of `http`, a remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`, and now and then `--tls-cert` with process substitution or a timing test. Note their names; they do not block you.
+- On CI, `b8d516c` (0.25.0) has 5,936 tests, 0 failures, 2 skipped, 100% coverage. In the container about 8 tests fail on untouched `main` too: the IPv6 `doctor` check of `http`, a remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`, and now and then `--tls-cert` with process substitution or a timing test. Note their names; they do not block you.
 - `scripts/e2e.sh` runs on GitHub as the workflow `e2e`: `gh api -X POST repos/ksproxy/cli/actions/workflows/e2e.yml/dispatches -f ref=BRANCH`. On `ff4f99b` it says 412, 155 and 140 checks passed. Docker Hub can answer 429; try again later.
 - **CI on GitHub runs only for `main` or a pull request** (`ci.yml` has no `workflow_dispatch`), and its runner can take branches the container never takes. 100% in the container is not proof.
 - **No overlapping checks.** One whole suite and one e2e run for each final commit. While you work, run only the test files of what you changed.
@@ -196,11 +203,11 @@ Each of these waits for the owner's own word. Do not start one.
   - A Kubernetes cluster behind an ssh `tunnel` was not tried on a real server.
   - The MCP client answers a server's `ping` with `{}` in every era; `-32601` would fit 2026-07-28. Harmless.
   - Web page: the sentence about `--project` shows twice on the Commands screen; the first test of a rule can hold `start` for about 1.6 seconds; "Test this" splits a `kubernetes` argument that holds a space.
-- **Dropped or set aside, do not propose:** an OAuth app of the owner's own, a built-in Jira server, rules shared by all projects, kinds for GitHub, Jira and Confluence, a `ksproxy allow` command; a built-in MySQL or PostgreSQL client (`mysql2`, `pg`, or a reader of our own; the owner, 2026-12-22: "Use the client programs"); a rewrite in Rust or another language, and Deno or Bun as the runtime (the owner, 2026-12-22: "Stay with Node").
+- **Dropped or set aside, do not propose:** an OAuth app of the owner's own, a built-in Jira server, rules shared by all projects, kinds for GitHub, Jira and Confluence, a `ksproxy allow` command; a built-in MySQL or PostgreSQL client (`mysql2`, `pg`, or a reader of our own; the owner, 2026-12-22: "Use the client programs"); Deno or Bun as the runtime. A rewrite in Rust stood here too ("Stay with Node"); later on 2026-12-22 the owner asked for a plan to move to Rust, which is item 10.
 
 ## Summary
 
-- Items 1 to 3 and 8 are released, and more since (0.24.0 is the latest). Item 9 is next: its step 0 is done, and two decisions in `plans/9-install.md` wait for the owner. Items 4 and 5 are dropped: ksproxy keeps using the client programs. Items 6 and 7 wait for the owner's word.
+- Items 1 to 3, 8 and 9 are released (0.25.0 is the latest). Items 4 and 5 are dropped: ksproxy keeps using the client programs. Item 10, ksproxy in Rust: step 0 of its plan is in work, nothing of ksproxy is ported yet. Items 6 and 7 wait for the owner's word.
 - Check Docker first; without it, propose the `e2e` workflow on GitHub for real servers.
 - Push only the branches of the items. Ask the owner before any release, tag, merge or push of `main`.
 - Report after each item. Start the next one when the owner says so.
