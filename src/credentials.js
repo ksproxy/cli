@@ -38,6 +38,11 @@ const HOLDS = {
 };
 // The kinds whose entries may name a variable in env.
 const ENV_KINDS = ['command', 'mcp'];
+// The keys that are the two parts of one login, which each need a source of their own, and what a text calls a source.
+const PAIRS = [['user', 'password'], ['user', 'token'], ['uri', 'password'], ['uri', 'user']];
+const SOURCE_WORDS = {
+  secret: 'secret', env: 'variable', file: 'file', bash: 'bash line',
+};
 // The kinds whose user field holds a plain user name.
 const PLAIN_USER_KINDS = ['postgres', 'mysql'];
 // The names of a target and a route that hold the name of a variable, by the field of the entry that was written.
@@ -123,23 +128,18 @@ export function credentialRefs(commands = {}) {
     const written = [];
     const entry = { ...raw };
     let touched = false;
-    // The placeholder of each file and bash source of this entry, by the source and the connection that it is of.
-    const sources = new Map();
 
     // The source of one key, checked, and the placeholder that the field gets for it: the variable's name of secret
-    // and env, so that a rule about the name holds, else a name of no variable, the same for the same file or bash source,
-    // so that a rule that refuses one name for two keys refuses one source too. A whole file stands in a field of a
+    // and env, so that a rule about the name holds, else a name of no variable. A whole file stands in a field of a
     // path, so its placeholder is one.
     function place(source, field, targets, tunnel = false, whole = false) {
       // A lookup of a tunnel asks under its label: that of a port forward is its own name (firstServerLabel of start).
       const ref = add(source, field, tunnel && !about.startsWith('portforward ') ? `the tunnel of ${about}` : about, whole);
       placeholders += 1;
-      const id = JSON.stringify([tunnel, source]);
-      if (!sources.has(id)) sources.set(id, `KSREF_${placeholders}`);
-      let placeholder = source.from === 'secret' || source.from === 'env' ? source.key : sources.get(id);
+      let placeholder = source.from === 'secret' || source.from === 'env' ? source.key : `KSREF_${placeholders}`;
       if (whole) placeholder = `/KSREF_${placeholders}`;
       written.push({
-        placeholder, ref, targets, tunnel,
+        placeholder, ref, targets, tunnel, source, key: field.slice(field.lastIndexOf('.') + 1),
       });
       return placeholder;
     }
@@ -322,6 +322,17 @@ export function credentialRefs(commands = {}) {
       takeTunnelKeys();
     }
     if (ENV_KINDS.includes(kind) && isObject(entry.env)) takeEnv();
+    oneSourceEach();
+
+    // Refuses one source for the two keys of one login of the entry's own credentials.
+    function oneSourceEach() {
+      for (const [first, second] of PAIRS) {
+        const [one, other] = [first, second].map((key) => written.find((item) => !item.tunnel && item.key === key)?.source);
+        if (one !== undefined && JSON.stringify(one) === JSON.stringify(other)) {
+          throw new InventoryError(`${where}: credentials.${first} and credentials.${second} use the same ${SOURCE_WORDS[one.from]}; each needs a source of its own`);
+        }
+      }
+    }
 
     // Puts the references where the kind kept the placeholders, in the objects that it gave: under the names of
     // VALIDATED, or at the one path of a header or a variable. A target and its tunnel both have a passwordEnv, and two

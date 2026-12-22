@@ -136,7 +136,7 @@ test('validate: a missing secret and a bad ssh password are FAIL lines; no file 
     'ssh a OK identityFile: file, not checked (start and doctor read it)',
     'ssh b OK identityFile: file, not checked (start and doctor read it)',
     'ssh c OK identityFile: file, not checked (start and doctor read it)',
-    'ssh d FAIL password: env cannot be an ssh password: it has a line end or is longer than 1023 bytes',
+    'ssh d FAIL password: env TWO cannot be an ssh password: it has a line end or is longer than 1023 bytes',
     'http e FAIL token: secrets NOPE is not set; run ksproxy secrets set NOPE',
     'http f OK token: bash, not run (start and doctor run it)',
     'http g OK token: bash, not run (start and doctor run it)',
@@ -433,7 +433,7 @@ test('validate: a value that start refuses before it connects is a FAIL line, wi
   const r = await run(w);
   const got = lines(r.out).slice(1, -1);
   assert.equal(got.length, 8, r.out);
-  for (const line of got) assert.match(line, /^\S+ \S+ FAIL (env|bash|the|[a-z]+:) /, line);
+  for (const line of got) assert.match(line, /^\S+ \S+ FAIL [^ ]+: /, line);
   assert.equal(lines(r.out).at(-1), '0 of 8 targets OK, 0 warnings');
   assert.equal(r.out.includes('MARK'), false);
 });
@@ -518,7 +518,7 @@ test('validate: values that the kinds take are OK, and a bad secret header of a 
   const r = await run(w, [], { vault: fakeVault({ PW: 'a-password' }) });
   assert.deepEqual(lines(r.out).slice(1), [
     'pg shop-db OK user: env GOOD, set; password: secret PW, remembered',
-    'mcp bad FAIL env BLANK is empty or holds only spaces',
+    'mcp bad FAIL headers[#1]: env BLANK is empty or holds only spaces',
     'mcp far OK token: env GOOD, set',
     'mcp near OK env.KEY: env GOOD, set',
     '3 of 4 targets OK, 0 warnings',
@@ -537,7 +537,23 @@ test('validate: one bash line for the user and the password is the FAIL of start
     },
   });
   const r = await run(w);
-  assert.equal(lines(r.out)[0], '-- inventory FAIL postgres "shop-db": credentials.user: names the same variable as credentials.password; the user name and the password each need a variable of their own');
+  assert.equal(lines(r.out)[0], '-- inventory FAIL postgres "shop-db": credentials.user and credentials.password use the same bash line; each needs a source of its own');
   assert.equal(r.code, 1);
+  assert.equal(r.out.includes('MARK'), false);
+});
+
+test('validate: a value that a kind refuses is named with its key', async () => {
+  const w = world({ default: {} }, { TOK: 'MARK-one\nMARK-two', BLANK: '  ', BL: 'fine-value', URI: 'MARK-garbage' });
+  fs.writeFileSync(path.join(w.config, 'inventory.json'), JSON.stringify({
+    targets: {
+      http: [http('a', { token: fromEnv('TOK') }), http('b', { token: secret('T'), headers: { 'X-Key': fromEnv('BLANK'), 'X-Other': fromEnv('BL') } })],
+      redis: [{ name: 'cache', allow: ['GET x'], credentials: { uri: fromEnv('URI') } }],
+    },
+  }));
+  const r = await run(w, [], { vault: fakeVault({ T: 'a-token-value' }) });
+  const got = lines(r.out).slice(1, -1);
+  assert.equal(got[0], 'http a FAIL token: env TOK holds a character that is not allowed');
+  assert.equal(got[1], 'http b FAIL headers[#1]: env BLANK is empty or holds only spaces');
+  assert.match(got[2], /^rds cache FAIL uri: env URI does not hold a connection string/);
   assert.equal(r.out.includes('MARK'), false);
 });

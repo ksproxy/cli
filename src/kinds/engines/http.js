@@ -920,25 +920,28 @@ async function readLimited(stream, maxBytes) {
 
 // The lines of a value of more than one line, such as a key of a file, that are hidden by themselves: a program may
 // show one line alone, also without its indent. Each of LEAST_LINE characters or more: a shorter one, such as a brace,
-// is in too many other texts.
+// is in too many other texts. A line of blanks alone is none.
 const LEAST_LINE = 8;
 const linesOf = (value) => (value.includes('\n')
-  ? value.split(/\r?\n/).flatMap((line) => [line, line.trim()]).filter((line) => line.length >= LEAST_LINE)
+  ? value.split(/\r?\n/).flatMap((line) => [line, line.trim()]).filter((line) => line.length >= LEAST_LINE && line.trim() !== '')
   : []);
 
 // Adds to spans every place of the lines in text. A value can have thousands of lines, so the text is read once: the
-// lines are kept by their first LEAST_LINE characters, and each place of the text is looked up among them.
+// lines are kept by LEAST_LINE of their characters, after the blanks that they start with (as far as the line is long
+// enough), and each place of the text is looked up among them. A key of blanks alone would stand at every place of a
+// long run of blanks, with every line of an indented value under it.
 function findLines(text, lines, spans) {
   if (lines.size === 0) return;
-  const byStart = new Map();
+  const byKey = new Map();
   for (const line of lines) {
-    const start = line.slice(0, LEAST_LINE);
-    if (byStart.has(start)) byStart.get(start).push(line);
-    else byStart.set(start, [line]);
+    const skip = Math.min(line.length - line.trimStart().length, line.length - LEAST_LINE);
+    const key = line.slice(skip, skip + LEAST_LINE);
+    if (byKey.has(key)) byKey.get(key).push({ line, skip });
+    else byKey.set(key, [{ line, skip }]);
   }
   for (let at = 0; at + LEAST_LINE <= text.length; at += 1) {
-    for (const line of byStart.get(text.slice(at, at + LEAST_LINE)) ?? []) {
-      if (text.startsWith(line, at)) spans.push([at, at + line.length]);
+    for (const { line, skip } of byKey.get(text.slice(at, at + LEAST_LINE)) ?? []) {
+      if (at >= skip && text.startsWith(line, at - skip)) spans.push([at - skip, at - skip + line.length]);
     }
   }
 }

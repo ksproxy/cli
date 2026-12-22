@@ -113,8 +113,7 @@ async function checkItem(item, {
   if (got.error !== undefined) return { error: `${label}: ${got.error}` };
   const name = ref === undefined ? item.name : ref.source.key;
   // ssh takes one line: start refuses another value at the login.
-  const word = ref === undefined ? item.name : ref.source.from;
-  const problem = item.ssh ? sshPasswordProblem(word, got.value) : null;
+  const problem = item.ssh ? sshPasswordProblem(item.name, got.value) : null;
   if (problem !== null) return { error: `${label}: ${problem}` };
   // kubectl is not run here: only an open reads what a kubeconfig holds.
   const later = label === 'kubeconfig' ? '; its content is checked at start' : '';
@@ -176,7 +175,11 @@ export async function validate(plan, env, host) {
     if (errors.length === 0 && items.every((item, i) => item.plain || item.path !== undefined || results[i].value !== undefined)) {
       const values = items.flatMap((item, i) => (results[i].value === undefined ? [] : [[item.name, results[i].value]]));
       const refused = refuses(Object.fromEntries(values));
-      if (refused !== null) errors.push(refused);
+      if (refused !== null) {
+        // The kind names the source; the line names the key too: that of the longest name of the text.
+        const [at] = items.filter((item) => item.name !== undefined && refused.includes(item.name)).sort((a, b) => b.name.length - a.name.length);
+        errors.push(at === undefined ? refused : `${at.label}: ${refused}`);
+      }
     }
     let status = 'OK';
     let message = results.map((r) => r.text).join('; ') || 'no credentials';

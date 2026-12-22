@@ -351,7 +351,7 @@ test('the rules of the old fields hold for the keys, and their texts name the ke
   );
   refuses(
     { mysql: [sql('t', { credentials: { user: secret('P'), password: secret('P') } })] },
-    'mysql "t": credentials.user: names the same variable as credentials.password; the user name and the password each need a variable of their own',
+    'mysql "t": credentials.user and credentials.password use the same secret; each needs a source of its own',
   );
   refuses(
     { elasticsearch: [service('t', { credentials: { apiKey: secret('K'), user: 'u', password: secret('P') } })] },
@@ -655,23 +655,44 @@ test('passwordEnv and a secret source of the same name behind one server are not
   );
 });
 
-test('one bash line or one file for two keys is refused, as one name is', () => {
-  for (const source of [bash('echo made-up'), file('/keys/one'), secret('ONE')]) {
-    const same = (kind, entry) => assert.throws(() => load({ [kind]: [entry] }), (err) => {
-      assert.match(err.message, /names the same variable as/);
-      assert.equal(/KSREF|made-up|\/keys\//.test(err.message), false, err.message);
-      return true;
-    }, `${kind} ${source.from}`);
-    for (const kind of ['postgres', 'mysql']) same(kind, sql('t', { credentials: { user: source, password: source } }));
-    same('postgres', { name: 't', allow: ['select'], credentials: { uri: source, password: source } });
-    same('postgres', { name: 't', allow: ['select'], credentials: { uri: source, user: source, password: secret('P') } });
-    same('redis', { name: 't', allow: ['get'], credentials: { uri: source, password: source } });
+test('one source for the two keys of one login is refused, in every kind that has them', () => {
+  const sources = [[bash('echo made-up'), 'bash line'], [file('/keys/one'), 'file'], [secret('ONE'), 'secret'], [fromEnv('ONE'), 'variable']];
+  for (const [source, what] of sources) {
+    const same = (kind, entry, first, second) => assert.throws(() => load({ [kind]: [entry] }), {
+      message: `${kind} "t": credentials.${first} and credentials.${second} use the same ${what}; each needs a source of its own`,
+    });
+    const both = { user: source, password: source };
+    for (const kind of ['postgres', 'mysql']) same(kind, sql('t', { credentials: both }), 'user', 'password');
+    same('postgres', { name: 't', allow: ['select'], credentials: { uri: source, password: source } }, 'uri', 'password');
+    same('postgres', { name: 't', allow: ['select'], credentials: { uri: source, user: source, password: secret('P') } }, 'uri', 'user');
+    same('redis', { name: 't', host: 'db1', allow: ['get'], credentials: both }, 'user', 'password');
+    same('redis', { name: 't', allow: ['get'], credentials: { uri: source, password: source } }, 'uri', 'password');
+    same('rabbitmq', service('t', { credentials: both }), 'user', 'password');
+    same('elasticsearch', service('t', { credentials: both }), 'user', 'password');
+    same('http', http('t', { credentials: both }), 'user', 'password');
+    same('mcp', {
+      name: 't', url: 'https://web1.example.com/mcp', login: 'basic', allow: ['a'], credentials: { user: source, token: source },
+    }, 'user', 'token');
   }
-  // Two lines or two files are two sources, and one source may give two targets or two variables their value.
+  // Two sources are two, and one source may give two targets, two headers or two variables their value.
   const two = sql('t', { credentials: { user: bash('echo a'), password: bash('echo b') } });
   assert.equal(load({ postgres: [two] }).postgres.length, 1);
+  assert.equal(load({ http: [http('t', { credentials: { headers: { 'X-A': secret('K'), 'X-B': secret('K') } } })] }).http.length, 1);
   const env = one('command', {
     name: 'r', program: 'echo', allow: ['now'], env: { A: bash('x'), B: bash('x') },
   }).target.env;
   assert.deepEqual(Object.keys(env), ['A', 'B']);
+});
+
+test('lines that start with many blanks are found fast, and still hidden, with and without their indent', () => {
+  const indent = ' '.repeat(40);
+  const value = Array.from({ length: 3000 }, (_, i) => `${indent}line-${i}-value`).join('\n');
+  const started = Date.now();
+  const blanks = ' '.repeat(1024 * 1024);
+  assert.equal(hideSecrets(blanks, [value]), blanks);
+  assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
+  assert.equal(hideSecrets(`a${indent}line-7-value b line-2999-value`, [value]), 'a[hidden] b [hidden]');
+  // A line that is short without its blanks is found with them; a line of blanks alone is no line.
+  const short = 'first-line-of-a-key\n          }\n            \n';
+  assert.equal(hideSecrets('x          } y            z', [short]), 'x[hidden] y            z');
 });
