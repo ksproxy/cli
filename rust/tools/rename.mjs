@@ -11,7 +11,19 @@ const NAME = /(?<![A-Za-z0-9])(?:ks[a-z]*(?:-[a-z0-9]+)*|empty|bin|cmd|roomy|pac
 // Names of this form that are written out in ksproxy, its tests or record.sh.
 const WRITTEN = /-(?:record|tunnel|nobody|S3CR3T)$|^(?:bin|cmd)-tmp\d{3}$/;
 
-const lines = fs.readdirSync(from).flatMap((file) => fs.readFileSync(path.join(from, file), 'utf8').split('\n').filter(Boolean));
+const read = fs.readdirSync(from).flatMap((file) => fs.readFileSync(path.join(from, file), 'utf8').split('\n').filter(Boolean));
+
+// The counts of left out calls of all test files are added up: two equal ones must not become one line.
+const COUNT = /"skip":"(?:overLimit|tooLong)","count":\d+\}$/;
+const counts = new Map();
+for (const line of read.filter((l) => COUNT.test(l))) {
+  const { m, f, skip, count } = JSON.parse(line);
+  const key = JSON.stringify({ m, f, skip });
+  counts.set(key, (counts.get(key) ?? 0) + count);
+}
+const lines = read.filter((l) => !COUNT.test(l));
+// Port numbers that are written out in ksproxy: of its sample inventory, and of MongoDB.
+const REAL_PORTS = new Set(['16443', '16444', '27017']);
 
 // The names are collected from all lines first, where they stand in a path: a line may hold the name of a folder alone.
 const temps = new Set(lines.flatMap((line) => [...line.matchAll(NAME)]
@@ -31,17 +43,16 @@ const VALUES = [
     fixed: (old, i) => String(10001 + i),
   },
   {
-    // The ports of a proxy and of a tunnel that tests pick at random, from 10000 up. 16443 is written out in the sample
-    // inventory of ksproxy.
+    // The ports of a proxy and of a tunnel that tests pick at random, from 10000 up.
     find: /(?<="(?:proxyPort|localPort)\\?":|"f":"portInUse","a":\[|"seenPorts":\{"\$":"set","v":\[(?:\d+,)*|\\"ports\\":\{\\"\d+\\":|--port\\",\\")\d{5}(?!\d)/g,
-    is: (old) => Number(old) <= 60999 && old !== '16443',
+    is: (old) => Number(old) <= 60999 && !REAL_PORTS.has(old),
     everywhere: true,
     fixed: (old, i) => String(40001 + i),
   },
   {
     // Other ports from 20000 up, picked by the system or by a test. The ends of the range of all ports stay.
     find: /(?<=(?:127\.0\.0\.1|localhost|\]):|"port\\?":|_PORT\\?":\\?"|\bport )\d{5}(?!\d)/g,
-    is: (old) => Number(old) >= 20000 && Number(old) <= 60999,
+    is: (old) => Number(old) >= 20000 && Number(old) <= 60999 && !REAL_PORTS.has(old),
     everywhere: true,
     fixed: (old, i) => String(50001 + i),
   },
@@ -104,6 +115,7 @@ function rename(line) {
   return out;
 }
 
-const all = [...new Set(lines.map(rename))].sort();
+const sums = [...counts].map(([key, count]) => JSON.stringify({ ...JSON.parse(key), count }));
+const all = [...new Set(lines.map(rename)), ...sums].sort();
 fs.writeFileSync(to, `${all.join('\n')}\n`);
 console.log(`lines ${lines.length}, after renaming ${all.length}, temporary folders ${temps.size}`);

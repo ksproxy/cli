@@ -51,6 +51,22 @@ fi
 "${run[@]}" node rust/tools/rename.mjs "$work/out" "$work/lines/all.jsonl"
 "${run[@]}" node --import ./rust/tools/record.mjs rust/tools/replay.mjs "$work/tree" "$work/lines" "$work/answers"
 
+# The kept lines once more where nothing of the recording is: another user, home, PATH and folder of the tree, the tree of
+# the recording hidden, an empty /tmp and a process table of its own. What holds only on this machine is dropped.
+mkdir "$work/home2" "$work/tree2"
+cp -a "$work/tree/." "$work/tree2/"
+other=(env -i PATH=/usr/bin:/bin "HOME=$work/home2" LANG=C.UTF-8 TZ=UTC USER=other LOGNAME=other)
+if ((EUID == 0)); then
+  chown -R nobody:nogroup "$work/answers" "$work/home2"
+  other=(unshare --mount --pid --fork --mount-proc
+    sh -c 'mount -t tmpfs tmpfs /tmp && mount -t tmpfs tmpfs "$0" && exec "$@"' "$work/tree"
+    setpriv --reuid=nobody --regid=nogroup --clear-groups "${other[@]}")
+else
+  echo "not root: the second replay has the same user, /tmp and processes, and sees the tree of the recording" >&2
+fi
+cd "$work/tree2"
+"${other[@]}" "$node_bin/node" --import ./rust/tools/record.mjs rust/tools/replay.mjs --again "$work/tree2" "$work/answers"
+
 mkdir -p "$out"
 rm -f "$out"/*.jsonl.gz "$out/REPORT.json"
 cp "$work"/answers/* "$out/"

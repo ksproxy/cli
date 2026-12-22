@@ -8,14 +8,16 @@ import { pathToFileURL } from 'node:url';
 const SRC = pathToFileURL(`${process.env.REC_TREE}/src/`).href;
 const FILE = `${process.env.REC_OUT}/${process.pid}.jsonl`;
 const MOST_CALLS = 3000; // of one function in one test file
-const MOST_CHARS = 65536; // of one line
+const MOST_NEW = 200000; // calls past MOST_CALLS that are kept because their answer is a new one
+const MOST_CHARS = 1 << 19; // of one line: above the limit of 64 KiB that ksproxy itself has
+const MOST_DEPTH = 100; // above the limit of 64 levels of ksproxy, and below the 128 that a reader of JSON may have
 const seen = new Set();
-const calls = {};
+const functions = new Map(); // m and f -> what was written and what was left out
 let lines = [];
 
 // A value as JSON; { "$": type } stands for what JSON has no form for. Throws for a function, a stream and the like.
 function enc(v, depth = 0) {
-  if (depth > 40) throw new Error('too deep');
+  if (depth > MOST_DEPTH) throw new Error('too deep');
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
   if (v === undefined) return { $: 'undefined' };
   if (typeof v === 'number') return Number.isFinite(v) && !Object.is(v, -0) ? v : { $: 'number', v: String(v) };
@@ -38,9 +40,16 @@ function flush() {
 
 function note(m, f, what) {
   const line = `${JSON.stringify({ m, f, ...what })}\n`;
-  if (seen.has(line) || line.length > MOST_CHARS) return;
-  calls[m + f] = (calls[m + f] ?? 0) + 1;
-  if (calls[m + f] > MOST_CALLS) return;
+  if (seen.has(line)) return;
+  const key = `${m} ${f}`;
+  if (!functions.has(key)) functions.set(key, { m, f, written: 0, more: 0, overLimit: 0, tooLong: 0, answers: new Set() });
+  const fn = functions.get(key);
+  if (line.length > MOST_CHARS) { fn.tooLong += 1; return; }
+  const answer = what.skip ? undefined : JSON.stringify([what.r, what.e]);
+  if (fn.written < MOST_CALLS) fn.written += 1;
+  else if (answer !== undefined && !fn.answers.has(answer) && fn.more < MOST_NEW) fn.more += 1;
+  else { fn.overLimit += 1; return; }
+  if (answer !== undefined) fn.answers.add(answer);
   seen.add(line);
   lines.push(line);
   if (lines.length > 500) flush();
@@ -54,10 +63,18 @@ function recorded(m, f, fn) {
     apply(target, self, args) {
       let a;
       try { a = enc(args); } catch { note(m, f, { skip: 'args' }); return Reflect.apply(target, self, args); }
+      // The arguments as the call left them, when it changed them.
+      const write = (answer) => {
+        let after;
+        try { after = enc(args); } catch { note(m, f, { skip: 'args' }); return; }
+        note(m, f, { a, ...answer, ...(JSON.stringify(after) === JSON.stringify(a) ? {} : { after }) });
+      };
       let out;
-      try { out = Reflect.apply(target, self, args); } catch (e) { note(m, f, { a, e: errorOf(e) }); throw e; }
+      try { out = Reflect.apply(target, self, args); } catch (e) { write({ e: errorOf(e) }); throw e; }
       if (out instanceof Promise) { note(m, f, { skip: 'async' }); return out; }
-      try { note(m, f, { a, r: enc(out) }); } catch { note(m, f, { skip: 'result' }); }
+      let r;
+      try { r = enc(out); } catch { note(m, f, { skip: 'result' }); return out; }
+      write({ r });
       return out;
     },
   });
@@ -84,7 +101,14 @@ function patch(m, object, name = 'default') {
 }
 
 globalThis.ksproxyRecord = { enc, errorOf, recorded, patch };
-process.on('exit', flush);
+process.on('exit', () => {
+  for (const { m, f, overLimit, tooLong } of functions.values()) {
+    for (const [skip, count] of Object.entries({ overLimit, tooLong })) {
+      if (count > 0) lines.push(`${JSON.stringify({ m, f, skip, count })}\n`);
+    }
+  }
+  flush();
+});
 
 if (process.env.REC_TREE) registerHooks({
   resolve(name, context, next) {

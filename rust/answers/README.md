@@ -4,6 +4,22 @@ One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. E
 
 Never edit these files. Record them again.
 
+**The files here are older than the tools.** They were recorded with the tools of `e22754f` and will be recorded again. Until then:
+
+- 2,573 lines change an argument and do not say so (`web/tally.js feedTally` 2,323, `validate` of `kubernetes` 199, `mongodb/document.js boundCommand` 35, `allowlist.js runWays` 9).
+- About 25 lines hold only on the machine of the recording (user and group id, process start times, files and folders of that machine).
+- No line has `marked` or `after`, and `REPORT.json` counts no left out calls.
+
+## What a line holds
+
+Beside `m`, `f`, `a` and `r` or `e`:
+
+- `"marked": true`: the answer comes while the rule tester marks (`marked()` of `allowlist.js`), and has a `trace`.
+- `after`: the arguments as the call left them, only when it changed them. A port changes its own arguments the same way.
+- Of an error, compare `e.message` and `e.short`.
+
+`REPORT.json` can also count, for a function: `overLimit` and `tooLong` (calls not written: past 3,000 of one function in one test file with an answer seen before, or a line over 512 KiB), `sampledOut` (`feedTally` keeps 300 lines) and `droppedElsewhere` (held only where it was recorded).
+
 ## Run
 
 ```bash
@@ -11,7 +27,7 @@ rust/tools/record.sh              # the whole suite, about 6 minutes, writes rus
 rust/tools/record.sh -o /tmp/x test/allowlist*.test.js   # a few files, into another folder
 ```
 
-It copies the tree to `/var/tmp/ksproxy-record/tree` (made new each time), runs the tests there with the recorder, fixes the values that change from run to run (`rust/tools/rename.mjs`), and replays each call. As root it runs all of this as the user `tester`. It needs Node.js 24 (`/opt/node24/bin` or the `node` on `PATH`; `NODE_BIN` names another folder). Only run on Linux.
+It copies the tree to `/var/tmp/ksproxy-record/tree` (made new each time), runs the tests there with the recorder, fixes the values that change from run to run (`rust/tools/rename.mjs`), replays each call, and replays the kept ones once more as another user, from another copy of the tree, with an empty `/tmp` and a clock 400 days ahead. As root it runs all of this as the user `tester`. It needs Node.js 24 (`/opt/node24/bin` or the `node` on `PATH`; `NODE_BIN` names another folder). Only run on Linux.
 
 A test that fails does not stop it: read the printed counts. The log stays in `/var/tmp/ksproxy-record/test.log`.
 
@@ -25,7 +41,7 @@ Within one line, different values stay different.
 | The copy of the tree, the home folder of the run | always `/var/tmp/ksproxy-record/...` |
 | Process ids | `10001`, ... |
 | Ports of proxies and tunnels, and others that tests pick from 10000 up (seen ports, a fake cluster's ports, `--port`) | `40001`, ... |
-| Other ports from 20000 to 60999 | `50001`, ... |
+| Other ports from 20000 to 60999 (16443, 16444 and 27017 stay: ksproxy writes them out) | `50001`, ... |
 | Inode numbers | `10001`, ... |
 | Times of the run (ISO, milliseconds, log file names, and the date and time of a log row) | `2026-01-02T03:04:00.000Z`, `1790000000000`, ...; their order stays |
 | `NODE_TEST_WORKER_ID` | `1` |
@@ -69,7 +85,7 @@ The methods of each kind are recorded from every caller, also from inside `src/`
 
 Why calls of a method are dropped:
 
-- The rule tester was marking: a module-wide switch in `allowlist.js` adds `trace` to a decision. The same call without marking is kept as its own line.
+- The rule tester was marking: a module-wide switch in `allowlist.js` adds `trace` to a decision. In the files here these calls are missing, and not every one has a twin without marking: 129 had none. The tools now keep them with `"marked": true`.
 - `local`, `command` and `kubernetes` look at files and folders (the paths of a rule, ksproxy's own files, `--from-file`), and those are gone at replay.
 - A `regex(...)` rule that ran out of its time limit in the test may be in time in the replay.
 
@@ -104,7 +120,22 @@ Only layer 2 of the plan (section 4: tests written anew) covers these.
 
 - The functions and methods below. Letters: `a` async, `g` an argument has no JSON form, `r` the result has none, `d` every call gave another answer in the replay, `h` half of a surrogate pair. No letter: no test calls it (for a function: from outside `src/`), or it is exported again with `export { }` and not wrapped.
 - Calls from one module of `src/` to another, but for the methods of the kinds.
-- More than 3,000 different calls of one function in one test file.
+- More than 3,000 different calls of one function in one test file, unless the answer is a new one.
+
+## What needs tests by hand
+
+| Where in `src/` | Lines |
+| --- | --- |
+| `decide` of `local` with a real folder | |
+| `kinds/engines/sql.js` | 83 |
+| `allowlist.js` | 1451, 1491 |
+| `kinds/engines/file-roots.js` | 157-179 |
+| `kinds/kubernetes/cluster.js` | 813, 822 |
+| `kinds/local/folder.js` | 221-228 |
+| `kinds/sqlite/index.js` | 165 |
+| `kinds/engines/tunnel.js` | 499-682 |
+| `kinds/engines/mcp-client.js` | 340-376 |
+| `kinds/mcp/index.js` | 848-855 |
 
 | Part | Exported | With a kept answer | Called, none kept | Not called |
 | --- | --- | --- | --- | --- |
