@@ -88,22 +88,22 @@ jobs:
         run: |
           test "$(bin/ksptrial --version)" = 1.0.0
           echo "::notice title=tls::$(bin/ksptrial fetch https://example.com)"
-      - name: Try the Linux file in small old systems
+      - name: Try the Linux file in two other systems
         if: runner.os == 'Linux'
         working-directory: rust/trials/program
         run: |
-          for image in debian:11 alpine:3; do
+          for image in redis:7-alpine postgres:17-bookworm; do
             if ! docker pull -q "$image"; then
-              echo "::notice title=old-$image::not tried: the image could not be pulled without a login"
+              echo "::notice title=image-$image::not tried: the image could not be pulled without a login"
               continue
             fi
-            run() { docker run --rm -i -v "$PWD/bin:/t:ro" "$image" /t/ksptrial "$@"; }
+            run() { docker run --rm -i -v "$PWD/bin:/t:ro" --entrypoint /t/ksptrial "$image" "$@"; }
             test "$(run --version)" = 1.0.0
             code=0
             said=$(printf 'line\n' | run mcp --exit 7) || code=$?
             test "$code" = 7
             test "$(tail -1 <<< "$said")" = line
-            echo "::notice title=old-$image::version, stdin, stdout and exit code ok; fetch: $(run fetch https://example.com)"
+            echo "::notice title=image-$image::version, stdin, stdout and exit code ok; fetch: $(run fetch https://example.com)"
           done
       - name: Try the other cryptography library of rustls
         if: runner.os == 'macOS'
