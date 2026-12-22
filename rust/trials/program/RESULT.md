@@ -1,6 +1,6 @@
 # Trial 0d: the program file and npm
 
-**Linux x64, Linux arm64 and Intel macOS build and install; Apple silicon was NOT tried (GitHub had no machine, three times).**
+**Linux x64, Linux arm64 and Intel macOS build and install; Apple silicon was NOT tried (no machine in three tries; a fourth was cancelled while waiting).**
 
 Nothing was published. All package names are made up (`@example/tool`, `@example/tool-PLATFORM`).
 
@@ -11,7 +11,7 @@ Show that a Rust program can be built for the four platforms and installed with 
 ## Run
 
 - Workflow `rust-npm`, run `51081025648` (commit `097bd8d`) and run `51087452327` (commit `153079c`). Three platforms passed in both. Both times the `aarch64-apple-darwin` job ended after 15 minutes without a machine ("The job was not acquired by Runner"), so "pack all four" was skipped and both runs show as failed. The failed jobs of run `51087452327` were then run again (attempt 2, 15:16 UTC): no machine again.
-- Then a review asked for corrections (launcher, packing, this file). They are tested in the container with Node 24 and 26; the next run on GitHub is not in this file yet.
+- Then a review asked for corrections (launcher, packing, this file). They passed in the container and in run `51100227715` (commit `46287da`) on Linux x64, Linux arm64 and Intel macOS, with Node 24 and 26. In that run the Apple silicon job was still waiting when the run was cancelled from the `@ltmin` account after 11 minutes; "pack all four" did not run. No run was started again.
 - In the container first: Linux x64, Node 24.24.0 and 26.15.1, pnpm 10.28.0, yarn 1.22.22.
 - The program: `tokio`, `hyper`, `rustls`, `serde_json`, `libc` (48 crates on Linux x64, `Cargo.lock` committed). `fetch https://example.com` answered 200 on every platform that ran.
 
@@ -50,7 +50,7 @@ Served by `registry.mjs`, about 30 lines of this trial, so no registry package w
 - **Note 2.** npm 10 and 11 install optional packages of a global install even with `--omit=optional`. So the message cannot show there, and nothing is broken.
 - **Without `process.execve`** (made by removing the function): one `node` process stays, SIGTERM and the exit code are passed on. Node 24 and 26 both have the function.
 
-### What the launcher says (tested in the container after the review, Linux x64)
+### What the launcher says (after the review; Linux x64, Linux arm64, Intel macOS)
 
 Each ends with exit code 1. Each repair named here was run and worked.
 
@@ -82,7 +82,7 @@ Each ends with exit code 1. Each repair named here was run and worked.
 1. **`ring` or `aws-lc-rs`.** `rustls` uses `aws-lc-rs` unless told otherwise. It did not link for Linux musl without a musl C compiler (`musl-tools`), which I did not install. The trial builds with `ring` and the normal `gcc`. `rustls` 0.23.49 marks `ring` as deprecated: no post-quantum key exchange. `aws-lc-rs` built on Intel macOS: 4,232,972 bytes (about 2 MB more), 163 to 210 s for the whole build.
 2. **`ring` with `gcc` for musl** compiles C against the glibc headers. It linked and ran here, but a release build should use a musl compiler.
 3. **Signals come through from Node.** The launcher is started with `--disable-sigusr1`, so the program starts with SIGUSR1 blocked, and with SIGXFSZ and SIGPIPE ignored (SIGPIPE also because Rust itself ignores it). The Rust program must set these right at its start, or the programs it starts may inherit them.
-4. **A broken program file gets no ksproxy message.** Cut to 8 bytes: `process.execve` ends Node with a stack trace (abort on Node 24, exit 1 on Node 26). Cut to 1 MB: exit 139 (crash) with no text at all.
+4. **A broken program file gets no ksproxy message.** Cut to 8 bytes: `process.execve` ends Node with a stack trace (abort on Node 24, exit 1 on Node 26). Cut to 1 MB: no text at all, a crash on Linux (exit 139) and a kill on macOS (`SIGKILL`).
 5. **Artifacts may lose the run bit.** `upload-artifact` says it does not keep file modes, so `pack.mjs` sets `755` again. Not seen here: the job that downloads the files never ran.
 
 ## Notes for the real build
@@ -106,7 +106,7 @@ Each ends with exit code 1. Each repair named here was run and worked.
 4. **Licences of the crates.** MIT, Apache and BSD ask that their texts go with the program. Proposal: the release workflow writes them into each platform package and `.tar.gz` (for example with `cargo-about`, a build tool to be looked up and approved).
 5. **A broken program file.** Proposal: leave it; npm verifies what it downloads, so it takes a later damage.
 
-6. **Apple silicon.** Three tries on 2026-12-22 between 14:22 and 15:31 UTC got no machine; no further run was started. Proposal: run the failed jobs of run `51087452327` again on another day, before gate 0.
+6. **Apple silicon.** Three tries on 2026-12-22 between 14:22 and 15:31 UTC got no machine, and a fourth at 15:46 was cancelled while waiting. Proposal: run the workflow of run `51100227715` again (it has the corrected files) on another day, before gate 0.
 
 7. **Other Linux processors** (armv7, riscv64) can run ksproxy today with Node, and lose that: there is no program file for them. Is that acceptable? Proposal: yes, and add one when someone asks.
 
