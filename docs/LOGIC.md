@@ -3429,7 +3429,7 @@ flowchart TD
     K6 -->|"headers"| K8{"1 to 256 printable ASCII characters, no space at its ends?"}
     K8 -->|"no"| E5["ERROR: must be 1 to 256 printable ASCII characters, with no space at its ends"]
     K8 -->|"yes"| K9{"secretStrength of name and value is strong?"}
-    K9 -->|"yes"| E6["ERROR: looks like a secret, put it in a variable and name it in secretHeaders"]
+    K9 -->|"yes"| E6["ERROR: looks like a secret, remember it with ksproxy secrets set NAME and name it in credentials headers"]
     K9 -->|"no"| K10["kept as written, a weak one is a warning of headerWarnings"]
     K7 --> K11["RESULT: the fields the entry has, as plain objects"]
     K10 --> K11
