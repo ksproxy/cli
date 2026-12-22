@@ -9974,7 +9974,9 @@ flowchart TD
     A9 --> A10{"writeKubeconfig?"}
     A10 -->|"yes"| A11{"checkKubeconfig of the draft"}
     A11 -->|"a problem, or a throw"| A12["the draft removed, a file of before stays"]
-    A11 -->|"null"| A13["keep: rename the draft to the file"]
+    A11 -->|"null"| A15{"keep: stopped, removed or written again meanwhile?"}
+    A15 -->|"yes"| A16["ERROR: not written, the draft removed"]
+    A15 -->|"no"| A13["keep: rename the draft to the file"]
     A10 -->|"no"| A13
     A13 --> A14["OK: the path"]
 ```
@@ -9983,7 +9985,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    H1["hide of a text"] --> H2["every path that this object made, drafts and removed files too, the longest first"]
+    H1["hide of a text"] --> H2["every path that this object made, as given and with links resolved, drafts and removed files too"]
     H2 --> H3["each replaced with secret NAME in brackets"]
 ```
 
@@ -10003,11 +10005,11 @@ flowchart TD
     C4 --> C5
 ```
 
-### ownFolder, createFile and removeQuietly
+### ownFolder, safeParent, createFile and removeQuietly
 
 ```mermaid
 flowchart TD
-    F1["ownFolder: make the folder with mode 0700, or take the one that is there"] --> F2{"by lstat a folder, no link, of this user?"}
+    F1["ownFolder: make the folder with mode 0700, or take the one that is there"] --> F2{"by lstat a folder, no link, of this user, and safeParent: the folder above of this user, writable by no one else?"}
     F2 -->|"no"| F3["false"]
     F2 -->|"yes"| F4["chmod 0700, true"]
     G1["createFile: open with wx and mode 0600, never a file or link that is there"] --> G2["fchmod 0600, for a umask that took a bit of the owner"]
@@ -10021,7 +10023,7 @@ For the next `start`, the end of `start` and `doctor`, which after a crash says 
 
 ```mermaid
 flowchart LR
-    L1["leftSecretFiles of dir"] --> L2["the names in the private folder, sorted, or none"]
+    L1["leftSecretFiles of dir"] --> L2["the names in the private folder, sorted, or none. A link or a file in its place: private"]
     M1["removeSecretFiles of dir"] --> M2["removeQuietly of the private folder and all in it. A link is removed, not followed"]
 ```
 
@@ -10033,20 +10035,20 @@ Runs `kubectl config view -o json` without `--raw`. What it prints still holds e
 flowchart TD
     K1["checkKubeconfig of file, name and env"] --> K2{"env given?"}
     K2 -->|"no"| K3["TypeError"]
-    K2 -->|"yes"| K4["kubectl config view with KUBECTL_KUBERC false, at most 2 MiB of output"]
-    K4 --> K5{"it started and ended in time?"}
-    K5 -->|"no"| K6["NAME: kubectl could not start, or took too long"]
+    K2 -->|"yes"| K4["kubectl config view, KUBERC off, raw, minify and flatten false, at most 2 MiB"]
+    K4 --> K5{"not stopped, started and ended in time?"}
+    K5 -->|"no"| K6["NAME: stopped, kubectl could not start, or took too long"]
     K5 -->|"yes"| K7{"exit code 0, the whole output, a JSON object?"}
     K7 -->|"no"| K8["NAME: kubectl cannot read it as a kubeconfig"]
     K7 -->|"yes"| K9["kubeconfigProblem"]
     K9 --> K10["null, or NAME and the problem"]
 ```
 
-`kubeconfigProblem` names the place, never a value. The place is the one in the output of kubectl, which lists by name. `list` takes the objects of a list, and `relative` tells a text that is not an absolute path.
+`kubeconfigProblem` names the place, never a value. `literal` makes a path into a pattern for `hide`. The place is the one in the output of kubectl, which lists by name. `list` takes the objects of a list, and `relative` tells a text that is not an absolute path.
 
 ```mermaid
 flowchart TD
-    P1["kubeconfigProblem"] --> P2{"certificate-authority, client-certificate, client-key or tokenFile relative?"}
+    P1["kubeconfigProblem"] --> P2{"certificate-authority, client-certificate, client-key, tokenFile or idp-certificate-authority relative?"}
     P2 -->|"yes"| P9["the problem, with the place"]
     P2 -->|"no"| P3{"an exec command that starts with a dot and a slash, or holds a slash and is not absolute?"}
     P3 -->|"yes"| P9

@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   PRIVATE_FOLDER, checkKubeconfig, leftSecretFiles, removeSecretFiles, secretFiles,
 } from '../src/secret-file.js';
+import { run } from '../src/exec.js';
 
 // A stand-in for kubectl config view -o json: it prints the file that --kubeconfig names, so a test gives the JSON as
 // the value. FAKE_VIEW_EXIT makes it fail as kubectl does, quoting the file and its path; FAKE_VIEW_SLEEP waits that
@@ -19,7 +20,7 @@ const file = argv[argv.indexOf('--kubeconfig') + 1];
 const env = process.env;
 if (env.FAKE_VIEW_LOG) {
   fs.writeFileSync(env.FAKE_VIEW_LOG, JSON.stringify({
-    argv, kuberc: env.KUBECTL_KUBERC,
+    argv, kuberc: [env.KUBERC, env.KUBECTL_KUBERC],
     mode: fs.statSync(file).mode & 0o777, folderMode: fs.statSync(path.dirname(file)).mode & 0o777,
   }));
 }
@@ -208,12 +209,12 @@ test('writeKubeconfig checks a private copy with kubectl and keeps only one that
   const got = await write(value, { FAKE_VIEW_LOG: log });
   assert.deepEqual(got, { path: path.join(dir, PRIVATE_FOLDER, 'lab.kubeconfig') });
   const seen = JSON.parse(fs.readFileSync(log, 'utf8'));
-  assert.deepEqual(seen.argv.slice(0, 5), ['config', 'view', '-o', 'json', '--kubeconfig']);
-  assert.ok(seen.argv[5].startsWith(`${got.path}.`));
-  assert.ok(!seen.argv.includes('--raw'));
-  assert.deepEqual([seen.kuberc, seen.mode, seen.folderMode], ['false', 0o600, 0o700]);
+  assert.deepEqual(seen.argv.slice(0, -1), ['config', 'view', '-o', 'json', '--raw=false', '--minify=false', '--flatten=false', '--kubeconfig']);
+  const draft = seen.argv.at(-1);
+  assert.ok(draft.startsWith(`${got.path}.`));
+  assert.deepEqual([seen.kuberc, seen.mode, seen.folderMode], [['off', 'false'], 0o600, 0o700]);
   assert.equal(fs.readFileSync(got.path, 'utf8'), `${value}\n`);
-  assert.equal(files.hide(seen.argv[5]), '[secret LAB_KUBECONFIG]');
+  assert.equal(files.hide(`${draft}: ${got.path}`), '[secret LAB_KUBECONFIG]: [secret LAB_KUBECONFIG]');
 
   // A new value that fails leaves the file of before, and no copy.
   assert.deepEqual(await write('{}'), { error: 'LAB_KUBECONFIG: it has no current-context' });
@@ -266,6 +267,7 @@ test('checkKubeconfig refuses relative paths and a current context that is not w
     assert.equal(await problemOf(user({ exec: { command } })), 'LAB: users[1].user.exec.command is a relative path; use a program name or an absolute path');
   }
   for (const command of ['get-token', '/usr/bin/get', '']) assert.equal(await problemOf(user({ exec: { command } })), null);
+  assert.equal(await problemOf(user({ 'auth-provider': { config: { 'idp-certificate-authority': '../ca.pem' } } })), 'LAB: users[1].user.auth-provider.config.idp-certificate-authority is a relative path; use idp-certificate-authority-data or an absolute path');
   assert.equal(await problemOf((c) => { c.clusters[0].cluster['certificate-authority'] = 'ca.crt'; }), 'LAB: clusters[0].cluster.certificate-authority is a relative path; use certificate-authority-data or an absolute path');
   assert.equal(await problemOf((c) => { delete c['current-context']; }), 'LAB: it has no current-context');
   assert.equal(await problemOf((c) => { c['current-context'] = 'other'; }), 'LAB: its current-context names no context');
@@ -273,4 +275,77 @@ test('checkKubeconfig refuses relative paths and a current context that is not w
   assert.equal(await problemOf((c) => { c.clusters = null; }), 'LAB: the cluster of its current context is missing');
   assert.equal(await problemOf((c) => { c.clusters[0].cluster.server = ''; }), 'LAB: the cluster of its current context has no server');
   assert.equal(await problemOf((c) => { c.users = null; }), 'LAB: the user of its current context is missing');
+});
+
+test('a check that was overtaken writes nothing', async (t) => {
+  const { files, env } = setup(t);
+  const value = JSON.stringify(good());
+  // The real run of kubectl, then what happens before the check returns.
+  const write = (meanwhile, signal) => files.writeKubeconfig({
+    target: 'lab', name: 'LAB', value, env, signal,
+    runner: async (...args) => {
+      const result = await run(...args);
+      meanwhile();
+      return result;
+    },
+  });
+  const overtaken = { error: 'LAB: not written, since it was stopped, removed or written again meanwhile' };
+  assert.deepEqual(await write(() => files.remove('lab', 'kubeconfig')), overtaken);
+  assert.deepEqual(await write(() => files.removeAll()), overtaken);
+  const newer = () => files.write({
+    target: 'lab', key: 'kubeconfig', name: 'LAB', value: 'newer',
+  });
+  assert.deepEqual(await write(newer), overtaken);
+  assert.equal(fs.readFileSync(path.join(files.folder, 'lab.kubeconfig'), 'utf8'), 'newer\n');
+  const stop = new AbortController();
+  assert.deepEqual(await write(() => stop.abort(), stop.signal), { error: 'LAB: stopped before the kubeconfig was checked' });
+  // A stop that comes after kubectl was looked at.
+  let reads = -1;
+  const late = {
+    get aborted() {
+      if (reads < 0) return false;
+      reads += 1;
+      return reads > 1;
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  assert.deepEqual(await write(() => { reads = 0; }, late), overtaken);
+  assert.deepEqual(fs.readdirSync(files.folder), ['lab.kubeconfig']);
+});
+
+test('a folder reached through a link is hidden in both spellings', (t) => {
+  const { root } = setup(t);
+  const real = path.join(root, 'a-longer-real-name');
+  fs.mkdirSync(real);
+  fs.symlinkSync(real, path.join(root, 'ln'));
+  const files = secretFiles(path.join(root, 'ln'));
+  const got = files.write(key('x')).path;
+  const other = path.join(fs.realpathSync(real), PRIVATE_FOLDER, 'web1.identityFile');
+  assert.equal(files.hide(`${got} ${other}`), '[secret WEB1_KEY] [secret WEB1_KEY]');
+});
+
+test('a folder whose parent others can write is refused', (t) => {
+  const { dir, files } = setup(t);
+  fs.mkdirSync(dir);
+  fs.chmodSync(dir, 0o777);
+  assert.deepEqual(files.write(key('x')), { error: 'WEB1_KEY: the folder for private files is not a folder of this user' });
+  assert.deepEqual(fs.readdirSync(files.folder), []);
+});
+
+test('many line ends that do not stand at the end take no long time', (t) => {
+  const { files } = setup(t);
+  const value = `${'\n'.repeat(65000)}x\r\n\n`;
+  const started = Date.now();
+  const got = files.write({ ...key(value), key: 'clientConfig' });
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(fs.readFileSync(got.path, 'utf8'), `${'\n'.repeat(65000)}x\n`);
+});
+
+test('a link or a file in the place of the folder counts as left over', (t) => {
+  const { dir, files } = setup(t);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(files.folder, 'x');
+  assert.deepEqual(leftSecretFiles(dir), [PRIVATE_FOLDER]);
+  assert.deepEqual(leftSecretFiles(files.folder), [PRIVATE_FOLDER]);
 });

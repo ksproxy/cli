@@ -32,7 +32,17 @@ function fileName(target, key) {
 // refuses a key without its last line end or with CR LF.
 function contentOf(key, value) {
   const unified = key.endsWith('identityFile') ? value.replace(/\r\n?/g, '\n') : value;
-  return `${unified.replace(/(?:\r?\n)+$/, '')}\n`;
+  // A loop, not a regular expression: one with "+$" takes seconds for many line ends that do not stand at the end.
+  let end = unified.length;
+  while (unified[end - 1] === '\n') end -= unified[end - 2] === '\r' ? 2 : 1;
+  return `${unified.slice(0, end)}\n`;
+}
+
+// Whether dir is a folder of this user that no one else can write: in another one, someone could swap the folder of
+// the private files.
+function safeParent(dir) {
+  const stat = fs.statSync(dir);
+  return stat.uid === process.getuid() && (stat.mode & 0o022) === 0;
 }
 
 // Makes the folder, or takes the one that is there when it is a folder (never a link) of this user, and closes it to
@@ -45,7 +55,7 @@ function ownFolder(folder) {
     if (err.code !== 'EEXIST') throw err;
   }
   const stat = fs.lstatSync(folder);
-  if (!stat.isDirectory() || stat.uid !== process.getuid()) return false;
+  if (!stat.isDirectory() || stat.uid !== process.getuid() || !safeParent(path.dirname(folder))) return false;
   fs.chmodSync(folder, 0o700);
   return true;
 }
@@ -74,10 +84,13 @@ function removeQuietly(target, options) {
 // The names of the private files that stand in dir now, for doctor: after a crash of start they stay until the next
 // start.
 export function leftSecretFiles(dir) {
+  const folder = path.join(dir, PRIVATE_FOLDER);
   try {
-    return fs.readdirSync(path.join(dir, PRIVATE_FOLDER)).sort();
-  } catch {
-    return [];
+    // A link or a file in the place of the folder is itself left over; a link is not followed.
+    if (!fs.lstatSync(folder).isDirectory()) return [PRIVATE_FOLDER];
+    return fs.readdirSync(folder).sort();
+  } catch (err) {
+    return err.code === 'ENOENT' ? [] : [PRIVATE_FOLDER];
   }
 }
 
@@ -87,6 +100,7 @@ export function removeSecretFiles(dir) {
 }
 
 const relative = (value) => typeof value === 'string' && value !== '' && !path.isAbsolute(value);
+const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const list = (value) => (Array.isArray(value) ? value.filter(isObject) : []);
 
 // What is wrong with the kubeconfig that kubectl config view gave as config, or null. The text names the place and
@@ -104,6 +118,10 @@ function kubeconfigProblem(config, inside) {
   for (const [i, { user }] of users.entries()) {
     for (const [field, instead] of [['client-certificate', 'client-certificate-data'], ['client-key', 'client-key-data'], ['tokenFile', 'token']]) {
       if (isRelative(user?.[field])) return `users[${i}].user.${field} is a relative path; use ${instead} or an absolute path`;
+    }
+    // The oidc provider reads this file relative to the working folder of kubectl.
+    if (isRelative(user?.['auth-provider']?.config?.['idp-certificate-authority'])) {
+      return `users[${i}].user.auth-provider.config.idp-certificate-authority is a relative path; use idp-certificate-authority-data or an absolute path`;
     }
     const command = user?.exec?.command;
     if (typeof command === 'string' && (/^\.\.?\//.test(command) || (command.includes('/') && isRelative(command)))) {
@@ -126,18 +144,20 @@ function kubeconfigProblem(config, inside) {
 // which starts with name. What kubectl prints is a secret too (the arguments and variables of an exec command, the
 // tokens of an auth provider, a password in a URL): it stays here, in memory. Its error text quotes parts of the file,
 // so it is never passed on. env is the environment of kubectl, without the credential variables; without it run would
-// give it the whole environment of ksproxy. A kuberc of the owner is left out, so that it adds no flag.
+// give it the whole environment of ksproxy. A kuberc of the owner is switched off (KUBERC=off; KUBECTL_KUBERC alone
+// does not do it), and the three flags are given, so that no default of one adds --raw or leaves a user out.
 export async function checkKubeconfig({
   file, name, env, signal, runner = run, timeoutMs = KUBECTL_VIEW_MS,
 }) {
   if (!isObject(env)) throw new TypeError('checkKubeconfig needs env');
-  const result = await runner(kubectlBin(env), ['config', 'view', '-o', 'json', '--kubeconfig', file], {
-    env: { ...env, KUBECTL_KUBERC: 'false' }, signal, timeoutMs, maxBytes: VIEW_MAX_BYTES, stopAtLimit: true,
+  const result = await runner(kubectlBin(env), ['config', 'view', '-o', 'json', '--raw=false', '--minify=false', '--flatten=false', '--kubeconfig', file], {
+    env: { ...env, KUBERC: 'off', KUBECTL_KUBERC: 'false' }, signal, timeoutMs, maxBytes: VIEW_MAX_BYTES, stopAtLimit: true,
   });
+  if (signal?.aborted) return `${name}: stopped before the kubeconfig was checked`;
   if (result.spawnError !== null) return `${name}: kubectl could not start, so the kubeconfig was not checked`;
   if (result.timedOut) return `${name}: kubectl took too long, so the kubeconfig was not checked`;
   const unreadable = `${name}: kubectl cannot read it as a kubeconfig`;
-  if (result.exitCode !== 0 || result.truncated || result.cutOff) return unreadable;
+  if (result.exitCode !== 0 || result.truncated) return unreadable;
   let config;
   try {
     config = JSON.parse(result.stdout);
@@ -153,11 +173,14 @@ export async function checkKubeconfig({
 // LAB_KUBECONFIG. write and writeKubeconfig give { path } or { error }, and writing the same target and key again, at a
 // reconnect, replaces the file in one step. remove and removeAll give false when the file stayed. hide puts
 // [secret NAME] in place of every private path that this object made, also of a file that is gone, for the text of
-// another program.
+// another program. A writeKubeconfig that was overtaken, by remove, removeAll, a newer write or a stop, writes
+// nothing.
 export function secretFiles(dir) {
   const folder = path.resolve(dir, PRIVATE_FOLDER);
-  // The name of the secret, by path.
+  // The name of the secret, by the path of its file, as given and with the links of the folder resolved.
   const made = new Map();
+  // The copy that may still become the file, by the path of the file.
+  const latest = new Map();
 
   // Writes a new file beside the final one, under a name of its own: { draft, file }, or { error }.
   function writeDraft({
@@ -171,18 +194,23 @@ export function secretFiles(dir) {
     }
     const draft = `${file}.${randomBytes(6).toString('hex')}.tmp`;
     made.set(file, name);
-    made.set(draft, name);
     try {
       if (!ownFolder(folder)) return { error: `${name}: the folder for private files is not a folder of this user` };
       createFile(draft, content);
+      made.set(path.join(fs.realpathSync(folder), path.basename(file)), name);
     } catch (err) {
       removeQuietly(draft);
       return { error: `${name}: the private file cannot be written (${err.code})` };
     }
+    latest.set(file, draft);
     return { draft, file };
   }
 
-  function keep({ draft, file }, name) {
+  function keep({ draft, file }, name, signal) {
+    if (signal?.aborted || latest.get(file) !== draft) {
+      removeQuietly(draft);
+      return { error: `${name}: not written, since it was stopped, removed or written again meanwhile` };
+    }
     try {
       fs.renameSync(draft, file);
     } catch (err) {
@@ -214,20 +242,26 @@ export function secretFiles(dir) {
         removeQuietly(written.draft);
         throw err;
       }
-      if (problem === null) return keep(written, name);
+      if (problem === null) return keep(written, name, options.signal);
       removeQuietly(written.draft);
       return { error: problem };
     },
     remove(target, key) {
-      return removeQuietly(path.join(folder, fileName(target, key)));
+      const file = path.join(folder, fileName(target, key));
+      latest.delete(file);
+      return removeQuietly(file);
     },
     removeAll() {
+      latest.clear();
       return removeSecretFiles(dir);
     },
     hide(text) {
-      // The longest first: the name of a draft starts with the name of its file.
-      return [...made.keys()].sort((a, b) => b.length - a.length)
-        .reduce((out, file) => out.replaceAll(file, () => `[secret ${made.get(file)}]`), text);
+      // The longest first: one spelling of the folder may be the end of the other (/var and /private/var on macOS).
+      // A path may be that of a draft, the file with 12 characters and .tmp after it.
+      return [...made.keys()].sort((a, b) => b.length - a.length).reduce(
+        (out, file) => out.replace(new RegExp(`${literal(file)}(\\.[0-9a-f]{12}\\.tmp)?`, 'g'), () => `[secret ${made.get(file)}]`),
+        text,
+      );
     },
   };
 }
