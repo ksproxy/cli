@@ -4,6 +4,7 @@
 
 use crate::http::tcp::connect_tcp;
 use crate::http::tls::{self, Stream};
+use std::fmt;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
@@ -523,7 +524,7 @@ pub fn format_reply(value: &Reply, max_bytes: usize) -> String {
 }
 
 /// What a call gives.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Default, Clone, PartialEq, Eq)]
 pub struct Answer {
     /// `None` when the call ran out of time.
     pub exit_code: Option<i32>,
@@ -711,6 +712,20 @@ async fn written(socket: &mut Box<dyn Stream>, step: &Step) -> bool {
         return false;
     };
     socket.write_all(&command).await.is_ok() && socket.flush().await.is_ok()
+}
+
+/// What it holds of the other side may be a secret, so no message of a failed assert shows it.
+impl fmt::Debug for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Answer")
+            .field("stdout", &format_args!("*** {} bytes", self.stdout.len()))
+            .field("stderr", &format_args!("*** {} bytes", self.stderr.len()))
+            .field("exit_code", &self.exit_code)
+            .field("timed_out", &self.timed_out)
+            .field("truncated", &self.truncated)
+            .field("own_stderr", &self.own_stderr)
+            .finish()
+    }
 }
 
 #[cfg(test)]

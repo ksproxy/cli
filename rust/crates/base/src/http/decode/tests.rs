@@ -21,12 +21,16 @@ fn raw(data: &[u8]) -> Vec<u8> {
     e.finish().unwrap()
 }
 
+fn never() -> bool {
+    false
+}
+
 /// The body read in pieces of `size` bytes.
 fn read_in(codings: &str, body: &[u8], max: usize, size: usize) -> Body {
     let names: Vec<&str> = codings.split(',').collect();
     let mut reader = BodyReader::new(&names, max);
     for chunk in body.chunks(size.max(1)) {
-        if !reader.push(chunk) {
+        if !reader.push(chunk, &never) {
             break;
         }
     }
@@ -143,11 +147,19 @@ fn a_gzip_header_may_hold_more_fields() {
     let mut named = vec![0x1f, 0x8b, 8, 4 | 8 | 16 | 2, 0, 0, 0, 0, 0, 3];
     named.extend_from_slice(&[2, 0, b'x', b'y']);
     named.extend_from_slice(b"name\0comment\0");
-    named.extend_from_slice(&[0, 0]);
+    let mut sum = flate2::Crc::new();
+    sum.update(&named);
+    let check = sum.sum().to_le_bytes();
+    let wrong = [named.clone(), vec![check[0] ^ 1, check[1]], plain[10..].to_vec()].concat();
+    assert_eq!(read("gzip", &wrong), broken(""));
+    named.extend_from_slice(&check[..2]);
     named.extend_from_slice(&plain[10..]);
     for size in [1, 4096] {
         assert_eq!(read_in("gzip", &named, 100, size), body("named"), "{size}");
     }
+    let mut empty_extra = vec![0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 0, 3, 0, 0];
+    empty_extra.extend_from_slice(&plain[10..]);
+    assert_eq!(read("gzip", &empty_extra), body("named"));
     assert_eq!(read("gzip", &[0x1f, 0x8b, 8, 0xe0, 0, 0, 0, 0, 0, 3]), broken(""));
     assert_eq!(read("gzip", &[0x1f, 0x8b, 7]), broken(""));
 }
@@ -158,8 +170,8 @@ fn a_body_that_does_not_decode_is_cut_off() {
     assert_eq!(read("deflate", &[0x78, 0x9c, 0xff, 0xff, 0xff]), broken(""));
     // What earlier pieces gave is kept.
     let mut reader = BodyReader::new(&["gzip"], 1000);
-    assert!(reader.push(&gz(b"one")));
-    assert!(!reader.push(b"junk junk junk"));
+    assert!(reader.push(&gz(b"one"), &never));
+    assert!(!reader.push(b"junk junk junk", &never));
     assert_eq!(reader.finish(), broken("one"));
 }
 
@@ -207,7 +219,77 @@ fn bytes_after_a_deflate_stream_that_come_later_are_left() {
 #[test]
 fn a_stream_that_breaks_keeps_its_text_and_is_marked() {
     let mut reader = BodyReader::new(&[], 100);
-    assert!(reader.push(b"half of it"));
+    assert!(reader.push(b"half of it", &never));
     reader.broke();
     assert_eq!(reader.finish(), broken("half of it"));
+}
+
+// Review 1: a header is read once, and the name and comment in it are not kept.
+#[test]
+fn a_header_with_a_very_long_name_takes_no_time_and_no_memory() {
+    let mut data = vec![0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 3];
+    data.resize(20 << 20, b'n');
+    let started = std::time::Instant::now();
+    assert_eq!(read_in("gzip", &data, 1000, 1000), body(""));
+    data.extend_from_slice(b"\0");
+    data.extend_from_slice(&gz(b"after")[10..]);
+    assert_eq!(read_in("gzip", &data, 1000, 1000), body("after"));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+/// Three layers of deflate around very many empty blocks: nearly no input, very much work, no output.
+fn empty_blocks() -> Vec<u8> {
+    // An empty stored block that is not the last one.
+    let inner: Vec<u8> = [0u8, 0, 0, 0xff, 0xff].repeat(2 << 20);
+    zlib(&zlib(&inner))
+}
+
+// Review 2: the work of one reply is bounded, whatever comes out, and it can be stopped.
+#[test]
+fn a_reply_that_is_all_work_is_stopped_and_so_is_a_call_that_is_ended() {
+    let data = empty_blocks();
+    let got = read_in("deflate,deflate,deflate", &data, 1000, 65536);
+    assert_eq!(got, broken(""));
+    let mut reader = BodyReader::new(&["deflate", "deflate", "deflate"], 1 << 30);
+    let asked = std::cell::Cell::new(0);
+    let halt = || {
+        asked.set(asked.get() + 1);
+        asked.get() > 5
+    };
+    assert!(!reader.push(&data, &halt));
+    assert_eq!(asked.get(), 6);
+    assert_eq!(reader.finish(), broken(""));
+}
+
+// Review 3: a distance that points before the start of the data is damage, as Node says.
+#[test]
+fn a_distance_that_points_before_the_start_is_cut_off() {
+    // A fixed block: the letter a, then 3 bytes from 2 back.
+    let far = [0x4b, 0x04, 0x42, 0x00, 0x00];
+    let gzip = [&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3][..], &far, &[0; 8]].concat();
+    let zlib_stream = [&[0x78, 0x9c][..], &far, &[0; 4]].concat();
+    for (codings, data) in [("deflate", &far[..]), ("deflate", &zlib_stream), ("gzip", &gzip)] {
+        assert_eq!(read(codings, data), broken(""), "{codings} {data:?}");
+        assert!(read_in(codings, data, 100, 1).failed, "{codings} byte by byte");
+    }
+    // Far back after much output is right, also across the pieces.
+    let text: Vec<u8> = (0..200_000u32)
+        .flat_map(|i| (i % 977).to_string().into_bytes())
+        .collect();
+    let want = String::from_utf8(text.clone()).unwrap();
+    for (codings, data) in [("gzip", gz(&text)), ("deflate", zlib(&text)), ("deflate", raw(&text))] {
+        for size in [7, 4096, usize::MAX] {
+            assert_eq!(read_in(codings, &data, 1 << 20, size), body(&want), "{codings} {size}");
+        }
+    }
+}
+
+#[test]
+fn a_body_prints_no_text_with_debug() {
+    let shown = format!("{:?}", body("SHOWN"));
+    assert!(!shown.contains("SHOWN") && shown.contains("***"), "{shown}");
 }

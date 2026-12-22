@@ -310,3 +310,19 @@ fn work_root_answers_as_node() {
         Ok(Value::from(root.replace(&here, &recorded)))
     });
 }
+
+// Review 6: what a program printed may hold a secret, so no message of an assert shows it.
+#[test]
+fn an_output_prints_no_text_of_the_program_with_debug() {
+    let out = Output {
+        exit_code: Some(1),
+        stdout: "SHOWN-out".into(),
+        stderr: "SHOWN-err".into(),
+        ..Output::default()
+    };
+    let shown = format!("{out:?}");
+    assert!(
+        !shown.contains("SHOWN") && shown.contains("***") && shown.contains("exit_code: Some(1)"),
+        "{shown}"
+    );
+}

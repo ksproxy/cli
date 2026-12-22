@@ -4,6 +4,7 @@
 use crate::Env;
 use crate::{exec, paths};
 use std::ffi::CString;
+use std::fmt;
 use std::io;
 use std::os::unix::ffi::OsStringExt;
 use std::time::Duration;
@@ -71,7 +72,7 @@ pub struct Client<'a> {
 }
 
 /// What a call gave.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Default, Clone, PartialEq, Eq)]
 pub struct Output {
     pub exit_code: Option<i32>,
     pub stdout: String,
@@ -129,6 +130,20 @@ pub async fn run_client(client: Client<'_>) -> io::Result<Output> {
         truncated: ran.truncated,
         cut_off: ran.cut_off,
     })
+}
+
+/// What it holds of the other side may be a secret, so no message of a failed assert shows it.
+impl fmt::Debug for Output {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Output")
+            .field("stdout", &format_args!("*** {} bytes", self.stdout.len()))
+            .field("stderr", &format_args!("*** {} bytes", self.stderr.len()))
+            .field("exit_code", &self.exit_code)
+            .field("timed_out", &self.timed_out)
+            .field("truncated", &self.truncated)
+            .field("cut_off", &self.cut_off)
+            .finish()
+    }
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@
 use crate::http::hide::hide_secrets;
 use crate::{js, text};
 use serde_json::Value;
+use std::fmt;
 
 pub const DOCTOR_MAX_BYTES: usize = 16384;
 const MAX_DETAIL: usize = 160;
@@ -16,7 +17,7 @@ pub struct Verdict {
 }
 
 /// What an engine gave for a check.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Checked<'a> {
     /// `None` when no code came.
     pub exit_code: Option<i32>,
@@ -25,6 +26,19 @@ pub struct Checked<'a> {
     pub timed_out: bool,
     /// The fixed reason of a request that got no reply, when there is one.
     pub reason: Option<&'a str>,
+}
+
+/// What it holds of the other side may be a secret, so no message of a failed assert shows it.
+impl fmt::Debug for Checked<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Checked")
+            .field("exit_code", &self.exit_code)
+            .field("stdout", &format_args!("*** {} bytes", self.stdout.len()))
+            .field("stderr", &format_args!("*** {} bytes", self.stderr.len()))
+            .field("timed_out", &self.timed_out)
+            .field("reason", &self.reason)
+            .finish()
+    }
 }
 
 /// The text of a detail: every hidden text replaced, control characters and runs of spaces made one space, cut short.

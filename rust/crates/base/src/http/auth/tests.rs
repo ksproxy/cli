@@ -216,3 +216,14 @@ fn the_plain_and_the_secret_headers_come_with_names_in_lower_case() {
         owned(&[("x-a", "secret")])
     );
 }
+
+// Review 5: a variable that has no value must not become an empty login.
+#[test]
+fn a_variable_without_a_value_skips_the_target() {
+    let basic = of(json!({"basicUserEnv": "USR", "basicPasswordEnv": "PWD_X"}));
+    let bad = |name: &str| Some(format!("{name} holds a character that is not allowed"));
+    assert_eq!(auth_problem(basic.as_ref(), &[("PWD_X", "p")]), bad("USR"));
+    assert_eq!(auth_problem(basic.as_ref(), &[("USR", "u")]), bad("PWD_X"));
+    // An empty password that is there is one.
+    assert_eq!(auth_problem(basic.as_ref(), &[("USR", "u"), ("PWD_X", "")]), None);
+}

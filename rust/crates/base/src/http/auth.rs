@@ -81,6 +81,11 @@ pub fn auth_problem(auth: Option<&Auth>, secrets: &Secrets<'_>) -> Option<String
     let value = |name: &str| secret(secrets, name);
     match auth {
         Auth::Basic { user_env, password_env } => {
+            // A variable that has no value must not become an empty login.
+            let missing = |name: &&String| !secrets.iter().any(|(n, _)| n == name);
+            if let Some(name) = [user_env, password_env].into_iter().find(missing) {
+                return Some(not_allowed(name));
+            }
             let user = value(user_env);
             if user.contains(char::is_control) || user.contains(':') {
                 Some(not_allowed(user_env))

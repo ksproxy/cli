@@ -29,3 +29,8 @@ An argument or a path that holds the byte 0 cannot be handed to a program. Node 
 ## The marks of Unicode
 
 `js::is_nonspacing_mark` and `js::is_enclosing_mark` (`\p{Mn}`, `\p{Me}`) and the case of letters were tabled with Node 24.24. A newer Node can know a character that they do not.
+
+## A damaged or strange compressed reply
+
+- A gzip reply whose later member has another method than deflate, or that is one wrong byte alone: Rust says `the reply was cut off`, Node gives the text. Example: the single byte `x` under `content-encoding: gzip`.
+- The work of one reply is limited: all layers of its encodings together may make 64 times the output limit and 1 MB. Past that it is `the reply was cut off`. Node has no such limit and can work for seconds on a few thousand bytes that give no text.

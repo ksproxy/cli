@@ -123,6 +123,7 @@ The JavaScript cases that go through the local kind (`decide`, `callTool`, `scru
 | command-engine | an abort, before or during the call | `a_stop_ends_the_program_counts_as_timed_out_and_removes_the_folder` |
 | command-engine | the time limit | `the_time_limit_stops_a_program_that_reads_or_does_not_read_its_input` |
 | command-engine | input on standard input, never on the command line; /dev/null without | `input_goes_to_standard_input_whole_and_without_it_that_is_dev_null` |
+| review | a variable without a value skips the target; `{:?}` of an output shows no text | `http::auth::tests::a_variable_without_a_value_skips_the_target`, `an_output_prints_no_text_of_the_program_with_debug` |
 | command-engine | workRoot | answers, `work_root_is_a_private_folder_and_never_a_link_or_a_file` |
 | command-engine | run with stopAtLimit and a signal | the tests of `exec` (the session "trunk") |
 
@@ -137,6 +138,7 @@ The cases that need the request itself wait for `send`.
 | http-transport | a reply cut short gives its text | `a_reply_that_stops_too_early_gives_the_text_that_node_gives` |
 | http-transport | a body that does not decode is cut off | `a_body_that_does_not_decode_is_cut_off`, `what_follows_a_stream_is_read_as_node_reads_it` |
 | http-transport | the limit counts decoded bytes; a bomb | `the_limit_counts_decoded_bytes_and_stops_a_bomb` |
+| review | a header with a very long name; work without output and a call that is ended; a distance before the start; `{:?}` of a body | `a_header_with_a_very_long_name_takes_no_time_and_no_memory`, `a_reply_that_is_all_work_is_stopped_and_so_is_a_call_that_is_ended`, `a_distance_that_points_before_the_start_is_cut_off`, `a_body_prints_no_text_with_debug` |
 | http-transport | br, zstd | waits (brotli-decompressor, ruzstd) |
 
 ## http, the TCP connection (net.connect of Node, autoSelectFamily)
