@@ -7,9 +7,9 @@ const [from, to] = process.argv.slice(2);
 
 // A folder of mkdtemp: its prefix, then six letters and digits picked at random. The prefixes are those of ksproxy
 // (ks-, ksp-, ksproxy-) and of the folders that tests make inside them.
-const NAME = /(?<![A-Za-z0-9])(?:ks[a-z]*(?:-[a-z0-9]+)*|empty|bin|roomy|pack|folder)-[A-Za-z0-9]{6}(?![A-Za-z0-9_])/g;
+const NAME = /(?<![A-Za-z0-9])(?:ks[a-z]*(?:-[a-z0-9]+)*|empty|bin|cmd|roomy|pack|folder)-[A-Za-z0-9]{6}(?![A-Za-z0-9_])/g;
 // Names of this form that are written out in ksproxy, its tests or record.sh.
-const WRITTEN = /-(?:record|tunnel|nobody)$|^bin-tmp\d{3}$/;
+const WRITTEN = /-(?:record|tunnel|nobody|S3CR3T)$|^(?:bin|cmd)-tmp\d{3}$/;
 
 const lines = fs.readdirSync(from).flatMap((file) => fs.readFileSync(path.join(from, file), 'utf8').split('\n').filter(Boolean));
 
@@ -27,20 +27,20 @@ const two = (n) => String(n).padStart(2, '0');
 const VALUES = [
   {
     // "pid": 123, and the first argument of the functions that take a process id.
-    find: /(?<="p?pid\\?":|\bpid |"f":"(?:pidAlive|pidGone|processStartTime|commandLine)","a":\[|"f":"signalEach","a":\[\[(?:\d+,)?|"f":"programsBelow","a":\[\{"\$":"map","v":\[\[)\d{3,7}(?![\d.])/g,
+    find: /(?<="p?pid\\?":|\bpid |\/ks-(?:cl|fs)-(?=\d+-)|"f":"(?:pidAlive|pidGone|processStartTime|commandLine)","a":\[|"f":"signalEach","a":\[\[(?:\d+,)?|"f":"programsBelow","a":\[\{"\$":"map","v":\[\[)\d{3,7}(?![\d.])/g,
     fixed: (old, i) => String(10001 + i),
   },
   {
     // The ports of a proxy and of a tunnel that tests pick at random, from 10000 up. 16443 is written out in the sample
     // inventory of ksproxy.
-    find: /(?<="(?:proxyPort|localPort)\\?":|"f":"portInUse","a":\[)\d{5}(?!\d)/g,
+    find: /(?<="(?:proxyPort|localPort)\\?":|"f":"portInUse","a":\[|"seenPorts":\{"\$":"set","v":\[(?:\d+,)*|\\"ports\\":\{\\"\d+\\":|--port\\",\\")\d{5}(?!\d)/g,
     is: (old) => Number(old) <= 60999 && old !== '16443',
     everywhere: true,
     fixed: (old, i) => String(40001 + i),
   },
   {
     // Other ports from 20000 up, picked by the system or by a test. The ends of the range of all ports stay.
-    find: /(?<=(?:127\.0\.0\.1|localhost|\[::1\]):|"port\\?":|_PORT\\?":\\?"|\bport )\d{5}(?!\d)/g,
+    find: /(?<=(?:127\.0\.0\.1|localhost|\]):|"port\\?":|_PORT\\?":\\?"|\bport )\d{5}(?!\d)/g,
     is: (old) => Number(old) >= 20000 && Number(old) <= 60999,
     everywhere: true,
     fixed: (old, i) => String(50001 + i),
