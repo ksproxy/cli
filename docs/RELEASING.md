@@ -148,4 +148,5 @@ The checks of the Rust version (`rust/`), while it is built beside the Node vers
 - On macOS for `rust` and for `rust-mac-*`, so that a part can try the Mac before it is merged (`git push origin HEAD:refs/heads/rust-mac-NAME`); no other branch waits for a Mac. It runs on `macos-15-intel`: the Apple silicon machines are short, and four runs in a row got none. The program files are still built and tried on both.
 - `rustup toolchain install` installs the version, `clippy` and `rustfmt` that `rust/rust-toolchain.toml` names. No action of another publisher is used for it.
 - `--locked`: a build that would change `rust/Cargo.lock` fails.
+- `--no-fail-fast`: a failure in one crate does not hide those of the others, so one run on a Mac tells all.
 - No coverage gate and no `cargo-deny` yet: both need a package that is not installed.
