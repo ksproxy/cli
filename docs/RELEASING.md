@@ -9,6 +9,7 @@
 - [Why the workflows look the way they do](#why-the-workflows-look-the-way-they-do)
   - [All workflows](#all-workflows)
   - [ci.yml](#ciyml)
+  - [binaries.yml](#binariesyml)
   - [release.yml](#releaseyml)
   - [pages.yml](#pagesyml)
   - [e2e.yml](#e2eyml)
@@ -91,7 +92,19 @@ The workflow files carry no comments; the reasoning is here.
 - `npm run test:plain` runs the same tests without the gate. Use it on a newer Node version, because coverage accounting differs slightly between versions and a counting difference should not fail a correct build.
 - macOS is not tested on GitHub. It is tested on your own machine: `scripts/release.sh` runs `npm test` before every publish, and two tests exist only for macOS.
 - The concurrency group is per workflow and ref and cancels superseded runs.
-- There is no install step because the package has no dependencies.
+- There is no install step because the package has no dependencies. `esbuild`, the one `devDependency`, only builds the program files, and no test loads it.
+
+### binaries.yml
+
+Builds the program file of each platform and tries it (`scripts/build-binary.mjs`, `scripts/test-binary.mjs`).
+
+- Starts on a push to the branch `binaries`, and by `workflow_call`.
+- One runner for each file, as the program holds compiled code of its own platform: `macos-15` (Apple silicon), `macos-15-intel` (Intel; GitHub retires it in November 2027), `ubuntu-24.04` and `ubuntu-24.04-arm`. `fail-fast` is off, so one platform that fails does not hide the others.
+- Node inside the file is the version that `scripts/build-binary.mjs` names (26.15.1), downloaded from nodejs.org and checked against its `SHASUMS256.txt`. The runner's Node 24 only runs the scripts.
+- `npm ci --ignore-scripts` installs `esbuild` at the version and hash of `package-lock.json`. Its install script is not needed.
+- The file is tried as it is packed: the `.tar.gz` is unpacked, and `ksproxy` in it runs with a `PATH` without `node`, in a made-up home, with a made-up ssh target whose `ssh` is `test/fixtures/fake-ssh.js`. So no real `sshd` is tried.
+- Node's documents say a program file on macOS x64 (Intel) is not supported. It is built and tried there all the same.
+- macOS: the file is signed ad hoc (`codesign --sign -`), as macOS runs no program without a signature. It is not notarized: that needs a paid account of Apple. A file that a browser downloaded is therefore stopped by macOS; one that `curl` downloaded is not.
 
 ### release.yml
 

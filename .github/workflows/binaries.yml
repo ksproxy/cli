@@ -1,0 +1,54 @@
+name: binaries
+
+on:
+  push:
+    branches:
+      - binaries
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: binaries-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-x64
+            runner: macos-15-intel
+          - target: linux-x64
+            runner: ubuntu-24.04
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Install the build tool
+        run: npm ci --ignore-scripts
+      - name: Build the program file
+        run: node scripts/build-binary.mjs
+      - name: Try the file as packed
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir unpacked
+          tar -xzf "dist/ksproxy-$TARGET.tar.gz" -C unpacked
+          test -f unpacked/LICENSE
+          test -f unpacked/NODE-LICENSE
+          node scripts/test-binary.mjs unpacked/ksproxy
