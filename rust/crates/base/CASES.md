@@ -28,3 +28,8 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/server-change.test.js | serverAddressOf: the address, its host lower-cased | `server_change::a_host_is_written_as_node_writes_it` (a table of Node's URL) |
 | test/server-change.test.js | serverAddressOf: null without uriEnv | `server_change::an_address_is_kept_only_for_a_string_of_postgres_mysql_and_redis` |
 | test/server-change.test.js | serverMoved | `server_change::server_moved_answers_as_node` |
+| test/paths.test.js | expandHome; configDir and inventoryPath; state, session and socket dirs; the logs folder | `paths::functions_of_env_answer_as_node`, `paths::home_and_data_volume` |
+| test/paths.test.js | socketPath; reviewSocketPath, controlSocketPath, askSocketPath; sshBin and kubectlBin | the same, `paths::a_socket_path_that_is_too_long_says_so` |
+| test/paths.test.js | ensureDir; writeFileAtomic (two tests) | `paths::ensure_dir_makes_the_folders_with_mode_0700`, `paths::write_file_atomic_replaces_and_leaves_no_temporary_file` |
+| test/paths-extra.test.js | both | `paths::write_file_atomic_replaces_and_leaves_no_temporary_file`; a `keep` that throws cannot be written in Rust |
+| test/paths.test.js | the agent's side cannot reach the control socket | for the crate of the agent side |

@@ -1,1 +1,491 @@
-//! src/paths.js: the folders of ksproxy and the files in them. Not ported yet.
+//! src/paths.js: the folders of ksproxy, the files in them, and the client programs.
+
+use crate::Env;
+use crate::js::path;
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+
+pub const PROJECT_KEY: &str = "KSPROXY_PROJECT";
+pub const PROJECT_RULE: &str = "--project: a project name is 1 to 24 characters: lower-case letters, digits, \"-\" and \"_\", starting with a letter or a digit";
+/// The name that means the default inventory wherever --project is taken: it is never the name of a project.
+pub const PROJECT_DEFAULT: &str = "default";
+/// The key of `env` for a state folder that a run is given in place of its own (`ksproxy doctor` opens its targets in
+/// a temporary folder). No variable of a system can have this name, so only code can set it. `root_state_dir` and
+/// `config_dir` never follow it, so the guards keep using the real folders. `exec` hands it to no program.
+pub const STATE_FOLDER: &str = "=state-folder";
+pub const REVIEW_SOCKET_NAME: &str = "review-sock";
+pub const CALL_SOCKET_NAME: &str = "call-sock";
+/// The private socket of the owner's own commands to the running `ksproxy start`; the agent's side never uses it.
+pub const CONTROL_SOCKET_NAME: &str = "ctl-sock";
+/// The private socket of the ssh password helper to the running `ksproxy start`.
+pub const ASK_SOCKET_NAME: &str = "ask-sock";
+
+const SOCKET_LIMIT: usize = 100;
+// OpenSSH binds a master socket at its control path plus a dot and 16 random characters, then renames it to the control
+// path: those 17 bytes must fit as well.
+const SSH_TEMPORARY_BYTES: usize = 17;
+// ssh: an ssh target, tun: the tunnel of a kubernetes target, tnl: a shared connection of the service tunnels.
+const SSH_MASTERS: [&str; 3] = ["ssh", "tun", "tnl"];
+
+/// `process.platform` of the machine this runs on.
+pub const PLATFORM: &str = if cfg!(target_os = "macos") { "darwin" } else { "linux" };
+
+pub fn is_case_insensitive(platform: &str) -> bool {
+    matches!(platform, "darwin" | "win32")
+}
+
+/// On macOS the same file can be named with or without the leading /System/Volumes/Data.
+pub fn drop_data_volume(p: &str, platform: &str) -> String {
+    match p.strip_prefix("/System/Volumes/Data") {
+        Some("") if platform == "darwin" => "/".into(),
+        Some(rest) if platform == "darwin" && rest.starts_with('/') => rest.into(),
+        _ => p.into(),
+    }
+}
+
+/// `os.homedir()`: HOME of this process, else the folder of the user in the system's list.
+pub fn home_dir() -> String {
+    std::env::home_dir().map_or_else(|| "/".into(), |dir| dir.to_string_lossy().into_owned())
+}
+
+pub fn expand_home(p: &str) -> String {
+    match p.strip_prefix("~/") {
+        Some(rest) => path::join(&[&home_dir(), rest]),
+        None if p == "~" => home_dir(),
+        None => p.into(),
+    }
+}
+
+pub fn config_dir(env: &Env) -> String {
+    if let Some(dir) = set(env, "KSPROXY_CONFIG_DIR") {
+        return dir.into();
+    }
+    match set(env, "XDG_CONFIG_HOME") {
+        Some(dir) => path::join(&[dir, "ksproxy"]),
+        None => path::join(&[&home_dir(), ".config", "ksproxy"]),
+    }
+}
+
+/// The project of a command, or None. A present value that breaks the rule is an error, so that a mistake can never
+/// fall back to the default session.
+pub fn project_of(env: &Env) -> Result<Option<&str>, String> {
+    let Some(name) = env.get(PROJECT_KEY).filter(|name| *name != PROJECT_DEFAULT) else {
+        return Ok(None);
+    };
+    // /^[a-z0-9][a-z0-9_-]{0,23}$/
+    let lead = name
+        .bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    let rest = name
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
+    if lead && rest && name.len() <= 24 {
+        Ok(Some(name))
+    } else {
+        Err(PROJECT_RULE.into())
+    }
+}
+
+/// A copy of `env` for one project, or for none: an inherited value is removed first, so only the flag chooses.
+pub fn with_project(env: &Env, name: Option<&str>) -> Env {
+    let mut out = env.clone();
+    out.remove(PROJECT_KEY);
+    if let Some(name) = name.filter(|&name| name != PROJECT_DEFAULT) {
+        out.insert(PROJECT_KEY.into(), name.into());
+    }
+    out
+}
+
+pub fn projects_dir(env: &Env) -> String {
+    path::join(&[&config_dir(env), "projects"])
+}
+
+pub fn inventory_path(env: &Env) -> Result<String, String> {
+    Ok(match project_of(env)? {
+        None => path::join(&[&config_dir(env), "inventory.json"]),
+        Some(project) => path::join(&[&projects_dir(env), &format!("{project}.json")]),
+    })
+}
+
+/// The state folder of every project and of the default session; the guards use it, never `state_dir`.
+pub fn root_state_dir(env: &Env) -> String {
+    set(env, "KSPROXY_STATE_DIR").map_or_else(|| path::join(&[&home_dir(), ".ksproxy"]), Into::into)
+}
+
+/// The folder of the network listener and of its token: one for every project.
+pub fn listen_dir(env: &Env) -> String {
+    path::join(&[&root_state_dir(env), "listen"])
+}
+
+/// The folder of the encrypted store: one for every project.
+pub fn vault_dir(env: &Env) -> String {
+    path::join(&[&root_state_dir(env), "vault"])
+}
+
+/// Where this session keeps its files.
+pub fn state_dir(env: &Env) -> Result<String, String> {
+    if let Some(dir) = env.get(STATE_FOLDER) {
+        return Ok(dir.clone());
+    }
+    Ok(match project_of(env)? {
+        None => root_state_dir(env),
+        Some(project) => path::join(&[&root_state_dir(env), "p", project]),
+    })
+}
+
+pub fn init_command(env: &Env) -> Result<String, String> {
+    for_project(env, "ksproxy init")
+}
+
+pub fn start_command(env: &Env) -> Result<String, String> {
+    for_project(env, "ksproxy start")
+}
+
+pub fn check_command(env: &Env) -> Result<String, String> {
+    for_project(env, "ksproxy check")
+}
+
+pub fn session_dir(env: &Env) -> Result<String, String> {
+    in_state(env, "session")
+}
+
+pub fn log_dir(env: &Env) -> Result<String, String> {
+    in_state(env, "logs")
+}
+
+pub fn audit_log_path(env: &Env) -> Result<String, String> {
+    Ok(path::join(&[&log_dir(env)?, "audit.log"]))
+}
+
+pub fn socket_dir(env: &Env) -> Result<String, String> {
+    in_state(env, "s")
+}
+
+/// The socket `<kind>-<name>`, or why its path is too long.
+pub fn socket_path(kind: &str, name: &str, env: &Env) -> Result<String, String> {
+    let socket = path::join(&[&socket_dir(env)?, &format!("{kind}-{name}")]);
+    let limit = if SSH_MASTERS.contains(&kind) {
+        SOCKET_LIMIT - SSH_TEMPORARY_BYTES
+    } else {
+        SOCKET_LIMIT
+    };
+    let length = socket.len();
+    if length > limit {
+        let shorter = if project_of(env)?.is_none() {
+            ""
+        } else {
+            " or use a shorter project name"
+        };
+        return Err(format!(
+            "socket path too long ({length} bytes, limit {limit}): {socket}; set KSPROXY_STATE_DIR to a shorter directory{shorter}"
+        ));
+    }
+    Ok(socket)
+}
+
+pub fn review_socket_path(env: &Env) -> Result<String, String> {
+    socket_path("review", "sock", env)
+}
+
+pub fn call_socket_path(env: &Env) -> Result<String, String> {
+    socket_path("call", "sock", env)
+}
+
+pub fn control_socket_path(env: &Env) -> Result<String, String> {
+    socket_path("ctl", "sock", env)
+}
+
+pub fn ask_socket_path(env: &Env) -> Result<String, String> {
+    socket_path("ask", "sock", env)
+}
+
+/// The program that a variable names, else the program of that name.
+fn program(env: &Env, key: &str, name: &str) -> String {
+    set(env, key).unwrap_or(name).into()
+}
+
+pub fn ssh_bin(env: &Env) -> String {
+    program(env, "KSPROXY_SSH", "ssh")
+}
+
+pub fn kubectl_bin(env: &Env) -> String {
+    program(env, "KSPROXY_KUBECTL", "kubectl")
+}
+
+pub fn mongosh_bin(env: &Env) -> String {
+    program(env, "KSPROXY_MONGOSH", "mongosh")
+}
+
+pub fn psql_bin(env: &Env) -> String {
+    program(env, "KSPROXY_PSQL", "psql")
+}
+
+/// `client` is the target's "client": mysql or mariadb.
+pub fn mysql_bin(env: &Env, client: &str) -> String {
+    program(env, "KSPROXY_MYSQL", client)
+}
+
+/// The sqlite3 of this machine; a file on a server is read by the sqlite3 of that server.
+pub fn sqlite3_bin(env: &Env) -> String {
+    program(env, "KSPROXY_SQLITE3", "sqlite3")
+}
+
+pub fn security_bin(env: &Env) -> String {
+    program(env, "KSPROXY_SECURITY", "security")
+}
+
+pub fn secret_tool_bin(env: &Env) -> String {
+    program(env, "KSPROXY_SECRET_TOOL", "secret-tool")
+}
+
+/// Makes the folder and the ones above it, and gives it mode 0700.
+pub fn ensure_dir(dir: &str) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    fs::set_permissions(dir, Permissions::from_mode(0o700))
+}
+
+/// Writes through a temporary file and a rename, mode 0600, so that a reader sees the old text or the new one. `keep`
+/// is asked just before the rename: false removes the temporary file, leaves the file as it was and gives false.
+pub fn write_file_atomic(file: &str, text: &[u8], keep: impl FnOnce() -> bool) -> io::Result<bool> {
+    let mut random = [0u8; 6];
+    File::open("/dev/urandom")?.read_exact(&mut random)?;
+    let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let temporary = format!("{file}.{}.{suffix}.tmp", std::process::id());
+    let written = (|| {
+        let mut out = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        out.write_all(text)?;
+        out.set_permissions(Permissions::from_mode(0o600))?;
+        if !keep() {
+            fs::remove_file(&temporary)?;
+            return Ok(false);
+        }
+        fs::rename(&temporary, file)?;
+        Ok(true)
+    })();
+    if written.is_err() {
+        // The error of the write is the one to give.
+        fs::remove_file(&temporary).ok();
+    }
+    written
+}
+
+// A variable that is set and not empty.
+fn set<'a>(env: &'a Env, key: &str) -> Option<&'a str> {
+    env.get(key).map(String::as_str).filter(|value| !value.is_empty())
+}
+
+fn for_project(env: &Env, command: &str) -> Result<String, String> {
+    Ok(project_of(env)?.map_or_else(|| command.into(), |project| format!("{command} --project {project}")))
+}
+
+fn in_state(env: &Env, name: &str) -> Result<String, String> {
+    Ok(path::join(&[&state_dir(env)?, name]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::answers::{self, Thrown, is_undefined, undefined};
+    use serde_json::Value;
+    use std::os::unix::fs::PermissionsExt;
+
+    // A value that is no text, which only a test of JavaScript can put into an environment, is a broken name here.
+    fn env(value: &Value) -> Env {
+        let object = value.as_object().cloned().unwrap_or_default();
+        object
+            .into_iter()
+            .filter(|(_, v)| !is_undefined(v))
+            .map(|(k, v)| (k, v.as_str().map_or_else(|| "?".into(), Into::into)))
+            .collect()
+    }
+
+    fn text(value: &Value) -> Result<&str, Thrown> {
+        value.as_str().ok_or_else(|| "not text".into())
+    }
+
+    #[test]
+    fn functions_of_env_answer_as_node() {
+        type One = fn(&Env) -> Result<String, String>;
+        let all: [(&str, One); 29] = [
+            ("askSocketPath", ask_socket_path),
+            ("auditLogPath", audit_log_path),
+            ("callSocketPath", call_socket_path),
+            ("checkCommand", check_command),
+            ("configDir", |e| Ok(config_dir(e))),
+            ("controlSocketPath", control_socket_path),
+            ("initCommand", init_command),
+            ("inventoryPath", inventory_path),
+            ("kubectlBin", |e| Ok(kubectl_bin(e))),
+            ("listenDir", |e| Ok(listen_dir(e))),
+            ("logDir", log_dir),
+            ("mongoshBin", |e| Ok(mongosh_bin(e))),
+            ("projectsDir", |e| Ok(projects_dir(e))),
+            ("reviewSocketPath", review_socket_path),
+            ("rootStateDir", |e| Ok(root_state_dir(e))),
+            ("sessionDir", session_dir),
+            ("socketDir", socket_dir),
+            ("sshBin", |e| Ok(ssh_bin(e))),
+            ("startCommand", start_command),
+            ("stateDir", state_dir),
+            ("vaultDir", |e| Ok(vault_dir(e))),
+            ("psqlBin", |e| Ok(psql_bin(e))),
+            ("sqlite3Bin", |e| Ok(sqlite3_bin(e))),
+            ("securityBin", |e| Ok(security_bin(e))),
+            ("secretToolBin", |e| Ok(secret_tool_bin(e))),
+            ("sshBin", |e| Ok(ssh_bin(e))),
+            ("kubectlBin", |e| Ok(kubectl_bin(e))),
+            ("configDir", |e| Ok(config_dir(e))),
+            ("logDir", log_dir),
+        ];
+        for (name, port) in all {
+            answers::check("paths", name, |a| {
+                let env = env(a.first().unwrap_or(&Value::Null));
+                port(&env).map(Into::into).map_err(Into::into)
+            });
+        }
+        answers::check("paths", "mysqlBin", |a| {
+            let client = a.get(1).and_then(Value::as_str).unwrap_or("mysql");
+            Ok(mysql_bin(&env(a.first().unwrap_or(&Value::Null)), client).into())
+        });
+    }
+
+    #[test]
+    fn other_functions_answer_as_node() {
+        answers::check("paths", "projectOf", |a| {
+            Ok(project_of(&env(a.first().unwrap_or(&Value::Null)))?.map_or(Value::Null, Into::into))
+        });
+        answers::check("paths", "withProject", |a| {
+            let out = with_project(&env(&a[0]), a[1].as_str());
+            // The keys in the order they had; the project last.
+            let mut kept: crate::Object = a[0].as_object().cloned().unwrap_or_default();
+            kept.shift_remove(PROJECT_KEY);
+            if let Some(name) = out.get(PROJECT_KEY) {
+                kept.insert(PROJECT_KEY.into(), name.as_str().into());
+            }
+            assert_eq!(out, env(&Value::Object(kept.clone())));
+            Ok(kept.into())
+        });
+        answers::check("paths", "socketPath", |a| {
+            Ok(socket_path(text(&a[0])?, text(&a[1])?, &env(&a[2]))?.into())
+        });
+        answers::check("paths", "isCaseInsensitive", |a| {
+            // Without an argument it is the platform of the recording, Linux.
+            Ok(is_case_insensitive(a.first().and_then(Value::as_str).unwrap_or("linux")).into())
+        });
+        answers::check("paths", "expandHome", |a| Ok(expand_home(text(&a[0])?).into()));
+        // ensureDir and writeFileAtomic were recorded in folders that are gone; the tests below try them.
+        assert_eq!(undefined(), serde_json::json!({"$": "undefined"}));
+    }
+
+    #[test]
+    fn home_and_data_volume() {
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(home_dir(), home);
+        assert_eq!(expand_home("~"), home);
+        assert_eq!(expand_home("~/a"), format!("{home}/a"));
+        assert_eq!(expand_home("/x"), "/x");
+        assert_eq!(expand_home("~x"), "~x");
+        assert_eq!(config_dir(&Env::new()), format!("{home}/.config/ksproxy"));
+        assert_eq!(state_dir(&Env::new()).unwrap(), format!("{home}/.ksproxy"));
+        assert_eq!(log_dir(&Env::new()).unwrap(), format!("{home}/.ksproxy/logs"));
+        for (p, darwin) in [
+            ("/System/Volumes/Data/Users/a", "/Users/a"),
+            ("/System/Volumes/Data", "/"),
+            ("/System/Volumes/Database", "/System/Volumes/Database"),
+            ("/Users/a", "/Users/a"),
+        ] {
+            assert_eq!(drop_data_volume(p, "darwin"), darwin);
+            assert_eq!(drop_data_volume(p, "linux"), p);
+        }
+    }
+
+    #[test]
+    fn a_state_folder_of_a_run_moves_the_session_only() {
+        let env = Env::from([
+            ("KSPROXY_STATE_DIR".into(), "/s".into()),
+            (STATE_FOLDER.into(), "/t".into()),
+        ]);
+        assert_eq!(state_dir(&env).unwrap(), "/t");
+        assert_eq!(socket_dir(&env).unwrap(), "/t/s");
+        assert_eq!(root_state_dir(&env), "/s");
+        assert_eq!(listen_dir(&env), "/s/listen");
+        assert!(with_project(&env, Some("shop")).contains_key(STATE_FOLDER));
+    }
+
+    #[test]
+    fn a_socket_path_that_is_too_long_says_so() {
+        let long = Env::from([("KSPROXY_STATE_DIR".into(), format!("/{}", "x".repeat(120)))]);
+        assert!(socket_path("ssh", "web1", &long).unwrap_err().contains("too long"));
+        assert!(
+            ask_socket_path(&long)
+                .unwrap_err()
+                .ends_with("set KSPROXY_STATE_DIR to a shorter directory")
+        );
+        let mut in_project = long.clone();
+        in_project.insert(PROJECT_KEY.into(), "shop".into());
+        assert!(
+            control_socket_path(&in_project)
+                .unwrap_err()
+                .ends_with("or use a shorter project name")
+        );
+    }
+
+    fn folder(name: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("ksp-paths-{}-{name}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.to_str().unwrap().to_owned()
+    }
+
+    fn names(dir: &str) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect()
+    }
+
+    fn mode(file: &str) -> u32 {
+        std::fs::metadata(file).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn ensure_dir_makes_the_folders_with_mode_0700() {
+        let dir = folder("ensure") + "/a/b";
+        ensure_dir(&dir).unwrap();
+        assert_eq!(mode(&dir), 0o700);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ensure_dir(&dir).unwrap();
+        assert_eq!(mode(&dir), 0o700);
+    }
+
+    // test/paths.test.js and test/paths-extra.test.js: writeFileAtomic
+    #[test]
+    fn write_file_atomic_replaces_and_leaves_no_temporary_file() {
+        let dir = folder("write");
+        let file = format!("{dir}/ok.txt");
+        for text in ["one", "two"] {
+            assert!(write_file_atomic(&file, text.as_bytes(), || true).unwrap());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+            assert_eq!(mode(&file), 0o600);
+            assert_eq!(names(&dir), ["ok.txt"]);
+        }
+        let mut temporary = 0;
+        let kept = write_file_atomic(&file, b"three", || {
+            temporary = names(&dir).iter().filter(|n| n.ends_with(".tmp")).count();
+            false
+        });
+        assert!(!kept.unwrap());
+        assert_eq!(temporary, 1, "keep is asked once the temporary file is written");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "two");
+        assert_eq!(names(&dir), ["ok.txt"]);
+        let missing = write_file_atomic(&format!("{dir}/missing/file.txt"), b"x", || true).unwrap_err();
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+        assert_eq!(names(&dir), ["ok.txt"]);
+    }
+}
