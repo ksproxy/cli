@@ -382,3 +382,31 @@ test('init writes the sample in the new form, which loads with no old-field warn
   assert.deepEqual(shop.credentials, { user: 'agent_ro', password: { from: 'secret', key: 'SHOP_DB_PASSWORD' } });
   assert.deepEqual(sample.targets.command[0].env, { REPORT_TOKEN: { from: 'secret', key: 'REPORT_TOKEN' } });
 });
+
+test('validate: a whole file from a source is checked as its source, never as a path', async () => {
+  const w = world({ default: {} }, { KEY_VAR: 'key-content-MARK' });
+  fs.writeFileSync(path.join(w.config, 'inventory.json'), JSON.stringify({
+    portforwards: {
+      ssh: [{ name: 'pf', host: 'bastion2.example.com', to: 'db2.example.com:5432', localPort: 15432, credentials: { identityFile: fromEnv('KEY_VAR') } }],
+      kubernetes: [{ name: 'pk', to: 'db.shop.svc:5432', localPort: 15433, credentials: { kubeconfig: fromBash('echo BASH-KUBE-MARK') } }],
+    },
+    targets: {
+      ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'], credentials: { identityFile: secret('WEB1_KEY') } }],
+      kubernetes: [{
+        name: 'lab', proxyPort: 18001, allow: ['get *'], credentials: { kubeconfig: secret('LAB_KUBECONFIG') },
+        tunnel: { host: 'bastion1.example.com', localPort: 16443, remote: '192.0.2.1:6443', credentials: { identityFile: secret('MISSING_KEY') } },
+      }],
+      kafka: [{ name: 'events', bootstrap: 'kafka1.example.com:9092', allow: ['topics --list'], credentials: { clientConfig: fromEnv('KEY_VAR') } }],
+    },
+  }));
+  const r = await run(w, [], { vault: fakeVault({ WEB1_KEY: 'line1\nline2\n', LAB_KUBECONFIG: 'apiVersion: v1' }) });
+  assert.deepEqual(lines(r.out).slice(1), [
+    'ssh web1 OK identityFile: secret WEB1_KEY, remembered',
+    'kube lab FAIL tunnel.identityFile: secrets MISSING_KEY is not set; run ksproxy secrets set MISSING_KEY --from-file PATH',
+    'kfk events OK clientConfig: env KEY_VAR, set',
+    'fwd pf OK identityFile: env KEY_VAR, set',
+    'fwd pk OK kubeconfig: bash, ran, 14 bytes',
+    '2 of 3 targets OK, 0 warnings',
+  ]);
+  assert.equal(r.out.includes('MARK'), false);
+});

@@ -41,11 +41,11 @@ const realClock = {
 };
 
 // The name of a secret that a target was SKIPPED for, or null: only a target that start skipped for a missing secret
-// that the store can give, never for a variable of "from": "env".
+// that can be typed, never for a variable of "from": "env" or a whole file.
 export function secretVarOf(target) {
   if (target === undefined || target.status !== 'SKIPPED') return null;
   const found = notSetName(target.reason);
-  return found !== null && !found.env && NAME.test(found.name) ? found.name : null;
+  return found !== null && !found.env && !found.file && NAME.test(found.name) ? found.name : null;
 }
 
 // The controller of the screen. proc is the real process; label what the header says of the projects; several says that

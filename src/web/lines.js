@@ -188,6 +188,7 @@ export function secretsLine(s) {
     items: s.items.slice(0, MAX_ITEMS).map((item) => ({
       name: text(item.name),
       ...(item.env === true ? { env: true } : {}),
+      ...(item.file === true ? { file: true } : {}),
       source: text(item.source),
       since: text(item.since, 64),
       state: text(item.state),

@@ -33,8 +33,8 @@ const BLOCK_RE = /\bblock\[(\d{1,4})\]/;
 //   marker   the last of target_opening, session_start, session_closing, session_end, or null
 //   states   KIND LABEL:NAME -> { state, at, reconnect }: the state of the last line of LINE_STATES or OPENING
 //            (connecting) of each target, the ts of that line, and whether it was a target_reconnect
-//   missing  KIND LABEL:NAME -> NAME of a secret that is not set, "env NAME" for a variable of env; the key of a
-//            reviewer as KIND LABEL:NAME review
+//   missing  KIND LABEL:NAME -> NAME of a secret that is not set, "env NAME" for a variable of env, "file NAME" for
+//            a whole file; the key of a reviewer as KIND LABEL:NAME review
 //   open     the keys of the ports with the WARN of ownerWarning
 //   running  callId -> { key, at }: the calls whose call_start came and whose call did not
 export const newTally = () => ({
@@ -53,8 +53,11 @@ function clearTargets(tally) {
   tally.open.clear();
 }
 
-// A missing name as tally.missing holds it: a variable of "from": "env" as "env NAME".
-const missingText = ({ name, env }) => (env ? `env ${name}` : name);
+// A missing name as tally.missing holds it: a variable of "from": "env" as "env NAME", a whole file as "file NAME".
+const missingText = ({ name, env, file }) => {
+  if (env) return `env ${name}`;
+  return file ? `file ${name}` : name;
+};
 
 // A line about one target: an OPENING after READY, CLOSING, CLOSED or none begins a new start, unless it is the OPENING
 // of a reconnect, whose last line is its target_reconnect. So a target_skipped before session_start is kept.

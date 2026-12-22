@@ -164,13 +164,14 @@ function routePasswords(inventory, items) {
 // says are not set. own: start told that this project runs here; only then are source, date and set known.
 export function secretsLineOf(w, own, told) {
   const items = new Map();
-  // forms: how the name is read, "env" for a variable of "from": "env", else "other".
-  const itemOf = (name, ref = null) => {
+  // forms: how the name is read, "env" for a variable of "from": "env", else "other"; whole: it gives a whole file.
+  const itemOf = (name, ref = null, whole = false) => {
     if (!items.has(name)) items.set(name, {
-      name, usedBy: [], told: null, forms: new Set(),
+      name, usedBy: [], told: null, forms: new Set(), whole: false,
     });
     const item = items.get(name);
     if (ref !== null) item.forms.add(ref.startsWith('env ') ? 'env' : 'other');
+    if (whole) item.whole = true;
     return item;
   };
   for (const item of w.items.values()) {
@@ -181,7 +182,9 @@ export function secretsLineOf(w, own, told) {
     for (const ref of own.env.filter((one) => !(own.users ?? []).includes(one))) {
       // A source of credentials that names no variable (a file, a command of bash) is no secret by name.
       const name = typeof ref === 'string' ? secretNameOf(ref) : null;
-      if (name !== null) itemOf(name, ref).usedBy.push({ kind: labelOf(item.kind), name: item.name });
+      const { target } = item;
+      const whole = [target.identityFile, target.kubeconfig, target.clientConfig, target.tunnel?.identityFile].includes(ref);
+      if (name !== null) itemOf(name, ref, whole).usedBy.push({ kind: labelOf(item.kind), name: item.name });
     }
   }
   const inventory = inventoryOf(w.project);
@@ -193,10 +196,12 @@ export function secretsLineOf(w, own, told) {
   }
   for (const one of told ?? []) itemOf(one.name).told = one;
   const missing = new Set();
-  for (const ref of w.tally.missing.values()) {
+  for (const text of w.tally.missing.values()) {
+    const whole = text.startsWith('file ');
+    const ref = whole ? text.slice('file '.length) : text;
     const name = secretNameOf(ref);
     missing.add(name);
-    itemOf(name, ref);
+    itemOf(name, ref, whole);
   }
   const stateOfSecret = (item) => {
     if (missing.has(item.name)) return SECRET_STATES.missing;
@@ -210,6 +215,8 @@ export function secretsLineOf(w, own, told) {
       name: item.name,
       // Only a variable of env: the store cannot give it.
       ...(item.forms.size === 1 && item.forms.has('env') ? { env: true } : {}),
+      // A whole file: set with --from-file.
+      ...(item.whole ? { file: true } : {}),
       source: item.told?.source ?? null,
       since: item.told?.since ?? null,
       state: stateOfSecret(item),

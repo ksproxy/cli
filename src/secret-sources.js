@@ -53,14 +53,14 @@ export function checkSource(raw, at, holds = 'value') {
 
 // The text of a missing secret or variable as a line of start or doctor ends with it, after the key of credentials
 // that named it and, for an ssh login that tried the key alone, the error of that try: the name, and whether it is a
-// variable of env, which the store cannot give. A text of another program that only ends alike is not one.
-const NOT_SET = /^(?:[^\n]*; the key alone was tried: )?(?:(?:tunnel\.)?credentials\.[^:\n]{1,80}: |env\[[^\]\n]{0,80}\]: )?(?:secrets ([A-Za-z_]\w{0,127}) is not set; run ksproxy secrets set \1|env ([A-Za-z_]\w{0,127}) is not set|([A-Za-z_]\w{0,127}) is not set)$/;
+// variable of env, which the store cannot give, or a whole file, which only --from-file sets. A text of another program that only ends alike is not one.
+const NOT_SET = /^(?:[^\n]*; the key alone was tried: )?(?:(?:tunnel\.)?credentials\.[^:\n]{1,80}: |env\[[^\]\n]{0,80}\]: )?(?:secrets ([A-Za-z_]\w{0,127}) is not set; run ksproxy secrets set \1( --from-file PATH)?|env ([A-Za-z_]\w{0,127}) is not set|([A-Za-z_]\w{0,127}) is not set)$/;
 
 export function notSetName(message) {
   const found = NOT_SET.exec(message);
   if (found === null) return null;
-  const [, secret, variable, old] = found;
-  return { name: secret ?? variable ?? old, env: variable !== undefined };
+  const [, secret, whole, variable, old] = found;
+  return { name: secret ?? variable ?? old, env: variable !== undefined, file: whole !== undefined };
 }
 
 // The result for the bytes that a source gave: { value, from }, or { error }: what, the words for the source, and what

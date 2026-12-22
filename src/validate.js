@@ -14,6 +14,7 @@ import { withProject } from './paths.js';
 import {
   FORWARD_KEY, forwardCluster, forwardsOf, newClusters,
 } from './portforward.js';
+import { isSecretRef } from './secret-file.js';
 import { everyCredential } from './projects.js';
 import { sizeOf } from './secrets-cli.js';
 import { secretSources } from './secret-sources.js';
@@ -36,15 +37,18 @@ const EVENTS = { OK: 'doctor_ok', FAIL: 'doctor_fail', WARN: 'target_warn' };
 // The keys of a validated target that name a credential, by the word of credentials that fills them.
 const NAMED = [['userEnv', 'user'], ['uriEnv', 'uri'], ['passwordEnv', 'password'], ['apiKeyEnv', 'apiKey'], ['tokenEnv', 'token'], ['keyEnv', 'apiKey']];
 const AUTH = [['basicUserEnv', 'user'], ['bearerEnv', 'token'], ['basicPasswordEnv', 'password'], ['tokenEnv', 'token'], ['apiKeyEnv', 'apiKey'], ['headerEnv', 'headers']];
-// The keys that hold the path of a file, which the program that uses it reads.
+// The keys that hold a whole file.
 const PATHS = ['identityFile', 'kubeconfig', 'clientConfig'];
 
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// A whole file: the path of one that the program reads itself, or the reference of its source.
+const fileItem = (label, value) => (isSecretRef(value) ? { label, name: value } : { label, path: value });
+
 // The password of an ssh login and the path of its key, of a tunnel or a route.
 const loginItems = (way, prefix) => [
   ...(way.passwordEnv === undefined ? [] : [{ label: `${prefix}password`, name: way.passwordEnv, ssh: true }]),
-  ...(way.identityFile === undefined ? [] : [{ label: `${prefix}identityFile`, path: way.identityFile }]),
+  ...(way.identityFile === undefined ? [] : [fileItem(`${prefix}identityFile`, way.identityFile)]),
 ];
 
 // The variables of env of a command target (each value a name) or of a local mcp server ({ fromEnv }).
@@ -65,7 +69,7 @@ function itemsOf(kind, target) {
     ...AUTH.flatMap(([key, label]) => (typeof auth?.[key] === 'string' ? [{ label, name: auth[key] }] : [])),
     ...Object.values(target.secretHeaders ?? {}).map((name, n) => ({ label: `headers[#${n + 1}]`, name })),
     ...envItems(kind, ['command', 'mcp'].includes(kind) ? target.env : {}),
-    ...PATHS.flatMap((key) => (typeof target[key] === 'string' ? [{ label: key, path: target[key] }] : [])),
+    ...PATHS.flatMap((key) => (typeof target[key] === 'string' ? [fileItem(key, target[key])] : [])),
     ...(tunnel === undefined || tunnel === null ? [] : loginItems(tunnel, 'tunnel.')),
   ];
 }
@@ -104,7 +108,7 @@ async function checkItem(item, { sources, refs, about }) {
     return got.error === undefined ? { text: `${label}: ${got.text}` } : { error: `${label}: ${got.error}` };
   }
   const ref = refs.get(item.name);
-  const got = ref === undefined ? await sources.lookup(item.name, about) : await sources.read(ref.source, about);
+  const got = ref === undefined ? await sources.lookup(item.name, about) : await sources.read(ref.source, about, ref.whole);
   if (got.error !== undefined) return { error: `${label}: ${got.error}` };
   const name = ref === undefined ? item.name : ref.source.key;
   // ssh takes one line: start refuses another value at the login.
@@ -205,7 +209,7 @@ export async function validate(plan, env, host) {
       const route = tunnelRoute(inventory, FORWARD_KEY, forward.name);
       const items = [
         ...loginItems(route, ''),
-        ...(cluster === null ? [] : [{ label: 'kubeconfig', path: cluster.kubeconfig }, ...loginItems(cluster.tunnel ?? {}, 'tunnel.')]),
+        ...(cluster === null ? [] : [fileItem('kubeconfig', cluster.kubeconfig), ...loginItems(cluster.tunnel ?? {}, 'tunnel.')]),
       ];
       await entry(OWNER_LABEL, `${prefix}${forward.name}`, items, oldFieldWarnings(inventory, FORWARD_KEY, forward.name), context(`portforward ${forward.name}`));
     }

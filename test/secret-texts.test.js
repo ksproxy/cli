@@ -26,7 +26,8 @@ test('notSetName reads every text of a missing secret or variable, and no other 
     [`credentials.headers[#1]: ${NAMED('P')}`, { name: 'P', env: false }],
     [`ssh: refused; the key alone was tried: credentials.password: ${NAMED('P')}`, { name: 'P', env: false }],
     ['ssh: refused; the key alone was tried: P is not set', { name: 'P', env: false }],
-  ]) assert.deepEqual(notSetName(message), wanted, message);
+    [`credentials.identityFile: ${NAMED('P')} --from-file PATH`, { name: 'P', env: false, file: true }],
+  ]) assert.deepEqual(notSetName(message), { file: false, ...wanted }, message);
   for (const message of ['the host is down', 'a b is not set', 'the server said: HOME is not set', 'secrets P is not set; run ksproxy secrets set Q', 'P is not set\nmore', 'P is not set.']) {
     assert.equal(notSetName(message), null, message);
   }
@@ -37,6 +38,8 @@ test('secretVarOf: s is offered for a secret of the store, never for a variable 
   assert.equal(secretVarOf(skipped(`credentials.password: ${NAMED('PW')}`)), 'PW');
   assert.equal(secretVarOf(skipped('PW is not set')), 'PW');
   assert.equal(secretVarOf(skipped('credentials.token: env PW is not set')), null);
+  // A whole file cannot be typed on the one line of the screen.
+  assert.equal(secretVarOf(skipped(`credentials.identityFile: ${NAMED('PW')} --from-file PATH`)), null);
 });
 
 test('the web page: a missing secret of each new text, and a variable of env has nothing to set in the store', () => {
@@ -52,7 +55,8 @@ test('the web page: a missing secret of each new text, and a variable of env has
   feedTally(tally, {
     event: 'target_warn', kind: 'http', target: 'd', message: 'review is off: env DK is not set',
   }, 'http');
-  assert.deepEqual([...tally.missing.values()], ['AK', 'env BK', 'CK', 'env DK']);
+  skip('i', `credentials.identityFile: ${NAMED('IK')} --from-file PATH`);
+  assert.deepEqual([...tally.missing.values()], ['AK', 'env BK', 'CK', 'env DK', 'file IK']);
 
   const root = tempDir('ks-texts-');
   const config = path.join(root, 'cfg');
@@ -65,6 +69,7 @@ test('the web page: a missing secret of each new text, and a variable of env has
         http('e', { from: 'env', key: 'EK' }), http('f', { from: 'secret', key: 'EK' }),
         http('g', { from: 'bash', args: 'echo ARGS-MARK' }),
       ],
+      ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['ls'], credentials: { identityFile: { from: 'secret', key: 'WK' } } }],
     },
   }));
   const { projects } = readProjects({ KSPROXY_CONFIG_DIR: config, KSPROXY_STATE_DIR: path.join(root, 'st') });
@@ -84,6 +89,9 @@ test('the web page: a missing secret of each new text, and a variable of env has
   assert.deepEqual(secretCommands(row('BK')), { set: null, reconnect: 'ksproxy reconnect b', forget: null });
   assert.equal(secretCommands(row('AK')).set, 'ksproxy secrets set AK');
   assert.equal(row('BK').source, 'env');
+  // A whole file is set from a file, never typed.
+  assert.equal(secretCommands(row('WK')).set, 'ksproxy secrets set WK --from-file PATH');
+  assert.equal(secretCommands(row('IK')).set, 'ksproxy secrets set IK --from-file PATH');
   assert.equal(JSON.stringify(items).includes('ARGS-MARK'), false);
 });
 
