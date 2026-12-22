@@ -1,12 +1,13 @@
 //! How much work a run of a pattern on a text can be, from the two alone: the naming counts it before it runs one.
 
 use super::engine::Piece;
+use super::kept::Kept;
 use super::pattern::{
     ascii, class_end, context_escape, escape_at, group_opener, has_case_opener, holds, is, lazy_repeat_at, repeat_at,
     repeat_counts, units,
 };
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 /// The most written beginnings kept for one row of a pattern.
@@ -22,34 +23,21 @@ const MAX_KEPT_PIECES: usize = 256;
 /// The pattern holds something that is not read here, or is too much work.
 struct Unfit;
 
+/// Whether case is ignored, and the text of a piece.
 type PieceKey = (bool, Vec<u16>);
 
-#[derive(Default)]
-struct Pieces {
-    kept: HashMap<PieceKey, Rc<Piece>>,
-    order: VecDeque<PieceKey>,
-}
-
 thread_local! {
-    static PIECES: RefCell<Pieces> = RefCell::default();
+    static PIECES: RefCell<Kept<PieceKey, Rc<Piece>>> = RefCell::new(Kept::new(MAX_KEPT_PIECES, usize::MAX));
 }
 
 fn piece_of(text: &[u16], ignore_case: bool) -> Result<Rc<Piece>, Unfit> {
     let key = (ignore_case, text.to_vec());
-    PIECES.with_borrow_mut(|Pieces { kept, order }| {
-        if let Some(piece) = kept.get(&key) {
-            return Ok(piece.clone());
-        }
-        let piece = Rc::new(Piece::read(text, ignore_case).ok_or(Unfit)?);
-        if order.len() >= MAX_KEPT_PIECES
-            && let Some(oldest) = order.pop_front()
-        {
-            kept.remove(&oldest);
-        }
-        kept.insert(key.clone(), piece.clone());
-        order.push_back(key);
-        Ok(piece)
-    })
+    if let Some(piece) = PIECES.with_borrow(|kept| kept.get(&key)) {
+        return Ok(piece);
+    }
+    let piece = Rc::new(Piece::read(text, ignore_case).ok_or(Unfit)?);
+    PIECES.with_borrow_mut(|kept| kept.keep(key, 1, piece.clone()));
+    Ok(piece)
 }
 
 /// The units that can come next, None for the end of the text; `open` when not all of them are written.

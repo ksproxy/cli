@@ -173,6 +173,55 @@ fn a_slow_match_ends_at_the_limit_and_the_next_one_works() {
 }
 
 #[test]
+fn a_short_search_looks_at_the_clock_too() {
+    // Many short searches under one end: each must see that it is over.
+    let re = Regex::from_ucs2(&units("^(?:a+b)$"), 250).unwrap();
+    let over = Instant::now();
+    assert!(re.find_ucs2_within(&units("aaaa"), over).is_err());
+    let re = Regex::from_ucs2(&units("a"), 250).unwrap();
+    assert!(re.find_ucs2_within(&units("a"), over).is_err());
+}
+
+/// The ways to go back to of a search that waits for a look-around inside it count too. The time that the first level
+/// needs says how much it keeps: with 40 levels the search must end long before each has as much.
+#[test]
+fn the_memory_of_look_arounds_inside_each_other_is_one_sum() {
+    let nested = |levels: usize| {
+        let pattern = format!(
+            "{}x{}",
+            "(?:a?){600000}(?=".repeat(levels),
+            ")".repeat(levels)
+        );
+        let re = Regex::from_ucs2(&units(&pattern), 250).unwrap();
+        let start = Instant::now();
+        assert!(
+            re.find_ucs2_within(&[], start + Duration::from_secs(20))
+                .is_err(),
+            "{levels}"
+        );
+        start.elapsed()
+    };
+    let (few, many) = (nested(4), nested(40));
+    assert!(
+        many < few * 3 + Duration::from_millis(200),
+        "4 levels {few:?}, 40 levels {many:?}"
+    );
+}
+
+#[test]
+fn names_used_often_do_not_multiply_without_end() {
+    let pattern = |n: usize| {
+        let groups: Vec<_> = (0..n).map(|_| "(?<a>x)").collect();
+        format!("(?:{})(?:{})", groups.join("|"), "\\k<a>".repeat(n))
+    };
+    assert!(read(&pattern(100)).is_ok());
+    assert_eq!(
+        read(&pattern(4800)).unwrap_err(),
+        "too many references to a name that stands more than once"
+    );
+}
+
+#[test]
 fn the_words_of_a_mistake_are_those_of_node() {
     for (pattern, words) in [
         ("get (pods|svc", "Unterminated group"),

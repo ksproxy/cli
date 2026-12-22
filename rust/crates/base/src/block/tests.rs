@@ -1,7 +1,7 @@
 //! The recorded answers of src/block.js, and the cases of its tests that no answer holds (CASES-rules.md).
 
 use super::*;
-use crate::allowlist::{decide, decide_with, marked};
+use crate::allowlist::{decide, decide_with, marked, with_a_faulty_engine};
 use crate::answers::{Thrown, check, check_marked, is_undefined};
 use serde_json::json;
 
@@ -78,6 +78,32 @@ fn a_slow_rule_counts_as_matching_and_the_text_says_why() {
     assert_eq!(refusal_text(&words("get a"), &[SLOW]), None);
     // Never tried after a rule that matches.
     assert_eq!(refusal_text(&slow_args(), &["get *", SLOW]), by_rule(0, "get *"));
+}
+
+/// A panic of the engine is caught, and what is not known never opens anything: no allow rule matches, and every block
+/// rule blocks.
+#[test]
+fn a_fault_of_the_engine_refuses_and_blocks() {
+    let rule = "regex(get pods)";
+    let args = words("get pods");
+    let allow = Allow::Rules(list(&[rule]));
+    assert!(decide(&args, &allow).is_allowed());
+    assert_eq!(refusal_text(&words("get x"), &[rule]), None);
+    with_a_faulty_engine(|| {
+        assert!(!decide(&args, &allow).is_allowed());
+        assert_eq!(match_named(&args, rule, 0), None);
+        assert!(
+            refusal_text(&args, &[rule])
+                .unwrap()
+                .ends_with("so it counts as matching")
+        );
+        assert!(
+            refusal_text(&words("get x"), &[rule])
+                .unwrap()
+                .ends_with("so it counts as matching")
+        );
+    });
+    assert!(decide(&args, &allow).is_allowed());
 }
 
 #[test]

@@ -1,16 +1,22 @@
 //! The regular expressions of rules: the engine in rust/vendor/regress, which answers as `RegExp` of Node 26, with a
 //! limit of time. A fault of the engine ends the match and not ksproxy: a pattern that makes it panic counts as one that
-//! does not compile, or as one that is too slow.
+//! does not compile, or as one that is too slow. Nothing else in ksproxy uses the engine: its other searches have no limit.
 
+use super::kept::Kept;
 use super::pattern::units;
 use regress::{Flags, Match, Regex};
+use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// The most groups inside each other in a pattern of the owner. The engine takes a few more, for those that ksproxy puts
 /// around it: `^(?:...)$`, the `(?s:...)` of a block rule, and the stand-ins of the naming.
 pub(super) const MOST_GROUPS: u32 = 250;
 const MOST_GROUPS_INSIDE: u32 = 255;
+/// The most rules that are kept compiled, and the most bytes of their text together.
+const MAX_KEPT_RULES: usize = 256;
+const MAX_KEPT_BYTES: usize = 1_000_000;
 
 /// What a match gave.
 #[derive(Debug)]
@@ -41,7 +47,12 @@ impl Pattern {
     }
 
     pub fn find(&self, text: &[u16], until: Instant) -> Found {
-        match catch_unwind(AssertUnwindSafe(|| self.0.find_ucs2_within(text, until))) {
+        let search = || {
+            #[cfg(test)]
+            faults::panic_if_faulty();
+            self.0.find_ucs2_within(text, until)
+        };
+        match catch_unwind(AssertUnwindSafe(search)) {
             Ok(Ok(None)) => Found::No,
             Ok(Ok(Some(found))) => Found::Yes(found),
             Ok(Err(_)) | Err(_) => Found::TooSlow,
@@ -62,14 +73,26 @@ pub(super) fn compile_rule(source: &str, most_groups: u32) -> Result<Pattern, St
     Pattern::whole(&source_units).map_err(|words| format!("Invalid regular expression: /^(?:{source})$/: {words}"))
 }
 
-/// `compile_rule` for a rule that was checked when the inventory was read, with the groups that ksproxy puts around it.
-pub(super) fn compile_checked(source: &str) -> Result<Pattern, String> {
-    compile_rule(source, MOST_GROUPS_INSIDE - 1)
+thread_local! {
+    /// None for a source that does not compile.
+    static COMPILED: RefCell<Kept<String, Option<Rc<Pattern>>>> =
+        RefCell::new(Kept::new(MAX_KEPT_RULES, MAX_KEPT_BYTES));
+}
+
+/// `compile_rule` for a rule that was checked when the inventory was read, with the groups that ksproxy puts around it:
+/// None when it does not compile. The last rules are kept, since every call asks for them again.
+pub(super) fn compile_checked(source: &str) -> Option<Rc<Pattern>> {
+    if let Some(pattern) = COMPILED.with_borrow(|kept| kept.get(source)) {
+        return pattern;
+    }
+    let pattern = compile_rule(source, MOST_GROUPS_INSIDE - 1).ok().map(Rc::new);
+    COMPILED.with_borrow_mut(|kept| kept.keep(source.to_owned(), source.len(), pattern.clone()));
+    pattern
 }
 
 /// Whether a match of the pattern can be tried.
 pub(crate) fn can_be_tried(source: &str) -> bool {
-    compile_checked(source).is_ok()
+    compile_checked(source).is_some()
 }
 
 /// Whether the pattern compiles alone.
@@ -78,7 +101,7 @@ pub(crate) fn compiles(source: &str) -> bool {
 }
 
 /// A piece of a pattern that matches one unit: a character, an escape or a class.
-pub(super) struct Piece(Regex);
+pub(super) struct Piece(Pattern);
 
 impl Piece {
     /// None when the text is no pattern alone.
@@ -91,10 +114,38 @@ impl Piece {
         whole.extend(text);
         whole.extend(units(")$"));
         let read = || Regex::from_unicode(whole.iter().copied().map(u32::from), flags);
-        catch_unwind(AssertUnwindSafe(read)).ok()?.ok().map(Piece)
+        catch_unwind(AssertUnwindSafe(read))
+            .ok()?
+            .ok()
+            .map(|regex| Piece(Pattern(regex)))
     }
 
+    /// Also yes when it is not known: a piece that matches more makes more ways, and then less is named.
     pub fn matches(&self, unit: u16) -> bool {
-        catch_unwind(AssertUnwindSafe(|| self.0.find_from_ucs2(&[unit], 0).next().is_some())).unwrap_or(true)
+        !matches!(self.0.find_within(&[unit], super::MATCH_TIME), Found::No)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod faults {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FAULTY: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Runs work with an engine that panics at each search.
+    pub fn with_a_faulty_engine<T>(work: impl FnOnce() -> T) -> T {
+        FAULTY.set(true);
+        let result = work();
+        FAULTY.set(false);
+        result
+    }
+
+    /// As a panic, without its message on the screen.
+    pub fn panic_if_faulty() {
+        if FAULTY.get() {
+            std::panic::resume_unwind(Box::new("a fault of the engine"));
+        }
     }
 }

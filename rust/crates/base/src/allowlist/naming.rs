@@ -111,7 +111,7 @@ pub(super) fn matches_regex(args: &[String], rule: &str) -> bool {
     if joined.len() > MAX_REGEX_INPUT {
         return false;
     }
-    let Ok(pattern) = compile_checked(regex_source(rule)) else {
+    let Some(pattern) = compile_checked(regex_source(rule)) else {
         return false;
     };
     match pattern.find_within(&joined, MATCH_TIME) {

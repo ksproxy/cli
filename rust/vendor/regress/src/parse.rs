@@ -28,6 +28,9 @@ use {
     hashbrown::HashMap,
 };
 
+/// The most nodes for references to names that stand more than once. n groups of a name and n references make n * n.
+const MAX_SHARED_NAME_REFS: usize = 100_000;
+
 /// Represents an error encountered during regex compilation.
 ///
 /// The text contains a human-readable error message.
@@ -447,6 +450,9 @@ where
 
     /// Whether the last name that was read has an escape that is none.
     bad_escape: bool,
+
+    /// The nodes made for references to a name that stands more than once: one for each of its groups.
+    shared_name_refs: usize,
 
     /// Whether a lookbehind was encountered.
     has_lookbehind: bool,
@@ -1777,6 +1783,12 @@ where
                         // Unusual case of multiple groups sharing a name: the backref should try each in turn.
                         // Lower to alternations of backreferences. Reverse to keep it right-associative: a | (b | (c | d))...
                         let icase = self.flags.icase;
+                        self.shared_name_refs += group_indices.len();
+                        if self.shared_name_refs > MAX_SHARED_NAME_REFS {
+                            return error(
+                                "too many references to a name that stands more than once",
+                            );
+                        }
                         let backrefs = group_indices.iter().map(|group_index| ir::Node::BackRef {
                             group: *group_index + 1,
                             icase,
@@ -2226,6 +2238,7 @@ where
         has_names: false,
         missing_name: false,
         bad_escape: false,
+        shared_name_refs: 0,
         has_lookbehind: false,
         depth: 0,
         most_groups,
