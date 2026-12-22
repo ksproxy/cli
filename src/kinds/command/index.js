@@ -220,7 +220,27 @@ function neverBlocks(target) {
 
 const blockIndex = (warning) => Number(/^block\[(\d+)\]/.exec(warning)[1]);
 
-function decideCommand(target, input) {
+// Whether a word, or its part after "=" or "@", is a path into the root state folder of ksproxy, which holds the private
+// files of keys and kubeconfigs while they are open: absolute, or with a ".." part from the folder of its own that the
+// program runs in, as written and with links resolved. Another relative word names a file of that empty folder.
+function reachesState(word, env) {
+  const state = [rootStateDir(env), realish(rootStateDir(env))].filter(Boolean);
+  const from = path.join(stateDir(env), WORK_FOLDER, 'call');
+  return word.split(/[=@]/).some((part) => {
+    if (!path.isAbsolute(part) && !part.split('/').includes('..')) return false;
+    const resolved = path.resolve(from, part);
+    return [resolved, realish(resolved)].some((spelling) => spelling !== null && state.some((dir) => isInside(spelling, dir)));
+  });
+}
+
+// The first word that reaches the state folder and that no rule writes out: null or the refusal.
+function stateRefusal(words, named, env) {
+  const at = words.findIndex((word, i) => !named[i] && reachesState(word, env));
+  if (at === -1) return null;
+  return withAt({ reason: `"${words[at]}" is a path into ksproxy's own files, which are off limits: no rule of this target writes it`, short: 'ksproxy files' }, [at]);
+}
+
+function decideCommand(target, input, env = process.env) {
   let words;
   try {
     words = splitCommand(input);
@@ -230,7 +250,7 @@ function decideCommand(target, input) {
   // The block list comes right after the words exist: a blocked command gets the block text, whatever else is wrong with it.
   const blocked = blockRefusal(words, target.block);
   if (blocked !== null) return blocked;
-  const check = (args, named) => plainWordsRefusal(args, named) ?? repeatedRefusal(target, args, named);
+  const check = (args, named) => plainWordsRefusal(args, named) ?? repeatedRefusal(target, args, named) ?? stateRefusal(args, named, env);
   return withArgv(decideNamed(words, target.allow, check, matchNamedFlags), words);
 }
 

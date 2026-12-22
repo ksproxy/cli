@@ -4,7 +4,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
-  ensureDir, kubectlBin, socketDir as socketDirOf, socketPath, writeFileAtomic,
+  ensureDir, kubectlBin, rootStateDir, socketDir as socketDirOf, socketPath, writeFileAtomic,
 } from '../../paths.js';
 import { clip } from '../../text.js';
 import {
@@ -784,7 +784,7 @@ function realpathOrNull(p) {
   }
 }
 
-function manifestRefusal(flag, value, manifestRoots, statSync) {
+function manifestRefusal(flag, value, manifestRoots, statSync, env) {
   if (value === undefined) return { reason: `the flag ${flag} needs a path`, short: `${flag} needs a path` };
   if (/^https?:\/\//i.test(value) || value === '-') {
     return {
@@ -805,6 +805,11 @@ function manifestRefusal(flag, value, manifestRoots, statSync) {
   const inside = roots.some((root) => root === path.sep || real === root || real.startsWith(root + path.sep));
   if (!inside) {
     return { reason: `${flag} path is outside the configured manifestRoots`, short: `${flag}: outside manifestRoots` };
+  }
+  // Whatever the roots, never ksproxy's own state folder, which holds the private files of keys and kubeconfigs.
+  const state = realpathOrNull(rootStateDir(env));
+  if (state !== null && (real === state || real.startsWith(state + path.sep))) {
+    return { reason: `${flag}: ksproxy's own files are off limits`, short: `${flag}: ksproxy files`, never: true };
   }
   let regular = false;
   try {
@@ -1059,7 +1064,7 @@ function flagCheck(args, i, isNamed, manifestRoots, options) {
     return { consumed };
   }
   if (MANIFEST_FLAGS.has(name) && !(name === '-f' && verb === 'logs')) {
-    const refusal = manifestRefusal(name, value, manifestRoots, options.statSync);
+    const refusal = manifestRefusal(name, value, manifestRoots, options.statSync, options.env);
     return refusal ? { refusal } : { consumed };
   }
   if (name === '--from-file') {

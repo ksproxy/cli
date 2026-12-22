@@ -14963,6 +14963,17 @@ flowchart TD
     D5 --> D6["OK: the decision. A refusal of check is fixed, never reviewed"]
 ```
 
+`stateRefusal` runs with the other checks of the words. `reachesState` looks at a word and at each part of it after `=` or `@`: an absolute path, or one with `..` from the empty folder that the program runs in, is refused when it lies in the root state folder, as written or with links resolved.
+
+```mermaid
+flowchart TD
+    S1["a word that no rule writes out"] --> S2{"a part of it an absolute path or with two dots?"}
+    S2 -->|"no"| S3["null: it names a file of the empty folder, or no file"]
+    S2 -->|"yes"| S4{"resolved, or its real path, in the state folder?"}
+    S4 -->|"no"| S3
+    S4 -->|"yes"| S5["refused: a path into the own files of ksproxy"]
+```
+
 ### matchNamedFlags, repeatedRefusal and withArgv
 
 ```mermaid
@@ -15064,6 +15075,7 @@ flowchart TD
 | Short reason | Where |
 | --- | --- |
 | `repeats a fixed option` | `repeatedRefusal`: a word that no rule names starts with `-` and equals one of the target's fixed arguments |
+| `ksproxy files` | `stateRefusal`: a word that no rule writes is a path into the state folder of ksproxy, where the private files of keys and kubeconfigs stand |
 
 ## src/kinds/engines/doctor.js
 

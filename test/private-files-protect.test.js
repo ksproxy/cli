@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { validateInventory } from '../src/inventory.js';
+import { kindByKey } from '../src/kinds/index.js';
+import { sessionProtected } from '../src/kinds/local/folder.js';
+import { tempDir } from './temp.js';
+import './guard.js';
+
+// The private files of keys and kubeconfigs (<session>/private/) are closed to fileRoots and to every rule of every
+// kind that reads a file on this machine, also through a link.
+
+function world() {
+  const base = fs.realpathSync(tempDir('ksp-'));
+  const state = path.join(base, 'st');
+  const folder = path.join(state, 'session', 'private');
+  fs.mkdirSync(folder, { recursive: true });
+  const key = path.join(folder, 'web1.identityFile');
+  fs.writeFileSync(key, 'made-up\n');
+  const proj = path.join(base, 'proj');
+  fs.mkdirSync(proj);
+  fs.writeFileSync(path.join(proj, 'plain.txt'), 'a\n');
+  fs.symlinkSync(key, path.join(proj, 'link'));
+  fs.symlinkSync(folder, path.join(proj, 'dirlink'));
+  const env = { ...process.env, KSPROXY_STATE_DIR: state, KSPROXY_CONFIG_DIR: path.join(base, 'cfg') };
+  return {
+    base, state, folder, key, proj, env, protected: sessionProtected([], env),
+  };
+}
+const one = (kind, entry) => validateInventory({ targets: { [kind]: [entry] } })[kind][0];
+const allowed = (kind, target, input, env) => kindByKey(kind).decide(target, input, env).allowed === true;
+const spellings = (w) => [w.key, path.join(w.proj, 'link'), path.join(w.proj, 'dirlink', 'web1.identityFile')];
+
+test('a local target refuses the private files, by path and by link', () => {
+  const w = world();
+  for (const cwd of [w.proj, w.base]) {
+    const target = { ...one('local', { name: 'l', cwd, allow: ['cat *'] }), protected: w.protected };
+    for (const word of ['link', 'dirlink/web1.identityFile', w.key]) {
+      assert.equal(allowed('local', target, `cat ${word}`, w.env), false, `${cwd} ${word}`);
+    }
+  }
+});
+
+test('a kubernetes target refuses them in --from-file and -f, whatever its fileRoots and manifestRoots', () => {
+  const w = world();
+  for (const root of [w.proj, w.base, w.state, '/']) {
+    const target = {
+      ...one('kubernetes', {
+        name: 'k', kubeconfig: '/k', proxyPort: 18001, fileRoots: [root], manifestRoots: [root], allow: ['create ...', 'apply ...'],
+      }),
+      protected: w.protected,
+    };
+    for (const file of spellings(w)) {
+      assert.equal(allowed('kubernetes', target, ['create', 'configmap', 'x', `--from-file=${file}`], w.env), false, `${root} from-file ${file}`);
+      assert.equal(allowed('kubernetes', target, ['apply', '-f', file], w.env), false, `${root} -f ${file}`);
+      assert.equal(allowed('kubernetes', target, ['apply', `--filename=${file}`], w.env), false, `${root} --filename ${file}`);
+    }
+  }
+  const target = one('kubernetes', {
+    name: 'k', kubeconfig: '/k', proxyPort: 18001, manifestRoots: [w.base], allow: ['apply ...'],
+  });
+  assert.equal(allowed('kubernetes', target, ['apply', '-f', path.join(w.proj, 'plain.txt')], w.env), true);
+});
+
+test('a command target refuses a word into the state folder unless a rule writes it', () => {
+  const w = world();
+  const target = one('command', { name: 'c', program: 'cat', allow: ['*', '* *'] });
+  const up = `../../session/private/web1.identityFile`;
+  for (const word of [...spellings(w), `file=${w.key}`, `@${w.key}`, up]) {
+    const got = kindByKey('command').decide(target, word, w.env);
+    assert.deepEqual([got.allowed, got.short], [false, 'ksproxy files'], word);
+  }
+  for (const word of [path.join(w.proj, 'plain.txt'), '/', 'plain.txt', 'a=b', '../nothing-of-ksproxy/x/y/z/../../../../..']) {
+    assert.equal(kindByKey('command').decide(target, word, w.env).short === 'ksproxy files', false, word);
+  }
+  const written = one('command', { name: 'c', program: 'cat', allow: [w.key] });
+  assert.equal(allowed('command', written, w.key, w.env), true);
+});
+
+test('a kafka target refuses a path to them unless a rule writes it', () => {
+  const w = world();
+  const target = { ...one('kafka', { name: 'f', bootstrap: 'kafka1:9092', allow: ['topics ...', 'topics --describe --topic *'] }), programs: { topics: '/bin/true' } };
+  for (const file of spellings(w)) {
+    assert.equal(allowed('kafka', target, `topics ${file}`, w.env), false, file);
+    assert.equal(allowed('kafka', target, `topics --command-config ${file}`, w.env), false, file);
+  }
+});
