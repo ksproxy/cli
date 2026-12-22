@@ -287,6 +287,7 @@ export function limitsChecker({
         const part = end === -1 ? name : name.slice(0, end);
         counts ||= part === '..';
         if (start + part.length === 0 && end !== -1) continue;
+        if (end !== -1 && part.length > 255) continue;
         const next = step(walked, part);
         const top = asText.at(-1);
         let other = null;

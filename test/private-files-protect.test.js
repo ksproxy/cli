@@ -242,3 +242,14 @@ test('a folder to read from that cannot be resolved is taken as written', () => 
   assert.equal(offLimits('/etc/hostname', { from: loop, env: w.env }), null);
   assert.equal(offLimits(w.key, { from: loop, env: w.env }), 'state');
 });
+
+test('a long JSON patch of a kubectl call is no path, and passes', () => {
+  const w = world();
+  const target = one('kubernetes', { name: 'k', kubeconfig: '/k', proxyPort: 18001, allow: ['patch deployment web -p *'] });
+  for (const count of [60, 80]) {
+    const vars = Array.from({ length: count }, (_, i) => ({ name: `V${i}`, value: `x${i}` }));
+    const patch = JSON.stringify({ spec: { template: { spec: { containers: [{ name: 'web', env: vars }] } } } });
+    const got = kindByKey('kubernetes').decide(target, ['patch', 'deployment', 'web', '-p', patch], w.env);
+    assert.equal(got.allowed, true, `${count}: ${got.short}`);
+  }
+});
