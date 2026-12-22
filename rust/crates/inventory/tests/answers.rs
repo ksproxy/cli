@@ -1,6 +1,8 @@
 //! The recorded answers of the Node version (rust/answers/).
 
 use ksp_base::answers::{self, Thrown};
+use ksp_base::js;
+use ksp_inventory::portforward::{cluster_to, hide_route, route_said};
 use ksp_inventory::raw_inventory::{forward_items, places_of_forms, raw_items, repeated_key_problem};
 use ksp_inventory::select::{State, parse_number_selection, reduce_key};
 use serde_json::Value;
@@ -57,5 +59,23 @@ fn select() {
         out["done"] = next.done.into();
         out["cancelled"] = next.cancelled.into();
         Ok(out)
+    });
+}
+
+#[test]
+fn portforward() {
+    answers::check("portforward", "hideRoute", |a| {
+        Ok(hide_route(&js::to_text(&a[0])).into())
+    });
+    answers::check("portforward", "routeSaid", |a| {
+        let route = a[0].as_object().ok_or("no route")?;
+        Ok(route_said(route, text(&a[1])?).into())
+    });
+    answers::check("portforward", "clusterTo", |a| {
+        let place = cluster_to(&a[0]).map_err(Thrown::from)?;
+        Ok(place.to_object().into())
+    });
+    answers::check("portforward", "clusterHost", |a| {
+        Ok(format!("{}{}", ksp_base::checks::CLUSTER_HOST, text(&a[0])?).into())
     });
 }
