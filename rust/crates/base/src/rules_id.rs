@@ -90,6 +90,13 @@ pub fn rule_at_place(rule_at: &str) -> Option<(&'static str, u32)> {
     Some((list, digits.parse().ok().filter(|_| number)?))
 }
 
+/// The SHA-256 of `data`, for every part that needs one. It waits for the package: until then it fails, and never gives
+/// a value that is not the hash.
+pub fn sha256(data: &[u8]) -> Result<[u8; 32], &'static str> {
+    let _ = data;
+    Err("SHA-256 waits for its package")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

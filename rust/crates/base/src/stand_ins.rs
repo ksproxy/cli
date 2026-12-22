@@ -1,8 +1,9 @@
-//! Stand-ins for the traits, for the tests of one part alone: the names and tools of the 14 kinds of src/kinds/index.js
+//! Stand-ins for the traits, for the tests of one part alone: the names and tools of the 14 kinds of src/kinds/index.js, as they are there,
 //! with the log text of those whose call is an object, the whole test kind `echo`, and the work of the parts ssh,
 //! secrets and wire.
 
 use crate::allowlist::{Allow, AllowError, decide, describe_allow, tokenize_ssh_command};
+use crate::broker::CallAnswer;
 use crate::checks::{Checked, check_allow, check_keys};
 use crate::exec::minimal_env;
 use crate::js;
@@ -10,6 +11,7 @@ use crate::traits::{
     Boxed, CommandCtx, Decided, Detail, Kind, Kinds, Master, MasterOpen, Names, OpenCtx, OpenFailed, Opened, PlaceFile,
     RecordCtx, SecretFiles, SessionLink, Spawn, SshConnections, Tool, ValidateCtx,
 };
+use crate::traits::{CallOptions, Stop};
 use crate::{Env, Object};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -88,21 +90,22 @@ impl Kind for StandIn {
 }
 
 macro_rules! kind {
-    ($key:literal, $label:literal, $tool:literal, $detail_key:literal, $detail_form:expr, $detail:expr) => {
+    ([$key:literal, $flag:expr, $label:literal, $word:literal, $noun:literal, $count:literal],
+     [$tool:literal, $name_key:literal, $detail_key:literal, $form:expr], $detail:expr) => {
         Arc::new(StandIn {
             names: &Names {
                 key: $key,
-                flag: None,
+                flag: $flag,
                 label: $label,
-                word: $key,
-                noun: $key,
-                count_noun: $key,
+                word: $word,
+                noun: $noun,
+                count_noun: $count,
             },
             tool: &Tool {
                 name: $tool,
-                name_key: "target",
+                name_key: $name_key,
                 detail_key: $detail_key,
-                detail: $detail_form,
+                detail: $form,
             },
             detail: $detail,
         })
@@ -152,53 +155,123 @@ fn tool_call(recorded: &Object) -> String {
 /// The kinds in the order of src/kinds/index.js.
 pub fn kinds() -> Kinds {
     Kinds(vec![
-        kind!("ssh", "ssh", "ssh_exec", "command", Detail::Text, None),
-        kind!("kubernetes", "kube", "kubectl", "args", Detail::Words, None),
-        kind!("local", "loc", "local_exec", "command", Detail::Text, None),
         kind!(
-            "http",
-            "http",
-            "http_request",
-            "request",
-            Detail::Object,
-            Some(request as LogText)
-        ),
-        kind!("command", "cmd", "command_exec", "command", Detail::Text, None),
-        kind!(
-            "elasticsearch",
-            "es",
-            "elasticsearch_request",
-            "request",
-            Detail::Object,
-            Some(request as LogText)
+            ["ssh", Some("ssh"), "ssh", "ssh", "ssh server", "server(s)"],
+            ["ssh_exec", "server", "command", Detail::Text],
+            None
         ),
         kind!(
-            "rabbitmq",
-            "mq",
-            "rabbitmq_request",
-            "request",
-            Detail::Object,
+            ["kubernetes", Some("kube"), "kube", "kube", "cluster", "cluster(s)"],
+            ["kubectl", "cluster", "args", Detail::Words],
+            None
+        ),
+        kind!(
+            ["local", Some("local"), "loc", "local", "local target", "folder(s)"],
+            ["local_exec", "target", "command", Detail::Text],
+            None
+        ),
+        kind!(
+            ["http", Some("http"), "http", "http", "http target", "http target(s)"],
+            ["http_request", "target", "request", Detail::Object],
             Some(request as LogText)
         ),
-        kind!("redis", "rds", "redis_command", "command", Detail::Text, None),
-        kind!("postgres", "pg", "postgres_query", "query", Detail::Text, None),
-        kind!("mysql", "my", "mysql_query", "query", Detail::Text, None),
-        kind!("sqlite", "sqlt", "sqlite_query", "query", Detail::Text, None),
         kind!(
-            "mongodb",
-            "mgo",
-            "mongodb_command",
-            "request",
-            Detail::Object,
+            [
+                "command",
+                Some("command"),
+                "cmd",
+                "command",
+                "command target",
+                "command target(s)"
+            ],
+            ["command_exec", "target", "command", Detail::Text],
+            None
+        ),
+        kind!(
+            [
+                "elasticsearch",
+                Some("es"),
+                "es",
+                "elasticsearch",
+                "elasticsearch target",
+                "elasticsearch target(s)"
+            ],
+            ["elasticsearch_request", "target", "request", Detail::Object],
+            Some(request as LogText)
+        ),
+        kind!(
+            [
+                "rabbitmq",
+                Some("mq"),
+                "mq",
+                "rabbitmq",
+                "rabbitmq target",
+                "rabbitmq target(s)"
+            ],
+            ["rabbitmq_request", "target", "request", Detail::Object],
+            Some(request as LogText)
+        ),
+        kind!(
+            [
+                "redis",
+                Some("redis"),
+                "rds",
+                "redis",
+                "redis target",
+                "redis target(s)"
+            ],
+            ["redis_command", "target", "command", Detail::Text],
+            None
+        ),
+        kind!(
+            [
+                "postgres",
+                Some("pg"),
+                "pg",
+                "postgres",
+                "postgres target",
+                "postgres target(s)"
+            ],
+            ["postgres_query", "target", "query", Detail::Text],
+            None
+        ),
+        kind!(
+            ["mysql", Some("mysql"), "my", "mysql", "mysql target", "mysql target(s)"],
+            ["mysql_query", "target", "query", Detail::Text],
+            None
+        ),
+        kind!(
+            ["sqlite", None, "sqlt", "sqlite", "sqlite target", "sqlite target(s)"],
+            ["sqlite_query", "target", "query", Detail::Text],
+            None
+        ),
+        kind!(
+            [
+                "mongodb",
+                Some("mongo"),
+                "mgo",
+                "mongodb",
+                "mongodb target",
+                "mongodb target(s)"
+            ],
+            ["mongodb_command", "target", "request", Detail::Object],
             Some(command as LogText)
         ),
-        kind!("kafka", "kfk", "kafka_exec", "command", Detail::Text, None),
         kind!(
-            "mcp",
-            "mcp",
-            "mcp_call",
-            "request",
-            Detail::Object,
+            [
+                "kafka",
+                Some("kafka"),
+                "kfk",
+                "kafka",
+                "kafka target",
+                "kafka target(s)"
+            ],
+            ["kafka_exec", "target", "command", Detail::Text],
+            None
+        ),
+        kind!(
+            ["mcp", None, "mcp", "mcp", "MCP server", "MCP server(s)"],
+            ["mcp_call", "target", "request", Detail::Object],
             Some(tool_call as LogText)
         ),
     ])
@@ -405,18 +478,31 @@ impl SecretFiles for StandInFiles {
     }
 }
 
-/// A session that gives one answer to every call and review.
+/// A session that gives one answer to every call, and one to every review.
 pub struct StandInLink {
-    pub answer: Result<Value, String>,
+    pub answer: CallAnswer,
+    pub review: Value,
 }
 
 impl SessionLink for StandInLink {
-    fn call<'a>(&'a self, _dir: &'a str, _request: &'a Value, _wait: Duration) -> Boxed<'a, Result<Value, String>> {
+    fn call<'a>(
+        &'a self,
+        _socket: &'a str,
+        _request: &'a Value,
+        _wait: Duration,
+        _options: CallOptions<'a>,
+    ) -> Boxed<'a, CallAnswer> {
         Box::pin(async { self.answer.clone() })
     }
 
-    fn review<'a>(&'a self, _dir: &'a str, _request: &'a Value, _wait: Duration) -> Boxed<'a, Result<Value, String>> {
-        Box::pin(async { self.answer.clone() })
+    fn review<'a>(
+        &'a self,
+        _socket: &'a str,
+        _subject: &'a Value,
+        _wait: Duration,
+        _leave: Option<Stop>,
+    ) -> Boxed<'a, Value> {
+        Box::pin(async { self.review.clone() })
     }
 }
 
@@ -468,16 +554,22 @@ mod tests {
         assert_eq!(files.place(file).await, Ok("/private/web1.identityFile".to_owned()));
         assert_eq!(files.paths(), ["/private/web1.identityFile"]);
         assert_eq!(files.hide("at /private/web1.identityFile"), "at [secret]");
-        let link = StandInLink {
-            answer: Ok(json!({"text": "done"})),
+        let answer = CallAnswer {
+            answer: crate::broker::Answer {
+                text: "done".into(),
+                is_error: false,
+            },
+            not_sent: None,
         };
+        let link = StandInLink {
+            answer: answer.clone(),
+            review: json!({"allowed": false}),
+        };
+        let (request, options) = (json!({}), CallOptions::default());
+        assert_eq!(link.call("/s", &request, Duration::ZERO, options).await, answer);
         assert_eq!(
-            link.call("/run", &json!({}), Duration::ZERO).await,
-            Ok(json!({"text": "done"}))
-        );
-        assert_eq!(
-            link.review("/run", &json!({}), Duration::ZERO).await,
-            Ok(json!({"text": "done"}))
+            link.review("/s", &request, Duration::ZERO, None).await,
+            json!({"allowed": false})
         );
     }
 
@@ -654,5 +746,184 @@ mod tests {
             EchoKind.open(&target, ctx).await.map(|opened| opened.target),
             Ok(target.clone())
         );
+    }
+
+    // src/kinds/*/index.js
+    #[test]
+    fn the_stand_ins_have_the_names_of_the_kinds() {
+        let expected = [
+            (
+                "ssh",
+                Some("ssh"),
+                "ssh",
+                "ssh",
+                "ssh server",
+                "server(s)",
+                "ssh_exec",
+                "server",
+                "command",
+            ),
+            (
+                "kubernetes",
+                Some("kube"),
+                "kube",
+                "kube",
+                "cluster",
+                "cluster(s)",
+                "kubectl",
+                "cluster",
+                "args",
+            ),
+            (
+                "local",
+                Some("local"),
+                "loc",
+                "local",
+                "local target",
+                "folder(s)",
+                "local_exec",
+                "target",
+                "command",
+            ),
+            (
+                "http",
+                Some("http"),
+                "http",
+                "http",
+                "http target",
+                "http target(s)",
+                "http_request",
+                "target",
+                "request",
+            ),
+            (
+                "command",
+                Some("command"),
+                "cmd",
+                "command",
+                "command target",
+                "command target(s)",
+                "command_exec",
+                "target",
+                "command",
+            ),
+            (
+                "elasticsearch",
+                Some("es"),
+                "es",
+                "elasticsearch",
+                "elasticsearch target",
+                "elasticsearch target(s)",
+                "elasticsearch_request",
+                "target",
+                "request",
+            ),
+            (
+                "rabbitmq",
+                Some("mq"),
+                "mq",
+                "rabbitmq",
+                "rabbitmq target",
+                "rabbitmq target(s)",
+                "rabbitmq_request",
+                "target",
+                "request",
+            ),
+            (
+                "redis",
+                Some("redis"),
+                "rds",
+                "redis",
+                "redis target",
+                "redis target(s)",
+                "redis_command",
+                "target",
+                "command",
+            ),
+            (
+                "postgres",
+                Some("pg"),
+                "pg",
+                "postgres",
+                "postgres target",
+                "postgres target(s)",
+                "postgres_query",
+                "target",
+                "query",
+            ),
+            (
+                "mysql",
+                Some("mysql"),
+                "my",
+                "mysql",
+                "mysql target",
+                "mysql target(s)",
+                "mysql_query",
+                "target",
+                "query",
+            ),
+            (
+                "sqlite",
+                None,
+                "sqlt",
+                "sqlite",
+                "sqlite target",
+                "sqlite target(s)",
+                "sqlite_query",
+                "target",
+                "query",
+            ),
+            (
+                "mongodb",
+                Some("mongo"),
+                "mgo",
+                "mongodb",
+                "mongodb target",
+                "mongodb target(s)",
+                "mongodb_command",
+                "target",
+                "request",
+            ),
+            (
+                "kafka",
+                Some("kafka"),
+                "kfk",
+                "kafka",
+                "kafka target",
+                "kafka target(s)",
+                "kafka_exec",
+                "target",
+                "command",
+            ),
+            (
+                "mcp",
+                None,
+                "mcp",
+                "mcp",
+                "MCP server",
+                "MCP server(s)",
+                "mcp_call",
+                "target",
+                "request",
+            ),
+        ];
+        let got: Vec<_> = kinds()
+            .iter()
+            .map(|kind| {
+                let (n, t) = (kind.names(), kind.tool());
+                (
+                    n.key,
+                    n.flag,
+                    n.label,
+                    n.word,
+                    n.noun,
+                    n.count_noun,
+                    t.name,
+                    t.name_key,
+                    t.detail_key,
+                )
+            })
+            .collect();
+        assert_eq!(got, expected);
     }
 }

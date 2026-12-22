@@ -2,6 +2,7 @@
 //! work of one part that another uses.
 
 use crate::allowlist::{self, AllowError, count_rules};
+use crate::broker::CallAnswer;
 use crate::checks::Checked;
 use crate::spans::Places;
 use crate::{Env, Object};
@@ -928,10 +929,35 @@ pub struct PlaceFile<'a> {
     pub stop: Option<Stop>,
 }
 
-/// The way from `ksproxy mcp` to the running session: written by the part wire, used by the part agent.
+/// The way from `ksproxy mcp` to the running session (`askCall` of src/broker.js, `askReview` of src/review.js):
+/// written by the part wire, used by the part agent. Neither fails: what went wrong is the answer.
 pub trait SessionLink: Send + Sync {
-    fn call<'a>(&'a self, dir: &'a str, request: &'a Value, wait: Duration) -> Boxed<'a, Result<Value, String>>;
-    fn review<'a>(&'a self, dir: &'a str, request: &'a Value, wait: Duration) -> Boxed<'a, Result<Value, String>>;
+    fn call<'a>(
+        &'a self,
+        socket: &'a str,
+        request: &'a Value,
+        wait: Duration,
+        options: CallOptions<'a>,
+    ) -> Boxed<'a, CallAnswer>;
+    /// `leave` ends the wait at once.
+    fn review<'a>(
+        &'a self,
+        socket: &'a str,
+        subject: &'a Value,
+        wait: Duration,
+        leave: Option<Stop>,
+    ) -> Boxed<'a, Value>;
+}
+
+/// The options of one call.
+#[derive(Debug, Default)]
+pub struct CallOptions<'a> {
+    /// The word of the kind, for a refusal; None for a request that names no target.
+    pub word: Option<&'a str>,
+    /// The session acknowledges a call (`session.json` says `callGo`).
+    pub acks: bool,
+    /// Of a caller that is about to end: it ends the wait at once, as a session that does not answer.
+    pub leave: Option<Stop>,
 }
 
 /// The helper of the saved ssh passwords (`ctx.askpass`): `askpassServer` of src/kinds/ssh/askpass.js and `loginMemory`
@@ -1047,9 +1073,11 @@ mod tests {
         ] {
             assert_eq!(found.map(|kind| kind.names().key), Some("echo"));
         }
-        assert!(kinds().by_flag("ssh").is_none());
-        assert_eq!(kinds().by_cli_name("ssh").map(cli_name), Some("ssh"));
-        assert_eq!((list.flagged().count(), kinds().flagged().count()), (1, 0));
+        assert_eq!(kinds().by_flag("kube").map(|kind| kind.names().key), Some("kubernetes"));
+        assert!(kinds().by_flag("sqlite").is_none());
+        // A kind without a flag is named on the command line by its key.
+        assert_eq!(kinds().by_cli_name("sqlite").map(cli_name), Some("sqlite"));
+        assert_eq!((list.flagged().count(), kinds().flagged().count()), (1, 12));
         assert!(list.secret_files_of(&object(json!({"echo": [{}, 1]}))).is_empty());
         for (allow, count) in [
             (json!("any"), "everything allowed"),

@@ -601,10 +601,34 @@ pub struct PlaceFile<'a> {
     pub stop: Option<Stop>,
 }
 
-/// The way from `ksproxy mcp` to the running session: written by the part wire, used by the part agent.
+/// The way from `ksproxy mcp` to the running session (`askCall` of src/broker.js, `askReview` of src/review.js):
+/// written by the part wire, used by the part agent. Neither fails: what went wrong is the answer.
 pub trait SessionLink: Send + Sync {
-    fn call<'a>(&'a self, dir: &'a str, request: &'a Value, wait: Duration) -> Boxed<'a, Result<Value, String>>;
-    fn review<'a>(&'a self, dir: &'a str, request: &'a Value, wait: Duration) -> Boxed<'a, Result<Value, String>>;
+    fn call<'a>(
+        &'a self,
+        socket: &'a str,
+        request: &'a Value,
+        wait: Duration,
+        options: CallOptions<'a>,
+    ) -> Boxed<'a, CallAnswer>;
+    /// `leave` ends the wait at once.
+    fn review<'a>(
+        &'a self,
+        socket: &'a str,
+        subject: &'a Value,
+        wait: Duration,
+        leave: Option<Stop>,
+    ) -> Boxed<'a, Value>;
+}
+
+/// The options of one call.
+pub struct CallOptions<'a> {
+    /// The word of the kind, for a refusal; None for a request that names no target.
+    pub word: Option<&'a str>,
+    /// The session acknowledges a call (`session.json` says `callGo`).
+    pub acks: bool,
+    /// Of a caller that is about to end: it ends the wait at once, as a session that does not answer.
+    pub leave: Option<Stop>,
 }
 
 /// The helper of the saved ssh passwords (`ctx.askpass`): `askpassServer` of src/kinds/ssh/askpass.js and `loginMemory`
@@ -870,18 +894,33 @@ pub struct InventoryError(pub String);
 pub type Checked<T> = Result<T, InventoryError>;
 ```
 
-`stand_ins` has for the tests of one part: `kinds()` (names, tools and log texts of the 14 kinds), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`.
+`stand_ins` has for the tests of one part: `kinds()` (the 14 kinds with their real names, tools and log texts, and nothing else: each other function says as little as it can, and `local` is not the whole kind), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`.
 
 ## The tests of a part
 
 - **Recorded answers:** `answers::check("kinds.local.index", "default.decide", |args| ...)` (`check_marked` for a function with marked calls). The port gives the value of the JavaScript, compared as written text, so the order of the keys counts.
 - **A decision** of `Kind::decide`: compare `decided.to_json()`. Its order is that of `{ ...decision, argv, notReviewed }`; an allowed one has `trace` last, as ssh and local build it. A kind that spreads an allowed decision of the rules has `trace` before `argv` in a marked call: move it.
-- **A known difference** in an answer: a text "took longer than 400 ms" is made Node's with `answers::in_node_words`. A call that Node gives up on and Rust answers is named in the test, with what Rust gives (`allowlist::tests` does so). No other difference is changed in a test: it goes into `DIFFERENCES.md` or it is a fault.
+- **A known difference** in an answer: a text "took longer than 400 ms" is made Node's with `answers::in_node_words`. Use it on our own answer only, never on the recorded one: the other way round it would hide a wrong number. A call that Node gives up on and Rust answers is named in the test, with what Rust gives (`allowlist::tests` does so). No other difference is changed in a test: it goes into `DIFFERENCES.md` or it is a fault.
 - **A recorded call without `env`** used `process.env` of the recording: give `Env::default()`. Where the answer depends on a variable that is not recorded, write a test of your own.
 - **HOME** of the process cannot be changed in a test, and `~/` is read from it (`paths::home_dir`, as `os.homedir()`), not from the `Env` of a call: build what you expect from `paths::home_dir()`.
 - **An async function** of the trait: `#[tokio::test]` (`tokio` is a dependency of each part).
 - **Random tests** go in `tests/` with their data as `.gz` (`flate2` is a dev-dependency of each part), as `crates/base/tests/rules_random.rs` does.
 - **Broken targets:** every kind makes a random test of `decide`, `record` and the rest with targets made from raw JSON: each field missing, and of each wrong type. None may allow what a whole target refuses.
+
+- **What `ksp-base` tests already** (the shared functions of `folder.js`, `checks.js`, `allowlist.js`, the engines and so on): read [CASES.md](crates/base/CASES.md), [CASES-engines.md](crates/base/CASES-engines.md) and [CASES-rules.md](crates/base/CASES-rules.md) before you write a case again.
+- **The calls of the JavaScript tests, played again:** `crates/local/tests/cases/record.sh` records every call that a JavaScript test makes to its kind, with its folder, into `calls.jsonl`, and `crates/local/tests/replay.rs` plays it again. It is the way for every kind. It comes with the branch `rust-local`; until that is merged: `git show origin/rust-local:rust/crates/local/tests/cases/record.sh`.
+- **Coverage** with what rustup has (no `cargo-llvm-cov` here), from `rust/`, with `PART` the part. Programs that a test starts without the environment leave `default_*.profraw` files; the last line removes them.
+
+```bash
+rustup component add llvm-tools-preview
+export CARGO_TARGET_DIR=/var/tmp/ksp-cov RUSTFLAGS="-C instrument-coverage" LLVM_PROFILE_FILE="/var/tmp/ksp-cov/raw/%p-%m.profraw"
+cargo test -p ksp-PART
+B=$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin
+$B/llvm-profdata merge -sparse /var/tmp/ksp-cov/raw/*.profraw -o /var/tmp/ksp-cov/all.profdata
+objects=$(cargo test -p ksp-PART --no-run --message-format=json | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | sed 's/^/-object /')
+$B/llvm-cov report $objects -instr-profile=/var/tmp/ksp-cov/all.profdata -ignore-filename-regex='vendor/|\.cargo|/rustc/|/tests|crates/base/'
+rm -f crates/*/default_*.profraw default_*.profraw
+```
 
 ## What the shared functions do with a broken target
 
@@ -968,10 +1007,12 @@ pub struct Trace {
 ## Not there yet
 
 - The engines that are not in yet: the HTTP client over a stream (`send`), `validateBaseUrl` (the package `url`), br and zstd replies.
-- Waiting for a package: `rules_id::rules_id` (sha256), `trust` (reading a certificate), what reads a URL (`checkServiceUrl`, `plainHttpWarnings`, the findings of an address).
+- **Waits for a package, with its final signature, so that it can be called now:** `rules_id::sha256` (and so the name of the tunnel's socket, the tool names of all-projects, `rules_id`) and `checks::check_service_url`. Each **fails** until then, and never gives a wrong value. A test that needs one is listed in `CASES.md` as "waits for the package".
+- Waiting for a package too: the certificates of `trust`, `plainHttpWarnings`, the findings of an address.
+- **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
+- **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
 - The tunnel engine and the port forwards of a cluster are not behind a trait of their own: `ssh` has the engine, `start` builds `ctx.tunnel` with it.
 - The `vault` and `terminal` of a browser login (`LoginCtx`): the part `mcp` asks the main session for them.
-- Not ported: `credentialRefs`.
 
 ## ksp-base
 
@@ -1779,3 +1820,58 @@ What a word of a command may not reach (`limitsChecker` of src/secret-file.js), 
 - `struct LimitsChecker`: The checker of the words of one command.
 - `fn LimitsChecker::new(from: &str, env: &Env, relative: bool, parents: bool) -> Result<LimitsChecker, String>`: `from`: the folder that the program runs in.
 - `fn LimitsChecker::check(&mut self, word: &str) -> Option<Reach>`: What the word reaches, or None.
+
+### `trust`
+
+Reading a file of ksproxy's own with a limit; the certificates are not ported yet.
+
+- `const MAX_FILE_BYTES: u64`: The most bytes that is read from a file of ksproxy's own: the inventory, the inventory of another project, the TLS files of --listen and the extra CA files.
+- `struct FileProblem`: Why a file is not read, as a refusal says it after the file's name.
+- `enum ReadError`: Why `read_limited_file` gave no bytes.
+- `fn ReadError::message(&self, file: &str) -> String`: The message of the error that the JavaScript throws for `file`.
+- `fn read_limited_file(file: &str, pipes: bool, max_bytes: u64) -> Result<Vec<u8>, ReadError>`: The bytes of a file.
+
+### `broker`
+
+What both sides of the call socket use (src/broker.js); the server and `askCall` are the part wire.
+
+- `const MAX_ANSWER_BYTES: usize`: The longest answer line of a brokered call.
+- `struct Answer`: The answer of a call, as the line of the socket holds it.
+- `struct CallAnswer`: What `askCall` gives.
+- `struct NotSent`: Why a call was not sent, for the audit log.
+- `fn call_refusal(why: &str, target: Option<(&str, &str)>) -> Answer`: `REFUSED (<word> <name>): <why>`, or without the brackets when no target is known.
+- `fn answer_bytes(answer: &Answer) -> usize`: The bytes of the line that holds the answer.
+- `async fn call_socket_open(socket: &str) -> bool`: Whether something listens on the socket.
+
+### `projects`
+
+The folders of the projects and the live sessions.
+
+- `struct FileNames`: The names of the project files, sorted, and why the folder could not be read.
+- `fn project_file_names(env: &Env) -> FileNames`: The names of the files `projects/NAME.json` whose NAME is a project name, but not `default`, which means `inventory.json`.
+- `fn project_names(env: &Env) -> (Vec<Option<String>>, Option<String>)`: The projects that have an inventory file, None (the default) first when `inventory.json` exists, and why the folder could not be read.
+- `fn is_project_folder(env: &Env, project: Option<&str>) -> bool`: Whether a project is the default, None, or has a state folder of its own: a folder itself, never a link.
+- `fn project_folders(env: &Env) -> Vec<String>`: The projects that have a state folder, sorted.
+- `struct LiveSession`: A live session, with the environment of its project.
+- `fn live_sessions(env: &Env) -> Vec<LiveSession>`: Every live session: the default first, then each project that has a state folder.
+
+### `credentials`
+
+`credentialRefs` of src/credentials.js and `checkSource`: `take` an entry, check it, `restore` the references in what the kind gave, `rename` the texts of a refusal.
+
+- `enum Source`: Where the value of a reference comes from.
+- `fn check_source(raw: &Value, at: &str, holds: &str) -> Checked<Source>`: The check of a source object
+- `struct Reference`: What a reference stands for.
+- `struct CredentialRefs`: The references of one inventory.
+- `struct Taken`: What `take` gives.
+- `fn CredentialRefs::new(commands: Vec<String>) -> Self`
+- `fn CredentialRefs::take(&mut self, kind: &str, raw: &Object, place: &str, about: &str) -> Checked<Taken>`: Takes one entry of a kind (or a reviewer, kind "reviewer"); `place` starts its messages and `about` is the name that a lookup gives for it.
+- `fn CredentialRefs::keep(&mut self, id: &str, warnings: Vec<String>)`: Keeps the warnings of an entry under `id`.
+- `fn Taken::restore(&self, checked: &mut Object, route: bool)`: Puts the references where the kind kept the placeholders, in the object that it gave; `route` is true for the route that `checkTunnel` gave, else a tunnel is what stands under the key `tunnel`.
+- `fn Taken::rename(&self, error: InventoryError) -> InventoryError`: The text of a refusal of the kind, with the keys of `credentials` in place of the fields that they filled.
+
+### Small functions that were added
+
+- `paths::random_bytes(bytes: usize) -> io::Result<Vec<u8>>`: the random source of the system, for a key, a token or a name (`randomBytes`); `paths::random_hex` gives them as hex. No part writes its own.
+- `checks::check_service_url(value: &Value, at: &str) -> Checked<String>`: the `href` of a service URL; waits for the package `url`.
+- `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: waits for its package.
