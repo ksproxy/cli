@@ -17,7 +17,7 @@ use crate::text::sanitize_for_terminal;
 use crate::{Env, Object};
 use serde_json::Value;
 use std::io::{self, Read};
-use std::os::fd::IntoRawFd;
+use std::os::fd::{IntoRawFd, RawFd};
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Once, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -140,7 +140,6 @@ impl Held {
             std::fs::remove_file(&self.file).ok();
             return;
         }
-        watch_signals();
         if self.born.is_none() && self.started.is_none() {
             self.started = process_start_time(self.pid);
         }
@@ -154,9 +153,14 @@ impl Held {
 // The list of this process.
 static LIST: Mutex<Option<Arc<List>>> = Mutex::new(None);
 
-/// Opens the list of this process. When the guard goes, what is in the list is ended.
+/// Opens the list of this process. When the guard goes, what is in the list is ended and the raw mode that `RawMode`
+/// set is taken back.
+///
+/// The program calls this first: before anything listens for a signal (the handler of the list stays under one that is
+/// set later, which calls it too), and before it makes its runtime, so that the runtime is dropped before the guard.
 pub fn open_list(env: &Env) -> Guard {
-    remember_terminal();
+    watch_signals();
+    *lock(&STARTING) = false;
     let pid = i32::try_from(std::process::id()).unwrap_or_default();
     *lock(&LIST) = Some(Arc::new(List::open(env, pid)));
     Guard
@@ -170,7 +174,8 @@ impl Drop for Guard {
     }
 }
 
-/// `process.exit`: ends the listed programs first.
+/// `process.exit`: ends the listed programs first. The only way to leave the program, but for a return from `main`.
+#[allow(clippy::disallowed_methods)]
 pub fn exit(code: i32) -> ! {
     end_listed();
     std::process::exit(code)
@@ -197,11 +202,95 @@ pub fn noted(pid: Option<u32>, program: &Program) -> Noted {
     Noted(list.zip(pid).map(|(list, pid)| list.noted(pid, program)))
 }
 
-/// Ends what is in the list of this process, and closes the list.
+// Held from before a spawn until the program is in the list, and by `end_listed`; true once the list was closed.
+static STARTING: Mutex<bool> = Mutex::new(false);
+
+/// The right to start one program: taken before the spawn and given to the list with it, so that no program is
+/// started that `end_listed` would not see. Nothing may be awaited while it is held.
+pub struct Starting {
+    // Held only.
+    _closing: MutexGuard<'static, bool>,
+}
+
+/// None once ksproxy is ending: then nothing is started.
+pub fn starting() -> Option<Starting> {
+    let closing = lock(&STARTING);
+    (!*closing).then(|| Starting { _closing: closing })
+}
+
+impl Starting {
+    /// Notes the program that was just spawned, and lets others start.
+    pub fn noted(self, pid: Option<u32>, program: &Program) -> Noted {
+        noted(pid, program)
+    }
+}
+
+/// Ends what is in the list of this process, closes the list and takes back the raw mode of the terminal. From then on
+/// `starting` gives None.
 pub fn end_listed() {
+    let mut closing = lock(&STARTING);
     let list = lock(&LIST).take();
     if let Some(list) = list {
+        *closing = true;
         list.end();
+    }
+    drop(closing);
+    raw_off();
+}
+
+/// The terminal in raw mode, as `setRawMode(true)` of Node sets it. It is noted, so that it is taken back however
+/// ksproxy ends; whoever sets raw mode does it with this.
+pub struct RawMode(());
+
+impl RawMode {
+    pub fn enter(fd: RawFd) -> io::Result<RawMode> {
+        // SAFETY: termios is a plain C struct that tcgetattr fills; all zeros is a value of it.
+        let mut before: libc::termios = unsafe { std::mem::zeroed() };
+        // SAFETY: tcgetattr writes into the struct that the pointer names, and fails for what is no terminal.
+        if unsafe { libc::tcgetattr(fd, &raw mut before) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // The flags of the raw mode of libuv, which is what setRawMode of Node sets.
+        let mut raw = before;
+        raw.c_iflag &= !(libc::BRKINT | libc::ICRNL | libc::INPCK | libc::ISTRIP | libc::IXON);
+        raw.c_oflag |= libc::ONLCR;
+        raw.c_cflag |= libc::CS8;
+        raw.c_lflag &= !(libc::ECHO | libc::ICANON | libc::IEXTEN | libc::ISIG);
+        raw.c_cc[libc::VMIN] = 1;
+        raw.c_cc[libc::VTIME] = 0;
+        let mut noted = lock(&RAW);
+        // SAFETY: tcsetattr only reads the struct.
+        if unsafe { libc::tcsetattr(fd, libc::TCSADRAIN, &raw const raw) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        noted.get_or_insert((fd, before));
+        Ok(RawMode(()))
+    }
+}
+
+impl Drop for RawMode {
+    fn drop(&mut self) {
+        raw_off();
+    }
+}
+
+// The terminal that is in raw mode by `RawMode`, with its settings from before.
+static RAW: Mutex<Option<(RawFd, libc::termios)>> = Mutex::new(None);
+
+// Puts back what `RawMode` changed, and nothing else: the terminal of another program is left as it is. SIGTTOU is
+// ignored meanwhile, which would else stop a ksproxy that is in the background of its terminal.
+fn raw_off() {
+    let Some((fd, before)) = lock(&RAW).take() else {
+        return;
+    };
+    // SAFETY: a struct of zeros is an empty sigaction; SIG_IGN runs no code, and the old action is put back.
+    unsafe {
+        let mut ignore: libc::sigaction = std::mem::zeroed();
+        ignore.sa_sigaction = libc::SIG_IGN;
+        let mut old: libc::sigaction = std::mem::zeroed();
+        libc::sigaction(libc::SIGTTOU, &raw const ignore, &raw mut old);
+        libc::tcsetattr(fd, libc::TCSADRAIN, &raw const before);
+        libc::sigaction(libc::SIGTTOU, &raw const old, std::ptr::null_mut());
     }
 }
 
@@ -525,43 +614,17 @@ fn end_each(env: &Env, own: i32, grace: Duration) -> Vec<String> {
 const SIGNALS: [i32; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
 // Where the handler writes the number of a signal; -1 before there is a reader.
 static PIPE: AtomicI32 = AtomicI32::new(-1);
-// The settings of the terminal before any question for a hidden value.
-static TERMINAL: OnceLock<libc::termios> = OnceLock::new();
-
-fn remember_terminal() {
-    // SAFETY: termios is a plain C struct that tcgetattr fills; all zeros is a value of it.
-    let mut settings: libc::termios = unsafe { std::mem::zeroed() };
-    // SAFETY: tcgetattr writes into the struct that the pointer names, and fails for what is no terminal.
-    if unsafe { libc::tcgetattr(0, &raw mut settings) } == 0 {
-        TERMINAL.set(settings).ok();
-    }
-}
-
-// Takes the terminal out of raw mode, which a question for a hidden value leaves on until it is answered.
-fn raw_off() {
-    let Some(before) = TERMINAL.get() else {
-        return;
-    };
-    // SAFETY: as in remember_terminal.
-    let mut now: libc::termios = unsafe { std::mem::zeroed() };
-    // SAFETY: the pointers name a whole struct each, which tcgetattr writes and tcsetattr only reads.
-    unsafe {
-        if libc::tcgetattr(0, &raw mut now) == 0
-            && now.c_lflag & libc::ICANON == 0
-            && before.c_lflag & libc::ICANON != 0
-        {
-            libc::tcsetattr(0, libc::TCSADRAIN, before);
-        }
-    }
-}
-
 extern "C" fn heard(signal: libc::c_int) {
+    // Claimed or not is what holds when the signal comes, not when the reader gets to it.
+    if CLAIMS.load(Ordering::SeqCst) > 0 {
+        return;
+    }
     let byte = signal as u8;
     // SAFETY: write is safe in a signal handler, and reads the one byte that lives until it returns.
     unsafe { libc::write(PIPE.load(Ordering::Relaxed), (&raw const byte).cast(), 1) };
 }
 
-// From the first listed program on: a stop signal that no part claims ends the programs and the raw mode of the
+// A stop signal that no part claims ends the programs and the raw mode of the
 // terminal, and is then sent again, so that the process ends by it. A signal that has a handler or is ignored already
 // is left as it is.
 fn watch_signals() {
@@ -574,11 +637,7 @@ fn watch_signals() {
         let listen = std::thread::Builder::new().spawn(move || {
             let mut byte = [0u8];
             while reader.read_exact(&mut byte).is_ok() {
-                if CLAIMS.load(Ordering::SeqCst) > 0 {
-                    continue;
-                }
                 end_listed();
-                raw_off();
                 // Only now, so that the signal that is sent again ends the process.
                 set_handler(i32::from(byte[0]), libc::SIG_DFL);
                 if let Ok(own) = i32::try_from(std::process::id()) {
@@ -1101,15 +1160,25 @@ mod tests {
         assert!(files(&env).is_empty());
     }
 
-    /// Run by the test below as a process of its own: it lists a program and waits for a signal.
+    /// Run by the tests below as a process of its own: it lists a program and does what `how` says.
     #[test]
     fn helper_with_a_list() {
         let Ok(how) = std::env::var("KSP_STARTED_HELPER") else {
             return;
         };
-        let env: Env = std::env::vars().collect();
+        let env: Env = std::env::vars_os()
+            .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
+            .collect();
         let guard = open_list(&env);
-        let _claim = (how == "claimed").then(Claim::new);
+        match how.as_str() {
+            "many" => return start_many_and_exit(&env),
+            "heard-before" => return listen_then_list(&env),
+            "tty" => return write_to_the_terminal(&env),
+            "background" => go_to_the_background(),
+            _ => {}
+        }
+        let raw = how.ends_with("-raw").then(|| RawMode::enter(0).unwrap());
+        let claim = (how == "claimed" || how == "claim-ends").then(Claim::new);
         let mut child = Command::new("sleep").arg("300").process_group(0).spawn().unwrap();
         let noted = noted(
             Some(child.id()),
@@ -1121,19 +1190,161 @@ mod tests {
             },
         );
         println!("\npid {}", child.id());
-        match how.as_str() {
-            "exit" => exit(0),
-            "return" => drop(guard),
+        match how.trim_end_matches("-raw") {
+            // Nothing drops the guard of the raw mode, as when the program ends in another place than it was set.
+            "exit" => {
+                std::mem::forget(raw);
+                exit(0)
+            }
+            "return" => {
+                std::mem::forget(raw);
+                drop(guard);
+            }
+            "panic" => {
+                std::mem::forget(raw);
+                panic!("on purpose");
+            }
             "forgot" => noted.forget(),
+            "claim-ends" => {
+                // The signal is heard while the claim is held, and the claim goes right after. `raise` runs the handler
+                // on this thread before it returns.
+                // SAFETY: raise only sends a signal to this process.
+                unsafe { libc::raise(libc::SIGTERM) };
+                drop(claim);
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            "background" => kill(me(), libc::SIGTERM).unwrap(),
             _ => {}
         }
-        std::thread::sleep(Duration::from_secs(if how == "return" { 0 } else { 20 }));
+        let wait = if how.starts_with("return") || how == "claim-ends" {
+            0
+        } else {
+            20
+        };
+        std::thread::sleep(Duration::from_secs(wait));
         child.kill().ok();
         child.wait().ok();
     }
 
+    // Many programs are started at once, and the process ends while they start.
+    fn start_many_and_exit(env: &Env) {
+        let marker = env["KSP_STARTED_MARKER"].clone();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(8)
+            .enable_all()
+            .build()
+            .unwrap();
+        let env = env.clone();
+        let env_of_round = env["KSP_STARTED_ROUND"].clone();
+        runtime.block_on(async move {
+            for _ in 0..60 {
+                let (env, marker) = (env.clone(), marker.clone());
+                tokio::spawn(async move {
+                    let path = Env::from([("PATH".into(), env["PATH"].clone())]);
+                    crate::exec::run("/bin/sleep", &[&marker], crate::exec::Options::new(&path)).await;
+                });
+            }
+            // Another moment in each round, so that the end falls into the starts.
+            let wait = env_of_round.parse::<u64>().unwrap_or(0);
+            tokio::time::sleep(Duration::from_micros(500 + 1500 * wait)).await;
+            std::thread::spawn(|| exit(0)).join().ok();
+        });
+    }
+
+    // A part listened for a signal and stopped before the first program was listed.
+    fn listen_then_list(env: &Env) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            use tokio::signal::unix::{SignalKind, signal};
+            drop(signal(SignalKind::interrupt()).unwrap());
+            let path = Env::from([("PATH".into(), env["PATH"].clone())]);
+            let options = crate::exec::Options {
+                on_spawn: Some(Box::new(|pid| println!("\npid {pid}"))),
+                ..crate::exec::Options::new(&path)
+            };
+            crate::exec::run("/bin/sleep", &["20"], options).await;
+        });
+    }
+
+    // With a controlling terminal of its own, as ksproxy has one: a program that it starts must not reach it.
+    fn write_to_the_terminal(env: &Env) {
+        take_the_terminal();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let path = Env::from([("PATH".into(), env["PATH"].clone())]);
+            let ran = crate::exec::run(
+                "/bin/sh",
+                &["-c", "echo reached > /dev/tty"],
+                crate::exec::Options::new(&path),
+            )
+            .await;
+            println!("\npid {}", if ran.exit_code == Some(0) { 1 } else { 0 });
+        });
+    }
+
+    // A session of its own, with standard input as its terminal.
+    fn take_the_terminal() {
+        // SAFETY: both only change what this process of the test belongs to.
+        unsafe {
+            libc::setsid();
+            libc::ioctl(0, libc::TIOCSCTTY as _, 0);
+        }
+    }
+
+    // Another program group gets the terminal, so that this process is in the background of it.
+    // The helper is ended by the signal right after, so the sleep is for the system to reap.
+    #[allow(clippy::zombie_processes)]
+    fn go_to_the_background() {
+        take_the_terminal();
+        RawMode::enter(0).map(std::mem::forget).unwrap();
+        let other = Command::new("sleep").arg("5").process_group(0).spawn().unwrap();
+        // SAFETY: the pid is the group of a child of this session.
+        assert_eq!(unsafe { libc::tcsetpgrp(0, other.id() as i32) }, 0);
+    }
+
+    /// A pseudo terminal: the side that the test reads, and the side that is a terminal for a program.
+    fn pty() -> (std::fs::File, std::fs::File) {
+        use std::os::fd::FromRawFd;
+        let (mut master, mut slave) = (0, 0);
+        // SAFETY: openpty writes two new file descriptors, which the two files then own.
+        unsafe {
+            // Null for the name, the settings and the size. macOS declares the last two as `*mut`, which these fit too.
+            let (name, termios, size) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+            assert_eq!(libc::openpty(&raw mut master, &raw mut slave, name, termios, size), 0);
+            (std::fs::File::from_raw_fd(master), std::fs::File::from_raw_fd(slave))
+        }
+    }
+
+    fn settings(terminal: &std::fs::File) -> libc::termios {
+        // SAFETY: termios is a plain C struct that tcgetattr fills.
+        unsafe {
+            let mut settings: libc::termios = std::mem::zeroed();
+            assert_eq!(
+                libc::tcgetattr(std::os::fd::AsRawFd::as_raw_fd(terminal), &raw mut settings),
+                0
+            );
+            settings
+        }
+    }
+
+    fn is_raw(terminal: &std::fs::File) -> bool {
+        settings(terminal).c_lflag & libc::ICANON == 0
+    }
+
     fn helper(env: &Env, how: &str) -> (Child, i32) {
+        helper_on(env, how, None)
+    }
+
+    fn helper_on(env: &Env, how: &str, terminal: Option<&std::fs::File>) -> (Child, i32) {
+        let stdin = terminal.map_or_else(Stdio::null, |t| t.try_clone().unwrap().into());
         let mut child = Command::new(std::env::current_exe().unwrap())
+            .stdin(stdin)
             .args([
                 "started::tests::helper_with_a_list",
                 "--exact",
@@ -1145,11 +1356,14 @@ mod tests {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+        let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
         let pid = lines
+            .by_ref()
             .map(Result::unwrap)
             .find_map(|line| line.strip_prefix("pid ").map(|p| p.parse().unwrap()))
             .unwrap();
+        // The rest is read too: the helper would fail at a write into a closed pipe.
+        std::thread::spawn(move || lines.count());
         (child, pid)
     }
 
@@ -1197,5 +1411,136 @@ mod tests {
         kill(child.id() as i32, libc::SIGTERM).unwrap();
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
         kill(pid, libc::SIGKILL).ok();
+    }
+
+    // A program that ksproxy starts has no terminal: it cannot ask on it, nor type into the shell of the owner.
+    #[test]
+    fn a_listed_program_cannot_reach_the_terminal() {
+        let (_master, slave) = pty();
+        let (mut child, reached) = helper_on(&new_env("tty"), "tty", Some(&slave));
+        child.wait().unwrap();
+        assert_eq!(reached, 0, "the program wrote to /dev/tty");
+    }
+
+    #[test]
+    fn no_program_stays_when_the_end_comes_while_others_start() {
+        for round in 0..25 {
+            let mut env = new_env(&format!("many-{round}"));
+            // A time to sleep that no other program of this computer has.
+            let marker = format!("41.{}{round:02}", me());
+            env.insert("KSP_STARTED_MARKER".into(), marker.clone());
+            env.insert("KSP_STARTED_ROUND".into(), round.to_string());
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "started::tests::helper_with_a_list",
+                    "--exact",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .envs(&env)
+                .env("KSP_STARTED_HELPER", "many")
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            child.wait().unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            let out = Command::new("ps")
+                .args(["-A", "-o", "pid=", "-o", "args="])
+                .output()
+                .unwrap();
+            let left: Vec<i32> = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter(|line| line.ends_with(&format!(" {marker}")) && !line.contains(" Z"))
+                .filter_map(|line| line.split_ascii_whitespace().next()?.parse().ok())
+                .collect();
+            for &pid in &left {
+                kill(pid, libc::SIGKILL).ok();
+            }
+            assert!(left.is_empty(), "round {round}: {} programs stayed", left.len());
+        }
+    }
+
+    #[test]
+    fn a_signal_is_not_lost_when_another_listened_before_the_first_program() {
+        let (mut child, pid) = helper(&new_env("heard-before"), "heard-before");
+        kill(child.id() as i32, libc::SIGINT).unwrap();
+        let ended = (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            child.try_wait().unwrap().is_some()
+        });
+        child.kill().ok();
+        let status = child.wait().unwrap();
+        kill(pid, libc::SIGKILL).ok();
+        assert!(ended && status.signal() == Some(libc::SIGINT), "{status:?}");
+    }
+
+    #[test]
+    fn a_signal_that_was_claimed_when_it_came_is_left_alone() {
+        let (mut child, pid) = helper(&new_env("claim-ends"), "claim-ends");
+        let status = child.wait().unwrap();
+        kill(pid, libc::SIGKILL).ok();
+        assert_eq!(status.code(), Some(0), "{status:?}");
+    }
+
+    #[test]
+    fn the_raw_mode_that_ksproxy_set_is_taken_back_however_it_ends() {
+        for how in ["exit-raw", "return-raw", "panic-raw", "wait-raw"] {
+            let (_master, slave) = pty();
+            let (mut child, pid) = helper_on(&new_env(how), how, Some(&slave));
+            if how == "wait-raw" {
+                assert!(is_raw(&slave));
+                kill(child.id() as i32, libc::SIGTERM).unwrap();
+            }
+            child.wait().unwrap();
+            kill(pid, libc::SIGKILL).ok();
+            assert!(!is_raw(&slave), "{how}");
+        }
+    }
+
+    #[test]
+    fn a_raw_mode_of_another_program_is_left_as_it_is() {
+        let (_master, slave) = pty();
+        let mut raw = settings(&slave);
+        raw.c_lflag &= !(libc::ICANON | libc::ECHO);
+        // SAFETY: tcsetattr reads the struct that was just filled.
+        unsafe { libc::tcsetattr(std::os::fd::AsRawFd::as_raw_fd(&slave), libc::TCSANOW, &raw const raw) };
+        let (mut child, pid) = helper_on(&new_env("foreign-raw"), "wait", Some(&slave));
+        kill(child.id() as i32, libc::SIGTERM).unwrap();
+        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
+        kill(pid, libc::SIGKILL).ok();
+        assert!(is_raw(&slave));
+    }
+
+    #[test]
+    fn a_process_in_the_background_of_its_terminal_still_ends() {
+        let (_master, slave) = pty();
+        let (mut child, pid) = helper_on(&new_env("background"), "background", Some(&slave));
+        let status = (0..500).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            child.try_wait().unwrap()
+        });
+        child.kill().ok();
+        child.wait().ok();
+        kill(pid, libc::SIGKILL).ok();
+        assert_eq!(status.and_then(|s| s.signal()), Some(libc::SIGTERM), "{status:?}");
+    }
+
+    #[test]
+    fn a_raw_mode_is_that_of_node_and_ends_with_its_guard() {
+        let (_master, slave) = pty();
+        let before = settings(&slave);
+        let raw = RawMode::enter(std::os::fd::AsRawFd::as_raw_fd(&slave)).unwrap();
+        let now = settings(&slave);
+        assert_eq!(now.c_lflag & (libc::ECHO | libc::ICANON | libc::IEXTEN | libc::ISIG), 0);
+        assert_eq!(
+            now.c_iflag & (libc::BRKINT | libc::ICRNL | libc::INPCK | libc::ISTRIP | libc::IXON),
+            0
+        );
+        assert_eq!(now.c_cc[libc::VMIN], 1);
+        assert_eq!(now.c_cc[libc::VTIME], 0);
+        drop(raw);
+        assert_eq!(settings(&slave).c_lflag, before.c_lflag);
+        assert_eq!(settings(&slave).c_iflag, before.c_iflag);
+        assert!(RawMode::enter(-1).is_err());
     }
 }

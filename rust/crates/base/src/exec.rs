@@ -3,7 +3,7 @@
 use crate::Env;
 use crate::js::{error_code, system_error};
 use crate::session::{self, kill};
-use crate::started::{Noted, Program, noted};
+use crate::started::{Noted, Program, starting};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
 
+/// Blocks its thread, up to the time limit: async code calls it in `spawn_blocking`.
+///
 /// Runs a program with this environment alone and waits for it, as `spawnSync` of Node with a time limit: its exit
 /// code and standard output. The code is None when it was ended by a signal or by the time limit; None alone when it
 /// could not start.
@@ -62,6 +64,8 @@ pub fn run_sync(program: &str, args: &[&str], env: &Env, timeout: Duration) -> O
     Some((code, out))
 }
 
+/// Runs `ps` and blocks: async code calls it in `spawn_blocking`.
+///
 /// Every program that roots name and every program below them: the pid and start time of each, or None when `ps`
 /// fails. A root is its pid and its start in milliseconds after the start of this process; NaN when it is not known.
 pub fn programs_below(roots: &[(i32, f64)], ps: &str) -> Option<Vec<(i32, f64)>> {
@@ -96,6 +100,8 @@ pub fn signal_each(pids: &[i32], signal: i32) {
     }
 }
 
+/// Runs `ps` and blocks: async code calls it in `spawn_blocking`.
+///
 /// Kills the programs of `roots` and every program below them, and gives them as `programs_below` does.
 pub fn end_programs(roots: Vec<(i32, f64)>) -> Vec<(i32, f64)> {
     let mut known = roots;
@@ -300,7 +306,7 @@ struct Target {
 }
 
 impl Target {
-    fn signal(&mut self, signal: i32) {
+    async fn signal(&mut self, signal: i32) {
         let Some(pid) = self.pid else {
             return;
         };
@@ -314,21 +320,30 @@ impl Target {
             return;
         }
         if self.tree {
-            // Listed before the signal: once the program ended, they are no longer below it.
+            // Listed before the signal: once the program ended, they are no longer below it. `ps` runs on a thread that
+            // may wait.
             let mut roots = self.below.clone();
             roots.push((pid, f64::NAN));
-            self.below = if signal == libc::SIGKILL {
-                end_programs(roots)
-            } else {
-                programs_below(&roots, "ps").unwrap_or(roots)
-            };
+            let below = tokio::task::spawn_blocking(move || signal_below(roots, signal)).await;
+            self.below = below.unwrap_or_default();
             self.below.retain(|&(other, _)| other != pid);
-            if signal != libc::SIGKILL {
-                signal_each(&self.below.iter().map(|&(other, _)| other).collect::<Vec<_>>(), signal);
-            }
         }
         kill(pid, signal).ok();
     }
+}
+
+// Signals what is below the programs of `roots`, and gives them all.
+fn signal_below(roots: Vec<(i32, f64)>, signal: i32) -> Vec<(i32, f64)> {
+    if signal == libc::SIGKILL {
+        return end_programs(roots);
+    }
+    let below = programs_below(&roots, "ps").unwrap_or_else(|| roots.clone());
+    let others = below
+        .iter()
+        .map(|&(pid, _)| pid)
+        .filter(|pid| !roots.iter().any(|(root, _)| root == pid));
+    signal_each(&others.collect::<Vec<_>>(), signal);
+    below
 }
 
 // The end of a run, also of one whose future is dropped: the group goes, and it leaves the list of this process.
@@ -340,19 +355,31 @@ struct Ending {
 impl Drop for Ending {
     fn drop(&mut self) {
         let target = &mut self.target;
+        // Only here for a run that is dropped: one that ends by itself has no program left below it.
+        if target.tree
+            && !target.exited
+            && let Some(pid) = target.pid
+        {
+            target.below.push((pid, f64::NAN));
+        }
         if let Some(pid) = target.pid {
             if target.grouped {
                 // The group may be gone already.
                 kill(-pid, libc::SIGKILL).ok();
-            } else if !target.exited {
-                target.signal(libc::SIGKILL);
+            } else if !target.exited && !target.tree {
+                kill(pid, libc::SIGKILL).ok();
             }
         }
         if let Some(listed) = self.listed.take() {
             listed.forget();
         }
         if !target.below.is_empty() {
-            end_programs(std::mem::take(&mut target.below));
+            let below = std::mem::take(&mut target.below);
+            match tokio::runtime::Handle::try_current() {
+                // The runtime waits for it before it goes.
+                Ok(runtime) => drop(runtime.spawn_blocking(move || end_programs(below))),
+                Err(_) => drop(end_programs(below)),
+            }
         }
     }
 }
@@ -424,7 +451,15 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
         command.current_dir(cwd);
     }
     if grouped {
-        command.process_group(0);
+        // As `detached: true` of Node: a session of its own, and so a group of its own. Without the session the program
+        // would have the owner's terminal, and could ask on it or type into the owner's shell (TIOCSTI).
+        // SAFETY: the closure runs in the child before exec and only calls setsid, which is safe there.
+        unsafe {
+            command.pre_exec(|| match libc::setsid() {
+                -1 => Err(std::io::Error::last_os_error()),
+                _ => Ok(()),
+            });
+        }
         command.stdin(if piped { Stdio::piped() } else { Stdio::null() });
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
     } else if options.terminal {
@@ -438,6 +473,11 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
             }
         };
     }
+    // The lock is held from before the spawn until the program is in the list.
+    let Some(starting) = starting() else {
+        ran.spawn_error = Some(format!("spawn {file}: ksproxy is ending"));
+        return ran;
+    };
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(err) => {
@@ -462,7 +502,7 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
     };
     let mut ending = Ending {
         target,
-        listed: grouped.then(|| noted(child.id(), &program)),
+        listed: grouped.then(|| starting.noted(child.id(), &program)),
     };
     if let (Some(told), Some(pid)) = (options.on_spawn.take(), child.id()) {
         told(pid);
@@ -486,7 +526,7 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
         tokio::select! {
             () = stopped(&mut options.stop) => {
                 options.stop = None;
-                ending.target.signal(libc::SIGKILL);
+                ending.target.signal(libc::SIGKILL).await;
             }
             size = read_some(&mut stdout, out_buffer) => {
                 if size == 0 {
@@ -494,7 +534,7 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
                 } else {
                     kept[0].take(out_buffer.get(..size).unwrap_or_default(), options.max_bytes, options.tail_bytes);
                     if kept[0].over && options.stop_at_limit {
-                        ending.target.signal(libc::SIGKILL);
+                        ending.target.signal(libc::SIGKILL).await;
                     }
                 }
             }
@@ -504,7 +544,7 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
                 } else {
                     kept[1].take(err_buffer.get(..size).unwrap_or_default(), options.max_bytes, options.tail_bytes);
                     if kept[1].over && options.stop_at_limit {
-                        ending.target.signal(libc::SIGKILL);
+                        ending.target.signal(libc::SIGKILL).await;
                     }
                 }
             }
@@ -524,18 +564,22 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
             () = at(time_limit) => {
                 time_limit = None;
                 ran.timed_out = true;
-                ending.target.signal(libc::SIGTERM);
+                ending.target.signal(libc::SIGTERM).await;
                 kill_at = Instant::now().checked_add(Duration::from_secs(2));
             }
             () = at(kill_at) => {
                 kill_at = None;
-                ending.target.signal(libc::SIGKILL);
+                ending.target.signal(libc::SIGKILL).await;
             }
             () = at(grace_at) => {
                 ran.cut_off = true;
                 break;
             }
         }
+    }
+    if !ending.target.below.is_empty() {
+        let below = std::mem::take(&mut ending.target.below);
+        tokio::task::spawn_blocking(move || end_programs(below)).await.ok();
     }
     drop(ending);
     if let Some(writer) = writer {
