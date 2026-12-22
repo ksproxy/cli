@@ -65,6 +65,14 @@ A value such as `postgres://user:pass@db1/x` looks like a secret because it has 
 
 The check of what a word reaches reads a `file:` URL without the package `url`: as it is written, and as a URL parser makes its path: tabs and newlines dropped, `\` taken as `/`, "." and ".." taken out. A host in the URL that Node refuses is skipped here, so its path is checked where Node checks only what is written. After a drive letter of Windows (`file:c:...`) the parser does more than Rust: it matters only for a state folder under `/c:`.
 
+## The kind `ssh` and a broken session
+
+`ksproxy start` never writes such a target; only an edited session file holds one.
+
+- A list of rules that is a text and not `"any"` allows nothing: `allow must be "any" or an array of rule strings`. Node takes each character of the text for a rule. Example: `"allow": "w"` allows the command `w` in Node.
+- A target whose name is no text starts nothing: `a target without a name`. Node hands the name to the start of the program, which fails.
+- Where Node fails with an error of its own, the call is refused with a text. Example: a block rule that is a number (`a block rule must be a string`), or a rule of `allow` that is a number, when no rule before it allows the call.
+
 ## The log after a write that stopped half way
 
 A full disk or a kill in the middle of a write leaves a line without its end. Node writes the next line behind it, and both are lost to a reader. Rust starts the next line on a line of its own, so only the half one is lost.

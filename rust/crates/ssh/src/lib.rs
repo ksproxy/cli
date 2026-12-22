@@ -2,3 +2,10 @@
 //! (src/kinds/ssh/, src/kinds/engines/tunnel.js and src/ssh-askpass.js).
 
 pub mod connection_words;
+pub mod init;
+mod kind;
+pub mod master;
+pub mod tunnel;
+mod warnings;
+
+pub use kind::SshKind;
