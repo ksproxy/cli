@@ -7,6 +7,7 @@ use crate::allowlist::{Mark, Trace};
 use crate::js;
 use crate::text::clip;
 use serde_json::{Map, Value};
+use std::collections::HashSet;
 
 /// The most spans of one decision.
 pub const MAX_SPANS: usize = 32;
@@ -123,16 +124,40 @@ pub fn request_places(method: &str, path: &str, has_body: bool, text: &str) -> P
 }
 
 /// The words of a SQL statement, which the log keeps whole. `words` holds where each word starts in the text and its
-/// length, from the reader of the dialect; none for a statement that it refuses.
-pub fn statement_places(text: &str, words: &[(usize, usize)]) -> Places {
-    Places {
+/// length, in UTF-16 units, from the reader of the dialect; none for a statement that it refuses.
+///
+/// An error for a list that is not of this text: a start that is not after the one before it, past the end or inside a
+/// character, or a length that is 0 or cannot be. A word may reach past the next start or the end: the reader gives an unquoted
+/// word in lower case, and `İ` is one unit longer there.
+pub fn statement_places(text: &str, words: &[(usize, usize)]) -> Result<Places, String> {
+    let starts: HashSet<usize> = text
+        .chars()
+        .scan(0, |at, c| {
+            let start = *at;
+            *at += c.len_utf16();
+            Some(start)
+        })
+        .collect();
+    let size = js::len(text);
+    let mut before = None;
+    for (at, length) in words {
+        // Lower case at most doubles what is left of the text.
+        let fits = starts.contains(at) && (1..=2 * (size - at)).contains(length);
+        if !fits || before.is_some_and(|before| before >= *at) {
+            return Err(format!(
+                "no word of the statement can stand at {at} with the length {length}"
+            ));
+        }
+        before = Some(*at);
+    }
+    Ok(Places {
         text: text.to_owned(),
         words: words
             .iter()
             .map(|(at, length)| WordPlace::new(*at, *length, *length))
             .collect(),
-        raw_kept: Some(js::len(text)),
-    }
+        raw_kept: Some(size),
+    })
 }
 
 /// A place in the logged text to highlight; `group` is the number of the group for the role `group`.

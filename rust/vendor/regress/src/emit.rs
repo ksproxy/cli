@@ -327,6 +327,7 @@ impl Emitter {
                             max_iters: quant.max.unwrap_or(usize::MAX),
                             greedy: quant.greedy,
                             exit: 0,
+                            rest: 0,
                         }));
                         self.result.loops += 1;
                         // Emit a sequence of ResetCaptureGroup for any contained groups.
@@ -343,6 +344,7 @@ impl Emitter {
                             min_iters: quant.min,
                             max_iters: quant.max.unwrap_or(usize::MAX),
                             greedy: quant.greedy,
+                            rest: 0,
                         });
                         stack.push(Emitter::Node(loopee));
                     }
@@ -440,6 +442,63 @@ impl Emitter {
     }
 }
 
+/// Works out for each loop how much of the text the instructions after it take at least. With less of it left, no more
+/// rounds and no way out can lead to a match, so the search gives the loop up. A repeat inside a repeat, such as
+/// `(?:x|[^=]+)+ --name web1`, would else try each way to split the end of the text.
+///
+/// From the end back, since only LoopAgain jumps back. The instructions of a look-around end in a Goal of their own. In a
+/// look-behind the text is read backwards, so its loops keep 0.
+fn set_rests(insns: &mut [Insn]) {
+    // No text is as long, and sums of it stay small.
+    const NEVER: usize = u32::MAX as usize;
+    let mut least = vec![NEVER; insns.len() + 1];
+    for ip in (0..insns.len()).rev() {
+        let next = least[ip + 1];
+        let taken = match &insns[ip] {
+            Insn::Goal => 0,
+            Insn::JustFail => NEVER,
+            Insn::Jump { target } => least[*target as usize],
+            Insn::Alt { secondary } => next.min(least[*secondary as usize]),
+            Insn::EnterLoop(fields) => {
+                let after = least[fields.exit as usize];
+                if fields.min_iters > 0 { next } else { after }
+            }
+            // The exit of the loop is the next instruction.
+            Insn::LoopAgain { .. } => next,
+            // The body is the next instruction, and it takes one character each time.
+            Insn::Loop1CharBody { min_iters, .. } => {
+                least[(ip + 2).min(insns.len())].saturating_add(*min_iters)
+            }
+            Insn::Lookahead { continuation, .. } | Insn::Lookbehind { continuation, .. } => {
+                least[*continuation as usize]
+            }
+            Insn::StartOfLine { .. }
+            | Insn::EndOfLine { .. }
+            | Insn::BeginCaptureGroup(_)
+            | Insn::EndCaptureGroup(_)
+            | Insn::ResetCaptureGroup(_)
+            | Insn::BackRef { .. }
+            | Insn::WordBoundary { .. }
+            | Insn::WordBoundaryUnicodeICase { .. } => next,
+            // All others take at least one unit of the text.
+            _ => next.saturating_add(1),
+        };
+        least[ip] = taken.min(NEVER);
+    }
+    let mut backwards_until = 0;
+    for ip in 0..insns.len() {
+        if let Insn::Lookbehind { continuation, .. } = &insns[ip] {
+            backwards_until = backwards_until.max(*continuation as usize);
+        } else if ip >= backwards_until {
+            match &mut insns[ip] {
+                Insn::EnterLoop(fields) => fields.rest = least[fields.exit as usize],
+                Insn::Loop1CharBody { rest, .. } => *rest = least[(ip + 2).min(least.len() - 1)],
+                _ => {}
+            }
+        }
+    }
+}
+
 /// Compile the given IR to a CompiledRegex.
 pub fn emit(n: &ir::Regex) -> CompiledRegex {
     let mut emitter = Emitter {
@@ -458,6 +517,7 @@ pub fn emit(n: &ir::Regex) -> CompiledRegex {
     };
     emitter.emit_node(&n.node);
     let mut result = emitter.result;
+    set_rests(&mut result.insns);
     // Populate group names, unless all are empty.
     debug_assert!(
         result.group_names.is_empty(),

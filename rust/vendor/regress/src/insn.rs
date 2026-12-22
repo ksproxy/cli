@@ -26,6 +26,8 @@ pub struct LoopFields {
     pub max_iters: usize,
     pub greedy: bool,
     pub exit: JumpTarget,
+    /// The least that what follows the loop takes of the text, see `emit::set_rests`.
+    pub rest: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -68,6 +70,8 @@ pub enum Insn {
         min_iters: usize,
         max_iters: usize,
         greedy: bool,
+        /// The least that what follows the loop takes of the text, see `emit::set_rests`.
+        rest: usize,
     },
 
     /// Set the IP to a new value.

@@ -173,6 +173,100 @@ fn a_slow_match_ends_at_the_limit_and_the_next_one_works() {
 }
 
 #[test]
+fn a_repeat_stops_where_the_rest_of_the_pattern_has_no_room() {
+    let text = "run job --name web1 --tail 100";
+    let within = |pattern: &str, text: &str| {
+        let re = Regex::from_ucs2(&units(&format!("^(?:{pattern})$")), 250).unwrap();
+        re.find_ucs2_within(&units(text), Instant::now() + Duration::from_millis(40))
+            .map(|found| found.is_some())
+    };
+    for repeat in [
+        "(?:--all|[^=]+)+",
+        "(?:[^=]+)+",
+        "(?:[^=]+|--all)+",
+        "([^=]*?)+",
+        "(?:(?:[^=]+)+)+",
+    ] {
+        assert_eq!(
+            within(&format!("run {repeat} --name web1 --tail 100"), text),
+            Ok(true),
+            "{repeat}"
+        );
+        assert_eq!(
+            within(&format!("run {repeat} --name web1 --tail 101"), text),
+            Ok(false),
+            "{repeat}"
+        );
+    }
+    // What can be left out needs no room, and a look-around has an end of its own.
+    assert_eq!(within("(?:ab?)+(?:c|)(?:d{0,3}|e)(?=$)", "aba"), Ok(true));
+    assert_eq!(within("(?=(?:ab)+$)a(?:b|a)+", "abab"), Ok(true));
+    assert_eq!(within("(?:a|b)+(?<=(?:a|b)+b)", "aab"), Ok(true));
+    assert_eq!(within("(a)(?:b)+\\1?", "abb"), Ok(true));
+    assert_eq!(within("(?:a(?:b)+){2,}c", "abbabc"), Ok(true));
+}
+
+#[test]
+fn a_short_search_looks_at_the_clock_too() {
+    // Many short searches under one end: each must see that it is over.
+    let re = Regex::from_ucs2(&units("^(?:a+b)$"), 250).unwrap();
+    let over = Instant::now();
+    assert!(re.find_ucs2_within(&units("aaaa"), over).is_err());
+    let re = Regex::from_ucs2(&units("a"), 250).unwrap();
+    assert!(re.find_ucs2_within(&units("a"), over).is_err());
+}
+
+/// The ways to go back to of a search that waits for a look-around inside it count too. The time that the first level
+/// needs says how much it keeps: with 40 levels the search must end long before each has as much.
+#[test]
+fn the_memory_of_look_arounds_inside_each_other_is_one_sum() {
+    let nested = |levels: usize| {
+        let pattern = format!(
+            "{}x{}",
+            "(?:a?){600000}(?=".repeat(levels),
+            ")".repeat(levels)
+        );
+        let re = Regex::from_ucs2(&units(&pattern), 250).unwrap();
+        let start = Instant::now();
+        assert!(
+            re.find_ucs2_within(&[], start + Duration::from_secs(20))
+                .is_err(),
+            "{levels}"
+        );
+        start.elapsed()
+    };
+    let (few, many) = (nested(4), nested(40));
+    assert!(
+        many < few * 3 + Duration::from_millis(200),
+        "4 levels {few:?}, 40 levels {many:?}"
+    );
+}
+
+#[test]
+fn one_name_may_stand_in_each_alternative_of_one_group() {
+    for pattern in [
+        "(?<y>a)|(?<y>b)",
+        "x(?:(?<y>a)|b(?:c|(?<y>d)))",
+        "(?:(?<y>a)|(?:(?<y>b)|(?<y>c)))",
+    ] {
+        assert!(read(pattern).is_ok(), "{pattern}");
+    }
+}
+
+#[test]
+fn names_used_often_do_not_multiply_without_end() {
+    let pattern = |n: usize| {
+        let groups: Vec<_> = (0..n).map(|_| "(?<a>x)").collect();
+        format!("(?:{})(?:{})", groups.join("|"), "\\k<a>".repeat(n))
+    };
+    assert!(read(&pattern(100)).is_ok());
+    assert_eq!(
+        read(&pattern(4800)).unwrap_err(),
+        "too many references to a name that stands more than once"
+    );
+}
+
+#[test]
 fn the_words_of_a_mistake_are_those_of_node() {
     for (pattern, words) in [
         ("get (pods|svc", "Unterminated group"),
@@ -198,6 +292,11 @@ fn the_words_of_a_mistake_are_those_of_node() {
         ("(?<\\u+061>a)", "Invalid Unicode escape"),
         ("(?<y>a)\\k", "Invalid named reference"),
         ("(?<y>a)[\\k]", "Invalid escape"),
+        // Alternatives of two groups are no alternatives of each other.
+        ("(?:a|(?<y>b))(?<y>c)", "Duplicate capture group name"),
+        ("(?:a|(?<y>b))(?:(?<y>c)|d)", "Duplicate capture group name"),
+        ("(?:(?<y>b)|a)(?:a|(?<y>c))", "Duplicate capture group name"),
+        ("(?<y>a(?<y>b(?<y>c)", "Duplicate capture group name"),
         // Of two mistakes: the first one, a name used twice where its group ends, a missing name last.
         ("(?<y>a)(?<y>[", "Unterminated character class"),
         ("(?<y>a)(?<y>b)[", "Duplicate capture group name"),
