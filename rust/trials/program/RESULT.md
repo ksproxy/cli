@@ -1,6 +1,6 @@
 # Trial 0d: the program file and npm
 
-**WAITING: Linux x64, Linux arm64 and Intel macOS pass; the Apple silicon job has not run yet.**
+**Linux x64, Linux arm64 and Intel macOS build and install; Apple silicon was NOT tried (GitHub had no machine, twice).**
 
 Nothing was published. All package names are made up (`@example/tool`, `@example/tool-PLATFORM`).
 
@@ -10,7 +10,7 @@ Show that a Rust program can be built for the four platforms and installed with 
 
 ## Run
 
-- Workflow `rust-npm`, run `51081025648`, commit `097bd8d`. The Apple silicon job ended after 15 minutes without a machine ("The job was not acquired by Runner"), so "pack all four" was skipped.
+- Workflow `rust-npm`, run `51081025648` (commit `097bd8d`) and run `51087452327` (commit `153079c`). Three platforms passed in both. Both times the `aarch64-apple-darwin` job ended after 15 minutes without a machine ("The job was not acquired by Runner"), so "pack all four" was skipped and both runs show as failed.
 - In the container first: Linux x64, Node 24.24.0 and 26.15.1, pnpm 10.28.0, yarn 1.22.22.
 - The program: `tokio`, `hyper`, `rustls`, `serde_json`, `libc` (48 crates on Linux x64, `Cargo.lock` committed). `fetch https://example.com` answered 200 on every platform that ran.
 
@@ -18,12 +18,13 @@ Show that a Rust program can be built for the four platforms and installed with 
 
 | Platform | Runner | Build time | Size | Check |
 | --- | --- | --- | --- | --- |
-| `x86_64-unknown-linux-musl` | `ubuntu-24.04` | 42 s | 2,331,472 bytes | static (`file`, `ldd`) |
-| `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` | 32 s | 1,970,496 bytes | static (`file`, `ldd`) |
-| `x86_64-apple-darwin` | `macos-15-intel` | 114 s | 2,011,096 bytes | `codesign --verify` passed |
-| `aarch64-apple-darwin` | `macos-15` | not run yet | | |
+| `x86_64-unknown-linux-musl` | `ubuntu-24.04` | 40 to 42 s | 2,331,472 bytes | static (`file`, `ldd`) |
+| `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` | 32 to 38 s | 1,970,496 bytes | static (`file`, `ldd`) |
+| `x86_64-apple-darwin` | `macos-15-intel` | 113 to 114 s | 2,011,096 bytes | `codesign --verify` passed |
+| `aarch64-apple-darwin` | `macos-15` | not tried | not tried | not tried |
 
-- An older system was **not** tried as the task now stands: only images that `scripts/e2e.sh` downloads may be used. Before that correction arrived, run `51081025648` had already pulled `debian:11` and `alpine:3` on GitHub (no login); both Linux files ran there (version, standard input and output, exit code, one HTTPS request).
+- **An older system was not tried.** Only images that `scripts/e2e.sh` downloads may be used. Both Linux files ran in `redis:7-alpine` and `postgres:17-bookworm` (run `51087452327`): version, standard input and output, exit code, one HTTPS request.
+- Against that rule: run `51081025648` had already pulled `debian:11` and `alpine:3` on GitHub (no login) before the correction arrived. Both Linux files passed there too.
 - The runners have Rust 1.100.1. The trial pins 1.97.0 with `rust-toolchain.toml` (`rustup toolchain install` reads it). Proposal: pin the same way, in `rust/rust-toolchain.toml`.
 
 ## Installs
@@ -32,15 +33,15 @@ Served by `registry.mjs`, about 30 lines of this trial, so no registry package w
 
 | Way | Linux x64 | Linux arm64 | macOS x64 | macOS arm64 |
 | --- | --- | --- | --- | --- |
-| `npm install -g` | ok | ok | ok | not run |
-| old agent line `node --disable-sigusr1 PATH/bin/ksproxy.js mcp` | ok | ok | ok | not run |
-| `npm install -g --ignore-scripts` | ok | ok | ok | not run |
-| `npx`, and with an empty cache | ok, note 1 | ok, note 1 | ok | not run |
-| `npx --ignore-scripts` | ok, note 1 | ok, note 1 | ok | not run |
-| `npm install -g --omit=optional` | installs and works, note 2 | same | same | not run |
-| `npx --omit=optional` | clear message, exit 1 | same | same | not run |
-| `npm install --omit=optional` in a project | clear message, exit 1 | same | same | not run |
-| platform package removed afterwards | clear message, exit 1 | same | same | not run |
+| `npm install -g` | ok | ok | ok | not tried |
+| old agent line `node --disable-sigusr1 PATH/bin/ksproxy.js mcp` | ok | ok | ok | not tried |
+| `npm install -g --ignore-scripts` | ok | ok | ok | not tried |
+| `npx`, and with an empty cache | ok, note 1 | ok, note 1 | ok | not tried |
+| `npx --ignore-scripts` | ok, note 1 | ok, note 1 | ok | not tried |
+| `npm install -g --omit=optional` | installs and works, note 2 | same | same | not tried |
+| `npx --omit=optional` | clear message, exit 1 | same | same | not tried |
+| `npm install --omit=optional` in a project | clear message, exit 1 | same | same | not tried |
+| platform package removed afterwards | clear message, exit 1 | same | same | not tried |
 
 "ok" means: version, exit code 7 passed on, lines echoed, SIGTERM ends the program. For the `npm install -g` ways also: the program is the very process that was started, so no `node` stays beside it.
 
@@ -59,11 +60,11 @@ Served by `registry.mjs`, about 30 lines of this trial, so no registry package w
 
 ## Found on the way
 
-1. **`ring` or `aws-lc-rs`.** `rustls` uses `aws-lc-rs` unless told otherwise. It did not link for Linux musl without a musl C compiler (`musl-tools`), which I did not install. The trial builds with `ring` and the normal `gcc`. `rustls` 0.23.49 marks `ring` as deprecated: no post-quantum key exchange. `aws-lc-rs` built on Intel macOS: 4,232,972 bytes (about 2 MB more), 210 s for the whole build.
+1. **`ring` or `aws-lc-rs`.** `rustls` uses `aws-lc-rs` unless told otherwise. It did not link for Linux musl without a musl C compiler (`musl-tools`), which I did not install. The trial builds with `ring` and the normal `gcc`. `rustls` 0.23.49 marks `ring` as deprecated: no post-quantum key exchange. `aws-lc-rs` built on Intel macOS: 4,232,972 bytes (about 2 MB more), 163 to 210 s for the whole build.
 2. **`ring` with `gcc` for musl** compiles C against the glibc headers. It linked and ran here, but a release build should use a musl compiler.
 3. **Signals come through from Node.** The launcher is started with `--disable-sigusr1`, so the program starts with SIGUSR1 blocked and SIGXFSZ ignored. The Rust program must reset both at its start, or the programs it starts may inherit them.
 4. **A program file that cannot run** (cut off, wrong machine) makes `process.execve` end Node with a stack trace (abort on Node 24, exit 1 on Node 26), without a ksproxy message.
-5. **Artifacts lose the run bit.** A file moved between jobs with upload and download needs `chmod 755` before it is packed. `pack.mjs` does it.
+5. **Artifacts may lose the run bit.** `upload-artifact` says it does not keep file modes, so `pack.mjs` sets `755` again. Not seen here: the job that downloads the files never ran.
 
 ## Packages beyond the plan's list
 
@@ -80,6 +81,8 @@ Served by `registry.mjs`, about 30 lines of this trial, so no registry package w
 4. **Licences of the crates.** MIT, Apache and BSD ask that their texts go with the program. Proposal: the release workflow writes them into each platform package and `.tar.gz` (for example with `cargo-about`, a build tool to be looked up and approved).
 5. **A broken program file.** Proposal: leave it; a package that npm verified is not cut off.
 
+6. **Apple silicon.** Proposal: before gate 0, run the failed jobs of run `51087452327` again at a quieter hour (one job, then "pack all four"). The release of 0.25.0 had the same wait.
+
 ## Not tried
 
-The release workflow itself (publish order, waiting for npm), `install.sh` with a Rust file, a real registry, macOS Gatekeeper on a file downloaded with a browser, older macOS versions, `yarn` 2 or later.
+Apple silicon (build, signature, installs). Packing the four real files together (only one real file with three stand-ins). An older Linux system. The release workflow itself (publish order, waiting for npm), `install.sh` with a Rust file, a real registry, macOS Gatekeeper on a file downloaded with a browser, older macOS versions, `yarn` 2 or later.
