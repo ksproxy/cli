@@ -384,3 +384,18 @@ fn what_cannot_be_run_or_made() {
     assert!(resolve_program("/bin/s\0h", &env).is_err());
     assert!(WorkFolder::new("/nonexistent").is_err());
 }
+
+// A program can leave a folder that its owner cannot read; root reads it anyway, so this says most as another user.
+#[tokio::test]
+async fn a_folder_that_cannot_be_read_is_removed_with_the_working_folder() {
+    let world = World::new("locked");
+    let outside = format!("{}/outside", world.base);
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let script = format!("mkdir -p a/b && echo x > a/b/f && ln -s {outside} a/link && chmod 000 a/b && chmod 500 a");
+    let out = call(&script).run(&world).await;
+    assert_eq!(out.exit_code, Some(0), "{}", out.stderr);
+    assert_eq!(world.left(), 0);
+    // A link is not followed.
+    assert_eq!(std::fs::metadata(&outside).unwrap().permissions().mode() & 0o777, 0o500);
+}
