@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-22
+
 ### Added
 
 - **One program file for each platform, without Node.js:** each release has `ksproxy-darwin-arm64`, `ksproxy-darwin-x64`, `ksproxy-linux-x64` and `ksproxy-linux-arm64` as `.tar.gz`, and `SHA256SUMS`. The file holds Node.js 26.15.1. The npm package stays, on Node.js 24 or later. See [docs/INSTALL.md](docs/INSTALL.md).
@@ -600,6 +602,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.25.0]: https://github.com/ksproxy/cli/releases/tag/v0.25.0
 [0.24.0]: https://github.com/ksproxy/cli/releases/tag/v0.24.0
 [0.23.0]: https://github.com/ksproxy/cli/releases/tag/v0.23.0
 [0.22.1]: https://github.com/ksproxy/cli/releases/tag/v0.22.1
