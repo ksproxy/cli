@@ -72,6 +72,7 @@ How to read the diagrams:
 - [src/portforward-cli.js](#srcportforward-clijs)
 - [src/reconnect-cli.js](#srcreconnect-clijs)
 - [src/review.js](#srcreviewjs)
+- [src/secret-file.js](#srcsecret-filejs)
 - [src/secret-command.js](#srcsecret-commandjs)
 - [src/secrets-cli.js](#srcsecrets-clijs)
 - [src/select.js](#srcselectjs)
