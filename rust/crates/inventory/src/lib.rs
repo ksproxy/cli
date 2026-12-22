@@ -2,3 +2,4 @@
 //! other projects keep from a command, who may change a file, and the picker.
 
 pub mod raw_inventory;
+pub mod select;

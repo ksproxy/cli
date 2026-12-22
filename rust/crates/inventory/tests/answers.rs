@@ -2,6 +2,7 @@
 
 use ksp_base::answers::{self, Thrown};
 use ksp_inventory::raw_inventory::{forward_items, places_of_forms, raw_items, repeated_key_problem};
+use ksp_inventory::select::{State, parse_number_selection, reduce_key};
 use serde_json::Value;
 
 fn text(value: &Value) -> Result<&str, Thrown> {
@@ -29,5 +30,32 @@ fn raw_inventory() {
     });
     answers::check("raw-inventory", "repeatedKeyProblem", |a| {
         Ok(repeated_key_problem(text(&a[0])?).map_or(Value::Null, Value::from))
+    });
+}
+
+#[test]
+fn select() {
+    answers::check("select", "parseNumberSelection", |a| {
+        let count = a[1].as_u64().ok_or("no count")?;
+        let picked = parse_number_selection(text(&a[0])?, usize::try_from(count).map_err(|_| "too many")?)?;
+        Ok(picked.into())
+    });
+    answers::check("select", "reduceKey", |a| {
+        let number = |v: &Value| v.as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or_default();
+        let given = &a[0];
+        let state = State {
+            cursor: number(&given["cursor"]),
+            selected: given["selected"].as_array().into_iter().flatten().map(number).collect(),
+            count: number(&given["count"]),
+            done: given["done"] == true,
+            cancelled: given["cancelled"] == true,
+        };
+        let next = reduce_key(&state, text(&a[1])?);
+        let mut out = given.clone();
+        out["cursor"] = next.cursor.into();
+        out["selected"] = next.selected.into();
+        out["done"] = next.done.into();
+        out["cancelled"] = next.cancelled.into();
+        Ok(out)
     });
 }
