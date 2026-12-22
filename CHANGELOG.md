@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-22
+
 ### Changed
 
 - `ksproxy start -i`: the box of `v view` opens in the middle of the screen, no longer over the first targets.
