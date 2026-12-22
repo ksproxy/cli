@@ -471,4 +471,24 @@ mod tests {
             start.elapsed()
         );
     }
+
+    // ".." taken as text: a folder that only the written path reaches.
+    #[test]
+    fn dots_are_also_read_as_text() {
+        let w = world("text", "st");
+        let proj = format!("{}/proj", w.base);
+        assert_eq!(reach(&proj, &w.env, false, "x/.//a/b/../c/../.."), None);
+        let deep = format!("{}/d/1/2/3/4/5/6/7/8/9", w.base);
+        std::fs::create_dir_all(&deep).unwrap();
+        let link = format!("{proj}/l");
+        symlink(&deep, &link).unwrap();
+        // The links lead to d/.../8, the written path to proj: only the latter has st beside it.
+        assert_eq!(reach(&proj, &w.env, false, "l/../../st/session"), Some(Reach::State));
+        let up = "/..".repeat(proj.matches('/').count() + 1);
+        assert_eq!(
+            reach(&proj, &w.env, false, &format!("{link}{up}/proc/meminfo")),
+            Some(Reach::System)
+        );
+        assert_eq!(Reach::System.as_str(), "system");
+    }
 }

@@ -551,4 +551,108 @@ mod tests {
             ("echo is gone".to_owned(), "echo is back")
         );
     }
+
+    #[tokio::test]
+    async fn the_stand_ins_say_as_little_as_they_can() {
+        let (env, mut ports) = (Env::default(), BTreeSet::new());
+        for kind in kinds().iter() {
+            let name = kind.tool().name;
+            assert_eq!(
+                (kind.definition()["name"].as_str(), kind.tool_bullet()),
+                (Some(name), name)
+            );
+            let target = object(json!({"name": "a"}));
+            let ctx = &mut ValidateCtx {
+                reviewers: &Object::new(),
+                seen_ports: &mut ports,
+            };
+            assert_eq!(kind.validate(&target, "a", ctx), Ok(target.clone()));
+            assert!(kind.sample().is_empty() && kind.opening_message(&target).is_empty());
+            let opened = Opened {
+                target: target.clone(),
+                ..Opened::default()
+            };
+            let ctx = RecordCtx {
+                env: &env,
+                selected: &[],
+                secret_files: &[],
+                reviewed: false,
+            };
+            assert_eq!(kind.record(&opened, &ctx), target);
+            assert_eq!(
+                (kind.down_message(&target, "gone", &opened), kind.back_message()),
+                ("gone".to_owned(), "")
+            );
+            assert!(kind.agent_section(&target).is_empty());
+            // What a log line shows of a call that is an object, also from a log that was edited.
+            for recorded in [
+                json!({}),
+                json!({"method": "GET", "path": "/x", "query": "a=1", "body": true}),
+            ] {
+                let text = kind.detail_text(&object(recorded));
+                assert_eq!(text.is_some(), kind.tool().detail == Detail::Object, "{name}");
+            }
+        }
+        for (key, recorded, shown) in [
+            (
+                "elasticsearch",
+                json!({"method": "GET", "path": "/x", "query": "a=1", "body": true}),
+                "GET /x?a=1 +body",
+            ),
+            ("mongodb", json!({"command": "find", "collection": "c"}), "find c"),
+            ("mongodb", json!({"command": "ping"}), "ping"),
+            ("mcp", json!({"tool": "t", "arguments": {"a": 1}}), "t {\"a\":1}"),
+        ] {
+            let list = kinds();
+            let kind = list.by_key(key).unwrap();
+            assert_eq!(kind.detail_text(&object(recorded)).as_deref(), Some(shown), "{key}");
+        }
+        let target = object(json!({"name": "say", "allow": "any"}));
+        assert!(
+            EchoKind
+                .agent_section(&target)
+                .ends_with("allowed commands: any command")
+        );
+        assert_eq!(
+            validate(json!({"name": "say", "allow": "any"})).unwrap()["allow"],
+            "any"
+        );
+    }
+
+    #[tokio::test]
+    async fn echo_opens_and_an_mcp_call_without_arguments_is_its_tool() {
+        let list = kinds();
+        let mcp = list.by_key("mcp").unwrap();
+        assert_eq!(mcp.detail_text(&object(json!({"tool": "t"}))).as_deref(), Some("t"));
+        assert_eq!(EchoKind.detail_text(&Object::new()), None);
+        let (env, say): (Env, crate::traits::Say) = (Env::default(), Arc::new(|_, _| {}));
+        let (ssh, files) = (StandInSsh::default(), StandInFiles::default());
+        let (_send, stop) = tokio::sync::watch::channel(false);
+        let ctx = OpenCtx {
+            env: &env,
+            session_dir: "/run/x",
+            secret_files: &[],
+            secret_files_problem: None,
+            prepared: None,
+            secrets: &env,
+            stop,
+            say,
+            ssh: &ssh,
+            files: &files,
+            tunnel: None,
+            login: None,
+            on_refused: None,
+            askpass: None,
+            missing_secrets: None,
+            reconnect: false,
+            extra_ca_bundle: None,
+            verbose: false,
+            in_screen: false,
+        };
+        let target = object(json!({"name": "say"}));
+        assert_eq!(
+            EchoKind.open(&target, ctx).await.map(|opened| opened.target),
+            Ok(target.clone())
+        );
+    }
 }

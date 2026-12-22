@@ -1032,4 +1032,17 @@ mod tests {
         assert_eq!(rule_shown(&kinds(), &entry, None).as_deref(), Some("allow[0]"));
         assert_eq!(plain_ascii("a b\u{3000}é~!"), "a\\u0020b\\u3000\\u00e9~!");
     }
+
+    #[test]
+    fn a_line_in_the_time_of_this_machine_and_the_rarer_forms() {
+        assert_eq!(clock(None), "--:--:--");
+        assert_eq!(clock(Some(&json!("2026-01-01T00:00:00Z"))).len(), 8);
+        let entry = object(&json!({"tool": "kubectl", "args": ["get", null, 1], "exitCode": 0, "from": "192.0.2.1"}));
+        let got = log_fields(&kinds(), &entry, FieldOptions::default()).unwrap();
+        assert_eq!(got.command, "from 192.0.2.1  get  1");
+        let entry = json!({"tool": "ssh_exec", "exitCode": 0, "from": "192.0.2.1"});
+        assert_eq!(line(entry, false).unwrap().command, "from 192.0.2.1");
+        assert_eq!(status_color("exit 2"), Some("33"));
+        assert_eq!(up_text(&object(&json!({"count": "2 rules"}))), "2 rules");
+    }
 }

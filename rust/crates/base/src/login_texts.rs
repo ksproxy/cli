@@ -109,4 +109,12 @@ mod tests {
         assert!(refused_by_server(&after_it_got_text(5, "P"), "P"));
         assert_eq!(key_alone_text("e", "m"), "e; the key alone was tried: m");
     }
+
+    #[test]
+    fn a_value_from_a_command_names_the_command() {
+        assert_eq!(
+            way_out_of("secret KEY", "command"),
+            "KEY came from its command in \"secrets\": change what the command gives and start again"
+        );
+    }
 }

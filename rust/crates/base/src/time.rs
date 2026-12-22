@@ -266,4 +266,18 @@ mod tests {
             assert_eq!(at(text), None, "{text}");
         }
     }
+
+    #[test]
+    fn what_is_no_time() {
+        for value in [
+            serde_json::json!([]),
+            serde_json::json!({}),
+            serde_json::json!("-000000-01-01"),
+            serde_json::json!("2026-01-01T00:00:00."),
+        ] {
+            assert_eq!(date_ms(&value), None, "{value}");
+        }
+        // Past what the C library can hold, the time of UTC.
+        assert_eq!(local(i64::MAX / 2).month, utc(i64::MAX / 2).month);
+    }
 }

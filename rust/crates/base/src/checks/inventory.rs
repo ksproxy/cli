@@ -654,4 +654,75 @@ mod tests {
             "w: tunnel: must be an object"
         );
     }
+
+    #[test]
+    fn a_review_that_is_wrong_is_refused() {
+        let reviewers = object(&json!({"r": {}})).unwrap().clone();
+        let rules = Allow::Rules(vec!["ls".into()]);
+        let check = |review: Value, allow: &Allow, programs: bool| {
+            let entry = object(&json!({"review": review})).unwrap().clone();
+            message(check_review(&entry, "e", &reviewers, allow, programs))
+        };
+        for (review, programs, text) in [
+            (json!(1), false, "e: review: must be an object"),
+            (
+                json!({"reviewer": "r", "policy": "p", "programs": ["ls"]}),
+                false,
+                "e: review.programs: is only for local targets",
+            ),
+            (
+                json!({"reviewer": "x", "policy": "p"}),
+                false,
+                "e: review.reviewer: must name an entry of \"reviewers\"",
+            ),
+            (
+                json!({"reviewer": "r", "policy": " "}),
+                false,
+                "e: review.policy: must be 1 to 1000 characters",
+            ),
+        ] {
+            assert_eq!(check(review, &rules, programs), text);
+        }
+        for programs in [
+            json!([]),
+            json!(["ls", "ls"]),
+            json!(["..."]),
+            json!(["-x"]),
+            json!([1]),
+        ] {
+            let got = check(
+                json!({"reviewer": "r", "policy": "p", "programs": programs}),
+                &rules,
+                true,
+            );
+            assert!(got.starts_with("e: review.programs: must be a list"), "{got}");
+        }
+        for accept in [json!([]), json!(["yes"]), json!(["sure", "sure"]), json!("sure")] {
+            let got = check(json!({"reviewer": "r", "policy": "p", "accept": accept}), &rules, false);
+            assert!(got.starts_with("e: review.accept: must be a list"), "{got}");
+        }
+        let any = check(json!({"reviewer": "r", "policy": "p"}), &Allow::Any, false);
+        assert_eq!(any, "e: review: has no effect with allow: \"any\"; remove one of them");
+        let entry =
+            object(&json!({"review": {"reviewer": "r", "policy": " p ", "accept": ["likely"], "programs": ["ls"]}}))
+                .unwrap()
+                .clone();
+        let got = check_review(&entry, "e", &reviewers, &rules, true).unwrap();
+        assert_eq!(
+            Value::from(got),
+            json!({"review": {"reviewer": "r", "policy": "p", "accept": ["likely"], "programs": ["ls"]}})
+        );
+        assert_eq!(
+            check_allow(object(&json!({"allow": "any"})).unwrap(), "e", true, false),
+            Ok(Allow::Any)
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_of_a_tunnel_is_refused() {
+        let tunnel = json!({"host": "bastion1", "port": 1});
+        assert!(message(check_tunnel(&tunnel, "e")).starts_with("e: tunnel: "));
+        let entry = object(&json!({"kubeconfig": "/k", "tunnel": tunnel})).unwrap().clone();
+        assert!(message(kube_connection(&entry, "e", &mut BTreeSet::new())).starts_with("e: tunnel: "));
+    }
 }
