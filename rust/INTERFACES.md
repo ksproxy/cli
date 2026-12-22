@@ -34,6 +34,7 @@ What a session that writes one part needs. It may change only its own crate and 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`.
 - `cargo check --workspace --all-targets --target aarch64-apple-darwin` (`rustup target add aarch64-apple-darwin`; no Mac is needed).
 - Author and committer are those of the last commit of `origin/main`, for merges too (`git config user.name` and `user.email` from `git log -1 origin/main`). No attribution line, no real host, login or name.
+- Recorded files hold no home folder, no path and no user name of your machine; the tests also run with another `HOME` and not as root.
 - After a push, send the main session the commit and end the turn, so that its messages are seen.
 
 ## Where the shared functions go
@@ -900,7 +901,7 @@ pub type Checked<T> = Result<T, InventoryError>;
 
 - **Recorded answers:** `answers::check("kinds.local.index", "default.decide", |args| ...)` (`check_marked` for a function with marked calls). The port gives the value of the JavaScript, compared as written text, so the order of the keys counts.
 - **A decision** of `Kind::decide`: compare `decided.to_json()`. Its order is that of `{ ...decision, argv, notReviewed }`; an allowed one has `trace` last, as ssh and local build it. A kind that spreads an allowed decision of the rules has `trace` before `argv` in a marked call: move it.
-- **A known difference** in an answer: a text "took longer than 400 ms" is made Node's with `answers::in_node_words`. A call that Node gives up on and Rust answers is named in the test, with what Rust gives (`allowlist::tests` does so). No other difference is changed in a test: it goes into `DIFFERENCES.md` or it is a fault.
+- **A known difference** in an answer: a text "took longer than 400 ms" is made Node's with `answers::in_node_words`. Use it on our own answer only, never on the recorded one: the other way round it would hide a wrong number. A call that Node gives up on and Rust answers is named in the test, with what Rust gives (`allowlist::tests` does so). No other difference is changed in a test: it goes into `DIFFERENCES.md` or it is a fault.
 - **A recorded call without `env`** used `process.env` of the recording: give `Env::default()`. Where the answer depends on a variable that is not recorded, write a test of your own.
 - **HOME** of the process cannot be changed in a test, and `~/` is read from it (`paths::home_dir`, as `os.homedir()`), not from the `Env` of a call: build what you expect from `paths::home_dir()`.
 - **An async function** of the trait: `#[tokio::test]` (`tokio` is a dependency of each part).
@@ -1007,7 +1008,7 @@ pub struct Trace {
 ## Not there yet
 
 - The engines that are not in yet: the HTTP client over a stream (`send`), `validateBaseUrl` (the package `url`), br and zstd replies.
-- **Waits for a package, with its final signature, so that it can be called now:** `rules_id::sha256` (and so the name of the tunnel's socket, the tool names of all-projects, `rules_id`) and `checks::check_service_url`. Each **fails** until then, and never gives a wrong value. A test that needs one is listed in `CASES.md` as "waits for the package".
+- **Waits for a package, with its final signature, so that it can be called now:** `rules_id::sha256` (and so the name of the tunnel's socket, the tool names of all-projects, the version id of rules) and `checks::check_service_url`. Each **fails** until then, and never gives a wrong value. A test that needs one is listed in `CASES.md` as "waits for the package".
 - Waiting for a package too: the certificates of `trust`, `plainHttpWarnings`, the findings of an address.
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
 - **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
@@ -1875,3 +1876,6 @@ The folders of the projects and the live sessions.
 - `paths::random_bytes(bytes: usize) -> io::Result<Vec<u8>>`: the random source of the system, for a key, a token or a name (`randomBytes`); `paths::random_hex` gives them as hex. No part writes its own.
 - `checks::check_service_url(value: &Value, at: &str) -> Checked<String>`: the `href` of a service URL; waits for the package `url`.
 - `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: waits for its package.
+
+- `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. **None until `sha256` has its package:** write no `rulesVersion` then, record no history, and never take two None for a match (rule-tester, rules-history compare a known id with it: no match).
+- `rules_id::rules_id_text(kind, allow, block) -> String`: what is hashed.
