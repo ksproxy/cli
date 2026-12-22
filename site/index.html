@@ -62,6 +62,8 @@ p, ul, ol { margin: 0 0 16px; }
 ul, ol { padding-left: 1.4rem; }
 li { margin-bottom: 8px; }
 li > .codeblock { margin-top: 8px; }
+.label { margin-bottom: 6px; }
+header pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 20px 0 0; padding: 0; list-style: none; }
 .links li { margin: 0; }
 code, pre { font-family: var(--mono); font-size: 0.9rem; }
@@ -126,10 +128,15 @@ footer li { margin: 0; }
   <div class="wrap">
     <h1>ksproxy</h1>
     <p class="lede">One place for every connection your AI agents use, and for every secret those connections need. Your servers, clusters, databases, queues, APIs and MCP servers sit behind one MCP server, and every call goes through an allowlist that refuses everything by default. The agent never holds a credential.</p>
+    <p class="label">Without Node.js:</p>
     <div class="codeblock has-copy">
       <pre tabindex="0"><code>curl -fsSL https://ksproxy.github.io/cli/install.sh | sh</code></pre>
     </div>
-    <p>One program file for macOS and Linux, without Node.js (from version 0.25.0). Or with Node.js 24 or later: <code>npm install -g @ksproxy/cli</code> (no npm dependencies). <a href="https://github.com/ksproxy/cli/blob/main/docs/INSTALL.md">Versions, requirements and updates</a>.</p>
+    <p class="label">With Node.js 24 or later:</p>
+    <div class="codeblock has-copy">
+      <pre tabindex="0"><code>npm install -g @ksproxy/cli</code></pre>
+    </div>
+    <p>macOS and Linux. <a href="https://github.com/ksproxy/cli/blob/main/docs/INSTALL.md">Install guide</a></p>
     <ul class="links">
       <li><a href="https://github.com/ksproxy/cli">GitHub</a></li>
       <li><a href="https://www.npmjs.com/package/@ksproxy/cli">npm</a></li>
