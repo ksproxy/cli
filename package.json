@@ -52,5 +52,8 @@
   "scripts": {
     "test": "node --import ./test/guard.js --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='bin/**' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 'test/*.test.js'",
     "test:plain": "node --import ./test/guard.js --test 'test/*.test.js'"
+  },
+  "dependencies": {
+    "mysql2": "3.26.5"
   }
 }
