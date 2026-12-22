@@ -67,3 +67,13 @@ The JavaScript cases that go through the local kind (`decide`, `callTool`, `scru
 | file-roots | a folder that cannot be listed | `a_folder_that_cannot_be_listed_is_neither` (not run as root) |
 | file-roots | secret-looking names, their order among the checks | `a_secret_looking_name_below_the_root_or_in_a_folder_that_is_sent_is_refused` |
 | file-roots | the parts as given and the real parts, the deepest root | `the_parts_as_given_and_the_real_parts_are_both_tested` |
+
+## doctor (the verdicts; the checks of the kinds that use them belong to their parts)
+
+| JavaScript | Test | Rust |
+| --- | --- | --- |
+| doctor-hooks-services | shown, hiddenOf | answers, `doctor::tests::a_detail_hides_the_secrets_has_no_control_character_and_is_short` |
+| doctor-hooks-services | the http check: the status, the fixed reason, a time-out and Ctrl-C | `doctor::tests::an_http_check_says_the_status_and_no_more` |
+| doctor-hooks-services | the client checks: a short reason, never the text of the program | `doctor::tests::a_client_check_says_what_went_wrong_without_the_text_of_the_program`, `the_reason_of_a_failure_text_is_the_login_then_a_refusal_then_any_other` |
+| doctor-hooks-services | the redis check | `doctor::tests::a_redis_check_wants_pong` |
+| http-engine | hideSecrets replaces every value | `http::hide::tests` (answers and three tests) |
