@@ -170,3 +170,12 @@ The cases that need the request itself wait for `send`.
 | Where | Why |
 | --- | --- |
 | `local_folder::crosses_pseudo_fs`, a link that cannot be read | `lstat` said it is a link and `readlink` then failed: only a change between the two calls gives that |
+
+## string_target (test/redis-uri-env.test.js, sql-uri-env.test.js, sql-user-env.test.js)
+
+The cases through the redis and SQL kinds belong to those parts. `withTarget` waits for the type of an opened target (`traits.rs`).
+
+| JavaScript | Test | Rust (`string_target::tests::`) |
+| --- | --- | --- |
+| redis-uri-env, sql-uri-env, sql-user-env | the rules of an entry with uriEnv | `the_string_names_the_server_and_each_part_has_a_variable_of_its_own`, `an_entry_with_uri_env_is_taken_and_says_whether_it_names_tls`, `the_logins_that_a_kind_names_are_the_ones_that_need_a_password` |
+| (kinds) | hiddenEntries | `the_texts_of_a_string_are_hidden_under_names_that_are_no_variable` |
