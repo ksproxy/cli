@@ -369,3 +369,74 @@ async fn a_call_or_doctor_that_is_dropped_half_way_ends_its_client_and_removes_i
     let extras = json!({ "programs": { "topics": slow } });
     common::drop_half_way(doctor(&world, extras, &target, false), &pid_file, &work).await;
 }
+
+async fn perform_within(
+    world: &World,
+    target: &Object,
+    time_limit: Duration,
+    stop: watch::Receiver<bool>,
+) -> Performed {
+    let mut decided: Decided = Decision::Allowed {
+        rule: "r".into(),
+        trace: None,
+    }
+    .into();
+    decided.argv = Some(vec!["topics".into(), "--describe".into()]);
+    let (secrets, opened, input) = (Env::new(), Opened::default(), Value::Null);
+    let ctx = CallCtx {
+        env: &world.env,
+        secrets: &secrets,
+        time_limit,
+        max_bytes: 262_144,
+        stop,
+        input: &input,
+        opened: &opened,
+    };
+    KafkaKind::default().perform(target, &decided, ctx).await.unwrap()
+}
+
+/// A target whose `topics` client is the script.
+fn with_client(world: &World, script: &str) -> Object {
+    let client = world.scratch.file("client", script, 0o755);
+    let mut target = record(world);
+    target.insert("programs".into(), json!({ "topics": client }));
+    target
+}
+
+/// The time limit of the call and a stop that comes while the client runs both end it, and soon.
+#[tokio::test]
+async fn the_limit_of_the_call_and_a_later_stop_end_the_client_at_once() {
+    let world = world("kafka-times");
+    let target = with_client(&world, "#!/bin/sh\nexec /bin/sleep 60\n");
+    let started = std::time::Instant::now();
+    let (_send, stop) = watch::channel(false);
+    assert!(
+        perform_within(&world, &target, Duration::from_millis(300), stop)
+            .await
+            .timed_out
+    );
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    let (send, stop) = watch::channel(false);
+    let started = std::time::Instant::now();
+    let later = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        send.send(true).unwrap();
+    };
+    let (got, ()) = tokio::join!(perform_within(&world, &target, Duration::from_secs(60), stop), later);
+    assert!(got.timed_out);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+}
+
+#[cfg(target_os = "linux")] // setsid(1)
+#[tokio::test]
+async fn an_answer_that_ends_before_the_output_does_is_cut_off_and_home_is_that_of_ksproxy() {
+    let mut world = world("kafka-cut");
+    world.env.insert("HOME".into(), "/home-of-ksproxy".into());
+    let target = with_client(&world, "#!/bin/sh\necho \"$HOME\"\nsetsid /bin/sleep 3 &\n");
+    let (_send, stop) = watch::channel(false);
+    let got = perform_within(&world, &target, Duration::from_secs(10), stop).await;
+    assert_eq!(
+        (got.exit_code, got.stdout.as_str(), got.cut_off),
+        (Some(0), "/home-of-ksproxy\n", true)
+    );
+}

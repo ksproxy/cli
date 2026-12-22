@@ -332,8 +332,10 @@ async fn the_time_limit_and_the_stop_end_the_call() {
         time_limit: Duration::from_millis(300),
         ..call(&secrets)
     };
+    let started = std::time::Instant::now();
     let got = perform(&target, &allowed, "BLPOP q 0", how).await.unwrap();
     assert_eq!((got.exit_code, got.timed_out, got.stdout.as_str()), (None, true, ""));
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
     assert_eq!(server.taken().pop().unwrap(), ["BLPOP", "q", "0"]);
     // The connection is closed, so the server frees the blocked client.
     for _ in 0..200 {
@@ -789,4 +791,27 @@ fn a_bracket_that_names_no_group_stays_in_the_words_of_a_pattern() {
     // A group whose name is no name is not a plain group, so it is not sure how a match of it begins.
     let case = ksp_data::redis::words::regex_rule_case;
     assert!(case("regex((?<ok>get))") && !case("regex((?<1>get))") && !case("regex((?<=get)x)"));
+}
+
+/// A stop that comes while the server is waited for ends the call, and soon.
+#[tokio::test]
+async fn a_later_stop_ends_a_call_that_waits() {
+    let server = server(silent).await;
+    let secrets = secrets();
+    let target = local(server.port, json!({ "db": 0 }));
+    let (stopper, stop) = watch::channel(false);
+    let started = std::time::Instant::now();
+    let how = Call {
+        stop,
+        time_limit: Duration::from_secs(60),
+        ..call(&secrets)
+    };
+    let later = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        stopper.send(true).unwrap();
+    };
+    let allowed = by_rule("GET *");
+    let (got, ()) = tokio::join!(perform(&target, &allowed, "GET k", how), later);
+    assert!(got.unwrap().timed_out);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
 }

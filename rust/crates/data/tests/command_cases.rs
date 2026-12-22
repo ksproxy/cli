@@ -63,7 +63,17 @@ fn how() -> How {
 }
 
 async fn perform(world: &World, target: &Object, words: &[&str], how: How) -> Result<Performed, String> {
-    let secrets: Env = [(SECRET_VAR.to_owned(), SECRET.to_owned())].into_iter().collect();
+    perform_with(world, target, words, how, SECRET).await
+}
+
+async fn perform_with(
+    world: &World,
+    target: &Object,
+    words: &[&str],
+    how: How,
+    secret: &str,
+) -> Result<Performed, String> {
+    let secrets: Env = [(SECRET_VAR.to_owned(), secret.to_owned())].into_iter().collect();
     let opened = Opened {
         target: object(&json!({ "plainEnv": { "MODE": "plain", "MISSING": "stale" } })),
         ..Opened::default()
@@ -324,4 +334,97 @@ async fn a_call_that_is_dropped_half_way_ends_its_program_and_removes_its_folder
     target.insert("program".into(), slow.into());
     let call = perform(&world, &target, &["usage"], how());
     common::drop_half_way(call, &pid_file, &world.scratch.at("st/run")).await;
+}
+
+/// Node starts nothing with such a value; the value is never shown.
+#[tokio::test]
+async fn a_secret_with_a_byte_0_starts_nothing_and_is_not_shown() {
+    let world = world("command-nul");
+    let marker = world.scratch.at("ran");
+    let program = world
+        .scratch
+        .file("mark", &format!("#!/bin/sh\necho x > {marker}\n"), 0o755);
+    let mut target = record(&world);
+    target.insert("program".into(), program.into());
+    let got = perform_with(&world, &target, &["usage"], how(), "tok\u{0}en-unmistakable")
+        .await
+        .unwrap();
+    assert_eq!((got.exit_code, got.stdout.as_str()), (None, ""));
+    assert_eq!(
+        got.stderr,
+        "could not start the program: a variable of the program holds a byte 0"
+    );
+    assert!(!std::path::Path::new(&marker).exists(), "nothing ran");
+}
+
+/// The time limit of the call and a stop that comes while the program runs both end it, and soon.
+#[tokio::test]
+async fn the_limit_of_the_call_and_a_later_stop_end_the_program_at_once() {
+    let world = world("command-times");
+    let target = record(&world);
+    let started = std::time::Instant::now();
+    let short = How {
+        time_limit: Duration::from_millis(300),
+        ..how()
+    };
+    assert!(perform(&world, &target, &["sleep"], short).await.unwrap().timed_out);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    let (send, stop) = watch::channel(false);
+    let started = std::time::Instant::now();
+    let long = How {
+        time_limit: Duration::from_secs(60),
+        stop,
+        ..how()
+    };
+    let later = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        send.send(true).unwrap();
+    };
+    let (got, ()) = tokio::join!(perform(&world, &target, &["sleep"], long), later);
+    assert!(got.unwrap().timed_out);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+}
+
+/// Output that is still open when the program has ended is said to be cut off.
+#[cfg(target_os = "linux")] // setsid(1)
+#[tokio::test]
+async fn an_answer_that_ends_before_the_output_does_is_cut_off() {
+    let world = world("command-cut");
+    let program = world
+        .scratch
+        .file("leave", "#!/bin/sh\necho out\nsetsid /bin/sleep 3 &\n", 0o755);
+    let mut target = record(&world);
+    target.insert("program".into(), program.into());
+    let got = perform(&world, &target, &["usage"], how()).await.unwrap();
+    assert_eq!(
+        (got.exit_code, got.stdout.as_str(), got.cut_off),
+        (Some(0), "out\n", true)
+    );
+}
+
+#[tokio::test]
+async fn home_is_that_of_ksproxy_and_a_secret_wins_over_a_plain_value_of_its_name() {
+    let mut world = world("command-home");
+    world.env.insert("HOME".into(), "/home-of-ksproxy".into());
+    let mut target = record(&world);
+    target.insert("env".into(), json!({ "MODE": SECRET_VAR }));
+    let got = perform(&world, &target, &["usage"], how()).await.unwrap();
+    let lines: Vec<&str> = got.stdout.lines().collect();
+    assert!(lines.contains(&"HOME=/home-of-ksproxy"), "{}", got.stdout);
+    assert!(lines.contains(&format!("MODE={SECRET}").as_str()) && !lines.contains(&"MODE=plain"));
+}
+
+#[test]
+fn a_lookaround_inside_a_class_is_none() {
+    let entry = |rule: &str| {
+        let mut seen_ports = BTreeSet::new();
+        let mut ctx = ValidateCtx {
+            reviewers: &Object::new(),
+            seen_ports: &mut seen_ports,
+        };
+        let entry = object(&json!({ "name": "c", "program": "cat", "allow": [rule] }));
+        CommandKind.validate(&entry, "command \"c\"", &mut ctx).map_err(|e| e.0)
+    };
+    assert!(entry("regex([x(?=a)])").is_ok() && entry(r"regex(x\(?=a)").is_ok());
+    assert!(entry("regex([a]x(?=a))").unwrap_err().contains("lookaround"));
 }

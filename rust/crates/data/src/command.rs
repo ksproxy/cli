@@ -626,6 +626,14 @@ async fn run(target: &Object, decided: &Decided, ctx: CallCtx<'_>) -> Result<Per
         .ok_or("the target has no arguments")?;
     let args: Vec<String> = args.iter().map(js::to_text).collect();
     let child = child_env(target, ctx.opened, ctx.secrets);
+    // A program cannot be given such a value, and would start without the variable: Node starts nothing then. The text
+    // never holds the value, which may be a secret.
+    if child.values().any(|value| value.contains('\0')) {
+        return Ok(Performed {
+            stderr: "could not start the program: a variable of the program holds a byte 0".to_owned(),
+            ..Performed::default()
+        });
+    }
     let words = decided.argv.clone().unwrap_or_default();
     let output = run_client(Client {
         program,
