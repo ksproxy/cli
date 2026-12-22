@@ -25,3 +25,6 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/json-depth.test.js | all | `shared::too_deep_counts_every_object_and_array`, `shared::too_deep_does_not_recurse`; a cycle cannot be written in Rust |
 | test/escaped-forms.test.js | jsonForms, jsonBodyForms | `shared::json_forms_answer_as_node`, `shared::json_forms_only_where_they_differ`; the tests of the kinds are for their parts |
 | test/secret-like.test.js | echoForms | `shared::echo_forms_gives_the_token_the_key_and_the_encodings`; secretLike and the others are of `secret-sources`, not of this file |
+| test/server-change.test.js | serverAddressOf: the address, its host lower-cased | `server_change::a_host_is_written_as_node_writes_it` (a table of Node's URL) |
+| test/server-change.test.js | serverAddressOf: null without uriEnv | `server_change::an_address_is_kept_only_for_a_string_of_postgres_mysql_and_redis` |
+| test/server-change.test.js | serverMoved | `server_change::server_moved_answers_as_node` |
