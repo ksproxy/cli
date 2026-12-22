@@ -2,8 +2,6 @@
 //! about a route as it may be shown. An entry is a way to one service; the entries, their routes and their new clusters
 //! are kept beside the targets, never in them: no listing of the inventory carries one, and no agent gets one.
 
-#![allow(dead_code)] // until inventory.rs calls it
-
 use ksp_base::checks::{
     CLUSTER_HOST, Checked, InventoryError, KUBE_CONNECTION_KEYS, SSH_CONNECTION_KEYS, absolute_path, check_common,
     check_keys, check_kubeconfig_path, check_port, check_to, known_hosts_files, kube_connection, ssh_connection,

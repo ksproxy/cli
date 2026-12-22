@@ -45,36 +45,199 @@ Tests named alone are in `src/select/tests.rs`; `terminal::` is `tests/terminal.
 | JavaScript | Test | Rust |
 | --- | --- | --- |
 | recorded | hideRoute, routeSaid, clusterTo, clusterHost | `answers::portforward`, `random::texts_answer_as_node` |
-| test/portforward-inventory.test.js | an inventory without the section is the same as before: no key, no forward, no warning | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | the four forms of an entry: an ssh target, a new server, a kubernetes target, a new cluster | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | the files of a new cluster: its kubeconfig, the key file and the known hosts files of its tunnel | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | postgres through an entry over ssh: the same target as one with host, port and the tunnel, and the route of the entry | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | a target through an entry that goes through an ssh target: the connection of that target, with its jumps | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | mysql and redis take host and port from "to" too, also an IPv6 address; two targets may use one entry | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | http, elasticsearch and rabbitmq keep their address, which must be the one of "to", in any letter case | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | mongodb: its address is in a secret, so it is compared when the connection is made | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | postgres, mysql and redis with uriEnv: the string names the server, so it is compared with "to" when the connection is made | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | host or port beside uriEnv and a portforward is refused with the text of uriEnv | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | the kinds that take no portforward say so, whatever else the entry holds | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | every refusal of the field in a target, with its exact text | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | "portforwards" inside "targets" is refused with a text of its own | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | a target through a cluster: host and port from "to", and a route with the place of the entry | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | forwardWarnings: an entry without localPort that no target uses, in the order of the section | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | the functions of the kept entries refuse an object that validateInventory did not give | not yet: comes with `inventory` |
-| test/portforward-inventory.test.js | the section: where it stands, its keys and its lists | `portforward::tests::the_section_its_keys_and_its_lists`; the list "portforward" at the top: comes with `inventory` |
+| test/portforward-inventory.test.js | an inventory without the section is the same as before: no key, no forward, no warning | `replay` (8 inventories) |
+| test/portforward-inventory.test.js | the four forms of an entry: an ssh target, a new server, a kubernetes target, a new cluster | `replay` (2 inventories) |
+| test/portforward-inventory.test.js | the files of a new cluster: its kubeconfig, the key file and the known hosts files of its tunnel | `replay` (2 inventories) |
+| test/portforward-inventory.test.js | postgres through an entry over ssh: the same target as one with host, port and the tunnel, and the route of the entry | `replay` (4 inventories) |
+| test/portforward-inventory.test.js | a target through an entry that goes through an ssh target: the connection of that target, with its jumps | `replay` (8 inventories) |
+| test/portforward-inventory.test.js | mysql and redis take host and port from "to" too, also an IPv6 address; two targets may use one entry | `replay` (2 inventories) |
+| test/portforward-inventory.test.js | http, elasticsearch and rabbitmq keep their address, which must be the one of "to", in any letter case | `replay` (12 inventories) |
+| test/portforward-inventory.test.js | mongodb: its address is in a secret, so it is compared when the connection is made | `replay` (2 inventories) |
+| test/portforward-inventory.test.js | postgres, mysql and redis with uriEnv: the string names the server, so it is compared with "to" when the connection is made | `replay` (8 inventories) |
+| test/portforward-inventory.test.js | host or port beside uriEnv and a portforward is refused with the text of uriEnv | `replay` (4 inventories) |
+| test/portforward-inventory.test.js | the kinds that take no portforward say so, whatever else the entry holds | `replay` (14 inventories) |
+| test/portforward-inventory.test.js | every refusal of the field in a target, with its exact text | `replay` (16 inventories) |
+| test/portforward-inventory.test.js | "portforwards" inside "targets" is refused with a text of its own | `replay` (6 inventories) |
+| test/portforward-inventory.test.js | a target through a cluster: host and port from "to", and a route with the place of the entry | `replay` (2 inventories) |
+| test/portforward-inventory.test.js | forwardWarnings: an entry without localPort that no target uses, in the order of the section | `replay` (2 inventories) |
+| test/portforward-inventory.test.js | the functions of the kept entries refuse an object that validateInventory did not give | `replay` (2 inventories) |
+| test/portforward-inventory.test.js | the section: where it stands, its keys and its lists | `portforward::tests::the_section_its_keys_and_its_lists`, `replay` (12 inventories) |
 | test/portforward-inventory.test.js | every refusal of an entry, with its exact text | `portforward::tests::every_refusal_of_an_entry` |
 | test/portforward-inventory.test.js | one way of exactly two: an existing target or a new server or cluster, never both and never neither | `portforward::tests::one_way_of_exactly_two` |
 | test/portforward-inventory.test.js | the fields of an agent are refused, not ignored, each with its own text | `portforward::tests::the_fields_of_an_agent_are_refused_each_with_its_own_text` |
 | test/portforward-inventory.test.js | one set of names: the entries of both lists and the targets of every kind | `portforward::tests::one_set_of_names` |
-| test/portforward-inventory.test.js | the ports: localPort and the tunnel of a new cluster share one set with the ports of the targets | `portforward::tests::local_ports_and_tunnel_ports_share_one_set_with_the_targets`; the refusal of a target after the section: comes with `inventory` |
+| test/portforward-inventory.test.js | the ports: localPort and the tunnel of a new cluster share one set with the ports of the targets | `portforward::tests::local_ports_and_tunnel_ports_share_one_set_with_the_targets`, `replay` (20 inventories) |
 | test/portforward-inventory.test.js | two new entries with the same kubeconfig share one cluster, named after the first, with the same tunnel | `portforward::tests::two_new_entries_with_the_same_kubeconfig_share_one_cluster` |
 | test/portforward-inventory.test.js | a new cluster with the kubeconfig of a kubernetes target of the file is refused: write "target" | `portforward::tests::a_new_cluster_with_the_kubeconfig_of_a_target_is_refused` |
-| test/portforward-inventory.test.js | the same-server rule: new servers, targets that an entry uses, and tunnels share one connection per first server | `portforward::tests::the_same_server_rule`; a tunnel of a target after them: comes with `inventory` |
+| test/portforward-inventory.test.js | the same-server rule: new servers, targets that an entry uses, and tunnels share one connection per first server | `portforward::tests::the_same_server_rule`, `replay` (18 inventories) |
 | test/portforward-inventory.test.js | "to" through a cluster: a service or a pod by the name it has in the cluster, and every refusal | `portforward::tests::to_through_a_cluster`, `answers::portforward` |
 | test/portforward-texts.test.js | hideRoute hides hosts, addresses, paths and the word after one that names a place; plain words and the fixed reasons stay | `portforward::tests::hide_route_hides_hosts_addresses_and_paths`; the reasons of a stream are of the part kube: the node rust-node-kinds |
 | test/portforward-texts.test.js | routeSaid hides only for the route of a port forward; the texts of start name the port forward, never its server | `portforward::tests::route_said_hides_only_for_the_route_of_a_port_forward`; the texts of start are of the part start: the node rust-node-app |
 | test/portforward-texts.test.js | hideRoute keeps the text of a missing secret or variable whole, also behind the heads of a route | `portforward::tests::hide_route_hides_hosts_addresses_and_paths` |
 | test/portforward-connection.test.js | every key of a target of each kind is a connection field that both take, a field of both, or a field of the agent | needs the keys of the real kinds: the node rust-node-kinds |
-| test/portforward-connection.test.js | ssh: each connection field gives the same value and the same message in a target and in a new server | needs the real kinds ssh and kubernetes: the node rust-node-kinds |
-| test/portforward-connection.test.js | ssh: passwordEnv with a StrictHostKeyChecking that would give the password to any server is refused the same in both | needs the real kinds ssh and kubernetes: the node rust-node-kinds |
-| test/portforward-connection.test.js | kubernetes: each connection field gives the same value and the same message in a target and in a new cluster | needs the real kinds ssh and kubernetes: the node rust-node-kinds |
+| test/portforward-connection.test.js | ssh: each connection field gives the same value and the same message in a target and in a new server | `replay` (72 inventories) |
+| test/portforward-connection.test.js | ssh: passwordEnv with a StrictHostKeyChecking that would give the password to any server is refused the same in both | `replay` (6 inventories) |
+| test/portforward-connection.test.js | kubernetes: each connection field gives the same value and the same message in a target and in a new cluster | `replay` (44 inventories) |
+
+## inventory
+
+`replay` is `tests/replay.rs`: each inventory that the JavaScript tests give (`tests/cases/record.sh`, written down with the name of the test), with what Node answers for every function of the inventory and of its port forwards, text for text; the kinds are stand-ins that give back what the kinds of Node answered, and a call that is not written down fails. So a rule that a kind has is checked here only as far as the inventory hands the entry to it; the rule itself is a test of the kind (the node rust-node-kinds). A reviewer's address is answered as Node answered it (`check_service_url` waits for the package `url`).
+
+Beside the tests: 220,000 inventories with one random change (`tests/cases/mutate.mjs`), of which 1,200 are kept and run.
+
+| JavaScript | Test | Rust |
+| --- | --- | --- |
+| recorded | sampleInventory | `replay::the_sample_of_init_is_that_of_node` |
+| test/inventory.test.js | sample inventory is valid and normalised | `replay` (1 inventories) |
+| test/inventory.test.js | defaults: allow, description, manifestRoots, tunnel | `replay` (1 inventories) |
+| test/inventory.test.js | allow "any" is preserved | `replay` (1 inventories) |
+| test/inventory.test.js | empty and ssh-only inventories | `replay` (2 inventories) |
+| test/inventory.test.js | top level must be an object | `replay` (1 inventories) |
+| test/inventory.test.js | unknown keys are errors | `replay` (3 inventories) |
+| test/inventory.test.js | name rules | `replay` (4 inventories) |
+| test/inventory.test.js | the same name under two kinds is refused, and two different names are accepted | `replay` (2 inventories) |
+| test/inventory.test.js | host rules | `replay` (3 inventories) |
+| test/inventory.test.js | port rules | `replay` (6 inventories) |
+| test/inventory.test.js | tunnel.remote rule | `replay` (1 inventories) |
+| test/inventory.test.js | allow rules | `replay` (4 inventories) |
+| test/inventory.test.js | kubeconfig must be absolute | `replay` (2 inventories) |
+| test/inventory.test.js | errors name the kind and entry | `replay` (2 inventories) |
+| test/inventory.test.js | loadInventory | `replay` (3 inventories), `inventory::tests::only_a_regular_file_of_at_most_4_mib_is_read` |
+| test/inventory.test.js | tunnel.remote port must be 1 to 65535 | `replay` (4 inventories) |
+| test/inventory.test.js | loadInventory says the line and column of the mistake, and nothing else, when the place is known | `replay` (1 inventories), `inventory::tests::a_text_that_is_no_json_gives_the_place_and_nothing_of_the_file` |
+| test/inventory.test.js | loadInventory says no place when the scan finds none | `replay` (2 inventories), `inventory::tests::a_text_that_is_no_json_gives_the_place_and_nothing_of_the_file` |
+| test/inventory.test.js | loadInventory never shows text of the file next to the mistake, not even 3 characters of a secret | `replay` (6 inventories), `inventory::tests::a_text_that_is_no_json_gives_the_place_and_nothing_of_the_file` |
+| test/inventory.test.js | one name under two kinds that have a flag is refused, and the first holder is named | `replay` (2 inventories) |
+| test/inventory.test.js | one name under two kinds, one of them a kind that has no flag, is refused | `replay` (2 inventories) |
+| test/inventory.test.js | one name under three kinds names the first holder, in the order of the kinds | `replay` (2 inventories) |
+| test/inventory.test.js | two targets of one kind with one name give the text without a holder | `replay` (1 inventories) |
+| test/inventory.test.js | different names under different kinds are accepted, and so is a reviewer name that is a target name | `replay` (2 inventories) |
+| test/inventory.test.js | the same name in the default inventory and in a project file, and in two project files, loads | `replay` (1 inventories) |
+| test/inventory-extra.test.js | an ssh or kubernetes section that is not an array is rejected by name | `replay` (2 inventories) |
+| test/inventory-extra.test.js | an entry that is not an object is rejected with its position | `replay` (2 inventories) |
+| test/inventory-extra.test.js | a description that is not a string is rejected | `replay` (1 inventories) |
+| test/inventory-extra.test.js | a kubeconfig that is missing, empty or not a string is rejected | `replay` (3 inventories) |
+| test/inventory-extra.test.js | a tunnel that is not an object is rejected | `replay` (2 inventories) |
+| test/inventory-extra.test.js | a tunnel remote that is missing or not a string is rejected as host:port | `replay` (4 inventories) |
+| test/inventory-extra.test.js | manifestRoots must be an array of absolute paths | `replay` (2 inventories) |
+| test/inventory-extra.test.js | loadInventory reads only a regular file of at most 4 MiB: a named pipe, the pipe of a process substitution or a device is refused at once | `inventory::tests::only_a_regular_file_of_at_most_4_mib_is_read`; a `/dev/fd` pipe is `ksp_base::trust` |
+| test/inventory-extra.test.js | a valid tunnel and manifest roots are kept | `replay` (1 inventories) |
+| test/inventory-extra.test.js | loadInventory reports a path that exists but cannot be read as a file | `inventory::tests::only_a_regular_file_of_at_most_4_mib_is_read` |
+| test/inventory-secrets.test.js | without the key secrets, inventory.secrets is an empty object | `replay` (2 inventories) |
+| test/inventory-secrets.test.js | a command for a variable that a target or a reviewer uses is kept | `replay` (3 inventories) |
+| test/inventory-secrets.test.js | the kept command is a copy, not the raw list | `replay` (1 inventories) |
+| test/inventory-secrets.test.js | secrets must be an object | `replay` (3 inventories) |
+| test/inventory-secrets.test.js | a key must be a variable name, and is never repeated | `replay` (2 inventories) |
+| test/inventory-secrets.test.js | a key that the session needs is refused | `replay` (1 inventories) |
+| test/inventory-secrets.test.js | an entry must be an object with only command | `replay` (3 inventories) |
+| test/inventory-secrets.test.js | a command must be 1 to 32 non-empty strings | `replay` (9 inventories) |
+| test/inventory-secrets.test.js | the program is a name on PATH or an absolute path | `replay` (3 inventories) |
+| test/inventory-secrets.test.js | a name that no target or reviewer uses is refused | `replay` (1 inventories) |
+| test/inventory-secrets.test.js | credentialVariables lists the reviewer keys, then the variables of the kinds | `replay` (2 inventories) |
+| test/inventory-targets.test.js | the sample of every kind gives the same inventory in both forms | `replay` (28 inventories) |
+| test/inventory-targets.test.js | a file with every kind and all the settings gives the same inventory in both forms, its routes and their files too | `replay` (6 inventories) |
+| test/inventory-targets.test.js | the order of the keys in the file plays no part, and the file that was read is not changed | `replay` (2 inventories) |
+| test/inventory-targets.test.js | a mistake in an entry or in a setting has the same text in both forms | `replay` (14 inventories) |
+| test/inventory-targets.test.js | every refusal about "targets", word for word | `replay` (142 inventories) |
+| test/inventory-targets.test.js | a file with several mistakes is refused for the first of them in a fixed order | `replay` (17 inventories) |
+| test/inventory-targets.test.js | odd JSON: rawItems gives the items of its places and never throws, and validateInventory refuses it clearly | `replay` (30 inventories) |
+| test/inventory-targets.test.js | for a valid file both ways of rawItems give the same items: every way those of the targets, and the first those of the port forwards too | `replay` (6 inventories) |
+| test/inventory-targets.test.js | a file with a key twice at the top level or in "targets" is refused with the key and its place, in both forms | `replay` (65 inventories) |
+| test/inventory-targets.test.js | the samples and the examples of the pages have no key twice | `replay` (33 inventories) |
+| test/inventory-targets.test.js | every file that another project names is kept from local targets: older form, new form, and a file that mixes them | `replay` (4 inventories) |
+| test/inventory-targets.test.js | ksproxy check refuses a local folder that holds one file that another project names, each file alone, in each form | `replay` (45 inventories) |
+| test/inventory-targets.test.js | the files and the ports of a project that misspells "targets" are kept all the same | `replay` (1 inventories) |
+| test/inventory-targets.test.js | another project whose file has a key twice lets no local target open, in both forms, and the refusal says why | `replay` (1 inventories) |
+| test/inventory-targets.test.js | another project whose file has a key twice: no cluster opens, its variables are not named, and the files after it are still read | not yet: comes with `projects` |
+| test/inventory-targets.test.js | start skips and doctor fails a local target whose folder holds a file named under "targets" of another project | not yet: comes with `projects` |
+| test/inventory-targets.test.js | the ports that another project names count as used in the new form and in a file that mixes the forms | `replay` (1 inventories) |
+| test/inventory-targets.test.js | everyCredential names the variables of another project in both forms; a file that is not valid names none, as before | not yet: comes with `projects` |
+| test/inventory-targets.test.js | everyCredential names the variables of a project whose rule has a group with the flag i, on every Node.js | not yet: comes with `projects` |
+| test/inventory-targets.test.js | a command of "secrets" gets no credential variable of another project whose file has the new form | not yet: comes with `projects` |
+| test/inventory-targets.test.js | the page reads a valid file in the new form as one in the older form, and the entries of a file that is not valid in each form | the page is of the part web: the node rust-node-app |
+| test/inventory-targets.test.js | the page says why a file with a key twice is refused and shows the entries that are left of it, and none of another object than "targets" | the page is of the part web: the node rust-node-app |
+| test/inventory-targets.test.js | ksproxy init writes the kinds under "targets", and check, list, start and doctor work on that file | `replay` (2 inventories) |
+| test/jumps-inventory.test.js | a target without jumps has no jumps key | `replay` (1 inventories) |
+| test/jumps-inventory.test.js | one jump is kept, and extra spaces are normalised | `replay` (1 inventories) |
+| test/jumps-inventory.test.js | several jumps with every supported option are kept in order | `replay` (1 inventories) |
+| test/jumps-inventory.test.js | every error names the entry and the field | `replay` (6 inventories) |
+| test/jumps-inventory.test.js | an entry that is not a plain command is refused with the tokenizer message | `replay` (3 inventories) |
+| test/jumps-inventory.test.js | an entry must start with ssh | `replay` (2 inventories) |
+| test/jumps-inventory.test.js | an unsupported or glued option is named and the supported ones are listed | `replay` (4 inventories) |
+| test/jumps-inventory.test.js | an option needs a value that does not start with "-" | `replay` (3 inventories) |
+| test/jumps-inventory.test.js | exactly one server must follow the options | `replay` (4 inventories) |
+| test/jumps-inventory.test.js | the server must pass the host check | `replay` (2 inventories) |
+| test/jumps-inventory.test.js | a word that starts with "=" is refused | `replay` (4 inventories) |
+| test/jumps-inventory.test.js | an entry that is not a command says what is expected | `replay` (6 inventories) |
+| test/jumps-inventory.test.js | a "~" is refused and the reason is given | `replay` (1 inventories) |
+| test/jumps-inventory.test.js | an option that is not a listed setting is refused | `replay` (3 inventories) |
+| test/jumps-inventory.test.js | "any" together with jumps is an inventory error, and "any" without jumps is not | `replay` (2 inventories) |
+| test/jumps-inventory.test.js | jumps is an unknown key on local and cluster targets | `replay` (2 inventories) |
+| test/jumps-inventory.test.js | a target with jumps may still use review | `replay` (1 inventories) |
+| test/jumps-inventory.test.js | a jump with a hop that starts with "-" is refused with the full text the owner sees | `replay` (2 inventories) |
+| test/protect-inventory.test.js | a local target without protect has no protect key | `replay` (1 inventories) |
+| test/protect-inventory.test.js | protect entries are cleaned and kept in order | `replay` (1 inventories) |
+| test/protect-inventory.test.js | protect must be a list of 1 to 50 entries | `replay` (5 inventories) |
+| test/protect-inventory.test.js | each entry is a path of 1 to 512 bytes without control characters | `replay` (6 inventories) |
+| test/protect-inventory.test.js | an entry is relative to the folder and stays inside it | `replay` (7 inventories) |
+| test/protect-inventory.test.js | an entry may not be listed twice, also in another spelling | `replay` (1 inventories) |
+| test/protect-inventory.test.js | protect is an unknown key on the other kinds of target | `replay` (1 inventories) |
+| test/trust-inventory.test.js | an inventory without extraCaFiles has none | `replay` (2 inventories) |
+| test/trust-inventory.test.js | extraCaFiles gives each path as written and as the absolute, normalised path of the file | `replay` (1 inventories) |
+| test/trust-inventory.test.js | extraCaFiles that is not a list, or an empty list, is refused | `replay` (6 inventories) |
+| test/trust-inventory.test.js | an entry of extraCaFiles that is not a non-empty absolute or ~/ path is refused with its position | `replay` (9 inventories) |
+| test/trust-inventory.test.js | two entries of extraCaFiles that name the same file are refused | `replay` (3 inventories) |
+| test/trust-inventory.test.js | loadInventory reads extraCaFiles from the file | `replay` (1 inventories), `inventory::tests::only_a_regular_file_of_at_most_4_mib_is_read` |
+| test/tunnel-inventory.test.js | the stand-in kind meets the contract | `replay` (1 inventories) |
+| test/tunnel-inventory.test.js | a kind with tunnelTo: tunnel is taken off before validate and kept beside the target | `replay` (2 inventories) |
+| test/tunnel-inventory.test.js | a route without jumps, a route with spaces in a jump, and a route with maxOutputKiB | `replay` (1 inventories) |
+| test/tunnel-inventory.test.js | a route cannot be changed after it was validated | `replay` (1 inventories); a copy or a change: the type does not allow it |
+| test/tunnel-inventory.test.js | tunnelRoute refuses an object that validateInventory did not give, a copy of one included | `replay` (2 inventories); a copy or a change: the type does not allow it |
+| test/tunnel-inventory.test.js | every refusal of a route on a kind with tunnelTo, with its exact text | `replay` (10 inventories) |
+| test/tunnel-inventory.test.js | tunnelProblem: a text it gives is an inventory error for that target | `replay` (2 inventories) |
+| test/tunnel-inventory.test.js | a kind with tunnelTo and no tunnelProblem takes a route | `replay` (1 inventories) |
+| test/tunnel-inventory.test.js | the other checks come in their order: maxOutputKiB, then the route, then the kind, then tunnelProblem | `replay` (3 inventories) |
+| test/tunnel-inventory.test.js | a brokered kind without tunnelTo: tunnel is refused, for every such kind of this step | `replay` (7 inventories) |
+| test/tunnel-inventory.test.js | http, elasticsearch and rabbitmq take a route: the target is the same as without it, and the route is beside it | `replay` (9 inventories) |
+| test/tunnel-inventory.test.js | ssh and local refuse tunnel as an unknown key, as before; kubernetes keeps its own tunnel | `replay` (4 inventories) |
+| test/tunnel-inventory.test.js | no copy, text or listing of the inventory or of its targets holds the route | `replay` (1 inventories); `inventory::tests::the_debug_text_holds_nothing_of_the_file` |
+| test/tunnel-inventory.test.js | a session of a target with a route: session.json, AGENT.md, list_targets and the session files hold none of it | the session is of the part start: the node rust-node-app |
+| test/tunnel-inventory.test.js | a service tunnel jump with a hop that starts with "-" is refused with the full text the owner sees | `replay` (2 inventories) |
+| test/review-inventory.test.js | no reviewers block gives an empty reviewers object and no review on targets | `replay` (1 inventories) |
+| test/review-inventory.test.js | a reviewer gets defaults and a trailing slash | `replay` (1 inventories) |
+| test/review-inventory.test.js | explicit timeoutSeconds and maxCalls are kept | `replay` (1 inventories) |
+| test/review-inventory.test.js | a review on an ssh and a kubernetes target is kept, accept defaults to sure | `replay` (1 inventories) |
+| test/review-inventory.test.js | reviewer fields are validated | `replay` (16 inventories) |
+| test/review-inventory.test.js | keyEnv may not name a variable the session needs | `replay` (27 inventories) |
+| test/review-inventory.test.js | http is accepted for any host: for the three local hosts and for another host | `replay` (5 inventories) |
+| test/review-inventory.test.js | review fields are validated | `replay` (11 inventories) |
+| test/review-inventory.test.js | a local review needs a list of programs, and only a local review may have one | `replay` (12 inventories) |
+| test/local-inventory.test.js | the sample local rules are useful under the flag-free wildcard rule | the rules of the sample of local: the node rust-node-kinds |
+| test/local-inventory.test.js | the sample inventory carries one local target and it is normalised | `replay` (1 inventories) |
+| test/local-inventory.test.js | defaults: allow and description | `replay` (1 inventories) |
+| test/local-inventory.test.js | an empty inventory has an empty local list, and the folder is tidied | `replay` (3 inventories) |
+| test/local-inventory.test.js | allowOutsidePaths is no longer accepted, with any value: it is an unknown key like a typo | `replay` (5 inventories) |
+| test/local-inventory.test.js | cwd is required, absolute or ~/ | `replay` (4 inventories) |
+| test/local-inventory.test.js | allow "any" is an inventory error for a local target | `replay` (1 inventories) |
+| test/local-inventory.test.js | allow must be an array of valid rules | `replay` (3 inventories) |
+| test/local-inventory.test.js | unknown keys and a bad description are errors | `replay` (3 inventories) |
+| test/local-inventory.test.js | names follow the same rules, are unique within local and across kinds | `replay` (6 inventories) |
+| test/local-inventory.test.js | every local rule must start with the program name: not "*", not "..." | `replay` (5 inventories) |
+| test/local-inventory.test.js | the program-name rule is for local targets only | `replay` (2 inventories) |
+| test/e2e-inventory.test.js | the e2e inventory loads, at the top level and under "targets" | `replay` (2 inventories) |
+| test/e2e-inventory.test.js | the projects of the e2e driver load | `replay` (2 inventories) |
+| test/e2e-inventory.test.js | the ssh targets with a saved password: the login, the ProxyJump and the variable | `replay` (1 inventories) |
+| test/e2e-inventory.test.js | every password variable of the e2e servers is given by the driver, and its value is made and listed as a secret | `replay` (2 inventories) |
+| test/e2e-inventory.test.js | the validator refuses what the e2e check is there to catch: a bad passwordEnv, a lax host key check, and passwordEnv on another kind | `replay` (4 inventories) |
+| test/e2e-inventory.test.js | e2e inventory of group ${name}: ksproxy's own loader accepts it | the drivers of `scripts/e2e.sh`, which run against the program: the node rust-node-app |
+| test/e2e-inventory.test.js | e2e inventory: every kind of the inventory belongs to a group | the drivers of `scripts/e2e.sh`, which run against the program: the node rust-node-app |
+| test/e2e-inventory.test.js | e2e inventory: the new http and mcp targets stand under their own kinds | the drivers of `scripts/e2e.sh`, which run against the program: the node rust-node-app |
+| test/e2e-inventory.test.js | e2e drivers: no two Grafana searches use the same words, so the log of the stand-in tells the targets apart | the drivers of `scripts/e2e.sh`, which run against the program: the node rust-node-app |
+| test/identity-file-protect.test.js | secretFiles of the ssh and Kubernetes kinds give the key files; routeKeyFiles gives those of the service tunnels | `replay` (1 inventories) |
+| test/identity-file-protect.test.js | knownHostsFiles: the absolute UserKnownHostsFile of options, ~/ expanded, never one with % or a relative one | `ksp_base::checks::known_hosts_files`, tested in ksp-base |
+| test/identity-file-protect.test.js | the UserKnownHostsFile of options is kept from local targets in the four places | `replay` (1 inventories) |
+| test/identity-file-protect.test.js | UserKnownHostsFile=/dev/null breaks nothing: the ssh target and a local target both open | opening targets is of the part start: the node rust-node-app |
+| test/identity-file-protect.test.js | otherSecretFiles takes identityFile of ssh entries and tunnel.identityFile of every kind in the other files | not yet: comes with `projects` |
+| test/identity-file-protect.test.js | ksproxy check refuses a local folder that holds the key of an ssh target, a Kubernetes tunnel, a service tunnel, or another file | not yet: comes with `projects` |
+| test/identity-file-protect.test.js | start skips and doctor fails a local target whose folder holds the key, with the text of a kubeconfig | not yet: comes with `projects` |
+| the tests of the kinds that also call validateInventory | their inventories | recorded with the others where the file names `src/inventory.js`; the tests of a kind: the node rust-node-kinds |
