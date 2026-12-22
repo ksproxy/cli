@@ -2,7 +2,7 @@
 
 What a session that writes one part needs. It may change only its own crate and add lines to `DIFFERENCES.md`; a change here, in `ksp-base`, in a `Cargo.toml` or a package it needs, it asks of the main session.
 
-**Contents:** [Rules for a part](#rules-for-a-part) · [Where the shared functions go](#where-the-shared-functions-go) · [A kind of target](#a-kind-of-target) · [Not there yet](#not-there-yet) · [ksp-base](#ksp-base) · [The engines](#the-engines)
+**Contents:** [Rules for a part](#rules-for-a-part) · [Where the shared functions go](#where-the-shared-functions-go) · [A kind of target](#a-kind-of-target) · [The tests of a part](#the-tests-of-a-part) · [Broken targets](#what-the-shared-functions-do-with-a-broken-target) · [Not there yet](#not-there-yet) · [ksp-base](#ksp-base) · [The engines](#the-engines)
 
 ## Rules for a part
 
@@ -701,8 +701,120 @@ mod tests {
     #[test]
     fn a_reviewed_call_keeps_the_words_and_the_prefix() { ... }
 
+    // The order of the keys of the JavaScript, which the recorded answers are compared in.
+    #[test]
+    fn a_decision_is_written_as_the_javascript_writes_it() { ... }
+
     #[test]
     fn no_debug_text_holds_a_secret() { ... }
+
+    // What the core gets from a kind, a tunnel and a list of kinds that have none of the optional fields.
+    #[tokio::test]
+    async fn the_defaults_of_a_kind_and_of_a_tunnel() {
+        let list = kinds();
+        let kind = list.by_key("ssh").unwrap();
+        assert!(list.shared("ssh").is_some() && list.shared("none").is_none() && list.by_tool("ssh_exec").is_some());
+        let (target, env, value) = (Object::new(), Env::default(), Value::Null);
+        let opened = Opened::default();
+        let decided = kind.decide(&target, &value, &env);
+        assert!(!decided.is_allowed() && kind.listed());
+        assert!(kind.audited_detail(&value).is_none() && kind.detail_text(&target).is_none());
+        assert!(kind.free_sample(&BTreeSet::new()).is_none() && kind.ports(&[]).is_none());
+        assert!(kind.secret_files(&[]).is_empty() && kind.reap_stale("/nowhere", &env).await.is_empty());
+        assert!(kind.prepare(&[], &env).unwrap().is_empty());
+        assert!(kind.password_way(&target).is_none() && !kind.ssh_may_ask(&target));
+        assert!(kind.count(&target, &opened, None).is_none() && kind.close_limit().is_none());
+        kind.close(&opened, &env).await;
+        kind.on_close_timeout(&opened);
+        assert!(kind.session_files(&[], &env).is_empty());
+        assert_eq!(kind.state(&target, &env).await, "up");
+        let (_send, stop) = watch::channel(false);
+        let check = || CheckCtx {
+            env: &env,
+            secrets: &env,
+            time_limit: Duration::ZERO,
+            stop: stop.clone(),
+            opened: &opened,
+            extra_ca_bundle: None,
+        };
+        let said = kind.doctor(check()).await;
+        assert_eq!((said.ok, said.detail.as_str(), said.way_out), (true, "opened", None));
+        assert_eq!(kind.probe(&target, check()).await, None);
+        let ctx = CommandCtx {
+            dir: "/nowhere",
+            env: &env,
+            session: &target,
+            input: &value,
+        };
+        assert!(kind.command(&target, &decided, &ctx).is_err());
+        assert!(kind.words_not_for_review(&[]).is_none() && kind.not_for_review(&[]).is_none());
+        assert!(kind.review_server_check(&target, &target) && kind.scrub_dirs(&[]).is_empty());
+        assert_eq!(kind.scrub_text("x".into(), &[]), "x");
+        let ctx = ForCheckCtx {
+            env: &env,
+            secret_files: &[],
+            secret_files_problem: None,
+            route: None,
+        };
+        assert_eq!(kind.for_check(&target, &ctx), Ok(Object::new()));
+        assert!(kind.check_extra(&target, &decided).is_empty() && kind.rule_warnings(&target).is_none());
+        let kube = list.by_key("kubernetes").unwrap();
+        assert_eq!(kube.check_input(&["get".into(), "pods".into()]), json!(["get", "pods"]));
+        assert!(!kind.has_word_places() && kind.word_places(&value).is_none());
+        assert!(kind.list_fields(&target).is_empty() && kind.cut_hint().is_none() && !kind.brokered());
+        let call = CallCtx {
+            env: &env,
+            secrets: &env,
+            time_limit: Duration::ZERO,
+            max_bytes: 0,
+            stop: stop.clone(),
+            input: &value,
+            opened: &opened,
+        };
+        assert!(kind.perform(&target, &decided, call).await.is_err());
+        assert_eq!(kind.secrets(&target), Secrets::default());
+        assert!(kind.refused_reason(&opened).is_none() && kind.hidden_now(&opened).is_empty());
+        assert!(kind.hidden_forms(&target, &env).is_empty() && kind.shown_secrets(&target).is_empty());
+        assert!(kind.user_forms(&target, &env).is_empty() && kind.value_problem(&target, &env, false).is_none());
+        assert_eq!(kind.tunnel_way(), TunnelWay::None);
+        assert!(kind.tunnel_to(&target, &env).is_err() && kind.tunnel_problem(&target).is_none());
+        assert!(!kind.tunnel_checks_certificate(&target));
+
+        struct NoTunnel;
+        impl Tunnel for NoTunnel {}
+        assert!(NoTunnel.address().is_none() && NoTunnel.hold().is_none());
+        assert!(NoTunnel.connect().await.is_err());
+        assert!(NoTunnel.run(&[], &[], Duration::ZERO, 0, stop).await.is_err());
+
+        assert_eq!(OpenFailed::from("x".to_owned()).gave_secret, None);
+        let say: Say = Arc::new(|_, _| {});
+        let ssh = crate::stand_ins::StandInSsh::default();
+        let files = crate::stand_ins::StandInFiles::default();
+        let (_send, stop) = watch::channel(false);
+        let open = OpenCtx {
+            env: &env,
+            session_dir: "/run/x",
+            secret_files: &[],
+            secret_files_problem: None,
+            prepared: None,
+            secrets: &env,
+            stop,
+            say,
+            ssh: &ssh,
+            files: &files,
+            tunnel: None,
+            login: None,
+            on_refused: None,
+            askpass: None,
+            missing_secrets: None,
+            reconnect: true,
+            extra_ca_bundle: None,
+            verbose: false,
+            in_screen: false,
+        };
+        assert!(format!("{open:?}").contains("/run/x"));
+        assert!(kind.open(&target, open).await.is_ok());
+    }
 }
 ```
 
@@ -759,6 +871,99 @@ pub type Checked<T> = Result<T, InventoryError>;
 ```
 
 `stand_ins` has for the tests of one part: `kinds()` (names, tools and log texts of the 14 kinds), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`.
+
+## The tests of a part
+
+- **Recorded answers:** `answers::check("kinds.local.index", "default.decide", |args| ...)` (`check_marked` for a function with marked calls). The port gives the value of the JavaScript, compared as written text, so the order of the keys counts.
+- **A decision** of `Kind::decide`: compare `decided.to_json()`. Its order is that of `{ ...decision, argv, notReviewed }`; an allowed one has `trace` last, as ssh and local build it. A kind that spreads an allowed decision of the rules has `trace` before `argv` in a marked call: move it.
+- **A known difference** in an answer: a text "took longer than 400 ms" is made Node's with `answers::in_node_words`. A call that Node gives up on and Rust answers is named in the test, with what Rust gives (`allowlist::tests` does so). No other difference is changed in a test: it goes into `DIFFERENCES.md` or it is a fault.
+- **A recorded call without `env`** used `process.env` of the recording: give `Env::default()`. Where the answer depends on a variable that is not recorded, write a test of your own.
+- **HOME** of the process cannot be changed in a test, and `~/` is read from it (`paths::home_dir`, as `os.homedir()`), not from the `Env` of a call: build what you expect from `paths::home_dir()`.
+- **An async function** of the trait: `#[tokio::test]` (`tokio` is a dependency of each part).
+- **Random tests** go in `tests/` with their data as `.gz` (`flate2` is a dev-dependency of each part), as `crates/base/tests/rules_random.rs` does.
+- **Broken targets:** every kind makes a random test of `decide`, `record` and the rest with targets made from raw JSON: each field missing, and of each wrong type. None may allow what a whole target refuses.
+
+## What the shared functions do with a broken target
+
+A target of a session file can have been edited. These follow Node:
+
+- `block::read_block`: no list, no rules; a rule that is no text, an error.
+- `allowlist::Allow::read`: anything but "any" and a list of texts, an error: allow nothing then.
+- `local_folder`: `paths` that is no list restricts nothing, `protect` and `protected` that are no list protect nothing more, an entry that is no text is skipped. `local_folder_problem` refuses `""`, which a kind gives for a target without `cwd`.
+- Where `decide` of Node **throws**, `Decided` has no error form: refuse, with the text of the error as the reason and the short text. This is the rule for every kind.
+
+Arguments beyond the obvious ones:
+
+- `local_folder::value_problem(.., secret_names)`: false leaves out the last check, of names that usually hold secrets; a word that a regex rule writes out is checked so.
+- `allowlist::plain_words_refusal(words, named)`: `named[i]` true leaves word `i` out of the check of plain characters; a `named` that is shorter names none of the rest.
+
+## Types that a part reads
+
+```rust
+// ksp_base::answers. Thrown: from a String or a &str (an error without a short text), or `Thrown::with_short`.
+/// What a port gives where the JavaScript throws: `message` and `short` of the error.
+pub struct Thrown {
+    pub message: String,
+    pub short: Option<String>,
+}
+
+// ksp_base::local_folder
+/// Why something is refused.
+pub struct Problem {
+    pub reason: String,
+    pub short: String,
+}
+
+/// What one decision needs about the target, worked out once: its real folder, its protected locations and its protect
+/// entries.
+pub struct LocalScope {
+    pub platform: String,
+    pub cwd_real: Option<String>,
+    pub protected_list: Vec<String>,
+    pub guarded: Vec<String>,
+    checked: HashMap<String, Option<Problem>>,
+}
+
+// ksp_base::spans
+/// A word: where it starts in the logged text, its length, and how many of its units the logged text keeps as they are.
+pub struct WordPlace {
+    pub at: usize,
+    pub length: usize,
+    pub kept: usize,
+}
+
+/// The logged text of a call with the places of its words. `raw_kept`: how many units of the text that a reader read the
+/// log keeps, None when it keeps none as they are.
+pub struct Places {
+    pub text: String,
+    pub words: Vec<WordPlace>,
+    pub raw_kept: Option<usize>,
+}
+
+// ksp_base::allowlist
+/// A place that a decision stands on, in UTF-16 units.
+pub enum Mark {
+    /// In the words joined by single spaces: from and to, the role, and the number of the group for the role `group`.
+    Words {
+        from: usize,
+        to: usize,
+        role: &'static str,
+        group: Option<usize>,
+    },
+    /// One character of the text that a reader read.
+    Text { at: usize, role: &'static str },
+}
+
+/// What decided: `allow`, `block`, `any`, `programs`, `none`, `check` or `reader`; the index of the rule in its list; and
+/// the marks.
+pub struct Trace {
+    pub by: &'static str,
+    pub at: Option<usize>,
+    pub marks: Vec<Mark>,
+}
+```
+
+`Env` is read as a `BTreeMap<String, String>` (`Deref`, `DerefMut`), collects from pairs, and has `from_process`, `with_state_folder` and `state_folder`; its `Debug` hides the values.
 
 ## Not there yet
 
@@ -1161,6 +1366,7 @@ Checks a port against the recorded answers of the Node version: rust/answers/REA
 - `fn from_bytes(bytes: &[u8]) -> Value`: A Buffer as the answer files write it.
 - `fn items<'a>(value: &'a Value, kind: &str) -> Option<&'a Vec<Value>>`: The items of a recorded Set, or the pairs of a recorded Map.
 - `fn collection(kind: &str, items: Vec<Value>) -> Value`: A Set (`"set"`) or a Map (`"map"`, items are pairs) as the answer files write it.
+- `fn in_node_words(value: Value) -> Value`: An answer of the port in the words of Node, where they differ only by the time that a match may take.
 
 ### `jumps`
 

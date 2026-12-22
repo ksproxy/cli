@@ -871,3 +871,16 @@ fn an_argument_is_checked_once_in_a_decision_and_a_folder_that_cannot_be_resolve
         Some("outside the folder")
     );
 }
+
+// A kind asks with "" for a target that names no folder: Node refuses a missing `cwd`, and "" must not stand for the
+// folder that ksproxy runs in.
+#[test]
+fn a_target_without_a_folder_has_a_folder_problem() {
+    let env: Env = [("KSPROXY_STATE_DIR".to_owned(), "/nonexistent/state".to_owned())]
+        .into_iter()
+        .collect();
+    assert_eq!(
+        local_folder_problem("", &env, &[], paths::PLATFORM).as_deref(),
+        Some("folder cannot be resolved")
+    );
+}

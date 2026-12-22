@@ -99,3 +99,4 @@ Measured with `-C instrument-coverage` over the tests of ksp-base, run as root a
 | time.rs, session.rs | the C library that cannot tell a local time; another system than Linux |
 | answers.rs, traits.rs | the text of a failed answer check; a count of a kind of its own, which the parts bring |
 | review of file_limits | the path that a URL parser makes of a `file:` word | `file_limits::a_file_url_is_read_as_the_parser_of_node_reads_it` |
+| the pilot of the next wave | a target without a folder | `local_folder::a_target_without_a_folder_has_a_folder_problem` |

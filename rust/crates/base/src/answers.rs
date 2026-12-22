@@ -181,6 +181,20 @@ fn folder() -> std::path::PathBuf {
     )
 }
 
+/// An answer of the port in the words of Node, where they differ only by the time that a match may take
+/// (rust/DIFFERENCES.md).
+pub fn in_node_words(value: Value) -> Value {
+    match value {
+        Value::String(text) => text.replace("than 400 ms", "than 100 ms").into(),
+        Value::Array(items) => items.into_iter().map(in_node_words).collect::<Vec<_>>().into(),
+        Value::Object(object) => {
+            let object = object.into_iter().map(|(key, value)| (key, in_node_words(value)));
+            object.collect::<serde_json::Map<_, _>>().into()
+        }
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,5 +473,12 @@ mod tests {
             }
         }
         assert!(missing.is_empty(), "recorded and compared by no test: {missing:?}");
+    }
+
+    #[test]
+    fn the_words_of_node_for_a_slow_rule() {
+        let ours = json!({"reason": "took longer than 400 ms", "list": ["than 400 ms", 1], "n": null});
+        let node = json!({"reason": "took longer than 100 ms", "list": ["than 100 ms", 1], "n": null});
+        assert_eq!(js::stringify(&in_node_words(ours)), js::stringify(&node));
     }
 }
