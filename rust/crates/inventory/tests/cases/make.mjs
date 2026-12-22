@@ -1,6 +1,7 @@
 // What Node answers to an inventory, with what its kinds answer on the way: the kinds themselves are not in this part,
 // so the Rust test gives those answers back through stand-ins. A call that is not written down fails that test.
 //   node make.mjs from raw.jsonl out.jsonl.gz      the inputs that record.mjs wrote
+//   node make.mjs targeted out.jsonl.gz            the inputs of targeted.mjs
 //   node make.mjs random COUNT SEED out.jsonl.gz bases.jsonl.gz   inputs made from the recorded ones with one change
 import fs from 'node:fs';
 import os from 'node:os';
@@ -175,6 +176,9 @@ if (mode === 'from') {
     inputs.get(line.text).add(`${line.file}: ${line.test}`);
   }
   await writeAll(target, [...inputs].map(([text, from]) => ({ from: [...from], ...answer(text) })));
+} else if (mode === 'targeted') {
+  const { TARGETED } = await import('./targeted.mjs');
+  await writeAll(rest[0], TARGETED.map((raw) => ({ from: ['targeted'], ...answer(JSON.stringify(raw)) })));
 } else if (mode === 'random') {
   const { mutations } = await import('./mutate.mjs');
   const [count, seed, target, bases] = rest;

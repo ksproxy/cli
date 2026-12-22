@@ -2,6 +2,7 @@
 
 use ksp_base::js;
 use ksp_inventory::portforward::{cluster_to, hide_route};
+use ksp_inventory::raw_inventory::{forward_items, raw_items};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 
@@ -18,8 +19,11 @@ fn texts_answer_as_node() {
     let mut count = 0;
     for line in lines("texts.jsonl.gz", "KSP_RANDOM_TEXTS") {
         let input = &line["a"];
-        let text = input.as_str().expect("a text");
+        let text = input.as_str().unwrap_or_default();
+        let key = line["k"].as_str().unwrap_or_default();
         let got = match line["f"].as_str() {
+            Some("rawItems") => json!({"r": raw_items(input, key)}),
+            Some("forwardItems") => json!({"r": forward_items(input, key)}),
             Some("clusterTo") => match cluster_to(input) {
                 Ok(place) => json!({"r": place.to_object()}),
                 Err(error) => json!({"e": error}),

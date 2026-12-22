@@ -104,6 +104,12 @@ fn inventories_with_a_random_change_answer_as_node() {
 }
 
 #[test]
+fn inventories_for_single_steps_answer_as_node() {
+    let (count, stricter) = compare(&own("targeted.jsonl.gz"));
+    assert!(count >= 10 && stricter == 0, "{count} {stricter}");
+}
+
+#[test]
 fn the_sample_of_init_is_that_of_node() {
     let recorded = Arc::new(Recorded::default());
     let header = lines(&own("cases.jsonl.gz")).next().expect("the kinds");

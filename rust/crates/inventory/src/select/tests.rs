@@ -73,6 +73,8 @@ fn number_selection() {
         assert!(parse_number_selection(bad, 3).is_err(), "{bad}");
     }
     assert_eq!(parse_number_selection(" \u{feff}ALL\n", 2).unwrap(), [0, 1]);
+    // White space as JavaScript takes it, not the space alone.
+    assert_eq!(parse_number_selection("1\t3\u{a0}2", 3).unwrap(), [0, 1, 2]);
 }
 
 fn items() -> Vec<Item> {
@@ -90,7 +92,7 @@ fn chunks(pieces: &[&[u8]]) -> Chunks {
     for piece in pieces {
         send.try_send(Ok(piece.to_vec())).unwrap();
     }
-    receive
+    receive.into()
 }
 
 // A terminal that counts how often raw mode was set and taken back.
@@ -272,7 +274,8 @@ async fn a_toggles_all_and_capitals_work() {
 async fn q_escape_and_ctrl_c_cancel_and_restore() {
     for key in [b"q".as_slice(), b"Q", b"\x1b", b"\x03", b"\x1bx"] {
         let (screen, mut output) = (Fake::default(), Output::default());
-        assert_eq!(keys(&[key], &screen, &mut output).await, Ok(None), "{key:?}");
+        // What comes after it is not read.
+        assert_eq!(keys(&[key, b" \r"], &screen, &mut output).await, Ok(None), "{key:?}");
         assert!(screen.restored() && output.text().ends_with("\x1b[?25h"));
     }
 }
@@ -347,7 +350,8 @@ async fn a_terminal_that_is_gone_does_not_stop_the_answer() {
 #[tokio::test]
 async fn a_stop_cancels_the_selection() {
     let screen = Fake::default();
-    let (_send, mut input) = mpsc::channel(1);
+    let (_send, receive) = mpsc::channel(1);
+    let mut input = Chunks::from(receive);
     let (stop_now, stop) = watch::channel(false);
     let (items, mut output) = (items(), Output::default());
     let picking = raw_checkbox("Pick", &items, &mut input, &mut output, &screen, stop);
@@ -361,15 +365,18 @@ async fn a_stop_cancels_the_selection() {
 
 #[tokio::test]
 async fn an_input_error_fails_the_selection() {
-    let (send, mut input) = mpsc::channel(1);
-    send.try_send(Err(io::Error::other("input broke"))).unwrap();
+    let broken = || {
+        let (send, receive) = mpsc::channel(1);
+        send.try_send(Err(io::Error::other("input broke"))).unwrap();
+        Chunks::from(receive)
+    };
+    let mut input = broken();
     let (_send, stop) = watch::channel(false);
     let screen = Fake::default();
     let got = raw_checkbox("Pick", &items(), &mut input, &mut Output::default(), &screen, stop).await;
     assert_eq!(got, Err("input broke".into()));
     assert!(screen.restored());
-    let (send, mut input) = mpsc::channel(1);
-    send.try_send(Err(io::Error::other("input broke"))).unwrap();
+    let mut input = broken();
     let got = line_checkbox("Pick", &items(), &mut input, &mut Output::default()).await;
     assert_eq!(got, Err("input broke".into()));
 }

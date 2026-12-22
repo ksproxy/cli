@@ -8,6 +8,7 @@ use ksp_base::traits::Stop;
 use std::any::Any;
 use std::collections::BTreeSet;
 use std::io::{self, Write};
+use std::os::fd::AsRawFd;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
 
@@ -36,8 +37,61 @@ pub trait Screen: Send + Sync {
     fn raw(&self) -> io::Result<Box<dyn Any + Send>>;
 }
 
-/// The pieces of the input as they come; the end of the channel is the end of the input.
-pub type Chunks = mpsc::Receiver<io::Result<Vec<u8>>>;
+/// The pieces of the input as they come; the end of them is the end of the input.
+pub struct Chunks {
+    receive: mpsc::Receiver<io::Result<Vec<u8>>>,
+    reader: Option<Reader>,
+}
+
+// The thread that reads standard input, one piece for each that is asked for, so that nothing is read ahead of the
+// picker and taken from the next question.
+struct Reader {
+    ask: std::sync::mpsc::Sender<()>,
+    // A byte in this pipe ends a wait for the input.
+    wake: io::PipeWriter,
+    thread: std::thread::JoinHandle<()>,
+    asked: bool,
+}
+
+impl From<mpsc::Receiver<io::Result<Vec<u8>>>> for Chunks {
+    fn from(receive: mpsc::Receiver<io::Result<Vec<u8>>>) -> Chunks {
+        Chunks { receive, reader: None }
+    }
+}
+
+impl Chunks {
+    // Cancel safe: a piece that was asked for is asked for once.
+    async fn recv(&mut self) -> Option<io::Result<Vec<u8>>> {
+        if let Some(reader) = &mut self.reader
+            && !reader.asked
+        {
+            reader.asked = reader.ask.send(()).is_ok();
+        }
+        let chunk = self.receive.recv().await;
+        if let Some(reader) = &mut self.reader {
+            reader.asked = false;
+        }
+        chunk
+    }
+
+    // Ends the reader and waits for it: after this nothing reads the input.
+    fn stop(&mut self) {
+        if let Some(Reader {
+            ask, mut wake, thread, ..
+        }) = self.reader.take()
+        {
+            drop(ask);
+            wake.write_all(&[0]).ok();
+            thread.join().ok();
+        }
+    }
+}
+
+impl Drop for Chunks {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
 
 /// The state after a key: "up", "down", "space", "a", "enter", "cancel"; any other changes nothing.
 pub fn reduce_key(state: &State, key: &str) -> State {
@@ -227,6 +281,8 @@ pub async fn raw_checkbox(
     let got = match raw {
         Ok(raw) => {
             let got = pick(title, items, input, output, screen, stop).await;
+            // Before the mode is taken back: the reader must not be in a read that then waits for a whole line.
+            input.stop();
             drop(raw);
             got
         }
@@ -334,24 +390,31 @@ impl Screen for Own {
     }
 }
 
-// Standard input, read by a thread that ends once the channel is dropped, so that no read holds up the end of the
-// program.
-fn standard_input() -> Chunks {
-    let (send, receive) = mpsc::channel(8);
-    std::thread::spawn(move || {
+// Waits until the input can be read; false when the picker ended it.
+fn wait_for_input(wake: &io::PipeReader) -> bool {
+    let poll_of = |fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let mut waits = [poll_of(libc::STDIN_FILENO), poll_of(wake.as_raw_fd())];
+    loop {
+        // SAFETY: poll reads and writes the two structs that the pointer and the length name.
+        let ready = unsafe { libc::poll(waits.as_mut_ptr(), 2, -1) };
+        if ready >= 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+            return waits[1].revents == 0;
+        }
+    }
+}
+
+// Standard input, read by a thread of its own that `Chunks::stop` ends.
+fn standard_input() -> io::Result<Chunks> {
+    let (send, receive) = mpsc::channel(1);
+    let (ask, asked) = std::sync::mpsc::channel::<()>();
+    let (woken, wake) = io::pipe()?;
+    let thread = std::thread::spawn(move || {
         let mut piece = [0_u8; 65536];
-        while !send.is_closed() {
-            let mut wait = libc::pollfd {
-                fd: libc::STDIN_FILENO,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: poll reads and writes the one struct that the pointer names.
-            match unsafe { libc::poll(&raw mut wait, 1, 50) } {
-                0 => continue,
-                n if n < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => continue,
-                _ => {}
-            }
+        while asked.recv().is_ok() && wait_for_input(&woken) {
             // SAFETY: read writes at most the length of the buffer into it.
             let read = unsafe { libc::read(libc::STDIN_FILENO, piece.as_mut_ptr().cast(), piece.len()) };
             let chunk = match usize::try_from(read) {
@@ -365,13 +428,22 @@ fn standard_input() -> Chunks {
             }
         }
     });
-    receive
+    let reader = Reader {
+        ask,
+        wake,
+        thread,
+        asked: false,
+    };
+    Ok(Chunks {
+        receive,
+        reader: Some(reader),
+    })
 }
 
 /// The picker of this process (`checkbox`): with keys when standard input is a terminal, else with numbers. The screen
 /// is on standard error. The numbers of the picked items, or None when it was cancelled.
 pub async fn checkbox(title: &str, items: &[Item]) -> Result<Option<Vec<usize>>, String> {
-    let mut input = standard_input();
+    let mut input = standard_input().map_err(|error| said(&error, "pipe"))?;
     let mut output = io::stderr();
     // SAFETY: isatty only asks about a descriptor.
     if unsafe { libc::isatty(libc::STDIN_FILENO) } != 1 {

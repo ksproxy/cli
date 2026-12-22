@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 
 const CHILD: &str = "KSP_PICKER_CHILD";
+const NEXT: &str = "KSP_PICKER_NEXT";
 
 #[tokio::test]
 async fn child() {
@@ -24,13 +25,25 @@ async fn child() {
         label: label.into(),
         hint: None,
     });
+    // As the program does first of all: its list ends what it started on a signal, unless a part claims the signal.
+    let _list = ksp_base::started::open_list(&Env::from_process()).expect("the list");
     let got = checkbox("Pick", &items).await;
     println!("GOT {got:?}");
+    if std::env::var_os(NEXT).is_some() {
+        // The next question of the program: it must get what is typed after the picker.
+        // It is not asked at once: nothing of the picker may take the line meanwhile.
+        std::thread::sleep(Duration::from_millis(200));
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).expect("a line");
+        println!("NEXT {line:?}");
+    }
 }
 
 fn command() -> tokio::process::Command {
     let mut env = Env::from_process();
     env.insert(CHILD.into(), "1".into());
+    let state = std::env::temp_dir().join(format!("ksp-picker-{}", std::process::id()));
+    env.insert("KSPROXY_STATE_DIR".into(), state.to_str().expect("a path").into());
     let program = std::env::current_exe().expect("this program");
     let mut command: tokio::process::Command = exec::command(program.to_str().expect("a path"), &env).into();
     command.args(["child", "--exact", "--nocapture"]).kill_on_drop(true);
@@ -89,6 +102,20 @@ fn echoes(terminal: &OwnedFd) -> bool {
     modes.c_lflag & libc::ECHO != 0
 }
 
+// What the terminal shows, read as it comes.
+fn drain(screen: &std::fs::File) -> Arc<Mutex<Vec<u8>>> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut reader = screen.try_clone().expect("the terminal");
+    let into = seen.clone();
+    std::thread::spawn(move || {
+        let mut piece = [0; 1024];
+        while let Ok(length @ 1..) = reader.read(&mut piece) {
+            into.lock().expect("the screen").extend_from_slice(&piece[..length]);
+        }
+    });
+    seen
+}
+
 async fn wait_for(seen: &Mutex<Vec<u8>>, text: &str) {
     let start = Instant::now();
     while !String::from_utf8_lossy(&seen.lock().expect("the screen")).contains(text) {
@@ -106,15 +133,7 @@ async fn keys_from_a_terminal_and_a_signal() {
         command.stdin(end()).stderr(end()).stdout(Stdio::piped());
         let mut child = command.spawn().expect("the child");
         let pid = i32::try_from(child.id().expect("a pid")).expect("a pid");
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let mut reader = screen.try_clone().expect("the terminal");
-        let into = seen.clone();
-        std::thread::spawn(move || {
-            let mut piece = [0; 1024];
-            while let Ok(length @ 1..) = reader.read(&mut piece) {
-                into.lock().expect("the screen").extend_from_slice(&piece[..length]);
-            }
-        });
+        let seen = drain(&screen);
         wait_for(&seen, "q cancels)").await;
         assert!(!echoes(&other), "raw mode");
         match keys {
@@ -131,5 +150,39 @@ async fn keys_from_a_terminal_and_a_signal() {
         assert_eq!(got(&said), expected, "{keys:?}");
         assert!(echoes(&other), "the mode is taken back");
         wait_for(&seen, "\x1b[?25h").await;
+    }
+}
+
+// The picker reads nothing after its answer, and nothing of it is left reading: what is typed next is the next
+// question's, at once or much later.
+#[tokio::test]
+async fn what_is_typed_after_the_picker_is_the_next_question_s() {
+    for pause in [5, 30, 5, 30, 5, 30, 5, 30, 500, 500] {
+        let (mut screen, other) = terminal();
+        let mut command = command();
+        command.env(NEXT, "1");
+        let end = || Stdio::from(other.try_clone().expect("the terminal"));
+        command.stdin(end()).stderr(end()).stdout(Stdio::piped());
+        let mut child = command.spawn().expect("the child");
+        let seen = drain(&screen);
+        wait_for(&seen, "q cancels)").await;
+        screen.write_all(b"\r").expect("typed");
+        tokio::time::sleep(Duration::from_millis(pause)).await;
+        screen.write_all(b"abc\n").expect("typed");
+        let mut stdout = child.stdout.take().expect("a pipe");
+        let mut said = Vec::new();
+        let ended = async {
+            tokio::join!(
+                tokio::io::AsyncReadExt::read_to_end(&mut stdout, &mut said),
+                child.wait()
+            )
+        };
+        let ended = tokio::time::timeout(Duration::from_secs(5), ended).await;
+        assert!(
+            ended.is_ok(),
+            "the next question never got the line, typed {pause} ms after"
+        );
+        let said = String::from_utf8_lossy(&said);
+        assert!(said.contains(r#"NEXT "abc\n""#), "{pause} ms: {said}");
     }
 }

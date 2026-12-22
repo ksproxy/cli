@@ -2,8 +2,11 @@
 // test/portforward-texts.test.js. What needs the whole file is played again against Node in tests/replay.rs.
 
 use super::*;
+use ksp_base::Env;
 use ksp_base::checks::ssh_connection;
 use ksp_base::credentials::CredentialRefs;
+use ksp_base::stand_ins::EchoKind;
+use ksp_base::traits::{Boxed, Decided, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Tool};
 use ksp_base::{Object, js};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -616,4 +619,73 @@ fn route_said_hides_only_for_the_route_of_a_port_forward() {
     assert_eq!(route_said(&route, text), text);
     route.insert("forward".into(), "orders".into());
     assert_eq!(route_said(&route, text), hide_route(text));
+}
+
+// src/portforward.js validateForwarded: a refusal of the host or the port names the entry, any other stays. No real kind
+// refuses a port that "to" can give, so a kind of the test does.
+#[test]
+fn a_refusal_of_host_or_port_names_the_entry() {
+    let forwards = json!({"ssh": [plain()]});
+    let section = section(json!({}), forwards).unwrap();
+    let forward = section.entry("f");
+    for (field, renamed) in [("host", true), ("port", true), ("database", false)] {
+        let (reviewers, mut seen) = (Object::new(), BTreeSet::new());
+        let mut ctx = ValidateCtx {
+            reviewers: &reviewers,
+            seen_ports: &mut seen,
+        };
+        let refused = validate_forwarded(&Refusing(field), &Object::new(), "echo \"t\"", &mut ctx, forward);
+        let own = format!("echo \"t\": {field}: no");
+        let said = if renamed {
+            format!("echo \"t\": portforward f: its \"to\" cannot be used by this kind: {field}: no")
+        } else {
+            own
+        };
+        assert_eq!(refused.unwrap_err().0, said);
+    }
+}
+
+// The kind echo, but that it refuses one field of every entry.
+struct Refusing(&'static str);
+
+impl Kind for Refusing {
+    fn names(&self) -> &'static Names {
+        EchoKind.names()
+    }
+    fn tool(&self) -> &'static Tool {
+        EchoKind.tool()
+    }
+    fn definition(&self) -> Value {
+        EchoKind.definition()
+    }
+    fn tool_bullet(&self) -> &'static str {
+        ""
+    }
+    fn sample(&self) -> Vec<Object> {
+        Vec::new()
+    }
+    fn validate(&self, _: &Object, place: &str, _: &mut ValidateCtx<'_>) -> Checked<Object> {
+        Err(InventoryError(format!("{place}: {}: no", self.0)))
+    }
+    fn opening_message(&self, _: &Object) -> String {
+        String::new()
+    }
+    fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
+        EchoKind.open(target, ctx)
+    }
+    fn record(&self, opened: &Opened, ctx: &RecordCtx<'_>) -> Object {
+        EchoKind.record(opened, ctx)
+    }
+    fn down_message(&self, _: &Object, _: &str, _: &Opened) -> String {
+        String::new()
+    }
+    fn back_message(&self) -> &'static str {
+        ""
+    }
+    fn decide(&self, target: &Object, input: &Value, env: &Env) -> Decided {
+        EchoKind.decide(target, input, env)
+    }
+    fn agent_section(&self, _: &Object) -> String {
+        String::new()
+    }
 }

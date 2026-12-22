@@ -39,6 +39,7 @@ Tests named alone are in `src/select/tests.rs`; `terminal::` is `tests/terminal.
 | test/select-extra.test.js | SIGTERM and SIGHUP cancel the selection and the listeners are removed | `a_stop_cancels_the_selection`, `terminal::keys_from_a_terminal_and_a_signal` |
 | test/select-extra.test.js | an input error rejects the selection | `an_input_error_fails_the_selection` |
 | test/select-extra.test.js | numbered mode shows items without a hint as the label alone | `without_a_terminal_a_numbered_answer_is_read` |
+| review | the picker reads nothing after its answer: what is typed next is the next question's, at once or much later | `terminal::what_is_typed_after_the_picker_is_the_next_question_s` |
 
 ## portforward
 
