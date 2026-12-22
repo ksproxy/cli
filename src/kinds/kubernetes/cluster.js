@@ -14,7 +14,7 @@ import { blockWarnings } from '../../block.js';
 import { commandLine, pidGone, processStartTime } from '../../session.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
 import { savedPasswordLogin } from '../ssh/password-login.js';
-import { offLimits } from '../../secret-file.js';
+import { limitsChecker } from '../../secret-file.js';
 import { fileRootsRefusal } from '../engines/file-roots.js';
 
 // The verbs that work on no resource, so that a secret word after them reads no secret.
@@ -1078,9 +1078,20 @@ function flagCheck(args, i, isNamed, manifestRoots, options) {
 // The gate. named[i] is true when the rule that is tried names args[i]; nothing is named by default. A named word
 // passes the built-in lists; the shape of the arguments, the verb first, config, the flags of CLOSED_FLAGS and the
 // path checks of manifestRoots and fileRoots hold for every word. A refusal that no rule can lift is marked never.
+// limitsChecker for one kubectl command: relative words are read from the folder kubectl runs in. A word is walked
+// once, since each rule asks again.
+export function kubeReach(env) {
+  const reach = limitsChecker({ from: process.cwd(), env, relative: true });
+  const seen = new Map();
+  return (word) => {
+    if (!seen.has(word)) seen.set(word, reach(word));
+    return seen.get(word);
+  };
+}
+
 export function hardRefusalDetail(args, manifestRoots, {
   statSync = fs.statSync, fileRoots = [], protectedList, protectedProblem = false, env = process.env, platform = process.platform,
-  named = [], rule = null,
+  named = [], rule = null, reach = kubeReach(env),
 } = {}) {
   const shape = argsRefusal(args);
   if (shape) return shape;
@@ -1117,13 +1128,14 @@ export function hardRefusalDetail(args, manifestRoots, {
   // Whatever the verb and the flag, such as --from-env-file or --cert: a word that no rule names is never a path into
   // ksproxy's own state folder or into /proc, /dev/fd or /sys, also not a relative one from the folder kubectl runs in.
   for (const [i, arg] of args.slice(0, tested).entries()) {
-    const reached = isNamed(i) ? null : offLimits(arg, { from: process.cwd(), env, relative: true });
+    const reached = isNamed(i) ? null : reach(arg);
     if (reached === 'system') {
       return withAt({ reason: `"${arg}" has a part in /proc, /dev/fd or /sys, which is refused: no rule of this cluster writes it`, short: 'system path' }, [i]);
     }
     if (reached === 'state') {
       return withAt({ reason: `"${arg}" is a path into ksproxy's own files, which are off limits: no rule of this cluster writes it`, short: 'ksproxy files' }, [i]);
     }
+    if (reached === 'many') return withAt({ reason: 'too many paths in one word to check', short: 'too many paths' }, [i]);
   }
   return localPathRefusal(args, isNamed, dash) ?? (verb === 'kustomize' ? kustomizeRefusal(args, isNamed, dash, rule) : null);
 }

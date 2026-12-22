@@ -6290,7 +6290,7 @@ The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`, with `argsRef
 
 The gate takes `named` in its options: one boolean per argument, true when the rule that `decideNamed` of `src/allowlist.js` tries writes that argument (`matchNamed`). Nothing is named by default, and then the gate decides as before this option, with new texts. A named argument passes the built-in lists. `CLOSED_FLAGS` (`--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s`, `--proxy-url`), the verb `config`, the shape of the arguments, the verb first and the path checks of `manifestRoots` and `fileRoots` hold for every argument. `NOT_NAMED` is the end of a text that a rule could open: no rule of this target names it. The verb `config` is refused with the short reason `verb "config" unavailable`, and a word of `CLOSED_FLAGS` with `flag NAME unavailable`, as before. `ADDRESS_FLAGS` (`--server`, `-s`, `--proxy-url`) are the closed flags that choose where the call goes, which ksproxy decides for the target: their text says so, and the other closed flags are set by ksproxy. A refusal that no rule can lift (a verb that is not first, `config`, a word of `CLOSED_FLAGS`, a combined word that may hold `-f`, a `--` right after a flag) also holds `never: true`, which `ruleWarnings` of `src/kinds/kubernetes/index.js` reads; `decideNamed` drops it. For a verb outside `VERBS`, `EVERY_VERB_FLAGS` (`-n`, `--namespace`) are the only flags that pass without a rule naming them, and `CONTAINER_VERBS` (`exec`, `run`, `debug`) are the verbs whose words after `--` are a command for a container. `PATH_LIKE` is a word that starts with a slash, a dot or a tilde, or holds a scheme and two slashes.
 
-`hardRefusalDetail` refuses, for every verb, a word before the command of a container that no rule names and that `offLimits` finds in the state folder of ksproxy (short: `ksproxy files`) or with a part in `/proc`, `/dev/fd` or `/sys` (short: `system path`), relative words from the folder that kubectl runs in too.
+`hardRefusalDetail` refuses, for every verb, a word before the command of a container that no rule names and that `limitsChecker` (made once per command by `kubeReach`) finds in the state folder of ksproxy (short: `ksproxy files`) or with a part in `/proc`, `/dev/fd` or `/sys` (short: `system path`), relative words from the folder that kubectl runs in too; a command with more paths than are walked is refused (short: `too many paths`).
 
 ### hardRefusalDetail, in order
 
@@ -10043,18 +10043,21 @@ flowchart TD
     Q3 -->|"yes"| Q5["lookup of the reference: its error as it is,<br/>stopped once the signal fired, else place"]
 ```
 
-`offLimits` is for the gates of `command` and `kubernetes`: what a word reaches in any of its `readings` (the whole word, the rest after each `=`, `@`, `:` or `,`, and each run from its start or one of them to a later one, since a name may hold them), or the path of a `file:` URL in it (`urlPaths`: as a URL parser gives it and as written, without the host) reaches. `system`: a path through `/proc`, `/dev/fd` or `/sys` (`inSystem`). `state`: a path into the state folder. `walk` follows a path one name at a time, each link before the names after it, so `..` is that of the folder the link leads to.
+`limitsChecker` is for the gates of `command` and `kubernetes` (`offLimits` is it for one word): a function for the words of one command that says what a word reaches. `system`: a path through `/proc`, `/dev/fd` or `/sys` (`inSystem`). `state`: a path into the state folder. `many`: more than `MAX_STEPS` names walked for the command, so the word is refused. A `=`, `@`, `:` or `,` may separate parts or belong to a name, so a path is read from the start and after each of them, and may end at the end or at any later one; the paths of `file:` URLs (`urlPaths`) are read too. Each start is one walk, name by name, each link followed before the names after it, beside the folders as written when the path holds `..`.
 
 ```mermaid
 flowchart TD
-    S1["offLimits of a word, from a folder"] --> S2["each of its readings, and each path of urlPaths"]
-    S2 --> S3{"absolute, with two dots, or relative asked for?"}
-    S3 -->|"no"| S4["the next part"]
-    S3 -->|"yes"| S5{"walk or the path as written in /proc, /dev/fd or /sys?"}
-    S5 -->|"yes"| S6["system"]
-    S5 -->|"no"| S7{"as written, resolved or walked inside the state folder,<br/>or with parents, holding it?"}
-    S7 -->|"yes"| S8["state, once no part is system"]
-    S7 -->|"no"| S4
+    S1["a word of the command"] --> S2["a walk from the start and from after each separator, then each path of urlPaths"]
+    S2 --> S3["name by name: the name, and the name cut at each separator in it"]
+    S3 --> S4{"more than MAX_STEPS names walked?"}
+    S4 -->|"yes"| S5["many"]
+    S4 -->|"no"| S6{"absolute, with two dots, or relative asked for?"}
+    S6 -->|"no"| S3
+    S6 -->|"yes"| S7{"in /proc, /dev/fd or /sys?"}
+    S7 -->|"yes"| S8["system"]
+    S7 -->|"no"| S9{"enters or ends in the state folder,<br/>or with parents ends at a folder that holds it?"}
+    S9 -->|"yes"| S10["state"]
+    S9 -->|"no"| S3
 ```
 
 `labelOf` names the secret of a reference in a text: its variable or secret, else the reference itself.
@@ -14992,7 +14995,7 @@ flowchart TD
     D5 --> D6["OK: the decision. A refusal of check is fixed, never reviewed"]
 ```
 
-`stateRefusal` runs with the other checks of the words: a word that no rule writes out is refused when `offLimits` (`src/secret-file.js`) finds it in the state folder or as a folder that holds it (`ksproxy files`), or with a part in `/proc`, `/dev/fd` or `/sys` (`system path`). The words are read from the empty folder that the program runs in, so only an absolute path or one with `..` counts.
+`stateRefusal` runs with the other checks of the words: a word that no rule writes out is refused when `limitsChecker` (`src/secret-file.js`) finds it in the state folder or as a folder that holds it (`ksproxy files`), with a part in `/proc`, `/dev/fd` or `/sys` (`system path`), or cannot check it (`too many paths`). The words are read from the empty folder that the program runs in, so only an absolute path or one with `..` counts.
 
 ### matchNamedFlags, repeatedRefusal and withArgv
 
@@ -15097,6 +15100,7 @@ flowchart TD
 | `repeats a fixed option` | `repeatedRefusal`: a word that no rule names starts with `-` and equals one of the target's fixed arguments |
 | `ksproxy files` | `stateRefusal`: a word that no rule writes is a path into the state folder of ksproxy, where the private files of keys and kubeconfigs stand |
 | `system path` | `stateRefusal`: a word that no rule writes has a part in `/proc`, `/dev/fd` or `/sys` |
+| `too many paths` | `stateRefusal`: more names than `limitsChecker` walks for one command |
 
 ## src/kinds/engines/doctor.js
 

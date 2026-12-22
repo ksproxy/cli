@@ -15,7 +15,7 @@ import { checkPasswordEnv } from '../ssh/index.js';
 import { keyAloneText, notNeeded } from '../ssh/password-login.js';
 import { sessionProtected } from '../local/folder.js';
 import {
-  READ_VERBS, argsRefusal, blockRuleWarnings, closeCluster, hardRefusalDetail, killProxy, kubeconfigText, kubectlArgs, lockWarnings, openCluster, portListening,
+  READ_VERBS, argsRefusal, blockRuleWarnings, closeCluster, hardRefusalDetail, killProxy, kubeReach, kubeconfigText, kubectlArgs, lockWarnings, openCluster, portListening,
   reapStaleProxies, versionCheck,
 } from './cluster.js';
 import { REVIEWED } from '../shared.js';
@@ -116,7 +116,10 @@ function decideKube(target, args, env = process.env) {
   const options = {
     fileRoots: target.fileRoots ?? [], protectedList: target.protected, protectedProblem: target.protectedProblem === true, env,
   };
-  const check = (words, named, rule) => hardRefusalDetail(words, target.manifestRoots ?? [], { ...options, named, rule });
+  const reach = kubeReach(env);
+  const check = (words, named, rule) => hardRefusalDetail(words, target.manifestRoots ?? [], {
+    ...options, named, rule, reach,
+  });
   const decision = decideNamed(args, target.allow, check);
   return decision.unmatched === true ? { ...decision, argv: [...args] } : decision;
 }

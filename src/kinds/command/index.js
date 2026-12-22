@@ -14,7 +14,7 @@ import { commandPlaces } from '../../spans.js';
 import { REVIEWED, echoForms, jsonBodyForms } from '../shared.js';
 import { isInside, realish } from '../local/folder.js';
 import { WORK_FOLDER, runClient } from '../engines/command.js';
-import { offLimits } from '../../secret-file.js';
+import { limitsChecker } from '../../secret-file.js';
 import { trimmedForms } from '../engines/http.js';
 import { neverBlocksText, ruleWords } from './block-words.js';
 
@@ -221,18 +221,20 @@ function neverBlocks(target) {
 
 const blockIndex = (warning) => Number(/^block\[(\d+)\]/.exec(warning)[1]);
 
-// The first word that offLimits refuses and that no rule writes out: null or the refusal.
-function stateRefusal(words, named, env) {
-  // The folder of its own that the program runs in: a word without ".." names a file of it, which is empty.
-  const from = path.join(stateDir(env), WORK_FOLDER, 'call');
+// The first word that limitsChecker refuses and that no rule writes out: null or the refusal. reach is that of this
+// command, and seen keeps its answers, since each rule asks again.
+function stateRefusal(words, named, reach, seen) {
   for (const [at, word] of words.entries()) {
-    const reached = named[at] ? null : offLimits(word, { from, env, parents: true });
+    if (named[at]) continue;
+    if (!seen.has(word)) seen.set(word, reach(word));
+    const reached = seen.get(word);
     if (reached === 'system') {
       return withAt({ reason: `"${word}" has a part in /proc, /dev/fd or /sys, which is refused: no rule of this target writes it`, short: 'system path' }, [at]);
     }
     if (reached === 'state') {
       return withAt({ reason: `"${word}" is a path into ksproxy's own files, or to a folder that holds them, which are off limits: no rule of this target writes it`, short: 'ksproxy files' }, [at]);
     }
+    if (reached === 'many') return withAt({ reason: 'too many paths in one word to check', short: 'too many paths' }, [at]);
   }
   return null;
 }
@@ -247,7 +249,10 @@ function decideCommand(target, input, env = process.env) {
   // The block list comes right after the words exist: a blocked command gets the block text, whatever else is wrong with it.
   const blocked = blockRefusal(words, target.block);
   if (blocked !== null) return blocked;
-  const check = (args, named) => plainWordsRefusal(args, named) ?? repeatedRefusal(target, args, named) ?? stateRefusal(args, named, env);
+  // The folder of its own that the program runs in: a word without ".." names a file of it, which is empty.
+  const reach = limitsChecker({ from: path.join(stateDir(env), WORK_FOLDER, 'call'), env, parents: true });
+  const seen = new Map();
+  const check = (args, named) => plainWordsRefusal(args, named) ?? repeatedRefusal(target, args, named) ?? stateRefusal(args, named, reach, seen);
   return withArgv(decideNamed(words, target.allow, check, matchNamedFlags), words);
 }
 

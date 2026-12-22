@@ -186,36 +186,10 @@ const inSystem = (file) => SYSTEM_ROOTS.some((root) => file === root || file.sta
 // The most links followed in one path.
 const MAX_HOPS = 40;
 
-// Walks part from the folder from one name at a time, each link followed before the names after it, so that ".." is
-// that of the folder the link leads to. A name that does not exist is kept as written. { system: true } once the walk
-// stands in a folder of SYSTEM_ROOTS, else { real }.
-function walk(from, part) {
-  const pending = (path.isAbsolute(part) ? part : `${from}/${part}`).split('/').reverse();
-  let current = '/';
-  let hops = 0;
-  while (pending.length > 0) {
-    const name = pending.pop();
-    if (name === '' || name === '.') continue;
-    const next = name === '..' ? path.dirname(current) : path.join(current, name);
-    if (inSystem(next)) return { system: true };
-    let link = null;
-    try {
-      if (fs.lstatSync(next).isSymbolicLink()) link = fs.readlinkSync(next);
-    } catch {
-      // Not there: the name as written.
-    }
-    if (link === null || hops === MAX_HOPS) {
-      current = next;
-      continue;
-    }
-    hops += 1;
-    if (path.isAbsolute(link)) current = '/';
-    pending.push(...link.split('/').reverse());
-  }
-  return { real: current };
-}
+// The most names that are walked for the words of one command.
+const MAX_STEPS = 30000;
 
-// The paths of each "file:" URL that starts somewhere in word, without its host, decoded: as a URL parser gives it, and
+// The path of each "file:" URL that starts somewhere in word, without its host, decoded: as a URL parser gives it, and
 // as written, since a parser reads ".." as text.
 function urlPaths(word) {
   const decoded = (text) => {
@@ -233,47 +207,140 @@ function urlPaths(word) {
   });
 }
 
-// The most separators that one run of a word holds, and the most characters of a path that a program can open.
-const MAX_SPAN = 16;
-const MAX_PATH = 4096;
-
-// The ways a program may read a path out of word, whose "=", "@", ":" and "," may separate its parts or be part of a
-// name: the whole word, the rest of it after each separator, and each run from its start or a separator to a later one,
-// over at most MAX_SPAN separators, so that the runs grow with the word and not with its square.
-function readings(word) {
-  const cuts = [-1, ...[...word.matchAll(/[=@:,]/g)].map((found) => found.index), word.length];
-  const found = new Set();
-  for (let i = 0; i < cuts.length - 1; i += 1) {
-    const from = cuts[i] + 1;
-    found.add(word.slice(from));
-    for (let j = i + 1; j < cuts.length && j <= i + MAX_SPAN + 1; j += 1) found.add(word.slice(from, cuts[j]));
-  }
-  return [...found];
-}
-
-// What a word of a command reaches that no word may, unless a rule writes it: 'system', a path in SYSTEM_ROOTS; 'state',
-// a path into the root state folder of ksproxy, where the private files of keys and kubeconfigs stand while they are
-// open; else null. Each of the readings of the word and the path of each file: URL in it are looked at: an absolute
-// path, or one with a ".." part, from the folder from that the program runs in; with relative true every other one as
-// well. As written and, up to MAX_PATH characters, as walk follows it. With parents true a folder that holds the state
-// folder counts as 'state' too, since a program may read a whole folder.
-export function offLimits(word, {
+// A function for the words of one command, which gives what a word reaches that no word may, unless a rule writes it:
+// 'system', a path through SYSTEM_ROOTS; 'state', a path into the root state folder of ksproxy, where the private files
+// of keys and kubeconfigs stand while they are open; 'many', once more than MAX_STEPS names were walked, so that the
+// word could not be checked; else null. A "=", "@", ":" or "," of a word may separate its parts or be part of a name,
+// so a path is read from the start of the word and after each of them, and may end at the end of the word or at any
+// later one. Each path of a file: URL in the word is read too. A path counts when it is absolute or holds "..", read
+// from the folder from that the program runs in; with relative true every path does. Each is read name by name, as
+// written and with each link followed before the names after it, and counts as soon as it enters the state folder. With
+// parents true a path that ends at a folder that holds the state folder counts as 'state' too, since a program may read
+// a whole folder.
+export function limitsChecker({
   from, env, relative = false, parents = false,
 }) {
   const root = rootStateDir(env);
-  const state = [root, realish(root)].filter(Boolean);
-  let found = null;
-  for (const part of [...readings(word), ...urlPaths(word)]) {
-    if (part === '' || (!relative && !path.isAbsolute(part) && !part.split('/').includes('..'))) continue;
-    const written = path.resolve(from, part);
-    const walked = part.length > MAX_PATH ? {} : walk(from, part);
-    if (walked.system || inSystem(written)) return 'system';
-    const spellings = [written, ...(part.length > MAX_PATH ? [] : [realish(written), walked.real])];
-    if (spellings.some((spelling) => spelling !== null
-      && state.some((dir) => isInside(spelling, dir) || (parents && isInside(dir, spelling))))) found = 'state';
+  const state = [path.resolve(root), realish(root)].filter(Boolean);
+  // The positions are resolved paths, so their starts tell what holds what, without reading a long path again.
+  const under = (file, dir) => file === dir || file.startsWith(`${dir}/`);
+  const inState = (file) => state.some((dir) => under(file, dir));
+  const holds = (file) => parents && state.some((dir) => under(dir, file));
+  // The positions that are not there: nothing below one is, so it needs no look.
+  const gone = new Set();
+  const join = (dir, name) => (dir === '/' ? `/${name}` : `${dir}/${name}`);
+  const written = path.resolve(from);
+  const real = realish(written) ?? written;
+  let left = MAX_STEPS;
+
+  // One name from the folder at, the links it leads through followed: { at, found }.
+  function step(at, name) {
+    const pending = [name];
+    let current = at;
+    let found = null;
+    for (let hops = 0; pending.length > 0;) {
+      const part = pending.pop();
+      if (part === '' || part === '.') continue;
+      if (left === 0) return { at: current, found: 'many' };
+      left -= 1;
+      const next = part === '..' ? path.dirname(current) : join(current, part);
+      if (inSystem(next)) return { at: next, found: 'system' };
+      if (inState(next) && !inState(current)) found = 'state';
+      let link = null;
+      if (part !== '..' && gone.has(current)) gone.add(next);
+      else {
+        try {
+          if (fs.lstatSync(next).isSymbolicLink()) link = fs.readlinkSync(next);
+        } catch {
+          // Not there: the name as written.
+          gone.add(next);
+        }
+      }
+      if (link === null || hops === MAX_HOPS) {
+        current = next;
+        continue;
+      }
+      hops += 1;
+      if (path.isAbsolute(link)) current = '/';
+      pending.push(...link.split('/').reverse());
+    }
+    return { at: current, found };
   }
-  return found;
+
+  // The paths of text from its start: each ends at its end or, with cut, at a separator.
+  function scan(text, cut) {
+    const absolute = text.startsWith('/');
+    let counts = relative || absolute;
+    // A program may also take ".." as text: then the folders as written are walked beside those that links lead to.
+    const both = text.includes('..');
+    if (!counts && !both) return null;
+    let walked = absolute ? '/' : real;
+    const asText = [{ text: absolute ? '/' : written, at: absolute ? '/' : real }];
+    for (let start = 0; start <= text.length;) {
+      const slash = text.indexOf('/', start);
+      const name = text.slice(start, slash === -1 ? text.length : slash);
+      const ends = cut ? [...name.matchAll(/[=@:,]/g)].map((found) => found.index) : [];
+      if (slash === -1) ends.push(name.length);
+      else ends.push(-1);
+      for (const end of ends) {
+        // -1: the whole name, after which the path goes on.
+        const part = end === -1 ? name : name.slice(0, end);
+        counts ||= part === '..';
+        if (start + part.length === 0 && end !== -1) continue;
+        const next = step(walked, part);
+        const top = asText.at(-1);
+        let other = null;
+        if (both) {
+          if (part === '..') {
+            const up = path.dirname(top.text);
+            other = asText.length > 1 ? asText.at(-2) : { text: up, at: realish(up) ?? up };
+          } else {
+            const moved = step(top.at, part);
+            other = { text: part === '' || part === '.' ? top.text : join(top.text, part), at: moved.at, found: moved.found };
+          }
+        }
+        if (counts) {
+          if (next.found === 'many' || other?.found === 'many') return 'many';
+          if (next.found !== null) return next.found;
+          if (other !== null) {
+            if (other.found === 'system' || inSystem(other.text)) return 'system';
+            if (other.found === 'state' || (inState(other.text) && !inState(top.text))) return 'state';
+          }
+          const places = [next.at, ...(other === null ? [] : [other.text, other.at])];
+          if (end !== -1 && places.some((place) => inState(place) || holds(place))) return 'state';
+        }
+        if (end === -1) {
+          walked = next.at;
+          if (other !== null) {
+            if (part === '..') {
+              if (asText.length > 1) asText.pop();
+              else asText[0] = other;
+            } else if (part !== '' && part !== '.') asText.push(other);
+          }
+        }
+      }
+      if (slash === -1) break;
+      start = slash + 1;
+    }
+    return null;
+  }
+
+  return (word) => {
+    const starts = [0, ...[...word.matchAll(/[=@:,]/g)].map((found) => found.index + 1)];
+    for (const from of starts) {
+      const found = scan(word.slice(from), true);
+      if (found !== null) return found;
+    }
+    for (const file of urlPaths(word)) {
+      const found = scan(file, false);
+      if (found !== null) return found;
+    }
+    return null;
+  };
 }
+
+// limitsChecker for one word.
+export const offLimits = (word, options) => limitsChecker(options)(word);
 
 // The private files of one folder dir, the session folder of a project. name is what a text calls the secret, such as
 // LAB_KUBECONFIG. write and writeKubeconfig give { path } or { error }, and writing the same target and key again, at a

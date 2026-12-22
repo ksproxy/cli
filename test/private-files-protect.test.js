@@ -202,3 +202,35 @@ test('a word of very many parts is checked in time', () => {
   assert.equal(offLimits(`${'a:'.repeat(4000)}${w.key}`, { from: w.proj, env: w.env }), 'state');
   assert.ok(Date.now() - started < 5000);
 });
+
+test('a run of very many parts is checked, whatever stands after it', () => {
+  const w = world();
+  fs.mkdirSync(path.join(w.base, '@shop'));
+  fs.symlinkSync(w.state, path.join(w.base, 'lnk'));
+  for (const sign of [':', ',']) {
+    const word = `${w.base}${'/@shop/..'.repeat(18)}/lnk/session/private/web1.identityFile${sign}x${'/..'.repeat(12)}/tmp`;
+    assert.equal(allowed('command', everyWord(), word, w.env), false, word);
+    assert.equal(allowed('kubernetes', envFile(), kubeArgs(word), w.env), false, word);
+  }
+});
+
+test('a word of many paths is answered quickly, and a long list of columns still passes', () => {
+  const w = world();
+  for (const word of ['/a:'.repeat(1300), '/a:'.repeat(4000), 'file:'.repeat(2000), 'a:'.repeat(4000)]) {
+    for (const [kind, target, input] of [['command', everyWord(), word], ['kubernetes', envFile(), kubeArgs(word)]]) {
+      const started = Date.now();
+      allowed(kind, target, input, w.env);
+      assert.ok(Date.now() - started < 900, `${kind} ${word.slice(0, 12)}: ${Date.now() - started} ms`);
+    }
+  }
+  const many = kindByKey('command').decide(everyWord(), '/a:'.repeat(1300), w.env);
+  assert.deepEqual([many.allowed, many.short], [false, 'too many paths']);
+  const columns = `custom-columns=${Array.from({ length: 100 }, (_, i) => `C${i}:.metadata.name`).join(',')}`;
+  assert.equal(allowed('kubernetes', envFile(), kubeArgs(columns), w.env), true);
+  assert.equal(allowed('command', everyWord(), columns, w.env), true);
+});
+
+test('a state folder written with a trailing slash is the same folder', () => {
+  const w = world();
+  assert.equal(offLimits(w.key, { from: w.proj, env: { ...w.env, KSPROXY_STATE_DIR: `${w.state}/` } }), 'state');
+});
