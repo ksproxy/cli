@@ -2,4 +2,5 @@
 
 pub mod command;
 pub mod kafka;
+pub mod mongodb;
 pub mod redis;

@@ -77,7 +77,11 @@ pub fn node_ran_out_of_time(target: &Value, command: &Value, got: Value) -> Valu
         .as_array()
         .and_then(|rules| rules.iter().map(text).find(|r| r.ends_with(slow)));
     let Some(rule) = rule else { return got };
-    if text(command).len() < 30 || got["allowed"] != true {
+    // A command of mongodb is a document.
+    let written = command
+        .as_str()
+        .map_or_else(|| ksp_base::js::stringify(command), str::to_owned);
+    if written.len() < 30 || got["allowed"] != true {
         return got;
     }
     let at = target["block"]

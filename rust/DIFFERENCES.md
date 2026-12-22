@@ -103,3 +103,7 @@ As for redis and command: an `allow` or a `block` that is not a list of texts re
 ## A program that leaves a folder that cannot be removed
 
 A program of a command or kafka call can leave a folder in its working folder that its owner may not read (`mkdir x; chmod 000 x; touch`). Node then fails to remove the working folder and answers with an error in place of the result (as a user other than root). Rust gives the result, and what could not be removed stays under `run/` of the state folder until it is removed by hand.
+
+## A mongodb target of a session file that was edited, or a call without its secret
+
+As for the other kinds: an `allow` or a `block` that is not a list of texts refuses every call, where Node goes on with what it holds. Where the variable of the connection string is not there, Node fails with `Cannot read properties of undefined`; Rust gives the text of a string that is no connection string.

@@ -44,6 +44,19 @@ const target = ([t]) => [t];
 const two = ([t, s]) => [t, s ?? {}];
 // What of each call is written: the arguments that decide the answer.
 const ARGS = {
+  mongodb: {
+    decide: ([t, input]) => [t, input ?? null],
+    validate: ([e, where, ctx]) => [e, where, { reviewers: ctx.reviewers }],
+    agentSection: target,
+    openingMessage: target,
+    ruleWarnings: target,
+    secrets: target,
+    checkInput: target,
+    hiddenForms: two,
+    valueProblem: two,
+    tunnelTo: two,
+    record: ([o, ctx]) => [{ target: o.target, program: o.program }, { env: {}, reviewed: ctx.reviewed }],
+  },
   kafka: {
     decide: ([t, input, e]) => [t, input ?? null, env(e ?? process.env)],
     validate: ([e, where, ctx]) => [e, where, { reviewers: ctx.reviewers }],

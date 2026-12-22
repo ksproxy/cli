@@ -313,3 +313,102 @@ before.
 | kafka: --formatter is an everyday name; --formatter-config and its longer starts stay fixed | replay |
 | kafka: for an option that takes several values the need says that every value must be written | replay |
 | command and kafka: a flag passes a regex rule when the rule names it or the pattern writes it whole, as RULES.md says | replay; command replay |
+
+## mongodb
+
+`replay` is `tests/mongodb_replay.rs`, on Linux: every call that the JavaScript tests make to the mongodb kind
+(`tests/cases/record.sh mongodb "<test files>"`). `mongodb_kind` compares the recorded answers of document.js and
+index.js, `mongodb_random` random documents, targets and connection strings with Node, and what is sent for an
+allowed call. The script of mongosh is the same text as in Node.
+
+Lines without a test (`src/mongodb/index.rs`): the end of `and` for a list without a comma, and no list it is given is
+such a one. Nor the question of `open` to a string that cannot be rewritten for its tunnel: a string without a scheme
+is refused before it.
+
+### test/mongodb-kind.test.js
+
+| Case | Covered by |
+| --- | --- |
+| mongodb is a brokered kind appended to the list and meets the contract | replay |
+| mongoshBin: the test override or mongosh | ksp-base `paths`; mongodb_cases::open_asks_once_whether_a_read_only_server_is_ferretdb |
+| a mongodb entry is validated into a target | replay |
+| every mistake in a mongodb entry is an inventory error that names the field | replay |
+| the reader: one JSON object of at most 64 KiB and 20 levels, string keys without NUL, a command name first | mongodb_kind (readCommand), mongodb_random |
+| the words: the command name, then the collection when the first value is a string; explain adds its inner words | mongodb_kind (judgeCommand), mongodb_random |
+| rules of every form decide on the words, case-sensitively | replay |
+| the fixed refusals hold against a rule of every form | replay |
+| the read list, writes and the never-allowed list as built | replay |
+| boundCommand: find and aggregate return one bounded batch, and the timed commands get maxTimeMS | mongodb_kind (boundCommand), mongodb_random (what is sent) |
+| passwordParts: the password of the connection string and of every option named ...password, as written and decoded | mongodb_kind (passwordParts), mongodb_random (uri) |
+| the fixed script: connects, parses, runs, closes an open cursor, prints; an error is one short line and exit 1 | mongodb_cases::the_fixed_script_is_that_of_node: the same text; what it does is tested in Node |
+| the fixed script sends a read, and its killCursors, by the read preference of the connection string | mongodb_cases::the_fixed_script_is_that_of_node, perform_gives_the_fixed_arguments_and_the_call_in_the_environment (MGO_READ) |
+| the fixed script is short, fixed and holds no way to run other code | mongodb_cases::the_fixed_script_is_that_of_node |
+| the session functions: opening line, secrets, open with the checks of the connection string, record, notes | replay |
+| the tool: the audit keeps the command name and the collection only; check reads one JSON argument | replay |
+| the tool is listed when the inventory holds a mongodb target, and AGENT.md lists it | replay |
+| only a read of data goes by the read preference; a write, $out, $merge, a question about one server and every other command go to the primary | replay |
+| perform: the argument array is byte-identical for every input, and everything else travels in the environment | replay |
+| FerretDB: open asks buildInfo once for a read-only target and warns the owner; a question that fails opens as before | mongodb_cases::open_asks_once_whether_a_read_only_server_is_ferretdb |
+| FerretDB: doctor and start show the note as a WARN line of the target, never to the agent, and the target opens | replay |
+| ksproxy check mongo takes the document as one JSON argument | replay |
+| a session with a mongodb target: bounded calls, fixed refusals before any run, audit without values, no secret anywhere | replay |
+| an unlisted read command goes to the reviewer and runs when approved | replay |
+
+### test/mongodb-block.test.js
+
+| Case | Covered by |
+| --- | --- |
+| block is a key of the kind: a missing list and [] give [], a list is copied, anything else is an error | replay |
+| a block rule with an ending +key:NAME is an inventory error, whatever the NAME and the case of the word | replay |
+| a regex block rule that looks for +key: is accepted and warned about; a word rule is split on white space like the matcher | replay |
+| the plain matcher of a block rule decides as matchNamed of an allow rule on the words of every kind of command | mongodb_random (block and allow rules of the same words) |
+| block wins over a matching rule, a rule that names the command, writes, joins and review: blocked, with no unmatched | replay |
+| block is tried after the reader and before every field, built-in list and ending | replay |
+| a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too | replay |
+| only narrower (a): no block, a missing block and [] decide the same, and every decision of the table is as without the field | replay |
+| only narrower (b): with block, a command is refused with the block text, or decided exactly as without the field | replay |
+| block opens nothing: a command that no rule allows is not allowed by a block rule, and the first matching rule is named | replay |
+| a regex block rule sees the words joined by single spaces; a word never holds a line break, so the dot of the base is not needed | replay |
+| forms a block rule does not see: a command inside applyOps or bulkWrite, a stage, a join, a name inside the document | replay |
+| forms a block rule does not see: explain, letter case of a command name, the words are not the keys of an ending | replay |
+| forms of the notes: no empty word, no word with a space, one dot counts one unit, a star never takes a flag-like word | replay |
+| performMongo judges with the very words of decide, also inside explain, for a cursor and for a view | replay |
+| the warnings: a slow block rule, then an allow rule that a block rule makes dead, each rule in order | replay |
+| the agent notes: one line after the allowed line for a target with a block list, none without | replay |
+| the record carries block only when it is not empty, so a session and list_targets of a target without it are unchanged | replay |
+
+### test/mongodb-named.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a rule may end with +key:NAME endings; a wrong ending is an inventory error that shows the form | replay |
+| a command outside the read list needs writes and, unless it changes data, a rule that names its command word | replay |
+| without writes only the read list runs, whatever the rules name; a refusal that writes would lift says so | replay |
+| never wider: rows recorded from main decide as on main | replay |
+| deleteIndexes is a command on no list: it needs writes and a rule that names it | replay |
+| viewOn at any depth needs joins only in a command that only a naming rule opens | replay |
+| two words a check tests together: the regex names the command word only on its own way | replay |
+| ruleWarnings: an ending +key:$out or +key:$merge on a target without writes never opens anything | replay |
+| a key or a stage is open only where an ending of the matching rule names it, at any depth | replay |
+| the fields stay: a write needs writes, a join or a view needs joins, each refusal says which field | replay |
+| ruleWarnings: a word rule that writes stops gets a warning, with the slow regex warnings | replay |
+| never wider: a closed thing that no rule names is refused as on the base commit, under every rule form | replay |
+| the run judges again with the rule that allowed the command, and bounds a named getMore | replay |
+| boundCommand: getMore returns a batch of at most 100; other commands are left as they are | mongodb_kind (boundCommand), mongodb_random (what is sent) |
+| the agent notes say what a rule can open, and no longer say never | replay |
+| doctor: a ping reply with ok 1 is answered; any other reply is not | mongodb_cases::the_doctor_pings_and_only_ok_1_is_an_answer |
+
+### test/mongodb-tunnel.test.js
+
+| Case | Covered by |
+| --- | --- |
+| uriPieces: the pieces joined again give the string back, and passwordParts reads the same user information | mongodb_cases::the_pieces_of_a_string_joined_again_give_it_back, mongodb_random (uri) |
+| tunnelTo: the one host of the connection string, with port 27017 when it names none | replay |
+| tunnelTo: every refusal with its exact text, in any spelling of an option name, and no part of the string in it | replay |
+| throughTunnel: the host list replaced as text, directConnection=true once, a / added when there is no path | mongodb_kind (throughTunnel), mongodb_random (uri) |
+| throughTunnel: the wait for the server is the driver's own 30 s, unless the string names one | mongodb_kind (throughTunnel), mongodb_random (uri) |
+| every hidden part of the string is still in the rewritten string as written, and so hidden by the core where mongosh prints it | replay |
+| perform: the exact arguments and string with and without a tunnel; with one, the string and the loopback address are hidden | replay |
+| doctor works on the entry of the trial, without the extras of open, through the tunnel | mongodb_cases::the_doctor_pings_and_only_ok_1_is_an_answer |
+| a real start: the trial and the open through the tunnel, calls with the rewritten string, refusals SKIPPED, nothing of the route or the port for the agent | replay |
+| ksproxy doctor passes on a tunnelled mongodb target, the trial and the check each with the rewritten string | mongodb_cases::the_doctor_pings_and_only_ok_1_is_an_answer; the trial is the doctor command's |
