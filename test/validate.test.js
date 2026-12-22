@@ -471,3 +471,30 @@ test('validate: one bash line for a file and for a password runs once', async ()
   assert.equal((await run(w)).code, 0);
   assert.equal(fs.readFileSync(count, 'utf8'), 'run\n');
 });
+
+test('validate: values that the kinds take are OK, and a bad secret header of a remote mcp server is a FAIL', async () => {
+  const w = world({ default: {} }, { GOOD: 'good-value', BLANK: '   ' });
+  const mcp = (name, more) => ({
+    name, allow: ['read_x'], ...more,
+  });
+  fs.writeFileSync(path.join(w.config, 'inventory.json'), JSON.stringify({
+    targets: {
+      postgres: [{
+        name: 'shop-db', host: 'db1.example.com', database: 'shop', allow: ['select 1'], credentials: { user: fromEnv('GOOD'), password: secret('PW') },
+      }],
+      mcp: [
+        mcp('bad', { url: 'https://mcp.example.com/mcp', credentials: { headers: { 'X-Key': fromEnv('BLANK') } } }),
+        mcp('far', { url: 'https://mcp2.example.com/mcp', login: 'token', credentials: { token: fromEnv('GOOD') } }),
+        mcp('near', { command: ['/bin/cat'], env: { KEY: fromEnv('GOOD') } }),
+      ],
+    },
+  }));
+  const r = await run(w, [], { vault: fakeVault({ PW: 'a-password' }) });
+  assert.deepEqual(lines(r.out).slice(1), [
+    'pg shop-db OK user: env GOOD, set; password: secret PW, remembered',
+    'mcp bad FAIL env BLANK is empty or holds only spaces',
+    'mcp far OK token: env GOOD, set',
+    'mcp near OK env.KEY: env GOOD, set',
+    '3 of 4 targets OK, 0 warnings',
+  ]);
+});
