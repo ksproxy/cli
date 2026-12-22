@@ -1,8 +1,6 @@
 //! The calls that the JavaScript tests of the kind make (cases/record.sh), each in the folder it was made in, against
 //! what Node answered. One test, as it sets HOME for the calls; CASES.md names the JavaScript tests.
 
-// Recorded on Linux: another system resolves the folders, and compares their names, in its own way.
-#![cfg(target_os = "linux")]
 #![allow(unsafe_code)]
 
 use ksp_base::{allowlist, js};
@@ -52,7 +50,7 @@ fn the_calls_of_the_javascript_tests_answer_as_node() {
     let process_folder = js::path::cwd().expect("the folder");
     let mut folders: BTreeMap<u64, Scratch> = BTreeMap::new();
     let mut tests = BTreeSet::new();
-    let (mut calls, mut other_platform, mut as_root, mut wrong) = (0, 0, 0, Vec::new());
+    let (mut calls, mut as_root, mut wrong) = (0, 0, Vec::new());
     for line in file.lines() {
         let line = js::parse(line).expect("JSON");
         if let Some(value) = line.get("value") {
@@ -64,7 +62,7 @@ fn the_calls_of_the_javascript_tests_answer_as_node() {
         let layout = |id: u64| js::parse(&values[usize::try_from(id).expect("a place")]).expect("JSON");
         let scratch = folders.entry(tree.unwrap_or(u64::MAX)).or_insert_with(|| {
             // As long as the folder of the recording, since some cases are about the length of a path.
-            let name = format!("replay-{}", tree.map_or_else(String::new, |t| t.to_string()));
+            let name = format!("r{}", tree.map_or_else(String::new, |t| t.to_string()));
             let scratch = Scratch::of_length(&name, RECORDED_LENGTH);
             build(&scratch, &tree.map_or_else(|| line["tree"].clone(), layout));
             scratch
@@ -78,11 +76,6 @@ fn the_calls_of_the_javascript_tests_answer_as_node() {
         };
         let function = text(&line["f"]);
         let args: Vec<Value> = line["a"].as_array().expect("the arguments").iter().map(here).collect();
-        // The kind decides for the system it runs on.
-        if function == "decide" && args[3].as_str().is_some_and(|p| p != "linux") {
-            other_platform += 1;
-            continue;
-        }
         if needs_another_user(function, &args) {
             as_root += 1;
             continue;
@@ -118,7 +111,7 @@ fn the_calls_of_the_javascript_tests_answer_as_node() {
         }
     }
     println!(
-        "{calls} calls of {} tests; left out: {other_platform} of another system, {as_root} that root cannot make",
+        "{calls} calls of {} tests; left out: {as_root} that root cannot make",
         tests.len()
     );
     assert!(

@@ -1,8 +1,8 @@
 # The cases of the JavaScript tests of the kind local
 
-`replay` is `tests/replay.rs`: every call that the JavaScript test makes to the kind, in the folder it made it in, against what Node answered (`tests/cases/record.sh` records them). It and `tests/random.rs` run on Linux only, where they were recorded. The number is how many different calls. What such a test asserts beyond the kind (the program that then runs, the text of a tool answer, the log, the screen) is covered by the part that does it.
+`replay` is `tests/replay.rs`: every call that the JavaScript test makes to the kind, in the folder it made it in, against what Node answered (`tests/cases/record.sh` records them). It and `tests/random.rs` were recorded on Linux and decide for Linux on every system (`LocalKind::decide_on`). The number is how many different calls. What such a test asserts beyond the kind (the program that then runs, the text of a tool answer, the log, the screen) is covered by the part that does it.
 
-Left out of `replay`: 15 calls of `decide` for another system (the kind decides for the system it runs on; `ksp-base` covers the platform argument), and, as root only, 1 call on a folder that only another user cannot read.
+Left out of `replay`, as root only: 1 call on a folder that only another user cannot read.
 
 The calls of `src/kinds/local/` by modules of `src/` are also in the recorded answers (`tests/answers.rs`), and random ones in `tests/random.rs`.
 

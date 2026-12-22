@@ -7,16 +7,13 @@
 //! KSPROXY_RANDOM=/tmp/random cargo test --release -p ksp-local --test random -- --nocapture
 //! ```
 
-// Recorded on Linux: another system resolves the folders, and compares their names, in its own way.
-#![cfg(target_os = "linux")]
-
 use ksp_base::{allowlist, js};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
 
 mod common;
-use common::{Scratch, call, decide};
+use common::{Scratch, call, decide_on};
 
 fn files() -> Vec<PathBuf> {
     match std::env::var_os("KSPROXY_RANDOM") {
@@ -71,7 +68,7 @@ fn random_calls_answer_as_node() {
                 call("validate", &[raw[0].clone(), "local \"infra\"".into(), ctx])
             } else {
                 let env = common::env(&raw[2]);
-                let run = || decide(&raw[0], &raw[1], &env);
+                let run = || decide_on(&raw[0], &raw[1], &env, &Value::Null);
                 Ok(if case["marked"] == true {
                     allowlist::marked(run)
                 } else {

@@ -3,16 +3,14 @@
 #![allow(dead_code)]
 
 use ksp_base::allowlist;
-use ksp_base::traits::{
-    CheckCtx, CommandCtx, Decided, ForCheckCtx, Kind, OpenCtx, Opened, RecordCtx, SecretFiles, ValidateCtx,
-};
+use ksp_base::traits::{CheckCtx, CommandCtx, Decided, ForCheckCtx, Kind, OpenCtx, Opened, RecordCtx, ValidateCtx};
 use ksp_base::{Env, Object, answers, js, stand_ins};
 use ksp_local::LocalKind;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs;
 use std::future::Future;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
@@ -62,6 +60,15 @@ pub fn opened(target: &Value) -> Opened {
     }
 }
 
+/// The system that the answers of the tests were recorded on. The calls are decided for it on every system.
+pub const RECORDED_ON: &str = "linux";
+
+pub fn decide_on(target: &Value, command: &Value, env: &Env, platform: &Value) -> Value {
+    let platform = platform.as_str().unwrap_or(RECORDED_ON);
+    LocalKind.decide_on(&object(target), command, env, platform).to_json()
+}
+
+/// `decide` for the system that the test runs on.
 pub fn decide(target: &Value, command: &Value, env: &Env) -> Value {
     LocalKind.decide(&object(target), command, env).to_json()
 }
@@ -83,8 +90,8 @@ fn open(target: &Value, ctx: &Value) -> Value {
         secrets: &secrets,
         stop,
         say: std::sync::Arc::new(|_, _| {}),
-        ssh: &ssh,
-        files: &files as &dyn SecretFiles,
+        ssh: std::sync::Arc::new(ssh),
+        files: std::sync::Arc::new(files),
         tunnel: None,
         login: None,
         on_refused: None,
@@ -141,7 +148,7 @@ pub fn call(function: &str, a: &[Value]) -> Result<Value, String> {
     let first = a.first().unwrap_or(&Value::Null);
     let second = a.get(1).unwrap_or(&Value::Null);
     Ok(match function {
-        "decide" => decide(first, second, &env(&a[2])),
+        "decide" => decide_on(first, second, &env(&a[2]), a.get(3).unwrap_or(&Value::Null)),
         "validate" => {
             let reviewers = object(&a[2]["reviewers"]);
             let mut seen_ports = BTreeSet::new();
@@ -153,7 +160,7 @@ pub fn call(function: &str, a: &[Value]) -> Result<Value, String> {
             Value::Object(target.map_err(|e| e.0)?)
         }
         "agentSection" => LocalKind.agent_section(&object(first)).into(),
-        "openingMessage" => LocalKind.opening_message(&object(first)).into(),
+        "openingMessage" => LocalKind.opening_message(&object(first), None).into(),
         "ruleWarnings" => json!(LocalKind.rule_warnings(&object(first)).unwrap_or_default()),
         "count" => LocalKind
             .count(&object(first), &opened(first), None)
@@ -264,20 +271,15 @@ impl Scratch {
         Self::of_length(name, 0)
     }
 
-    /// The path of the folder has at least `length` characters.
+    /// The path of the folder has at least `length` characters. It is under the real `/tmp`, which is short on every
+    /// system and `/private/tmp` on macOS.
     pub fn of_length(name: &str, length: usize) -> Self {
-        let mut dir = std::env::temp_dir().join(format!("ksp-local-{}-{name}", std::process::id()));
-        let short = length.saturating_sub(dir.as_os_str().len());
-        if short > 0 {
-            let name = format!("ksp-local-{}-{name}{}", std::process::id(), "x".repeat(short));
-            dir = std::env::temp_dir().join(name);
-        }
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("a scratch folder");
-        let real = fs::canonicalize(&dir).expect("its real path");
-        Scratch {
-            path: real.to_str().expect("UTF-8").to_owned(),
-        }
+        let tmp = fs::canonicalize("/tmp").expect("/tmp");
+        let mut path = format!("{}/kl-{}-{name}", tmp.to_str().expect("UTF-8"), std::process::id());
+        path.extend(std::iter::repeat_n('x', length.saturating_sub(path.len())));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("a scratch folder");
+        Scratch { path }
     }
 
     pub fn at(&self, name: &str) -> String {
@@ -301,6 +303,18 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
+        // A case can lock a folder, which only root could then empty.
+        unlock(std::path::Path::new(&self.path));
         let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn unlock(dir: &std::path::Path) {
+    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o755));
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            unlock(&entry.path());
+        }
     }
 }

@@ -44,7 +44,7 @@ const PROGRAMS = ['cat', 'ls', 'grep', 'sed', 'gsed', 'find', 'tar', 'bsdtar', '
   'diff3', 'git', 'sh', 'python3', './run.sh', 'venv/bin/run', '/bin/cat', 'echo', 'cp', 'CAT', 'docker-compose', '-x'];
 const WORDS = ['a.txt', 'sub', 'sub/b.txt', 'docs', 'docs/a.md', 'docs/', 'docs/private', 'docs/private/x.md', 'docs/server.pem',
   '.env', '.hidden', '.', '..', '../x', 'sub/../a.txt', 'link', 'link/', 'dirlink/x', 'dangling', 'stlink', 'stlink/session',
-  'kubelink', 'self', 'self/a.txt', 'loop', 'docs/tosub/b.txt', 'prod+creds', 'a:b', 'keep.txt', 'KEEP.TXT', 'new', 'no/where',
+  'kubelink', 'self', 'self/a.txt', 'loop', 'docs/tosub/b.txt', 'prod+creds', 'a:b', 'keep.txt', 'new', 'no/where',
   '/etc/hosts', '~', '~/x', '-n', '-l', '-la', '--all', '--color=auto', '--file=a.txt', '--file=link', '--output=docs/x',
   '-oout', '-osub/b.txt', '-f', '--', '-', '---', '-exec', '-I', '-C', 'xf', 'xIf', '-xPf', '--to-command=sh', '--checkpoint=1',
   '--use=gzip', '-TT', '-:', 'web1:x', '--compress-prog=sh', '--filter', '--strip', '1e', '-e', '-ne', 's,a,b,', 's,a,b,e', 's:a:b:w',

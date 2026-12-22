@@ -6,7 +6,7 @@ use ksp_local::scope;
 use serde_json::{Value, json};
 
 mod common;
-use common::{call, decide, node_ran_out_of_time, object, text, texts};
+use common::{call, decide_on, node_ran_out_of_time, object, text, texts};
 
 #[test]
 fn decide_answers_as_node() {
@@ -17,7 +17,7 @@ fn decide_answers_as_node() {
         }
         // Node takes the environment of the process when none is given.
         let env = a.get(2).map_or_else(Env::from_process, common::env);
-        let run = || decide(&a[0], &a[1], &env);
+        let run = || decide_on(&a[0], &a[1], &env, a.get(3).unwrap_or(&Value::Null));
         let got = if marking { allowlist::marked(run) } else { run() };
         Ok(node_ran_out_of_time(&a[0], &a[1], got))
     });
@@ -25,7 +25,7 @@ fn decide_answers_as_node() {
 
 fn check(function: &str, arguments: impl Fn(&[Value]) -> Vec<Value>) {
     let port = |a: &mut [Value]| call(function, &arguments(a)).map_err(Thrown::from);
-    answers::check("kinds.local.index", &format!("default.{function}"), port);
+    answers::check_in_real_tmp("kinds.local.index", &format!("default.{function}"), port);
 }
 
 #[test]

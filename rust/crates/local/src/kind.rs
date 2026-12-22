@@ -467,15 +467,23 @@ fn as_refusal(problem: &Problem) -> Refusal {
     Refusal::new(problem.reason.clone(), problem.short.clone())
 }
 
+impl LocalKind {
+    /// `decide` for the system `platform`, as `decideLocal` of the JavaScript takes it: the calls that were recorded
+    /// on one system are replayed for it on another.
+    pub fn decide_on(&self, target: &Object, input: &Value, env: &Env, platform: &str) -> Decided {
+        decide_local(target, input, env, platform)
+    }
+}
+
 /// The order of the checks in here is the behaviour.
-fn decide_local(target: &Object, input: &Value, env: &Env) -> Decided {
+fn decide_local(target: &Object, input: &Value, env: &Env, platform: &str) -> Decided {
     let no_allow = || refused("this local target has no usable allowlist", "allowlist is empty", None);
     let Some(allow) = target.get("allow").and_then(Value::as_array) else {
         return no_allow().into();
     };
     let protected = strings(target.get("protected"));
     let cwd = text_of(target, "cwd");
-    if local_folder_problem(cwd, env, &protected, paths::PLATFORM).is_some() {
+    if local_folder_problem(cwd, env, &protected, platform).is_some() {
         let check = paths::check_command(env).unwrap_or_else(|_| "ksproxy check".into());
         return refused(
             format!(
@@ -494,7 +502,7 @@ fn decide_local(target: &Object, input: &Value, env: &Env) -> Decided {
         .filter_map(|(i, rule)| Some((i, rule.as_str().filter(|r| usable_rule(r))?.to_owned())))
         .unzip();
     let usable = Allow::Rules(rules);
-    let mut scope = match local_scope(target, env, paths::PLATFORM) {
+    let mut scope = match local_scope(target, env, platform) {
         Ok(scope) => scope,
         Err(why) => return refused(why, "folder not allowed", None).into(),
     };
@@ -754,7 +762,7 @@ impl Kind for LocalKind {
         Some(format!("{rules}, {} {noun}", programs.len()))
     }
 
-    fn opening_message(&self, target: &Object) -> String {
+    fn opening_message(&self, target: &Object, _: Option<&str>) -> String {
         text_of(target, "cwd").into()
     }
 
@@ -883,7 +891,7 @@ impl Kind for LocalKind {
     }
 
     fn decide(&self, target: &Object, input: &Value, env: &Env) -> Decided {
-        decide_local(target, input, env)
+        self.decide_on(target, input, env, paths::PLATFORM)
     }
 
     fn has_word_places(&self) -> bool {
