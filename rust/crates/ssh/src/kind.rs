@@ -1,7 +1,9 @@
 //! The kind itself (src/kinds/ssh/index.js).
 
-use crate::init::{check_init_list, init_input, parse_init, usable_init};
-use crate::master::{exec_args, jump_prefix, ssh_config_text};
+use crate::init::{INIT_CHECK_LIMIT, InitCheck, check_init_list, check_init_runs, init_input, parse_init, usable_init};
+use crate::master::{
+    CloseTimes, check_master, close_master, close_stale_sockets, exec_args, jump_prefix, ssh_config_text,
+};
 use crate::warnings::{NEEDS_INIT, rule_is_plain, rule_warnings};
 use ksp_base::allowlist::{
     self, Allow, AllowError, Decision, Refusal, Refused, Trace, check_raw_ssh_command, describe_allow, is_regex_rule,
@@ -12,10 +14,12 @@ use ksp_base::checks::{
     known_hosts_files, ssh_connection,
 };
 use ksp_base::jumps::zsh_equals_word;
+use ksp_base::login_texts::{key_alone_text, not_needed};
 use ksp_base::refs::is_secret_ref;
+use ksp_base::session::pid_of;
 use ksp_base::traits::{
-    Boxed, CloseLimit, CommandCtx, Decided, Detail, Kind, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Secrets,
-    SessionFile, Spawn, Tool, ValidateCtx,
+    Boxed, CheckCtx, Checkup, CloseLimit, CommandCtx, Decided, Detail, Kind, MasterOpen, Names, OpenCtx, OpenFailed,
+    Opened, PasswordLogin, PlaceFile, RecordCtx, Secrets, SessionFile, Spawn, Tool, ValidateCtx,
 };
 use ksp_base::{Env, Object, block, exec, js, paths, shared, spans};
 use serde_json::{Value, json};
@@ -241,6 +245,11 @@ fn rules_may_name(target: &Object, rules: &[String]) -> bool {
     !jumped_only && rules.iter().any(|rule| is_regex_rule(rule) || !rule_is_plain(rule))
 }
 
+/// The socket and the host of an open connection.
+fn connection<'a>(socket: &'a Object, target: &'a Object) -> Option<(&'a str, &'a str)> {
+    Some((socket.get("socket")?.as_str()?, target.get("host")?.as_str()?))
+}
+
 /// The allow list of a session target for its notes; an item of an edited session that is no text is listed too.
 fn allow_of(target: &Object) -> Allow {
     match target.get("allow") {
@@ -382,8 +391,139 @@ impl Kind for SshKind {
         }
     }
 
-    fn open<'a>(&'a self, _: &'a Object, _: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
-        Box::pin(async { Err(OpenFailed::from("not ported yet".to_owned())) })
+    /// The extras keep the socket and the pid of the connection for `close`. The key and the settings go to the ssh that
+    /// logs in only: `record` does not carry them.
+    ///
+    /// At a reconnect the stop goes to that ssh, so that it ends at once, and it can ask no question; at the begin of
+    /// `start` and in `doctor` neither. With a saved password the login goes through the helper, with the stop always.
+    /// At a reconnect a target with an identity file whose value was not found opens with the key alone, also at a start
+    /// that cannot ask; when that fails, the text says why the password was not given.
+    ///
+    /// A target with init then sends one echo through init, with the stop always, as that ssh does not run in the
+    /// terminal; when it fails the connection is closed again and the target does not open.
+    fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
+        Box::pin(async move {
+            let text = |key: &str| target.get(key).and_then(Value::as_str);
+            let socket = ctx.prepared.and_then(Value::as_str);
+            let socket = socket.ok_or_else(|| "no socket for this target".to_owned())?;
+            let host = text("host").ok_or_else(|| "this target has no host".to_owned())?;
+            let init = usable_init(target.get("init"))?;
+            let prefix = jump_prefix(target.get("jumps")).ok_or_else(|| "jumps not usable".to_owned())?;
+            // A key file from a source is written to its private file for the ssh that logs in; start removes it with
+            // the target.
+            let placed = match target.get("identityFile").filter(|file| is_secret_ref(file)) {
+                Some(reference) => {
+                    let file = PlaceFile {
+                        target: text("name").unwrap_or_default(),
+                        key: "identityFile",
+                        value: reference.as_str().unwrap_or_default(),
+                        secrets: ctx.secrets,
+                        stop: None,
+                    };
+                    Some(ctx.files.place(file).await?)
+                }
+                None => None,
+            };
+            let password = text("passwordEnv");
+            let missing = password.and_then(|name| ctx.missing_secrets?.get(name));
+            let login = password.zip(ctx.askpass).filter(|_| missing.is_none());
+            let login = login.map(|(name, askpass)| PasswordLogin {
+                askpass,
+                way: target,
+                value: ctx.secrets.get(name).map_or("", String::as_str),
+                reconnect: ctx.reconnect,
+            });
+            let batch = login.is_none() && (ctx.reconnect || missing.is_some());
+            let options = items(target.get("options"));
+            let hide = |text: &str| ctx.files.hide(text);
+            let open = MasterOpen {
+                socket,
+                host,
+                extra: &[],
+                identity_file: placed.as_deref().or(text("identityFile")),
+                options: &options,
+                stop: (batch || login.is_some()).then(|| ctx.stop.clone()),
+                batch,
+                login,
+                hide: &hide,
+            };
+            let master = ctx
+                .ssh
+                .open_master(open, ctx.env)
+                .await
+                .map_err(|failed| match missing {
+                    Some(missing) => OpenFailed::from(key_alone_text(&failed.error, missing)),
+                    None => failed,
+                })?;
+            if let Some(init) = init {
+                let check = InitCheck {
+                    socket,
+                    host,
+                    prefix: &prefix,
+                    init: &init,
+                    stop: Some(ctx.stop.clone()),
+                    limit: INIT_CHECK_LIMIT,
+                };
+                if let Err(why) = check_init_runs(check, ctx.env).await {
+                    ctx.ssh.close_master(socket, host, master.pid, ctx.env).await;
+                    return Err(why.into());
+                }
+            }
+            let mut extras = Object::new();
+            extras.insert("socket".into(), socket.into());
+            extras.insert("pid".into(), json!(master.pid));
+            let unused = !master.unused_secrets.is_empty();
+            Ok(Opened {
+                target: target.clone(),
+                extras,
+                warn: password.filter(|_| unused).map(not_needed),
+                unused_secrets: master.unused_secrets,
+                ..Opened::default()
+            })
+        })
+    }
+
+    /// Closes every socket that a killed run left in the socket folder, the tunnels of clusters included.
+    fn reap_stale<'a>(&'a self, socket_dir: &'a str, env: &'a Env) -> Boxed<'a, Vec<String>> {
+        Box::pin(async move {
+            close_stale_sockets(socket_dir, env).await;
+            Vec::new()
+        })
+    }
+
+    /// The connection that `open` made is still alive. Nothing runs on the server here; the check of init runs in
+    /// `open`.
+    fn doctor<'a>(&'a self, ctx: CheckCtx<'a>) -> Boxed<'a, Checkup> {
+        Box::pin(async move {
+            let ok = match connection(&ctx.opened.extras, &ctx.opened.target) {
+                Some((socket, host)) => check_master(socket, host, ctx.env).await,
+                None => false,
+            };
+            Checkup {
+                ok,
+                detail: if ok { "connected" } else { "the connection is gone" }.into(),
+                way_out: None,
+            }
+        })
+    }
+
+    fn state<'a>(&'a self, target: &'a Object, env: &'a Env) -> Boxed<'a, String> {
+        Box::pin(async move {
+            let up = match connection(target, target) {
+                Some((socket, host)) => check_master(socket, host, env).await,
+                None => false,
+            };
+            if up { "up" } else { "down" }.into()
+        })
+    }
+
+    fn close<'a>(&'a self, opened: &'a Opened, env: &'a Env) -> Boxed<'a, ()> {
+        Box::pin(async move {
+            if let Some((socket, host)) = connection(&opened.extras, &opened.target) {
+                let pid = opened.extras.get("pid").and_then(pid_of);
+                close_master(socket, host, pid, env, CloseTimes::default()).await;
+            }
+        })
     }
 
     fn close_limit(&self) -> Option<CloseLimit> {

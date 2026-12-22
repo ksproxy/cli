@@ -3,11 +3,14 @@
 
 pub mod askpass;
 pub mod connection_words;
+mod error_lines;
 pub mod init;
 mod kind;
 pub mod master;
+mod password_login;
 pub mod ssh_askpass;
 pub mod tunnel;
 mod warnings;
 
+pub use error_lines::{Route, route_master_stderr};
 pub use kind::SshKind;

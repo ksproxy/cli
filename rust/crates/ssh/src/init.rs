@@ -4,10 +4,16 @@
 
 use crate::tunnel::isolation_args;
 use ksp_base::allowlist::tokenize_ssh_command;
+use ksp_base::exec::{self, Options};
 use ksp_base::jumps::zsh_equals_word;
+use ksp_base::traits::Stop;
+use ksp_base::{Env, js, paths, text};
 use serde_json::Value;
+use std::time::Duration;
 
 pub const MAX_INIT: usize = 10;
+pub const INIT_OK: &str = "ksproxy-init-ok";
+pub const INIT_CHECK_LIMIT: Duration = Duration::from_millis(30_000);
 
 /// The programs a later entry may not start with: each one opens a shell, changes the user or runs another command. A
 /// later entry reads an ended standard input, so a shell it opened would end at once and the agent's command would run
@@ -79,4 +85,60 @@ pub fn init_check_args(socket: &str, host: &str, prefix: &str, first: &str) -> V
     let mut words = isolation_args(socket);
     words.extend(["-T".into(), "--".into(), host.into(), sent]);
     words
+}
+
+/// The check of init on an open connection.
+pub struct InitCheck<'a> {
+    pub socket: &'a str,
+    pub host: &'a str,
+    /// The prefix of the jumps, empty without jumps.
+    pub prefix: &'a str,
+    pub init: &'a [String],
+    pub stop: Option<Stop>,
+    pub limit: Duration,
+}
+
+/// Sends `echo ksproxy-init-ok` through init once, over the shared connection: right when a line of standard output is
+/// exactly the answer, one CR at its end dropped. It does not close the connection. The text of the server in an error
+/// is trimmed and cut, not cleaned: every place that prints the reason cleans it.
+pub async fn check_init_runs(check: InitCheck<'_>, env: &Env) -> Result<(), String> {
+    let first = check.init.first().map_or("", String::as_str);
+    let words = init_check_args(check.socket, check.host, check.prefix, first);
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let small = exec::minimal_env(env, &Env::new(), true);
+    let options = Options {
+        timeout: check.limit,
+        stop: check.stop.clone(),
+        input: Some(init_input(check.init, &format!("echo {INIT_OK}")).into_bytes()),
+        ..Options::new(&small)
+    };
+    let ran = exec::run(&paths::ssh_bin(env), &words, options).await;
+    if check.stop.is_some_and(|stop| *stop.borrow()) {
+        return Err("stopped".into());
+    }
+    if let Some(why) = ran.spawn_error {
+        return Err(format!("init could not start: {why}"));
+    }
+    if ran.timed_out {
+        let seconds = js::number_text(check.limit.as_millis() as f64 / 1000.0);
+        return Err(format!("init did not finish in {seconds} seconds"));
+    }
+    let Some(code) = ran.exit_code else {
+        let signal = ran.signal.unwrap_or("null");
+        return Err(format!("init was ended by signal {signal}"));
+    };
+    if code != 0 {
+        let said = String::from_utf8_lossy(&ran.stderr);
+        let line = said.split('\n').map(js::trim).find(|line| !line.is_empty());
+        let line = line.map(|line| format!(": {}", text::clip(line, 200)));
+        return Err(format!("init failed with code {code}{}", line.unwrap_or_default()));
+    }
+    let said = String::from_utf8_lossy(&ran.stdout);
+    let answered = said
+        .split('\n')
+        .any(|line| line.strip_suffix('\r').unwrap_or(line) == INIT_OK);
+    if !answered {
+        return Err("init did not run the check command; its first entry must open a shell that reads commands, for example \"sudo su\"".into());
+    }
+    Ok(())
 }

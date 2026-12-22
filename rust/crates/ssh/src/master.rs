@@ -1,10 +1,24 @@
 //! src/kinds/ssh/master.js: the shared connection to a server (a ControlMaster of ssh), and the words of every ssh.
 //! The checks of the owner's words (`parseJump`, `checkSshOptions`, `knownHostsFiles`) are in `ksp_base`.
 
+use crate::error_lines::{self, ErrorLines};
+use crate::password_login::saved_password_login;
 use ksp_base::allowlist::tokenize_ssh_command;
+use ksp_base::exec::{self, Options, Ran};
 use ksp_base::jumps::{MAX_JUMPS, parse_jump};
-use ksp_base::{Env, js};
+use ksp_base::login_texts::{HELPER_NO_ANSWER, NOT_ANSWERED, end_text};
+use ksp_base::session::{command_line, holds_socket, pid_gone, process_start_time, signal};
+use ksp_base::started::{self, Noted, Program};
+use ksp_base::traits::{AskLogin, AskResult, Boxed, Master, MasterOpen, OpenFailed, SshConnections, Stop};
+use ksp_base::{Env, js, paths};
 use serde_json::Value;
+use std::collections::HashMap;
+use std::fs;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+use tokio::sync::watch;
+use tokio::task::spawn_blocking;
+use tokio::time::{Instant, sleep};
 
 fn owned<const N: usize>(words: [&str; N]) -> impl Iterator<Item = String> {
     words.into_iter().map(str::to_owned)
@@ -126,4 +140,468 @@ pub fn no_question_env(env: &Env) -> Env {
     env.insert("SSH_ASKPASS".into(), "/usr/bin/false".into());
     env.insert("SSH_ASKPASS_REQUIRE".into(), "force".into());
     env
+}
+
+const CONTROL_LIMIT: Duration = Duration::from_millis(5000);
+const STOPPED: &str = "stopped";
+
+/// Runs an ssh that asks the shared connection.
+async fn control(socket: &str, op: &str, host: &str, env: &Env, limit: Duration) -> Ran {
+    let words = control_args(socket, op, host);
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let options = Options {
+        timeout: limit,
+        ..Options::new(env)
+    };
+    exec::run(&paths::ssh_bin(env), &words, options).await
+}
+
+/// Whether the shared connection still answers.
+pub async fn check_master(socket: &str, host: &str, env: &Env) -> bool {
+    control(socket, "check", host, env, CONTROL_LIMIT).await.exit_code == Some(0)
+}
+
+/// Whether the command line of the process holds the socket path; asked of `ps` on a thread that may wait.
+async fn holds(pid: i32, socket: &str) -> bool {
+    let socket = socket.to_owned();
+    let asked = spawn_blocking(move || holds_socket(command_line(pid).as_deref(), &socket));
+    asked.await.unwrap_or(false)
+}
+
+/// Waits up to `limit`, looking every 50 ms, for the process to be gone; true when it is.
+async fn wait_gone(pid: i32, limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
+    while !pid_gone(pid) && Instant::now() < deadline {
+        sleep(Duration::from_millis(50)).await;
+    }
+    pid_gone(pid)
+}
+
+/// How long the steps of `close_master` may take.
+#[derive(Debug, Clone, Copy)]
+pub struct CloseTimes {
+    /// `ssh -O exit`.
+    pub exit: Duration,
+    /// Until the process is gone after it.
+    pub wait: Duration,
+    /// Until the process is gone after SIGTERM.
+    pub term: Duration,
+}
+
+impl Default for CloseTimes {
+    fn default() -> Self {
+        CloseTimes {
+            exit: CONTROL_LIMIT,
+            wait: Duration::from_millis(1000),
+            term: Duration::from_millis(2000),
+        }
+    }
+}
+
+/// Stops the shared connection of `socket` by its pid, when `-O exit` did not end it: SIGTERM, then SIGKILL, each only
+/// when the process is still there after its time and its command line holds the socket path. So a process that got a
+/// pid again is not signalled, apart from the short time between a check and its signal.
+pub async fn stop_master(pid: i32, socket: &str, times: CloseTimes) {
+    if pid <= 0 {
+        return;
+    }
+    for (limit, number) in [(times.wait, libc::SIGTERM), (times.term, libc::SIGKILL)] {
+        if wait_gone(pid, limit).await || !holds(pid, socket).await || signal(pid, number).is_err() {
+            return;
+        }
+    }
+}
+
+/// The shared connections that are in the list of this process, by socket. A connection is listed once its pid is
+/// known, with the start time of that process, which begins only after the login.
+static LISTED: LazyLock<Mutex<HashMap<String, (i32, Noted)>>> = LazyLock::new(Mutex::default);
+
+fn listed() -> MutexGuard<'static, HashMap<String, (i32, Noted)>> {
+    LISTED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+async fn list(socket: &str, pid: i32, env: &Env) {
+    let started_at = spawn_blocking(move || process_start_time(pid)).await.ok().flatten();
+    let program = Program {
+        program: &paths::ssh_bin(env),
+        group: false,
+        started_at: started_at.and_then(|ms| u64::try_from(ms).ok()),
+        socket: Some(socket),
+    };
+    let noted = started::noted(u32::try_from(pid).ok(), &program);
+    listed().insert(socket.to_owned(), (pid, noted));
+}
+
+/// Takes the connection of `socket` out of the list once no process of its pid holds the socket: it ended, or it is a
+/// zombie.
+async fn unlist(socket: &str) {
+    let known = listed().get(socket).map(|(pid, _)| *pid);
+    let Some(pid) = known else {
+        return;
+    };
+    if !pid_gone(pid) && holds(pid, socket).await {
+        return;
+    }
+    if let Some((_, noted)) = listed().remove(socket) {
+        noted.forget();
+    }
+}
+
+/// Asks the shared connection to exit, stops it by its pid when that did not end it, then removes the socket file. It
+/// never fails.
+pub async fn close_master(socket: &str, host: &str, pid: Option<i32>, env: &Env, times: CloseTimes) {
+    control(socket, "exit", host, env, times.exit).await;
+    if let Some(pid) = pid {
+        stop_master(pid, socket, times).await;
+    }
+    unlist(socket).await;
+    // As well as it can: a socket that is no file any more stays.
+    fs::remove_file(socket).ok();
+}
+
+/// Closes every connection whose socket a killed run left in the folder, the tunnels of clusters included.
+pub async fn close_stale_sockets(dir: &str, env: &Env) {
+    let own = [
+        paths::REVIEW_SOCKET_NAME,
+        paths::CALL_SOCKET_NAME,
+        paths::CONTROL_SOCKET_NAME,
+        paths::ASK_SOCKET_NAME,
+    ];
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.ends_with(".pid") && !name.ends_with(".err") && !own.contains(&name.as_str()))
+        .collect();
+    names.sort_by(|a, b| js::compare_units(a, b));
+    for name in names {
+        let socket = js::path::join(&[dir, &name]);
+        close_master(&socket, "stale", None, env, CloseTimes::default()).await;
+    }
+}
+
+/// Why the identity file cannot be given to ssh: it must be there and be a regular file, a link to one included. The
+/// file is never opened. ssh would only warn about a missing file and then try its default keys, which is not what the
+/// owner wrote.
+fn identity_problem(file: &str) -> Option<String> {
+    match fs::metadata(file) {
+        Err(_) => Some(format!("identity file not found: {file}")),
+        Ok(stat) if !stat.is_file() => Some(format!("identity file is not a regular file: {file}")),
+        Ok(_) => None,
+    }
+}
+
+fn is_on(stop: Option<&Stop>) -> bool {
+    stop.is_some_and(|stop| *stop.borrow())
+}
+
+/// Waits until the stop is true; for ever without one, or when its sender is gone before.
+async fn turned(stop: Option<Stop>) {
+    if let Some(mut stop) = stop
+        && stop.wait_for(|on| *on).await.is_ok()
+    {
+        return;
+    }
+    std::future::pending().await
+}
+
+/// Runs `work` with a stop that is true once one of the two is (`AbortSignal.any`).
+async fn with_either<T>(one: Option<Stop>, other: Option<Stop>, work: impl AsyncFnOnce(Stop) -> T) -> T {
+    let (send, stop) = watch::channel(is_on(one.as_ref()) || is_on(other.as_ref()));
+    let mut working = std::pin::pin!(work(stop));
+    tokio::select! {
+        done = &mut working => return done,
+        () = turned(one) => {}
+        () = turned(other) => {}
+    }
+    send.send_replace(true);
+    working.await
+}
+
+/// The end of an open that was stopped: the connection, if the ssh already made one, is closed by the pid that a check
+/// gives, and the socket file is removed. Gives the error, `stopped` when there is no other.
+async fn stopped_open(socket: &str, host: &str, env: &Env, error: Option<String>) -> String {
+    let check = control(socket, "check", host, env, CONTROL_LIMIT).await;
+    let pid = master_pid(&String::from_utf8_lossy(&check.stderr));
+    close_master(socket, host, pid, env, CloseTimes::default()).await;
+    error.unwrap_or_else(|| STOPPED.into())
+}
+
+/// The text of an ssh with a saved password that failed by itself, while its login has no text. `open`: a question of
+/// the login was open when the ssh ended, so when the time ran out it was not answered. Else a SIGKILL that is not of
+/// the time limit is the program file of the helper, which ends the ssh that asked when the helper got no answer.
+fn password_end(result: &AskResult, name: &str, ran: &Ran, open: bool) -> String {
+    if ran.timed_out && open {
+        return NOT_ANSWERED.into();
+    }
+    if ran.signal == Some("SIGKILL") && !ran.timed_out {
+        return HELPER_NO_ANSWER.into();
+    }
+    let error = result.error.as_deref();
+    match ran.exit_code {
+        Some(code) => end_text(error, result.given, name, code),
+        // Node writes a missing code as null.
+        None => end_text(error, result.given, name, 0).replacen("with code 0", "with code null", 1),
+    }
+}
+
+/// The ssh of an open is in no group of its own, so `exec::run` does not list it; it is listed while it runs, as it may
+/// wait long for a login. Dropped with the open, whose run ends the ssh.
+struct Running(Option<Noted>);
+
+impl Running {
+    fn note(&mut self, pid: u32, program: &str, socket: &str) {
+        let program = Program {
+            program,
+            group: false,
+            started_at: None,
+            socket: Some(socket),
+        };
+        match started::starting() {
+            Some(starting) => self.0 = Some(starting.noted(Some(pid), &program)),
+            // ksproxy began to end after the spawn: its list is closed, and nothing else would end this ssh.
+            None => {
+                i32::try_from(pid).ok().and_then(|pid| signal(pid, libc::SIGKILL).ok());
+            }
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(noted) = self.0.take() {
+            noted.forget();
+        }
+    }
+}
+
+/// How long the ssh of an open may take, its questions included.
+pub const OPEN_LIMIT: Duration = Duration::from_millis(120_000);
+
+/// Opens the shared connection and gives its pid, which comes from the last `-O check`; None when ssh does not write it.
+///
+/// The key and the options go to the ssh that opens the connection only. `stop`: once it is true no `-M` starts, the
+/// one that runs is killed at once, and a connection it made already is closed again. `batch`: neither that ssh nor one
+/// that it starts for a ProxyJump can ask a question.
+///
+/// `login`, for a saved password: first the trial of its program file; when it fails nothing runs. The ssh gets the
+/// environment of the login, which ends it as the stop does, and `batch` is not used. The text of the login comes
+/// before the others, but a stop by the caller stays `stopped`. The login is ended as soon as the ssh ended.
+pub(crate) async fn open_once(
+    open: &MasterOpen<'_>,
+    login: Option<&dyn AskLogin>,
+    limit: Duration,
+    env: &Env,
+) -> Result<Option<i32>, String> {
+    let (socket, host, stop) = (open.socket, open.host, open.stop.as_ref());
+    if let Some(problem) = open.identity_file.and_then(identity_problem) {
+        // The text holds the path, which is a private file for a key from a source.
+        return Err((open.hide)(&problem));
+    }
+    close_master(socket, host, None, env, CloseTimes::default()).await;
+    if is_on(stop) {
+        return Err(STOPPED.into());
+    }
+    let ends = login.map(AskLogin::stop);
+    if let Some(login) = login {
+        // The end of the login stops the trial too.
+        let trial = with_either(ends.clone(), open.stop.clone(), async |stop| {
+            let options = Options {
+                timeout: Duration::from_millis(10_000),
+                stop: Some(stop),
+                ..Options::new(login.env())
+            };
+            exec::run(login.program(), &[], options).await
+        })
+        .await;
+        if is_on(stop) || is_on(ends.as_ref()) {
+            return Err(STOPPED.into());
+        }
+        if trial.exit_code != Some(0) {
+            return Err(format!(
+                "the ssh helper cannot run in {}",
+                js::path::dirname(login.program())
+            ));
+        }
+    }
+    let quiet = open.batch.then(|| no_question_env(env));
+    let ssh_env = login.map_or(quiet.as_ref().unwrap_or(env), AskLogin::env);
+    // Under `start --interactive` the standard error of the ssh goes to a file that is read from now on, so that a line
+    // that comes before a question of the ssh is shown before it.
+    let error_file = format!("{socket}.err");
+    let lines = error_lines::route().map(|route| ErrorLines::follow(&error_file, open, route));
+    let words = master_args(
+        socket,
+        host,
+        open.extra,
+        Login {
+            identity_file: open.identity_file,
+            options: open.options,
+            batch: open.batch,
+            password: login.is_some(),
+        },
+    );
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let program = paths::ssh_bin(env);
+    let mut running = Running(None);
+    let ran = with_either(ends.clone(), open.stop.clone(), async |stop| {
+        let options = Options {
+            inherit: true,
+            stderr_file: lines.is_some().then_some(error_file.as_str()),
+            timeout: limit,
+            stop: Some(stop),
+            on_spawn: Some(Box::new(|pid| {
+                if let Some(login) = login {
+                    login.started(pid);
+                }
+                running.note(pid, &program, socket);
+            })),
+            ..Options::new(ssh_env)
+        };
+        exec::run(&program, &words, options).await
+    })
+    .await;
+    drop(running);
+    if let Some(lines) = &lines {
+        lines.read();
+        if fs::metadata(socket).is_err() {
+            lines.stop();
+        }
+    }
+    // Whether the login ended during the ssh, and whether a question was open; then its end, at once, so that a
+    // question still in the terminal stops with the ssh, before any clean-up.
+    let ended = is_on(ends.as_ref());
+    let asking = login.is_some_and(AskLogin::question_open);
+    if let Some(login) = login {
+        login.end();
+    }
+    let result = login.map(AskLogin::result);
+    if is_on(stop) {
+        return Err(stopped_open(socket, host, env, None).await);
+    }
+    if ended {
+        // Its own text, or `stopped` when the helper was closed (the end of start).
+        let error = result.and_then(|result| result.error);
+        return Err(stopped_open(socket, host, env, error).await);
+    }
+    if let Some(why) = ran.spawn_error {
+        return Err(why);
+    }
+    if ran.exit_code != Some(0) {
+        let code = ran.exit_code.map_or_else(|| "null".into(), |code| code.to_string());
+        return Err(match (login, &result) {
+            (Some(login), Some(result)) => password_end(result, login.name(), &ran, asking),
+            _ => format!("ssh exited with code {code}"),
+        });
+    }
+    let check = control(socket, "check", host, env, CONTROL_LIMIT).await;
+    if is_on(stop) {
+        return Err(stopped_open(socket, host, env, None).await);
+    }
+    if check.exit_code != Some(0) {
+        return Err("the connection did not stay open".into());
+    }
+    let pid = master_pid(&String::from_utf8_lossy(&check.stderr));
+    if let Some(pid) = pid {
+        list(socket, pid, env).await;
+    }
+    Ok(pid)
+}
+
+/// `open_master` with another time limit than `OPEN_LIMIT`: only tests change it.
+pub async fn open_master_within(mut open: MasterOpen<'_>, limit: Duration, env: &Env) -> Result<Master, OpenFailed> {
+    if let Some(login) = open.login.take() {
+        return saved_password_login(&open, login, limit, env).await;
+    }
+    let pid = open_once(&open, None, limit, env).await?;
+    Ok(Master {
+        pid,
+        unused_secrets: Vec::new(),
+    })
+}
+
+/// The shared connections of the real ssh.
+pub struct Masters;
+
+impl SshConnections for Masters {
+    fn open_master<'a>(&'a self, open: MasterOpen<'a>, env: &'a Env) -> Boxed<'a, Result<Master, OpenFailed>> {
+        Box::pin(open_master_within(open, OPEN_LIMIT, env))
+    }
+
+    fn close_master<'a>(&'a self, socket: &'a str, host: &'a str, pid: Option<i32>, env: &'a Env) -> Boxed<'a, ()> {
+        Box::pin(close_master(socket, host, pid, env, CloseTimes::default()))
+    }
+
+    fn check_master<'a>(&'a self, socket: &'a str, host: &'a str, env: &'a Env) -> Boxed<'a, bool> {
+        Box::pin(check_master(socket, host, env))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HELPER: &str = "master::tests::a_ksproxy_that_is_ending";
+
+    /// Run by the test below in a process of its own, as the end of the list is the end of the process.
+    #[test]
+    fn a_ksproxy_that_is_ending() {
+        let Ok(folder) = std::env::var("KSP_TEST_ENDING") else {
+            return;
+        };
+        let mut env = Env::from_process();
+        env.insert("KSPROXY_STATE_DIR".into(), folder);
+        let _list = started::open_list(&env).unwrap();
+        let mut ssh = exec::command("sleep", &env).arg("60").spawn().unwrap();
+        started::end_listed();
+        let mut running = Running(None);
+        running.note(ssh.id(), "sleep", "/s");
+        assert!(running.0.is_none());
+        assert_eq!(ssh.wait().unwrap().code(), None);
+    }
+
+    // The end of ksproxy comes after the start of the ssh and before it is in the list.
+    #[test]
+    fn an_ssh_that_no_list_takes_any_more_is_ended() {
+        let folder = std::env::temp_dir().join(format!("ksp-end-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let mut env = Env::from_process();
+        env.insert("KSP_TEST_ENDING".into(), folder.to_str().unwrap().into());
+        let own = std::env::current_exe().unwrap();
+        let ran = exec::command(own.to_str().unwrap(), &env)
+            .args(["--exact", HELPER])
+            .output()
+            .unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        let out = String::from_utf8_lossy(&ran.stdout);
+        assert!(ran.status.success() && out.contains("1 passed"), "{out}");
+    }
+
+    #[test]
+    fn the_words_of_a_missing_code_are_those_of_node() {
+        let result = |given, error: Option<&str>| AskResult {
+            asked: given,
+            given,
+            error: error.map(str::to_owned),
+        };
+        let ran = |exit_code, signal, timed_out| Ran {
+            exit_code,
+            signal,
+            timed_out,
+            ..Ran::default()
+        };
+        let late = ran(None, Some("SIGKILL"), true);
+        let text = "ssh exited with code null after it got P; if the server refused it, replace it";
+        assert_eq!(password_end(&result(true, None), "P", &late, false), text);
+        assert_eq!(
+            password_end(&result(false, None), "P", &late, false),
+            "ssh exited with code null"
+        );
+        assert_eq!(password_end(&result(true, Some("own")), "P", &late, false), "own");
+        assert_eq!(password_end(&result(false, None), "P", &late, true), NOT_ANSWERED);
+        let killed = ran(None, Some("SIGKILL"), false);
+        assert_eq!(password_end(&result(true, None), "P", &killed, true), HELPER_NO_ANSWER);
+    }
 }

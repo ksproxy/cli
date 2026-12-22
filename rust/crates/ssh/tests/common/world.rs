@@ -2,14 +2,14 @@
 
 #![allow(dead_code)]
 
-use ksp_base::traits::{AskLogin, AskResult, Boxed, Stop};
-use ksp_base::{Env, exec, paths};
+use ksp_base::traits::{AskLogin, AskResult, Askpass, Boxed, Stop};
+use ksp_base::{Env, Object, exec, js, paths};
 use ksp_ssh::askpass::{Answered, AskpassServer, Question, Questions, ServerOptions};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -258,4 +258,156 @@ pub async fn until(what: &str, holds: impl Fn() -> bool) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("timed out waiting for {what}");
+}
+
+/// The stand-in of ssh in a folder of its own, with the settings of a test (fake-ssh.sh says what each does).
+pub struct Fake {
+    pub dir: Scratch,
+    pub env: Env,
+    pub socket: String,
+}
+
+impl Fake {
+    pub fn new(settings: &[(&str, &str)]) -> Self {
+        let dir = Scratch::new();
+        let ssh = dir.script("ssh", include_str!("fake-ssh.sh"));
+        let mut env = Env::from_process();
+        env.insert("KSPROXY_SSH".into(), ssh);
+        let mut fake = Fake {
+            socket: dir.at("ssh-web1"),
+            env,
+            dir,
+        };
+        fake.set("LOG", &fake.dir.at("log"));
+        for (name, value) in settings {
+            fake.set(name, value);
+        }
+        fake
+    }
+
+    pub fn set(&mut self, name: &str, value: &str) {
+        if name == "ASK" {
+            fs::write(self.dir.at("ask"), value).expect("the questions");
+            return;
+        }
+        self.env.insert(format!("KSPROXY_FAKE_{name}"), value.into());
+    }
+
+    /// The words of each ssh that ran, without the helper of the passwords.
+    pub fn calls(&self) -> Vec<Vec<String>> {
+        let log = fs::read_to_string(self.dir.at("log")).unwrap_or_default();
+        let words = |line: &str| {
+            line.strip_suffix('|')
+                .map(|line| line.split('|').map(str::to_owned).collect())
+        };
+        log.lines().filter_map(words).collect()
+    }
+
+    /// What each ssh was for: `exit`, `-M`, `check`.
+    pub fn steps(&self) -> Vec<String> {
+        let step = |words: Vec<String>| {
+            let op = words.iter().skip_while(|word| *word != "-O").nth(1).cloned();
+            op.unwrap_or_else(|| {
+                if words.contains(&"-M".to_owned()) {
+                    "-M"
+                } else {
+                    "other"
+                }
+                .into()
+            })
+        };
+        self.calls().into_iter().map(step).collect()
+    }
+
+    pub fn masters(&self) -> Vec<Vec<String>> {
+        let all = self.calls().into_iter();
+        all.filter(|words| words.contains(&"-M".to_owned())).collect()
+    }
+}
+
+/// The environment that a stand-in wrote with `env`, without what /bin/sh adds.
+pub fn env_of(file: &str) -> Env {
+    read(file)
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .filter(|(name, _)| !["PWD", "OLDPWD", "SHLVL", "_"].contains(name))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
+}
+
+pub fn without_shell(env: &Env) -> Env {
+    let mut env = env.clone();
+    for name in ["PWD", "OLDPWD", "SHLVL", "_"] {
+        env.remove(name);
+    }
+    env
+}
+
+/// The helper as `start` gives it to a kind, with a memory that only writes down what it is told.
+pub struct Helper {
+    pub server: AskpassServer,
+    pub other: Option<Arc<dyn Questions>>,
+    pub told: Mutex<Vec<String>>,
+}
+
+impl Helper {
+    /// The helper beside a stand-in ssh: its settings come after this.
+    pub fn new(fake: &mut Fake, other: Option<Arc<dyn Questions>>) -> Self {
+        let own = helper_program(&fake.dir, "ksproxy");
+        Self::with(fake, other, &own, 5000)
+    }
+
+    pub fn with(fake: &mut Fake, other: Option<Arc<dyn Questions>>, own: &str, request_ms: u64) -> Self {
+        fake.env.insert("KSPROXY_STATE_DIR".into(), fake.dir.path.clone());
+        fake.set("PASSWORD", VALUE);
+        fake.set("ASKLOG", &fake.dir.at("asked"));
+        paths::ensure_dir(&paths::socket_dir(&fake.env).expect("a path")).expect("the socket folder");
+        let server = AskpassServer::open(ServerOptions {
+            request_timeout: Duration::from_millis(request_ms),
+            program: Some(own),
+            ..ServerOptions::new(&fake.env, &fake.dir.dir("session"))
+        });
+        Helper {
+            server: server.expect("the helper"),
+            other,
+            told: Mutex::default(),
+        }
+    }
+
+    pub fn told(&self) -> Vec<String> {
+        self.told.lock().expect("the memory").clone()
+    }
+
+    fn note(&self, what: &str, way: &Object) {
+        let name = way.get("name").map(js::to_text).unwrap_or_default();
+        self.told.lock().expect("the memory").push(format!("{what} {name}"));
+    }
+}
+
+impl Askpass for Helper {
+    fn login(&self, target: &str, name: &str, value: &str, ask_owner: bool) -> Result<Box<dyn AskLogin>, String> {
+        let other = self.other.clone().filter(|_| ask_owner);
+        self.server.login(target, name, value, other)
+    }
+
+    fn problem(&self, _: &Object, _: bool) -> Option<String> {
+        None
+    }
+
+    fn worked(&self, way: &Object) {
+        self.note("worked", way);
+    }
+
+    fn failed(&self, way: &Object) {
+        self.note("failed", way);
+    }
+}
+
+/// The lines of the password questions: whether the answer was right, and the question.
+pub fn asked(fake: &Fake) -> Vec<String> {
+    let log = fs::read_to_string(fake.dir.at("asked")).unwrap_or_default();
+    log.lines()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(_, rest)| rest.to_owned())
+        .collect()
 }

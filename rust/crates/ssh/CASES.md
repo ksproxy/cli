@@ -4,7 +4,7 @@
 
 Random calls: `tests/random/make-*.mjs` makes them with the answers of Node, a small file of each stands beside it, and `KSPROXY_RANDOM` names a folder with larger ones (`words-1.jsonl.gz`, `calls-1.jsonl.gz`, `questions-1.jsonl.gz` and so on).
 
-Lines without a test: in `src/askpass.rs` the wait after a connection that the system could not give (no free file descriptor), and a second try of a write that the system did not take at once (an answer is far shorter than its buffer); in `src/kind.rs` `open`, which is not ported yet.
+Lines without a test: in `src/askpass.rs` the wait after a connection that the system could not give (no free file descriptor), and a second try of a write that the system did not take at once (an answer is far shorter than its buffer).
 
 Rows that wait name the JavaScript file that is not ported yet. Test files that are not listed yet are of such a file.
 
@@ -20,7 +20,7 @@ Rows that wait name the JavaScript file that is not ported yet. Test files that 
 
 | Case | Covered by |
 | --- | --- |
-| the limits and the answer of the check are fixed | `kind::the_limits_and_the_programs_of_init_are_those_of_node`; the answer and the time of the check wait for init.js (checkInitRuns) |
+| the limits and the answer of the check are fixed | `kind::the_limits_and_the_programs_of_init_are_those_of_node`, `open::a_target_with_init_opens_only_when_init_runs` |
 | NOT_AFTER_FIRST is exactly this list, in this order | `kind::the_limits_and_the_programs_of_init_are_those_of_node` |
 | parseInit keeps the words of each entry joined by single spaces, tabs too | `answers::init_answers_as_node` |
 | ten entries are kept and eleven are refused | `kind::the_limits_and_the_programs_of_init_are_those_of_node` |
@@ -58,19 +58,19 @@ Rows that wait name the JavaScript file that is not ported yet. Test files that 
 | masterArgs | `answers::the_words_of_master_answer_as_node` |
 | controlArgs and execArgs | `answers::the_words_of_master_answer_as_node` |
 | sshConfigText has the credential-free block per target | `answers::the_words_of_master_answer_as_node` |
-| master lifecycle with the stub | waits for master.js |
-| openMaster reports a failing host | waits for master.js |
-| closeMaster never throws when the binary is missing | waits for master.js |
+| master lifecycle with the stub | `master::a_connection_opens_answers_and_closes` |
+| openMaster reports a failing host | `master::an_open_says_why_it_failed` |
+| closeMaster never throws when the binary is missing | `master::a_close_never_fails_and_removes_what_it_can` |
 
 ## test/ssh-extra.test.js
 
 | Case | Covered by |
 | --- | --- |
-| closeMaster never throws: a broken environment still removes the socket file | waits for master.js |
-| closeMaster never throws: a socket path that cannot be removed is left alone | waits for master.js |
-| openMaster reports a program that cannot be started | waits for master.js |
-| openMaster reports a connection that exits cleanly but is not open afterwards | waits for master.js |
-| openMaster reports ssh exiting with an error code and succeeds with the stub | waits for master.js |
+| closeMaster never throws: a broken environment still removes the socket file | an environment is never none here: the type rules it out; `master::a_close_never_fails_and_removes_what_it_can` |
+| closeMaster never throws: a socket path that cannot be removed is left alone | `master::a_close_never_fails_and_removes_what_it_can` |
+| openMaster reports a program that cannot be started | `master::an_open_says_why_it_failed` |
+| openMaster reports a connection that exits cleanly but is not open afterwards | `master::an_open_says_why_it_failed` |
+| openMaster reports ssh exiting with an error code and succeeds with the stub | `master::an_open_says_why_it_failed` |
 
 ## test/jumps-ssh.test.js
 
@@ -152,9 +152,9 @@ Rows that wait name the JavaScript file that is not ported yet. Test files that 
 | checkSshOptions: every refusal with its exact text | `answers::the_checks_of_a_connection_answer_as_node` |
 | masterArgs: the words of every mix of the two fields, in their order, and none without them | `answers::the_words_of_master_answer_as_node` |
 | masterArgs: WarnWeakCrypto comes with the other settings of the owner, after the fixed three and before ServerAliveInterval | `answers::the_words_of_master_answer_as_node` |
-| openMaster gives the words to the ssh that opens the connection only, before --, and none without the fields | waits for master.js |
-| openMaster refuses a missing file, a folder and a named pipe before anything runs, and nothing hangs | waits for master.js |
-| openMaster never reads the file: a file with mode 0000 passes the check | waits for master.js |
+| openMaster gives the words to the ssh that opens the connection only, before --, and none without the fields | `master::the_owners_words_go_to_the_ssh_that_opens_only` |
+| openMaster refuses a missing file, a folder and a named pipe before anything runs, and nothing hangs | `master::a_key_file_that_is_none_starts_nothing` |
+| openMaster never reads the file: a file with mode 0000 passes the check | `master::a_key_file_that_is_none_starts_nothing`, as an ordinary user |
 | the ssh kind accepts and keeps both fields, keeps them out of its record, and still refuses an unknown key | `replay`, 10 |
 | the kubernetes tunnel accepts and keeps both fields, and still refuses an unknown key | part kube |
 | openCluster gives both fields of its tunnel to openMaster; the handle keeps neither | part kube |
@@ -310,6 +310,92 @@ Rows that wait name the JavaScript file that is not ported yet. Test files that 
 | open: a closed helper is a failed open with its own text | `replay`, 2 |
 | open: a question that was not answered after the value was given names no secret and marks no server | `replay`, 2 |
 | open: the second password question ends the login as refused, names the secret and marks the server | `replay`, 2 |
+
+## test/ssh-master-pid.test.js
+
+| Case | Covered by |
+| --- | --- |
+| masterPid reads the pid that ssh -O check writes, and is null without it | `answers::the_words_of_master_answer_as_node` |
+| openMaster gives the pid of the shared connection from its check, and null when ssh does not say it | `master::the_pid_of_the_connection_comes_from_its_check_and_its_exit_ends_it`, `master::a_connection_opens_answers_and_closes` |
+| closeMaster with a working exit leaves no master process and no socket | `master::the_pid_of_the_connection_comes_from_its_check_and_its_exit_ends_it` |
+| closeMaster stops the master by its pid when the exit hangs past exitMs, and removes the socket | `master::an_exit_that_hangs_is_followed_by_a_stop_of_the_pid` |
+| closeMaster without a pid does as before: a hanging exit leaves the master, and the socket is removed | `master::an_exit_that_hangs_is_followed_by_a_stop_of_the_pid` |
+| closeMaster never signals a live process whose command line does not hold the socket path whole | `master::only_a_process_that_holds_the_socket_is_signalled` |
+| closeMaster sends SIGKILL to a master that outlives SIGTERM and still holds the socket path | `master::a_process_that_outlives_sigterm_gets_sigkill_while_it_holds_the_socket` |
+| stopMaster sends no SIGKILL to a process whose command line no longer holds the socket path after SIGTERM | `master::a_process_that_outlives_sigterm_gets_sigkill_while_it_holds_the_socket` |
+| closeMaster uses only a pid that is a positive integer | `master::only_a_process_that_holds_the_socket_is_signalled`; the type rules the others out |
+| stopMaster sends nothing but signal 0 to a process that does not hold the socket path | `master::only_a_process_that_holds_the_socket_is_signalled` |
+| stopMaster stops at a signal that cannot be sent, and at a process whose command line cannot be read | `master::only_a_process_that_holds_the_socket_is_signalled` (a process that ended); a signal that the system refuses has no stand-in here: the loop then returns |
+| the ssh kind keeps the pid of its connection, and its close stops the master while the exit hangs | `open::a_target_opens_answers_and_closes_by_its_pid` |
+
+## test/ssh-master-askpass.test.js
+
+| Case | Covered by |
+| --- | --- |
+| without askpass the words and the environment of the ssh are those of before, byte for byte | `master::the_owners_words_go_to_the_ssh_that_opens_only` |
+| masterArgs with password: BatchMode=no and one prompt before the options, the methods after them without a key | `answers::the_words_of_master_answer_as_node` |
+| the password question of the started ssh gets the saved value: it opens, and the value is in no word or variable | `master::the_password_question_gets_the_value_and_no_word_or_variable_holds_it` |
+| a wrong value: ssh failed after it got the value | `master::a_wrong_value_names_the_secret_and_marks_the_server` |
+| a wrong value at a server that asks twice (PAM): the server refused it, sent once | `master::a_wrong_value_names_the_secret_and_marks_the_server` |
+| a key that was enough: nothing asked, given false, and no method forced | `master::a_key_that_is_enough_leaves_the_value_unused` |
+| the host key question goes to other, with the target; at a reconnect it ends the login | `master::the_other_questions_go_to_the_owner_and_none_at_a_reconnect` |
+| the question of a jump, another pid with the words of a jump, never gets the value | `master::the_other_questions_go_to_the_owner_and_none_at_a_reconnect`, `master::enter_alone_at_the_password_of_a_jump_is_no_answer` |
+| the trial of the program file: when it fails nothing runs and the session folder is named | `master::a_helper_that_cannot_run_starts_no_ssh` |
+| a stop by the owner stays stopped, also during a question; the question ends with it | `master::a_stop_during_a_question_ends_the_question_before_the_clean_up` |
+| a stop by the owner during the trial: stopped, and no ssh | `master::a_stop_or_the_end_of_the_helper_ends_the_trial` |
+| the end of the helper during a login (close of start) stops that ssh: stopped | `master::the_end_of_the_helper_during_a_login_is_a_stop` |
+| a helper refused for the limit of connections: the program file ends the ssh, and the text says so | `master::a_helper_that_finds_no_place_is_no_answer` |
+| with askpass and batch, askpass wins: passwords stay on, and the helper is the only one asked | `master::the_password_question_gets_the_value_and_no_word_or_variable_holds_it` |
+| the fake: with BatchMode=yes it asks nothing and fails, as ssh does | `master::an_ssh_that_may_not_ask_asks_nothing` |
+| the other ways out with askpass: a key file, a spawn error, a failure before the question; the login ends each time | `master::the_ways_out_before_a_question_keep_their_text` |
+| a question left open when the time limit ends the ssh: the question of ssh was not answered | `master::a_question_that_is_open_at_the_time_limit_was_not_answered` |
+| the time limit with no question open keeps the text of the code, also after a SIGKILL | `master::the_time_limit_without_a_question_keeps_the_text_of_the_code`, `master::the_time_limit_after_the_value_says_that_ssh_got_it` |
+| the question of the ssh is stopped as soon as the ssh ends, before its connection is cleaned up | `master::a_stop_during_a_question_ends_the_question_before_the_clean_up` |
+| the end of the login during the trial stops the trial, and no ssh runs | `master::a_stop_or_the_end_of_the_helper_ends_the_trial` |
+| masterArgs: password drops batch, so the password cannot be switched off | `answers::the_words_of_master_answer_as_node` |
+
+## test/ssh-master-route.test.js
+
+| Case | Covered by |
+| --- | --- |
+| routeMasterStderr: the standard error of the ssh of a connection goes to the function, line by line, and the later words of the background connection too, each once | `route::each_line_is_given_once_and_the_late_ones_too` |
+| routeMasterStderr: at most 50 lines of a connection are given, then one line says that more were not shown | `route::at_most_50_lines_are_given_and_then_one_that_says_so` |
+| a failed open leaves no reader and no line is lost: what the ssh said before it failed is given | `route::a_failed_open_loses_no_line` |
+| without routeMasterStderr nothing is collected: the ssh keeps the terminal as before, and no file is made | `route::without_a_function_nothing_is_collected` |
+| run with inherit and stderrFile: standard error is appended to the file, standard output stays with the terminal | exec.js, part trunk: `ksp-base` `exec::tests::standard_error_goes_to_a_file` |
+| a reader ends when its file is removed, and a left-over .err file is no stale connection | `route::a_reader_waits_for_its_socket_and_ends_with_its_file`, `master::stale_sockets_are_closed_and_other_files_are_left` |
+| an open again at once ends the reader of the open before it: nothing is said twice | `route::an_open_again_at_once_ends_the_reader_before_it` |
+| the lines of the ssh come without the connection: host, user, port, jump host and address are taken out | `route::a_line_comes_without_the_key_and_without_the_connection` |
+| routeMasterStderr: the key path is hidden before the connection is taken out of a line | `route::a_line_comes_without_the_key_and_without_the_connection` |
+
+## test/ssh-master-timing.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a reader says so when the lines go past its limit after it was reached | `route::bytes_over_the_limit_that_come_later_are_said_too` |
+| a reader waits for a socket that comes late, and ends when its file is gone | `route::a_reader_waits_for_its_socket_and_ends_with_its_file` |
+| an open again ends the reader of the open before it at once | `route::an_open_again_at_once_ends_the_reader_before_it` |
+| an open that fails after its socket came and went ends its reader once | `route::a_failed_open_loses_no_line` |
+| a stop during the check of a new connection closes it | `master::a_stop_without_a_password_ends_the_ssh_and_a_connection_it_made` |
+| a process without a command line to read gets no signal | `master::only_a_process_that_holds_the_socket_is_signalled` |
+
+## test/ssh-init-run.test.js
+
+| Case | Covered by |
+| --- | --- |
+| initCheckArgs: the isolation options, -T --, the host and the first entry, after the jump prefix with jumps | `answers::init_answers_as_node` |
+| a shell that runs the echo gives ok, and its standard input is the other entries and the echo | `open::a_target_with_init_opens_only_when_init_runs` |
+| other lines before and after the answer are fine, and so is a \r at its end | `open::only_a_line_that_is_the_answer_says_that_init_ran` |
+| the answer only as part of a longer line, only on standard error, or not at all, is not ok | `open::only_a_line_that_is_the_answer_says_that_init_ran` |
+| a code that is not 0 gives the code and the first line of standard error that is not empty | `open::a_failed_init_says_its_code_and_the_first_line` |
+| the first line of standard error that is not empty is trimmed and cut to 200 characters, and not cleaned here | `open::a_failed_init_says_its_code_and_the_first_line` |
+| without the shared connection the check fails with the text of ssh | `open::a_failed_init_says_its_code_and_the_first_line` |
+| an end by a signal, a program that cannot start, and the time limit | `open::a_failed_init_says_its_code_and_the_first_line`, `open::init_ends_at_its_time_limit_and_at_a_stop` |
+| a stop by the signal gives "stopped", before or while the check runs | `open::init_ends_at_its_time_limit_and_at_a_stop` |
+| with a real shell: init ["sh", "cd /tmp"] runs the check and a command in /tmp | `open::with_a_real_shell_init_and_a_call_run_in_it` |
+| with a real shell: a first entry that opens no shell does not run the check command | `open::with_a_real_shell_init_and_a_call_run_in_it` |
+| with a real shell: a later entry that fails makes the check fail with a code, and the command does not run | `open::with_a_real_shell_init_and_a_call_run_in_it` |
+| the ssh of the check gets the small environment: PATH, HOME, LANG, LC_ALL, TMPDIR and the KSPROXY_ values only | `open::the_ssh_of_the_check_gets_the_small_environment` |
 
 ## test/kinds-contract.test.js
 
