@@ -88,6 +88,10 @@ export const COMMANDS = Object.freeze([
   command('doctor', 'Run', 'doctor', 'doctor ... [NAME...]', 'Checks each target that start would open, then closes it.', {
     examples: ['ksproxy doctor --ssh web1', 'ksproxy doctor web1 db1'],
   }),
+  command('validate', 'Run', 'validate', 'validate [--project NAME | --all-projects]', 'Checks the inventory and every credential, without connecting to any target.', {
+    options: [PROJECT_OPTION, option('--all-projects', 'Every project that has an inventory file.')],
+    examples: ['ksproxy validate', 'ksproxy validate --project billing'],
+  }),
   command('portforward', 'Run', 'portforward', 'portforward [--project a,b | --all-projects] [--all | NAME...]',
     'Opens your own ports, without targets, and stays in the foreground.', {
       options: [

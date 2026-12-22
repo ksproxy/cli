@@ -103,6 +103,7 @@ How to read the diagrams:
 - [src/token.js](#srctokenjs)
 - [src/tools.js](#srctoolsjs)
 - [src/trust.js](#srctrustjs)
+- [src/validate.js](#srcvalidatejs)
 - [src/vault.js](#srcvaultjs)
 - [src/vault-access.js](#srcvault-accessjs)
 - [src/credentials.js](#srccredentialsjs)
@@ -13895,6 +13896,56 @@ flowchart TD
 ```
 
 `start` writes the bundle into its session folder after it emptied it and before any target opens, and removes it in its cleanup, since `clearSession` removes `session.json` alone; `doctor` writes it into the session folder of its temporary folder, which it removes whole at the end. A bundle that `removeBundle` could not remove is gone at the next `start`, which empties its session folder first.
+
+## src/validate.js
+
+Runs `ksproxy validate`: what `doctor` checks, without contacting anything. `validate` checks who can change the inventory files (`checkAccess`), loads each project (`loadProject` of `src/start-many.js`) and the files it names (`checkNamed`), then one line for each entry: the reviewers, the targets in kind order, then each port forward with a new server or cluster. The lines are those of `doctor` without the time, built by a printer of `src/log-format.js` with the format `{kind}  {name}  {status}  {command}`, never clipped; with several projects a name is `PROJECT/NAME`, the inventory line `PROJECT inventory`. The last line is `N of M targets OK, K warnings`: the WARN about the folder is not counted. The exit code is 0 with no FAIL line, else 1.
+
+`validate` writes nothing and asks for no missing value: the sources are read by `secretSources` with `ask` false and `commandsOnTerminal` false, so a `bash` source or a command of `secrets` runs without the terminal, and nothing it prints is ever shown. The store is opened as for `start`, which may ask its passphrase. A stop (Ctrl-C) ends the run with the line `stopped: REASON`.
+
+A line holds no value, no path of a `file` source, no `args` of a `bash` source and no text of a program.
+
+```mermaid
+flowchart TD
+    V1["validate of plan and env without a project: handlers for a stop, one terminal, one printer"] --> V2{"checkAccess: a file<br/>that others can change?"}
+    V2 -->|"yes"| V3["inventory FAIL"]
+    V2 -->|"no"| V4["loadProject of each project, setNames of namesOf, the WARN about the folder, one store"]
+    V4 --> V5{"next project, no stop?"}
+    V5 -->|"the inventory did not load, or a file it names can be changed"| V6["inventory FAIL, with the text of start"]
+    V5 -->|"loaded"| V7["inventory OK with count of the targets and reviewers, then checkProject"]
+    V6 --> V5
+    V7 --> V5
+    V5 -->|"no more"| V8["the stopped line after a stop, then N of M targets OK, K warnings"]
+    V3 --> V8
+```
+
+The entries of one project, and the line of each:
+
+```mermaid
+flowchart TD
+    E1["sources: the variables held, the commands of secrets, the refs, no question, no terminal"] --> E2["each reviewer, then each target, then each new port forward"]
+    E2 --> E3["its credentials: itemsOf of a target, and loginItems of the tunnel of its route;<br/>loginItems and the kubeconfig of a new cluster for a port forward; envItems for the variables of a command or local mcp"]
+    E3 --> E4["checkItem of each, in order"]
+    E4 --> E5{"any error?"}
+    E5 -->|"yes"| E6["FAIL with every error"]
+    E5 -->|"no"| E7{"old fields?"}
+    E7 -->|"yes"| E8["WARN with the new form"]
+    E7 -->|"no"| E9["OK with each source, or no credentials"]
+```
+
+One credential:
+
+```mermaid
+flowchart TD
+    C1["checkItem"] --> C2{"what is it"}
+    C2 -->|"a plain user"| C3["user: plain"]
+    C2 -->|"a path"| C4["pathProblem: a regular file, not empty, readable;<br/>then file and its size"]
+    C2 -->|"a name or reference"| C5["read of its source, or lookup of an old field"]
+    C5 -->|"error"| C6["LABEL: the error of the source"]
+    C5 -->|"a value"| C7{"an ssh password that<br/>ssh cannot take?"}
+    C7 -->|"yes"| C8["LABEL: cannot be an ssh password"]
+    C7 -->|"no"| C9["sourceText: env NAME set, secret NAME remembered,<br/>command NAME or bash ran and its size, file and its size, or plain"]
+```
 
 ## src/vault.js
 

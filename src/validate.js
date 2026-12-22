@@ -1,0 +1,278 @@
+import fs from 'node:fs';
+import { logOptionsFor } from './audit.js';
+import {
+  CAN_CHANGE, checkAccess, checkNamed, refusalText,
+} from './inventory-access.js';
+import {
+  credentialVariables, oldFieldWarnings, referencesOf, tunnelRoute,
+} from './inventory.js';
+import { KINDS } from './kinds/index.js';
+import { sshPasswordProblem } from './kinds/ssh/askpass.js';
+import { makeLogPrinter, parseLogFormat } from './log-format.js';
+import { OWNER_LABEL } from './owner-ports.js';
+import { withProject } from './paths.js';
+import {
+  FORWARD_KEY, forwardCluster, forwardsOf, newClusters,
+} from './portforward.js';
+import { everyCredential } from './projects.js';
+import { sizeOf } from './secrets-cli.js';
+import { secretSources } from './secret-sources.js';
+import { loadProject, nameOf } from './start-many.js';
+import { stopSignals, withoutVariables } from './start.js';
+import { makeTerminal } from './terminal.js';
+import { vaultAccess } from './vault-access.js';
+
+// ksproxy validate: what doctor checks without contacting anything. The inventory of each project (an error is one FAIL
+// line with the text of start), then every credential of every target, reviewer, tunnel and new port forward: a secret
+// remembered, an env variable set, a file readable, a bash source run once, without the terminal. It writes nothing,
+// asks for no missing value, and no line holds a value, a path of a file source, the args of a bash source or a text
+// of a program.
+
+const FORMAT = parseLogFormat('{kind}  {name}  {status}  {command}').format;
+// A line is never clipped: the reason can be long.
+const NO_CLIP = Number.MAX_SAFE_INTEGER;
+const SIGNALS = { SIGINT: 'Ctrl-C', SIGTERM: 'terminated', SIGHUP: 'terminal closed' };
+const EVENTS = { OK: 'doctor_ok', FAIL: 'doctor_fail', WARN: 'target_warn' };
+// The keys of a validated target that name a credential, by the word of credentials that fills them.
+const NAMED = [['userEnv', 'user'], ['uriEnv', 'uri'], ['passwordEnv', 'password'], ['apiKeyEnv', 'apiKey'], ['tokenEnv', 'token'], ['keyEnv', 'apiKey']];
+const AUTH = [['basicUserEnv', 'user'], ['bearerEnv', 'token'], ['basicPasswordEnv', 'password'], ['tokenEnv', 'token'], ['apiKeyEnv', 'apiKey'], ['headerEnv', 'headers']];
+// The keys that hold the path of a file, which the program that uses it reads.
+const PATHS = ['identityFile', 'kubeconfig', 'clientConfig'];
+
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// The password of an ssh login and the path of its key, of a tunnel or a route.
+const loginItems = (way, prefix) => [
+  ...(way.passwordEnv === undefined ? [] : [{ label: `${prefix}password`, name: way.passwordEnv, ssh: true }]),
+  ...(way.identityFile === undefined ? [] : [{ label: `${prefix}identityFile`, path: way.identityFile }]),
+];
+
+// The variables of env of a command target (each value a name) or of a local mcp server ({ fromEnv }).
+function envItems(kind, env = {}) {
+  return Object.entries(env).flatMap(([variable, value]) => {
+    const name = kind === 'command' ? value : value.fromEnv;
+    return name === undefined ? [] : [{ label: `env.${variable}`, name }];
+  });
+}
+
+// Every credential of a validated target, in the order of the lines: { label, name } for a name of a variable or a
+// reference of credentials, or { label, path } for a file.
+function itemsOf(kind, target) {
+  const { auth, tunnel } = target;
+  return [
+    ...(typeof target.user === 'string' ? [{ label: 'user', plain: true }] : []),
+    ...NAMED.flatMap(([key, label]) => (typeof target[key] === 'string' ? [{ label, name: target[key], ssh: kind === 'ssh' }] : [])),
+    ...AUTH.flatMap(([key, label]) => (typeof auth?.[key] === 'string' ? [{ label, name: auth[key] }] : [])),
+    ...Object.values(target.secretHeaders ?? {}).map((name, n) => ({ label: `headers[#${n + 1}]`, name })),
+    ...envItems(kind, ['command', 'mcp'].includes(kind) ? target.env : {}),
+    ...PATHS.flatMap((key) => (typeof target[key] === 'string' ? [{ label: key, path: target[key] }] : [])),
+    ...(tunnel === undefined || tunnel === null ? [] : loginItems(tunnel, 'tunnel.')),
+  ];
+}
+
+// What is wrong with a file of a path, or its size: the program reads it as it is, so it needs no more than that.
+function pathProblem(file) {
+  let stat;
+  try {
+    stat = fs.statSync(file);
+    if (!stat.isFile()) return { error: 'the file is not a regular file' };
+    if (stat.size === 0) return { error: 'the file is empty' };
+    fs.accessSync(file, fs.constants.R_OK);
+  } catch (err) {
+    return { error: `the file cannot be read (${err.code})` };
+  }
+  return { text: `file, ${sizeOf(stat.size)}` };
+}
+
+// What a value that was read is, without the value: its source and name, or its size.
+function sourceText(got, name) {
+  const bytes = Buffer.byteLength(got.value);
+  if (got.from === 'env') return `env ${name}, set`;
+  if (got.from === 'store') return `secret ${name}, remembered`;
+  if (got.from === 'plain') return 'plain';
+  if (got.from === 'file') return `file, ${sizeOf(bytes)}`;
+  const ran = `ran, ${bytes} bytes`;
+  return got.from === 'bash' ? `bash, ${ran}` : `command ${name}, ${ran}`;
+}
+
+// One credential: { text } or { error }, each with its label in front.
+async function checkItem(item, { sources, refs, about }) {
+  const { label } = item;
+  if (item.plain) return { text: `${label}: plain` };
+  if (item.path !== undefined) {
+    const got = pathProblem(item.path);
+    return got.error === undefined ? { text: `${label}: ${got.text}` } : { error: `${label}: ${got.error}` };
+  }
+  const ref = refs.get(item.name);
+  const got = ref === undefined ? await sources.lookup(item.name, about) : await sources.read(ref.source, about);
+  if (got.error !== undefined) return { error: `${label}: ${got.error}` };
+  const name = ref === undefined ? item.name : ref.source.key;
+  // ssh takes one line: start refuses another value at the login.
+  const word = ref === undefined ? item.name : ref.source.from;
+  const problem = item.ssh ? sshPasswordProblem(word, got.value) : null;
+  return problem === null ? { text: `${label}: ${sourceText(got, name)}` } : { error: `${label}: ${problem}` };
+}
+
+// Runs ksproxy validate for the projects of plan: { projects }, or with --all-projects also everyProject: true. env is
+// the root env, without a project. host.process is the real process; host.access and host.vault are for a test. Gives
+// 0 when every line is OK or WARN, else 1.
+export async function validate(plan, env, host) {
+  const { process: proc, access: given } = host;
+  const several = plan.everyProject === true || plan.projects.length > 1;
+  const printer = makeLogPrinter({ format: FORMAT, several, maxName: Infinity });
+  const totals = {
+    ok: 0, targets: 0, warnings: 0, failed: 0,
+  };
+  const signals = stopSignals();
+  const stop = signals.signal();
+  let reason = null;
+  const terminal = makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
+  const handlers = Object.entries(SIGNALS).map(([name, why]) => [name, () => {
+    reason ??= why;
+    signals.fire();
+  }]);
+  const write = (text) => proc.stdout.write(`${text}\n`);
+  const line = (kind, name, status, message) => {
+    if (status === 'FAIL') totals.failed += 1;
+    if (status === 'WARN') totals.warnings += 1;
+    write(printer.line({
+      ts: new Date().toISOString(), event: EVENTS[status], ...(kind === null ? {} : { kind }), message,
+    }, { ...logOptionsFor(proc.stdout, env), width: NO_CLIP, name }));
+  };
+
+  // One line for one entry: FAIL with what is wrong, else WARN with the old fields, else OK with the sources.
+  const entry = async (kind, name, items, warnings, context) => {
+    const results = [];
+    for (const item of items) {
+      if (stop.aborted) return false;
+      results.push(await checkItem(item, context));
+    }
+    if (stop.aborted) return false;
+    const errors = results.flatMap((r) => (r.error === undefined ? [] : [r.error]));
+    let status = 'OK';
+    let message = results.map((r) => r.text).join('; ') || 'no credentials';
+    if (errors.length > 0) {
+      status = 'FAIL';
+      message = errors.join('; ');
+    } else if (warnings.length > 0) {
+      status = 'WARN';
+      message = warnings.join('; ');
+    }
+    line(kind, name, status, message);
+    return status !== 'FAIL';
+  };
+
+  const checkProject = async (project, inventory, vault) => {
+    const own = withProject(env, project);
+    const prefix = several ? `${nameOf(project)}/` : '';
+    const held = new Map(credentialVariables(inventory).map((name) => [name, env[name]]));
+    const refs = referencesOf(inventory);
+    const sources = secretSources({
+      held,
+      commands: inventory.secrets,
+      commandEnv: withoutVariables(own, [...held.keys(), ...everyCredential(own)]),
+      vault,
+      terminal,
+      ask: false,
+      signal: stop,
+      refs,
+      commandsOnTerminal: false,
+    });
+    const context = (about) => ({ sources, refs, about });
+    for (const [name, reviewer] of Object.entries(inventory.reviewers)) {
+      const items = reviewer.keyEnv === null ? [] : [{ label: 'apiKey', name: reviewer.keyEnv }];
+      await entry(null, `${prefix}reviewer ${name}`, items, oldFieldWarnings(inventory, 'reviewer', name), context(`the reviewer ${name}`));
+    }
+    for (const kind of KINDS) {
+      for (const target of inventory[kind.key]) {
+        const route = tunnelRoute(inventory, kind.key, target.name);
+        // The login of a port forward is checked at the forward.
+        const tunnel = route === null || route.forward !== undefined ? [] : loginItems(route, 'tunnel.');
+        totals.targets += 1;
+        const fine = await entry(
+          kind.label,
+          `${prefix}${target.name}`,
+          [...itemsOf(kind.key, target), ...tunnel],
+          oldFieldWarnings(inventory, kind.key, target.name),
+          context(target.name),
+        );
+        if (fine) totals.ok += 1;
+      }
+    }
+    // The port forwards with a new server or a new cluster, which are no targets.
+    for (const forward of forwardsOf(inventory).filter((f) => f.target === null)) {
+      const cluster = newClusters(inventory).includes(forward.cluster) ? forwardCluster(inventory, forward.cluster) : null;
+      const route = tunnelRoute(inventory, FORWARD_KEY, forward.name);
+      const items = [
+        ...loginItems(route, ''),
+        ...(cluster === null ? [] : [{ label: 'kubeconfig', path: cluster.kubeconfig }, ...loginItems(cluster.tunnel ?? {}, 'tunnel.')]),
+      ];
+      await entry(OWNER_LABEL, `${prefix}${forward.name}`, items, oldFieldWarnings(inventory, FORWARD_KEY, forward.name), context(`portforward ${forward.name}`));
+    }
+  };
+
+  // The inventory of one project: its line, then the credentials when it loaded.
+  const project = async (name, loaded, vault) => {
+    const check = several ? `${nameOf(name)} inventory` : 'inventory';
+    if (loaded.error !== undefined) {
+      line(null, check, 'FAIL', loaded.error);
+      return;
+    }
+    const { inventory } = loaded;
+    const named = checkNamed([inventory], given);
+    if (named.refusal !== null) {
+      line(null, check, 'FAIL', refusalText(named.problems, 'a file that the inventory names'));
+      return;
+    }
+    const targets = KINDS.reduce((n, kind) => n + inventory[kind.key].length, 0);
+    const reviewers = Object.keys(inventory.reviewers).length;
+    line(null, check, 'OK', `loaded, ${count(targets, 'target')}${reviewers === 0 ? '' : `, ${count(reviewers, 'reviewer')}`}`);
+    await checkProject(name, inventory, vault);
+  };
+
+  for (const [name, handler] of handlers) proc.on(name, handler);
+  try {
+    printer.setNames([{ name: several ? `${'x'.repeat(8)} inventory` : 'inventory' }]);
+    const access = checkAccess(plan.projects, env, given);
+    if (access.refusal !== null) {
+      line(null, 'inventory', 'FAIL', refusalText(access.problems));
+    } else {
+      const loaded = plan.projects.map((name) => loadProject(name, env));
+      const inventories = loaded.flatMap((one) => (one.inventory === undefined ? [] : [one.inventory]));
+      printer.setNames(namesOf(plan.projects, loaded, several));
+      if (access.warn) {
+        line(null, 'inventory', 'WARN', CAN_CHANGE);
+        // It is about the folder, not about a project: the last line does not count it.
+        totals.warnings -= 1;
+      }
+      // The store, and the keychain program it may run, get no credential variable of any valid inventory file.
+      const credentials = inventories.flatMap((inventory) => credentialVariables(inventory));
+      const vault = host.vault ?? vaultAccess({ env: withoutVariables(env, [...credentials, ...everyCredential(env)]), terminal });
+      for (const [i, name] of plan.projects.entries()) {
+        if (stop.aborted) break;
+        await project(name, loaded[i], vault);
+      }
+    }
+    if (reason !== null) line(null, 'validate', 'FAIL', `stopped: ${reason}`);
+    write(`${totals.ok} of ${totals.targets} targets OK, ${count(totals.warnings, 'warning')}`);
+    return totals.failed === 0 ? 0 : 1;
+  } finally {
+    for (const [name, handler] of handlers) proc.off(name, handler);
+  }
+}
+
+// The names of every line, for the width of the name column.
+function namesOf(projects, loaded, several) {
+  return projects.flatMap((project, i) => {
+    const prefix = several ? `${nameOf(project)}/` : '';
+    const { inventory } = loaded[i];
+    const check = several ? `${nameOf(project)} inventory` : 'inventory';
+    if (inventory === undefined) return [{ name: check }];
+    const names = [
+      ...Object.keys(inventory.reviewers).map((name) => `reviewer ${name}`),
+      ...KINDS.flatMap((kind) => inventory[kind.key].map((t) => t.name)),
+      ...forwardsOf(inventory).filter((f) => f.target === null).map((f) => f.name),
+    ];
+    return [{ name: check }, ...names.map((name) => ({ name: `${prefix}${name}` }))];
+  });
+}

@@ -16,6 +16,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -64,6 +66,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -111,6 +115,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -158,6 +164,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -205,6 +213,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -252,6 +262,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -299,6 +311,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -346,6 +360,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -393,6 +409,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -627,6 +645,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -674,6 +694,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -721,6 +743,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -866,6 +890,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -913,6 +939,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
@@ -960,6 +988,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  validate [--project NAME | --all-projects]
+                                            check the inventory and every credential, without connecting
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state

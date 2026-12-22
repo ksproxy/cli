@@ -94,7 +94,7 @@ test('takeProject for check only looks before the kind', () => {
   assert.deepEqual(takeProject(['--project', 'a', '--project', 'b', 'ssh'], beforeKind), { error: '--project given twice' });
 });
 
-const ALL_ONLY = '--all-projects works only with start, doctor, portforward, mcp and mcp-template';
+const ALL_ONLY = '--all-projects works only with start, doctor, validate, portforward, mcp and mcp-template';
 const ALL_TOGETHER = '--all-projects and --project cannot be given together';
 const ALL_TWICE = '--all-projects given twice';
 const everyProject = (rest) => ({

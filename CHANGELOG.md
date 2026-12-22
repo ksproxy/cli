@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`ksproxy validate [--project NAME | --all-projects]`** checks a project without contacting anything: the inventory, the rules and every credential source. It runs each `bash` source once and shows only the size of what it gave. It never shows a value, a path or the text of a program. Exit code 0 when every target is OK (a WARN counts as OK), else 1.
 - **One `credentials` object in every entry**, with the same keys in every kind (`user`, `password`, `uri`, `token`, `apiKey`, `headers`, `kubeconfig`, `identityFile`, `clientConfig`), also in a `tunnel` (`password`, `identityFile`) and in a reviewer (`apiKey`). A value says where it comes from: `{ "from": "secret" | "env" | "file", "key": ... }` or `{ "from": "bash", "args": "..." }`. Only `user` takes a plain text.
 - **`env` of a `command` target and of a local `mcp` server** takes such an object for a variable.
 - `kubeconfig`, `identityFile` and `clientConfig` take `"from": "file"` only, for now.

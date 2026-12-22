@@ -54,7 +54,7 @@ const syntaxOf = (entry) => (entry.section === 'Commands' ? `ksproxy ${entry.syn
 
 test('the help of the golden file is read in whole: its entries, with a description each', () => {
   const entries = helpEntries();
-  assert.equal(entries.length, 25);
+  assert.equal(entries.length, 26);
   assert.ok(entries.every((e) => e.description !== ''), JSON.stringify(entries.find((e) => e.description === '')));
   assert.equal(entries.filter((e) => e.section === 'Options').length, 3);
   assert.equal(entries.find((e) => e.syntax.startsWith('check ')).syntax, 'check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp> <name> <command...>');
@@ -90,7 +90,7 @@ test('the groups: the order of the screen and what each holds', () => {
   assert.deepEqual(GROUPS, ['Set up', 'Run', 'Log', 'Agents', 'Network', 'Secrets', 'Global options']);
   const by = (group) => COMMANDS.filter((one) => one.group === group).map((one) => one.name);
   assert.deepEqual(by('Set up'), ['init']);
-  assert.deepEqual(by('Run').filter((n) => !n.startsWith('start ')), ['start', 'doctor', 'portforward', 'status', 'list', 'reconnect', 'check']);
+  assert.deepEqual(by('Run').filter((n) => !n.startsWith('start ')), ['start', 'doctor', 'validate', 'portforward', 'status', 'list', 'reconnect', 'check']);
   assert.deepEqual(by('Log'), ['log', 'log --log-format']);
   assert.deepEqual(by('Agents'), ['mcp', 'mcp-template']);
   assert.deepEqual(by('Network'), ['token', 'token revoke', 'start --listen']);
@@ -388,18 +388,18 @@ test('typing narrows the list, / goes to the field, Escape empties it, and a cop
   assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-what') === 'cmd:log-format:1')[0].textContent, '');
 });
 
-test('an option sentence that repeats is shown once, at its first place on the screen; later options show only their flag; 13 repeats on the whole screen', () => {
+test('an option sentence that repeats is shown once, at its first place on the screen; later options show only their flag; 15 repeats on the whole screen', () => {
   const total = COMMANDS.flatMap((one) => one.options);
   const sentences = new Set(total.map((o) => o.what));
-  assert.equal(total.length - sentences.size, 13);
+  assert.equal(total.length - sentences.size, 15);
   const shown = draw(modelOf(manyProjects(), '#/commands'));
   const rows = nodesWhere(shown.body, (n) => n.getAttribute('class') === 'row' && n.childNodes[0] !== undefined && (n.childNodes[0].getAttribute('class') ?? '').includes('flag') && n.childNodes[0].getAttribute('class') !== 'flag');
   assert.equal(rows.length, total.length);
   assert.equal(rows.filter((row) => row.childNodes.length === 2).length, sentences.size);
   // The first option with a sentence has it: the project sentence stands in the first command that has the option, and the others have the flag only.
   const project = rows.filter((row) => row.childNodes[0].textContent === '--project NAME');
-  assert.equal(project.length, 9);
-  assert.deepEqual(project.map((row) => row.childNodes.length), [2, 1, 1, 1, 1, 1, 1, 1, 1]);
+  assert.equal(project.length, 10);
+  assert.deepEqual(project.map((row) => row.childNodes.length), [2, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
   // A filter that keeps one command: its options show every sentence (it is the first place on that screen).
   const one = draw(modelOf(manyProjects(), '#/commands', (ui) => { ui.search.commands = 'ksproxy portforward'; }));
   const cmd = COMMANDS.filter((c) => matchCommands('ksproxy portforward').includes(c));

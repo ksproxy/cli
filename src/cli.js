@@ -39,6 +39,7 @@ import { startMany } from './start-many.js';
 import { routeMasterStderr } from './kinds/ssh/master.js';
 import { makeScreen } from './start-screen/index.js';
 import { makeTerminal } from './terminal.js';
+import { validate } from './validate.js';
 import { vaultAccess } from './vault-access.js';
 import {
   revokeToken, tokenLines, tokenPath, tokenState,
@@ -64,6 +65,9 @@ const START_FORMAT_USAGE = `${'  start ... --log-format FORMAT'.padEnd(DESCRIPTI
 const LOG_FORMAT_USAGE = `${'  log ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)`;
 // The doctor line: the arguments of start, and target names as plain words.
 const DOCTOR_USAGE = `${'  doctor ... [NAME...]'.padEnd(DESCRIPTION_INDENT.length)}check each target start ... would open, then close it`;
+// The validate line.
+const VALIDATE_USAGE = `  validate [--project NAME | ${ALL_PROJECTS}]
+${DESCRIPTION_INDENT}check the inventory and every credential, without connecting`;
 // The commands that take a list of projects and --all-projects, as start does.
 const START_LIKE = ['start', 'doctor', 'portforward'];
 // The portforward line of the usage: the ports for yourself alone, without a start and without anything for an agent.
@@ -111,6 +115,7 @@ ${START_LISTEN_USAGE}
 ${DESCRIPTION_INDENT}serve its projects over HTTP on the local network
 ${START_FORMAT_USAGE}
 ${DOCTOR_USAGE}
+${VALIDATE_USAGE}
 ${PORTFORWARD_USAGE}
   status ${PROJECT_USAGE}                   show every live session and each target's state
   list ${PROJECT_USAGE} [KIND]              list every target the inventory files define, by project and kind
@@ -183,7 +188,7 @@ export function takeProject(args, {
     const arg = args[i];
     if (beforeKind && !arg.startsWith('-')) open = false;
     if (open && arg === ALL_PROJECTS) {
-      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor, portforward, mcp and mcp-template` };
+      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor, validate, portforward, mcp and mcp-template` };
       if (every) return { error: `${ALL_PROJECTS} given twice` };
       if (given) return { error: ALL_AND_ONE };
       every = true;
@@ -706,7 +711,7 @@ export async function main(argv, env = process.env, host = {}) {
     list: START_LIKE.includes(command),
     env,
     named: command === 'list' || command === 'reconnect',
-    allProjects: START_LIKE.includes(command) || command === 'mcp' || command === 'mcp-template',
+    allProjects: START_LIKE.includes(command) || ['validate', 'mcp', 'mcp-template'].includes(command),
   });
   if (taken.error) return usageError(ctx, taken.error);
   const projectEnv = withProject(env, taken.project);
@@ -755,6 +760,12 @@ export async function main(argv, env = process.env, host = {}) {
       const chosen = projectsOf(taken, env, ctx);
       if (chosen.code !== undefined) return chosen.code;
       return doctor({ ...chosen, ...parsed }, withProject(env, null), { ...host, process: proc });
+    }
+    case 'validate': {
+      if (taken.rest.length > 0) return usageError(ctx, `unknown option for validate: ${sanitizeForTerminal(taken.rest[0])}`);
+      const chosen = projectsOf({ ...taken, projects: [taken.project] }, env, ctx);
+      if (chosen.code !== undefined) return chosen.code;
+      return validate(chosen, withProject(env, null), { ...host, process: proc });
     }
     case 'portforward': {
       const parsed = parsePortforwardArgs(taken.rest, projectCount(taken));
