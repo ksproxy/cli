@@ -5,7 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 
-export const MODULES = ['kinds/engines/sql'];
+export const MODULES = ['kinds/engines/sql', 'kinds/engines/sql-connection'];
 
 const [command, from, to] = process.argv.slice(2);
 

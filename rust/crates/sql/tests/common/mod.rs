@@ -3,8 +3,9 @@
 #![allow(dead_code)]
 
 use ksp_base::allowlist::{self, AllowError};
-use ksp_base::js;
+use ksp_base::{Env, js};
 use ksp_sql::engines::sql::{self, Dialect};
+use ksp_sql::engines::sql_connection;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
@@ -100,6 +101,24 @@ pub fn run(function: &str, a: &[Value]) -> Value {
                 .collect();
             json!({ "r": { "refusal": refusal, "passed": passed } })
         }
+        "connectionOf" => {
+            let tunnel = a.get(2).is_some_and(|context| context["tunnel"] == true);
+            let target = a[0].as_object().expect("a target");
+            match sql_connection::connection_of(target, &env(&a[1]), tunnel) {
+                Err(error) => json!({ "r": { "error": error } }),
+                Ok(made) => {
+                    let mut shown = json!({ "target": made.target });
+                    if let Some(password) = made.password {
+                        shown["password"] = password.into();
+                    }
+                    if !made.notes.is_empty() {
+                        shown["notes"] = json!(made.notes);
+                    }
+                    json!({ "r": shown })
+                }
+            }
+        }
+        "namedAddress" => json!({ "r": sql_connection::named_address(a[0].as_object().expect("a target")) }),
         other => panic!("unknown function {other}"),
     }
 }
@@ -154,4 +173,9 @@ pub fn replay(file: &Path, count: &mut u64, read: &mut u64, wrong: &mut Vec<Stri
             wrong.push(format!("{line}\n  here: {got}"));
         }
     }
+}
+
+pub fn env(value: &Value) -> Env {
+    let vars = value.as_object().expect("the variables").iter();
+    vars.map(|(name, value)| (name.clone(), js::to_text(value))).collect()
 }

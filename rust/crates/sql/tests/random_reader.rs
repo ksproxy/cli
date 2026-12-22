@@ -1,5 +1,5 @@
-//! The SQL reader against the Node version on texts made at random (random/reader.mjs): the same words, or the same
-//! refusal. A small file of them stands in random/; KSPROXY_RANDOM_SQL names a folder with larger ones:
+//! The part against the Node version on calls made at random (random/*.mjs): the same words, the same connection, or
+//! the same refusal. Small files of them stand in random/; KSPROXY_RANDOM_SQL names a folder with larger ones:
 //!
 //! ```bash
 //! node random/reader.mjs seed-1 100000 > /tmp/random/1.jsonl
@@ -16,10 +16,10 @@ fn files() -> Vec<PathBuf> {
             .expect("the folder")
             .map(|entry| entry.expect("a file").path())
             .collect(),
-        None => vec![PathBuf::from(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/random/reader.jsonl.gz"
-        ))],
+        None => ["reader", "connection"]
+            .iter()
+            .map(|name| PathBuf::from(format!("{}/tests/random/{name}.jsonl.gz", env!("CARGO_MANIFEST_DIR"))))
+            .collect(),
     }
 }
 
