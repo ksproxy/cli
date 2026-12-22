@@ -1,5 +1,7 @@
 //! `path` of Node on a POSIX system: `std::path` treats `..`, a slash at the end and an empty path otherwise.
 
+use std::io;
+
 /// `path.join(...parts)`.
 pub fn join(parts: &[&str]) -> String {
     let joined = parts
@@ -79,6 +81,7 @@ pub fn extname(path: &str) -> String {
     }
 }
 
+/// Whether the path starts at the root.
 pub fn is_absolute(path: &str) -> bool {
     path.starts_with('/')
 }
@@ -104,9 +107,14 @@ pub fn resolve_in(cwd: &str, parts: &[&str]) -> String {
     }
 }
 
-/// `path.resolve(...parts)`.
-pub fn resolve(parts: &[&str]) -> String {
-    resolve_in(&cwd(), parts)
+/// `path.resolve(...parts)`. An error when the parts need the working folder and it is gone.
+pub fn resolve(parts: &[&str]) -> io::Result<String> {
+    let folder = if parts.iter().any(|part| is_absolute(part)) {
+        "/".into()
+    } else {
+        cwd()?
+    };
+    Ok(resolve_in(&folder, parts))
 }
 
 /// `path.relative(from, to)` in the folder `cwd`.
@@ -127,13 +135,13 @@ pub fn relative_in(cwd: &str, from: &str, to: &str) -> String {
 }
 
 /// `path.relative(from, to)`.
-pub fn relative(from: &str, to: &str) -> String {
-    relative_in(&cwd(), from, to)
+pub fn relative(from: &str, to: &str) -> io::Result<String> {
+    Ok(relative_in("/", &resolve(&[from])?, &resolve(&[to])?))
 }
 
-/// `process.cwd()`; `/` when the folder is gone.
-pub fn cwd() -> String {
-    std::env::current_dir().map_or_else(|_| "/".into(), |dir| dir.to_string_lossy().into_owned())
+/// `process.cwd()`.
+pub fn cwd() -> io::Result<String> {
+    std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned())
 }
 
 // The names of a path with `.` and `..` taken out; `..` above the root goes away.
@@ -193,8 +201,8 @@ mod tests {
 
     #[test]
     fn a_path_of_the_process_is_under_its_folder() {
-        assert_eq!(resolve(&["a"]), join(&[&cwd(), "a"]));
-        assert_eq!(relative("a", "b"), "../b");
+        assert_eq!(resolve(&["a"]).unwrap(), join(&[&cwd().unwrap(), "a"]));
+        assert_eq!(relative("a", "b").unwrap(), "../b");
     }
 
     #[test]
@@ -204,5 +212,30 @@ mod tests {
             let [a, b, want] = [0, 1, 2].map(|i| row[i].as_str().unwrap());
             assert_eq!(basename(a, Some(b)), want, "{a:?} {b:?}");
         }
+    }
+
+    /// Run by the test below as a process of its own, whose folder goes away.
+    #[test]
+    fn helper_without_a_folder() {
+        let Ok(dir) = std::env::var("KSP_PATH_HELPER") else {
+            return;
+        };
+        std::env::set_current_dir(&dir).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        assert!(cwd().is_err() && resolve(&["a"]).is_err() && relative("a", "/b").is_err());
+        assert_eq!(resolve(&["a", "/b", "c"]).unwrap(), "/b/c");
+        assert_eq!(relative("/a", "/b").unwrap(), "../b");
+    }
+
+    #[test]
+    fn a_working_folder_that_is_gone_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("ksp-path-gone-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["js::path::tests::helper_without_a_folder", "--exact"])
+            .env("KSP_PATH_HELPER", &dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
     }
 }

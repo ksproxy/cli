@@ -44,14 +44,17 @@ pub fn is_digit(c: char) -> bool {
     c.is_ascii_digit()
 }
 
+/// `text.trim()`.
 pub fn trim(text: &str) -> &str {
     text.trim_matches(is_space)
 }
 
+/// `text.trimStart()`.
 pub fn trim_start(text: &str) -> &str {
     text.trim_start_matches(is_space)
 }
 
+/// `text.trimEnd()`.
 pub fn trim_end(text: &str) -> &str {
     text.trim_end_matches(is_space)
 }
@@ -145,6 +148,34 @@ impl std::fmt::Display for NotJson {
     }
 }
 
+/// `parse`, with half a surrogate pair read as U+FFFD: for a file of ksproxy itself that must be read although
+/// JavaScript wrote such a text into it (the session).
+pub fn parse_lossy(text: &str) -> Result<Value, NotJson> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    // The code of "\uXXXX" at the start of a text.
+    let code = |text: &str| u32::from_str_radix(text.strip_prefix("\\u")?.get(..4)?, 16).ok();
+    while let Some(at) = rest.find('\\') {
+        let (before, escape) = rest.split_at(at);
+        out.push_str(before);
+        let paired = matches!(code(escape), Some(0xd800..0xdc00))
+            && matches!(escape.get(6..).and_then(code), Some(0xdc00..0xe000));
+        let (copy, length) = if paired {
+            (None, 12)
+        } else if matches!(code(escape), Some(0xd800..0xe000)) {
+            (Some("\\ufffd"), 6)
+        } else {
+            // Another escape, "\\\\" among them, stays as it is.
+            (None, 1 + escape.chars().nth(1).map_or(0, char::len_utf8))
+        };
+        let (taken, after) = escape.split_at_checked(length).unwrap_or((escape, ""));
+        out.push_str(copy.unwrap_or(taken));
+        rest = after;
+    }
+    out.push_str(rest);
+    parse(&out)
+}
+
 /// `JSON.parse(text)`. Data from outside is read with this only: each number has one form, decided on its value (a
 /// whole number up to 2^53 is an integer, also for `1.0`, `1e0` and `-0`, everything else an f64), so that `==`,
 /// `as_u64` and printing are right by themselves; the keys of every object are in the order that Node gives them, and
@@ -171,18 +202,22 @@ pub fn number(number: f64) -> Value {
 pub struct Units(Vec<u16>);
 
 impl Units {
+    /// The value with nothing set, or made from what is given.
     pub fn new(text: &str) -> Self {
         Units(text.encode_utf16().collect())
     }
 
+    /// `length`: the number of units.
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
+    /// Whether there is no unit.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
+    /// The unit at the index.
     pub fn at(&self, index: usize) -> Option<u16> {
         self.0.get(index).copied()
     }
@@ -284,6 +319,9 @@ fn one_form(value: Value) -> Value {
 
 /// `JSON.stringify(value)`: numbers as JavaScript prints them, keys in its order. A `Value` is written with this only,
 /// never with `{}` or `to_string()`, which print numbers as Rust does.
+///
+/// It calls itself once for each level. What `parse` read has fewer than 128; a value that is built in Rust from data
+/// goes through `shared::too_deep` first.
 pub fn stringify(value: &Value) -> String {
     let mut out = String::new();
     write_json(&mut out, value, None);
@@ -388,19 +426,32 @@ pub fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// The bytes of base64 as Node writes it, with or without the `=`; None for any other character. Not the lenient
-/// reading of `Buffer.from`: a caller that needs it compares `base64_encode` of the result.
-pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+/// `Buffer.from(text, 'base64')`: it reads up to the first "=", passes over every sign that is none of base64 (both
+/// alphabets), and leaves out a last group of one sign.
+pub fn base64_decode(text: &str) -> Vec<u8> {
     let (mut out, mut n, mut bits) = (Vec::new(), 0u32, 0);
-    for c in text.trim_end_matches('=').bytes() {
-        n = n << 6 | u32::try_from(BASE64.iter().position(|&b| b == c)?).ok()?;
+    for c in text.bytes().take_while(|&c| c != b'=') {
+        let value = match c {
+            b'-' => Some(62),
+            b'_' => Some(63),
+            _ => BASE64.iter().position(|&b| b == c),
+        };
+        let Some(value) = value.and_then(|v| u32::try_from(v).ok()) else {
+            continue;
+        };
+        n = n << 6 | value;
         bits += 6;
         if bits >= 8 {
             bits -= 8;
             out.push((n >> bits) as u8);
         }
     }
-    Some(out)
+    out
+}
+
+/// Whether the text is base64 as Node writes it (`isBase64` of src/vault.js): decoded and written again, it is the same.
+pub fn is_base64(text: &str) -> bool {
+    base64_encode(&base64_decode(text)) == text
 }
 
 // Every byte that `keep` does not take becomes %XX, with capital letters.
@@ -540,9 +591,8 @@ mod tests {
             assert_eq!(encode_uri_component(text), row[1].as_str().unwrap(), "{text:?}");
             assert_eq!(encode_form(text), row[2].as_str().unwrap(), "{text:?}");
             assert_eq!(base64_encode(text.as_bytes()), row[3].as_str().unwrap(), "{text:?}");
-            assert_eq!(base64_decode(row[3].as_str().unwrap()).unwrap(), text.as_bytes());
+            assert_eq!(base64_decode(row[3].as_str().unwrap()), text.as_bytes());
         }
-        assert_eq!(base64_decode("ab!d"), None);
     }
 
     #[test]
@@ -677,5 +727,30 @@ mod tests {
             assert_eq!(all(is), want, "{name}");
             assert!(!want.is_empty());
         }
+    }
+
+    #[test]
+    fn base64_is_read_as_buffer_from_reads_it() {
+        for row in table(include_str!("../tests/data/js-base64.json")).as_array().unwrap() {
+            let text = row[0].as_str().unwrap();
+            let hex: String = base64_decode(text).iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(hex, row[1].as_str().unwrap(), "{text:?}");
+            assert_eq!(is_base64(text), row[2] == true, "{text:?}");
+        }
+    }
+
+    // As Node reads the bytes of a file: half a surrogate pair is kept by it, and is U+FFFD here.
+    #[test]
+    fn half_a_pair_is_read_as_the_replacement_sign_where_asked() {
+        let read = |text| parse_lossy(text).map(|value| stringify(&value));
+        assert_eq!(
+            read(r#"{"a":"x\ud800y","\udc00":1}"#).unwrap(),
+            "{\"a\":\"x\u{fffd}y\",\"\u{fffd}\":1}"
+        );
+        assert_eq!(
+            read(r#"["\ud83d\ude00","\\ud800","\ud800\ud800\udc00"]"#).unwrap(),
+            "[\"😀\",\"\\\\ud800\",\"\u{fffd}𐀀\"]"
+        );
+        assert_eq!(read("{"), Err(NotJson));
     }
 }

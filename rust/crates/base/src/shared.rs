@@ -3,6 +3,7 @@
 use crate::js;
 use serde_json::Value;
 
+/// The line of AGENT.md for a target with a reviewer.
 pub const REVIEWED: &str = "- A command that is not on this list is reviewed before it runs and may be refused.";
 
 /// The most levels of objects and arrays that a call's arguments or a request body may hold, the object itself counted
@@ -136,7 +137,7 @@ fn decoded_key(value: &str) -> Option<String> {
         return None;
     }
     let normal = plain.replace('-', "+").replace('_', "/");
-    let text = String::from_utf8(js::base64_decode(&normal)?).ok()?;
+    let text = String::from_utf8(js::base64_decode(&normal)).ok()?;
     let printable = text.bytes().all(|b| (b' '..=b'~').contains(&b))
         && text.contains(':')
         && !text.starts_with(':')

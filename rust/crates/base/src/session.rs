@@ -8,13 +8,15 @@ use serde_json::Value;
 use std::io;
 use std::time::Duration;
 
+/// The file of the session.
 pub const SESSION_FILE: &str = "session.json";
 
 const PS_LIMIT: Duration = Duration::from_secs(2);
 // Two start times of one process differ by less than this.
 const START_MS: f64 = 5000.0;
 
-pub fn write_session(dir: &str, session: &Value) -> io::Result<()> {
+/// Writes the session file, mode 0600.
+pub fn write_session(dir: &str, session: &Value) -> Result<(), String> {
     ensure_dir(dir)?;
     let text = format!("{}\n", js::stringify_pretty(session));
     write_file_atomic(&path::join(&[dir, SESSION_FILE]), text.as_bytes(), || true)?;
@@ -24,7 +26,7 @@ pub fn write_session(dir: &str, session: &Value) -> io::Result<()> {
 /// The session of the file, or None when there is none that can be read.
 pub fn read_session(dir: &str) -> Option<Value> {
     let text = std::fs::read(path::join(&[dir, SESSION_FILE])).ok()?;
-    let parsed: Value = js::parse(&String::from_utf8_lossy(&text)).ok()?;
+    let parsed: Value = js::parse_lossy(&String::from_utf8_lossy(&text)).ok()?;
     (parsed.is_object() || parsed.is_array()).then_some(parsed)
 }
 
@@ -43,7 +45,7 @@ pub fn parse_lstart(text: &str) -> Option<i64> {
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
     // "Fri Nov 20 10:15:30 2026"
-    let words: Vec<&str> = text.split_whitespace().collect();
+    let words: Vec<&str> = text.split_ascii_whitespace().collect();
     let &[_, month, day, time, year] = words.as_slice() else {
         return None;
     };
@@ -93,7 +95,9 @@ pub fn is_proxy_command(command: &str, program: Option<&str>) -> bool {
 }
 
 /// The fork time of a process in ticks since the boot (field 22 of /proc/PID/stat), from the text of that file.
-pub fn born_of_stat(stat: &str) -> Option<String> {
+pub fn born_of_stat(stat: &[u8]) -> Option<String> {
+    // Linux cuts the name of a program at a number of bytes, inside a letter too.
+    let stat = String::from_utf8_lossy(stat);
     let (_, after) = stat.rsplit_once(')')?;
     js::trim(after).split(' ').nth(19).map(Into::into)
 }
@@ -103,7 +107,7 @@ pub fn born_of(pid: i32) -> Option<String> {
     if paths::PLATFORM != "linux" {
         return None;
     }
-    born_of_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    born_of_stat(&std::fs::read(format!("/proc/{pid}/stat")).ok()?)
 }
 
 /// Where the pid of a process means something: on Linux the id of this boot and the pid namespace; the platform when
@@ -121,13 +125,29 @@ fn mark_of(platform: &str, boot_id: io::Result<String>, namespace: io::Result<St
     }
 }
 
-/// `process.kill(pid, signal)`: the number 0 only asks.
-pub fn kill(pid: i32, signal: i32) -> io::Result<()> {
+// `kill` of the system, where 0 and a negative number mean groups.
+fn kill(pid: i32, signal: i32) -> io::Result<()> {
     // SAFETY: kill reads no memory of this process; a pid or signal that is none gives an error.
     match unsafe { libc::kill(pid, signal) } {
         0 => Ok(()),
         _ => Err(io::Error::last_os_error()),
     }
+}
+
+/// `process.kill(pid, signal)` for one process; the number 0 only asks. A pid below 1 is refused.
+pub fn signal(pid: i32, signal: i32) -> io::Result<()> {
+    if pid < 1 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    kill(pid, signal)
+}
+
+/// The signal to every process of the group that `leader` leads. A number below 2 is refused.
+pub fn signal_group(leader: i32, signal: i32) -> io::Result<()> {
+    if leader < 2 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    kill(-leader, signal)
 }
 
 /// Whether the process is gone: signal 0 fails with ESRCH.
@@ -162,6 +182,7 @@ pub fn live_session(dir: &str, live: impl Fn(&Value) -> bool) -> Option<Value> {
     read_session(dir).filter(|session| live(session))
 }
 
+/// Removes the session file.
 pub fn clear_session(dir: &str) -> io::Result<()> {
     match std::fs::remove_file(path::join(&[dir, SESSION_FILE])) {
         Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
@@ -314,8 +335,11 @@ mod tests {
     #[test]
     fn a_command_line_is_given_whole() {
         let word = format!("ControlPath=/tmp/{}/ssh-web1", "x".repeat(300));
-        let mut child = std::process::Command::new("/bin/sh")
-            .args(["-c", "sleep 30; :", &word])
+        // The shell waits for a line that never comes, so it has no child that could stay behind.
+        let mut shell = std::process::Command::new("/bin/sh");
+        let mut child = shell
+            .args(["-c", "read line", &word])
+            .stdin(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         let pid = child.id() as i32;
@@ -357,8 +381,8 @@ mod tests {
     #[test]
     fn born_and_the_mark_of_the_machine() {
         let stat = "12 (a ) b) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4242 20\n";
-        assert_eq!(born_of_stat(stat).as_deref(), Some("4242"));
-        assert_eq!(born_of_stat("12 (a) S"), None);
+        assert_eq!(born_of_stat(stat.as_bytes()).as_deref(), Some("4242"));
+        assert_eq!(born_of_stat(b"12 (a) S"), None);
         if cfg!(target_os = "linux") {
             assert!(born_of(me()).is_some_and(|born| born.parse::<u64>().is_ok()));
             assert!(machine_mark().contains(" pid:["));
@@ -379,5 +403,37 @@ mod tests {
         assert!(!pid_alive(0));
         assert!(!pid_alive(-1));
         assert!(pid_alive(1));
+    }
+
+    #[test]
+    fn a_session_with_half_a_pair_is_still_a_session() {
+        let dir = folder("half");
+        std::fs::write(format!("{dir}/session.json"), r#"{"pid":7,"name":"a\ud800"}"#).unwrap();
+        assert_eq!(read_session(&dir).unwrap()["name"], "a\u{fffd}");
+    }
+
+    // Linux cuts the name of a program inside a letter.
+    #[test]
+    fn born_is_read_from_bytes_that_are_no_utf8() {
+        let mut stat = b"12 (caf\xc3) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4242 20\n".to_vec();
+        assert_eq!(born_of_stat(&stat).as_deref(), Some("4242"));
+        stat.truncate(12);
+        assert_eq!(born_of_stat(&stat), None);
+    }
+
+    #[test]
+    fn a_signal_goes_to_one_program_or_to_one_group_and_never_by_a_number_that_means_more() {
+        assert!(signal(me(), 0).is_ok());
+        for pid in [0, -1, -me()] {
+            assert_eq!(signal(pid, 0).unwrap_err().kind(), io::ErrorKind::InvalidInput, "{pid}");
+        }
+        for pid in [1, 0, -5] {
+            assert_eq!(
+                signal_group(pid, 0).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput,
+                "{pid}"
+            );
+        }
+        assert!(signal_group(DEAD, 0).is_err());
     }
 }
