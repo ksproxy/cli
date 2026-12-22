@@ -22,3 +22,6 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/opening-line.test.js | now: the line at once | `opening_line::now_shows_at_once_after_a_question_and_never_twice` |
 | test/self.test.js | runEntry inside a program file (three tests) | `self_part::the_part_is_taken_out_of_env`; the running of a part is for the program crate |
 | test/self.test.js | from npm and from the tree; ownFile; runEntry from npm; bin/ksproxy.js | not ported: the Rust program is always the program file and has no script files |
+| test/json-depth.test.js | all | `shared::too_deep_counts_every_object_and_array`, `shared::too_deep_does_not_recurse`; a cycle cannot be written in Rust |
+| test/escaped-forms.test.js | jsonForms, jsonBodyForms | `shared::json_forms_answer_as_node`, `shared::json_forms_only_where_they_differ`; the tests of the kinds are for their parts |
+| test/secret-like.test.js | echoForms | `shared::echo_forms_gives_the_token_the_key_and_the_encodings`; secretLike and the others are of `secret-sources`, not of this file |

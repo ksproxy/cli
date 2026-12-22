@@ -1,5 +1,6 @@
 //! Checks a port against the recorded answers of the Node version: rust/answers/README.md says what a line holds.
 
+use crate::js::{base64_decode, base64_encode};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -152,40 +153,6 @@ fn folder() -> std::path::PathBuf {
         || concat!(env!("CARGO_MANIFEST_DIR"), "/../../answers").into(),
         Into::into,
     )
-}
-
-const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-fn base64_encode(bytes: &[u8]) -> String {
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
-        for i in 0..4 {
-            out.push(if i <= chunk.len() {
-                char::from(BASE64[(n >> (18 - 6 * i)) as usize & 63])
-            } else {
-                '='
-            });
-        }
-    }
-    out
-}
-
-/// Only the form that Node writes.
-fn base64_decode(text: &str) -> Option<Vec<u8>> {
-    let (mut out, mut n, mut bits) = (Vec::new(), 0u32, 0);
-    for c in text.trim_end_matches('=').bytes() {
-        n = n << 6 | u32::try_from(BASE64.iter().position(|&b| b == c)?).ok()?;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((n >> bits) as u8);
-        }
-    }
-    Some(out)
 }
 
 #[cfg(test)]

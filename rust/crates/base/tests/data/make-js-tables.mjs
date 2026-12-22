@@ -60,3 +60,6 @@ for (const text of ['', 'abc', 'a😀b', '😀😀', 'é€𝔘x']) {
   }
 }
 out('js-slices.json', slices);
+
+const encoded = [...chars.slice(0, 300), 'é', '€', '😀', 'a b c', 'ab', 'abc', ''];
+out('js-encodings.json', encoded.map((t) => [t, encodeURIComponent(t), new URLSearchParams({ a: t }).toString().slice(2), Buffer.from(t).toString('base64')]));
