@@ -572,3 +572,12 @@ test('lines are hidden also without their indent, and fast when there are thousa
   assert.equal(hideSecrets(`${'line-none '.repeat(100000)}line-6999-x`, [many]).endsWith(' [hidden]'), true);
   assert.ok(Date.now() - started < 5000);
 });
+
+test('a refusal of a kind about a plain user names credentials.user; a kind without keys keeps its words', () => {
+  assert.throws(() => load({ postgres: [sql('t', { credentials: { user: 'a b', password: secret('P') } })] }), { message: /^postgres "t": credentials\.user: must / });
+  assert.throws(() => load({
+    command: [{
+      name: 'c', program: 'echo', allow: 7, env: { A: secret('A') },
+    }],
+  }), { message: /^command "c": allow/ });
+});

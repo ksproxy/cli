@@ -321,11 +321,12 @@ export function credentialRefs(commands = {}) {
       if (words.length === 0) return err;
       // user is a word of the texts too, so it names the field only where a text starts with it.
       const pattern = new RegExp(`(?<![\\w.])(${words.map((word) => (word === 'user' ? '^user' : word)).join('|')})(?![\\w])`, 'g');
+      // Every refusal of a check of an entry starts with its place.
       const head = `${where}: `;
-      const text = err.message.startsWith(head) ? err.message.slice(head.length) : err.message;
+      const text = err.message.slice(head.length);
       // A key that was not given is needed, rather than a name that is not one.
       const named = text.replace(pattern, (word) => names[word]).replace(/^(credentials\.[A-Za-z]+): must be the name of an environment variable.*$/, '$1 is needed: { from, key }');
-      return new InventoryError(`${err.message.startsWith(head) ? head : ''}${named}`);
+      return new InventoryError(`${head}${named}`);
     }
 
     // The fields of the kind that a refusal may name though the entry did not give them.
