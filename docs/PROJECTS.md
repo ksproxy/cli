@@ -45,7 +45,7 @@ Use projects when two agents work in two repositories at once and each should be
    claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp --project shop
    ```
 
-   `<node>` and the path are full paths on your machine. For an agent other than Claude Code, use `ksproxy mcp-template json --project shop`.
+   `<node>` and the path are full paths on your machine. With the program file the line is `claude mcp add ksproxy -- <path to ksproxy> mcp --project shop`. For an agent other than Claude Code, use `ksproxy mcp-template json --project shop`.
 
 - **`mcp --project shop` reads the session of `shop` only.** With no live session, every tool answers `No active session. Ask the user to run` and the command `ksproxy start --project shop`.
 
@@ -315,6 +315,8 @@ An agent on another machine can use a project of this machine over ssh only with
    ```
    restrict,command="<node path> --disable-sigusr1 <path to bin/ksproxy.js> mcp --project shop" ssh-ed25519 AAAA... agent@laptop1
    ```
+
+   With the program file, the command is `"<path to ksproxy> mcp --project shop"`.
 
 2. The MCP command of the other machine is then `ssh <this machine>`, and the key can run nothing else.
 

@@ -51,7 +51,7 @@ curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 - **Node.js fixes** reach the program file only with a new ksproxy release.
 
 > [!TIP]
-> After a move from npm, connect your agent again. Run `npm uninstall -g @ksproxy/cli`, then `claude mcp remove ksproxy`, then the line that `ksproxy mcp-template claude` prints.
+> Moving from npm? First run `npm uninstall -g @ksproxy/cli`, then the install line. Then connect your agent again: `claude mcp remove ksproxy`, then the line that `ksproxy mcp-template claude` prints.
 
 ## With npm
 

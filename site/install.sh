@@ -60,6 +60,10 @@ main() {
     arm64 | aarch64) arch=arm64 ;;
     *) die "There is no program file for the processor $machine, only for x86_64 and arm64." ;;
   esac
+  # A shell under Rosetta on Apple silicon says x86_64.
+  if [ "$os" = darwin ] && [ "$arch" = x64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || :)" = 1 ]; then
+    arch=arm64
+  fi
 
   if [ "$os" = linux ]; then
     case $(ldd --version 2>&1 || true) in

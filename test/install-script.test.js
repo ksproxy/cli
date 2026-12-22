@@ -191,6 +191,17 @@ for (const shell of SHELLS) {
     });
   }
 
+  it('takes the Apple silicon file in a shell under Rosetta, where uname says x86_64', () => {
+    for (const [translated, name] of [['echo 1', 'ksproxy-darwin-arm64.tar.gz'], ['echo 0', 'ksproxy-darwin-x64.tar.gz'], ['exit 1', 'ksproxy-darwin-x64.tar.gz']]) {
+      const m = machine({ os: 'Darwin', arch: 'x86_64' });
+      program(path.join(m.bin, 'sysctl'), translated);
+      release(m);
+      const result = run(m, shell);
+      assert.equal(result.status, 0, result.all);
+      assert.equal(calls(m)[1], `${BASE}/latest/download/${name}`, translated);
+    }
+  });
+
   it('takes KSPROXY_VERSION with or without a v', () => {
     for (const asked of ['0.25.0', 'v0.25.0']) {
       const m = machine();
