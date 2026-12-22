@@ -1,0 +1,77 @@
+name: rust-lock
+
+on:
+  push:
+    branches:
+      - rust-lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-lock-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lock-linux:
+    name: lock on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: rust/trials/lock/page
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.15.1
+      - name: Build the page
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: |
+          rustc --version
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+      - name: Try the lock
+        run: node check.mjs target/x86_64-unknown-linux-musl/release/page
+      - name: Try the lock in a container
+        run: |
+          docker version --format '{{.Server.Version}}'
+          for user in root node; do
+            docker run --rm --user "$user" --volume "$GITHUB_WORKSPACE:/work:ro" --workdir "/work/rust/trials/lock/page" \
+              node:24 node check.mjs target/x86_64-unknown-linux-musl/release/page
+          done
+
+  lock-macos:
+    name: lock on macOS
+    if: contains(github.event.head_commit.message, 'macOS')
+    runs-on: macos-15
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: rust/trials/lock/page
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.15.1
+      - name: Show the system
+        run: |
+          sw_vers
+          xcrun --show-sdk-version
+          rustc --version
+          man sandbox_init | col -b | head -120 || true
+          man sandbox-exec | col -b | head -40 || true
+          sandbox-exec -p '(version 1)(deny default)(allow process-exec)(allow file-read*)' /bin/cat /etc/shells
+      - name: Build the page
+        run: cargo build --release --locked
+      - name: Try the lock
+        run: node check.mjs target/release/page
