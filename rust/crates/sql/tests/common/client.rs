@@ -8,7 +8,7 @@
 
 use ksp_base::stand_ins::{StandInFiles, StandInSsh};
 use ksp_base::traits::{CallCtx, CheckCtx, OpenCtx, Opened, Say, Stop, Tunnel};
-use ksp_base::{Env, Object};
+use ksp_base::{Env, Object, js};
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -53,7 +53,8 @@ d='{dir}'
 {{ echo RUN; for a in "$@"; do printf 'ARG %s\n' "$a"; done; env | sed 's/^/ENV /'; }} >> "$d/log"
 case "$*" in *--version*) cat "$d/version" 2>/dev/null; exit "$(cat "$d/version-code" 2>/dev/null || echo 0)";; esac
 if [ -e "$d/refuse-options" ] && [ -n "$PGOPTIONS" ]; then echo 'unsupported startup parameter: options' >&2; exit 2; fi
-[ -e "$d/sleep" ] && exec sleep 5
+[ -e "$d/sleep" ] && echo $$ > "$d/pid" && exec sleep 5
+cat > "$d/input"
 cat "$d/out" 2>/dev/null
 cat "$d/err" >&2 2>/dev/null
 exit "$(cat "$d/code" 2>/dev/null || echo 0)"
@@ -204,4 +205,50 @@ pub fn entry(more: Value) -> Value {
         }
     }
     entry
+}
+
+impl Client {
+    /// What the last run got on its standard input.
+    pub fn input(&self) -> String {
+        fs::read_to_string(format!("{}/input", self.dir)).unwrap_or_default()
+    }
+
+    /// Waits for the stand-in to say that it sleeps: its pid.
+    pub async fn sleeping(&self) -> i32 {
+        loop {
+            let pid = fs::read_to_string(format!("{}/pid", self.dir)).unwrap_or_default();
+            if let Ok(pid) = js::trim(&pid).parse() {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// The working folders of the runs that are left.
+    pub fn work_folders(&self) -> usize {
+        fs::read_dir(format!("{}/state/run", self.dir)).map_or(0, Iterator::count)
+    }
+}
+
+/// Whether the process is gone, or only waits to be collected.
+pub async fn ends(pid: i32) -> bool {
+    for _ in 0..400 {
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        let state = stat.rsplit(") ").next().and_then(|rest| rest.chars().next());
+        if matches!(state, None | Some('Z' | 'X')) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    false
+}
+
+/// Starts the call, waits until the stand-in runs, and drops the call half way.
+pub async fn dropped<T>(client: &Client, call: impl std::future::Future<Output = T>) -> bool {
+    client.put("sleep", "");
+    let pid = tokio::select! {
+        pid = client.sleeping() => pid,
+        _ = call => panic!("the call ended"),
+    };
+    ends(pid).await && client.work_folders() == 0
 }

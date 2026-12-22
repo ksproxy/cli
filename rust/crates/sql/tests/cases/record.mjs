@@ -5,15 +5,40 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 
-export const MODULES = ['kinds/engines/sql', 'kinds/engines/sql-connection', 'kinds/postgres/index', 'kinds/mysql/index'];
+export const MODULES = ['kinds/engines/sql', 'kinds/engines/sql-connection', 'kinds/postgres/index', 'kinds/mysql/index', 'kinds/sqlite/index'];
 
 // The methods of a kind that are recorded, and the arguments that are kept of each: open, perform and doctor run
 // programs and have tests of their own.
 const first = (a) => [a[0]];
+// The paths of a sqlite target that are links, or lie behind one, each with its real path: the replay makes them again.
+function links(t) {
+  const found = [];
+  for (const p of [t.file, ...(Array.isArray(t.protected) ? t.protected : [])]) {
+    if (typeof p !== 'string') continue;
+    try {
+      const real = fs.realpathSync(p);
+      if (real !== p) found.push([p, real]);
+    } catch {
+      try {
+        if (fs.lstatSync(p).isSymbolicLink()) found.push([p, null]);
+      } catch {
+        // No such file.
+      }
+    }
+  }
+  return found;
+}
+// The variables that a decision reads.
+const own = (env) => Object.fromEntries(Object.entries(env ?? {}).filter(([name]) => /^(KSPROXY_(STATE|CONFIG)_DIR|HOME)$/.test(name)));
 const METHODS = {
-  decide: (a) => [a[0], a[1] ?? null],
+  decide: ([t, input, env]) => (t.kind === 'sqlite' ? [t, input ?? null, own(env ?? process.env), links(t)] : [t, input ?? null]),
   validate: ([entry, where, ctx]) => [entry, where, { reviewers: ctx.reviewers }],
-  record: ([o, ctx]) => [{ kind: o.kind, target: o.target, program: o.program, ...(o.family === undefined ? {} : { family: o.family }), ...(o.server === undefined ? {} : { server: o.server }) }, { reviewed: ctx?.reviewed === true }],
+  record: ([o, ctx]) => [{ kind: o.kind, target: o.target, program: o.program, ...(o.family === undefined ? {} : { family: o.family }), ...(o.server === undefined ? {} : { server: o.server }), ...(o.tunnel === undefined ? {} : { tunnel: true }) }, {
+    reviewed: ctx?.reviewed === true,
+    ...(o.kind === 'sqlite' ? { env: own(ctx?.env), secretFiles: ctx?.secretFiles ?? [] } : {}),
+  }],
+  forCheck: ([t, c]) => [t, { env: own(c.env), secretFiles: c.secretFiles, secretFilesProblem: c.secretFilesProblem ?? null, route: c.route ?? null }],
+  downMessage: ([t, state]) => [t, state],
   openingMessage: ([t, ctx]) => (ctx?.extraCaBundle ? [t, ctx.extraCaBundle] : [t]),
   agentSection: first,
   ruleWarnings: first,
@@ -135,12 +160,13 @@ else {
     },
     wrapped: (m, f, fn) => function recorded(...args) {
       if (!args.every(plain) || args.includes(undefined)) return fn.apply(this, args);
+      const kept = f === 'fileProblem' ? [...args, links({ file: args[0], protected: args[1] })] : args;
       try {
         const r = fn.apply(this, args);
-        write(m, f, args, { r });
+        write(m, f, kept, { r });
         return r;
       } catch (err) {
-        write(m, f, args, { e: [err.message, err.short ?? null, err.at ?? null] });
+        write(m, f, kept, { e: [err.message, err.short ?? null, err.at ?? null] });
         throw err;
       }
     },

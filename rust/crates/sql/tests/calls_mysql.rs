@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 #[path = "common/client.rs"]
 mod client;
-use client::{Client, Listening, entry, target};
+use client::{Client, Listening, dropped, entry, target};
 
 fn setup(version: &str, server: &str) -> (Client, SqlService<Mysql>, Env) {
     let client = Client::new("mysql", "KSPROXY_MYSQL");
@@ -157,4 +157,17 @@ async fn the_doctor_check_finds_the_family_of_a_target_that_open_has_not_seen() 
     client.put("version-code", "1");
     let check = kind.doctor(client.check_ctx(&secrets, &seen)).await;
     assert!(check.detail.starts_with("could not run ") && check.way_out.is_some());
+}
+
+// Linux only: it looks at the process in /proc.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_call_that_is_dropped_ends_its_client_and_leaves_no_folder() {
+    let (client, kind, secrets) = setup(MYSQL, "8.4.6");
+    let target = target(&kind, entry(json!({})));
+    let (opened, record) = open(&client, &kind, &target, &secrets).await;
+    let input = Value::from("select 1");
+    let decided = kind.decide(&record, &input, &client.env);
+    let run = kind.perform(&record, &decided, client.call_ctx(&secrets, &input, &opened));
+    assert!(dropped(&client, run).await);
 }

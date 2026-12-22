@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 #[path = "common/client.rs"]
 mod client;
-use client::{Client, Listening, entry, target};
+use client::{Client, Listening, dropped, entry, target};
 
 const VERSION: &str = "version\nPostgreSQL 17.4 on x86_64\n(1 row)\n";
 
@@ -296,4 +296,17 @@ async fn the_doctor_check_advises_a_newer_psql_for_questdb() {
         kind.doctor(client.check_ctx(&secrets, &opened)).await.detail,
         "select 1 answered"
     );
+}
+
+// Linux only: it looks at the process in /proc.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_call_that_is_dropped_ends_its_client_and_leaves_no_folder() {
+    let (client, kind, secrets) = setup();
+    let target = target(&kind, entry(json!({})));
+    let (opened, record) = open(&client, &kind, &target, &secrets).await;
+    let input = Value::from("select 1");
+    let decided = kind.decide(&record, &input, &client.env);
+    let run = kind.perform(&record, &decided, client.call_ctx(&secrets, &input, &opened));
+    assert!(dropped(&client, run).await);
 }

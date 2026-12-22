@@ -3,13 +3,14 @@
 #![allow(dead_code)]
 
 use ksp_base::answers::{self, Thrown};
-use ksp_base::traits::{Kind, Opened, RecordCtx, ValidateCtx};
+use ksp_base::traits::{ForCheckCtx, Kind, Opened, RecordCtx, Tunnel, ValidateCtx};
 use ksp_base::{Env, Object, allowlist, js};
 use ksp_sql::engines::sql::Finding;
 use ksp_sql::engines::sql_service::Run;
-use ksp_sql::{mysql, postgres};
+use ksp_sql::{mysql, postgres, sqlite};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// The object without its fields that are `undefined` in the JavaScript.
 pub fn object(value: &Value) -> Object {
@@ -42,7 +43,12 @@ pub fn validate(kind: &dyn Kind, a: &[Value]) -> Result<Value, String> {
 
 /// The decision as the JavaScript of a brokered kind builds it: the trace of an allowed one before `run` and `argv`.
 pub fn decision(kind: &dyn Kind, target: &Value, input: &Value, marking: bool) -> Value {
-    let decide = || kind.decide(&object(target), input, &Env::default());
+    decision_in(kind, target, input, &Env::default(), marking)
+}
+
+/// `decision` in the environment of the call.
+pub fn decision_in(kind: &dyn Kind, target: &Value, input: &Value, env: &Env, marking: bool) -> Value {
+    let decide = || kind.decide(&object(target), input, env);
     let decided = if marking { allowlist::marked(decide) } else { decide() };
     let mut out = object(&decided.to_json());
     for key in ["run", "argv"] {
@@ -69,16 +75,19 @@ pub fn record(kind: &dyn Kind, a: &[Value]) -> Value {
     let mut extras = object(&a[0]);
     extras.shift_remove("kind");
     let target = object(&extras.shift_remove("target").unwrap_or_default());
+    let tunnelled = extras.shift_remove("tunnel").is_some();
     let opened = Opened {
         target,
         extras,
+        tunnel: tunnelled.then(|| Arc::new(Unused) as Arc<dyn Tunnel>),
         ..Opened::default()
     };
     let env = env(&a[1]["env"]);
+    let files = a[1].get("secretFiles").map(texts).unwrap_or_default();
     let ctx = RecordCtx {
         env: &env,
         selected: &[],
-        secret_files: &[],
+        secret_files: &files,
         reviewed: a[1]["reviewed"] == true,
     };
     Value::Object(kind.record(&opened, &ctx))
@@ -110,6 +119,11 @@ pub fn node_gives_up(target: &Value, input: &Value, ours: &Value) -> Option<Valu
         "short": "blocked",
     }))
 }
+
+/// A tunnel that a record only has to be there.
+struct Unused;
+
+impl Tunnel for Unused {}
 
 /// The methods that every SQL kind has; `opening` gives the message of a target with the bundle of the extra CAs.
 pub fn check_kind(kind: &dyn Kind, module: &str) {
@@ -177,8 +191,8 @@ pub fn environment(env: &Env, order: &[&str]) -> Value {
 /// The answer of one call by its name, as random/kinds.mjs and cases/record.mjs write it.
 pub fn run(kind: &dyn Kind, function: &str, a: &[Value]) -> Value {
     let value = match function {
-        "decide" => decision(kind, &a[0], &a[1], false),
-        "markedDecide" => decision(kind, &a[0], &a[1], true),
+        "decide" => decision_in(kind, &a[0], &a[1], &a.get(2).map_or_else(Env::default, env), false),
+        "markedDecide" => decision_in(kind, &a[0], &a[1], &a.get(2).map_or_else(Env::default, env), true),
         "ruleWarnings" => json!(kind.rule_warnings(&object(&a[0]))),
         "agentSection" => kind.agent_section(&object(&a[0])).into(),
         "record" => match a[0].get("target") {
@@ -228,6 +242,25 @@ pub fn run(kind: &dyn Kind, function: &str, a: &[Value]) -> Value {
             None => return json!({}),
         },
         "psqlInvocation" => psql(a),
+        "downMessage" => kind
+            .down_message(&object(&a[0]), a[1].as_str().unwrap_or_default(), &Opened::default())
+            .into(),
+        "forCheck" => for_check(kind, a),
+        "sqliteArgs" => json!(sqlite::sqlite_args(
+            &object(&a[0]),
+            &a.get(1).map(object).unwrap_or_default()
+        )),
+        "remoteWords" => json!(sqlite::remote_words(
+            &object(&a[0]),
+            &a.get(1).map(object).unwrap_or_default()
+        )),
+        "guardOf" => json!(sqlite::guard_of(&texts(&a[0]), &a.get(1).map_or_else(Env::default, env)).expect("folders")),
+        "fileProblem" => sqlite::file_problem(&js::to_text(&a[0]), &texts(&a[1]))
+            .map_or(Value::Null, |p| json!({"reason": p.reason, "short": p.short})),
+        "sqliteFindings" => findings(&sqlite::sqlite_findings(
+            a[0].as_str().unwrap_or_default(),
+            &texts(&a[1]),
+        )),
         "mysqlFindings" => findings(&mysql::mysql_findings(&texts(&a[0]))),
         "mysqlRunOf" => Value::Object(mysql::mysql_run_of(
             &a[0].as_array().expect("a list").iter().map(finding).collect::<Vec<_>>(),
@@ -335,4 +368,19 @@ pub fn mysql_client(a: &[Value]) -> Value {
         "childEnv": environment(&made.child_env, &["MYSQL_PWD"]),
         "folderPaths": paths,
     })
+}
+
+pub fn for_check(kind: &dyn Kind, a: &[Value]) -> Value {
+    let environment = env(&a[1]["env"]);
+    let files = texts(&a[1]["secretFiles"]);
+    let ctx = ForCheckCtx {
+        env: &environment,
+        secret_files: &files,
+        secret_files_problem: a[1]["secretFilesProblem"].as_str(),
+        route: a[1]["route"].as_object(),
+    };
+    match kind.for_check(&object(&a[0]), &ctx) {
+        Ok(target) => json!({ "target": target }),
+        Err(refusal) => json!({ "refusal": refusal }),
+    }
 }

@@ -134,6 +134,19 @@ pub trait SqlKind: Send + Sync + 'static {
 
 pub struct SqlService<K>(pub K);
 
+/// The places of the words of a statement in the statement as the log keeps it, whole.
+pub(crate) fn places(input: &Value, dialect: Dialect) -> Option<spans::Places> {
+    let statement = input.as_str()?;
+    let words = read_statement(statement, dialect).unwrap_or_default();
+    let starts = if words.is_empty() {
+        Vec::new()
+    } else {
+        word_starts(statement, dialect).unwrap_or_default()
+    };
+    let places: Vec<(usize, usize)> = starts.into_iter().zip(words.iter().map(|w| js::len(w))).collect();
+    spans::statement_places(statement, &places).ok()
+}
+
 /// The text of a field as a template of JavaScript writes it.
 pub(crate) fn shown(target: &Object, key: &str) -> String {
     target.get(key).map_or_else(|| "undefined".to_owned(), js::to_text)
@@ -758,18 +771,8 @@ impl<K: SqlKind> Kind for SqlService<K> {
         true
     }
 
-    /// The places of the words of a statement in the statement as the log keeps it, whole.
     fn word_places(&self, input: &Value) -> Option<spans::Places> {
-        let statement = input.as_str()?;
-        let dialect = self.0.dialect();
-        let words = read_statement(statement, dialect).unwrap_or_default();
-        let starts = if words.is_empty() {
-            Vec::new()
-        } else {
-            word_starts(statement, dialect).unwrap_or_default()
-        };
-        let places: Vec<(usize, usize)> = starts.into_iter().zip(words.iter().map(|w| js::len(w))).collect();
-        spans::statement_places(statement, &places).ok()
+        places(input, self.0.dialect())
     }
 
     fn agent_section(&self, session_target: &Object) -> String {

@@ -2,7 +2,7 @@
 // answers. A line is [function, arguments as JSON texts, answer as a JSON text]; where Node throws, the answer is
 // {"e": message}.
 //
-//   node kinds.mjs postgres|mysql SEED COUNT > OUT.jsonl
+//   node kinds.mjs postgres|mysql|sqlite SEED COUNT > OUT.jsonl
 import { once } from 'node:events';
 import { marked } from '../../../../../src/allowlist.js';
 
@@ -52,7 +52,26 @@ const SHAPES = [
   'trace format = $ $ $', 'explain $ $ $', 'with $ as ( $ $ ) $ $', 'create definer = current_user ( ) $ $', 'copy ( $ ) to $', 'copy $ from $ $',
 ];
 
+const SQLITE_HEADS = ('select insert update delete pragma attach detach vacuum create drop alter explain with values replace '
+  + 'reindex analyze begin').split(' ');
+const SQLITE_WORDS = ['fsdir', 'zipfile', 'sqlite_dbpage', 'bytecode', 'tables_used', 'sha3_query', 'pragma_optimize', "'fsdir'", '"zipfile"',
+  '[sqlite_dbdata]', '`sqlite_dbptr`', "'SHA1_QUERY'", 'load_extension', 'readfile', 'writefile', 'edit', 'realpath', 'optimize', 'pragma',
+  '=', '(', ')', 'into', 'from', 'where', 'as', 'name', 'main', 'table_info', 'journal_mode', "'x'", "'a''b'", '1', 't', '.', ',', 'query',
+  'plan', 'attach', 'database', 'select', '*', '\n', '\n.', '.', 'tables', 'trace', 'x', "';'", 'go', '/', 'virtual', 'table', 'using'];
+
+function sqliteStatement() {
+  const words = [chance(0.12) ? '.' : pick(SQLITE_HEADS)];
+  for (let i = many(8); i > 0; i -= 1) {
+    if (chance(0.12)) words.push(pick(CALLS), '(');
+    else words.push(pick(chance(0.7) ? SQLITE_WORDS : [...WORDS, ...VALUES, ...MARKS]));
+  }
+  if (chance(0.05)) words.unshift(pick(['.tables', ' .', '\n.', "select 'a\n.b'"]));
+  const text = words.join(chance(0.95) ? ' ' : pick(['', '\n', '\r\n', '\t']));
+  return chance(0.1) ? text.toUpperCase() : text;
+}
+
 function statement() {
+  if (kindName === 'sqlite') return sqliteStatement();
   if (chance(0.25)) {
     const pool = () => pick([...HEADS, ...WORDS, ...VALUES, ...MARKS]);
     const words = pick(SHAPES).split(' ').map((w) => (w === '$' ? pool() : w));
@@ -91,7 +110,7 @@ function ruleFor(words) {
 const JUNK = [null, 5, true, false, 'x', '', {}, [], [5], [null], { a: 1 }, ['select ...', 5]];
 const broken = (target) => {
   for (const key of ['allow', 'block', 'readOnly', 'name', 'description', 'host', 'port', 'database', 'user', 'passwordEnv', 'tls',
-    'caFile', 'client', 'family', 'server', 'program', 'review', 'kind']) {
+    'caFile', 'client', 'family', 'server', 'program', 'review', 'kind', 'file', 'protected', 'onServer']) {
     if (chance(0.03)) delete target[key];
     else if (chance(0.03)) target[key] = pick(JUNK);
   }
@@ -100,6 +119,20 @@ const broken = (target) => {
 
 function targetFor(words) {
   const rules = () => [ruleFor(words), ...(chance(0.4) ? [ruleFor(words), ruleFor(statement().toLowerCase().split(' '))] : [])];
+  if (kindName === 'sqlite') {
+    const s = {
+      kind: 'sqlite',
+      name: 'shop',
+      file: pick(['/srv/shop.db', '/srv/shop/data.db', '/nonexistent-ks/st/x.db', '/nonexistent-ks/cfg', '/srv', '/a.db']),
+      readOnly: chance(0.7),
+      description: pick(['', 'the shop']),
+      allow: chance(0.95) ? rules() : [],
+      block: chance(0.25) ? [ruleFor(words)] : [],
+    };
+    if (chance(0.5)) s.onServer = true;
+    else if (chance(0.7)) s.protected = chance(0.5) ? ['/nonexistent-ks/st'] : [pick(['/srv/shop.db', '/srv/shop', '/srv/other', '/a.db/x'])];
+    return s;
+  }
   const t = {
     kind: kindName,
     name: 'shop',
@@ -142,6 +175,15 @@ const ENTRY_VALUES = {
 };
 
 function entry() {
+  if (kindName === 'sqlite') {
+    const s = { name: 'shop', file: '/srv/shop.db', allow: ['select ...'] };
+    for (const key of some(['file', 'readOnly', 'allow', 'block', 'description', 'review', 'extra', 'host', 'name'], 3)) {
+      if (chance(0.3)) delete s[key];
+      else s[key] = key === 'file' ? pick(['/srv/a.db', 'a.db', '/a/../b', '/a b', '~/x.db', '/a;b', '/é', 5, '/', '/srv/.hidden/x-y_z.db'])
+        : pick(ENTRY_VALUES[key]);
+    }
+    return s;
+  }
   const e = {
     name: 'shop', host: 'db1.example.com', database: 'shop', user: 'agent_ro', passwordEnv: 'DB_PASSWORD', allow: ['select ...'],
   };
@@ -176,19 +218,22 @@ function add(f, args, run) {
   pending.push(JSON.stringify([f, args.map((a) => JSON.stringify(a)), JSON.stringify(answer)]));
 }
 
+const env = { KSPROXY_STATE_DIR: '/nonexistent-ks/st', KSPROXY_CONFIG_DIR: '/nonexistent-ks/cfg' };
+const sqlite = kindName === 'sqlite';
 for (let n = 0; n < Number(countText); n += 1) {
   const input = statement();
   const words = input.toLowerCase().split(' ');
   const whole = targetFor(words);
   const target = JSON.parse(JSON.stringify(chance(0.15) ? broken({ ...whole }) : whole));
-  add('decide', [target, input], () => kind.decide(target, input));
-  if (chance(0.1)) add('markedDecide', [target, input], () => marked(() => kind.decide(target, input)));
+  const given = sqlite ? [target, input, env] : [target, input];
+  add('decide', given, () => kind.decide(target, input, env));
+  if (chance(0.1)) add('markedDecide', given, () => marked(() => kind.decide(target, input, env)));
   if (chance(0.05)) add('ruleWarnings', [target], () => kind.ruleWarnings(target));
   if (chance(0.05)) add('agentSection', [target], () => kind.agentSection(target));
   if (chance(0.05)) add('record', [target, chance(0.5)], () => kind.record({ target, program: '/bin/client' }, { reviewed: false }));
   if (chance(0.05)) add('openingMessage', [target], () => kind.openingMessage(target));
-  if (chance(0.05)) add('secrets', [target], () => kind.secrets(target));
-  if (chance(0.05)) add('tunnelTo', [target], () => kind.tunnelTo(target, {}));
+  if (!sqlite && chance(0.05)) add('secrets', [target], () => kind.secrets(target));
+  if (!sqlite && chance(0.05)) add('tunnelTo', [target], () => kind.tunnelTo(target, {}));
   if (chance(0.02)) add('wordPlaces', [input], () => kind.wordPlaces(input));
   if (chance(0.2)) {
     const e = entry();

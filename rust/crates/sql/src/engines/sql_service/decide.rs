@@ -114,7 +114,7 @@ fn kept<T: Default>(first: &RefCell<Option<AllowError>>, result: Result<T, Allow
 }
 
 /// A refusal with the text of what the JavaScript would throw.
-pub(super) fn thrown(reason: String, short: String) -> Decision {
+pub(crate) fn thrown(reason: String, short: String) -> Decision {
     Decision::Refused(Refused {
         reason,
         short,

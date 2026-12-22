@@ -2,12 +2,13 @@
 
 use ksp_base::traits::{Detail, Kind, Names, Tool, TunnelWay, ValidateCtx};
 use ksp_base::{Object, js, stand_ins};
+use ksp_sql::sqlite::Sqlite;
 use ksp_sql::{mysql, postgres};
 use serde_json::json;
 use std::collections::BTreeSet;
 
 fn all() -> Vec<Box<dyn Kind>> {
-    vec![Box::new(postgres::kind()), Box::new(mysql::kind())]
+    vec![Box::new(postgres::kind()), Box::new(mysql::kind()), Box::new(Sqlite)]
 }
 
 fn keeps_the_contract(kind: &dyn Kind) {
@@ -63,7 +64,12 @@ fn keeps_the_contract(kind: &dyn Kind) {
     assert!(!kind.back_message().is_empty());
     assert!(kind.close_limit().is_none());
 
-    let entries: Vec<Object> = kind.sample();
+    // A kind with an empty sample (sqlite) is tried on an entry of its own.
+    let mut entries: Vec<Object> = kind.sample();
+    if entries.is_empty() {
+        let entry = json!({"name": "shop", "file": "/srv/shop/shop.db", "allow": ["select 1"]});
+        entries.extend(entry.as_object().cloned());
+    }
     for entry in entries {
         assert!(!entry.contains_key("tunnel"));
         let mut seen_ports = BTreeSet::new();
@@ -89,6 +95,7 @@ fn the_kinds_keep_the_contract() {
         keeps_the_contract(kind.as_ref());
     }
     assert_eq!(postgres::kind().tunnel_way(), TunnelWay::Listener);
+    assert_eq!(Sqlite.tunnel_way(), TunnelWay::Runs);
 }
 
 // The tool, its line, the sample and the fixed texts, as Node has them (cases/kinds.json: the golden files of the

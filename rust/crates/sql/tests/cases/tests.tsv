@@ -8,8 +8,8 @@ doctor-hooks-services	postgres on CrateDB or QuestDB: doctor advises psql 17 whe
 doctor-hooks-services	postgres: a client that cannot be started, a time-out and Ctrl-C fail	2
 doctor-hooks-services	postgres: a wrong password, a refused connection and another exit code fail with a short reason	2
 doctor-hooks-services	postgres: select 1 through the client, the credential only in its environment, the stand-in's echo not shown	2
-kinds-contract	every built-in kind meets the contract	11
-kinds-contract	every kind takes block, refuses "any" there, and refuses a blocked call with blocked and no unmatched	40
+kinds-contract	every built-in kind meets the contract	12
+kinds-contract	every kind takes block, refuses "any" there, and refuses a blocked call with blocked and no unmatched	45
 portforward-inventory	a target through a cluster: host and port from "to", and a route with the place of the entry (the kinds at the top level)	7
 portforward-inventory	a target through a cluster: host and port from "to", and a route with the place of the entry (the kinds under "targets")	7
 portforward-inventory	an inventory without the section is the same as before: no key, no forward, no warning (the kinds at the top level)	3
@@ -29,38 +29,38 @@ portforward-inventory	postgres, mysql and redis with uriEnv: the string names th
 portforward-inventory	the same-server rule: new servers, targets that an entry uses, and tunnels share one connection per first server (the kinds at the top level)	3
 portforward-inventory	the same-server rule: new servers, targets that an entry uses, and tunnels share one connection per first server (the kinds under "targets")	3
 redis-uri-env	the short check: the user of a string (default) gives no warning, a short password does; the user stays hidden	6
-spans-corpus		5345
+spans-corpus		6545
 spans-corpus	corpus: every mark lies in the words joined by single spaces, or in the call the reader read	426
-spans-corpus	corpus: the spans of every marked decision lie in the logged call, sorted, at most 32, with known roles	1009
+spans-corpus	corpus: the spans of every marked decision lie in the logged call, sorted, at most 32, with known roles	1152
 spans-corpus	corpus: the trace follows the order of the checks: the reader, the block list, then the rules and their checks	600
-spans-corpus	corpus: the word places of each kind give the words of its decision in the call as the log keeps it	1347
+spans-corpus	corpus: the word places of each kind give the words of its decision in the call as the log keeps it	1492
 spans-corpus	corpus: wherever a regex rule allowed or blocked by a match, one run with indices finds the match again	47
-sql-block	a slow regex block rule counts as matching, and so does a regex block rule on a statement longer than 1000 characters	52
-sql-block	block wins: over a matching rule, a rule that names a word, a write on a read-write target, and review; never reviewed	197
+sql-block	a slow regex block rule counts as matching, and so does a regex block rule on a statement longer than 1000 characters	58
+sql-block	block wins: over a matching rule, a rule that names a word, a write on a read-write target, and review; never reviewed	219
 sql-block	blockedStatement: null without a list, the refusal of the first rule that matches, a regex rule on the words joined by spaces	2
-sql-block	forms of the words: no empty word, a space only inside a quoted word, letter case and wide characters inside one	110
-sql-block	forms that only one dialect has: a row that REPLACE deletes, a blob value, the comments of mysql	61
-sql-block	forms: * is one value, never a name, a keyword or a bracket; to block whatever follows, end the rule with ...	312
-sql-block	forms: a comment is refused by the reader before any rule; white space between words is not seen at all	52
-sql-block	forms: a quoted name against a bare one, a name with its schema, and the letter case of a name	175
-sql-block	forms: a regex block rule refuses every statement longer than 1000 characters, such as a long insert; a word rule does not	50
-sql-block	forms: a statement inside another, or a function that changes data, is not seen by a rule for its first word	119
-sql-block	forms: an optional or extra word, a list of names, a statement inside another; what regex(.*orders.*) blocks	232
+sql-block	forms of the words: no empty word, a space only inside a quoted word, letter case and wide characters inside one	124
+sql-block	forms that only one dialect has: a row that REPLACE deletes, a blob value, the comments of mysql	68
+sql-block	forms: * is one value, never a name, a keyword or a bracket; to block whatever follows, end the rule with ...	336
+sql-block	forms: a comment is refused by the reader before any rule; white space between words is not seen at all	62
+sql-block	forms: a quoted name against a bare one, a name with its schema, and the letter case of a name	190
+sql-block	forms: a regex block rule refuses every statement longer than 1000 characters, such as a long insert; a word rule does not	56
+sql-block	forms: a statement inside another, or a function that changes data, is not seen by a rule for its first word	126
+sql-block	forms: an optional or extra word, a list of names, a statement inside another; what regex(.*orders.*) blocks	244
 sql-block	matchStatementRule: the plain matcher of a word rule, which matches exactly when the allow matcher matches	357
-sql-block	only narrower: the rule ... blocks every statement that the reader reads, whatever allow holds	151
-sql-block	only narrower: without block, or with [], every decision, warning and note is as before; with it, blocked or the same	2775
-sql-block	order: the reader, the one line of a sqlite dot command and the guard of a sqlite file come before the block list	31
-sql-block	patternCapitals: a capital letter written outside a quoted part and outside a (?i: group, as a literal or in a class that leaves out its small letter	133
+sql-block	only narrower: the rule ... blocks every statement that the reader reads, whatever allow holds	171
+sql-block	only narrower: without block, or with [], every decision, warning and note is as before; with it, blocked or the same	3475
+sql-block	order: the reader, the one line of a sqlite dot command and the guard of a sqlite file come before the block list	38
+sql-block	patternCapitals: a capital letter written outside a quoted part and outside a (?i: group, as a literal or in a class that leaves out its small letter	139
 sql-block	patternNumberName: what the reader refuses as a number that touches a word, written as plain characters outside a quoted part	285
 sql-block	statementTokens: the words of a word rule with * as a value, which only another * covers; null for a regex rule	3
-sql-block	the capitals warning: a regex block rule with DELETE in capitals blocks nothing bare, and start and check warn	109
-sql-block	the cover warning of the pages: the same words, or the first words and ...; a block * blocks a value but warns only for a *	33
+sql-block	the capitals warning: a regex block rule with DELETE in capitals blocks nothing bare, and start and check warn	115
+sql-block	the cover warning of the pages: the same words, or the first words and ...; a block * blocks a value but warns only for a *	35
 sql-block	the dead-rule warning is never untrue: every statement of up to 4 words that the allow rule matches, the block rule blocks	2400
-sql-block	the example of each page: it is a valid entry, and the statements it names are blocked or allowed as the page says	109
-sql-block	the notes for the agent: one line after the allowed statements, only for a list that is not empty	20
-sql-block	the warning for a name that starts with digits and letters: a regex block rule that writes it without quotes, at start and check	133
-sql-block	the warnings: a slow block rule, a block word rule that can never match, and an allow rule that a block rule makes dead	351
-sql-block	validate: block is a list of rules on the target, [] when left out; a rule the reader refuses is an inventory error	97
+sql-block	the example of each page: it is a valid entry, and the statements it names are blocked or allowed as the page says	114
+sql-block	the notes for the agent: one line after the allowed statements, only for a list that is not empty	25
+sql-block	the warning for a name that starts with digits and letters: a regex block rule that writes it without quotes, at start and check	146
+sql-block	the warnings: a slow block rule, a block word rule that can never match, and an allow rule that a block rule makes dead	375
+sql-block	validate: block is a list of rules on the target, [] when left out; a rule the reader refuses is an inventory error	128
 sql-env-open	a pooler that refuses the startup options: a target from uriEnv or userEnv is asked again at open, and its calls and doctor go without them; every run gets the login options of the string	7
 sql-env-open	start and doctor: a target from uriEnv and one from userEnv open through the pooler and answer; the screen names no server, user or database	41
 sql-env-open	the server that open learned sets the time limit of a call, and one that does not hold read-only is warned of before the note on the string	18
@@ -87,7 +87,7 @@ sql-kinds	the opening line, the secrets, open, the record and the notes	71
 sql-kinds	the tools are listed when the inventory holds a target of their kind, and AGENT.md lists them for a session	8
 sql-kinds	tls: prefer by default for every host, verify when the entry names a caFile; caFile: a path that only verify uses	101
 sql-kinds	what the fixed refusals leave to the rules	404
-sql-named	a named word in one place does not name the same word in another place	34
+sql-named	a named word in one place does not name the same word in another place	38
 sql-named	judgeFindings: the first finding with a word that is not named is the refusal; with nothing named the first one	6
 sql-named	matchSqlWords: the words that a literal rule word took are named, not those of * or ...	25
 sql-named	mysql: --local-infile=1 only in the run of a call whose decision says so	3
@@ -96,13 +96,13 @@ sql-named	mysql: a statement that starts with a client word is one line, whateve
 sql-named	mysql: the client words and the fixed lists open by name; LOAD DATA LOCAL lets the client read a file only for that call	91
 sql-named	namedStatementWords: a regex rule names a word only through matchNamed	7
 sql-named	never wider: postgres and mysql refuse every fixed refusal under rules that name none of its words	3573
-sql-named	never wider: sqlite refuses every fixed refusal under rules that name none of its words, and keeps -safe	356
+sql-named	never wider: sqlite refuses every fixed refusal under rules that name none of its words, and keeps -safe	580
 sql-named	postgres: a rule that writes the word out passes the fixed list that tests it	114
-sql-named	read-only stays: a write rule on a read-only target is refused with what it needs, and warned at load	137
-sql-named	sqlite: a dot command is one line, so neither SQL on a second line nor read-only nor -safe is passed by its rule	44
-sql-named	sqlite: a named word passes its list, and only such a call runs without -safe	107
-sql-named	ways: a later way that names the word allows, and the second lock follows that way	24
-sql-named	ways: two words that a list tests together pass only when one alternative writes both	42
+sql-named	read-only stays: a write rule on a read-only target is refused with what it needs, and warned at load	141
+sql-named	sqlite: a dot command is one line, so neither SQL on a second line nor read-only nor -safe is passed by its rule	87
+sql-named	sqlite: a named word passes its list, and only such a call runs without -safe	142
+sql-named	ways: a later way that names the word allows, and the second lock follows that way	26
+sql-named	ways: two words that a list tests together pass only when one alternative writes both	46
 sql-numbers	CREATE and ALTER: the empty brackets of a DEFINER = CURRENT_USER() do not end the part that names the kind of the object	3647
 sql-numbers	CREATE: an as that is the host of a DEFINER is not the AS that ends the kind of the object	69
 sql-numbers	SET STATEMENT: a for that is the name of a variable or a column is not the FOR that ends the settings	89
@@ -111,7 +111,7 @@ sql-numbers	SET STATEMENT: the statement after FOR begins with a word of letters
 sql-numbers	a "." that ends a number with "_" touches no word: MySQL reads a name, a "." and a name	4
 sql-numbers	a letter after a number is no prefix of a quoted text either	24
 sql-numbers	a number with a "." that ends in an unfinished exponent is refused: MySQL, and older MariaDB servers, drop it and read on	21
-sql-numbers	a rule of the inventory with a number that touches a word is an error that names the rule; numbers beside * and ... are not	45
+sql-numbers	a rule of the inventory with a number that touches a word is an error that names the rule; numbers beside * and ... are not	48
 sql-numbers	a statement of the longest length is read in one pass, whatever its numbers	66
 sql-numbers	a word that a number hid from the fixed refusals, read-only and the block list is refused by the reader, whatever the rules say	1527
 sql-numbers	each text in which a server ends a number and reads a keyword is refused, in all the forms of a number and places	600
@@ -205,47 +205,47 @@ sql-user-env	start: the user from a variable reaches the client and the agent, n
 sql-user-env	the kinds still meet the contract with a userEnv entry; secrets, users and shownSecrets name userEnv	17
 sql-user-env	the opening line names the variable, never its value	10
 sql-user-env	validate: userEnv in place of user, never both; one of them is needed; the same variable twice is refused	64
-sqlite-extra-ca	check: a file here gets the guard of start, a file on a server none, as start runs it there	13
-sqlite-extra-ca	doctor: the same files FAIL with the guard text, the plain file is OK	12
-sqlite-extra-ca	start: a sqlite file that is, links to or holds an extra CA file of the inventory or of --extra-ca-file is refused; a later swap too	13
-sqlite-extra-ca	the guard list holds kubeconfig, caFile and extra CA paths alike, and fileProblem refuses each	4
-sqlite-kind	decide: ATTACH, DETACH, VACUUM, a PRAGMA with a value and the file functions are refused before the rules	239
-sqlite-kind	decide: a call of optimize writes a full-text index from a select, so a read-only target refuses it	54
-sqlite-kind	decide: a file here is checked again on every call, so a file swapped for a link to a protected path is refused	8
-sqlite-kind	decide: a line that starts with a dot is refused, on any line, after blanks too	53
-sqlite-kind	decide: a read-only target refuses every write, REPLACE and UPSERT included; a read-write one leaves it to the rules	128
-sqlite-kind	decide: a rule with a star where a name stands never lets a single-quoted name through	83
-sqlite-kind	decide: bytecode and tables_used prepare SQL given as text, as calls and as tables, and are refused	67
-sqlite-kind	decide: fsdir and zipfile read files through their hidden columns, with no brackets, and are refused in every form	128
-sqlite-kind	decide: pragma_optimize, which ran ANALYZE from a select, is refused on read-only and read-write targets	90
-sqlite-kind	decide: the fixed refusals come in their order, and before read-only	51
-sqlite-kind	decide: the list of names refused wherever they stand, with their short texts	571
-sqlite-kind	decide: the names judged on the sqlite3 clients of this machine, one test each	138
-sqlite-kind	decide: the rule allows a plain statement, and the reader refuses what it cannot judge	33
-sqlite-kind	doctor on a server, also the trial: sqlite3 -init /dev/null --version, then select 1, both through tunnel.run	1
-sqlite-kind	doctor on this machine: select 1 through the program open found	1
-sqlite-kind	forCheck: ksproxy check marks a file on a server onServer, and gives a file here the protected list that start gives	8
-sqlite-kind	inventory: a file on a server is read-only; the route is kept beside the target, never in it	1
-sqlite-kind	inventory: a valid entry is normalised, and every refusal has its text	2
-sqlite-kind	open on a server: nothing runs here and no guard of this machine applies: the trial checked the server	1
-sqlite-kind	open on this machine: a file that is, or lies inside, a protected path is refused with the local guard's text, and nothing runs	1
-sqlite-kind	open on this machine: the program, then sqlite3 -init /dev/null --version, which must give 3.37 or later	1
-sqlite-kind	perform and probe on this machine guard the file once more, right before sqlite3 runs	1
-sqlite-kind	perform on a server: a run that the time limit stopped reports the time limit and no stderr	1
-sqlite-kind	perform on a server: the kind's words through tunnel.run, the statement as its input only	1
-sqlite-kind	perform on this machine: the exit code, both streams, the output limit and the time limit	1
-sqlite-kind	perform on this machine: the statement goes on standard input only, exactly as written, in an empty folder with HOME in it	1
-sqlite-kind	probe: select 1 on this machine or on the server; anything but exit code 0 is down	1
-sqlite-kind	sqlite is a brokered kind without a flag, right after mysql, that meets the contract with an entry of the test	1
-sqlite-kind	the arguments: fixed words, -readonly for a read-only target, then the file; on a server sqlite3 first	1
-sqlite-kind	the session: record, opening line, rule warnings, the tool and the agent notes	25
-sqlite-start	block: a blocked statement stops in a call here and on a server and in ksproxy check, and sqlite3 never runs for it	50
-sqlite-start	doctor checks each sqlite target as start opens it, and says why one fails	28
-sqlite-start	start opens a file here and a file on a server; each call gives the statement to sqlite3 on its standard input only	47
-sqlite-start	start skips a server without sqlite3, a server with an old one, and a file of this machine inside the state folder	27
-sqlite-start	start: a call on the server that the time limit stops says so first, with no stderr, and its run ends	29
-sqlite-start	start: a file here swapped for a link to a protected path after start is refused at the next call, and nothing runs	29
-sqlite-start	start: the health check says why the guard refuses a file here in the DOWN line, and UP once the file is plain again	27
+sqlite-extra-ca	check: a file here gets the guard of start, a file on a server none, as start runs it there	46
+sqlite-extra-ca	doctor: the same files FAIL with the guard text, the plain file is OK	33
+sqlite-extra-ca	start: a sqlite file that is, links to or holds an extra CA file of the inventory or of --extra-ca-file is refused; a later swap too	41
+sqlite-extra-ca	the guard list holds kubeconfig, caFile and extra CA paths alike, and fileProblem refuses each	18
+sqlite-kind	decide: ATTACH, DETACH, VACUUM, a PRAGMA with a value and the file functions are refused before the rules	275
+sqlite-kind	decide: a call of optimize writes a full-text index from a select, so a read-only target refuses it	66
+sqlite-kind	decide: a file here is checked again on every call, so a file swapped for a link to a protected path is refused	21
+sqlite-kind	decide: a line that starts with a dot is refused, on any line, after blanks too	67
+sqlite-kind	decide: a read-only target refuses every write, REPLACE and UPSERT included; a read-write one leaves it to the rules	162
+sqlite-kind	decide: a rule with a star where a name stands never lets a single-quoted name through	98
+sqlite-kind	decide: bytecode and tables_used prepare SQL given as text, as calls and as tables, and are refused	76
+sqlite-kind	decide: fsdir and zipfile read files through their hidden columns, with no brackets, and are refused in every form	147
+sqlite-kind	decide: pragma_optimize, which ran ANALYZE from a select, is refused on read-only and read-write targets	112
+sqlite-kind	decide: the fixed refusals come in their order, and before read-only	60
+sqlite-kind	decide: the list of names refused wherever they stand, with their short texts	679
+sqlite-kind	decide: the names judged on the sqlite3 clients of this machine, one test each	158
+sqlite-kind	decide: the rule allows a plain statement, and the reader refuses what it cannot judge	45
+sqlite-kind	doctor on a server, also the trial: sqlite3 -init /dev/null --version, then select 1, both through tunnel.run	2
+sqlite-kind	doctor on this machine: select 1 through the program open found	2
+sqlite-kind	forCheck: ksproxy check marks a file on a server onServer, and gives a file here the protected list that start gives	15
+sqlite-kind	inventory: a file on a server is read-only; the route is kept beside the target, never in it	6
+sqlite-kind	inventory: a valid entry is normalised, and every refusal has its text	29
+sqlite-kind	open on a server: nothing runs here and no guard of this machine applies: the trial checked the server	2
+sqlite-kind	open on this machine: a file that is, or lies inside, a protected path is refused with the local guard's text, and nothing runs	23
+sqlite-kind	open on this machine: the program, then sqlite3 -init /dev/null --version, which must give 3.37 or later	2
+sqlite-kind	perform and probe on this machine guard the file once more, right before sqlite3 runs	4
+sqlite-kind	perform on a server: a run that the time limit stopped reports the time limit and no stderr	3
+sqlite-kind	perform on a server: the kind's words through tunnel.run, the statement as its input only	3
+sqlite-kind	perform on this machine: the exit code, both streams, the output limit and the time limit	3
+sqlite-kind	perform on this machine: the statement goes on standard input only, exactly as written, in an empty folder with HOME in it	5
+sqlite-kind	probe: select 1 on this machine or on the server; anything but exit code 0 is down	7
+sqlite-kind	sqlite is a brokered kind without a flag, right after mysql, that meets the contract with an entry of the test	2
+sqlite-kind	the arguments: fixed words, -readonly for a read-only target, then the file; on a server sqlite3 first	6
+sqlite-kind	the session: record, opening line, rule warnings, the tool and the agent notes	38
+sqlite-start	block: a blocked statement stops in a call here and on a server and in ksproxy check, and sqlite3 never runs for it	70
+sqlite-start	doctor checks each sqlite target as start opens it, and says why one fails	38
+sqlite-start	start opens a file here and a file on a server; each call gives the statement to sqlite3 on its standard input only	62
+sqlite-start	start skips a server without sqlite3, a server with an old one, and a file of this machine inside the state folder	34
+sqlite-start	start: a call on the server that the time limit stops says so first, with no stderr, and its run ends	36
+sqlite-start	start: a file here swapped for a link to a protected path after start is refused at the next call, and nothing runs	36
+sqlite-start	start: the health check says why the guard refuses a file here in the DOWN line, and UP once the file is plain again	33
 trust-sql	a start that ends before READY removes the bundle too; a certificate that does not verify says the way out with the extra CAs	17
 trust-sql	doctor writes the bundle in its temporary folder before the targets open, uses it as start does, and removes it at the end	73
 trust-sql	open: only a verify target without a caFile checks TLS with the bundle and keeps it; the others are what they were	24

@@ -11,6 +11,7 @@
 
 use ksp_base::js;
 use ksp_base::traits::Kind;
+use ksp_sql::sqlite::Sqlite;
 use ksp_sql::{mysql, postgres};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
@@ -26,7 +27,7 @@ fn files() -> Vec<PathBuf> {
             .expect("the folder")
             .map(|entry| entry.expect("a file").path())
             .collect(),
-        None => ["postgres", "mysql"]
+        None => ["postgres", "mysql", "sqlite"]
             .iter()
             .map(|name| PathBuf::from(format!("{}/tests/random/{name}.jsonl.gz", env!("CARGO_MANIFEST_DIR"))))
             .collect(),
@@ -38,6 +39,7 @@ fn kind_of(file: &std::path::Path) -> Box<dyn Kind> {
     match name.split(['-', '.']).next() {
         Some("postgres") => Box::new(postgres::kind()),
         Some("mysql") => Box::new(mysql::kind()),
+        Some("sqlite") => Box::new(Sqlite),
         _ => panic!("a file of no kind: {name}"),
     }
 }
@@ -125,6 +127,12 @@ fn whole(target: &Value) -> bool {
 /// Whether each field of the target that a text is made of has the type that the inventory gives it.
 fn typed(target: &Value) -> bool {
     let is = |key: &str, of: fn(&Value) -> bool| target.get(key).is_some_and(of);
+    if target["kind"] == "sqlite" {
+        return ["name", "file", "description"]
+            .iter()
+            .all(|key| is(key, Value::is_string))
+            && whole(target);
+    }
     [
         "kind",
         "name",
