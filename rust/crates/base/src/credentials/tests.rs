@@ -25,7 +25,9 @@ fn entries_are_taken_restored_and_renamed_as_node_does() {
     flate2::read::GzDecoder::new(std::fs::File::open(file).unwrap())
         .read_to_string(&mut text)
         .unwrap();
-    let all = js::parse(&text).unwrap();
+    // `~` is the home folder of whoever runs the test.
+    let home = js::stringify(&crate::paths::home_dir().unwrap().into());
+    let all = js::parse(&text.replace("<HOME>", &home[1..home.len() - 1])).unwrap();
     let mut refs = CredentialRefs::new(vec!["WEB1_PASSWORD".to_owned()]);
     let same = |got: Value, want: &Value, what: &str, case: &Value| {
         assert_eq!(js::stringify(&got), js::stringify(want), "{what} of {case}");
