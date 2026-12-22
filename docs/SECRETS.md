@@ -1,14 +1,15 @@
 # Where a secret comes from
 
-How ksproxy finds the value of a secret: a variable, a command of your password manager, its private store, or one hidden question.
+How you give ksproxy a password, a token or a connection string: the `credentials` object of an entry, and where each value comes from.
 
 **Contents**
 
 - [In short](#in-short)
 - [Set it up](#set-it-up)
-- [The sources of a value](#the-sources-of-a-value)
+- [The four sources](#the-four-sources)
 - [A secret from a command](#a-secret-from-a-command)
-- [Which field takes a variable](#which-field-takes-a-variable)
+- [The keys of each kind](#the-keys-of-each-kind)
+- [The old fields](#the-old-fields)
 - [Asked once and remembered](#asked-once-and-remembered)
 - [With several projects](#with-several-projects)
 - [In ksproxy doctor](#in-ksproxy-doctor)
@@ -21,24 +22,32 @@ How ksproxy finds the value of a secret: a variable, a command of your password 
 
 ## In short
 
-A target needs a secret when its entry names a variable: `tokenEnv`, `passwordEnv`, `uriEnv`, `userEnv`, `fromEnv`, a value of `secretHeaders`, or the `keyEnv` of a reviewer.
+An entry says where each credential comes from, never the value:
 
-- **A name, never a value.** The entry holds the name of a variable. The value is found when `ksproxy start`, `ksproxy doctor` or a reconnect opens the target.
-- **First source wins.** The variable, then a command, then the store, then one hidden question.
+```json
+{
+  "credentials": {
+    "user": "report",
+    "password": { "from": "secret", "key": "SHOP_DB_PASSWORD" }
+  }
+}
+```
+
+- **One form for every kind.** `{ "from": ..., "key": ... }`, or `{ "from": "bash", "args": ... }`: [The four sources](#the-four-sources).
+- **Plain text only for `user`.** Every other key with a plain text is refused: `credentials.password must be { from, key }, never the password itself`. The refusal does not repeat the text.
+- **One source per key.** ksproxy tries no other one.
 - **Only chosen targets.** Nothing is looked up or asked for a target you did not choose.
-- **No value, no target.** The target is skipped with `NAME is not set`; the other targets open.
-- **One value for you.** A name has one value for the whole user, for every project.
+- **No value, no target.** The target is skipped, with the reason; the other targets open.
+- **Hidden.** A value from a source is hidden in every answer, log and error. A plain `user`, and the user name of a `postgres` or `mysql` target, are not.
 - **Who reads no secret.** `ksproxy check`, `status`, `log`, `init` and `mcp` read none.
-
-> [!IMPORTANT]
-> A value from a command is kept in memory only. It is never written to a file, never remembered, and hidden in every output as any secret is.
+- **Old fields** such as `passwordEnv` still work, with a warning: [The old fields](#the-old-fields).
 
 > [!WARNING]
-> The inventory is your own file. A `command` in it runs as you, at `start` and `doctor`, like the `command` of a local `mcp` target. The agent can never make one run: it cannot change the inventory, and it cannot name a command in a call.
+> The inventory is your own file. A `bash` source and a `command` in it run as you, at `start` and `doctor`, like the `command` of a local `mcp` target. The agent can never make one run: it cannot change the inventory, and it cannot name a command in a call.
 
 ## Set it up
 
-1. Name a variable in the entry, never the value. Add a command for it under `secrets`, for a password manager:
+1. Name the source in the entry:
 
    ```json
    {
@@ -47,20 +56,16 @@ A target needs a secret when its entry names a variable: `tokenEnv`, `passwordEn
          {
            "name": "cloudflare",
            "baseUrl": "https://api.example.com",
-           "auth": { "bearerEnv": "CLOUDFLARE_API_TOKEN" },
+           "credentials": { "token": { "from": "secret", "key": "CLOUDFLARE_API_TOKEN" } },
            "allow": ["GET /zones"]
          }
        ]
-     },
-     "secrets": {
-       "CLOUDFLARE_API_TOKEN": { "command": ["op", "read", "op://shop/cloudflare/credential"] }
      }
    }
    ```
 
-2. Or skip the command and give the value some other way: `export CLOUDFLARE_API_TOKEN=...` in the shell of `start`, or remember it once (step 4).
-3. Check it. `doctor` never asks: `ksproxy doctor --http cloudflare`
-4. Remember a value hidden, in your own terminal. You type it, and ksproxy asks for a passphrase twice if no keychain answers:
+2. Check it. `doctor` never asks: `ksproxy doctor --http cloudflare`
+3. Remember the value, hidden, in your own terminal. ksproxy asks for a passphrase twice if no keychain answers:
 
    ```text
    $ ksproxy secrets set CLOUDFLARE_API_TOKEN
@@ -70,36 +75,82 @@ A target needs a secret when its entry names a variable: `tokenEnv`, `passwordEn
    remembered CLOUDFLARE_API_TOKEN, ab***z
    ```
 
-5. Start. With no source at all, `start` in a terminal asks once: `ksproxy start --http cloudflare`
-6. See what is remembered: `ksproxy secrets`. Forget one value: `ksproxy secrets forget CLOUDFLARE_API_TOKEN`
+4. Start: `ksproxy start --http cloudflare`. With nothing remembered, `start` in a terminal asks once.
+5. See what is remembered: `ksproxy secrets`. Forget one value: `ksproxy secrets forget CLOUDFLARE_API_TOKEN`
 
 > [!TIP]
 > Nothing remembered yet? `ksproxy secrets` prints `nothing is remembered`, and makes no store.
 
-## The sources of a value
+## The four sources
 
-For each name that a chosen target (or its reviewer) needs, ksproxy takes the first source that gives a value:
-
-| # | Source | Gives a value when | Used by |
+| `from` | Field | The value | When there is none |
 |---|---|---|---|
-| 1 | The variable | it is set and not empty | `start`, `doctor`, a reconnect |
-| 2 | A command of `secrets` | the variable is not set ([A secret from a command](#a-secret-from-a-command)) | `start`, `doctor`, a reconnect (no terminal) |
-| 3 | The store | a value was remembered ([The store](#the-store)) | `start`, `doctor`, a reconnect |
-| 4 | A hidden question | `start` runs in a terminal ([Asked once and remembered](#asked-once-and-remembered)) | `start` only |
+| `secret` | `key`: a name | from [the store](#the-store) of `ksproxy secrets` | `start` in a terminal [asks once](#asked-once-and-remembered); `doctor` and a reconnect skip: `secrets NAME is not set; run ksproxy secrets set NAME` |
+| `env` | `key`: a variable name | that variable, as it was when `start` began, and nothing else | `env NAME is not set` (also when it is set but empty) |
+| `file` | `key`: a path, absolute or after `~/` | the content of a regular file (a link is followed) | `the file cannot be read (CODE)`, or `the file is empty` |
+| `bash` | `args`: one line | the output of `bash -c "<args>"` | see [A secret from a command](#a-secret-from-a-command) |
 
-- **A command that fails stops the search.** You named a command, so its failure must be seen: ksproxy does not go on to the store or to a question.
-- **`doctor` and a reconnect never ask.** [In ksproxy doctor](#in-ksproxy-doctor), [At a reconnect](#at-a-reconnect).
-
-**Example.** The first line wins: no command runs. Without it, the command of `secrets` runs; without that, the store:
-
-```text
-export REPORT_TOKEN=...
-ksproxy secrets set REPORT_TOKEN
+```json
+{
+  "targets": {
+    "postgres": [
+      {
+        "name": "shop-db",
+        "host": "db1.example.com",
+        "database": "shop",
+        "credentials": {
+          "user": "report",
+          "password": { "from": "bash", "args": "set -o pipefail; pass show shop/db | head -n 1" }
+        },
+        "allow": ["select count(\\*) from orders"]
+      }
+    ],
+    "rabbitmq": [
+      {
+        "name": "events",
+        "url": "https://mq.example.com:15672",
+        "credentials": { "user": { "from": "env", "key": "EVENTS_USER" }, "password": { "from": "file", "key": "~/.config/shop/events.pass" } },
+        "allow": ["GET /api/overview"]
+      }
+    ]
+  }
+}
 ```
+
+- **Every value** is 1 byte to 64 KiB of UTF-8 without a NUL character. One line end at the very end is taken off; everything else is kept.
+- **A name** (`secret`, `env`) is capitals, digits and `_`, at most 64, does not start with `KSPROXY_` or a digit, and is not a variable the session needs, such as `PATH`.
+- **The source object** has exactly the two keys of its row. Anything else is refused.
+- **The text of an error** starts with the key, such as `credentials.password: env SHOP_DB_PASSWORD is not set`, or `env[#1]` for the first variable of `env`. It never holds a value or a path.
+- **A file that is a key** (`kubeconfig`, `identityFile`, `clientConfig`) takes `{ "from": "file" }` only, and the file is given as it is. Another source is refused.
 
 ## A secret from a command
 
-The inventory has a top-level key `secrets`, beside `targets` and `reviewers` and not inside `targets`. Each key is the name of a variable. Each value is an object with exactly one key, `command`. A target must use every name, so show a target that uses it:
+A `bash` source runs one line with `bash -c`. Its standard output is the value.
+
+```json
+{
+  "targets": {
+    "http": [
+      { "name": "jira", "baseUrl": "https://jira.example.com", "credentials": { "token": { "from": "bash", "args": "op read op://shop/jira/credential" } }, "allow": ["GET /rest/api/2/issue/*"] }
+    ]
+  }
+}
+```
+
+> [!WARNING]
+> A pipe counts by its **last** command: `false | cat` succeeds. Write `set -o pipefail;` first, so that a failing command before the pipe fails the source.
+
+> [!IMPORTANT]
+> The command gets the environment of `start` **without** the credential variables that its inventory and every other valid inventory file name, and without `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS` and `BASH_XTRACEFD`. Its standard error and its `args` are never put in a text of ksproxy.
+
+- **Terminal and time.** Its standard input and standard error are your terminal, so a password manager can ask you a question. It gets 120 seconds, then it is stopped.
+- **Once per project** in one `start`, also when several targets have the same line.
+- **A failure skips the target.** For the key of a reviewer, the target still opens and the terminal warns `review is off: ` and the same text.
+
+> [!WARNING]
+> A command that is stopped, because it took too long or by Ctrl-C, is killed, with the programs that it started. One that no longer belongs to the command, such as a service it put in the background, may go on running.
+
+**The `secrets` section, for old fields only.** A top-level `secrets` key names a command for a variable of an [old field](#the-old-fields). A new entry uses `{ "from": "bash" }`.
 
 ```json
 {
@@ -114,31 +165,15 @@ The inventory has a top-level key `secrets`, beside `targets` and `reviewers` an
 }
 ```
 
-**The rules**
-
-- **The name** follows the rule of `tokenEnv`: capitals, digits and `_`, at most 64 characters, not starting with `KSPROXY_`, and not a variable the session needs, such as `PATH`.
-- **`command`** is a list of 1 to 32 words, each a non-empty text without a NUL character: the program, then its arguments.
-- **No shell.** The words are passed as they are, so a space, a quote or a `$` in a word has no special meaning. Write each argument as its own word.
-- **The program** is a name found on `PATH` (a word with no `/`) or an absolute path. A relative path such as `./op` or `bin/op` is refused.
-- **A name that no target and no reviewer uses** is an error in the inventory (a typing mistake). A reviewer's key may have a command too.
-
-**How it runs**
-
-- **When.** `start` runs the command only when the variable is not set. Its standard output is the secret. One line end at the very end is taken off; everything else is kept.
-- **The result** must be 1 byte to 64 KiB of valid UTF-8 without a NUL character.
-- **Terminal and time.** Its standard input and standard error are your terminal, so a password manager can ask you a question. It gets 120 seconds, then it is stopped.
-- **Once per project** in one `start`, also when several targets use the name.
-
-> [!IMPORTANT]
-> The command gets the environment that `start` was started with, **without** the credential variables that its inventory names and that every other valid inventory file names. A file that cannot be read or is not a valid inventory is skipped, and names none. The same holds for `ksproxy doctor`, and for a keychain program (`security` or `secret-tool`) that `start`, `doctor` or `ksproxy secrets` runs for the store. For `ksproxy secrets set NAME` that program does not get `NAME` either, even when no inventory names it.
-
-> [!WARNING]
-> A command that is stopped, because it took too long or by Ctrl-C, is killed, with the programs that it started. One that no longer belongs to the command, such as a service it put in the background, may go on running.
-
-A command that gives no value skips the target. The text says what happened and never shows the output of the command. For the key of a reviewer, the target still opens and the terminal warns `review is off: ` and the same text.
+- **`command`** is a list of 1 to 32 words, each a non-empty text without a NUL character: the program, then its arguments. **No shell:** a space, a quote or a `$` in a word has no special meaning.
+- **The program** is a name found on `PATH` (a word with no `/`) or an absolute path. A relative path such as `./op` is refused.
+- **A name that no old field uses** is an error in the inventory, also a name that only `credentials` uses.
+- **It runs** like a `bash` source, without the list of bash variables above. A keychain program that `start`, `doctor` or `ksproxy secrets` runs for the store gets no credential variables either. For `ksproxy secrets set NAME` that program does not get `NAME` either, even when no inventory names it.
 
 <details>
 <summary>The texts of a failed command, and a terminal left without echo</summary>
+
+`NAME` is `bash` for a `bash` source, and the variable for a command of `secrets`.
 
 | Text | Meaning |
 |---|---|
@@ -153,7 +188,7 @@ At a reconnect the command runs without the terminal (see [At a reconnect](#at-a
 
 When a command is stopped (by the two-minute limit or by Ctrl-C) while it asks for something itself, it may leave the terminal without echo. Typing `stty sane` and Enter puts it right.
 
-Real output of `ksproxy doctor --command report` for a target that needs `REPORT_TOKEN`, with a command that ends with code 3:
+Real output of `ksproxy doctor --command report` for a target whose old field names `REPORT_TOKEN`, with a command of `secrets` that ends with code 3:
 
 ```text
 cmd   report      SKIPPED           REPORT_TOKEN: the command failed (exit code 3)
@@ -163,80 +198,100 @@ cmd   report      FAIL              REPORT_TOKEN: the command failed (exit code 
 
 </details>
 
-## Which field takes a variable
+## The keys of each kind
 
-Every field below holds the name of a variable, never a value. Nothing else in an entry can be filled from a secret.
+| Kind | Keys of `credentials` |
+|---|---|
+| `ssh` | `password`, `identityFile` |
+| `kubernetes` | `kubeconfig` |
+| every `tunnel` (`kubernetes`, the service kinds, `portforwards`) | `tunnel.credentials.password`, `tunnel.credentials.identityFile` |
+| `postgres`, `mysql`, `redis` | `uri`, `user`, `password` |
+| `mongodb` | `uri` |
+| `elasticsearch` | `user`, `password`, `apiKey` |
+| `rabbitmq` | `user`, `password` |
+| `http` | `token` with optional `scheme` (`Bearer` when left out), or `user` with `password`; `headers` (a header name to a source) |
+| `mcp`, remote | `token`, `user`, `headers` (`login` stays outside) |
+| `mcp`, local, and `command` | a source object as a value of `env.NAME` |
+| `kafka` | `clientConfig` |
+| a reviewer | `apiKey` |
+| `local`, `sqlite` | none |
 
-| Kind | Fields | The variable holds |
-|---|---|---|
-| `ssh` | `passwordEnv` (optional) | the login password of the server: [A saved ssh password](#a-saved-ssh-password) |
-| `kubernetes` | `tunnel.passwordEnv` (optional) | the login password of the server of its ssh tunnel; its kubeconfig is a file, not a variable |
-| `local`, `sqlite`, `kafka` | none | (`kafka` names a file, not a variable) |
-| `http` | `auth.bearerEnv`, or `auth.basicUserEnv` with `auth.basicPasswordEnv`, or `auth.headerEnv`, or `auth.tokenEnv` with `auth.scheme`; also each value of `secretHeaders` | a token, a user name and a password, the value of a header, or a key without its scheme word. `headers` holds plain text, not a secret |
-| `command` | `env.NAME.fromEnv` | the value of one variable of the program. A plain text in `env` is not a secret: put no key there |
-| `elasticsearch` | `userEnv` with `passwordEnv`, or `apiKeyEnv` | a user name and a password, or an API key |
-| `rabbitmq` | `userEnv` with `passwordEnv` | a user name and a password |
-| `redis`, `postgres`, `mysql` | `uriEnv`, `userEnv`, `passwordEnv` | the whole connection string, a user name, a password |
-| `mongodb` | `uriEnv` | the whole connection string |
-| `mcp` | `env.NAME.fromEnv` for a local server; `tokenEnv` and `userEnv` with `login`, and each value of `secretHeaders`, for a remote one | the value of one variable of the server, a token, a user name, the value of a header |
-| a reviewer | `keyEnv` | the key of the model |
-
-**Three fields of a database** (`postgres`, `mysql`; `redis` next to `uriEnv` is the same, with a user that is optional):
-
-- **A whole string:** `uriEnv` alone, optionally with `passwordEnv`. `host` and `port` are refused next to it.
-- **User and password apart:** `host`, `database`, `userEnv` and `passwordEnv`.
-- **A string without a login** (a `jdbc:` one): `uriEnv`, `userEnv` and `passwordEnv`. A `user` or `userEnv` next to `uriEnv` needs `passwordEnv`.
-- **One variable for two fields is refused.** The password would then be shown as the user name.
+The rules of each kind hold for these keys too: a `uri` refuses `host` and `port` beside it, a `user` with a `uri` needs a `password`, and one source for two keys is refused.
 
 > [!WARNING]
-> **A `userEnv` named like a password is refused** on `postgres` and `mysql`: a name with `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`, such as `SHOP_DB_PASSWORD`. So a password swapped into `userEnv` never goes to the client as the user name. `redis` takes any name in `userEnv`.
-
-**Example.** A whole string for one database, a user and a password apart for another:
+> **A `user` read from a name like a password is refused** on `postgres` and `mysql`: a name with `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`, such as `SHOP_DB_PASSWORD`. So a password swapped into `user` never goes to the client as the user name. `redis` takes any name.
 
 ```json
 {
   "targets": {
-    "postgres": [
-      { "name": "shop-db", "uriEnv": "SHOP_DB_URI", "allow": ["select count(\\*) from orders"] },
-      { "name": "crm-db", "host": "db1.example.com", "database": "crm", "userEnv": "CRM_DB_USER", "passwordEnv": "CRM_DB_PASSWORD", "allow": ["select count(\\*) from contacts"] }
+    "http": [
+      {
+        "name": "shop-api",
+        "baseUrl": "https://api.example.com",
+        "credentials": {
+          "scheme": "Token",
+          "token": { "from": "secret", "key": "SHOP_API_TOKEN" },
+          "headers": { "X-Team": { "from": "env", "key": "SHOP_TEAM_ID" } }
+        },
+        "allow": ["GET /orders"]
+      }
+    ],
+    "command": [
+      { "name": "report", "program": "/usr/local/bin/report", "env": { "REPORT_TOKEN": { "from": "secret", "key": "REPORT_TOKEN" } }, "allow": ["list"] }
     ]
-  },
-  "secrets": {
-    "SHOP_DB_URI": { "command": ["op", "read", "op://shop/db/uri"] },
-    "CRM_DB_USER": { "command": ["pass", "show", "crm/user"] },
-    "CRM_DB_PASSWORD": { "command": ["pass", "show", "crm/password"] }
   }
 }
 ```
 
-The pages of [postgres](kinds/postgres.md#a-connection-string-and-a-user-name-from-variables), [mysql](kinds/mysql.md) and [redis](kinds/redis.md) say which forms of a string they read.
+The pages of [postgres](kinds/postgres.md), [mysql](kinds/mysql.md) and [redis](kinds/redis.md) say which forms of a connection string they read.
 
 > [!IMPORTANT]
-> The value of `uriEnv` is a secret as a whole, and so are the parts of it (the password, and the user name on `redis`): they are hidden in every output as any secret is. The user name of `userEnv`, or of a string, is **not** hidden on `postgres` and `mysql`. The host, port, user and database of a string are never written to `session.json`, the audit log or the lines of `start`.
+> A connection string (`uri`) is a secret as a whole, and so are the parts of it (the password, and the user name on `redis`): they are hidden in every output. The host, port, user and database of a string are never written to `session.json`, the audit log or the lines of `start`.
 
 <details>
-<summary>What is hidden, and the text of a password named as a user</summary>
+<summary>What is hidden, and a user with a connection string</summary>
 
-More on the forms: `uriEnv` takes `passwordEnv` too, when the string holds no password or you want another one. The string gives the server, the port, the user and the database. `user` and `userEnv` are not written together. A `user` or `userEnv` next to `uriEnv` needs `passwordEnv`, because the password in a string belongs to the user in the string. On `redis`, one variable for two fields is refused next to `uriEnv`; a `redis` entry with `host` keeps the rules of before, and hides the user name as a secret.
+`uri` takes `password` too, when the string holds no password or you want another one. The string gives the server, the port, the user and the database. A `user` next to `uri` needs `password`, because the password in a string belongs to the user in the string. On `redis`, one source for two keys is refused next to `uri`; a `redis` entry with `host` keeps the rules of before, and hides the user name as a secret.
 
 Why the user name is not hidden: a user `shop` would turn `shop_orders` into `[hidden]_orders` in a result. `ksproxy doctor` still hides it on your screen.
 
-The text of a refused `userEnv`: `userEnv: SHOP_DB_PASSWORD is named like a password; a password belongs in passwordEnv, and userEnv names the variable of the user name`.
-
 </details>
+
+## The old fields
+
+The fields before `credentials` keep working until 1.0. `start` and `doctor` warn once for each, with the new form:
+
+```text
+passwordEnv is old; write "credentials": { "password": { "from": "secret", "key": "SHOP_DB_PASSWORD" } }
+```
+
+| Old field | New key |
+|---|---|
+| `passwordEnv`, `identityFile` (`ssh`) | `password`, `identityFile` |
+| `kubeconfig`, `clientConfig` | `kubeconfig`, `clientConfig` |
+| `tunnel.passwordEnv`, `tunnel.identityFile` | `tunnel.credentials.password`, `tunnel.credentials.identityFile` |
+| `uriEnv`, `userEnv`, `passwordEnv`, `apiKeyEnv`, `user` (`postgres`, `mysql`) | `uri`, `user`, `password`, `apiKey` |
+| `auth.bearerEnv`; `auth.scheme` with `auth.tokenEnv`; `auth.basicUserEnv` with `auth.basicPasswordEnv`; `auth.headerName` with `auth.headerEnv`; `secretHeaders` | `token` with `scheme`; `user` with `password`; `headers` |
+| `tokenEnv`, `userEnv`, `secretHeaders` (`mcp`) | `token`, `user`, `headers` |
+| `env.NAME.fromEnv` | a source object in `env.NAME` |
+| `keyEnv` (a reviewer) | `apiKey` |
+
+- **Old and new for one key** in one entry are refused.
+- **Their order of sources stays.** The variable, then a command of [`secrets`](#a-secret-from-a-command), then the store, then one hidden question in `start`. The first that gives a value wins; a command that fails stops the search. The text of a missing value is `NAME is not set`.
+- **The variable** holds the value: a whole connection string for `uriEnv`, the key without its scheme word for `auth.tokenEnv`.
 
 ## Asked once and remembered
 
-When the variable is not set, the inventory names no command for it, and the store does not hold it, `start` asks for the value in the terminal, once:
+When a `secret` source (or an [old field](#the-old-fields)) finds nothing, `start` asks for the value in the terminal, once:
 
 ```text
 CLOUDFLARE_API_TOKEN for cloudflare (hidden, Enter to skip): 
 ```
 
 - **Hidden.** What you type is not shown. Pasting works, and Backspace takes off the last character.
-- **Enter skips** the target with `NAME is not set`. The next `start` asks again.
+- **Enter skips** the target. The next `start` asks again.
 - **Once per name** per `start` (with several projects, at most once in each project), also when the answer was empty.
-- **No terminal, no question.** The target is skipped with `NAME is not set`.
+- **No terminal, no question.** The target is skipped.
 - **Too long.** A value longer than 64 KiB counts as an empty answer.
 
 > [!IMPORTANT]
@@ -255,7 +310,7 @@ remembered CLOUDFLARE_API_TOKEN
 A reviewer's key is asked with its name: `GROQ_API_KEY for the reviewer groq (hidden, Enter to skip): `. `ksproxy secrets set` refuses a value over 64 KiB with a text of its own.
 
 > [!NOTE]
-> A value that comes from the variable, from a command or from the store is never written to the store.
+> A value that comes from a variable, a file, a command or the store is never written to the store.
 
 <details>
 <summary>Which targets try a typed value before they remember it, and which do not</summary>
@@ -280,24 +335,24 @@ A `start` of several projects, such as `ksproxy start --project shop,jira --all`
 - **The project leads.** Each question starts with its project: `[shop] CLOUDFLARE_API_TOKEN for cloudflare (hidden, Enter to skip): `. So does `[shop] remembered CLOUDFLARE_API_TOKEN`.
 - **One store.** A value remembered for `shop` is used by `jira` when its targets need the same name.
 - **One passphrase** for the whole `start`, not one per project.
-- **Own commands.** Each project's inventory names its own, run once for each project that needs one.
+- **Own commands.** Each project's inventory has its own `bash` sources and commands, run once for each project that needs one.
 
 > [!IMPORTANT]
-> A command, and a keychain program of the store, never gets the credential variables of any project of the `start`, its own or another's, nor those of the other valid inventory files.
+> A `bash` source, a command, and a keychain program of the store, never get the credential variables of any project of the `start`, its own or another's, nor those of the other valid inventory files.
 
 ## In ksproxy doctor
 
-`ksproxy doctor` looks up a secret in the same order as `start`, and stops before the question: the variable, then the command, then the store.
+`ksproxy doctor` looks up a secret as `start` does, and stops before the question.
 
 ```text
 $ ksproxy doctor --command report
-cmd   report      SKIPPED           REPORT_TOKEN is not set
-cmd   report      FAIL              REPORT_TOKEN is not set
+cmd   report      SKIPPED           env[#1]: secrets REPORT_TOKEN is not set; run ksproxy secrets set REPORT_TOKEN
+cmd   report      FAIL              env[#1]: secrets REPORT_TOKEN is not set; run ksproxy secrets set REPORT_TOKEN
 0 of 1 targets OK
 ```
 
-- **A failed command** is a `FAIL` with its text, such as `NAME: the command failed (exit code N)`.
-- **A command runs once** for each project that it checks, also when several targets of that project use the name.
+- **A failed command** is a `FAIL` with its text, such as `bash: the command failed (exit code N)`.
+- **A command runs once** for each project that it checks, also when several targets of that project use it.
 - **The store.** It asks for the passphrase only in a terminal, and only when a target needs the store. Without a terminal, such a target is a `FAIL` with `the store is locked: no terminal to ask for the passphrase`. The other texts: [How the store is unlocked](#how-the-store-is-unlocked).
 - **Hidden.** Every value that it finds is hidden in its lines, as the value of a variable is.
 
@@ -306,38 +361,43 @@ cmd   report      FAIL              REPORT_TOKEN is not set
 
 ## A saved ssh password
 
-`passwordEnv` on an `ssh` target, in the `tunnel` of a service or `kubernetes` target, and on a new server or a new cluster under `portforwards` names a variable that holds the login password of an ssh server. It takes the sources above like any other secret. The setup, who gets the value, its limits (1023 bytes, OpenSSH 8.4 or later), key and password together, and the host-key rule are in [kinds/ssh.md](kinds/ssh.md#a-saved-password). This section has the cases.
+`credentials.password` on an `ssh` target, and on a new server under `portforwards`, is the login password of an ssh server. So is `tunnel.credentials.password` of a service or `kubernetes` target or of a new cluster under `portforwards`. It takes the sources above like any other secret. The setup, who gets the value, its limits (1023 bytes, OpenSSH 8.4 or later), key and password together, and the host-key rule are in [kinds/ssh.md](kinds/ssh.md#a-saved-password). This section has the cases.
 
 **No value, and nobody to ask.** Where nothing can ask (`start` without a terminal, `doctor`, `ksproxy portforward`; `doctor` and `portforward` never ask, even in a terminal):
 
 | Entry | Result |
 |---|---|
 | `identityFile`, key accepted | `UP`, no line about the value. ssh was tried with the key alone (`-o BatchMode=yes`, no helper, no password). |
-| `identityFile`, key refused | `SKIPPED`: `ssh exited with code 255; the key alone was tried: WEB1_PASSWORD is not set`. It names the variable, never a value. |
+| `identityFile`, key refused | `SKIPPED`: `ssh exited with code 255; the key alone was tried: WEB1_PASSWORD is not set` (an old field; a `secret` source names `secrets WEB1_PASSWORD is not set`). It names the name, never a value. |
 | `identityFile`, a terminal can ask | The question stays. Enter skips the target: `WEB1_PASSWORD is not set`. |
 | No `identityFile` | `SKIPPED`: `WEB1_PASSWORD is not set`. |
 
 - **No empty password** is ever sent. The same holds for the `tunnel` of a service or `kubernetes` target and for an entry of `portforwards`.
-- **`ksproxy portforward`** reads the variable, the command or the store, and remembers nothing.
+- **`ksproxy portforward`** reads the source, asks nothing, and remembers nothing.
 - **At a reconnect** the value is looked up again and given once ([At a reconnect](#at-a-reconnect)). With an `identityFile` and no value found, the key alone is tried.
-- **A wrong value ends the login.** To replace it: `ksproxy secrets set WEB1_PASSWORD`; for a value from a variable or a command, change that and start again.
+- **A wrong value ends the login.** To replace it: `ksproxy secrets set WEB1_PASSWORD`; for a value from a variable, a file or a command, change that and start again.
 - **Sent once.** The same value is not sent again to the same server (same variable, `host`, `User` and `Port`) in the same `start`, so an account is not locked. The other targets that use it are skipped.
-- **A shared first server.** Targets behind one first server (a `tunnel`, a port forward) share one connection, so they must give the same `passwordEnv`, `identityFile` and `options` ([TUNNELS.md](TUNNELS.md)). A typed value is remembered as soon as its login works.
+- **A shared first server.** Targets behind one first server (a `tunnel`, a port forward) share one connection, so they must give the same password source, `identityFile` and `options` ([TUNNELS.md](TUNNELS.md)). A typed value is remembered as soon as its login works.
 
 > [!WARNING]
 > `KSPROXY_SSH` (a program of your own in place of `ssh`) must `exec` the real `ssh`. A wrapper script that runs `ssh` as a child has another process number, so the password is not given: it is asked in the terminal each time, and a reconnect fails.
 
-**Example.** One entry that uses a key and a saved password, with a command for the value:
+**Example.** One entry with a key and a saved password from a command:
 
 ```json
 {
   "targets": {
     "ssh": [
-      { "name": "web1", "host": "deploy@web1.example.com", "identityFile": "~/.ssh/shop_key", "passwordEnv": "WEB1_PASSWORD", "allow": ["uptime", "df -h"] }
+      {
+        "name": "web1",
+        "host": "deploy@web1.example.com",
+        "credentials": {
+          "identityFile": { "from": "file", "key": "~/.ssh/shop_key" },
+          "password": { "from": "bash", "args": "pass show shop/web1" }
+        },
+        "allow": ["uptime", "df -h"]
+      }
     ]
-  },
-  "secrets": {
-    "WEB1_PASSWORD": { "command": ["pass", "show", "shop/web1"] }
   }
 }
 ```
@@ -438,6 +498,7 @@ A keychain item of the service `ksproxy` can be left behind: after the folder `v
 | `ksproxy secrets` | Lists what the store remembers, one line each, with the day it was written, in the local time of the machine. |
 | `ksproxy secrets set NAME` | Asks for the value, hidden, and remembers it in place of an older one. |
 | `ksproxy secrets set NAME VALUE` | Remembers `VALUE` and asks nothing. See the warning below. |
+| `ksproxy secrets set NAME --from-file PATH` | Remembers the content of the file. |
 | `ksproxy secrets forget NAME` | Removes one remembered value, or one browser login (`PROJECT/TARGET`). |
 
 Real output, in a terminal, with the keychain absent:
@@ -463,6 +524,7 @@ SHOP_TOKEN is not remembered
 ```
 
 - **`NAME`** may be any well-formed variable name, so you can give a value before an inventory names it: capitals, digits and `_`, not starting with `KSPROXY_`, and not a variable the session needs, such as `PATH`.
+- **From a file.** The content is kept as it is, its last line end too: 1 byte to 64 KiB of UTF-8 without NUL. The file is not changed or removed. It prints `remembered NAME, 2.1 KiB`. The list shows a value of more than one line by its size, never by a hint. A `secret` source takes one last line end off.
 - **No store, no work.** When there is no store, the list makes none and asks the keychain nothing. `forget` never makes the store. `set` makes it.
 - **No test.** The command does not test a value. It is used at the next `ksproxy start`, or at the next `ksproxy reconnect` of a target that needs it.
 - **A passphrase.** The command may ask for it, as `start` does. A store that cannot be opened ends it with exit code 1 and a text of [How the store is unlocked](#how-the-store-is-unlocked).
@@ -502,6 +564,7 @@ SHOP_TOKEN is not remembered
 - **`--help` and `-h`.** A VALUE of `--help` or `-h` stores nothing and prints the usage, as a wrong call does; a value that really is one of these words is typed at the question of `ksproxy secrets set NAME`. Any other value that starts with `-` is stored as it is.
 - **Without `VALUE`** it asks as `start` does (`NAME (hidden, Enter to skip): `). When the store is there, `set` opens it before it asks, so a locked store never costs you a typed value. An empty typed answer prints `nothing changed` and changes nothing. A typed value longer than 64 KiB prints `the value is longer than 64 KiB; nothing changed` on stderr, changes nothing, makes no store, and ends with exit code 1. Ctrl-C ends the command with exit code 1 and changes nothing.
 - **What a given `VALUE` may be.** Put a value with spaces or signs of the shell in single quotes (type a value that has a single quote in it); a value with an unquoted space is two words, which is the usage error. The value is stored exactly as given: no trimming. The word after `NAME` is the value, also `-x` or `--project`, except `--help` and `-h`. An empty `VALUE` (a shell gives it for `"$TOKEN"` when that variable is not set; without the quotes there is no word, and ksproxy asks for the value) prints `the value is empty; nothing changed` on stderr, ends with exit code 1 and changes nothing. A `VALUE` of more than 64 KiB (65,536 bytes) is refused as the typed one is.
+- **`--from-file PATH`.** A link is followed; only a regular file is read. A problem prints `PATH: the file cannot be read (CODE); nothing changed` (nothing was opened, so the word `PATH` stands for your path), or your path with `the file is empty`, `the file is not a regular file`, `the file is larger than 64 KiB` or `the file holds a NUL character or text that is not UTF-8`, then `; nothing changed`, with exit code 1.
 - **The value is not printed back**, except its hint, and it is in no error text.
 - **A bad `NAME`.** Every usage error ends with exit code 2. A word that breaks the rule prints the rule, with the word `NAME` in place of the word you typed, then the usage. Only a word of capitals that names a variable the session needs, such as `PATH` or one that starts with `LC_`, `SSH_`, `NODE_`, `NPM_` or `XDG_`, is printed back, in `NAME: WORD is a variable the session needs; ...`. Real text for a bad name: `NAME: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_`.
 
@@ -514,7 +577,7 @@ SHOP_TOKEN is not remembered
 - **When the server could not be told,** `the server was not told that the login is over: REASON` is printed on stderr first, then `forgot PROJECT/TARGET` follows with exit code 0. REASON is one of `it offers no revocation address`, `an address of the login is not an http or https address`, `a server of the login could not be reached`, `a server of the login answered with a redirect, which is not followed`, `a server of the login gave an answer that cannot be used` (any answer that is not 2xx), or `the remembered login cannot be read` (a damaged login or one whose tokens cannot be used).
 - **When the removal fails** after the server was told, the text of the store is printed on stderr with exit code 1 and the login is kept: run `forget` again, which removes it. The list of clients that logins registered is left alone.
 
-**A wrong form of the command**, or `--project`, prints `usage: ksproxy secrets [set NAME [VALUE] | forget NAME]; the store serves every project, so it takes no --project`, then the usage, with exit code 2.
+**A wrong form of the command**, or `--project`, prints `usage: ksproxy secrets [set NAME [VALUE | --from-file PATH] | forget NAME]; the store serves every project, so it takes no --project`, then the usage, with exit code 2.
 
 </details>
 
@@ -522,10 +585,11 @@ SHOP_TOKEN is not remembered
 
 [`ksproxy reconnect TARGET`](RECONNECT.md) closes one target of the running `start` and opens it again. That open looks the secrets of the target up again, in this order:
 
-1. **The variable** as it was when `start` began, for the targets it selected only. A new value needs a stop and a new `start`.
-2. **The command**, run again with the same limits and texts, but without the terminal (its input is `/dev/null`, and what it writes to its standard error is not shown). A password manager that must ask you fails with a text such as `NAME: the command failed (exit code N)`; stop `start` and start it again.
-3. **The store**, read again. So `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`, gives a target a new value without a restart.
-4. **No question.** A name that no source gives is `NAME is not set`, and the target is skipped. The one exception: a saved ssh password next to an `identityFile` tries the key alone ([A saved ssh password](#a-saved-ssh-password)).
+1. **A variable** (`env`, or an old field's) is as it was when `start` began, for the targets it selected only. A new value needs a stop and a new `start`.
+2. **A file** is read again.
+3. **A command** (`bash`, or of `secrets`) runs again with the same limits and texts, but without the terminal (its input is `/dev/null`, and what it writes to its standard error is not shown). A password manager that must ask you fails with a text such as `bash: the command failed (exit code N)`; stop `start` and start it again.
+4. **The store** is read again. So `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`, gives a target a new value without a restart.
+5. **No question.** A value that no source gives skips the target. The one exception: a saved ssh password next to an `identityFile` tries the key alone ([A saved ssh password](#a-saved-ssh-password)).
 
 > [!IMPORTANT]
 > A reconnect never asks for a secret. The key of a reviewer is not looked up at a reconnect: `start` uses the key it found when it began, see [After a reconnect](MODEL-REVIEW.md#after-a-reconnect).
@@ -555,7 +619,7 @@ When the store needs its passphrase and the running `start` has not unlocked it 
 
 **A failure of the store that stays.** Only `the store is locked` (three wrong tries, or a cancelled question) is forgotten at the next reconnect. Any other failure to open the store, once the running `start` has met it, at its begin or at a reconnect, stays until `start` is stopped and started again, also after the store was mended: `the store is locked: vault/key.json cannot be read`, `the store is locked: the keychain cannot be reached here`, `the store is locked: the keychain does not hold its key`, `the store cannot be made: vault/key.json cannot be written`, and, without a terminal, `the store is locked in the running start: stop start and start it again`. So after one of these, `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`, does not help: stop `start` and start it again.
 
-**A string that names another server.** The command of a `uriEnv` runs again at a reconnect, so a new string can name another server, also through a tunnel. When the server is not the one of the last open that was left open, `ksproxy reconnect` and the log say `now connects to another server (SHOP_DB_URI changed)` after the kind and the name of the target. The line names the variable, never a server.
+**A string that names another server.** The command of a `uri` runs again at a reconnect, so a new string can name another server, also through a tunnel. When the server is not the one of the last open that was left open, `ksproxy reconnect` and the log say `now connects to another server (SHOP_DB_URI changed)` after the kind and the name of the target. The line names the variable, never a server.
 
 **A browser login.** A remembered login of an `mcp` target is read again from the store. When it has ended, or there is none, the running `start` logs in again through the browser, and `ksproxy reconnect` shows the address and opens the browser; see [A new browser login](RECONNECT.md#a-new-browser-login). The new login is written to the store once the target is up. When the store does not exist yet, it is made then: the keychain asks nothing; else `start` asks for a new passphrase twice in its terminal, and the command prints `waiting for the passphrase of the store in the terminal of start` first. Ctrl-C there, or a `start` without a terminal, leaves the target up and the login not remembered.
 
