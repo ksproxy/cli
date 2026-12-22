@@ -84,6 +84,10 @@ else
   fi
 fi
 
+# node_modules ships inside the package: make it what package-lock.json says, whatever is in it now.
+step "Installing the packages of package-lock.json"
+npm ci --ignore-scripts >/dev/null || die "npm ci failed; run it to see why"
+
 step "Running the tests"
 npm test >/dev/null 2>&1 || die "npm test failed; run it to see why"
 echo "tests pass"

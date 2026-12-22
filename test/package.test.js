@@ -44,6 +44,8 @@ test('every package that ships is installed in the version of the lock, with its
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
     assert.equal(manifest.version, p.version, p.key);
     assert.deepEqual(Object.keys(manifest.scripts ?? {}).filter((s) => /^(pre|post)?install$/.test(s)), [], p.key);
+    // npm builds a package with this file at install, also without a script in its package.json.
+    assert.ok(!fs.existsSync(path.join(dir, 'binding.gyp')), `${p.key} has a binding.gyp`);
     assert.ok(fs.readdirSync(dir).some((file) => /^licen[cs]e/i.test(file)), `${p.key} has no licence file`);
   }
 });
