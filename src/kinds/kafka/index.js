@@ -147,14 +147,45 @@ function findClient(name, binDir, env) {
   return undefined;
 }
 
-// The values of the properties of a client file that hold a secret, and each quoted password of a JAAS line.
+// A text of a .properties file with its escapes read, as Java reads them.
+const unescaped = (text) => text.replace(/\\(u[0-9a-fA-F]{4}|.)/g, (all, after) => (
+  after.length > 1 ? String.fromCharCode(Number.parseInt(after.slice(1), 16)) : { t: '\t', n: '\n', r: '\r', f: '\f' }[after] ?? after
+));
+
+// Whether a line goes on in the next one: it ends with an odd number of "\".
+function continued(line) {
+  let at = line.length;
+  while (line[at - 1] === '\\') at -= 1;
+  return (line.length - at) % 2 === 1;
+}
+
+// The properties of a .properties text as Java reads them, each as [key, value as written]: comment lines left out,
+// continued lines joined, the key up to the first "=", ":" or blank that no "\" stands before.
+function properties(text) {
+  const lines = text.split(/\r\n|\r|\n/);
+  const found = [];
+  const start = (line) => (line ?? '').replace(/^[ \t\f]+/, '');
+  for (let i = 0; i < lines.length; i += 1) {
+    let line = start(lines[i]);
+    if (line === '' || line.startsWith('#') || line.startsWith('!')) continue;
+    while (continued(line)) {
+      i += 1;
+      line = `${line.slice(0, -1)}${start(lines[i])}`;
+    }
+    const [, key, value] = /^((?:\\.|[^\\=: \t\f])*)[ \t\f]*[=:]?[ \t\f]*(.*)$/s.exec(line);
+    found.push([unescaped(key), value]);
+  }
+  return found;
+}
+
+// The password values of a client file: of the properties whose name holds password, secret or token, and each quoted
+// password of a JAAS line. Each as written and with its escapes read.
 function propertySecrets(text) {
-  const values = text.split('\n').flatMap((line) => {
-    const found = /^\s*[^#!=:\s][^=:]*?(?:password|secret|token)[^=:\s]*\s*[=:]\s*(\S.*?)\s*$/i.exec(line);
-    return found === null ? [] : [found[1]];
-  });
-  const quoted = [...text.matchAll(/(?:password|secret|token)\s*=\s*"([^"]+)"/gi)].map((found) => found[1]);
-  return [...values, ...quoted];
+  const all = properties(text);
+  const values = all.filter(([key]) => /password|secret|token/i.test(key)).flatMap(([, value]) => [value, unescaped(value)]);
+  const quoted = all.flatMap(([, value]) => [...unescaped(value).matchAll(/(?:password|secret|token)\s*=\s*"((?:\\.|[^"\\])+)"/gi)])
+    .flatMap(([, found]) => [found, unescaped(found)]);
+  return [...new Set([...values, ...quoted].map((value) => value.trimEnd()).filter((value) => value !== ''))];
 }
 
 // propertySecrets of the client file at file: none without a file, or for one that cannot be read, which the client

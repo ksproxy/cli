@@ -109,3 +109,27 @@ test('an ssh target with an empty key from a source does not open', async () => 
   );
   assert.deepEqual(got, { ok: false, error: 'K is empty' });
 });
+
+test('the password values of a .properties file are read as Java reads them', () => {
+  const file = path.join(tempDir('ks-pf-'), 'client.properties');
+  fs.writeFileSync(file, [
+    '# sasl.password=made-up-comment',
+    '! ssl.key.password=made-up-comment-2',
+    'sasl.password made-up-space',
+    '\tssl.key.password\t=\tmade\\:up-escape',
+    'ssl.keystore.password:made-\\',
+    '    up-continued',
+    'oauth.client.secret = made\\u002dup-unicode',
+    'oauth\\ token=made\\tup-tab',
+    'ssl.truststore.password=made-up-slash\\\\',
+    'sasl.jaas.config=org.example.Login required username="report" \\',
+    '  password="made\\\\"up-jaas";',
+    'proxy.password',
+    'client.id=not-a-password',
+  ].join('\r\n'));
+  const values = kafkaKind.hiddenNow({ target: { clientConfig: file } });
+  for (const value of ['made-up-space', 'made:up-escape', 'made\\:up-escape', 'made-up-continued', 'made-up-unicode', 'made\tup-tab', 'made-up-slash\\', 'made"up-jaas']) {
+    assert.ok(values.includes(value), `${JSON.stringify(value)} in ${JSON.stringify(values)}`);
+  }
+  assert.ok(!values.some((value) => value === '' || value.includes('comment') || value.includes('not-a-password')), JSON.stringify(values));
+});
