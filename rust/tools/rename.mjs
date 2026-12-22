@@ -27,20 +27,20 @@ const two = (n) => String(n).padStart(2, '0');
 const VALUES = [
   {
     // "pid": 123, and the first argument of the functions that take a process id.
-    find: /(?<="p?pid\\?":|\bpid |"f":"(?:pidAlive|pidGone|processStartTime|commandLine)","a":\[|"f":"signalEach","a":\[\[(?:\d+,)?|"f":"programsBelow","a":\[\{"\$":"map","v":\[\[)\d{4,7}(?![\d.])/g,
+    find: /(?<="p?pid\\?":|\bpid |"f":"(?:pidAlive|pidGone|processStartTime|commandLine)","a":\[|"f":"signalEach","a":\[\[(?:\d+,)?|"f":"programsBelow","a":\[\{"\$":"map","v":\[\[)\d{3,7}(?![\d.])/g,
     fixed: (old, i) => String(10001 + i),
   },
   {
     // The ports of a proxy and of a tunnel that tests pick at random, from 10000 up. 16443 is written out in the sample
     // inventory of ksproxy.
-    find: /(?<="(?:proxyPort|localPort)\\?":)\d{5}(?!\d)/g,
+    find: /(?<="(?:proxyPort|localPort)\\?":|"f":"portInUse","a":\[)\d{5}(?!\d)/g,
     is: (old) => Number(old) <= 60999 && old !== '16443',
     everywhere: true,
     fixed: (old, i) => String(40001 + i),
   },
   {
     // Other ports from 20000 up, picked by the system or by a test. The ends of the range of all ports stay.
-    find: /(?<=(?:127\.0\.0\.1|localhost|\[::1\]):|"port\\?":|_PORT\\?":\\?"|"f":"portInUse","a":\[|\bport )\d{5}(?!\d)/g,
+    find: /(?<=(?:127\.0\.0\.1|localhost|\[::1\]):|"port\\?":|_PORT\\?":\\?"|\bport )\d{5}(?!\d)/g,
     is: (old) => Number(old) >= 20000 && Number(old) <= 60999,
     everywhere: true,
     fixed: (old, i) => String(50001 + i),
