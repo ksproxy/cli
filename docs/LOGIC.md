@@ -9952,6 +9952,110 @@ flowchart TD
 
 `tidy` is the helper that trims, collapses whitespace and clips to 120 characters, used by `parseAnswer` on the server side and by `readReply` in `askReview` on the client side.
 
+## src/secret-file.js
+
+The private files of a secret that is a whole file: a kubeconfig, an ssh key or the client file of Kafka. Nothing calls the module yet. `secretFiles` of a folder that the caller gives, the session folder of a project, puts them in its folder `private` (`PRIVATE_FOLDER`), so that removing them removes nothing else. The folder is 0700 and each file 0600 from the moment they exist. No text of the module holds a value, a path, or anything that kubectl printed: the errors name the secret.
+
+### secretFiles: write, writeKubeconfig, remove, removeAll and hide
+
+`write` and `writeKubeconfig` give a path or an error. `writeDraft` writes a copy under a name of its own, and `keep` renames it to the file in one step, also at a reconnect.
+
+```mermaid
+flowchart TD
+    A1["write or writeKubeconfig of target, key, name and value"] --> A2["writeDraft: fileName and contentOf"]
+    A2 --> A3{"a text that is not empty?"}
+    A3 -->|"no"| A4["ERROR: NAME is empty"]
+    A3 -->|"yes"| A5{"an identityFile, and the folder holds a percent sign or a dollar with a brace?"}
+    A5 -->|"yes"| A6["ERROR: ssh would expand the path, set KSPROXY_STATE_DIR"]
+    A5 -->|"no"| A7{"ownFolder?"}
+    A7 -->|"no"| A8["ERROR: the folder for private files is not a folder of this user"]
+    A7 -->|"yes"| A9["createFile: the draft. A failure names the code of the system only"]
+    A9 --> A10{"writeKubeconfig?"}
+    A10 -->|"yes"| A11{"checkKubeconfig of the draft"}
+    A11 -->|"a problem, or a throw"| A12["the draft removed, a file of before stays"]
+    A11 -->|"null"| A13["keep: rename the draft to the file"]
+    A10 -->|"no"| A13
+    A13 --> A14["OK: the path"]
+```
+
+`remove` removes the file of one target and key, `removeAll` the whole folder through `removeSecretFiles`; both give false when something stayed. `hide` is for the text of another program, such as ssh or Java, that names a path.
+
+```mermaid
+flowchart LR
+    H1["hide of a text"] --> H2["every path that this object made, drafts and removed files too, the longest first"]
+    H2 --> H3["each replaced with secret NAME in brackets"]
+```
+
+### fileName and contentOf
+
+```mermaid
+flowchart TD
+    N1["fileName of target and key"] --> N2{"key is kubeconfig, identityFile, clientConfig or tunnel.identityFile?"}
+    N2 -->|"no"| N3["TypeError"]
+    N2 -->|"yes"| N4{"target of letters, digits and hyphens only, at most 31?"}
+    N4 -->|"yes"| N5["target, a dot, key"]
+    N4 -->|"no"| N6["every other character as _, cut at 31, then 8 characters of the hash of the target"]
+    C1["contentOf of key and value"] --> C2{"an ssh key?"}
+    C2 -->|"yes"| C3["CR LF and CR become LF"]
+    C2 -->|"no"| C4["the value as it is"]
+    C3 --> C5["exactly one line end at the end"]
+    C4 --> C5
+```
+
+### ownFolder, createFile and removeQuietly
+
+```mermaid
+flowchart TD
+    F1["ownFolder: make the folder with mode 0700, or take the one that is there"] --> F2{"by lstat a folder, no link, of this user?"}
+    F2 -->|"no"| F3["false"]
+    F2 -->|"yes"| F4["chmod 0700, true"]
+    G1["createFile: open with wx and mode 0600, never a file or link that is there"] --> G2["fchmod 0600, for a umask that took a bit of the owner"]
+    G2 --> G3["write the text, close"]
+    R1["removeQuietly: remove with force"] --> R2["true, or false when it could not"]
+```
+
+### leftSecretFiles and removeSecretFiles
+
+For the next `start`, the end of `start` and `doctor`, which after a crash says what stayed.
+
+```mermaid
+flowchart LR
+    L1["leftSecretFiles of dir"] --> L2["the names in the private folder, sorted, or none"]
+    M1["removeSecretFiles of dir"] --> M2["removeQuietly of the private folder and all in it. A link is removed, not followed"]
+```
+
+### checkKubeconfig
+
+Runs `kubectl config view -o json` without `--raw`. What it prints still holds exec arguments and variables, tokens of an auth provider and passwords in URLs, so it stays in memory. Its error text quotes parts of the file, so it is never passed on. `KUBECTL_VIEW_MS`, 30 seconds, is its time limit.
+
+```mermaid
+flowchart TD
+    K1["checkKubeconfig of file, name and env"] --> K2{"env given?"}
+    K2 -->|"no"| K3["TypeError"]
+    K2 -->|"yes"| K4["kubectl config view with KUBECTL_KUBERC false, at most 2 MiB of output"]
+    K4 --> K5{"it started and ended in time?"}
+    K5 -->|"no"| K6["NAME: kubectl could not start, or took too long"]
+    K5 -->|"yes"| K7{"exit code 0, the whole output, a JSON object?"}
+    K7 -->|"no"| K8["NAME: kubectl cannot read it as a kubeconfig"]
+    K7 -->|"yes"| K9["kubeconfigProblem"]
+    K9 --> K10["null, or NAME and the problem"]
+```
+
+`kubeconfigProblem` names the place, never a value. The place is the one in the output of kubectl, which lists by name. `list` takes the objects of a list, and `relative` tells a text that is not an absolute path.
+
+```mermaid
+flowchart TD
+    P1["kubeconfigProblem"] --> P2{"certificate-authority, client-certificate, client-key or tokenFile relative?"}
+    P2 -->|"yes"| P9["the problem, with the place"]
+    P2 -->|"no"| P3{"an exec command that starts with a dot and a slash, or holds a slash and is not absolute?"}
+    P3 -->|"yes"| P9
+    P3 -->|"no"| P4{"a current-context that names a context?"}
+    P4 -->|"no"| P9
+    P4 -->|"yes"| P5{"its cluster there and with a server, its user there?"}
+    P5 -->|"no"| P9
+    P5 -->|"yes"| P6["null"]
+```
+
 ## src/secret-command.js
 
 Runs the command that the inventory's `secrets` names for one variable, such as a password manager's read command, and turns what it printed into the value (`runSecretCommand`). The program and its words are run as they are, without a shell, through `run` of `src/exec.js` with `terminal`, so that the command can ask its question on the terminal while its standard output is collected. The caller gives the environment of `start` without the credential variables, so no other credential reaches the command. `SECRET_COMMAND_MS` is its time limit, 120 seconds, and `SECRET_MAX_BYTES` the largest value, 64 KiB. Every error text begins with the name that the caller gives, the variable or the word `bash`, and never holds the output. `run` itself kills a command that prints past the limit, so the limit is checked before the signal: that signal is not the command's failure. The limit of `run` leaves room for a line end of two bytes, and the value is held to 64 KiB once the line end is taken off. An output that `run` had to close while a child of the command still held it (`cutOff`) may be only a part, so it is refused. `terminal`, true by default, is false for a command run without the terminal, at a reconnect: `run` then gets `terminal: false` and `keepStdout: true`, so the command's standard input is /dev/null and it cannot ask a question, its standard error is collected by `run` and never shown or given back, and it runs in its own process group, which `run` kills when it ends. The time limit, the output limit and the texts are the same; without the terminal the standard error counts towards the output limit of `run` as the standard output does, so a command that writes more than 64 KiB there gets the text of a value that is too long. With `terminal` true, `run` gets exactly the options of before, with `tree`: a command that is stopped ends with the programs below it, as `programsBelow` of `src/exec.js` finds them. `valueOf` makes the value of the bytes, for a command as for the source objects of `src/secret-sources.js`, and `UNUSABLE_VALUE` is the end of the text for bytes that cannot be a value.
