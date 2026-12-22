@@ -1,0 +1,35 @@
+//! The SQL reader against the Node version on texts made at random (random/reader.mjs): the same words, or the same
+//! refusal. A small file of them stands in random/; KSPROXY_RANDOM_SQL names a folder with larger ones:
+//!
+//! ```bash
+//! node random/reader.mjs seed-1 100000 > /tmp/random/1.jsonl
+//! KSPROXY_RANDOM_SQL=/tmp/random cargo test --release -p ksp-sql --test random_reader -- --nocapture
+//! ```
+
+use std::path::PathBuf;
+
+mod common;
+
+fn files() -> Vec<PathBuf> {
+    match std::env::var_os("KSPROXY_RANDOM_SQL") {
+        Some(dir) => std::fs::read_dir(dir)
+            .expect("the folder")
+            .map(|entry| entry.expect("a file").path())
+            .collect(),
+        None => vec![PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/random/reader.jsonl.gz"
+        ))],
+    }
+}
+
+#[test]
+fn random_texts_are_read_as_node_reads_them() {
+    let (mut count, mut read) = (0, 0);
+    let mut wrong = Vec::new();
+    for file in files() {
+        common::replay(&file, &mut count, &mut read, &mut wrong);
+    }
+    println!("{count} answers compared, {read} statements read");
+    assert!(count > 0 && wrong.is_empty(), "{}", wrong.join("\n"));
+}

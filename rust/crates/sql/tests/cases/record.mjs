@@ -1,0 +1,97 @@
+// Records the calls of the tests of the Node version to the modules of this part. record.sh runs it three ways:
+// `wrap` in the copy of the tree, as a preload of each test file, and `pack` at the end.
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { pathToFileURL } from 'node:url';
+
+export const MODULES = ['kinds/engines/sql'];
+
+const [command, from, to] = process.argv.slice(2);
+
+async function wrap() {
+  for (const name of MODULES) {
+    const file = `src/${name}.js`;
+    const real = `./${path.basename(name)}.real.js`;
+    const exported = await import(pathToFileURL(path.resolve(file)));
+    fs.renameSync(file, path.join(path.dirname(file), real));
+    const lines = [
+      `import * as real from '${real}';`,
+      `export * from '${real}';`,
+      'const { wrapped } = globalThis.ksRecord ?? { wrapped: (m, f, fn) => fn };',
+    ];
+    for (const [f, value] of Object.entries(exported)) {
+      if (typeof value === 'function' && f !== 'default' && !/^[A-Z]/.test(f)) {
+        lines.push(`export const ${f} = wrapped('${name}', '${f}', real.${f});`);
+      }
+    }
+    fs.writeFileSync(file, `${lines.join('\n')}\n`);
+  }
+}
+
+function pack(dir, out) {
+  const calls = new Map();
+  const perTest = new Map();
+  for (const file of fs.readdirSync(dir).sort()) {
+    for (const text of fs.readFileSync(path.join(dir, file), 'utf8').split('\n')) {
+      if (text === '') continue;
+      const { m, t, line } = JSON.parse(text);
+      const key = JSON.stringify([m, line]);
+      const test = `${file.replace('.jsonl', '')}\t${t}`;
+      if (!calls.has(key)) calls.set(key, { m, line });
+      const seen = perTest.get(test) ?? new Map();
+      seen.set(key, m);
+      perTest.set(test, seen);
+    }
+  }
+  // Every call once, each module in a file of its own, and for each test how many different calls it made.
+  for (const name of MODULES) {
+    const lines = [...calls.values()].filter((c) => c.m === name).map((c) => c.line);
+    const base = name.replaceAll('/', '.');
+    fs.writeFileSync(path.join(out, `${base}.jsonl.gz`), zlib.gzipSync(`${lines.join('\n')}\n`, { level: 9 }));
+    console.log(base, lines.length, 'calls');
+  }
+  const counts = [...perTest].map(([test, seen]) => `${test}\t${seen.size}`);
+  fs.writeFileSync(path.join(out, 'tests.tsv'), `${counts.sort().join('\n')}\n`);
+}
+
+if (command === 'wrap') await wrap();
+else if (command === 'pack') pack(from, to);
+else {
+  const { beforeEach } = await import('node:test');
+  const { KSP_OUT: out } = process.env;
+  let test = '';
+  beforeEach((t) => { test = t.name; });
+  const seen = new Set();
+  // A table of the tests can call a matcher millions of times: the first calls of each function in each test are kept.
+  const counts = new Map();
+  const most = 600;
+  // A value that JSON holds as it is.
+  const plain = (value) => value === undefined || (typeof value !== 'function' && typeof value !== 'symbol'
+    && (value === null || typeof value !== 'object'
+      || (Array.isArray(value) ? value.every(plain) : Object.getPrototypeOf(value) === Object.prototype && Object.values(value).every(plain))));
+  const write = (m, f, args, answer) => {
+    const line = JSON.stringify([f, args.map((a) => JSON.stringify(a)), JSON.stringify(answer)]);
+    const key = `${test}\n${m}\n${line}`;
+    if (seen.has(key) || line.length > 100_000) return;
+    seen.add(key);
+    const of = `${test}\n${m}\n${f}`;
+    const count = (counts.get(of) ?? 0) + 1;
+    counts.set(of, count);
+    if (count > most) return;
+    fs.appendFileSync(out, `${JSON.stringify({ m, t: test, line })}\n`);
+  };
+  globalThis.ksRecord = {
+    wrapped: (m, f, fn) => function recorded(...args) {
+      if (!args.every(plain) || args.includes(undefined)) return fn.apply(this, args);
+      try {
+        const r = fn.apply(this, args);
+        write(m, f, args, { r });
+        return r;
+      } catch (err) {
+        write(m, f, args, { e: [err.message, err.short ?? null, err.at ?? null] });
+        throw err;
+      }
+    },
+  };
+}
