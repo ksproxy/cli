@@ -2,6 +2,8 @@
 # A serde_json::Value written with `{}` or `to_string()` has the same fault as serde_json::to_string (clippy cannot
 # name it alone): use ksp_base::js::stringify. Nor does it take the FromStr of a Value (`text.parse()`): tried, not flagged.
 disallowed-methods = [
+    { path = "std::process::Command::new", reason = "use ksp_base::exec::command: the program gets the environment it is given and no other variable" },
+    { path = "tokio::process::Command::new", reason = "use ksp_base::exec::command: the program gets the environment it is given and no other variable" },
     { path = "serde_json::from_str", reason = "use ksp_base::js::parse: each number in one form, the keys in Node's order" },
     { path = "serde_json::from_slice", reason = "use ksp_base::js::parse on String::from_utf8_lossy of the bytes, as Node reads a file" },
     { path = "serde_json::from_reader", reason = "use ksp_base::js::parse" },

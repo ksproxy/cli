@@ -18,6 +18,8 @@ use tokio::sync::watch;
 
 /// The command of a program with this environment and no other variable. Every program that ksproxy starts is made by
 /// this, so that none gets the variables of the process by inheritance (`KSPROXY_PART` among them).
+// The one place that makes a command: it takes every inherited variable away.
+#[allow(clippy::disallowed_methods)]
 pub fn command(program: &str, env: &Env) -> Command {
     let mut command = Command::new(program);
     // A name with "=" or a byte 0 is none that a program can be given.
