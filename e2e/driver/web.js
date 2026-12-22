@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { StdioClient, clip, processes, waitFor } from './lib.js';
+import {
+  StdioClient, clip, isPage, processes, waitFor,
+} from './lib.js';
 import { SESSION_FOLDER, startWeb } from './session.js';
 import { KAFKA_OWN_SERVER_CELL } from './kafka.js';
 import { leaksIn } from './stream-leaks.js';
@@ -81,11 +83,12 @@ export async function webScenario({
       hosts.length > 0 && seenHosts.length === 0, seenHosts.map((hit) => `found: ${hit.word} in ${hit.objects.join(' | ')}`).join('\n'));
     const kept = sent;
     stream.close();
+    const pages = () => processes().filter(isPage);
+    const running = pages();
     const how = await web.stop();
     checks.check('Ctrl-C on the terminal stops start with the page', how.code === 0, `start ended with ${JSON.stringify(how)}`);
-    const pages = () => processes().filter((cmd) => cmd.includes('src/web/main.js'));
     const left = await waitFor(() => (pages().length === 0 ? [] : null), { ms: 10000, what: 'the page process to end' }).catch(pages);
-    checks.check('the page process is gone', left.length === 0, left.join('\n'));
+    checks.check('the page process is gone', running.length > 0 && left.length === 0, `seen: ${running.length}; left: ${left.join('\n')}`);
     return [web.output(), kept];
   } catch (err) {
     stream.close();

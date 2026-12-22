@@ -148,6 +148,12 @@ export function postJson(url, body, headers = {}) {
   });
 }
 
+// The page of ksproxy start --view: from npm node runs its script; a program file starts itself without a word.
+export const isPage = (cmd) => cmd.includes('src/web/main.js') || cmd === '/usr/local/bin/ksproxy';
+
+// ksproxy start of the project, from npm or as a program file, and not the shell that runs it.
+export const isStartOfProject = (cmd, project) => new RegExp(`^(\\S*\\/)?(node (--\\S+ )*\\S*)?ksproxy(\\.js)? start .*--project ${project}(\\s|$)`).test(cmd);
+
 // The command line of every process of this container, its words joined by spaces.
 export const processes = () => fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)).flatMap((pid) => {
   try {

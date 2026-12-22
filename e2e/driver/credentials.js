@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { inventory } from './inventory.js';
 import {
-  StdioClient, clip, processes, stdoutOf, waitFor,
+  StdioClient, clip, isStartOfProject, processes, stdoutOf, waitFor,
 } from './lib.js';
 import { STATE, auditEntries, pidsOf } from './session.js';
 import { lineRe, runSsh } from './tunnels.js';
@@ -389,7 +389,7 @@ export async function credentialsScenario({
 
   checks.begin('credentials: kill -9 of start');
   const killed = await startCreds(owner, passphrase, ['--all']);
-  const [pid] = pidsOf((cmd) => /^(\S*\/)?node (--\S+ )*\S*ksproxy(\.js)? start .*--project creds\b/.test(cmd));
+  const [pid] = pidsOf((cmd) => isStartOfProject(cmd, PROJECT));
   checks.check('the start of the project is found', pid !== undefined, processes().join('\n'));
   if (pid !== undefined) process.kill(pid, 'SIGKILL');
   keep('the terminal of the killed start', (await killed.end(30000)).text);

@@ -8,6 +8,9 @@
 # Exits with 1 when anything fails. Needs Docker with the compose plugin; downloads happen only while the images are
 # built, and when an image that k3s runs is missing (see save_k3s_images).
 #
+# E2E_PROGRAM=FILE runs them with FILE, the Linux program file of scripts/build-binary.mjs, as ksproxy in the runner in
+# place of node bin/ksproxy.js.
+#
 # Behind a proxy that replaces TLS certificates, set NODE_EXTRA_CA_CERTS to the proxy's CA file, as for Node: the
 # build uses it for the npm download only, and no image keeps it.
 set -euo pipefail
@@ -29,6 +32,14 @@ k3s_images=(rancher/mirrored-pause:3.10.2 rancher/mirrored-coredns-coredns:1.14.
   redis:7-alpine)
 airgap=$(mktemp -d)
 export E2E_K3S_IMAGES="$airgap"
+
+# The build context program of the runner: empty, or with the program file.
+export E2E_PROGRAM_DIR="$airgap/program"
+mkdir "$E2E_PROGRAM_DIR"
+if [ -n "${E2E_PROGRAM:-}" ]; then
+  cp -- "$E2E_PROGRAM" "$E2E_PROGRAM_DIR/ksproxy"
+  echo "e2e: ksproxy is the program file $E2E_PROGRAM"
+fi
 
 # The CA file of the build goes there too: Compose before 5.7.0 lets a build read the folders of its contexts only, not
 # the file of a secret elsewhere (docker/compose#14285).

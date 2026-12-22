@@ -25,6 +25,8 @@ services:
     build:
       context: ..
       dockerfile: e2e/images/runner/Dockerfile
+      additional_contexts:
+        program: ${E2E_PROGRAM_DIR:-setup}
       secrets: [build_ca]
     image: ksproxy-e2e-runner:local
     user: root

@@ -2,6 +2,11 @@ name: e2e
 
 on:
   workflow_dispatch:
+    inputs:
+      program:
+        description: Run with the Linux program file in place of node bin/ksproxy.js
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,7 +25,19 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Set up Node.js
+        if: inputs.program
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Build the program file
+        if: inputs.program
+        run: |
+          npm ci --ignore-scripts
+          node scripts/build-binary.mjs
       - name: Run the end-to-end tests in Docker
+        env:
+          E2E_PROGRAM: ${{ inputs.program && 'dist/ksproxy-linux-x64' || '' }}
         run: scripts/e2e.sh
       - name: Show the saved logs
         if: failure()

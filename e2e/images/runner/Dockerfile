@@ -90,5 +90,8 @@ COPY e2e/setup /opt/ksproxy/e2e/setup
 COPY e2e/driver /opt/ksproxy/e2e/driver
 RUN chmod 0644 /home/node/.ssh/config && ln -s /opt/ksproxy/bin/ksproxy.js /usr/local/bin/ksproxy \
     && install -d -o node -g node -m 0755 /httplog
+# The build context program: with a program file in it (E2E_PROGRAM of scripts/e2e.sh), that is ksproxy.
+RUN --mount=type=bind,from=program,target=/mnt/program \
+    if [ -f /mnt/program/ksproxy ]; then install -m 0755 /mnt/program/ksproxy /usr/local/bin/ksproxy; fi
 USER node
 WORKDIR /home/node
