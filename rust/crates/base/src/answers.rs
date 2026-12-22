@@ -379,8 +379,15 @@ mod tests {
 
     // The modules of the JavaScript that are ported, with the file whose tests name their functions. A session that
     // ports a module adds it here.
-    const PORTED: [(&str, &str); 10] = [
+    const PORTED: [(&str, &str); 17] = [
         ("audit.js sanitizeForTerminal", "text"),
+        ("checks.js checkKeys", "checks"),
+        ("kinds/ssh/login-texts.js", "login_texts"),
+        ("kinds/ssh/password-login.js", "login_texts"),
+        ("kinds/ssh/master.js knownHostsFiles", "checks"),
+        ("kinds/mcp/index.js refusedText", "mcp_names"),
+        ("secret-file.js isSecretRef", "refs"),
+        ("secret-sources.js notSetName", "refs"),
         ("exec.js", "exec"),
         ("json-place.js", "json_place"),
         ("kinds/shared.js", "shared"),
