@@ -57,3 +57,7 @@ A value such as `postgres://user:pass@db1/x` looks like a secret because it has 
 ## A `ts` of the log that is not in ISO form
 
 `Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.
+
+## A `file:` URL in a word of a command
+
+The check of what a word reaches reads a `file:` URL without the package `url`: as it is written, and with tabs and newlines dropped and `\` taken as `/`. Another change that a URL parser makes to a path is not made. Example: a host in the URL that Node refuses is skipped here, so its path is checked where Node checks only what is written.

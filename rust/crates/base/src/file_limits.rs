@@ -1,0 +1,474 @@
+//! `limitsChecker` and `offLimits` of src/secret-file.js: what a word of a command reaches that no word may, unless a
+//! rule writes it. The kinds that start a program on this machine share it.
+
+use crate::connection_string::try_decoded;
+use crate::js::{self, path, system_error};
+use crate::{Env, local_folder, paths};
+use std::collections::HashSet;
+
+/// What a word reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// A path through /proc, /dev/fd or /sys.
+    System,
+    /// A path into the root state folder of ksproxy, where the private files of keys stand while they are open.
+    State,
+    /// Too many names were walked for the words of one command, so that the word could not be checked.
+    Many,
+}
+
+impl Reach {
+    /// The word of the JavaScript.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Reach::System => "system",
+            Reach::State => "state",
+            Reach::Many => "many",
+        }
+    }
+}
+
+// Folders whose files are those of one process or of the machine, not of this user's folders: a path through them
+// names another file in each program that opens it.
+const SYSTEM_ROOTS: [&str; 3] = ["/proc", "/dev/fd", "/sys"];
+// The most links followed in one path.
+const MAX_HOPS: usize = 40;
+// The most names that are walked for the words of one command.
+const MAX_STEPS: usize = 30_000;
+const SEPARATORS: [char; 4] = ['=', '@', ':', ','];
+
+// The positions are resolved paths, so their starts tell what holds what, without reading a long path again.
+fn under(file: &str, dir: &str) -> bool {
+    file.strip_prefix(dir)
+        .is_some_and(|rest| rest.is_empty() || dir == "/" || rest.starts_with('/'))
+}
+
+fn in_system(file: &str) -> bool {
+    SYSTEM_ROOTS.iter().any(|root| under(file, root))
+}
+
+fn join(dir: &str, name: &str) -> String {
+    if dir == "/" {
+        format!("/{name}")
+    } else {
+        format!("{dir}/{name}")
+    }
+}
+
+fn real_or(p: String) -> String {
+    local_folder::realish(&p, paths::PLATFORM).unwrap_or(p)
+}
+
+// A part of over 255 units is no name of a file. A unit is at most 3 bytes, so a longer part is not counted: a word of
+// very many separators would take minutes.
+fn too_long_for_a_name(part: &str) -> bool {
+    part.len() > 255 && (part.len() > 3 * 255 || js::len(part) > 255)
+}
+
+// A position of the walk that takes ".." as text: the folder as written, and where the links led.
+struct AsText {
+    text: String,
+    at: String,
+    found: Option<Reach>,
+}
+
+/// The checker of the words of one command.
+pub struct LimitsChecker {
+    state: Vec<String>,
+    // The positions that are not there: nothing below one is, so it needs no look.
+    gone: HashSet<String>,
+    written: String,
+    real: String,
+    relative: bool,
+    parents: bool,
+    left: usize,
+}
+
+impl LimitsChecker {
+    /// `from`: the folder that the program runs in. `relative`: every path counts, not only an absolute one or one with
+    /// "..". `parents`: a folder that holds the state folder counts too, since a program may read a whole folder.
+    pub fn new(from: &str, env: &Env, relative: bool, parents: bool) -> Result<LimitsChecker, String> {
+        let resolve = |p: &str| path::resolve(&[p]).map_err(|error| system_error(&error, "uv_cwd", &[]));
+        let root = paths::root_state_dir(env)?;
+        let mut state = vec![resolve(&root)?];
+        state.extend(local_folder::realish(&root, paths::PLATFORM));
+        let written = resolve(from)?;
+        Ok(LimitsChecker {
+            state,
+            gone: HashSet::new(),
+            real: real_or(written.clone()),
+            written,
+            relative,
+            parents,
+            left: MAX_STEPS,
+        })
+    }
+
+    /// What the word reaches, or None.
+    pub fn check(&mut self, word: &str) -> Option<Reach> {
+        let after = word.match_indices(SEPARATORS).map(|(at, sign)| at + sign.len());
+        for start in std::iter::once(0).chain(after) {
+            let found = word.get(start..).and_then(|text| self.scan(text, true));
+            if found.is_some() {
+                return found;
+            }
+        }
+        url_paths(word).iter().find_map(|file| self.scan(file, false))
+    }
+
+    fn in_state(&self, file: &str) -> bool {
+        self.state.iter().any(|dir| under(file, dir))
+    }
+
+    fn holds(&self, file: &str) -> bool {
+        self.parents && self.state.iter().any(|dir| under(dir, file))
+    }
+
+    // One name from the folder `at`, the links it leads through followed: where it ends and what it met.
+    fn step(&mut self, at: &str, name: &str) -> (String, Option<Reach>) {
+        let mut pending = vec![name.to_owned()];
+        let mut current = at.to_owned();
+        let mut found = None;
+        let mut hops = 0;
+        while let Some(part) = pending.pop() {
+            if part.is_empty() || part == "." {
+                continue;
+            }
+            if self.left == 0 {
+                return (current, Some(Reach::Many));
+            }
+            self.left -= 1;
+            let next = if part == ".." {
+                path::dirname(&current)
+            } else {
+                join(&current, &part)
+            };
+            if in_system(&next) {
+                return (next, Some(Reach::System));
+            }
+            if self.in_state(&next) && !self.in_state(&current) {
+                found = Some(Reach::State);
+            }
+            let mut link = None;
+            if part != ".." && self.gone.contains(&current) {
+                self.gone.insert(next.clone());
+            } else {
+                match std::fs::symlink_metadata(&next) {
+                    Ok(meta) if meta.is_symlink() => {
+                        link = std::fs::read_link(&next)
+                            .ok()
+                            .map(|to| to.to_string_lossy().into_owned());
+                        if link.is_none() {
+                            self.gone.insert(next.clone());
+                        }
+                    }
+                    Ok(_) => {}
+                    // Not there: the name as written.
+                    Err(_) => {
+                        self.gone.insert(next.clone());
+                    }
+                }
+            }
+            match link {
+                Some(link) if hops < MAX_HOPS => {
+                    hops += 1;
+                    if path::is_absolute(&link) {
+                        current = "/".to_owned();
+                    }
+                    pending.extend(link.split('/').rev().map(str::to_owned));
+                }
+                _ => current = next,
+            }
+        }
+        (current, found)
+    }
+
+    // The paths of `text` from its start: each ends at its end or, with `cut`, at a separator.
+    fn scan(&mut self, text: &str, cut: bool) -> Option<Reach> {
+        let absolute = text.starts_with('/');
+        let mut counts = self.relative || absolute;
+        // A program may also take ".." as text: then the folders as written are walked beside those that links lead to.
+        let both = text.contains("..");
+        if !counts && !both {
+            return None;
+        }
+        let mut walked = if absolute { "/".to_owned() } else { self.real.clone() };
+        let mut as_text = vec![AsText {
+            text: if absolute { "/".to_owned() } else { self.written.clone() },
+            at: walked.clone(),
+            found: None,
+        }];
+        for name in text.split('/') {
+            let mut ends: Vec<Option<usize>> = Vec::new();
+            if cut {
+                ends.extend(name.match_indices(SEPARATORS).map(|(at, _)| Some(at)));
+            }
+            let last = ends.len();
+            // None: the whole name, after which the path goes on.
+            let whole_name_ends_here = std::ptr::eq(
+                name.as_ptr().wrapping_add(name.len()),
+                text.as_ptr().wrapping_add(text.len()),
+            );
+            if whole_name_ends_here {
+                ends.insert(last, Some(name.len()));
+            } else {
+                ends.push(None);
+            }
+            for end in ends {
+                let part = end.and_then(|end| name.get(..end)).unwrap_or(name);
+                counts |= part == "..";
+                let starts_the_text = std::ptr::eq(name.as_ptr(), text.as_ptr()) && part.is_empty();
+                if (starts_the_text && end.is_some()) || (end.is_some() && too_long_for_a_name(part)) {
+                    continue;
+                }
+                let (next, met) = self.step(&walked, part);
+                let other = both.then(|| self.step_as_text(&as_text, part));
+                if counts {
+                    let other_met = other.as_ref().and_then(|other| other.found);
+                    if met == Some(Reach::Many) || other_met == Some(Reach::Many) {
+                        return Some(Reach::Many);
+                    }
+                    if met.is_some() {
+                        return met;
+                    }
+                    let top = as_text.last().map_or("/", |top| top.text.as_str());
+                    if let Some(other) = &other {
+                        if other.found == Some(Reach::System) || in_system(&other.text) {
+                            return Some(Reach::System);
+                        }
+                        if other.found == Some(Reach::State) || (self.in_state(&other.text) && !self.in_state(top)) {
+                            return Some(Reach::State);
+                        }
+                    }
+                    let places = [
+                        Some(&next),
+                        other.as_ref().map(|o| &o.text),
+                        other.as_ref().map(|o| &o.at),
+                    ];
+                    if end.is_some() && places.iter().flatten().any(|p| self.in_state(p) || self.holds(p)) {
+                        return Some(Reach::State);
+                    }
+                }
+                if end.is_none() {
+                    walked = next;
+                    if let Some(other) = other {
+                        if part == ".." {
+                            if as_text.len() > 1 {
+                                as_text.pop();
+                            } else {
+                                as_text = vec![other];
+                            }
+                        } else if !part.is_empty() && part != "." {
+                            as_text.push(other);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn step_as_text(&mut self, as_text: &[AsText], part: &str) -> AsText {
+        let top = as_text
+            .last()
+            .map_or(("/", "/"), |top| (top.text.as_str(), top.at.as_str()));
+        if part == ".." {
+            let before = as_text.len().checked_sub(2).and_then(|at| as_text.get(at));
+            return match before {
+                Some(before) => AsText {
+                    text: before.text.clone(),
+                    at: before.at.clone(),
+                    found: before.found,
+                },
+                None => {
+                    let up = path::dirname(top.0);
+                    AsText {
+                        at: real_or(up.clone()),
+                        text: up,
+                        found: None,
+                    }
+                }
+            };
+        }
+        let (at, found) = self.step(top.1, part);
+        let text = if part.is_empty() || part == "." {
+            top.0.to_owned()
+        } else {
+            join(top.0, part)
+        };
+        AsText { text, at, found }
+    }
+}
+
+// The path of each "file:" URL that starts somewhere in `word`, without its host, decoded: as written, since a parser
+// reads ".." as text, and as a URL parser would give it (rust/DIFFERENCES.md).
+fn url_paths(word: &str) -> Vec<String> {
+    let decoded = |text: &str| try_decoded(text).unwrap_or_else(|| text.to_owned());
+    let without_host = |url: &str| {
+        let after = url.get("file:".len()..).unwrap_or_default();
+        let path = match after.strip_prefix("//") {
+            Some(rest) => rest.find('/').map_or("", |at| rest.get(at..).unwrap_or_default()),
+            None => after,
+        };
+        path.split(['?', '#']).next().unwrap_or_default().to_owned()
+    };
+    let starts = word.char_indices().map(|(at, _)| at);
+    let urls = starts.filter_map(|at| {
+        let url = word.get(at..)?;
+        url.get(..5)?.eq_ignore_ascii_case("file:").then_some(url)
+    });
+    urls.flat_map(|url| {
+        // A parser drops tabs and newlines, and control characters and spaces at the end, and takes "\" as "/".
+        let cleaned: String = url
+            .trim_end_matches(|c| c <= ' ')
+            .chars()
+            .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+            .map(|c| if c == '\\' { '/' } else { c })
+            .collect();
+        [decoded(&without_host(&cleaned)), decoded(&without_host(url))]
+    })
+    .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::answers::{self, Thrown};
+    use serde_json::Value;
+    use std::os::unix::fs::symlink;
+
+    // The words of one test world: a state folder with a private key, and a project folder.
+    struct World {
+        base: String,
+        env: Env,
+        key: String,
+    }
+
+    fn world(name: &str, state: &str) -> World {
+        let dir = std::env::temp_dir().join(format!("ksp-limits-{}-{name}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(dir.join("proj")).unwrap();
+        let base = std::fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned();
+        let folder = format!("{base}/{state}/session/private");
+        std::fs::create_dir_all(&folder).unwrap();
+        let key = format!("{folder}/web1.identityFile");
+        std::fs::write(&key, "made-up\n").unwrap();
+        let env = [("KSPROXY_STATE_DIR".to_owned(), format!("{base}/{state}"))]
+            .into_iter()
+            .collect();
+        World { base, env, key }
+    }
+
+    fn reach(from: &str, env: &Env, relative: bool, word: &str) -> Option<Reach> {
+        LimitsChecker::new(from, env, relative, false).unwrap().check(word)
+    }
+
+    #[test]
+    fn off_limits_answers_as_node() {
+        // The recording ran in folders that are gone: a link loop there is a missing folder here, and both are taken as
+        // written.
+        answers::check("secret-file", "offLimits", |a| {
+            let options = a[1].as_object().ok_or("no options")?;
+            let env: Env = options["env"]
+                .as_object()
+                .ok_or("no env")?
+                .iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                .collect();
+            let from = options["from"].as_str().ok_or("no folder")?;
+            let word = a[0].as_str().ok_or("not text")?;
+            let got = reach(from, &env, options.get("relative").is_some_and(|r| r == true), word);
+            Ok::<_, Thrown>(got.map_or(Value::Null, |found| found.as_str().into()))
+        });
+    }
+
+    // test/private-files-protect.test.js
+    #[test]
+    fn a_word_that_reaches_the_state_folder_or_the_system_is_found() {
+        let w = world("state", "st");
+        let proj = format!("{}/proj", w.base);
+        assert_eq!(reach(&proj, &w.env, false, &w.key), Some(Reach::State));
+        assert_eq!(
+            reach(&proj, &w.env, false, &format!("file://[bad]{}", w.key)),
+            Some(Reach::State)
+        );
+        assert_eq!(reach(&proj, &w.env, false, "file://[bad]/etc/hostname"), None);
+        assert_eq!(reach(&proj, &w.env, false, "/etc/hostname"), None);
+        let encoded = w.key.replace("/st/", "/s%74/");
+        assert_eq!(
+            reach(&proj, &w.env, false, &format!("FILE://{encoded}?x#y")),
+            Some(Reach::State)
+        );
+        assert_eq!(
+            reach(&proj, &w.env, false, &format!("file:{}", w.key.replace('/', "\\"))),
+            Some(Reach::State)
+        );
+        for word in [
+            "/proc/meminfo",
+            "k=/sys/kernel",
+            "a:/dev/fd/0",
+            "../../../../../../../../proc/meminfo",
+        ] {
+            assert_eq!(reach(&proj, &w.env, false, word), Some(Reach::System), "{word}");
+        }
+        // A relative word counts with `relative`, or when it holds "..".
+        assert_eq!(reach(&w.base, &w.env, false, "st/session"), None);
+        assert_eq!(reach(&w.base, &w.env, true, "st/session"), Some(Reach::State));
+        assert_eq!(reach(&proj, &w.env, false, "../st/session"), Some(Reach::State));
+        // A folder that holds the state folder, with `parents`.
+        let mut whole = LimitsChecker::new(&proj, &w.env, false, true).unwrap();
+        assert_eq!(whole.check(&w.base), Some(Reach::State));
+        assert_eq!(reach(&proj, &w.env, false, &w.base), None);
+        // Through links, also with the separators of a word in their names.
+        for sign in ['@', ':', ',', '='] {
+            let link = format!("{proj}/s{sign}l");
+            symlink(format!("{}/st/session/private", w.base), &link).unwrap();
+            let word = format!("{link}/web1.identityFile");
+            for word in [
+                word.clone(),
+                format!("k={word}"),
+                format!("@{word}"),
+                format!("/etc/hostname,{word}"),
+                format!("{word}:/etc/hostname"),
+            ] {
+                assert_eq!(reach(&proj, &w.env, false, &word), Some(Reach::State), "{word}");
+            }
+        }
+        // A trailing slash on the state folder, and a folder to read from that cannot be resolved.
+        let mut slash = w.env.clone();
+        slash.insert("KSPROXY_STATE_DIR".into(), format!("{}/st/", w.base));
+        assert_eq!(reach(&proj, &slash, false, &w.key), Some(Reach::State));
+        let looped = format!("{}/loop", w.base);
+        symlink(&looped, &looped).unwrap();
+        assert_eq!(reach(&looped, &w.env, false, "/etc/hostname"), None);
+        assert_eq!(reach(&looped, &w.env, false, &w.key), Some(Reach::State));
+    }
+
+    #[test]
+    fn a_state_folder_with_a_separator_in_its_path() {
+        for sign in ['@', ':', ',', '='] {
+            let w = world(&format!("sep{}", sign as u32), &format!("u{sign}example.com"));
+            let proj = format!("{}/proj", w.base);
+            for word in [w.key.clone(), format!("k={}", w.key), format!("a:{}", w.key)] {
+                assert_eq!(reach(&proj, &w.env, false, &word), Some(Reach::State), "{word}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_of_very_many_parts_is_answered_in_time() {
+        let w = world("many", "st");
+        let proj = format!("{}/proj", w.base);
+        let start = std::time::Instant::now();
+        assert_eq!(
+            reach(&proj, &w.env, false, &format!("{}{}", "a:".repeat(4000), w.key)),
+            Some(Reach::State)
+        );
+        assert_eq!(reach(&proj, &w.env, true, &"/a:".repeat(4000)), Some(Reach::Many));
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+}

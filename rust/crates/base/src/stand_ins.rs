@@ -7,21 +7,20 @@ use crate::checks::{Checked, check_allow, check_keys};
 use crate::exec::minimal_env;
 use crate::js;
 use crate::traits::{
-    Boxed, CommandCtx, Decided, Duplex, Kind, Kinds, Names, OpenCtx, OpenFailed, Opened, RecordCtx, SecretFiles,
-    SessionLink, Spawn, SshConnections, Tool, ValidateCtx,
+    Boxed, CommandCtx, Decided, Detail, Kind, Kinds, Master, MasterOpen, Names, OpenCtx, OpenFailed, Opened, PlaceFile,
+    RecordCtx, SecretFiles, SessionLink, Spawn, SshConnections, Tool, ValidateCtx,
 };
 use crate::{Env, Object};
 use serde_json::{Value, json};
-use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-type Detail = fn(&Object) -> String;
+type LogText = fn(&Object) -> String;
 
 struct StandIn {
     names: &'static Names,
     tool: &'static Tool,
-    detail: Option<Detail>,
+    detail: Option<LogText>,
 }
 
 impl Kind for StandIn {
@@ -89,8 +88,8 @@ impl Kind for StandIn {
 }
 
 macro_rules! kind {
-    ($key:literal, $label:literal, $tool:literal, $detail_key:literal, $is_array:literal, $detail:expr) => {
-        Box::new(StandIn {
+    ($key:literal, $label:literal, $tool:literal, $detail_key:literal, $detail_form:expr, $detail:expr) => {
+        Arc::new(StandIn {
             names: &Names {
                 key: $key,
                 flag: None,
@@ -103,7 +102,7 @@ macro_rules! kind {
                 name: $tool,
                 name_key: "target",
                 detail_key: $detail_key,
-                detail_is_array: $is_array,
+                detail: $detail_form,
             },
             detail: $detail,
         })
@@ -153,48 +152,55 @@ fn tool_call(recorded: &Object) -> String {
 /// The kinds in the order of src/kinds/index.js.
 pub fn kinds() -> Kinds {
     Kinds(vec![
-        kind!("ssh", "ssh", "ssh_exec", "command", false, None),
-        kind!("kubernetes", "kube", "kubectl", "args", true, None),
-        kind!("local", "loc", "local_exec", "command", false, None),
+        kind!("ssh", "ssh", "ssh_exec", "command", Detail::Text, None),
+        kind!("kubernetes", "kube", "kubectl", "args", Detail::Words, None),
+        kind!("local", "loc", "local_exec", "command", Detail::Text, None),
         kind!(
             "http",
             "http",
             "http_request",
             "request",
-            false,
-            Some(request as Detail)
+            Detail::Object,
+            Some(request as LogText)
         ),
-        kind!("command", "cmd", "command_exec", "command", false, None),
+        kind!("command", "cmd", "command_exec", "command", Detail::Text, None),
         kind!(
             "elasticsearch",
             "es",
             "elasticsearch_request",
             "request",
-            false,
-            Some(request as Detail)
+            Detail::Object,
+            Some(request as LogText)
         ),
         kind!(
             "rabbitmq",
             "mq",
             "rabbitmq_request",
             "request",
-            false,
-            Some(request as Detail)
+            Detail::Object,
+            Some(request as LogText)
         ),
-        kind!("redis", "rds", "redis_command", "command", false, None),
-        kind!("postgres", "pg", "postgres_query", "query", false, None),
-        kind!("mysql", "my", "mysql_query", "query", false, None),
-        kind!("sqlite", "sqlt", "sqlite_query", "query", false, None),
+        kind!("redis", "rds", "redis_command", "command", Detail::Text, None),
+        kind!("postgres", "pg", "postgres_query", "query", Detail::Text, None),
+        kind!("mysql", "my", "mysql_query", "query", Detail::Text, None),
+        kind!("sqlite", "sqlt", "sqlite_query", "query", Detail::Text, None),
         kind!(
             "mongodb",
             "mgo",
             "mongodb_command",
             "request",
-            false,
-            Some(command as Detail)
+            Detail::Object,
+            Some(command as LogText)
         ),
-        kind!("kafka", "kfk", "kafka_exec", "command", false, None),
-        kind!("mcp", "mcp", "mcp_call", "request", false, Some(tool_call as Detail)),
+        kind!("kafka", "kfk", "kafka_exec", "command", Detail::Text, None),
+        kind!(
+            "mcp",
+            "mcp",
+            "mcp_call",
+            "request",
+            Detail::Object,
+            Some(tool_call as LogText)
+        ),
     ])
 }
 
@@ -218,7 +224,7 @@ impl Kind for EchoKind {
             name: "echo_exec",
             name_key: "target",
             detail_key: "command",
-            detail_is_array: false,
+            detail: Detail::Text,
         }
     }
 
@@ -339,7 +345,7 @@ fn shown(object: &Object, key: &str) -> String {
     js::to_text(&field(object, key))
 }
 
-/// Shared connections that are none: what was asked is kept, and each stream gives back what is written to it.
+/// Shared connections that are none: what was asked is kept, and every connection opens and answers.
 #[derive(Default)]
 pub struct StandInSsh {
     asked: Mutex<Vec<String>>,
@@ -350,51 +356,52 @@ impl StandInSsh {
     pub fn done(&self) -> Vec<String> {
         self.asked.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
-}
 
-impl StandInSsh {
     fn note(&self, what: String) {
         self.asked.lock().unwrap_or_else(PoisonError::into_inner).push(what);
     }
 }
 
 impl SshConnections for StandInSsh {
-    fn open_master<'a>(&'a self, target: &'a Object, _env: &'a Env) -> Boxed<'a, Result<(), String>> {
-        self.note(format!("open {}", shown(target, "name")));
-        Box::pin(async { Ok(()) })
+    fn open_master<'a>(&'a self, open: MasterOpen<'a>, _env: &'a Env) -> Boxed<'a, Result<Master, OpenFailed>> {
+        self.note(format!("open {}", open.host));
+        Box::pin(async { Ok(Master::default()) })
     }
 
-    fn close_master<'a>(&'a self, target: &'a Object, _env: &'a Env) -> Boxed<'a, ()> {
-        self.note(format!("close {}", shown(target, "name")));
+    fn close_master<'a>(&'a self, _socket: &'a str, host: &'a str, _pid: Option<i32>, _env: &'a Env) -> Boxed<'a, ()> {
+        self.note(format!("close {host}"));
         Box::pin(async {})
     }
 
-    fn stream<'a>(&'a self, _tunnel: &'a Object, to: &'a str) -> Boxed<'a, Result<Box<dyn Duplex>, String>> {
-        self.note(format!("stream {to}"));
-        Box::pin(async {
-            let (ours, theirs) = tokio::io::duplex(65536);
-            tokio::spawn(async move {
-                let (mut read, mut write) = tokio::io::split(theirs);
-                tokio::io::copy(&mut read, &mut write).await
-            });
-            Ok(Box::new(ours) as Box<dyn Duplex>)
-        })
+    fn check_master<'a>(&'a self, _socket: &'a str, host: &'a str, _env: &'a Env) -> Boxed<'a, bool> {
+        self.note(format!("check {host}"));
+        Box::pin(async { true })
     }
 }
 
-/// Private files: the words of `off` are off limits, and a placed value is at `/private/NAME`.
+/// Private files that are not written: a placed value is at `/private/TARGET.KEY`.
 #[derive(Default)]
 pub struct StandInFiles {
-    pub off: Vec<String>,
+    placed: Mutex<Vec<String>>,
 }
 
 impl SecretFiles for StandInFiles {
-    fn off_limits(&self, word: &str) -> bool {
-        self.off.iter().any(|off| off == word)
+    fn place<'a>(&'a self, file: PlaceFile<'a>) -> Boxed<'a, Result<String, String>> {
+        let made = format!("/private/{}.{}", file.target, file.key);
+        self.placed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(made.clone());
+        Box::pin(async { Ok(made) })
     }
 
-    fn place<'a>(&'a self, name: &'a str, _reference: &'a str) -> Boxed<'a, Result<PathBuf, String>> {
-        Box::pin(async move { Ok(PathBuf::from("/private").join(name)) })
+    fn hide(&self, text: &str) -> String {
+        let hidden = |out: String, made: &String| out.replace(made.as_str(), "[secret]");
+        self.paths().iter().fold(text.to_owned(), hidden)
+    }
+
+    fn paths(&self) -> Vec<String> {
+        self.placed.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
 
@@ -433,34 +440,34 @@ mod tests {
 
     #[tokio::test]
     async fn the_stand_ins_of_other_parts_answer() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let ssh = StandInSsh::default();
-        let (target, env) = (object(json!({"name": "web1"})), Env::default());
-        ssh.open_master(&target, &env).await.unwrap();
-        let mut stream = ssh.stream(&target, "db1:5432").await.unwrap();
-        stream.write_all(b"ping").await.unwrap();
-        let mut back = [0; 4];
-        stream.read_exact(&mut back).await.unwrap();
-        ssh.close_master(&target, &env).await;
-        assert_eq!(
-            (&back, ssh.done()),
-            (
-                b"ping",
-                vec![
-                    "open web1".to_owned(),
-                    "stream db1:5432".to_owned(),
-                    "close web1".to_owned()
-                ]
-            )
-        );
-        let files = StandInFiles {
-            off: vec!["/secret".to_owned()],
+        let env = Env::default();
+        let open = MasterOpen {
+            socket: "s",
+            host: "web1",
+            extra: &[],
+            identity_file: None,
+            options: &[],
+            stop: None,
+            batch: false,
+            login: None,
+            hide: &str::to_owned,
         };
-        assert!(files.off_limits("/secret") && !files.off_limits("/other"));
-        assert_eq!(
-            files.place("key", "secret KEY").await.unwrap(),
-            PathBuf::from("/private/key")
-        );
+        assert_eq!(ssh.open_master(open, &env).await, Ok(Master::default()));
+        assert!(ssh.check_master("s", "web1", &env).await);
+        ssh.close_master("s", "web1", None, &env).await;
+        assert_eq!(ssh.done(), ["open web1", "check web1", "close web1"]);
+        let files = StandInFiles::default();
+        let file = PlaceFile {
+            target: "web1",
+            key: "identityFile",
+            value: "secret KEY",
+            secrets: &env,
+            stop: None,
+        };
+        assert_eq!(files.place(file).await, Ok("/private/web1.identityFile".to_owned()));
+        assert_eq!(files.paths(), ["/private/web1.identityFile"]);
+        assert_eq!(files.hide("at /private/web1.identityFile"), "at [secret]");
         let link = StandInLink {
             answer: Ok(json!({"text": "done"})),
         };

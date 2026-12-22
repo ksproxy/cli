@@ -80,3 +80,5 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/audit-extra.test.js | a width that is not a usable integer | the type: columns is a number or none; answers (`logOptionsFor`) |
 | test/kind-contract.js, test/kinds-echo.test.js | the names, the tool, the sample; the echo kind through validate, decide, command and record | `stand_ins::echo_keeps_the_contract`, `stand_ins::echo_validates_decides_and_runs`, `traits::a_kind_is_found_and_counted`; the way through the whole core is for the program crate |
 | test/command-kind.test.js | resolveProgram: an absolute path, a name on PATH, every refusal (the recorded answers hold folders of the recording and are not replayed) | `command::a_program_is_found_on_the_path_and_refused_for_every_reason` |
+| test/private-files-protect.test.js | offLimits: a `file:` word, separators in names and in the state folder, very many parts, a trailing slash, a loop (the cases through the kinds are for their parts) | `file_limits::*` |
+| src/tools.js | the decision after a review | `traits::a_reviewed_call_keeps_the_words_and_the_prefix` |

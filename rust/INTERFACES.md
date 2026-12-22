@@ -54,9 +54,21 @@ A kind is a type that implements `traits::Kind`, one function for each field of 
 
 - **A crate** for a kind depends on `ksp-base` (`ksp-base = { path = "../base" }`, and the same with `features = ["answers"]` under `dev-dependencies`, which also gives `stand_ins`).
 - **In `validate`,** `place` is the text a message starts with (`echo "say"`); the entry has passed `checks::check_common`. An error is `checks::InventoryError(format!("{place}: ..."))`. The target it gives carries `kind`.
-- **`open`** is an async block in `Box::pin`. It watches `ctx.stop` when it waits, and tells the owner a thing with `(ctx.say)(text, false)`.
-- **`decide`** answers `allowlist::Decision` in a `Decided` (`ruled.into()`), with what `command` or `perform` needs beside it; `?` of a reader of words becomes `Decided::from(error)`.
-- **A kind that starts a program** has `command` and `state`; a brokered one says `brokered` and has `perform`, never both.
+- **`open`** is an async block in `Box::pin`. It tells the owner a thing with `(ctx.say)(text, false)`. `ssh` and `kubernetes` watch `ctx.stop` only at a reconnect, with a saved password or with the key alone: at the begin the terminal ends their ssh.
+- **Before `validate`** the core takes `maxOutputKiB` and `fileRoots` out of the entry and puts them on the target after it. `credentials` reach a kind as references in its old fields (`secret NAME`), which `secrets` must name.
+- **`decide`** answers `allowlist::Decision` in a `Decided` (`ruled.into()`), with what `command` or `perform` needs beside it; a reader of words that fails becomes `Decided::from(error)`. After a review the core takes `Decided::reviewed()`.
+- **Two ways of a call.** `ksproxy mcp` runs the one program of a call itself: the kind has `command` and `state`. Or the call runs inside `ksproxy start`: the kind says `brokered` and has `perform`, never both. `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `mcp` start programs and are brokered.
+- **`perform` and `probe` get the record** as `target`, `doctor` the inventory target: the address and the like are only in `ctx.opened.target` (http, mcp, plainEnv of command). kafka puts another target into its `Opened`.
+
+**Order and time** (dropping a future ends its work, where Node goes on):
+
+- `open` is always awaited to its end, never raced against `ctx.stop`.
+- The core spawns `perform` and `close`: a `perform` past its limit by 1 s is answered as timed out and runs on, a reconnect waits for it; a `close` past its limit runs on. It takes `Kinds::shared(key)` and `Arc<Opened>` into the task.
+- `perform`, `probe`, `hidden_now` and `close` run at the same time on one `&Opened`: state that changes (mcp: live, login, refused, ping) has a lock in `held`. No lock is held over an await.
+- At each write of the session files the core calls `session_files` first and `record` after it (mcp shortens the list of tools that its record holds).
+- The trial through a tunnel calls `doctor` before `open`: `extras` and `held` are empty then.
+- `count` of mcp finds its entry in `entries` by address (`std::ptr::eq`).
+
 - **No `Debug` with a secret:** `OpenCtx`, `CallCtx`, `Opened`, `Performed` and `Spawn` have their own; a type of a part does the same.
 
 ```rust
@@ -79,6 +91,17 @@ pub struct Names {
     pub count_noun: &'static str,
 }
 
+/// The form of the call of a tool (`detailIsArray`, `detailShape`).
+pub enum Detail {
+    /// One argument, a text (`command`).
+    Text,
+    /// One argument, a list of words that is not empty (`args`).
+    Words,
+    /// An object of every argument but the target and the time limit (`detailShape: "object"`); such a kind has
+    /// `audited_detail` and `detail_text`.
+    Object,
+}
+
 /// The MCP tool of a kind.
 pub struct Tool {
     pub name: &'static str,
@@ -86,8 +109,8 @@ pub struct Tool {
     pub name_key: &'static str,
     /// The argument that holds the call, and the field of the audit entry that records it.
     pub detail_key: &'static str,
-    /// The call is a list of words (`args`), not a text.
-    pub detail_is_array: bool,
+    /// What the call is.
+    pub detail: Detail,
 }
 
 /// Turns true when the work has to stop: Ctrl-C, a signal, a time limit. The `AbortSignal` of the JavaScript.
@@ -101,6 +124,7 @@ pub type Hook = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// What `decide` of a kind answers: the answer of the rules, and what the kind keeps for `command` or `perform`.
 pub struct Decided {
+    // After a review the core takes `reviewed()`: redis tells a reviewed call by `command` being there.
     pub ruled: allowlist::Decision,
     /// The words of the call: what a reviewer is sent, and what `perform` runs.
     pub argv: Option<Vec<String>>,
@@ -117,8 +141,11 @@ pub struct Decided {
 /// What a brokered call gave (`perform`).
 pub struct Performed {
     pub exit_code: Option<i32>,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
+    /// The decoded text: the log records its size.
+    pub stdout: String,
+    pub stderr: String,
+    /// The status of the web answer (http, elasticsearch, rabbitmq), for the log.
+    pub http_status: Option<u16>,
     pub timed_out: bool,
     /// A reader stopped at the read limit.
     pub truncated: bool,
@@ -201,6 +228,12 @@ pub struct OpenCtx<'a> {
     /// At a reconnect: why each name of `optional_at_reconnect` was not given.
     pub missing_secrets: Option<&'a BTreeMap<String, String>>,
     pub reconnect: bool,
+    /// The file of the extra CAs of the machine, when there is one (postgres, mysql).
+    pub extra_ca_bundle: Option<&'a str>,
+    /// `start -v` (mcp).
+    pub verbose: bool,
+    /// The full screen of `start` is shown (kubernetes).
+    pub in_screen: bool,
 }
 
 /// The context of `perform`.
@@ -223,12 +256,16 @@ pub struct CheckCtx<'a> {
     pub time_limit: Duration,
     pub stop: Stop,
     pub opened: &'a Opened,
+    /// As in `OpenCtx`.
+    pub extra_ca_bundle: Option<&'a str>,
 }
 
 /// The answer of the doctor check.
 pub struct Checkup {
     pub ok: bool,
     pub detail: String,
+    /// What the owner can do, said as a line of its own (postgres, mysql).
+    pub way_out: Option<String>,
 }
 
 /// The context of `validate`.
@@ -360,6 +397,9 @@ pub trait Kind: Send + Sync {
     /// What the target allows, for its UP line, in place of the count of its rules.
     fn count(&self, target: &Object, opened: &Opened, entries: Option<&[&Opened]>) -> Option<String> { ... }
 
+    /// Always awaited to its end, never raced against `ctx.stop`: dropping a future ends its work half way. State that
+    /// changes later has a lock in `held`: `perform`, `probe`, `hidden_now` and `close` run at the same time on one
+    /// `Opened`. No lock is held over an await.
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>>;
 
     /// None: the kind holds nothing open.
@@ -371,6 +411,8 @@ pub trait Kind: Send + Sync {
     fn on_close_timeout(&self, opened: &Opened) { ... }
 
     /// The target as written to `session.json`: `kind`, `name`, `description`, `allow` and `state` at least.
+    /// The record is a copy: where `session_files` shortens what it holds (mcp), the core calls `session_files` first and
+    /// then `record` again, at every write.
     fn record(&self, opened: &Opened, ctx: &RecordCtx<'_>) -> Object;
 
     fn session_files(&self, opened: &[&Opened], env: &Env) -> Vec<SessionFile> { ... }
@@ -384,7 +426,8 @@ pub trait Kind: Send + Sync {
     /// The text of the UP line when the target is back.
     fn back_message(&self) -> &'static str;
 
-    /// The one fixed, read-only check of `ksproxy doctor`.
+    /// The one fixed, read-only check of `ksproxy doctor`, on the inventory target (`ctx.opened.target`). The trial
+    /// through a tunnel calls it before `open`: `extras` and `held` are empty then.
     fn doctor<'a>(&'a self, ctx: CheckCtx<'a>) -> Boxed<'a, Checkup> { ... }
 
     // A call.
@@ -442,11 +485,18 @@ pub trait Kind: Send + Sync {
     /// Carried out inside `ksproxy start`: `perform`, and no `command` and no `state`.
     fn brokered(&self) -> bool { ... }
 
-    fn perform<'a>(&'a self, target: &'a Object, decided: &'a Decided, ctx: CallCtx<'a>) -> Boxed<'a, Performed> { ... }
+    /// `target` is the record, not the inventory target; the address and the like are in `ctx.opened.target`. An error is
+    /// a text that the agent gets.
+    fn perform<'a>(
+        &'a self,
+        target: &'a Object,
+        decided: &'a Decided,
+        ctx: CallCtx<'a>,
+    ) -> Boxed<'a, Result<Performed, String>> { ... }
 
     fn secrets(&self, target: &Object) -> Secrets { ... }
 
-    /// The state for the health loop; None: the recorded state.
+    /// The state for the health loop, of the record; None: the recorded state.
     fn probe<'a>(&'a self, target: &'a Object, ctx: CheckCtx<'a>) -> Boxed<'a, Option<String>> { ... }
 
     /// The fixed reason of a credential that the server refused after the open.
@@ -481,19 +531,73 @@ pub trait Kind: Send + Sync {
 }
 
 /// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it.
-pub struct Kinds(pub Vec<Box<dyn Kind>>);
+pub struct Kinds(pub Vec<Arc<dyn Kind>>);
 
-/// The shared ssh connections: written by the part ssh, used by kubernetes and by every kind with a tunnel.
+/// The shared ssh connections (`openMaster`, `closeMaster`, `checkMaster` of src/kinds/ssh/master.js): written by the
+/// part ssh, used by kubernetes. A kind with a tunnel takes `ctx.tunnel` in its place.
 pub trait SshConnections: Send + Sync {
-    fn open_master<'a>(&'a self, target: &'a Object, env: &'a Env) -> Boxed<'a, Result<(), String>>;
-    fn close_master<'a>(&'a self, target: &'a Object, env: &'a Env) -> Boxed<'a, ()>;
-    fn stream<'a>(&'a self, tunnel: &'a Object, to: &'a str) -> Boxed<'a, Result<Box<dyn Duplex>, String>>;
+    fn open_master<'a>(&'a self, open: MasterOpen<'a>, env: &'a Env) -> Boxed<'a, Result<Master, OpenFailed>>;
+    fn close_master<'a>(&'a self, socket: &'a str, host: &'a str, pid: Option<i32>, env: &'a Env) -> Boxed<'a, ()>;
+    /// Whether the connection still answers.
+    fn check_master<'a>(&'a self, socket: &'a str, host: &'a str, env: &'a Env) -> Boxed<'a, bool>;
 }
 
-/// The private files of a session: written by the part secrets.
+/// What `open_master` opens.
+pub struct MasterOpen<'a> {
+    pub socket: &'a str,
+    pub host: &'a str,
+    /// More words of ssh, such as `-L`.
+    pub extra: &'a [String],
+    pub identity_file: Option<&'a str>,
+    pub options: &'a [String],
+    pub stop: Option<Stop>,
+    /// ssh may ask no question (a reconnect).
+    pub batch: bool,
+    /// A login with a saved password, through the helper (`savedPasswordLogin`).
+    pub login: Option<PasswordLogin<'a>>,
+    /// `privateFiles.hide`: for each text that may hold the path of a private key.
+    pub hide: &'a (dyn Fn(&str) -> String + Send + Sync),
+}
+
+/// The saved password of one login.
+pub struct PasswordLogin<'a> {
+    pub askpass: &'a dyn Askpass,
+    /// `{ name, host, options, passwordEnv }`.
+    pub way: &'a Object,
+    pub value: &'a str,
+    /// The other questions of ssh cannot be asked.
+    pub reconnect: bool,
+}
+
+/// A shared connection that opened.
+pub struct Master {
+    /// For `close_master`; None when ssh does not say it.
+    pub pid: Option<i32>,
+    /// The names of saved passwords that the login did not need.
+    pub unused_secrets: Vec<String>,
+}
+
+/// The private files of a session, of a secret that is a whole file (`secretFiles` of src/secret-file.js): written by the
+/// part secrets. What a word of a command may not reach is `file_limits`, not this.
 pub trait SecretFiles: Send + Sync {
-    fn off_limits(&self, word: &str) -> bool;
-    fn place<'a>(&'a self, name: &'a str, reference: &'a str) -> Boxed<'a, Result<PathBuf, String>>;
+    /// Writes the file of a key of a target and gives its path; a kubeconfig is checked with kubectl first.
+    fn place<'a>(&'a self, file: PlaceFile<'a>) -> Boxed<'a, Result<String, String>>;
+    /// The text with `[secret NAME]` in place of each private path that this object made.
+    fn hide(&self, text: &str) -> String;
+    /// The paths that this object made.
+    fn paths(&self) -> Vec<String>;
+}
+
+/// What `place` writes.
+pub struct PlaceFile<'a> {
+    /// The name of the target.
+    pub target: &'a str,
+    /// "kubeconfig", "identityFile", "clientConfig" or "tunnel.identityFile".
+    pub key: &'a str,
+    /// The reference of the source, not the value.
+    pub value: &'a str,
+    pub secrets: &'a Env,
+    pub stop: Option<Stop>,
 }
 
 /// The way from `ksproxy mcp` to the running session: written by the part wire, used by the part agent.
@@ -572,12 +676,29 @@ mod tests {
 
     fn object(value: Value) -> Object { ... }
 
+    struct NoAskpass;
+
+    impl Askpass for NoAskpass {
+        fn login(&self, _: &str, _: &str, _: &str, _: bool) -> Result<Box<dyn AskLogin>, String> {
+            Err("none".into())
+        }
+        fn problem(&self, _: &Object, _: bool) -> Option<String> {
+            None
+        }
+        fn worked(&self, _: &Object) {}
+        fn failed(&self, _: &Object) {}
+    }
+
     #[test]
     fn a_pipe_is_a_duplex() { ... }
 
     // test/kinds-contract.test.js with test/fixtures/kind-echo.js: the list and what the core does without a field
     #[test]
     fn a_kind_is_found_and_counted() { ... }
+
+    // src/tools.js: the decision after a review
+    #[test]
+    fn a_reviewed_call_keeps_the_words_and_the_prefix() { ... }
 
     #[test]
     fn no_debug_text_holds_a_secret() { ... }
@@ -642,6 +763,7 @@ pub type Checked<T> = Result<T, InventoryError>;
 
 - The engines that are not in yet: the HTTP client over a stream (`send`), `validateBaseUrl` (the package `url`), br and zstd replies.
 - Waiting for a package: `rules_id::rules_id` (sha256), `trust` (reading a certificate), what reads a URL (`checkServiceUrl`, `plainHttpWarnings`, the findings of an address).
+- The tunnel engine and the port forwards of a cluster are not behind a trait of their own: `ssh` has the engine, `start` builds `ctx.tunnel` with it.
 - The `vault` and `terminal` of a browser login (`LoginCtx`): the part `mcp` asks the main session for them.
 - Not ported: `credentialRefs`.
 
@@ -1010,6 +1132,7 @@ What the agent side reads of the mcp kind (src/kinds/mcp/export.js, index.js, lo
 - `const LOGIN_ENDED: &str`: The reason of an ended browser login.
 - `const REFUSED_REASONS: [&str; 2]`: The closed list of the reasons of a target whose credential the server refused after the open.
 - `fn refused_text(target: &str) -> String`: The one text the agent gets for a refused target.
+- `fn describe_rule(rule: &Value) -> String`: `describeRule` of src/kinds/mcp/rules.js: a rule as one line, the tool and then its named arguments as compact JSON.
 
 ### `store_file`
 
@@ -1441,3 +1564,13 @@ The one way to open a TCP connection, for every part of ksproxy: the addresses o
 The one place that makes a TLS connection, so that the package for it is named nowhere else.
 
 - `async fn connect(_stream: Box<dyn Duplex>, _host: &str) -> io::Result<Box<dyn Duplex>>`: The handshake over `stream`, with the certificate checked against `host`.
+
+### `file_limits`
+
+What a word of a command may not reach (`limitsChecker` of src/secret-file.js), for the kinds that start a program here.
+
+- `enum Reach`: What a word reaches.
+- `fn Reach::as_str(self) -> &'static str`: The word of the JavaScript.
+- `struct LimitsChecker`: The checker of the words of one command.
+- `fn LimitsChecker::new(from: &str, env: &Env, relative: bool, parents: bool) -> Result<LimitsChecker, String>`: `from`: the folder that the program runs in.
+- `fn LimitsChecker::check(&mut self, word: &str) -> Option<Reach>`: What the word reaches, or None.

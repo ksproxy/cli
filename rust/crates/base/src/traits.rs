@@ -10,7 +10,6 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
-use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,6 +36,18 @@ pub struct Names {
     pub count_noun: &'static str,
 }
 
+/// The form of the call of a tool (`detailIsArray`, `detailShape`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Detail {
+    /// One argument, a text (`command`).
+    Text,
+    /// One argument, a list of words that is not empty (`args`).
+    Words,
+    /// An object of every argument but the target and the time limit (`detailShape: "object"`); such a kind has
+    /// `audited_detail` and `detail_text`.
+    Object,
+}
+
 /// The MCP tool of a kind.
 #[derive(Debug)]
 pub struct Tool {
@@ -45,8 +56,8 @@ pub struct Tool {
     pub name_key: &'static str,
     /// The argument that holds the call, and the field of the audit entry that records it.
     pub detail_key: &'static str,
-    /// The call is a list of words (`args`), not a text.
-    pub detail_is_array: bool,
+    /// What the call is.
+    pub detail: Detail,
 }
 
 /// Turns true when the work has to stop: Ctrl-C, a signal, a time limit. The `AbortSignal` of the JavaScript.
@@ -61,6 +72,7 @@ pub type Hook = Arc<dyn Fn(&str) + Send + Sync>;
 /// What `decide` of a kind answers: the answer of the rules, and what the kind keeps for `command` or `perform`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decided {
+    // After a review the core takes `reviewed()`: redis tells a reviewed call by `command` being there.
     pub ruled: allowlist::Decision,
     /// The words of the call: what a reviewer is sent, and what `perform` runs.
     pub argv: Option<Vec<String>>,
@@ -77,6 +89,21 @@ pub struct Decided {
 impl Decided {
     pub fn is_allowed(&self) -> bool {
         self.ruled.is_allowed()
+    }
+
+    /// The decision that the core makes after a reviewer approved the call: the rule is "review", the words are joined
+    /// to the command, the prefix stays, and `run` and `not_reviewed` are gone.
+    pub fn reviewed(&self) -> Decided {
+        let ruled = allowlist::Decision::Allowed {
+            rule: "review".to_owned(),
+            trace: None,
+        };
+        Decided {
+            argv: self.argv.clone(),
+            command: self.argv.as_ref().map(|words| words.join(" ")),
+            prefix: self.prefix.clone(),
+            ..ruled.into()
+        }
     }
 }
 
@@ -111,8 +138,11 @@ impl From<AllowError> for Decided {
 #[derive(Default)]
 pub struct Performed {
     pub exit_code: Option<i32>,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
+    /// The decoded text: the log records its size.
+    pub stdout: String,
+    pub stderr: String,
+    /// The status of the web answer (http, elasticsearch, rabbitmq), for the log.
+    pub http_status: Option<u16>,
     pub timed_out: bool,
     /// A reader stopped at the read limit.
     pub truncated: bool,
@@ -133,6 +163,7 @@ impl fmt::Debug for Performed {
             .field("truncated", &self.truncated)
             .field("cut_off", &self.cut_off)
             .field("own_stderr", &self.own_stderr)
+            .field("http_status", &self.http_status)
             .finish()
     }
 }
@@ -247,6 +278,12 @@ pub struct OpenCtx<'a> {
     /// At a reconnect: why each name of `optional_at_reconnect` was not given.
     pub missing_secrets: Option<&'a BTreeMap<String, String>>,
     pub reconnect: bool,
+    /// The file of the extra CAs of the machine, when there is one (postgres, mysql).
+    pub extra_ca_bundle: Option<&'a str>,
+    /// `start -v` (mcp).
+    pub verbose: bool,
+    /// The full screen of `start` is shown (kubernetes).
+    pub in_screen: bool,
 }
 
 impl fmt::Debug for OpenCtx<'_> {
@@ -291,6 +328,8 @@ pub struct CheckCtx<'a> {
     pub time_limit: Duration,
     pub stop: Stop,
     pub opened: &'a Opened,
+    /// As in `OpenCtx`.
+    pub extra_ca_bundle: Option<&'a str>,
 }
 
 /// The answer of the doctor check.
@@ -298,6 +337,8 @@ pub struct CheckCtx<'a> {
 pub struct Checkup {
     pub ok: bool,
     pub detail: String,
+    /// What the owner can do, said as a line of its own (postgres, mysql).
+    pub way_out: Option<String>,
 }
 
 /// The context of `validate`.
@@ -465,6 +506,9 @@ pub trait Kind: Send + Sync {
         None
     }
 
+    /// Always awaited to its end, never raced against `ctx.stop`: dropping a future ends its work half way. State that
+    /// changes later has a lock in `held`: `perform`, `probe`, `hidden_now` and `close` run at the same time on one
+    /// `Opened`. No lock is held over an await.
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>>;
 
     /// None: the kind holds nothing open.
@@ -483,6 +527,8 @@ pub trait Kind: Send + Sync {
     }
 
     /// The target as written to `session.json`: `kind`, `name`, `description`, `allow` and `state` at least.
+    /// The record is a copy: where `session_files` shortens what it holds (mcp), the core calls `session_files` first and
+    /// then `record` again, at every write.
     fn record(&self, opened: &Opened, ctx: &RecordCtx<'_>) -> Object;
 
     fn session_files(&self, opened: &[&Opened], env: &Env) -> Vec<SessionFile> {
@@ -502,13 +548,15 @@ pub trait Kind: Send + Sync {
     /// The text of the UP line when the target is back.
     fn back_message(&self) -> &'static str;
 
-    /// The one fixed, read-only check of `ksproxy doctor`.
+    /// The one fixed, read-only check of `ksproxy doctor`, on the inventory target (`ctx.opened.target`). The trial
+    /// through a tunnel calls it before `open`: `extras` and `held` are empty then.
     fn doctor<'a>(&'a self, ctx: CheckCtx<'a>) -> Boxed<'a, Checkup> {
         let _ = ctx;
         Box::pin(async {
             Checkup {
                 ok: true,
                 detail: "opened".to_owned(),
+                way_out: None,
             }
         })
     }
@@ -567,7 +615,7 @@ pub trait Kind: Send + Sync {
 
     /// The call as the tool would get it, from the words of `ksproxy check`.
     fn check_input(&self, words: &[String]) -> Value {
-        if self.tool().detail_is_array {
+        if self.tool().detail == Detail::Words {
             words.into()
         } else {
             words.join(" ").into()
@@ -613,9 +661,16 @@ pub trait Kind: Send + Sync {
         false
     }
 
-    fn perform<'a>(&'a self, target: &'a Object, decided: &'a Decided, ctx: CallCtx<'a>) -> Boxed<'a, Performed> {
+    /// `target` is the record, not the inventory target; the address and the like are in `ctx.opened.target`. An error is
+    /// a text that the agent gets.
+    fn perform<'a>(
+        &'a self,
+        target: &'a Object,
+        decided: &'a Decided,
+        ctx: CallCtx<'a>,
+    ) -> Boxed<'a, Result<Performed, String>> {
         let _ = (target, decided, ctx);
-        Box::pin(async { Performed::default() })
+        Box::pin(async { Err("this kind carries out no call".to_owned()) })
     }
 
     fn secrets(&self, target: &Object) -> Secrets {
@@ -623,7 +678,7 @@ pub trait Kind: Send + Sync {
         Secrets::default()
     }
 
-    /// The state for the health loop; None: the recorded state.
+    /// The state for the health loop, of the record; None: the recorded state.
     fn probe<'a>(&'a self, target: &'a Object, ctx: CheckCtx<'a>) -> Boxed<'a, Option<String>> {
         let _ = (target, ctx);
         Box::pin(async { None })
@@ -690,11 +745,16 @@ pub trait Kind: Send + Sync {
 }
 
 /// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it.
-pub struct Kinds(pub Vec<Box<dyn Kind>>);
+pub struct Kinds(pub Vec<Arc<dyn Kind>>);
 
 impl Kinds {
     pub fn iter(&self) -> impl Iterator<Item = &dyn Kind> {
         self.0.iter().map(|kind| &**kind)
+    }
+
+    /// The kind of a key, to take into a task that is spawned (`perform`, `close`).
+    pub fn shared(&self, key: &str) -> Option<Arc<dyn Kind>> {
+        self.0.iter().find(|kind| kind.names().key == key).cloned()
     }
 
     pub fn by_key(&self, key: &str) -> Option<&dyn Kind> {
@@ -746,17 +806,90 @@ pub fn count_of(kind: &dyn Kind, target: &Object, opened: &Opened, entries: Opti
     count_rules(rules.map(Vec::len))
 }
 
-/// The shared ssh connections: written by the part ssh, used by kubernetes and by every kind with a tunnel.
+/// The shared ssh connections (`openMaster`, `closeMaster`, `checkMaster` of src/kinds/ssh/master.js): written by the
+/// part ssh, used by kubernetes. A kind with a tunnel takes `ctx.tunnel` in its place.
 pub trait SshConnections: Send + Sync {
-    fn open_master<'a>(&'a self, target: &'a Object, env: &'a Env) -> Boxed<'a, Result<(), String>>;
-    fn close_master<'a>(&'a self, target: &'a Object, env: &'a Env) -> Boxed<'a, ()>;
-    fn stream<'a>(&'a self, tunnel: &'a Object, to: &'a str) -> Boxed<'a, Result<Box<dyn Duplex>, String>>;
+    fn open_master<'a>(&'a self, open: MasterOpen<'a>, env: &'a Env) -> Boxed<'a, Result<Master, OpenFailed>>;
+    fn close_master<'a>(&'a self, socket: &'a str, host: &'a str, pid: Option<i32>, env: &'a Env) -> Boxed<'a, ()>;
+    /// Whether the connection still answers.
+    fn check_master<'a>(&'a self, socket: &'a str, host: &'a str, env: &'a Env) -> Boxed<'a, bool>;
 }
 
-/// The private files of a session: written by the part secrets.
+/// What `open_master` opens.
+pub struct MasterOpen<'a> {
+    pub socket: &'a str,
+    pub host: &'a str,
+    /// More words of ssh, such as `-L`.
+    pub extra: &'a [String],
+    pub identity_file: Option<&'a str>,
+    pub options: &'a [String],
+    pub stop: Option<Stop>,
+    /// ssh may ask no question (a reconnect).
+    pub batch: bool,
+    /// A login with a saved password, through the helper (`savedPasswordLogin`).
+    pub login: Option<PasswordLogin<'a>>,
+    /// `privateFiles.hide`: for each text that may hold the path of a private key.
+    pub hide: &'a (dyn Fn(&str) -> String + Send + Sync),
+}
+
+impl fmt::Debug for MasterOpen<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MasterOpen")
+            .field("socket", &self.socket)
+            .field("host", &self.host)
+            .field("batch", &self.batch)
+            .field("login", &self.login.as_ref().map(|_| "***"))
+            .finish_non_exhaustive()
+    }
+}
+
+/// The saved password of one login.
+pub struct PasswordLogin<'a> {
+    pub askpass: &'a dyn Askpass,
+    /// `{ name, host, options, passwordEnv }`.
+    pub way: &'a Object,
+    pub value: &'a str,
+    /// The other questions of ssh cannot be asked.
+    pub reconnect: bool,
+}
+
+impl fmt::Debug for PasswordLogin<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PasswordLogin(***)")
+    }
+}
+
+/// A shared connection that opened.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Master {
+    /// For `close_master`; None when ssh does not say it.
+    pub pid: Option<i32>,
+    /// The names of saved passwords that the login did not need.
+    pub unused_secrets: Vec<String>,
+}
+
+/// The private files of a session, of a secret that is a whole file (`secretFiles` of src/secret-file.js): written by the
+/// part secrets. What a word of a command may not reach is `file_limits`, not this.
 pub trait SecretFiles: Send + Sync {
-    fn off_limits(&self, word: &str) -> bool;
-    fn place<'a>(&'a self, name: &'a str, reference: &'a str) -> Boxed<'a, Result<PathBuf, String>>;
+    /// Writes the file of a key of a target and gives its path; a kubeconfig is checked with kubectl first.
+    fn place<'a>(&'a self, file: PlaceFile<'a>) -> Boxed<'a, Result<String, String>>;
+    /// The text with `[secret NAME]` in place of each private path that this object made.
+    fn hide(&self, text: &str) -> String;
+    /// The paths that this object made.
+    fn paths(&self) -> Vec<String>;
+}
+
+/// What `place` writes.
+#[derive(Debug)]
+pub struct PlaceFile<'a> {
+    /// The name of the target.
+    pub target: &'a str,
+    /// "kubeconfig", "identityFile", "clientConfig" or "tunnel.identityFile".
+    pub key: &'a str,
+    /// The reference of the source, not the value.
+    pub value: &'a str,
+    pub secrets: &'a Env,
+    pub stop: Option<Stop>,
 }
 
 /// The way from `ksproxy mcp` to the running session: written by the part wire, used by the part agent.
@@ -847,6 +980,19 @@ mod tests {
         value.as_object().cloned().unwrap_or_default()
     }
 
+    struct NoAskpass;
+
+    impl Askpass for NoAskpass {
+        fn login(&self, _: &str, _: &str, _: &str, _: bool) -> Result<Box<dyn AskLogin>, String> {
+            Err("none".into())
+        }
+        fn problem(&self, _: &Object, _: bool) -> Option<String> {
+            None
+        }
+        fn worked(&self, _: &Object) {}
+        fn failed(&self, _: &Object) {}
+    }
+
     #[test]
     fn a_pipe_is_a_duplex() {
         let (one, _other) = tokio::io::duplex(8);
@@ -856,7 +1002,7 @@ mod tests {
     // test/kinds-contract.test.js with test/fixtures/kind-echo.js: the list and what the core does without a field
     #[test]
     fn a_kind_is_found_and_counted() {
-        let list = Kinds(vec![Box::new(EchoKind)]);
+        let list = Kinds(vec![Arc::new(EchoKind)]);
         for found in [
             list.by_key("echo"),
             list.by_flag("echo"),
@@ -882,6 +1028,35 @@ mod tests {
         assert!(EchoKind.close_limit().is_none() && EchoKind.ports(&[]).is_none() && !EchoKind.brokered());
     }
 
+    // src/tools.js: the decision after a review
+    #[test]
+    fn a_reviewed_call_keeps_the_words_and_the_prefix() {
+        let refused = allowlist::Refused {
+            unmatched: true,
+            ..allowlist::Refused::default()
+        };
+        let before = Decided {
+            argv: Some(vec!["rm".into(), "x".into()]),
+            prefix: Some("sudo".into()),
+            not_reviewed: Some("n".into()),
+            run: object(json!({"a": 1})),
+            ..allowlist::Decision::Refused(refused).into()
+        };
+        let after = before.reviewed();
+        assert_eq!(
+            after.ruled,
+            allowlist::Decision::Allowed {
+                rule: "review".into(),
+                trace: None
+            }
+        );
+        assert_eq!(
+            (after.argv, after.command.as_deref(), after.prefix.as_deref()),
+            (before.argv, Some("rm x"), Some("sudo"))
+        );
+        assert!(after.not_reviewed.is_none() && after.run.is_empty());
+    }
+
     #[test]
     fn no_debug_text_holds_a_secret() {
         let target = object(json!({"password": "hunter2"}));
@@ -903,7 +1078,7 @@ mod tests {
             opened: &opened,
         };
         let performed = Performed {
-            stdout: b"hunter2".to_vec(),
+            stdout: "hunter2".into(),
             ..Performed::default()
         };
         let spawn = Spawn {
@@ -911,7 +1086,27 @@ mod tests {
             input: Some(b"hunter2".to_vec()),
             ..Spawn::default()
         };
+        let way = Object::new();
+        let login = PasswordLogin {
+            askpass: &NoAskpass,
+            way: &way,
+            value: "hunter2",
+            reconnect: false,
+        };
+        let master = MasterOpen {
+            socket: "s",
+            host: "web1",
+            extra: &[],
+            identity_file: None,
+            options: &[],
+            stop: None,
+            batch: false,
+            login: Some(login),
+            hide: &str::to_owned,
+        };
         for text in [
+            format!("{master:?}"),
+            format!("{:?}", master.login),
             format!("{opened:?}"),
             format!("{call:?}"),
             format!("{performed:?}"),
