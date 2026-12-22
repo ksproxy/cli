@@ -291,7 +291,7 @@
   },
   "audit.js readAuditEntries": {
    "kept": 1,
-   "dropped": 121,
+   "dropped": 120,
    "notRecorded": []
   },
   "audit.js rotateAudit": {
@@ -304,11 +304,6 @@
   "audit.js rotatedLogs": {
    "kept": 3,
    "dropped": 12,
-   "notRecorded": []
-  },
-  "audit.js sanitizeForTerminal": {
-   "kept": 3,
-   "dropped": 0,
    "notRecorded": []
   },
   "audit.js statusColor": {
@@ -1914,12 +1909,12 @@
    ]
   },
   "kinds/kubernetes/index.js default.command": {
-   "kept": 14,
+   "kept": 15,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.decide": {
-   "kept": 5806,
+   "kept": 5807,
    "dropped": 108,
    "notRecorded": [],
    "tooLong": 1
@@ -1987,7 +1982,7 @@
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.prepare": {
-   "kept": 289,
+   "kept": 290,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2011,7 +2006,7 @@
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.scrubText": {
-   "kept": 605,
+   "kept": 606,
    "dropped": 0,
    "notRecorded": [],
    "tooLong": 655
@@ -2027,7 +2022,7 @@
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.sessionFiles": {
-   "kept": 180,
+   "kept": 181,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -2141,7 +2136,7 @@
    "notRecorded": []
   },
   "kinds/local/folder.js localFolderProblem": {
-   "kept": 39,
+   "kept": 40,
    "dropped": 17,
    "notRecorded": []
   },
@@ -2203,7 +2198,7 @@
    "notRecorded": []
   },
   "kinds/local/index.js default.command": {
-   "kept": 65,
+   "kept": 70,
    "dropped": 1,
    "notRecorded": []
   },
@@ -2213,8 +2208,8 @@
    "notRecorded": []
   },
   "kinds/local/index.js default.decide": {
-   "kept": 6833,
-   "dropped": 1956,
+   "kept": 6838,
+   "dropped": 1959,
    "notRecorded": [],
    "overLimit": 2810
   },
@@ -2265,7 +2260,7 @@
    "notRecorded": []
   },
   "kinds/local/index.js default.scrubDirs": {
-   "kept": 56,
+   "kept": 57,
    "dropped": 2,
    "notRecorded": [],
    "droppedElsewhere": 2
@@ -2542,7 +2537,7 @@
    "notRecorded": []
   },
   "kinds/mcp/index.js default.sessionFiles": {
-   "kept": 180,
+   "kept": 181,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -3532,7 +3527,7 @@
    "notRecorded": []
   },
   "kinds/ssh/index.js default.agentSection": {
-   "kept": 86,
+   "kept": 87,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3549,12 +3544,12 @@
    ]
   },
   "kinds/ssh/index.js default.command": {
-   "kept": 164,
+   "kept": 165,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.decide": {
-   "kept": 10837,
+   "kept": 10838,
    "dropped": 0,
    "notRecorded": [],
    "overLimit": 22444,
@@ -3589,13 +3584,13 @@
    ]
   },
   "kinds/ssh/index.js default.passwordWay": {
-   "kept": 64,
+   "kept": 65,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.prepare": {
-   "kept": 325,
-   "dropped": 77,
+   "kept": 326,
+   "dropped": 78,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.reapStale": {
@@ -3606,32 +3601,32 @@
    ]
   },
   "kinds/ssh/index.js default.record": {
-   "kept": 154,
+   "kept": 155,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.ruleWarnings": {
-   "kept": 241,
+   "kept": 242,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.secretFiles": {
-   "kept": 123,
+   "kept": 125,
    "dropped": 1,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.secrets": {
-   "kept": 226,
+   "kept": 227,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.sessionFiles": {
-   "kept": 254,
+   "kept": 255,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.sshMayAsk": {
-   "kept": 64,
+   "kept": 65,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3643,7 +3638,7 @@
    ]
   },
   "kinds/ssh/index.js default.validate": {
-   "kept": 425,
+   "kept": 427,
    "dropped": 5,
    "notRecorded": []
   },
@@ -3888,7 +3883,7 @@
    ]
   },
   "log-format.js idOf": {
-   "kept": 5030,
+   "kept": 5031,
    "dropped": 0,
    "notRecorded": [],
    "overLimit": 1
@@ -4682,15 +4677,24 @@
    "dropped": 2,
    "notRecorded": []
   },
+  "session.js bornOf": {
+   "kept": 0,
+   "dropped": 5,
+   "notRecorded": [
+    "args"
+   ],
+   "droppedElsewhere": 1
+  },
   "session.js clearSession": {
-   "kept": 7,
+   "kept": 8,
    "dropped": 0,
    "notRecorded": []
   },
   "session.js commandLine": {
    "kept": 1,
-   "dropped": 9,
-   "notRecorded": []
+   "dropped": 11,
+   "notRecorded": [],
+   "droppedElsewhere": 1
   },
   "session.js isLive": {
    "kept": 8,
@@ -4701,6 +4705,14 @@
    "kept": 1,
    "dropped": 1,
    "notRecorded": []
+  },
+  "session.js machineMark": {
+   "kept": 0,
+   "dropped": 1,
+   "notRecorded": [
+    "args"
+   ],
+   "droppedElsewhere": 1
   },
   "session.js parseLstart": {
    "kept": 3,
@@ -4736,7 +4748,7 @@
    "droppedElsewhere": 1
   },
   "session.js writeSession": {
-   "kept": 160,
+   "kept": 166,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -4899,7 +4911,7 @@
    ]
   },
   "start-screen/view.js boxOver": {
-   "kept": 11,
+   "kept": 16,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5129,6 +5141,32 @@
    "kept": 1,
    "dropped": 0,
    "notRecorded": []
+  },
+  "started.js endLeftovers": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "started.js endListed": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "started.js noted": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "started.js openList": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
   },
   "terminal.js makeTerminal": {
    "kept": 0,
