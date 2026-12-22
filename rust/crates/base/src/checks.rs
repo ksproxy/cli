@@ -1,5 +1,5 @@
-//! src/checks.js and the small checks of the same kind that several parts share (plans: rust, section 3). The checks
-//! that read rules (`checkAllow`, `checkBlock`, `checkCommon`, `checkReview`) wait for the rules.
+//! src/checks.js and the small checks of the same kind that several parts share (plans: rust, section 3). What reads
+//! a URL (`checkServiceUrl`, `plainHttpWarnings`, the address findings) waits for the package `url`.
 
 use crate::Object;
 use crate::js::path;
@@ -20,7 +20,22 @@ impl std::fmt::Display for InventoryError {
 
 impl std::error::Error for InventoryError {}
 
-type Checked<T> = Result<T, InventoryError>;
+/// What a check gives.
+pub type Checked<T> = Result<T, InventoryError>;
+
+mod headers;
+mod inventory;
+mod secret_like;
+
+pub use headers::{MAX_HEADERS, check_header_fields, header_group, header_name_refusal, header_place, header_warnings};
+pub use inventory::{
+    MAX_SSH_OPTIONS, check_allow, check_block, check_common, check_review, check_ssh_options, check_tunnel,
+    kube_connection, ssh_connection,
+};
+pub use secret_like::{
+    name_looks_secret, secret_like, secret_strength, secret_text_warnings, target_warnings, text_holds_secret,
+    text_pieces,
+};
 
 /// The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward.
 pub const SSH_CONNECTION_KEYS: [&str; 6] = ["host", "identityFile", "options", "jumps", "passwordEnv", "credentials"];

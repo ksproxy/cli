@@ -4,6 +4,7 @@ use crate::Env;
 use crate::exec;
 use crate::js::{self, path};
 use crate::paths::{self, ensure_dir, write_file_atomic};
+use crate::time::days_since_1970;
 use serde_json::Value;
 use std::io;
 use std::time::Duration;
@@ -195,15 +196,6 @@ pub(crate) fn ps(args: &[&str]) -> Option<(Option<i32>, Vec<u8>)> {
     let path = std::env::var("PATH").ok();
     let env: Env = path.into_iter().map(|path| ("PATH".into(), path)).collect();
     exec::run_sync("ps", args, &ps_env(&env), PS_LIMIT)
-}
-
-// The days from 1 January 1970 to a day of the Gregorian calendar (Howard Hinnant, days_from_civil).
-fn days_since_1970(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let of_era = year - era * 400;
-    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
 }
 
 #[cfg(test)]

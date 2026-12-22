@@ -17,7 +17,7 @@ What a session that writes one part needs. It may change only its own crate and 
 
 **Processes and the terminal:**
 
-- Run a program with `exec::run`. Where a part must spawn by itself: build it with `exec::command` (the whole environment, nothing inherited), take `started::starting()` before the spawn and give it the program (`Starting::noted`); `None` means ksproxy is ending, so start nothing. While a `Starting` is held, await nothing, and call neither `started::exit` nor `started::end_listed` on the same thread: it would wait for itself. A program that runs on its own gets a session of its own (`setsid`), never only a group.
+- Run a program with `exec::run`. Where a part must spawn by itself: build it with `exec::command` (the whole environment, nothing inherited), take `started::starting()` before the spawn and give it the program (`Starting::noted`); `None` means ksproxy is ending, so start nothing. A program that runs on its own gets a session of its own (`setsid`), never only a group.
 - `exec::run_sync`, `exec::programs_below` and `exec::end_programs` block: from async code call them in `tokio::task::spawn_blocking`.
 - Raw mode is set with `started::RawMode` only.
 - A part that listens for SIGINT, SIGTERM or SIGHUP holds a `started::Claim` while it does.
@@ -49,16 +49,16 @@ One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `por
 
 ## Not there yet
 
-- Waiting for the rules (`allowlist`, `block`): the `Kind` trait and its types, `SshConnections`, `SecretFiles`, `SessionLink`, the stand-ins, `checks` of rules (`checkAllow`, `checkBlock`, `checkCommon`, `checkReview`), `sshConnection`, `checkSshOptions`, `checkTunnel`, `kubeConnection`, `audit`.
+- The `Kind` trait and its types, `SshConnections`, `SecretFiles`, `SessionLink`, the rest of the stand-ins.
 - Waiting for the branch of the engines: `resolveProgram`.
-- Waiting for a package: `rules_id::rules_id` (sha256), `trust` (reading a certificate).
+- Waiting for a package: `rules_id::rules_id` (sha256), `trust` (reading a certificate), what reads a URL (`checkServiceUrl`, `plainHttpWarnings`, the findings of an address).
 - Not ported: `credentialRefs`.
 
 So a kind cannot be written from this page yet.
 
 ## ksp-base
 
-In code, `ksp_base::`; the fields of each type are explained where it is declared. Also `Env` (the variables as a map, and the state folder of a run in a field of its own) and `Object` (a JSON object that keeps the order of its keys).
+In code, `ksp_base::`. Also `Env` (the variables as a map, and the state folder of a run in a field of its own) and `Object` (a JSON object that keeps the order of its keys).
 
 ### `js`
 
@@ -103,6 +103,8 @@ What JavaScript does with text, numbers and objects, that Rust does otherwise.
 - `fn is_base64(text: &str) -> bool`: Whether the text is base64 as Node writes it (`isBase64` of src/vault.js): decoded and written again, it is the same.
 - `fn encode_uri_component(text: &str) -> String`: `encodeURIComponent`.
 - `fn encode_form(text: &str) -> String`: The text as `URLSearchParams` writes a name or a value: form text, a space being `+`.
+- `fn to_text(value: &Value) -> String`: `String(value)`.
+- `fn is_truthy(value: &Value) -> bool`: Whether JavaScript takes the value as true.
 
 ### `js::path`
 
@@ -222,6 +224,7 @@ The small functions of src/credentials.js about references, which several parts 
 src/checks.js and the small checks of the same kind that several parts share (plans: rust, section 3).
 
 - `struct InventoryError`: An error of the inventory, with its whole text.
+- `type Checked<T> = Result<T, InventoryError>`: What a check gives.
 - `const SSH_CONNECTION_KEYS: [&str; 6]`: The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward.
 - `const KUBE_CONNECTION_KEYS: [&str; 3]`: The fields of the connection to a cluster, the same way.
 - `const CLUSTER_HOST: &str`: The host of the route through a cluster: no ssh host has a ":", so none is ever taken for one.
@@ -229,8 +232,8 @@ src/checks.js and the small checks of the same kind that several parts share (pl
 - `const DEFAULT_OUTPUT_KIB: u64`: The output limit of a target, in KiB per stream: the default, and the most `maxOutputKiB` may set.
 - `const MAX_OUTPUT_KIB: u64`: The most `maxOutputKiB` may set.
 - `const END_PART_KIB: u64`: The end of a stream that a cut answer also shows when the whole stream was read, in KiB.
-- `fn is_host(value: &str) -> bool`: A host: `^[A-Za-z0-9][A-Za-z0-9._@-]*$`.
-- `fn is_target_name(value: &str) -> bool`: The name of a target: `^[a-z0-9][a-z0-9-]{0,30}$`.
+- `fn is_host(value: &str) -> bool`: A host.
+- `fn is_target_name(value: &str) -> bool`: The name of a target.
 - `fn is_session_variable(name: &str) -> bool`: Whether the name is one that the session needs.
 - `fn is_secret_name(value: &str) -> bool`: Whether value has the form of the name of a variable that holds a secret.
 - `fn check_secret_variable(value: &Value, at: &str, holds: &str) -> Checked<String>`: `holds` says what the variable holds, for the message: "the secret" where the JavaScript gives none.
@@ -248,6 +251,28 @@ src/checks.js and the small checks of the same kind that several parts share (pl
 - `fn check_program(value: &Value, place: &str) -> Checked<String>`: The program of a command or MCP target: a plain name, or an absolute path, written or after `~/`.
 - `fn check_to(to: &Value, jumped: bool) -> Result<(), String>`: The address of a service behind ssh: host:port, or `[v6]:port` without jumps.
 - `fn known_hosts_files(options: &Value) -> Vec<String>`: The known hosts files that `UserKnownHostsFile` of the options names, so that no local target may change them.
+- `const MAX_SSH_OPTIONS: usize`: The most ssh settings that `options` may hold.
+- `fn check_allow(entry: &Object, place: &str, any: bool, program: bool) -> Checked<Allow>`: The field `allow`: no rules when it is left out.
+- `fn check_block(entry: &Object, place: &str) -> Checked<Vec<String>>`: The field `block`: no rules when it is left out.
+- `fn check_common(kind: &str, entry: &Value, index: usize, seen: &mut BTreeMap<String, String>) -> Checked<String>`: The name and description of an entry of a kind; gives the place that messages name it by.
+- `fn check_review(entry: &Object, place: &str, reviewers: &Object, allow: &Allow, programs: bool) -> Checked<Object>`: The field `review`: an object with `review` when the entry has one, else an empty one.
+- `fn check_ssh_options(value: Option<&Value>, place: &str) -> Checked<Vec<String>>`: The optional ssh settings of a connection that start opens, each "Key=Value": none when they are left out.
+- `fn ssh_connection(entry: &Object, place: &str) -> Checked<Object>`: The connection to a server, the fields of `SSH_CONNECTION_KEYS`.
+- `fn check_tunnel(value: &Value, place: &str) -> Checked<Object>`: The route of a service target, the field `tunnel`.
+- `fn kube_connection(entry: &Object, place: &str, seen: &mut BTreeSet<u16>) -> Checked<Object>`: The connection to a cluster, the fields of `KUBE_CONNECTION_KEYS`.
+- `fn name_looks_secret(name: &str) -> bool`: Whether a name (of a header, a variable or a query) says that its value is a secret.
+- `fn secret_like(name: &str, value: &str) -> Option<&'static str>`: "value" when the value is a secret by its form, "name" when the name says so, "maybe" when the value is long and random, else None.
+- `fn secret_strength(name: &str, value: &str) -> Option<&'static str>`: How sure a field is that it holds a secret: "strong", "weak" or None.
+- `fn text_pieces(text: &str) -> Vec<String>`: The pieces of a text that rules, descriptions and command words are checked by.
+- `fn text_holds_secret(text: &str) -> bool`: Whether a text holds a secret by its form.
+- `fn secret_text_warnings(target: &Object) -> Vec<String>`: The warnings of a target for the texts that the agent reads: its description and each rule of allow and block.
+- `fn target_warnings(own: Option<Vec<String>>, target: &Object) -> Vec<String>`: Every warning of start and check for a target.
+- `const MAX_HEADERS: [(&str, usize); 2]`: The most entries of `headers` and of `secretHeaders`.
+- `fn header_group(name: &str) -> Option<&'static str>`: The group of a header name that ksproxy sets itself or that changes what a server does with a request.
+- `fn header_name_refusal(name: &str, mcp: bool, plain: bool) -> Option<&'static str>`: Why a header name may not be given, or None.
+- `fn header_place(field: &str, name: &str, n: usize) -> String`: The place of the header number `n` in a message.
+- `fn check_header_fields(entry: &Object, place: &str, mcp: bool) -> Checked<Object>`: The header fields of an entry, checked: an object with those that the entry has.
+- `fn header_warnings(headers: Option<&Object>, field: &str) -> Vec<String>`: The warnings for the plain headers that may hold a secret, by place, never the value.
 
 ### `json_place`
 
@@ -430,3 +455,153 @@ Checks a port against the recorded answers of the Node version: rust/answers/REA
 - `fn from_bytes(bytes: &[u8]) -> Value`: A Buffer as the answer files write it.
 - `fn items<'a>(value: &'a Value, kind: &str) -> Option<&'a Vec<Value>>`: The items of a recorded Set, or the pairs of a recorded Map.
 - `fn collection(kind: &str, items: Vec<Value>) -> Value`: A Set (`"set"`) or a Map (`"map"`, items are pairs) as the answer files write it.
+
+### `jumps`
+
+`parseJump` of src/kinds/ssh/master.js, with what it needs: the checks of the inventory and the `ssh` part read a jump the same way.
+
+- `const MAX_JUMPS: usize`: The most jumps of a connection.
+- `const JUMP_SETTINGS: [&str; 20]`: The settings that `-o` of a jump may give.
+- `fn option_settings() -> impl Iterator<Item = &'static str>`: The keys that `options` of a connection may hold: the settings of a jump but IdentityFile (it has its own field), and WarnWeakCrypto, a setting for the ssh of this machine.
+- `fn zsh_equals_word(word: &str) -> bool`: A word that zsh may rewrite with a non-default setting: a leading "=", "==" or ":=".
+- `fn hop_starts_with_dash(value: &str) -> bool`: Whether a ProxyJump or -J value starts the login or the host of a later hop with "-", which ssh would read as an option.
+- `struct Jump`: One jump: its options (flags and values, in order) and its server.
+- `fn parse_jump(words: &[String]) -> Result<Jump, String>`: Checks the words of one jump.
+
+### `allowlist`
+
+src/allowlist.js: the rules that allow a call.
+
+- `enum Allow`: The allow list of a target: everything, or the calls that a rule matches.
+- `fn Allow::read(value: &Value) -> Result<Allow, String>`: The list of a target as JSON holds it.
+- `struct Refused`: A refused call.
+- `enum Decision`: The answer to a call, with a trace when it was made while marking is on (`marked`).
+- `fn Decision::is_allowed(&self) -> bool`: Whether the decision allows the call.
+- `fn Decision::trace(&self) -> Option<&Trace>`: The trace, while the rule tester marks.
+- `fn Decision::to_json(&self) -> Value`: The form of the JavaScript, with its keys in the same order.
+- `struct RuleDetail`: The arguments that the stars and the `...` of a rule matched, or that a regex rule matched.
+- `fn match_rule_detail(args: &[String], rule: &str) -> Option<RuleDetail>`: None when the rule does not match the arguments.
+- `fn match_rule(args: &[String], rule: &str) -> bool`: Whether the words match the rule.
+- `fn count_rules(rules: Option<usize>) -> String`: The count of rules for the UP line of a target, None for "any".
+- `fn describe_allow(allow: &Allow) -> String`: The rules as the agent notes show them.
+- `fn decide(args: &[String], allow: &Allow) -> Decision`: The decision of the first rule that matches.
+- `fn decide_with(args: &[String], allow: &Allow, matches: impl Fn(&[String], &str) -> bool) -> Decision`: `decide` for a kind whose words need a matching of their own.
+- `fn decide_named(args: &[String], allow: &Allow, check: impl Fn(&[String], &[bool], Option<&str>) -> Option<Refusal>) -> Decision`: `decide_named_with` with the naming of this module, which most kinds use.
+- `fn decide_named_with(args: &[String], allow: &Allow, check: impl Fn(&[String], &[bool], Option<&str>) -> Option<Refusal>, matches: impl Fn(&[String], &str, usize) -> Option<Vec<bool>>) -> Decision`: `decide` for a kind whose built-in checks know which arguments a rule names.
+- `struct AllowError`: A refusal of a reader.
+- `fn AllowError::new(message: impl Into<String>, short: impl Into<String>) -> AllowError`: An error with its message and short text.
+- `fn AllowError::at(self, at: usize) -> AllowError`: The same error with the place of the refused character.
+- `struct Refusal`: A refusal of a check.
+- `fn Refusal::new(reason: impl Into<String>, short: impl Into<String>) -> Refusal`: A refusal of a check, with its reason and short text.
+- `fn Refusal::needs(self, needs: impl Into<String>) -> Refusal`: The same refusal with what it needs.
+- `fn rule_tokens(rule: &str) -> Vec<String>`: The words of a rule, split at white space.
+- `fn is_regex_rule(rule: &str) -> bool`: Whether the rule is a `regex(...)` rule.
+- `fn regex_source(rule: &str) -> &str`: The pattern of a regex rule.
+- `fn validate_rule(rule: &str) -> Result<(), String>`: Whether the text can be a rule, else why not.
+- `struct WordMatch`: What a word rule matched: the arguments of its stars and of its `...`, and the indexes of the arguments that a literal word, or `\*`, matched.
+- `fn match_words(args: &[String], tokens: &[String]) -> Option<WordMatch>`: A word rule already split into its words, for a kind that splits its rules its own way (SQL).
+- `fn rule_sample(rule: &str, sample: &str) -> Option<Vec<String>>`: A word rule as the simplest command it allows: literals as written, `\*` as `*`, each `*` as `sample`, `...` left out.
+- `fn is_safe_token(word: &str) -> bool`: Whether the word is not empty and holds plain characters only.
+- `fn not_text() -> AllowError`: The refusal of a command that is no text.
+- `fn tokenize_ssh_command(command: &str) -> Result<Vec<String>, AllowError>`: The words of a command that holds plain words only and does not start with `-`.
+- `fn split_command(command: &str) -> Result<Vec<String>, AllowError>`: The words of a command as `tokenize_ssh_command` cuts them, with a control character refused anywhere, and without its checks of plain words.
+- `fn plain_words_refusal(words: &[String], named: &[bool]) -> Option<Refusal>`: The checks of `tokenize_ssh_command` after the split, in its order, for the words that are not named: each word made only of plain characters, then a first word that does not start with `-`.
+- `fn check_raw_ssh_command(command: &str) -> Result<(), AllowError>`: Checks a command that goes to a shell as it is: not too long, not empty, no control character, no `-` at its start.
+- `enum Mark`: A place that a decision stands on, in UTF-16 units.
+- `struct Trace`: What decided.
+- `fn Trace::new(by: &'static str, at: Option<usize>, marks: Vec<Mark>) -> Trace`: A trace of a decision.
+- `fn Trace::to_json(&self) -> Value`: The form of the JavaScript, for the page and the recorded answers.
+- `fn Mark::to_json(&self) -> Value`: The mark as the JavaScript writes it.
+- `fn marked<T>(work: impl FnOnce() -> T) -> T`: Runs work, which decides, with marking on: each decision made in it gets a trace.
+- `fn trace_when_marking(make: impl FnOnce() -> Trace) -> Option<Trace>`: The trace that `make` gives, while marking is on.
+- `fn with_at(refusal: Refusal, at: Vec<usize>, character: Option<usize>) -> Refusal`: A refusal of a check with the indexes of the words it refuses, and the place of the refused character in the first of them, while marking is on; else the refusal itself.
+- `fn reader_trace(error: &AllowError) -> Trace`: The trace of a refusal of a reader: the place of the character it refuses, when the error has one.
+- `fn word_marks(words: &[String], named: &[bool], role: &'static str) -> Vec<Mark>`: The marks of the words of a rule that decided: a word that it names gets `role`, every other word `wild`.
+- `fn refusal_trace(words: &[String], refusal: &Refusal, at: Option<usize>) -> Trace`: The trace of a refusal of a check on the words, made under the rule at index `at`.
+- `fn match_named(args: &[String], rule: &str, way: usize) -> Option<Vector>`: None when the rule does not match the arguments, or has no such way of naming them; else for each argument whether way number `way` names it.
+- `fn group_places(source: &str, text: &str) -> Option<Vec<Option<(usize, usize)>>>`: The places [start, end) of the groups of a match of the pattern, from start to end, on the text; None for a group that took no part.
+- `fn written_in_pattern(word: &str, source: &str) -> bool`: Whether the pattern holds the word as a whole word, by its text alone: see `word_places`.
+- `fn named_in_pattern(word: &str, source: &str) -> Option<bool>`: Whether the pattern has a place that spells the word standing alone, as the naming reads it, in one of its alternatives outside every group.
+- `fn naming_readings() -> usize`: How many readings this thread has made: for the tests, which count them.
+- `fn rule_warning(rule: &str) -> Option<&'static str>`: The warning of a regex rule that can be very slow.
+- `fn allow_warnings(allow: &super::Allow) -> Vec<String>`: The warnings of start and check for the allow rules.
+- `fn field_warnings(allow: &super::Allow, mut decide_sample: impl FnMut(&[String], &str, usize) -> Decision) -> Vec<String>`: The warnings of the word rules that a field of the target stops.
+- `fn run_ways(source: &str, text: &str) -> f64`: An upper bound of the work of a backtracking run of the pattern on the text, from start to end, in ways: each way a read of the pattern and the text.
+- `const LOOKAROUNDS: [&str; 4]`: What opens a look-around.
+
+### `block`
+
+src/block.js: the block list of a target.
+
+- `fn read_block(value: Option<&Value>) -> Result<Vec<String>, String>`: The block list of a target as JSON holds it: none for a target without one.
+- `fn block_refusal(args: &[String], block: &[String]) -> Option<Decision>`: `block_refusal_with` for most kinds, whose words a rule matches as they are.
+- `fn block_refusal_with(args: &[String], block: &[String], matches: impl Fn(&[String], &str) -> bool, named: impl Fn(&[String], &str) -> Option<Vec<bool>>) -> Option<Decision>`: None, or the refusal of the first rule of the block list that matches `args`, the very words that the kind matches a regex rule on.
+- `fn describe_block(block: &[String]) -> String`: The block rules, for the line of the agent notes.
+- `fn rule_covers(block: &[String], allow: &[String]) -> bool`: Whether the word rule of the block tokens matches every command that the word rule of the allow tokens matches.
+- `fn negative_look(rule: &str) -> bool`: Whether a rule is a regex rule that writes a negative look-around, `(?!` or `(?<!`, anywhere, also escaped.
+- `fn block_warnings(allow: &Allow, block: &[String]) -> Vec<String>`: `block_warnings_with` for the kinds whose rules are split at white space.
+- `fn block_warnings_with(allow: &Allow, block: &[String], tokens_of: impl Fn(&str) -> Option<Vec<String>>) -> Vec<String>`: The warnings of start and check: the slow block rules, then the allow rules that a block rule makes dead.
+
+### `spans`
+
+src/spans.js: the places in a call, as the log keeps it, that made its decision, in UTF-16 units of the logged text, for a highlight worked out when a line is shown.
+
+- `const MAX_SPANS: usize`: The most spans of one decision.
+- `const SPAN_ROLES: [&str; 5]`: The roles of a span.
+- `struct WordPlace`: A word: where it starts in the logged text, its length, and how many of its units the logged text keeps as they are.
+- `struct Places`: The logged text of a call with the places of its words.
+- `fn command_places(command: &str) -> Places`: The words of a command of ssh, local and command: the runs of characters other than space and tab.
+- `fn args_places(args: &[String]) -> Places`: The arguments of a kubernetes call: the first 50, each clipped, joined by single spaces; one after the 50th keeps nothing.
+- `fn request_places(method: &str, path: &str, has_body: bool, text: &str) -> Places`: The words of an http request (the method, each segment of the path with its `/`, then `+body`) in `text`, the request as the log shows it: the method clipped to 20, the path as written clipped to 512, the query, then ` +body`.
+- `fn statement_places(text: &str, words: &[(usize, usize)]) -> Places`: The words of a SQL statement, which the log keeps whole.
+- `struct Span`: A place in the logged text to highlight; `group` is the number of the group for the role `group`.
+- `fn Span::to_json(&self) -> Value`: The span as the JavaScript writes it.
+- `fn spans_of(word_places: impl FnOnce() -> Option<Places>, trace: Option<&Trace>) -> Vec<Span>`: The spans of a call in its logged text, from the trace of its decision: each mark in the logged text, sorted, one span for marks of one role (not `group`) with only spaces and tabs between them, the same span once, at most MAX_SPANS.
+
+### `block_words`
+
+src/kinds/command/block-words.js: the warnings of a block rule that surely never matches a command of the command and kafka kinds.
+
+- `fn rule_words(rule: &str) -> Vec<&str>`: The words of a word rule.
+- `fn never_blocks_text(rule: &str) -> Option<String>`: The text of the warning for a block rule that surely never matches, whatever the kind, or None: a regex rule that writes what no command holds, or a word rule with a control character, since a command with one is refused before the block list.
+
+### `time`
+
+- `struct Broken`: The parts of a moment, the month from 1.
+- `fn now_ms() -> i64`: Now, in milliseconds since 1970.
+- `fn utc(ms: i64) -> Broken`: The moment in UTC.
+- `fn local(ms: i64) -> Broken`: The moment in the time zone of this process (`TZ`).
+- `fn iso_string(ms: i64) -> String`: `new Date(ms).toISOString()`.
+- `fn date_ms(value: &serde_json::Value) -> Option<i64>`: `new Date(value).getTime()` for what a log holds: a number, a bool, null, or a text in the ISO 8601 form.
+- `fn days_since_1970(year: i64, month: i64, day: i64) -> i64`: The days from 1 January 1970 to a day of the Gregorian calendar.
+
+### `audit`
+
+- `const MAX_LOG_BYTES: u64`: A log over this size is rotated.
+- `const ROTATED_KEEP: usize`: How many rotated files are kept.
+- `const DEFAULT_WIDTH: u64`: The width of a line when the one given is none.
+- `const PORT_KIND: &str`: The kind column of the lines of a port of the owner, which is no kind.
+- `const PORT_OPEN_EVENT: &str`: The entries of `ksproxy portforward`.
+- `const PORT_CLOSE_EVENT: &str`: The entry of a closed port.
+- `fn clip_entry(entry: &Object) -> Object`: The entry with its long texts cut to the limits of the log.
+- `fn append_audit(file: &str, entry: &Object) -> Result<(), String>`: Writes one line of the log, mode 0600, with `ts` now when the entry has none.
+- `fn rotated_logs(dir: &str) -> Vec<String>`: The rotated files of the folder, the newest first.
+- `fn move_to_rotated(file: &str, dir: &str, when: i64) -> Result<String, String>`: Renames the file to a rotated name of the time `when` (milliseconds), with -2, -3 when the name is taken.
+- `fn prune_rotated(dir: &str)`: Removes the rotated files but the newest five.
+- `fn rotate_audit(file: &str, max_bytes: u64, now: i64, after_rename: impl FnOnce(&str)) -> Option<String>`: Rotates a log over `max_bytes` and prunes; the new path, or None when nothing was moved.
+- `fn adopt_old_logs(session_dir: &str, file: &str)`: Moves the logs that an earlier version kept in the session folder to the log folder.
+- `fn read_audit_entries(file: &str) -> Vec<(Object, String)>`: The entries of a log that are JSON objects, each with its line.
+- `fn clock(ts: Option<&Value>) -> String`: HH:MM:SS of a `ts` in local time, or dashes.
+- `fn format_duration(ms: &Value) -> String`: How long a call took, as a log line writes it; empty for what is no time.
+- `struct StreamOptions`: How a log line is printed on a stream.
+- `fn log_options_for(is_tty: bool, columns: Option<u64>, env: &Env) -> StreamOptions`: `columns`: of a terminal; None for a stream that is no terminal.
+- `fn status_color(status: &str) -> Option<&'static str>`: The colour of a status word, or None.
+- `type RuleText<'a> = dyn Fn(&str, &Value, &Value, &str) -> Option<String> + 'a`: The text of the rule `rule_at` of a target from the rules history, or None.
+- `fn rule_shown(kinds: &Kinds, entry: &Object, rule_text: Option<&RuleText>) -> Option<String>`: The rule of a call as a reader shows it, or None.
+- `fn http_status_of(entry: &Object) -> Option<u64>`: The status code of the web answer of a call entry, a whole number from 100 to 599.
+- `fn up_text(entry: &Object) -> String`: The text of an UP entry that has its count: the description of the target and the count.
+- `fn plain_ascii(text: &str) -> String`: The text with each space and each sign outside plain ASCII written as `\uXXXX`.
+- `struct FieldOptions<'a>`: What `log_fields` is asked for.
+- `struct Fields`: The cleaned text of every field of a log line.
+- `fn Fields::to_object(&self) -> Object`: The fields as the JavaScript writes them.
+- `fn log_fields(kinds: &Kinds, entry: &Object, options: FieldOptions) -> Option<Fields>`: The fields of the line of an entry, or None for an event that has no line.

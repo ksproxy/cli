@@ -39,3 +39,13 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
   - Counted on 51 million pairs of a pattern and a text: 18 too slow in Rust only, 155 in Node only. None of the 18 is a pattern of a recorded rule. Example: `(?:(^(?:|\1)){7}){7}` on `bb`.
   - With 100 ms in Rust too, 11 pairs of the recorded rules would be too slow in Rust only. Example: `GET .*.*.*.*.*.*.*.*.*.*.*.*x` on `GET /logs /_search`.
 - **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26. The engine here misses none: 0 wrong answers against Node.js 26 in 12 million pairs with single characters, classes and escapes, half of them in such a group, and in 1.6 million pairs with random patterns; and each UTF-16 unit against each other one. So `caseGroupProblem` and `withCaseGroups` are not ported, and the 40 recorded answers of `caseGroupProblem` are not checked.
+- **A match may take 400 ms,** in Node 100 ms, since this engine needs more time for a heavy pattern. The texts `took longer than 400 ms` say so. A pattern that is too slow in one of the two and not in the other is decided otherwise: an allow rule that is too slow matches nothing, a block rule that is too slow blocks. Example: 28 times `(?:-w1|[^a]+)` in a row on a command that it does not match.
+- **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26.
+
+## An address that Node cannot read, in the check for secrets
+
+A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text with a user part that `new URL` refuses for another reason counts as a secret in Rust and not in Node: a plain header with such a value is refused, or a description gets a warning.
+
+## A `ts` of the log that is not in ISO form
+
+`Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.

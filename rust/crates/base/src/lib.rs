@@ -17,6 +17,7 @@ pub mod file_roots;
 pub mod http;
 pub mod js;
 pub mod json_place;
+pub mod jumps;
 pub mod local_folder;
 pub mod login_texts;
 pub mod mcp_names;
@@ -30,11 +31,14 @@ pub mod server_change;
 pub mod session;
 pub mod shared;
 pub mod spans;
+/// For tests only, as `answers`.
+#[cfg(any(test, feature = "answers"))]
 pub mod stand_ins;
 pub mod started;
 pub mod store_file;
 pub mod string_target;
 pub mod text;
+pub mod time;
 pub mod traits;
 pub mod trust;
 
