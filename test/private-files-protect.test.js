@@ -71,7 +71,7 @@ test('a command target refuses a word into the state folder unless a rule writes
     const got = kindByKey('command').decide(target, word, w.env);
     assert.deepEqual([got.allowed, got.short], [false, 'ksproxy files'], word);
   }
-  for (const word of [path.join(w.proj, 'plain.txt'), '/', 'plain.txt', 'a=b', '../nothing-of-ksproxy/x/y/z/../../../../..']) {
+  for (const word of [path.join(w.proj, 'plain.txt'), '/', 'plain.txt', 'a=b', '../../../../../../../../../../etc/hostname']) {
     assert.equal(kindByKey('command').decide(target, word, w.env).short === 'ksproxy files', false, word);
   }
   const written = one('command', { name: 'c', program: 'cat', allow: [w.key] });
