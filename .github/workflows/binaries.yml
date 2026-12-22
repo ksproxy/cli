@@ -52,6 +52,7 @@ jobs:
           test -f unpacked/LICENSE
           test -f unpacked/LICENSE-node
           node scripts/test-binary.mjs unpacked/ksproxy
+          node scripts/test-install.mjs dist
       - name: Try install.sh against a made-up release
         run: node --import ./test/guard.js --test test/install-script.test.js
       - name: Keep the packed file

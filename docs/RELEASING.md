@@ -105,6 +105,7 @@ Builds the program file of each platform and tries it (`scripts/build-binary.mjs
 - Node inside the file is the version that `scripts/build-binary.mjs` names (26.15.1), downloaded from nodejs.org and checked against its `SHASUMS256.txt`. The runner's Node 24 only runs the scripts.
 - `npm ci --ignore-scripts` installs `esbuild` at the version and hash of `package-lock.json`. Its install script is not needed.
 - `test/install-script.test.js` runs `site/install.sh` against a made-up release on each runner too, as `ci.yml` runs it on Linux only and macOS has another `sh`, `tar` and `shasum`.
+- `scripts/test-install.mjs` then installs the built `.tar.gz` with `site/install.sh`, with a stand-in `curl` for the release, and runs the installed `ksproxy --version`.
 - The file is tried as it is packed: the `.tar.gz` is unpacked, and `ksproxy` in it runs with a `PATH` without `node`, in a made-up home, with a made-up ssh target whose `ssh` is `test/fixtures/fake-ssh.js`. So no real `sshd` is tried.
 - Node's documents say a program file on macOS x64 (Intel) is not supported. It is built and tried there all the same.
 - macOS: the file is signed ad hoc (`codesign --sign -`), as macOS runs no program without a signature. It is not notarized: that needs a paid account of Apple. A file that a browser downloaded is therefore stopped by macOS; one that `curl` downloaded is not.
@@ -124,6 +125,7 @@ Builds the program file of each platform and tries it (`scripts/build-binary.mjs
 ### pages.yml
 
 - Triggers on push to `main` that touches `site/**` or the workflow itself, and by hand with `workflow_dispatch`.
+- Before the deploy it runs `test/install-script.test.js`: the site serves `install.sh`, and `ci.yml` does not run for a change under `site/` alone.
 - Permissions are `pages: write` and `id-token: write` (both required by `deploy-pages`) plus `contents: read`.
 - The concurrency group `pages` does not cancel a deployment in progress, so a half-finished deploy is never interrupted.
 - The `github-pages` environment carries the deployed URL, shown on the workflow run.

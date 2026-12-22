@@ -1,6 +1,7 @@
 import './guard.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import {
   ARCHIVE_FILES, NODE_VERSION, TARGETS, checkedSum, nodeArchive, ownerFlags, seaConfig, targetOf,
 } from '../scripts/build-binary.mjs';
 import { pageFiles } from '../src/web/page-process.js';
+import { tempDir } from './temp.js';
 
 // The pure parts of scripts/build-binary.mjs, which makes the program file of a release. The build itself downloads Node
 // and runs on the runners of .github/workflows/binaries.yml, which then try the file with scripts/test-binary.mjs.
@@ -78,4 +80,27 @@ test('each archive holds ksproxy, our LICENSE and the licence of Node as LICENSE
   assert.deepEqual(ARCHIVE_FILES, ['ksproxy', 'LICENSE', 'LICENSE-node']);
   const workflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'binaries.yml'), 'utf8');
   for (const name of ARCHIVE_FILES.slice(1)) assert.ok(workflow.includes(`test -f unpacked/${name}\n`), name);
+});
+
+test('the built archive is installed by site/install.sh, and the installed ksproxy says the version', () => {
+  const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+  const run = (said) => {
+    const dist = tempDir('ksp-dist-');
+    const stage = tempDir('ksp-stage-');
+    fs.writeFileSync(path.join(stage, 'ksproxy'), `#!/bin/sh\necho ${said}\n`, { mode: 0o755 });
+    execFileSync('tar', ['-czf', path.join(dist, `ksproxy-${targetOf()}.tar.gz`), '-C', stage, 'ksproxy']);
+    return spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'test-install.mjs'), dist], { encoding: 'utf8' });
+  };
+  const good = run(version);
+  assert.equal(good.status, 0, good.stderr);
+  assert.match(good.stdout, /ok: install\.sh installs the built file/);
+  assert.notEqual(run('0.0.0').status, 0);
+});
+
+test('install.sh is tried with the built file on each runner, and before the site that serves it is deployed', () => {
+  const binaries = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'binaries.yml'), 'utf8');
+  assert.match(binaries, /node scripts\/test-binary\.mjs unpacked\/ksproxy\n\s+node scripts\/test-install\.mjs dist\n/);
+  const pages = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'pages.yml'), 'utf8');
+  assert.match(pages, /node --import \.\/test\/guard\.js --test test\/install-script\.test\.js[\s\S]*actions\/deploy-pages@/);
+  assert.ok(!/^\s*#|\s#\s/m.test(pages), 'a comment');
 });
