@@ -63,3 +63,8 @@ A value such as `postgres://user:pass@db1/x` looks like a secret because it has 
 ## A `file:` URL in a word of a command
 
 The check of what a word reaches reads a `file:` URL without the package `url`: as it is written, and with tabs and newlines dropped and `\` taken as `/`. Another change that a URL parser makes to a path is not made. Example: a host in the URL that Node refuses is skipped here, so its path is checked where Node checks only what is written.
+
+## The kind `local` and a broken session
+
+- A local target of the session with no `cwd`, an empty one or one that is no text allows no call, also none without an argument: `this target's folder is not acceptable`. Node takes the folder that it runs in for an empty one. Example: allow `uptime`, `cwd` left out. `ksproxy start` never writes such a target.
+- Where Node fails with an error of its own, the call is refused with that text. Example: a block rule that is a number (`a block rule must be a string`).
