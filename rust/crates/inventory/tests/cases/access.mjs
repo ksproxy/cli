@@ -194,9 +194,13 @@ function real() {
   const walked = [];
   const fsModule = { ...fs, lstatSync: (name) => (walked.push(name), fs.lstatSync(name)) };
   const result = outcome(files, { fsModule, uid: process.getuid(), gid: 4242, missing }, 'the inventory');
-  // A path that leads out of the folder and meets only what is above it warns by who owns that: not the same for
-  // every user who runs the test. Such a case is made anew.
-  if (walked.length > 0 && !walked.some((name) => name === root || name.startsWith(`${root}/`))) {
+  // A case that leads out of the folder says something of what is above it, which is not the same on every system and
+  // for every user who runs the test: it is made anew. So is one that warns only by who owns that.
+  const inside = (name) => name === root || name.startsWith(`${root}/`);
+  const target = ([, name, to]) => path.resolve(root, path.dirname(name), to.replace('@R', root));
+  const leaves = !files.every((file) => inside(path.resolve(file))) || !nodes.filter(([type]) => type === 'l').every((node) => inside(target(node)))
+    || !result.problems.every((problem) => inside(problem.path));
+  if (leaves || (walked.length > 0 && !walked.some(inside))) {
     fs.rmSync(root, { recursive: true, force: true });
     return real();
   }

@@ -11,7 +11,6 @@ use ksp_inventory::inventory_access::{
 use serde_json::{Value, json};
 use standin::StandIn;
 use std::io::{BufRead, BufReader};
-#[cfg(target_os = "linux")]
 use std::os::unix::fs::PermissionsExt;
 
 fn lines(default: &str, variable: &str) -> impl Iterator<Item = Value> {
@@ -79,11 +78,9 @@ fn made_up_file_systems_are_judged_as_node_judges_them() {
     assert!(count >= 3000, "{count}");
 }
 
-// Recorded below /tmp of Linux: a link can lead out of the folder, to what is above it, which another system has not.
-#[cfg(target_os = "linux")]
 #[test]
 fn folders_and_links_of_this_machine_are_judged_as_node_judges_them() {
-    // As deep below the temporary folder as the folders of the recording: a link can lead out of one.
+    // No case leads out of its folder (cases/access.mjs), so where the temporary folder is plays no part.
     let temp = std::fs::canonicalize(std::env::temp_dir()).expect("the temporary folder");
     let mut count = 0;
     for line in lines("access_real.jsonl.gz", "KSP_RANDOM_REAL") {

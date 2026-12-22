@@ -367,4 +367,4 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | The rules that each kind has for its own entry, `ports`, `secrets`, `secretFiles` | the tests of the kinds; here the stand-ins give back what the kinds of Node answered: the node rust-node-kinds |
 | The runs of start, doctor, check, init, portforward and the web page | the node rust-node-app |
 | Reviewers and the targets with an address | waits for the package `url`: until then `validate_inventory` refuses such a file, and `every_credential` returns an error, on which no credential command may run (the part secrets) |
-| macOS | a `rust-mac-*` run, once rust-trunk has it |
+| macOS | the `rust-mac-*` runs, which the main session starts |
