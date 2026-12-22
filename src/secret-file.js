@@ -179,30 +179,82 @@ export async function checkKubeconfig({
   return problem === null ? null : `${name}: ${problem}`;
 }
 
-// Whether a word of a command is a path into the root state folder of ksproxy, where the private files of keys and
-// kubeconfigs stand while they are open. The word and each part of it after "=", "@", ":" or "," is looked at, and for a
-// "file:" word the decoded text too: an absolute path, or one with a ".." part, from the folder from that the program
-// runs in; with relative true every other part as well. As written and with links resolved. With parents true a folder
-// that holds the state folder counts too, since a program may read a whole folder.
-export function reachesState(word, {
+// Folders whose files are those of one process or of the machine, not of this user's folders: a path through them
+// names another file in each program that opens it.
+const SYSTEM_ROOTS = ['/proc', '/dev/fd', '/sys'];
+const inSystem = (file) => SYSTEM_ROOTS.some((root) => file === root || file.startsWith(`${root}/`));
+// The most links followed in one path.
+const MAX_HOPS = 40;
+
+// Walks part from the folder from one name at a time, each link followed before the names after it, so that ".." is
+// that of the folder the link leads to. A name that does not exist is kept as written. { system: true } once the walk
+// stands in a folder of SYSTEM_ROOTS, else { real }.
+function walk(from, part) {
+  const pending = (path.isAbsolute(part) ? part : `${from}/${part}`).split('/').reverse();
+  let current = '/';
+  let hops = 0;
+  while (pending.length > 0) {
+    const name = pending.pop();
+    if (name === '' || name === '.') continue;
+    const next = name === '..' ? path.dirname(current) : path.join(current, name);
+    if (inSystem(next)) return { system: true };
+    let link = null;
+    try {
+      if (fs.lstatSync(next).isSymbolicLink()) link = fs.readlinkSync(next);
+    } catch {
+      // Not there: the name as written.
+    }
+    if (link === null || hops === MAX_HOPS) {
+      current = next;
+      continue;
+    }
+    hops += 1;
+    if (path.isAbsolute(link)) current = '/';
+    pending.push(...link.split('/').reverse());
+  }
+  return { real: current };
+}
+
+// The paths of each "file:" URL that starts somewhere in word, without its host, decoded: as a URL parser gives it, and
+// as written, since a parser reads ".." as text.
+function urlPaths(word) {
+  const decoded = (text) => {
+    try {
+      return decodeURIComponent(text);
+    } catch {
+      return text;
+    }
+  };
+  return [...word.matchAll(/file:/gi)].flatMap(({ index }) => {
+    const url = word.slice(index);
+    const written = url.slice('file:'.length).replace(/^\/\/[^/]*/, '').replace(/[?#].*$/s, '');
+    const parsed = URL.canParse(url) ? [new URL(url).pathname] : [];
+    return [...parsed, written].map(decoded);
+  });
+}
+
+// What a word of a command reaches that no word may, unless a rule writes it: 'system', a path in SYSTEM_ROOTS; 'state',
+// a path into the root state folder of ksproxy, where the private files of keys and kubeconfigs stand while they are
+// open; else null. The word, each part of it after "=", "@", ":" or ",", and the path of each file: URL in it are looked
+// at: an absolute path, or one with a ".." part, from the folder from that the program runs in; with relative true every
+// other part as well. As written and as walk follows it. With parents true a folder that holds the state folder counts
+// as 'state' too, since a program may read a whole folder.
+export function offLimits(word, {
   from, env, relative = false, parents = false,
 }) {
   const root = rootStateDir(env);
   const state = [root, realish(root)].filter(Boolean);
-  const texts = [word];
-  if (/^file:/i.test(word)) {
-    try {
-      texts.push(decodeURIComponent(word));
-    } catch {
-      // Not encoded: the word as it is.
-    }
+  let found = null;
+  for (const part of [...word.split(/[=@:,]/), ...urlPaths(word)]) {
+    if (part === '' || (!relative && !path.isAbsolute(part) && !part.split('/').includes('..'))) continue;
+    const written = path.resolve(from, part);
+    const walked = walk(from, part);
+    if (walked.system || inSystem(written)) return 'system';
+    const spellings = [written, realish(written), walked.real];
+    if (spellings.some((spelling) => spelling !== null
+      && state.some((dir) => isInside(spelling, dir) || (parents && isInside(dir, spelling))))) found = 'state';
   }
-  return texts.flatMap((text) => text.split(/[=@:,]/)).some((part) => {
-    if (part === '' || (!relative && !path.isAbsolute(part) && !part.split('/').includes('..'))) return false;
-    const resolved = path.resolve(from, part);
-    return [resolved, realish(resolved)].some((spelling) => spelling !== null
-      && state.some((dir) => isInside(spelling, dir) || (parents && isInside(dir, spelling))));
-  });
+  return found;
 }
 
 // The private files of one folder dir, the session folder of a project. name is what a text calls the secret, such as

@@ -14,7 +14,7 @@ import { blockWarnings } from '../../block.js';
 import { commandLine, pidGone, processStartTime } from '../../session.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
 import { savedPasswordLogin } from '../ssh/password-login.js';
-import { reachesState } from '../../secret-file.js';
+import { offLimits } from '../../secret-file.js';
 import { fileRootsRefusal } from '../engines/file-roots.js';
 
 // The verbs that work on no resource, so that a secret word after them reads no secret.
@@ -1115,10 +1115,15 @@ export function hardRefusalDetail(args, manifestRoots, {
     i += result.consumed;
   }
   // Whatever the verb and the flag, such as --from-env-file or --cert: a word that no rule names is never a path into
-  // ksproxy's own state folder, also not a relative one from the folder that kubectl runs in.
-  const state = args.slice(0, tested).findIndex((arg, i) => !isNamed(i) && reachesState(arg, { from: process.cwd(), env, relative: true }));
-  if (state !== -1) {
-    return withAt({ reason: `"${args[state]}" is a path into ksproxy's own files, which are off limits: no rule of this cluster writes it`, short: 'ksproxy files' }, [state]);
+  // ksproxy's own state folder or into /proc, /dev/fd or /sys, also not a relative one from the folder kubectl runs in.
+  for (const [i, arg] of args.slice(0, tested).entries()) {
+    const reached = isNamed(i) ? null : offLimits(arg, { from: process.cwd(), env, relative: true });
+    if (reached === 'system') {
+      return withAt({ reason: `"${arg}" has a part in /proc, /dev/fd or /sys, which is refused: no rule of this cluster writes it`, short: 'system path' }, [i]);
+    }
+    if (reached === 'state') {
+      return withAt({ reason: `"${arg}" is a path into ksproxy's own files, which are off limits: no rule of this cluster writes it`, short: 'ksproxy files' }, [i]);
+    }
   }
   return localPathRefusal(args, isNamed, dash) ?? (verb === 'kustomize' ? kustomizeRefusal(args, isNamed, dash, rule) : null);
 }

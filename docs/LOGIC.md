@@ -6290,7 +6290,7 @@ The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`, with `argsRef
 
 The gate takes `named` in its options: one boolean per argument, true when the rule that `decideNamed` of `src/allowlist.js` tries writes that argument (`matchNamed`). Nothing is named by default, and then the gate decides as before this option, with new texts. A named argument passes the built-in lists. `CLOSED_FLAGS` (`--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s`, `--proxy-url`), the verb `config`, the shape of the arguments, the verb first and the path checks of `manifestRoots` and `fileRoots` hold for every argument. `NOT_NAMED` is the end of a text that a rule could open: no rule of this target names it. The verb `config` is refused with the short reason `verb "config" unavailable`, and a word of `CLOSED_FLAGS` with `flag NAME unavailable`, as before. `ADDRESS_FLAGS` (`--server`, `-s`, `--proxy-url`) are the closed flags that choose where the call goes, which ksproxy decides for the target: their text says so, and the other closed flags are set by ksproxy. A refusal that no rule can lift (a verb that is not first, `config`, a word of `CLOSED_FLAGS`, a combined word that may hold `-f`, a `--` right after a flag) also holds `never: true`, which `ruleWarnings` of `src/kinds/kubernetes/index.js` reads; `decideNamed` drops it. For a verb outside `VERBS`, `EVERY_VERB_FLAGS` (`-n`, `--namespace`) are the only flags that pass without a rule naming them, and `CONTAINER_VERBS` (`exec`, `run`, `debug`) are the verbs whose words after `--` are a command for a container. `PATH_LIKE` is a word that starts with a slash, a dot or a tilde, or holds a scheme and two slashes.
 
-`hardRefusalDetail` refuses, for every verb, a word before the command of a container that no rule names and that `reachesState` finds in the state folder of ksproxy, relative words from the folder that kubectl runs in too (short: `ksproxy files`).
+`hardRefusalDetail` refuses, for every verb, a word before the command of a container that no rule names and that `offLimits` finds in the state folder of ksproxy (short: `ksproxy files`) or with a part in `/proc`, `/dev/fd` or `/sys` (short: `system path`), relative words from the folder that kubectl runs in too.
 
 ### hardRefusalDetail, in order
 
@@ -10043,16 +10043,18 @@ flowchart TD
     Q3 -->|"yes"| Q5["lookup of the reference: its error as it is,<br/>stopped once the signal fired, else place"]
 ```
 
-`reachesState` is for the gates of `command` and `kubernetes`: whether a word, or a part of it after `=`, `@`, `:` or `,` (and the decoded text of a `file:` word), is a path into the state folder, as written or with links resolved.
+`offLimits` is for the gates of `command` and `kubernetes`: what a word, a part of it after `=`, `@`, `:` or `,`, or the path of a `file:` URL in it (`urlPaths`: as a URL parser gives it and as written, without the host) reaches. `system`: a path through `/proc`, `/dev/fd` or `/sys` (`inSystem`). `state`: a path into the state folder. `walk` follows a path one name at a time, each link before the names after it, so `..` is that of the folder the link leads to.
 
 ```mermaid
 flowchart TD
-    S1["reachesState of a word, from a folder"] --> S2["each part of it, decoded too for file:"]
+    S1["offLimits of a word, from a folder"] --> S2["each part of it, and each path of urlPaths"]
     S2 --> S3{"absolute, with two dots, or relative asked for?"}
-    S3 -->|"no"| S4["not a path into the state folder"]
-    S3 -->|"yes"| S5{"resolved or its real path inside the state folder,<br/>or with parents, holding it?"}
-    S5 -->|"yes"| S6["true"]
-    S5 -->|"no"| S4
+    S3 -->|"no"| S4["the next part"]
+    S3 -->|"yes"| S5{"walk or the path as written in /proc, /dev/fd or /sys?"}
+    S5 -->|"yes"| S6["system"]
+    S5 -->|"no"| S7{"as written, resolved or walked inside the state folder,<br/>or with parents, holding it?"}
+    S7 -->|"yes"| S8["state, once no part is system"]
+    S7 -->|"no"| S4
 ```
 
 `labelOf` names the secret of a reference in a text: its variable or secret, else the reference itself.
@@ -14990,7 +14992,7 @@ flowchart TD
     D5 --> D6["OK: the decision. A refusal of check is fixed, never reviewed"]
 ```
 
-`stateRefusal` runs with the other checks of the words: a word that no rule writes out and that `reachesState` finds in the state folder, or as a folder that holds it, is refused (`src/secret-file.js`). The words are read from the empty folder that the program runs in, so only an absolute path or one with `..` counts.
+`stateRefusal` runs with the other checks of the words: a word that no rule writes out is refused when `offLimits` (`src/secret-file.js`) finds it in the state folder or as a folder that holds it (`ksproxy files`), or with a part in `/proc`, `/dev/fd` or `/sys` (`system path`). The words are read from the empty folder that the program runs in, so only an absolute path or one with `..` counts.
 
 ### matchNamedFlags, repeatedRefusal and withArgv
 
@@ -15094,6 +15096,7 @@ flowchart TD
 | --- | --- |
 | `repeats a fixed option` | `repeatedRefusal`: a word that no rule names starts with `-` and equals one of the target's fixed arguments |
 | `ksproxy files` | `stateRefusal`: a word that no rule writes is a path into the state folder of ksproxy, where the private files of keys and kubeconfigs stand |
+| `system path` | `stateRefusal`: a word that no rule writes has a part in `/proc`, `/dev/fd` or `/sys` |
 
 ## src/kinds/engines/doctor.js
 
@@ -16197,7 +16200,7 @@ flowchart TD
     K4 -->|"a path"| K6["the programs, the target with that path, privatePaths"]
 ```
 
-`propertySecrets` gives the password values of a client file: the values of the properties whose name holds password, secret or token, and each quoted password of a JAAS line. `filePasswords` reads them from the file, whatever its source, at each call (`hiddenNow`) and for `doctor`, and they are hidden alone too.
+`properties` reads a .properties text as Java does (comment lines, separators `=`, `:` or blanks, lines that `continued` joins, escapes that `unescaped` reads). `propertySecrets` gives the password values of a client file, each as written and with its escapes read: the values of the properties whose name holds password, secret or token, and each quoted password of a JAAS line. `filePasswords` reads them from the file, whatever its source, at each call (`hiddenNow`) and for `doctor`, and they are hidden alone too.
 
 ### kafka entries: validate and checkBootstrap
 

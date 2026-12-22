@@ -103,3 +103,43 @@ test('a kubernetes target refuses a path into the state folder for every flag th
   assert.equal(kindByKey('kubernetes').decide(target, ['create', 'configmap', 'x', '--from-env-file', up], w.env).short, 'ksproxy files');
   assert.equal(allowed('kubernetes', target, ['create', 'configmap', 'x', '--from-env-file', path.join(w.proj, 'plain.txt')], w.env), true);
 });
+
+// Spellings that reach the folder only once links are followed one part at a time, and file: URLs with a host.
+const linked = (w) => [
+  `${w.proj}/dirlink/../private/web1.identityFile`,
+  `file://localhost${w.key}`,
+  `file:${w.key}`,
+  `x=file://localhost${w.key}`,
+  `file://localhost${w.proj}/dirlink/../private/web1.identityFile`,
+];
+const SYSTEM = ['/proc', '/proc/meminfo', '/proc/self/root/etc/hostname', '/dev/fd/3', '/dev/stdin', '/sys/class', 'file:///proc/meminfo', 'a=/sys/x', '../../../../../../../../proc/meminfo'];
+
+test('a command target follows links one part at a time, and reads the path of a file: URL', () => {
+  const w = world();
+  const target = one('command', { name: 'c', program: 'cat', allow: ['*'] });
+  for (const word of linked(w)) {
+    const got = kindByKey('command').decide(target, word, w.env);
+    assert.deepEqual([got.allowed, got.short], [false, 'ksproxy files'], word);
+  }
+  for (const word of ['file://localhost/etc/hostname', `${w.proj}/nothing/../plain.txt`, '/dev/null', 'http://web1.example.com/proc/x']) {
+    assert.equal(allowed('command', target, word, w.env), true, word);
+  }
+});
+
+test('a command target refuses a word with a part in /proc, /dev/fd or /sys unless a rule writes it', () => {
+  const w = world();
+  const target = one('command', { name: 'c', program: 'cat', allow: ['*', '/proc/meminfo'] });
+  for (const word of SYSTEM.filter((one) => one !== '/proc/meminfo')) {
+    const got = kindByKey('command').decide(target, word, w.env);
+    assert.deepEqual([got.allowed, got.short], [false, 'system path'], word);
+  }
+  assert.equal(allowed('command', target, '/proc/meminfo', w.env), true);
+});
+
+test('a kubernetes target refuses the same spellings for a word that no rule writes', () => {
+  const w = world();
+  const target = one('kubernetes', { name: 'k', kubeconfig: '/k', proxyPort: 18001, allow: ['create configmap * --from-env-file *'] });
+  const args = (file) => ['create', 'configmap', 'x', '--from-env-file', file];
+  for (const word of [...linked(w), ...SYSTEM]) assert.equal(allowed('kubernetes', target, args(word), w.env), false, word);
+  assert.equal(kindByKey('kubernetes').decide(target, args('/proc/meminfo'), w.env).short, 'system path');
+});

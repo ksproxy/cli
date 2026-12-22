@@ -14,7 +14,7 @@ import { commandPlaces } from '../../spans.js';
 import { REVIEWED, echoForms, jsonBodyForms } from '../shared.js';
 import { isInside, realish } from '../local/folder.js';
 import { WORK_FOLDER, runClient } from '../engines/command.js';
-import { reachesState } from '../../secret-file.js';
+import { offLimits } from '../../secret-file.js';
 import { trimmedForms } from '../engines/http.js';
 import { neverBlocksText, ruleWords } from './block-words.js';
 
@@ -221,13 +221,20 @@ function neverBlocks(target) {
 
 const blockIndex = (warning) => Number(/^block\[(\d+)\]/.exec(warning)[1]);
 
-// The first word that reaches the state folder and that no rule writes out: null or the refusal.
+// The first word that offLimits refuses and that no rule writes out: null or the refusal.
 function stateRefusal(words, named, env) {
   // The folder of its own that the program runs in: a word without ".." names a file of it, which is empty.
   const from = path.join(stateDir(env), WORK_FOLDER, 'call');
-  const at = words.findIndex((word, i) => !named[i] && reachesState(word, { from, env, parents: true }));
-  if (at === -1) return null;
-  return withAt({ reason: `"${words[at]}" is a path into ksproxy's own files, or to a folder that holds them, which are off limits: no rule of this target writes it`, short: 'ksproxy files' }, [at]);
+  for (const [at, word] of words.entries()) {
+    const reached = named[at] ? null : offLimits(word, { from, env, parents: true });
+    if (reached === 'system') {
+      return withAt({ reason: `"${word}" has a part in /proc, /dev/fd or /sys, which is refused: no rule of this target writes it`, short: 'system path' }, [at]);
+    }
+    if (reached === 'state') {
+      return withAt({ reason: `"${word}" is a path into ksproxy's own files, or to a folder that holds them, which are off limits: no rule of this target writes it`, short: 'ksproxy files' }, [at]);
+    }
+  }
+  return null;
 }
 
 function decideCommand(target, input, env = process.env) {
