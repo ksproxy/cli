@@ -78,6 +78,7 @@ How to read the diagrams:
 - [src/select.js](#srcselectjs)
 - [src/session.js](#srcsessionjs)
 - [src/self.js](#srcselfjs)
+- [src/entry.js](#srcentryjs)
 - [src/session-tools.js](#srcsession-toolsjs)
 - [src/kinds/ssh/master.js](#srckindssshmasterjs)
 - [src/kinds/ssh/askpass.js](#srckindssshaskpassjs)
@@ -1401,13 +1402,13 @@ So a stop during a reconnect waits for the steps it has begun (the close of the 
 
 ## bin/ksproxy.js
 
-The executable that npm puts on PATH: it hands the process to `runEntry` of `src/self.js`, which hands the arguments to `runCli`, and exports nothing. In a program file of a release it is the entry of the bundle. Its first line runs Node with `--disable-sigusr1` (through `env -S`), so Node never opens its inspector on `SIGUSR1`, not even in the first milliseconds of the process, before any code of ksproxy runs; a process of the same user could otherwise read the credentials that `ksproxy start` holds, or call past the rules. The MCP config that `start` prints runs node with the same flag, as the agent does not read the first line. Before it loads any other module the bin also adds an empty listener for `SIGUSR1`, a second guard for a run without the flag (`node bin/ksproxy.js`), where a signal after that point no longer opens the inspector. With the flag, a signal that comes before the listener ends the process, which is the default action of the signal. This covers every command, `start` and `mcp` included. The environment of the process stays readable by the same user; see "What is not in scope" in SECURITY.md.
+The executable that npm puts on PATH: it hands the process to `runEntry` of `src/entry.js`, which hands the arguments to `runCli`, and exports nothing. In a program file of a release it is the entry of the bundle. Its first line runs Node with `--disable-sigusr1` (through `env -S`), so Node never opens its inspector on `SIGUSR1`, not even in the first milliseconds of the process, before any code of ksproxy runs; a process of the same user could otherwise read the credentials that `ksproxy start` holds, or call past the rules. The MCP config that `start` prints runs node with the same flag, as the agent does not read the first line. Before it loads any other module the bin also adds an empty listener for `SIGUSR1`, a second guard for a run without the flag (`node bin/ksproxy.js`), where a signal after that point no longer opens the inspector. With the flag, a signal that comes before the listener ends the process, which is the default action of the signal. This covers every command, `start` and `mcp` included. The environment of the process stays readable by the same user; see "What is not in scope" in SECURITY.md.
 
 ```mermaid
 flowchart TD
     BA["the first line: env -S node with disable-sigusr1, the signal never opens the inspector"] --> B0["bin/ksproxy.js with arguments"]
     B0 --> B1["process.on SIGUSR1 with an empty listener, before any import: a second guard, and the signal no longer ends the process"]
-    B1 --> B2["import src/self.js, then runEntry: from npm, runCli with process.argv from its third element"]
+    B1 --> B2["import src/entry.js, then runEntry: from npm, runCli with process.argv from its third element"]
     B2 --> B3["main runs the command: runCli sets process.exitCode to its code, or on a thrown error prints ksproxy: MESSAGE on stderr and sets exit code 1"]
 ```
 
@@ -10578,8 +10579,20 @@ flowchart TD
 
 What differs inside a program file of a release, which is Node's own program with ksproxy bundled into it (`scripts/build-binary.mjs`). `IN_PROGRAM` is `sea.isSea()`. A program file has no script that node could run, so ksproxy starts the program itself, and the variable `KSPROXY_PART` (`PART_VARIABLE`) names the part that the new process is. It is for ksproxy's own processes, not a command for users; from npm it does nothing.
 
-- `ownFile` gives the path of a file of ksproxy, or null inside a program file. Null stands for "the program itself": no script in the MCP config (`src/agent-md.js`), in the `paths` line of the web page (`src/web/state.js`) or in the file `ssh-askpass` (`src/kinds/ssh/askpass.js`).
-- `runEntry` is what `bin/ksproxy.js` runs. Inside a program file `takePart` takes `KSPROXY_PART` out of the environment first, so that no target and no other process gets it. `PARTS` loads each part when it is run.
+`ownFile` gives the path of a file of ksproxy, or null inside a program file. Null stands for "the program itself": no script in the MCP config (`src/agent-md.js`), in the `paths` line of the web page (`src/web/state.js`) or in the file `ssh-askpass` (`src/kinds/ssh/askpass.js`). The file imports nothing of ksproxy, as modules that decide what may run import it.
+
+```mermaid
+flowchart TD
+    O1["ownFile of a url"] --> O2{"inside a program file?"}
+    O2 -->|"yes"| O3["null: the program itself"]
+    O2 -->|"no"| O4["the path of the url"]
+```
+
+## src/entry.js
+
+What `bin/ksproxy.js` runs. `runEntry` runs the part of ksproxy that the process is; `PARTS` loads each part when it is run.
+
+- Inside a program file `takePart` takes `KSPROXY_PART` out of the environment first, so that no target and no other process gets it.
 - The page gets the flags of its permission switch in `NODE_OPTIONS`, which only Node can read at its start; `runEntry` takes that variable out too.
 
 ```mermaid
@@ -11096,7 +11109,7 @@ flowchart TD
 
 ## src/ssh-askpass.js
 
-The ssh password helper, run by the program file of `src/kinds/ssh/askpass.js` with `--disable-sigusr1`. `main` takes the arguments: none is the trial (exit 0 at once); else the pid of the asking ssh and the question, and the variables `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`. `askOnce` sends `{ token, pid, prompt }` as one line, or `{ token, pid, long: true }` when the line would pass `MAX_ASK_LINE_BYTES` (4096), and reads one answer line of at most `MAX_REPLY_BYTES` (8192), checked by `answerOf`, within `ASK_TIME_LIMIT_MS` (120000, the run of the ssh that asks). `fitsOneLine` is the rule for any answer: a text of at most `MAX_ANSWER_BYTES` (1023) bytes without CR, LF and NUL. It runs `main` only when `startedAsProgram` says that Node runs this file itself; imported, it runs nothing. Inside a program file (`sea.isSea()`) that is never so, as every module of the bundle has the url of the program: there `runEntry` of `src/self.js` calls `main`. The file imports nothing of ksproxy.
+The ssh password helper, run by the program file of `src/kinds/ssh/askpass.js` with `--disable-sigusr1`. `main` takes the arguments: none is the trial (exit 0 at once); else the pid of the asking ssh and the question, and the variables `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`. `askOnce` sends `{ token, pid, prompt }` as one line, or `{ token, pid, long: true }` when the line would pass `MAX_ASK_LINE_BYTES` (4096), and reads one answer line of at most `MAX_REPLY_BYTES` (8192), checked by `answerOf`, within `ASK_TIME_LIMIT_MS` (120000, the run of the ssh that asks). `fitsOneLine` is the rule for any answer: a text of at most `MAX_ANSWER_BYTES` (1023) bytes without CR, LF and NUL. It runs `main` only when `startedAsProgram` says that Node runs this file itself; imported, it runs nothing. Inside a program file (`sea.isSea()`) that is never so, as every module of the bundle has the url of the program: there `runEntry` of `src/entry.js` calls `main`. The file imports nothing of ksproxy.
 
 ```mermaid
 flowchart TD
