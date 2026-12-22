@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { validateInventory } from '../src/inventory.js';
 import { kindByKey } from '../src/kinds/index.js';
+import { offLimits } from '../src/secret-file.js';
 import { sessionProtected } from '../src/kinds/local/folder.js';
 import { tempDir } from './temp.js';
 import './guard.js';
@@ -142,4 +143,10 @@ test('a kubernetes target refuses the same spellings for a word that no rule wri
   const args = (file) => ['create', 'configmap', 'x', '--from-env-file', file];
   for (const word of [...linked(w), ...SYSTEM]) assert.equal(allowed('kubernetes', target, args(word), w.env), false, word);
   assert.equal(kindByKey('kubernetes').decide(target, args('/proc/meminfo'), w.env).short, 'system path');
+});
+
+test('a file: word that is no URL is still read as a path', () => {
+  const w = world();
+  assert.equal(offLimits(`file://[bad]${w.key}`, { from: w.proj, env: w.env }), 'state');
+  assert.equal(offLimits('file://[bad]/etc/hostname', { from: w.proj, env: w.env }), null);
 });

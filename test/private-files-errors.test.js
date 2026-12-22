@@ -133,3 +133,9 @@ test('the password values of a .properties file are read as Java reads them', ()
   }
   assert.ok(!values.some((value) => value === '' || value.includes('comment') || value.includes('not-a-password')), JSON.stringify(values));
 });
+
+test('a .properties file that ends in a continued line', () => {
+  const file = path.join(tempDir('ks-pf-'), 'client.properties');
+  fs.writeFileSync(file, 'sasl.password=made-up-last\\');
+  assert.deepEqual(kafkaKind.hiddenNow({ target: { clientConfig: file } }), ['made-up-last']);
+});
