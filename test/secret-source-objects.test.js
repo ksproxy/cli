@@ -414,6 +414,10 @@ test('programsBelow: a ps without lstart is asked again without it, and any star
     await withPs('case "$*" in *lstart*) exit 1;; esac\nexec "$REAL" "$@"', async () => {
       assert.deepEqual(programsBelow(new Map([[child.pid, 7]])), new Map([[child.pid, NaN]]));
     });
+    // A list without this process: no start can be compared.
+    await withPs(`"$REAL" "$@" | sed "/^ *${process.pid} /d"`, async () => {
+      assert.deepEqual(programsBelow(new Map([[child.pid, 7]])), new Map([[child.pid, NaN]]));
+    });
     await withPs('exit 1', async () => assert.equal(programsBelow(new Map([[child.pid, 7]])), null));
   } finally {
     child.kill('SIGKILL');
