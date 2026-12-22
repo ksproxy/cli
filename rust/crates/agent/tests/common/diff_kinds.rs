@@ -15,6 +15,8 @@ pub struct Fake {
     pub brokered: bool,
     /// The kind stands in for mcp: the tool mcp_call, whose call is an object.
     pub routed: bool,
+    /// The tool has a name that a tool of a session could have.
+    pub named: bool,
 }
 
 fn list(value: Option<&Value>) -> Vec<String> {
@@ -53,6 +55,10 @@ impl Kind for Fake {
         }
         const RUN: Tool = tool("fake_exec");
         const SENT: Tool = tool("fakeb_exec");
+        const NAMED: Tool = tool("jira__fixed");
+        if self.named {
+            return &NAMED;
+        }
         const ROUTED: Tool = Tool {
             name: "mcp_call",
             name_key: "target",
@@ -81,6 +87,10 @@ impl Kind for Fake {
     }
     fn scrub_dirs(&self, targets: &[Object]) -> Vec<(String, String)> {
         let dirs = targets.iter().flat_map(|t| list(t.get("dirs")));
+        assert!(
+            !targets.iter().any(|t| t.contains_key("panics_scrub")),
+            "panic-with-S3cr3t in the scrub"
+        );
         dirs.map(|dir| (dir, "<d>".to_owned())).collect()
     }
     fn list_fields(&self, target: &Object) -> Object {
@@ -97,10 +107,21 @@ impl Kind for Fake {
         list(target.get("forms"))
     }
     fn hidden_now(&self, opened: &Opened) -> Vec<String> {
+        if let Some(counted) = opened.held.as_ref().and_then(|h| h.downcast_ref::<Counted>()) {
+            counted.1.lock().expect("the lock").push(counted.0.count());
+        }
+        if opened.extras.get("panics").is_some_and(|p| p == "hidden") {
+            panic!("panic-with-S3cr3t in the hidden texts");
+        }
         let mut now = list(opened.extras.get("now"));
         // What `perform` learned during a call.
         if let Some(learned) = opened.held.as_ref().and_then(|h| h.downcast_ref::<Learned>()) {
-            now.extend(learned.0.lock().expect("the lock").iter().cloned());
+            let learned = learned.0.lock().expect("the lock").clone();
+            assert!(
+                learned.is_empty() || opened.extras.get("panics").is_none_or(|p| p != "later"),
+                "panic-with-S3cr3t in the hidden texts after the call"
+            );
+            now.extend(learned);
         }
         now
     }
@@ -111,6 +132,7 @@ impl Kind for Fake {
         opened.extras.get("refused").map(|_| "the server refused the token")
     }
     fn decide(&self, target: &Object, input: &Value, _env: &Env) -> Decided {
+        assert!(!target.contains_key("panics_decide"), "panic-with-S3cr3t in decide");
         let words = match tokenize_ssh_command(&js::to_text(input)) {
             Ok(words) => words,
             Err(error) => return error.into(),
@@ -138,9 +160,15 @@ impl Kind for Fake {
             "/bin/sh"
         };
         let code = target.get("code").and_then(Value::as_u64).unwrap_or(0);
+        // A program that leaves one behind, which holds its streams open.
+        let script = if target.contains_key("leaves") {
+            "cat \"$1\"; cat \"$2\" >&2; sleep 3 & exit \"$3\""
+        } else {
+            "cat \"$1\"; cat \"$2\" >&2; exit \"$3\""
+        };
         let args = [
             "-c",
-            "cat \"$1\"; cat \"$2\" >&2; exit \"$3\"",
+            script,
             "sh",
             &format!("{}/out", ctx.dir),
             &format!("{}/err", ctx.dir),
@@ -185,6 +213,8 @@ impl Kind for Fake {
             learned.0.lock().expect("the lock").push(token.to_owned());
         }
         let mut stop = ctx.stop.clone();
+        // How long `perform` still works once it heard the stop.
+        let lingers = extras.get("lingers").and_then(Value::as_u64).unwrap_or(0);
         let mut result = extras.get("result").cloned().unwrap_or_default();
         if extras.contains_key("limits") {
             result = serde_json::json!({"exitCode": 0, "stdout": format!("{} {}", ctx.max_bytes, ctx.time_limit.as_secs()), "stderr": ""});
@@ -214,7 +244,7 @@ impl Kind for Fake {
                 } else {
                     tokio::select! {
                         () = sleep => {}
-                        _ = stop.wait_for(|on| *on) => {}
+                        () = async { stop.wait_for(|on| *on).await.ok(); } => tokio::time::sleep(Duration::from_millis(lingers)).await,
                     }
                 }
             }
@@ -267,6 +297,20 @@ impl Kind for Fake {
 #[derive(Default)]
 pub struct Learned(pub Mutex<Vec<String>>);
 
+/// How many calls were counted as running each time the kind was asked for its hidden texts.
+pub struct Counted(pub ksp_agent::tools::Running, pub Mutex<Vec<usize>>);
+
+/// The stand-ins and a kind whose tool has the name `jira__fixed`.
+pub fn named_kinds() -> Kinds {
+    let mut kinds = ksp_base::stand_ins::kinds();
+    kinds.0.push(Arc::new(Fake {
+        brokered: false,
+        routed: false,
+        named: true,
+    }));
+    kinds
+}
+
 /// The stand-ins with `mcp` replaced by a brokered test kind.
 pub fn routed_kinds() -> Kinds {
     let mut kinds = ksp_base::stand_ins::kinds();
@@ -274,6 +318,7 @@ pub fn routed_kinds() -> Kinds {
     kinds.0.push(Arc::new(Fake {
         brokered: true,
         routed: true,
+        named: false,
     }));
     kinds
 }
@@ -284,10 +329,12 @@ pub fn diff_kinds() -> Kinds {
     kinds.0.push(Arc::new(Fake {
         brokered: false,
         routed: false,
+        named: false,
     }));
     kinds.0.push(Arc::new(Fake {
         brokered: true,
         routed: false,
+        named: false,
     }));
     kinds
 }

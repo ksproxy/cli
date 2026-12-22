@@ -1,6 +1,7 @@
 //! `callTool` of src/tools.js: `list_targets`, and a call from the side of `ksproxy mcp`. The kinds that are not
 //! brokered run their program here; a brokered call goes to `ksproxy start`.
 
+use super::contain::contain;
 use super::output::{self, Ended, Fit, Given};
 use super::{
     CONNECTING_WHY, LIST_TARGETS, ROUTED_TOOL, ReviewRoute, Stderr, js_string, review_route, scrub, session_of,
@@ -165,9 +166,10 @@ pub(super) fn allowed_fields(reviewed: Option<&Approval>) -> Object {
 
 /// The decision of the kind, made while marking, and the fields that every entry of the call has from then on: the rule
 /// that decided it and the version of the rules.
-pub(super) fn decide_marked(kind: &dyn Kind, target: &Object, input: &Value, env: &Env) -> (Decided, Object) {
+pub(super) fn decide_marked(kind: &dyn Kind, target: &Object, input: &Value, env: &Env) -> Option<(Decided, Object)> {
     // A decision can take long (regex rules), so the other calls of the runtime go on beside it.
-    let mut decided = tokio::task::block_in_place(|| allowlist::marked(|| kind.decide(target, input, env)));
+    let decided = tokio::task::block_in_place(|| contain(|| allowlist::marked(|| kind.decide(target, input, env))));
+    let mut decided = decided?;
     let mut fields = Object::new();
     let allow = target.get("allow").unwrap_or(&Value::Null);
     if let Some(at) = rules_id::rule_at_of(&decided.to_json(), allow) {
@@ -180,7 +182,7 @@ pub(super) fn decide_marked(kind: &dyn Kind, target: &Object, input: &Value, env
         allowlist::Decision::Allowed { trace, .. } => *trace = None,
         allowlist::Decision::Refused(refused) => refused.trace = None,
     }
-    (decided, fields)
+    Some((decided, fields))
 }
 
 /// What a refusal of a call says: the text for the agent, the short text and the reason of the log.
@@ -600,7 +602,10 @@ async fn exec_tool(
         return Ok(send_call(ctx, &mut call, kind, session, name, detail, seconds).await);
     }
 
-    let (first, fields) = decide_marked(kind, target, &detail, ctx.env);
+    let Some((first, fields)) = decide_marked(kind, target, &detail, ctx.env) else {
+        let text = "internal error: the call could not be decided";
+        return Ok(call.refuse(text, "internal error", None));
+    };
     let review_on = target.get("review") == Some(&Value::Bool(true));
     let ask = |subject: Value| async move {
         match paths::review_socket_path(ctx.env) {
@@ -695,7 +700,8 @@ async fn exec_tool(
         output::streams_text(&ended, &streams, visible, kind.cut_hint(), seconds, &fit)
     };
     let is_error = ran.timed_out || ran.spawn_error.is_some() || ran.exit_code != Some(0);
-    Ok(match shown() {
+    // A kind that panics over its scrub: the call has run and is logged, and no output is shown.
+    Ok(match contain(shown).flatten() {
         Some(text) => answer(text, is_error),
         None => output_failed(&ended, seconds),
     })

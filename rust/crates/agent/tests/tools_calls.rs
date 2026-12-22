@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 mod common;
-use common::{Link, World, approved, diff_kinds, routed_kinds};
+use common::{Link, World, approved, diff_kinds, named_kinds, routed_kinds};
 
 fn fake(name: &str) -> Value {
     json!({"kind": "fake", "name": name, "description": "", "allow": "any", "state": "up"})
@@ -115,6 +115,7 @@ async fn a_program_ends_with_its_session_and_the_call_is_refused_once() {
         ]
     );
     assert_eq!(world.audit()[1]["short"], "session stopped");
+    assert_eq!(world.audit()[0]["callId"], world.audit()[1]["callId"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -223,6 +224,8 @@ async fn a_call_that_start_never_runs_is_logged_here() {
     )
     .await;
     assert_eq!(got.text, "REFUSED: the call could not be sent");
+    // A session that does not say it acknowledges a call is not waited for that way.
+    assert_eq!(link.calls.lock().unwrap()[0]["acks"], false);
     let log = world.audit();
     assert_eq!(
         (log.len(), &log[0]["short"], &log[0]["reason"]),
@@ -532,6 +535,10 @@ async fn a_session_file_written_again_or_one_that_cannot_be_read_ends_no_call() 
         goes_on("half-file", true, |world| world
             .dir
             .write("st/session/session.json", "{\"pid\":")),
+        goes_on("directory-for-file", true, |world| {
+            std::fs::remove_file(world.dir.at("st/session/session.json")).unwrap();
+            std::fs::create_dir(world.dir.at("st/session/session.json")).unwrap();
+        }),
         // A call of the network listener goes on when its session ends.
         goes_on("not-stdio", false, |world| std::fs::remove_file(
             world.dir.at("st/session/session.json")
@@ -710,4 +717,87 @@ async fn a_call_whose_output_cannot_be_scrubbed_says_what_ran_and_shows_nothing(
     let text = "exit code: 0\nthe output could not be shown".to_owned();
     assert_eq!(got, Answer { text, is_error: true });
     assert_eq!(events(&world)[1], ("call".to_owned(), "allowed".to_owned()));
+}
+
+// A call that did not end on its own: the folder that the end of its stream cut is dropped, from the first part and
+// from the end part.
+async fn cut_folder(name: &str, lines: usize, extra: &str, signal_after: bool) -> String {
+    let world = World::new(name);
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let mut target = fake("one");
+    if !extra.is_empty() {
+        target[extra] = true.into();
+    }
+    world.session(json!([target]));
+    let part = world.dir.at("st");
+    let long = format!(
+        "{}end see {}",
+        "line of output\n".repeat(lines),
+        &part[..part.len() - 1]
+    );
+    world.output(&long, "");
+    if signal_after {
+        fifo(&world, "err");
+    }
+    let say = |line: &str| world.say(line);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let (send, signal) = watch::channel(false);
+    ctx.signal = Some(signal);
+    let stop = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        send.send_replace(signal_after);
+    };
+    let args = json!({"target": "one", "command": "ls"});
+    let (got, ()) = tokio::join!(call_tool("fake_exec", &args, &ctx), stop);
+    got.text
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_that_was_stopped_did_not_end_on_its_own() {
+    assert_eq!(
+        cut_folder("stopped-short", 0, "", true).await,
+        "exit code: null\n--- stdout ---\nend see"
+    );
+    let long = cut_folder("stopped-long", 40_000, "", true).await;
+    assert!(
+        long.ends_with("line of output\nend see"),
+        "{}",
+        &long[long.len() - 80..]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_whose_output_was_cut_off_did_not_end_on_its_own() {
+    assert_eq!(
+        cut_folder("cut-off-short", 0, "leaves", false).await,
+        "exit code: 0\n--- stdout ---\nend see"
+    );
+    let long = cut_folder("cut-off-long", 40_000, "leaves", false).await;
+    assert!(
+        long.ends_with("line of output\nend see"),
+        "{}",
+        &long[long.len() - 80..]
+    );
+}
+
+// A tool of the session is left out when its name is that of a fixed tool, and when it comes twice.
+#[test]
+fn a_tool_of_the_session_with_a_taken_name_is_neither_listed_nor_routed() {
+    let world = World::new("taken-names");
+    world.session(json!([]));
+    let entry = |tool: &str| {
+        json!({"target": "jira", "tool": tool, "timeoutSeconds": 7,
+            "definition": {"name": format!("jira__{tool}"), "description": "d", "inputSchema": {"type": "object"}}})
+    };
+    let file = json!({"version": 1, "pid": std::process::id(), "processStartedAt": null,
+        "tools": [entry("fixed"), entry("twice"), entry("once"), entry("twice")]});
+    world
+        .dir
+        .write("st/session/mcp-tools.json", ksp_base::js::stringify(&file));
+    let names = |kinds: &Kinds| -> Vec<Value> {
+        let tools = ksp_agent::tools::direct_tools(kinds, &world.env);
+        tools.into_iter().map(|t| t.definition["name"].clone()).collect()
+    };
+    assert_eq!(names(&named_kinds()), [json!("jira__once")]);
+    assert_eq!(names(&diff_kinds()), [json!("jira__fixed"), json!("jira__once")]);
 }

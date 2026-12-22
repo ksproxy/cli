@@ -7,6 +7,20 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
 
+// How many bytes at the end are a character that is not finished, as the decoder of Node judges it: a first byte that
+// asks for more bytes than follow it. Node never writes those.
+fn unfinished(bytes: &[u8]) -> usize {
+    let following = bytes.iter().rev().take(3).take_while(|b| *b & 0xc0 == 0x80).count();
+    let first = bytes.len().checked_sub(following + 1).and_then(|at| bytes.get(at));
+    let asks = match first {
+        Some(b) if b & 0xe0 == 0xc0 => 2,
+        Some(b) if b & 0xf0 == 0xe0 => 3,
+        Some(b) if b & 0xf8 == 0xf0 => 4,
+        _ => 0,
+    };
+    if asks > following + 1 { following + 1 } else { 0 }
+}
+
 /// The lines of the input as `readline` of Node cuts them: at `\r\n`, `\n`, `\r`, U+2028 and U+2029. A byte that is
 /// not UTF-8 becomes U+FFFD, and no line is too long.
 pub struct Lines<R> {
@@ -60,9 +74,12 @@ impl<R: AsyncRead + Unpin> Lines<R> {
             self.seen = 0;
             return Some(String::from_utf8_lossy(&line).into_owned());
         }
-        if self.ended && !self.buffer.is_empty() {
+        if self.ended {
+            self.buffer.truncate(self.buffer.len() - unfinished(&self.buffer));
             self.seen = 0;
-            return Some(String::from_utf8_lossy(&std::mem::take(&mut self.buffer)).into_owned());
+            if !self.buffer.is_empty() {
+                return Some(String::from_utf8_lossy(&std::mem::take(&mut self.buffer)).into_owned());
+            }
         }
         None
     }

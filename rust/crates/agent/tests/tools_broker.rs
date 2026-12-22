@@ -12,12 +12,12 @@ use ksp_base::traits::{Boxed, Kinds, Opened, Reviewed, Tunnel};
 use serde_json::{Value, json};
 use std::any::Any;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::watch;
 
 mod common;
-use common::{Learned, World, approved, diff_kinds, refused};
+use common::{Counted, Learned, World, approved, diff_kinds, refused};
 
 const SECRET: &str = "S3cr3t-value-0123456789";
 
@@ -154,6 +154,7 @@ async fn a_perform_that_fails_or_panics_is_a_failed_call_with_no_word_of_the_err
         let got = call.run(60).await;
         assert_eq!(got.text, "REFUSED (fakeb db1): the call failed inside the session");
         assert_eq!(call.logged(), ["call_start allowed ", "call refused call failed"]);
+        assert_eq!(call.world.audit()[0]["callId"], call.last()["callId"]);
         assert!(!format!("{:?}", call.world.audit()).contains("password"));
     }
 }
@@ -456,4 +457,110 @@ async fn perform_gets_the_record_and_not_the_inventory_target() {
         "review": true, "forms": ["ok"]}),
     );
     assert_eq!(call.run(60).await.text, "exit code: 0\n--- stdout ---\nok\nrecord");
+}
+
+// A reconnect cuts a target and then waits for the calls that run before it closes it: a call is counted before it
+// looks at the cut, so that none starts on a target that is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_is_counted_as_running_from_before_it_looks_for_a_reconnect() {
+    let call = Call::new("counted");
+    let counted = Arc::new(Counted(call.running.clone(), std::sync::Mutex::default()));
+    let target = call.target.as_object().unwrap().clone();
+    let open = Arc::new(OpenTarget {
+        target: target.clone(),
+        secrets: Env::default(),
+        opened: Arc::new(Opened {
+            target,
+            extras: call.extras.as_object().unwrap().clone(),
+            held: Some(counted.clone()),
+            ..Opened::default()
+        }),
+        running: Some(call.running.clone()),
+        cut: Some(call.cut.subscribe()),
+    });
+    let review: Box<Review> = Box::new(|_| Box::pin(async { refused("not asked") }));
+    let session = json!({"targets": []});
+    let ctx = BrokerContext {
+        kinds: &call.kinds,
+        session: &session,
+        env: &call.world.env,
+        signal: call.stop.subscribe(),
+        review: &*review,
+        stderr: &|_| {},
+    };
+    let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 1});
+    let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
+    assert!(!got.is_error, "{}", got.text);
+    // The first time is before the call starts.
+    assert_eq!(counted.1.lock().unwrap().first(), Some(&1));
+    assert_eq!(call.running.count(), 0);
+}
+
+// The time limit reaches `perform` as its stop, and it has a second to give what it has.
+#[tokio::test(flavor = "multi_thread")]
+async fn perform_hears_the_time_limit_and_has_a_grace_to_answer() {
+    let mut call = Call::new("grace");
+    call.extras["wait"] = 30.into();
+    call.extras["lingers"] = 400.into();
+    let started = std::time::Instant::now();
+    assert_eq!(call.run(1).await.text, "exit code: 0\n--- stdout ---\nok");
+    assert!(
+        started.elapsed() < Duration::from_millis(1900),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+/// Counts the guards of its gate that are alive.
+struct Gate(Arc<AtomicUsize>);
+
+struct Held(Arc<AtomicUsize>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Tunnel for Gate {}
+
+impl TunnelControl for Gate {
+    fn down(&self) -> bool {
+        false
+    }
+    fn hold(&self) -> Option<Box<dyn Any + Send>> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Some(Box::new(Held(self.0.clone())))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gate_of_the_tunnel_is_held_while_the_call_runs() {
+    let mut call = Call::new("gate");
+    let held = Arc::new(AtomicUsize::new(0));
+    let tunnel: Arc<dyn Tunnel> = Arc::new(Gate(held.clone()));
+    keep_tunnel(&tunnel, Arc::new(Gate(held.clone())));
+    call.tunnel = Some(tunnel);
+    call.extras["wait"] = 1.into();
+    let look = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        held.load(Ordering::SeqCst)
+    };
+    let (got, during) = tokio::join!(call.run(60), look);
+    assert!(!got.is_error, "{}", got.text);
+    assert_eq!((during, held.load(Ordering::SeqCst)), (1, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plain_user_name_of_credentials_is_not_hidden() {
+    let mut call = Call::new("plain-user");
+    call.secrets = vec![
+        ("user (login)", "alice-admin".to_owned()),
+        ("PASSWORD", SECRET.to_owned()),
+    ];
+    call.gives(&format!("alice-admin {SECRET}\n"), "");
+    assert_eq!(
+        call.run(60).await.text,
+        "exit code: 0\n--- stdout ---\nalice-admin [hidden]"
+    );
 }

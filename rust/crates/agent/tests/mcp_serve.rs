@@ -565,3 +565,126 @@ fn the_list_of_one_project_is_watched_through_its_session() {
     std::fs::remove_file(world.dir.at("st/session/session.json")).unwrap();
     assert!(watch.tick().is_some(), "the session ended");
 }
+
+/// An output whose reader takes nothing, then is gone: each write after that fails at once. It counts them, so that a
+/// server that tries again and again fails the test.
+struct Gone {
+    at: std::time::Instant,
+    failed: u32,
+}
+
+impl AsyncWrite for Gone {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, _: &[u8]) -> Poll<std::io::Result<usize>> {
+        if self.at.elapsed() < Duration::from_millis(400) {
+            let waker = cx.waker().clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                waker.wake();
+            });
+            return Poll::Pending;
+        }
+        self.failed += 1;
+        assert!(self.failed < 100, "the server writes on to a client that is gone");
+        Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+    }
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Pending
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_goes_during_a_call_with_an_answer_unread_ends_the_server_and_the_call() {
+    let world = stalling("gone-during-call");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let lines = format!(
+        "{}{}",
+        ping(1),
+        call_line(2, "fake_exec", json!({"target": "one", "command": "ls"}))
+    );
+    let (_send, mut signals) = mpsc::unbounded_channel();
+    let output = Gone {
+        at: std::time::Instant::now(),
+        failed: 0,
+    };
+    assert_eq!(
+        run(&world, &link, &kinds, lines.as_bytes(), output, &mut signals).await,
+        0
+    );
+    assert_eq!(world.audit().len(), 2, "the end of the call is in the log");
+}
+
+// As Node: a character that the end of the input cut is dropped, judged by its first byte alone; any other wrong byte is
+// U+FFFD. The answers are those of readline of Node 24.
+#[tokio::test]
+async fn a_character_cut_at_the_end_of_the_input_is_dropped() {
+    let cases: &[(&[u8], &[&str])] = &[
+        (b"a\xc3", &["a"]),
+        (b"a\xe2\x82", &["a"]),
+        (b"a\xf0\x9f\x98", &["a"]),
+        (b"a\xf0", &["a"]),
+        (b"\xc3", &[]),
+        (b"a\xed\xa0", &["a"]),
+        (b"a\xe0\x80", &["a"]),
+        (b"a\xf4\x90", &["a"]),
+        (b"a\xff", &["a\u{fffd}"]),
+        (b"a\x80", &["a\u{fffd}"]),
+        (b"a\xc0", &["a"]),
+        (b"a\xc3\n", &["a\u{fffd}"]),
+        (b"a\xe2\x80", &["a"]),
+        (b"a\n\xe2\x82", &["a"]),
+        ("é€😀".as_bytes(), &["é€😀"]),
+    ];
+    for (bytes, want) in cases {
+        let mut lines = ksp_agent::stdio::Lines::new(*bytes);
+        let mut got = Vec::new();
+        while let Some(line) = lines.next().await.unwrap() {
+            got.push(line);
+        }
+        assert_eq!(got, *want, "{bytes:x?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_of_ksproxy_mcp_ends_with_its_session() {
+    let world = stalling("serve-session-ends");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let line = call_line(1, "fake_exec", json!({"target": "one", "command": "ls"}));
+    let (output, taken) = tokio::io::duplex(4096);
+    let (_send, mut signals) = mpsc::unbounded_channel();
+    let end = async {
+        started(&world).await;
+        std::fs::remove_file(world.dir.at("st/session/session.json")).unwrap();
+    };
+    let serving = run(&world, &link, &kinds, line.as_bytes(), output, &mut signals);
+    let (code, (), text) = tokio::join!(serving, end, all(taken));
+    assert_eq!(code, 0);
+    assert!(
+        text.contains("REFUSED (fake one): the session stopped during the call"),
+        "{text}"
+    );
+}
+
+// Lines that were read while a call ran are not carried out once the answer of that call cannot be written.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_that_fails_with_lines_waiting_starts_none_of_them() {
+    let world = stalling("gone-with-lines");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let call = |id| call_line(id, "fake_exec", json!({"target": "one", "command": "ls"}));
+    let lines = format!("{}{}", call(1), call(2));
+    let (_send, mut signals) = mpsc::unbounded_channel();
+    let release = async {
+        started(&world).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let pipe = world.dir.at("st/session/out");
+        tokio::task::spawn_blocking(move || std::fs::write(pipe, "done\n").unwrap())
+            .await
+            .unwrap();
+    };
+    let serving = run(&world, &link, &kinds, lines.as_bytes(), Broken, &mut signals);
+    let (code, ()) = tokio::join!(serving, release);
+    assert_eq!(code, 0);
+    assert_eq!(world.audit().len(), 2, "only the first call ran");
+}

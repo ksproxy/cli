@@ -427,7 +427,8 @@ where
                         number = next_signal(signals) => {
                             if switch.signalled(number) { return switch.code().unwrap_or(0) }
                         }
-                        written = out.drain(), if !out.idle() => {
+                        // Nothing is written to a client that is gone: its error can stay, and would be all that is looked at.
+                        written = out.drain(), if switch.code().is_none() && !out.idle() => {
                             if written.is_err() { switch.client_gone() }
                         }
                         response = &mut handled => break response,

@@ -4,6 +4,7 @@ use super::call::{
     CallEntry, STOPPED_DURING, allowed_fields, audited_detail, decide_marked, detail_problem, origin_fields,
     output_failed, review_step, stop_of,
 };
+use super::contain::contain;
 use super::output::{self, Ended, Fit, Given};
 use super::{CONNECTING_WHY, Stderr, js_string, scrub};
 use ksp_base::broker::{Answer, answer_bytes, call_failed, call_refusal};
@@ -169,6 +170,7 @@ struct Run {
     time_limit: Duration,
     max_bytes: usize,
     input: Value,
+    counted: Option<Guard>,
 }
 
 // `perform` of the kind with the time limit and a signal that turns at the limit, when the session stops or when a
@@ -182,12 +184,12 @@ async fn perform_within(run: Run, signal: Stop) -> Outcome {
         time_limit,
         max_bytes,
         input,
+        counted,
     } = run;
     let (abort, stop) = watch::channel(false);
     let cut = open.cut.clone();
-    let guard = open.running.as_ref().map(Running::enter);
     let mut work = tokio::spawn(async move {
-        let _guard = guard;
+        let _counted = counted;
         let ctx = CallCtx {
             env: &env,
             secrets: &open.secrets,
@@ -269,7 +271,9 @@ pub async fn answer_call(
         return failed(&mut call);
     }
 
-    let (first, fields) = decide_marked(kind, &open.target, &input, ctx.env);
+    let Some((first, fields)) = decide_marked(kind, &open.target, &input, ctx.env) else {
+        return failed(&mut call);
+    };
     let review_on = open.target.get("review") == Some(&Value::Bool(true));
     let step = review_step(kind, name, first, review_on, |subject| (ctx.review)(subject)).await;
     call.entry.extend(fields);
@@ -285,6 +289,9 @@ pub async fn answer_call(
         let text = call_refusal(call_failed::NO_ANSWER, whose).text;
         return call.refuse(text, "session stopped", Some("the session stopped before the call ran"));
     }
+    // Counted from here, before the cut is looked at: a reconnect that cuts waits for this call, or the call sees the
+    // cut. Else it could start on a target that was closed in between.
+    let counted = open.running.as_ref().map(Running::enter);
     // A reconnect cut the target while the reviewer was asked: it is being closed, and the call does not run on it.
     if open.cut.as_ref().is_some_and(|cut| *cut.borrow()) {
         return refuse(&mut call, CONNECTING_WHY, "target reconnecting");
@@ -302,7 +309,9 @@ pub async fn answer_call(
     // limit comes from the target as this start opened it, never from session.json.
     let visible = output::visible_limit(&Value::Object(open.target.clone()));
     let seconds = request.get("timeoutSeconds").and_then(Value::as_u64).unwrap_or(0);
-    let values = hidden_texts(kind, &open);
+    let Some(values) = contain(|| hidden_texts(kind, &open)) else {
+        return failed(&mut call);
+    };
     let max_bytes = output::read_limit(visible, &values);
     let release = hold_tunnel(Some(&open.opened));
     let Some(shared_kind) = ctx.kinds.shared(key) else {
@@ -318,6 +327,7 @@ pub async fn answer_call(
         time_limit: Duration::from_secs(seconds),
         max_bytes,
         input,
+        counted,
     };
     let outcome = perform_within(run, ctx.signal.clone()).await;
     drop(release);
@@ -356,11 +366,19 @@ pub async fn answer_call(
 
     // The hidden texts are read again now that perform came back: a kind may have got one during the call. The read
     // limit stays the one the call was given.
+    let ran = Ended {
+        spawn_error: None,
+        timed_out,
+        exit_code: result.exit_code,
+    };
+    let Some(later) = contain(|| hidden_texts(kind, &open)) else {
+        return output_failed(&ran, seconds);
+    };
     let mut seen = BTreeSet::new();
     let now: Vec<String> = values
         .iter()
         .cloned()
-        .chain(hidden_texts(kind, &open))
+        .chain(later)
         .filter(|v| seen.insert(v.clone()))
         .collect();
     let insensitive = paths::is_case_insensitive(paths::PLATFORM);
@@ -377,11 +395,6 @@ pub async fn answer_call(
     };
     let reached = |text: &str| text.len() >= max_bytes;
     let stopped_short = result.truncated && !reached(&result.stdout) && !reached(&result.stderr);
-    let ran = Ended {
-        spawn_error: None,
-        timed_out,
-        exit_code: result.exit_code,
-    };
     let answered = || {
         let out = output::fit_stream(&Given::Brokered(&result.stdout), &fit, stopped_short)?;
         let own = Fit {
@@ -405,5 +418,7 @@ pub async fn answer_call(
             limit /= 2;
         }
     };
-    answered().unwrap_or_else(|| output_failed(&ran, seconds))
+    contain(answered)
+        .flatten()
+        .unwrap_or_else(|| output_failed(&ran, seconds))
 }

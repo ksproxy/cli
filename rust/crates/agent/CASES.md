@@ -559,3 +559,14 @@ Line coverage is measured as `INTERFACES.md` says, read per line from `llvm-cov 
 | Case | Covered by |
 | --- | --- |
 | a brokered call: `perform` gets the record (`open.target`), not the inventory target of `opened`; so do the rules, the reviewer, the limits and the hidden forms | `tools_broker`: perform_gets_the_record_and_not_the_inventory_target; `tools_diff`, whose two targets differ |
+| a call is counted as running before the cut of a reconnect is looked at | `tools_broker`: a_call_is_counted_as_running_from_before_it_looks_for_a_reconnect |
+| a client that goes during a call with an answer unread ends the server and the call | `mcp_serve`: a_client_that_goes_during_a_call_with_an_answer_unread |
+| a panic of a kind is answered and logged, and its text written nowhere | `panics` |
+| a character cut at the end of the input is dropped, as by Node | `mcp_serve`: a_character_cut_at_the_end_of_the_input_is_dropped |
+| one callId for the start and the refusal of a call | `tools_calls`: a_program_ends_with_its_session; `tools_broker`: a_perform_that_fails_or_panics |
+| a stopped or cut-off program did not end on its own: a cut folder is dropped, from both parts | `tools_calls`: a_program_that_was_stopped, a_program_whose_output_was_cut_off |
+| a program of `ksproxy mcp` ends with its session; an unreadable session file ends none | `mcp_serve`: a_program_of_ksproxy_mcp_ends_with_its_session; `tools_calls`: a_session_file_written_again |
+| no acknowledgement is waited for unless the session says so | `tools_calls`: a_call_that_start_never_runs |
+| lines that waited behind an answer that cannot be written start nothing | `mcp_serve`: a_write_that_fails_with_lines_waiting |
+| a tool of the session with the name of a fixed tool, or one name twice | `tools_calls`: a_tool_of_the_session_with_a_taken_name |
+| perform hears its time limit and has a grace; the tunnel gate is held while it runs; a plain user name is shown | `tools_broker`: perform_hears_the_time_limit, the_gate_of_the_tunnel, a_plain_user_name |

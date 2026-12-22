@@ -105,3 +105,7 @@ No entry goes to the log, where Node would log the refusal of such a call.
 ## A long tool name of an MCP server, with `--all-projects`
 
 Until the SHA-256 package is there, a tool whose name `PROJECT__TARGET__TOOL` is over 50 characters, or whose project's name holds `__`, is not listed and cannot be called; `list_targets` leaves its name out. Node gives it a shortened name. `mcp_call` with the target's full name reaches the tool.
+
+## A kind that panics
+
+Where the JavaScript of a kind throws in `decide`, `ksproxy mcp` answers `internal error: ` and the message of the error. A kind of Rust that panics there gets `internal error: the call could not be decided`, with no text of the panic, which could hold a value; and the refusal is in the log, where Node writes no line. A panic of the scrub after the call ran answers `the output could not be shown`.
