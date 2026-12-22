@@ -162,14 +162,14 @@ impl fmt::Debug for Spawn {
 }
 
 /// What `open` gives back, and what the core keeps while the target is open. It is never written anywhere.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Opened {
     /// The inventory target.
     pub target: Object,
     /// The `extras` of the JavaScript that are plain values.
     pub extras: Object,
     /// The `extras` that are live things, such as a connection or a child process.
-    pub held: Option<Box<dyn Any + Send + Sync>>,
+    pub held: Option<Arc<dyn Any + Send + Sync>>,
     /// Replaces the UP line with a WARN line.
     pub warn: Option<String>,
     /// A WARN line each, after it.
