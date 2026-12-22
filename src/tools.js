@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { isPlainUser } from './credentials.js';
 import { run } from './exec.js';
 import { appendAudit, httpStatusOf } from './audit.js';
 import { liveSession } from './session.js';
@@ -256,8 +257,8 @@ function hiddenTexts(kindObject, open) {
   const forms = kindObject.hiddenForms === undefined ? [] : kindObject.hiddenForms(open.target, open.secrets);
   const now = kindObject.hiddenNow === undefined ? [] : kindObject.hiddenNow(open.opened);
   const shown = kindObject.shownSecrets === undefined ? [] : kindObject.shownSecrets(open.target);
-  // A plain user name of credentials ("user #N") is written in the inventory and is no secret.
-  const values = Object.entries(open.secrets).filter(([name]) => !shown.includes(name) && !name.startsWith('user #')).map(([, value]) => value);
+  // A plain user name of credentials is written in the inventory and is no secret.
+  const values = Object.entries(open.secrets).filter(([name]) => !shown.includes(name) && !isPlainUser(name)).map(([, value]) => value);
   return [...values, ...forms, ...now];
 }
 

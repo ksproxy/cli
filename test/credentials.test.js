@@ -65,24 +65,24 @@ test('every kind with a password or a token takes it from credentials, and names
     ['mysql', sql('t', { credentials: { user: secret('DBU'), password: secret('PW') } }), ['secret DBU', 'secret PW']],
     ['redis', {
       name: 't', host: 'db1', allow: ['get'], credentials: { user: 'report', password: bash('echo made-up') },
-    }, ['user #1', 'bash #2']],
+    }, ['user (user)', 'bash (password)']],
     ['mongodb', {
       name: 't', database: 'shop', allow: ['find orders'], credentials: { uri: secret('URI') },
     }, ['secret URI']],
     ['elasticsearch', service('t', { credentials: { apiKey: secret('KEY') } }), ['secret KEY']],
-    ['elasticsearch', service('t', { credentials: { user: 'report', password: secret('PW') } }), ['user #1', 'secret PW']],
+    ['elasticsearch', service('t', { credentials: { user: 'report', password: secret('PW') } }), ['user (user)', 'secret PW']],
     ['rabbitmq', service('t', { credentials: { user: secret('MQU'), password: secret('PW') } }), ['secret MQU', 'secret PW']],
     ['http', http('t', { credentials: { token: secret('TOK') } }), ['secret TOK']],
     ['http', http('t', { credentials: { scheme: 'Bearer', token: secret('TOK') } }), ['secret TOK']],
     ['http', http('t', { credentials: { scheme: 'GenieKey', token: secret('TOK') } }), ['secret TOK']],
-    ['http', http('t', { credentials: { user: 'report', password: secret('PW') } }), ['user #1', 'secret PW']],
-    ['http', http('t', { credentials: { headers: { 'X-Key': file('~/keys/x') } } }), ['file #1']],
+    ['http', http('t', { credentials: { user: 'report', password: secret('PW') } }), ['user (user)', 'secret PW']],
+    ['http', http('t', { credentials: { headers: { 'X-Key': file('~/keys/x') } } }), ['file (headers[#1])']],
     ['mcp', {
       name: 't', url: 'https://web1.example.com/mcp', login: 'token', allow: ['a'], credentials: { token: secret('TOK'), headers: { 'X-Key': secret('KEY') } },
     }, ['secret TOK', 'secret KEY']],
     ['mcp', {
       name: 't', url: 'https://web1.example.com/mcp', login: 'basic', allow: ['a'], credentials: { user: 'report', token: secret('TOK') },
-    }, ['user #1', 'secret TOK']],
+    }, ['user (user)', 'secret TOK']],
   ];
   for (const [kind, entry, wanted] of cases) {
     const { target, inventory } = one(kind, entry);
@@ -96,7 +96,7 @@ test('the auth of an http target made from credentials is one of its own forms',
   assert.deepEqual(auth({ token: secret('TOK') }), { bearerEnv: 'secret TOK' });
   assert.deepEqual(auth({ scheme: 'GenieKey', token: secret('TOK') }), { scheme: 'GenieKey', tokenEnv: 'secret TOK' });
   assert.deepEqual(auth({ scheme: '', token: secret('TOK') }), { scheme: '', tokenEnv: 'secret TOK' });
-  assert.deepEqual(auth({ user: 'report', password: fromEnv('PW') }), { basicUserEnv: 'user #1', basicPasswordEnv: 'env PW' });
+  assert.deepEqual(auth({ user: 'report', password: fromEnv('PW') }), { basicUserEnv: 'user (user)', basicPasswordEnv: 'env PW' });
   assert.equal(auth({}), null);
 });
 
@@ -200,10 +200,10 @@ test('env of a command target and of a local mcp server takes a source object pe
     name: 'report', program: 'echo', allow: ['now'], env,
   }).target;
   assert.deepEqual(command.env, {
-    A: 'secret AK', B: 'env BK', D: 'bash #1', E: 'bash #1', F: 'bash #2',
+    A: 'secret AK', B: 'env BK', D: 'bash (env["D"])', E: 'bash (env["E"])', F: 'bash (env["F"])',
   });
   assert.deepEqual(command.plainEnv, { C: 'plain' });
-  assert.deepEqual(names('command', command), ['secret AK', 'env BK', 'bash #1', 'bash #2']);
+  assert.deepEqual(names('command', command), ['secret AK', 'env BK', 'bash (env["D"])', 'bash (env["E"])', 'bash (env["F"])']);
   const mcp = one('mcp', {
     name: 'm', command: ['server'], allow: ['a'], env: { A: secret('AK'), C: 'plain' },
   }).target;
@@ -410,7 +410,7 @@ test('secretNameOf: a variable, the key of secret and env, and nothing for the o
   assert.equal(secretNameOf('A'), 'A');
   assert.equal(secretNameOf('secret A'), 'A');
   assert.equal(secretNameOf('env A'), 'A');
-  for (const ref of ['file #1', 'bash #2', 'user #3']) assert.equal(secretNameOf(ref), null);
+  for (const ref of ['file (password)', 'bash (env["A"])', 'user (user 2)']) assert.equal(secretNameOf(ref), null);
 });
 
 test('credentialRefs: one reference for one source, the field by the name that asks', () => {
@@ -420,8 +420,12 @@ test('credentialRefs: one reference for one source, the field by the name that a
   });
   refs.take('ssh', entry({ password: bash('x') }), 'ssh "a"', 'a');
   refs.take('ssh', entry({ password: bash('x') }), 'ssh "b"', 'b');
-  assert.deepEqual([...refs.refs.keys()], ['bash #1']);
-  assert.deepEqual([...refs.refs.get('bash #1').fields], [['a', 'credentials.password'], ['b', 'credentials.password']]);
+  assert.deepEqual([...refs.refs.keys()], ['bash (password)']);
+  assert.deepEqual([...refs.refs.get('bash (password)').fields], [['a', 'credentials.password'], ['b', 'credentials.password']]);
+  // Another source of the same key has a number; the password of a tunnel is the key password too.
+  refs.take('ssh', entry({ password: bash('y') }), 'ssh "e"', 'e');
+  refs.take('postgres', sql('t', { credentials: { user: 'report', password: secret('P') }, tunnel: { host: 'b1', credentials: { password: bash('x') } } }), 'postgres "t"', 't');
+  assert.deepEqual([...refs.refs.keys()].filter((ref) => ref.startsWith('bash')), ['bash (password)', 'bash (password 2)']);
   // A kind without credentials keeps the entry, and an error that is no inventory error is given as it is.
   const plain = refs.take('sqlite', entry({}), 'sqlite "c"', 'c');
   assert.deepEqual(plain.entry, entry({}));
@@ -590,7 +594,7 @@ test('a password that a server refused is one, however its name is written; a so
   });
   memory.failed(way('a', 'P'));
   assert.match(memory.problem(way('b', 'secret P')), /^not tried: an earlier login of a failed/);
-  memory.failed(way('c', 'bash #1'));
-  assert.match(memory.problem(way('d', 'bash #1')), /^not tried: an earlier login of c failed/);
-  assert.equal(memory.problem(way('e', 'bash #2')), null);
+  memory.failed(way('c', 'bash (password)'));
+  assert.match(memory.problem(way('d', 'bash (password)')), /^not tried: an earlier login of c failed/);
+  assert.equal(memory.problem(way('e', 'bash (password 2)')), null);
 });

@@ -6,8 +6,9 @@ import { checkSource } from './secret-sources.js';
 // into the field that the kind reads (passwordEnv for password), with a placeholder where that field names a variable,
 // so that every rule of the kind holds for the new keys too. After the check the placeholder gives way to the reference
 // of the source, a text that stands wherever a variable's name stands (secrets of a target, ctx.secrets, lookup):
-// "secret NAME", "env NAME", "file #N", "bash #N" or "user #N". A variable's name holds no space, so the two never
-// meet. refs of validateInventory maps each reference to its source; src/secret-sources.js reads it.
+// "secret NAME", "env NAME", "file (KEY)", "bash (KEY)" or "user (KEY)", KEY the key of credentials that names it, such as
+// password, with a number when a KEY has more than one source. A text says them as they are. A variable's name holds no
+// space, so the two never meet. refs of validateInventory maps each reference to its source; src/secret-sources.js reads it.
 
 // The keys of credentials that fill one field of the entry, by kind. kubeconfig, identityFile and clientConfig take a
 // file only, and give the field its path.
@@ -59,6 +60,9 @@ export function secretNameOf(ref) {
   return named === null ? null : named[1];
 }
 
+// Whether a reference stands for a plain user name of credentials, which is no secret.
+export const isPlainUser = (ref) => ref.startsWith('user (');
+
 // The references of one inventory. take gives for one entry of a kind (or for a reviewer, kind "reviewer"), at where,
 // { entry, restore, rename, warnings }: entry as the kind checks it, restore(checked) puts the references into what the
 // kind gave, rename(err) names the keys of credentials in a text of the kind's check in place of the fields, warnings
@@ -68,23 +72,32 @@ export function secretNameOf(ref) {
 export function credentialRefs(commands = {}) {
   const refs = new Map();
   const files = [];
-  const numbers = new Map();
+  // The reference of each source without a name, by its key and text, and how many sources each word and key has.
+  const texts = new Map();
+  const counts = new Map();
+  let placeholders = 0;
   // The warnings for old fields, by "kind:name" of an entry.
   const warnings = new Map();
   const keep = (id, texts) => {
     if (texts.length > 0) warnings.set(id, texts);
   };
 
-  // The reference of a source, the same for the same source.
-  function refOf(source) {
+  // The reference of a source that stands in field, the same for the same source and key.
+  function refOf(source, field) {
     if (source.from === 'secret' || source.from === 'env') return `${source.from} ${source.key}`;
-    const text = JSON.stringify(source);
-    if (!numbers.has(text)) numbers.set(text, numbers.size + 1);
-    return `${source.from === 'plain' ? 'user' : source.from} #${numbers.get(text)}`;
+    // The key alone, without what holds it, so that one password of a target and of its tunnel is one reference.
+    const key = field.replace(/^(tunnel\.)?credentials\./, '');
+    const text = JSON.stringify([key, source]);
+    if (!texts.has(text)) {
+      const word = `${source.from === 'plain' ? 'user' : source.from} (${key}`;
+      counts.set(word, (counts.get(word) ?? 0) + 1);
+      texts.set(text, `${word}${counts.get(word) === 1 ? '' : ` ${counts.get(word)}`})`);
+    }
+    return texts.get(text);
   }
 
   function add(source, field, about) {
-    const ref = refOf(source);
+    const ref = refOf(source, field);
     if (!refs.has(ref)) {
       refs.set(ref, { source, field, fields: new Map() });
       if (source.from === 'file') files.push(source.key);
@@ -105,7 +118,8 @@ export function credentialRefs(commands = {}) {
     function place(source, field, targets, tunnel = false) {
       // A lookup of a tunnel asks under its label: that of a port forward is its own name (firstServerLabel of start).
       const ref = add(source, field, tunnel && !about.startsWith('portforward ') ? `the tunnel of ${about}` : about);
-      const placeholder = source.from === 'secret' || source.from === 'env' ? source.key : `KSREF_${ref.split('#')[1]}`;
+      placeholders += 1;
+      const placeholder = source.from === 'secret' || source.from === 'env' ? source.key : `KSREF_${placeholders}`;
       written.push({
         placeholder, ref, targets, tunnel,
       });

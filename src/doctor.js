@@ -3,6 +3,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { logOptionsFor } from './audit.js';
 import { makeDoctorFolder, reapDoctorFolders } from './doctor-folder.js';
+import { isPlainUser } from './credentials.js';
 import { hideSecrets } from './kinds/engines/http.js';
 import {
   CAN_CHANGE, checkAccess, checkNamed, refusalText,
@@ -256,7 +257,7 @@ export async function doctor(plan, env, host) {
     // The secrets are hidden from the moment they are read, before the tunnel's trial. A kind with close is closed
     // again when a stop arrived while it opened, as start does.
     const onSecrets = (secrets) => {
-      const values = Object.entries(secrets).filter(([name]) => !name.startsWith('user #')).map(([, value]) => value);
+      const values = Object.entries(secrets).filter(([name]) => !isPlainUser(name)).map(([, value]) => value);
       hide = [...heldValues, ...values, ...formsOf(kind, t, secrets)];
     };
     const open = async (call) => {
