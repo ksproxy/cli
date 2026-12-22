@@ -37,6 +37,13 @@ What a session that writes one part needs. It may change only its own crate and 
 - Recorded files hold no home folder, no path and no user name of your machine; the tests also run with another `HOME` and not as root.
 - After a push, send the main session the commit and end the turn, so that its messages are seen.
 
+## What changed, for a part that merges
+
+- `Kind::opening_message` takes a third argument, `extra_ca_bundle: Option<&str>`, as `openingMessage(target, context)` of start.js. A kind that does not use it names it `_`.
+- `OpenCtx::ssh` and `OpenCtx::files` are `Arc<dyn ...>` (were borrowed): keep a clone in `held` for `close`, or for a `hide` that lives on.
+- `MasterOpen::hide` is a `traits::Hide` (an `Arc`): `Arc::new(move |text: &str| files.hide(text))` with a clone of `ctx.files`.
+- `login_texts::end_text` and `after_it_got_text` take the exit code as `Option<i32>`; None is written "null", a program that a signal ended.
+
 ## Where the shared functions go
 
 Crates cannot import each other in a circle. In `src/`, `start` and `commands` do, and `web` reaches into `commands`. Three files go elsewhere than the table of the plan says, and then the order is `web` < `start` < `screen` < `commands` (each may use those before it, and all of wave 1).
@@ -202,6 +209,8 @@ pub struct LoginCtx {
     pub label: Option<String>,
     pub project: Option<String>,
     pub browser: bool,
+    /// The terminal of the run.
+    pub terminal: Arc<dyn OwnerTerminal>,
     pub open_browser: Option<Hook>,
     /// At a reconnect: gives the address to `ksproxy reconnect`; false when it could not be sent.
     pub show_address: Option<ShowAddress>,
@@ -220,8 +229,10 @@ pub struct OpenCtx<'a> {
     pub secrets: &'a Env,
     pub stop: Stop,
     pub say: Say,
-    pub ssh: &'a dyn SshConnections,
-    pub files: &'a dyn SecretFiles,
+    /// Shared: a kind that closes a connection later keeps it in `held`.
+    pub ssh: Arc<dyn SshConnections>,
+    /// Shared: what reads the lines of a program later keeps it for `hide`.
+    pub files: Arc<dyn SecretFiles>,
     pub tunnel: Option<Arc<dyn Tunnel>>,
     pub login: Option<LoginCtx>,
     /// `ctx.onRefused`: the server refused the credential after the target opened.
@@ -388,8 +399,8 @@ pub trait Kind: Send + Sync {
     /// Data for `open`, by target name.
     fn prepare(&self, targets: &[Object], env: &Env) -> Result<BTreeMap<String, Value>, String> { ... }
 
-    /// Where the target leads, for the OPENING entry of the log.
-    fn opening_message(&self, target: &Object) -> String;
+    /// Where the target leads, for the OPENING entry of the log. `extra_ca_bundle`: as `OpenCtx` has it.
+    fn opening_message(&self, target: &Object, extra_ca_bundle: Option<&str>) -> String;
 
     /// `{ name, host, options, passwordEnv }` of a login with a saved password.
     fn password_way(&self, target: &Object) -> Option<Object> { ... }
@@ -546,6 +557,9 @@ pub trait SshConnections: Send + Sync {
     fn check_master<'a>(&'a self, socket: &'a str, host: &'a str, env: &'a Env) -> Boxed<'a, bool>;
 }
 
+/// Takes a text and gives it with each path of a private file hidden (`privateFiles.hide`).
+pub type Hide = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 /// What `open_master` opens.
 pub struct MasterOpen<'a> {
     pub socket: &'a str,
@@ -560,7 +574,8 @@ pub struct MasterOpen<'a> {
     /// A login with a saved password, through the helper (`savedPasswordLogin`).
     pub login: Option<PasswordLogin<'a>>,
     /// `privateFiles.hide`: for each text that may hold the path of a private key.
-    pub hide: &'a (dyn Fn(&str) -> String + Send + Sync),
+    /// What reads the lines of ssh lives as long as the connection and calls it for every line.
+    pub hide: Hide,
 }
 
 /// The saved password of one login.
@@ -655,6 +670,67 @@ pub struct CallOptions<'a> {
     /// Of a caller that is about to end: it ends the wait at once, as a session that does not answer. True already:
     /// nothing is sent. Wait for it with `stopped`: a sender that is gone is no stop.
     pub leave: Option<Stop>,
+}
+
+/// The terminal of the owner (`makeTerminal` of src/terminal.js): written by the part secrets, used by ssh, mcpkind,
+/// secrets and start. Every question is asked in a `Turn`; `exclusive(fn, { line: true })` of the opening line is the
+/// supertrait `opening_line::Exclusive`.
+pub trait OwnerTerminal: Exclusive {
+    /// Whether it can ask: it is a terminal.
+    fn can_ask(&self) -> bool;
+
+    /// `terminal.exclusive`: waits for its turn, one at a time and in the order of the calls. The turn ends when it is
+    /// dropped. `hidden`: a block of hidden questions, which owns raw mode from its first question to its end, so that
+    /// nothing typed between two questions is echoed.
+    fn exclusive(&self, hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>>;
+
+    /// `terminal.exclusive(() => terminal.ask(prompt, { stop }))`: one hidden question.
+    fn ask_alone<'a>(&'a self, prompt: &'a str, stop: Stop) -> Boxed<'a, Typed> { ... }
+
+    /// A line on the terminal, outside a turn.
+    fn note(&self, text: &str);
+
+    /// `ctrlCCancels`: runs `work`, and while it runs a question that it asks ends as cancelled at Ctrl-C, without
+    /// SIGINT, and when `stop` turns true. It counts only for what `work` itself asks, not for a task that it spawns.
+    /// `before_block` is called once before each block of hidden questions of `work` takes the input.
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        stop: Option<Stop>,
+        before_block: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()>;
+
+    /// `lendInput`: the holder of the input is told `stop` before a question or a block takes it, and `again` after it
+    /// gave it back. A second holder takes the place of the first.
+    fn lend_input(&self, stop: Arc<dyn Fn() + Send + Sync>, again: Arc<dyn Fn() + Send + Sync>);
+
+    /// Ends a question in progress; from then on a question writes no prompt and gives `Cancelled`.
+    fn stop(&self);
+
+    /// Whether `stop` was called.
+    fn stopped(&self) -> bool;
+}
+
+/// One turn at the terminal. Its end is its drop: raw mode goes off then.
+pub trait Turn: Send {
+    /// A hidden question. `stop` ends it as cancelled.
+    fn ask<'a>(&'a mut self, prompt: &'a str, stop: Option<Stop>) -> Boxed<'a, Typed>;
+
+    /// A line on the terminal; nothing once the block was ended by a stop.
+    fn note(&mut self, text: &str);
+
+    /// A stop (of the terminal or of `ctrl_c_cancels`) ended the block: `exclusive` of the JavaScript throws
+    /// `QUESTIONS_STOPPED` then.
+    fn ended(&self) -> bool;
+}
+
+/// What was typed at a question. The text can be a password: `Debug` hides it.
+pub enum Typed {
+    Text(String),
+    /// Ctrl-C, the end of input or a stop.
+    Cancelled,
+    /// Past the limit of the value.
+    TooLong,
 }
 
 /// The helper of the saved ssh passwords (`ctx.askpass`): `askpassServer` of src/kinds/ssh/askpass.js and `loginMemory`
@@ -856,8 +932,8 @@ mod tests {
 
         assert_eq!(OpenFailed::from("x".to_owned()).gave_secret, None);
         let say: Say = Arc::new(|_, _| {});
-        let ssh = crate::stand_ins::StandInSsh::default();
-        let files = crate::stand_ins::StandInFiles::default();
+        let ssh = Arc::new(crate::stand_ins::StandInSsh::default());
+        let files = Arc::new(crate::stand_ins::StandInFiles::default());
         let (_send, stop) = watch::channel(false);
         let open = OpenCtx {
             env: &env,
@@ -868,8 +944,8 @@ mod tests {
             secrets: &env,
             stop,
             say,
-            ssh: &ssh,
-            files: &files,
+            ssh,
+            files,
             tunnel: None,
             login: None,
             on_refused: None,
@@ -890,6 +966,9 @@ pub const REVIEW_WAIT: Duration = Duration::from_millis(70_000);
 
 /// Ends when `stop` turns true, at once when it is true already; never for a sender that is gone.
 pub async fn stopped(stop: Stop);
+
+/// The text of the error of a block of questions that a stop ended.
+pub const QUESTIONS_STOPPED: &str = "the questions were stopped";
 ```
 
 The rules' answer and errors, in `allowlist` (`markedWith` of the JavaScript is the `trace` field with `allowlist::trace_when_marking`):
@@ -944,7 +1023,9 @@ pub struct InventoryError(pub String);
 pub type Checked<T> = Result<T, InventoryError>;
 ```
 
-`stand_ins` has for the tests of one part: `kinds()` (the 14 kinds with their real names, tools and log texts, and nothing else: each other function says as little as it can, and `local` is not the whole kind), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`.
+`stand_ins` has for the tests of one part: `kinds()` (the 14 kinds with their real names, tools and log texts, and nothing else: each other function says as little as it can, and `local` is not the whole kind), `EchoKind`, `StandInSsh`, `StandInFiles`, `StandInLink`, `StandInTerminal::new(answers)`.
+
+**The owner's terminal** (`OwnerTerminal`): ask in a turn (`let mut turn = terminal.exclusive(true).await; turn.ask(prompt, stop).await; turn.note(text);`), one question alone with `ask_alone`. A turn ends when it is dropped, so keep it only as long as the block of questions. `turn.ended()` after a question tells a stop from a Ctrl-C.
 
 ## The tests of a part
 
@@ -1062,7 +1143,7 @@ pub struct Trace {
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
 - **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
 - The tunnel engine and the port forwards of a cluster are not behind a trait of their own: `ssh` has the engine, `start` builds `ctx.tunnel` with it.
-- The `vault` and `terminal` of a browser login (`LoginCtx`): the part `mcp` asks the main session for them.
+- The `vault` of a browser login (`LoginCtx`): the part `mcp` asks the main session for it.
 
 ## ksp-base
 
@@ -1411,8 +1492,8 @@ src/kinds/ssh/login-texts.js and the texts of src/kinds/ssh/password-login.js: h
 - `const NO_TERMINAL: &str`: How a login ends: a question and no terminal.
 - `const RECONNECT_CANNOT: &str`: How a login ends: a question at a reconnect.
 - `fn refused_text(name: &str) -> String`: The text for what was refused.
-- `fn after_it_got_text(code: i32, name: &str) -> String`: For openMaster: ssh failed after this login gave it the value.
-- `fn end_text(error: Option<&str>, given: bool, name: &str, code: i32) -> String`: The text of a login whose ssh exited with `code`: the login's own error first, then the value it gave, then the code.
+- `fn after_it_got_text(code: Option<i32>, name: &str) -> String`: For openMaster: ssh failed after this login gave it the value.
+- `fn end_text(error: Option<&str>, given: bool, name: &str, code: Option<i32>) -> String`: The text of a login whose ssh exited with `code`: the login's own error first, then the value it gave, then the code.
 - `fn way_out_of(reference: &str, from: &str) -> String`: The line that tells how to replace a secret that a server refused, by where its value came from: "file", "bash", "env", "command", or else the store.
 - `fn refused_by_server(error: &str, name: &str) -> bool`: Whether the error of a failed login is one of the two that say the server may have refused the value it got.
 - `fn key_alone_text(error: &str, missing: &str) -> String`: The error of an open that tried the key alone, as the value was not found.
