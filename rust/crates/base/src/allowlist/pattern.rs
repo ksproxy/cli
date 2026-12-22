@@ -308,7 +308,8 @@ impl Spans {
             match ascii(source, i) {
                 '\\' => {
                     spans.contextual |= context_escape(source, i);
-                    i += escape_at(source, i).max(2);
+                    // The rest of a longer escape holds only letters, digits and braces, which open and close nothing.
+                    i += 2;
                 }
                 '{' if counted(source, i) > 0 => i += counted(source, i),
                 '[' => {
