@@ -25,7 +25,7 @@ const LIST_CHANGED: &str = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tool
 const READ_AHEAD: usize = 1024;
 // How long an answer is waited for to be taken before the next message is looked at: a client that is gone says so
 // within it, and then its call never starts.
-const WRITE_WAIT: Duration = Duration::from_millis(100);
+pub(crate) const WRITE_WAIT: Duration = Duration::from_millis(100);
 
 /// `loadInventory(file)` of the part inventory, which the program hands over.
 pub type LoadInventory = dyn Fn(&str) -> Result<Object, InventoryError> + Send + Sync;

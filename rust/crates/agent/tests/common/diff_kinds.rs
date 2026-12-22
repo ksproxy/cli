@@ -206,7 +206,8 @@ impl Kind for Fake {
         })
     }
     fn definition(&self) -> Value {
-        serde_json::json!({"name": self.tool().name})
+        serde_json::json!({"name": self.tool().name,
+            "inputSchema": {"type": "object", "properties": {"target": {"type": "string"}}}})
     }
     fn tool_bullet(&self) -> &'static str {
         ""

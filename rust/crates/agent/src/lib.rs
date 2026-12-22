@@ -3,6 +3,7 @@
 pub mod agent_md;
 pub mod all_projects;
 pub mod mcp;
+pub mod mcp_all;
 pub mod session_tools;
 pub mod stdio;
 pub mod tools;

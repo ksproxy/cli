@@ -28,7 +28,7 @@ const common = {
 export const fake = {
   ...common,
   key: 'fake', word: 'fake', label: 'fake', noun: 'fake target', cutHint: 'read less',
-  tool: { name: 'fake_exec', nameKey: 'target', detailKey: 'command', definition: { name: 'fake_exec' } },
+  tool: { name: 'fake_exec', nameKey: 'target', detailKey: 'command', definition: { name: 'fake_exec', inputSchema: { type: 'object', properties: { target: { type: 'string' } } } } },
   command(target, decision, { dir, env }) {
     const program = target.missing === true ? '/var/tmp/ksdiff/no-such-program' : '/bin/sh';
     const file = (name) => `${dir}/${name}`;
@@ -44,7 +44,7 @@ export const fake = {
 export const fakeb = {
   ...common,
   key: 'fakeb', word: 'fakeb', label: 'fkb', noun: 'brokered target', brokered: true,
-  tool: { name: 'fakeb_exec', nameKey: 'target', detailKey: 'command', definition: { name: 'fakeb_exec' } },
+  tool: { name: 'fakeb_exec', nameKey: 'target', detailKey: 'command', definition: { name: 'fakeb_exec', inputSchema: { type: 'object', properties: { target: { type: 'string' } } } } },
   listFields: (target) => (target.extra === undefined ? {} : { extra: target.extra }),
   hiddenForms: (target) => list(target.forms),
   hiddenNow: (opened) => list(opened.extras.now),
