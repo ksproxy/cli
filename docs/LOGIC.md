@@ -4217,6 +4217,8 @@ A project of `--all-projects` whose inventory has no target is `FAIL` with `noth
 
 A usage error never reaches `doctor`: `main` gives 2 for it, after the usage.
 
+`doctor` makes its private files (keys and kubeconfigs from a source) in the session folder of its temporary folder, removes each with its target and all of them at the end of a project. When a `start` that did not end left some in the session folder of a project, it says so (a `session` WARN); the next `start` removes them.
+
 ### The extra CAs
 
 This diagram shows how `doctor` trusts the extra CA files, once for the whole run and before anything opens, as a start of several projects does: the CA is trusted by the process, so every project's targets are checked with all of them.
@@ -6835,6 +6837,8 @@ The routes through a cluster. A port forward through a cluster, and a target tha
 `movedWarning` is the WARN of a target through a cluster on which an agent may do more than read: a rule whose verb is not one of `READ_VERBS` of `src/kinds/kubernetes/cluster.js`, a regex rule, allow `any`, or a reviewer. Such an agent may change the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. `openTarget` shows it after `NO_CERTIFICATE_WHY`, so only for a target that does not check the certificate of its service. It names the entry, never its address. It takes the inventory, the route and `reach`, the kubernetes targets that an agent may use: every one of the file by default, as `ksproxy check` uses it, and those of its selection for `start`. A target of `reach` on the same kubeconfig file as the cluster of the route reaches that cluster, also under another name: the first one with such rules is named. The files are compared by their resolved path, so a file of another name for the same API server is not found. It is null for a new cluster: `validateInventory` refuses one on the kubeconfig of a kubernetes target. `ownerPorts` gets it as `moved`, for a WARN line after the UP of a port for the owner, whose client ksproxy does not know.
 
 `cluster` of `clusterForwards`, which `start` and `doctor` give, says what a cluster is for each name: `{ target, open, own, problem }`. It gets `again`, true when `openAgain` asks once more before it opens a proxy that did not answer, so that `start` reads the ports of the other files and live sessions again, as for a kubernetes target. A proxy that answers well keeps its tunnel, and is never refused so. `target` is the kubernetes target of that name or the new cluster (`forwardCluster` of `src/portforward.js`). `open` is true while the cluster can take the proxy: for a kubernetes target of the selection of `start`, while its own proxy is open. `own` says that the cluster is open for the port forwards only, a kubernetes target that `start` did not select or a new cluster: its proxy opens the ssh tunnel of the cluster itself (`ownTunnel`) and asks the version of the cluster first (`version`); `doctor` gives `own` for a new cluster only, as it opens every tunnel itself anyway. `problem` is a text that keeps the cluster from opening, such as a tunnel port that another project names (`portTaken` of `src/projects.js`), or undefined. `goneText` of a name and the line `named` is the DOWN text of that line: `clusterDown` for a kubernetes target of the selection, else `ownClusterDown`; `routeMasters` gives it by host, and null for an ssh host, whose text is the caller's.
+
+A kubeconfig or a key of the own tunnel from a source: `openForwardProxy` writes each under the name of the forwards of that cluster (`keys`: the private files and the lookup), the kubeconfig checked first, and `closeForwardProxy` removes them. A text of a failure has no private path.
 
 ### clusterForwards
 
@@ -9676,6 +9680,8 @@ Once the inventories are loaded, `checkNamed` checks the files that they name, a
 
 `main` of `src/cli.js` gives it what `parsePortforwardArgs` and `projectsOf` gave, the environment without a project, and the host with the process. `parsePortforwardArgs` reads the words after the projects. Each flag of `start` (`startFlags`: the flag of each kind, `--portforward`, `-v`, `--verbose`, `--listen`, `--new-token`, `--tls-cert`, `--tls-key`, `--extra-ca-file`, `--log-format` and `--view`, also with `=VALUE`) is refused with `NOT_HERE`, never ignored. Each is a usage error, exit 2. `choosePorts` gives the ports of one project. With names it calls `chooseTargets` with `portforward` and the names alone, and a process whose input is a terminal, as there is no picker then. The picker is `checkbox` of `src/select.js` on the terminal, unless the host gives `checkbox`, as a test does.
 
+Each run has its own private files for keys and kubeconfigs from a source, in the session folder of its temporary folder; they go when the run closes.
+
 ### parsePortforwardArgs and choosePorts
 
 ```mermaid
@@ -11064,6 +11070,19 @@ flowchart TD
 ## src/kinds/engines/tunnel.js
 
 The engine of the service tunnels: a service target reached through ssh servers. Each connection to the service is one ssh child that asks for a plain byte stream (`-W`) over a shared connection (an OpenSSH ControlMaster) to the first server, through the jumps of the route when it has some. It checks a route (`checkTunnel`), builds the exact arguments of one stream (`isolationArgs`, `streamArgs`, with the fixed name `TUNNEL_DESTINATION`), runs one stream (`openStream`, with its stderr kept up to `STDERR_CAP`, 4096 bytes), gives a loopback port to the kinds whose client is a program (`openListener`, at most `MAX_LISTENER_CONNECTIONS`, 16, at once), and keeps the shared connections of one run (`sharedMasters`, at most `MAX_JUMP_CONNECTIONS`, 8, connections with jumps at once over each, and at most `MAX_TARGET_JUMP_CONNECTIONS`, 6, of them for one target). The same route can instead run a client on its last server, for a kind with `tunnelRuns`: `runArgs` builds the arguments of one such run, with only the words of the kind on the command line, and the `runner` of `sharedMasters` runs it with `runClient` of `src/kinds/engines/command.js`, the agent's text on standard input, and counts it toward the same two limits. `ranOver` keeps the text of an ssh that failed on the route away from the kind: the result then has `RUN_FAILED` as its stderr. The inventory, the open order, the health check and the kinds use it; this file decides nothing about targets.
+
+A route with a key from a source (`identityFile` is a reference): before each open and reconnect of its shared connection the value is looked up and written to a private file, under the name of the tunnel of that host. The file goes at `closeAll`, or at once when the open fails.
+
+```mermaid
+flowchart TD
+    W1["open or open again of a shared connection"] --> W2{"identityFile is a reference of a source?"}
+    W2 -->|"no"| W3["the login with the setting as it is"]
+    W2 -->|"yes"| W4["fetchPrivate with the lookup of the run or of the reconnect"]
+    W4 -->|"closeAll meanwhile"| W5["closed"]
+    W4 -->|"an error"| W6["not open, with its text"]
+    W4 -->|"a path"| W3
+    W3 -->|"failed"| W7["removeTarget of the tunnel"]
+```
 
 ### checkTunnel
 

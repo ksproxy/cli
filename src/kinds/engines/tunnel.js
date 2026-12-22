@@ -7,6 +7,7 @@ import {
   InventoryError, checkHost, checkIdentityFile, checkKeys, isObject,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
+import { fetchPrivate, isSecretRef } from '../../secret-file.js';
 import { socketPath, sshBin } from '../../paths.js';
 import {
   MAX_JUMPS, checkMaster, checkSshOptions, closeMaster, jumpWords, openMaster, parseJump, zshEqualsWord,
@@ -478,8 +479,9 @@ export const notLookedUp = (name) => `${name} was not looked up for this connect
 //   closeAll(): marks every connection closed and not open at once, so that no connect works on any of them from
 //     then on, then closes every connection that was opened or tried (closeMaster, with the pid that its open kept),
 //     one at a time, after its open has ended.
-// passwords, for the routes with passwordEnv (start, doctor, ksproxy portforward): { askpass, lookup, remember, say,
-// stopped }. askpass() gives the helper of the run, or null; lookup(name, label) the value, as a target's; remember(names)
+// passwords, for the routes with passwordEnv or a key from a source (start, doctor, ksproxy portforward): { askpass,
+// lookup, remember, say, stopped, privateFiles }. privateFiles is the secretFiles of the run (src/secret-file.js), where
+// a key from a source is written for its ssh. askpass() gives the helper of the run, or null; lookup(name, label) the value, as a target's; remember(names)
 // keeps a typed value once its connection opened (start only); say(line) says the way out (wayOutOf) of a value that the
 // server may have refused, or that it was not needed; stopped() is asked once the value is there, so that nothing opens
 // after a stop. Without it such a route opens nothing (notLookedUp).
@@ -527,12 +529,13 @@ export function sharedMasters(env = process.env, passwords = undefined) {
   const savedLogin = async (master, { identityFile, options, passwordEnv }, again, access, label, reconnect) => {
     const askpass = passwords?.askpass() ?? null;
     if (!access || askpass === null) return { ok: false, error: notLookedUp(passwordEnv) };
+    const hide = passwords?.privateFiles?.hide;
     const open = (login) => openMaster({
-      socket: master.socket, host: master.host, identityFile, options, signal: again.signal, askpass: login,
+      socket: master.socket, host: master.host, identityFile, options, signal: again.signal, askpass: login, hide,
     }, env);
     const keyAlone = async (missing) => {
       const r = await openMaster({
-        socket: master.socket, host: master.host, identityFile, options, ...again, batch: true,
+        socket: master.socket, host: master.host, identityFile, options, ...again, batch: true, hide,
       }, env);
       return r.ok ? r : { ...r, error: keyAloneText(r.error, missing) };
     };
@@ -553,15 +556,35 @@ export function sharedMasters(env = process.env, passwords = undefined) {
     return r;
   };
 
+  // The route of a key from a source (identityFile is a reference) gets the path of its private file, written from the
+  // value that access looks up, before each open and reconnect; { ok: false, error } when there is none. The file goes
+  // with the connection at closeAll, or at once when the open fails.
+  const keyTarget = (host) => `tunnel ${host}`;
+  const withKey = async (master, setting, again, access, label) => {
+    if (!isSecretRef(setting.identityFile)) return { setting };
+    const made = await fetchPrivate(passwords?.privateFiles, {
+      target: keyTarget(master.host),
+      key: 'tunnel.identityFile',
+      value: setting.identityFile,
+      lookup: access === null || access === undefined ? undefined : (ref) => access.lookup(ref, label),
+      signal: again.signal,
+    });
+    if (shut) return { result: CLOSED };
+    return made.error === undefined ? { setting: { ...setting, identityFile: made.path } } : { result: { ok: false, error: made.error } };
+  };
+
   // The pid stays in the entry: open gives { ok } or { ok: false, error } as before. again, only for openAgain, is
   // the signal and batch for openMaster: a stop ends its ssh at once, and it cannot ask a question. A route with
   // passwordEnv logs in with savedLogin instead, with access and label; the password of openMaster is not kept in the
   // result.
-  const opened = async (master, setting, again = {}, access = passwords, label = 'a tunnel', reconnect = false) => {
-    const { identityFile, options } = setting;
-    const { pid = null, password, ...result } = setting.passwordEnv === undefined ? await openMaster({
-      socket: master.socket, host: master.host, identityFile, options, ...again,
-    }, env) : await savedLogin(master, setting, again, access, label, reconnect);
+  const opened = async (master, written, again = {}, access = passwords, label = 'a tunnel', reconnect = false) => {
+    const prepared = await withKey(master, written, again, access, label);
+    const { setting } = prepared;
+    const hide = passwords?.privateFiles?.hide;
+    const { pid = null, password, ...result } = prepared.result ?? (setting.passwordEnv === undefined ? await openMaster({
+      socket: master.socket, host: master.host, identityFile: setting.identityFile, options: setting.options, hide, ...again,
+    }, env) : await savedLogin(master, setting, again, access, label, reconnect));
+    if (!result.ok) passwords?.privateFiles?.removeTarget(keyTarget(master.host));
     master.ok = result.ok;
     master.opened = result.ok;
     master.pid = pid;
@@ -692,6 +715,7 @@ export function sharedMasters(env = process.env, passwords = undefined) {
         await master.opening;
         master.ok = false;
         await closeMaster({ socket: master.socket, host: master.host, pid: master.pid }, env);
+        passwords?.privateFiles?.removeTarget(keyTarget(master.host));
       }
     },
   };

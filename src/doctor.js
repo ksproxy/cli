@@ -12,6 +12,7 @@ import {
   credentialVariables, oldFieldWarnings, referencesOf, sharedOldFieldWarnings, tunnelRoute,
 } from './inventory.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
+import { leftSecretFiles, secretFiles } from './secret-file.js';
 import { secretSources } from './secret-sources.js';
 import { KINDS } from './kinds/index.js';
 import {
@@ -60,6 +61,8 @@ const FATAL = ['uncaughtException', 'unhandledRejection'];
 const RUN = Symbol('run');
 // The name of the check of the permissions of the inventory files: the one of a project's inventory.
 const PERMISSIONS = 'inventory';
+
+const LEFT_PRIVATE = 'private files of an earlier ksproxy start are left in its session folder; the next ksproxy start removes them';
 
 const runningText = (project, pid) => `a session of project ${nameOf(project)} is running (pid ${pid}): start would stop here; see ksproxy status`;
 
@@ -263,7 +266,7 @@ export async function doctor(plan, env, host) {
     const open = async (call) => {
       const r = await call();
       if (!r.ok || !stopping || kind.close === undefined) return r;
-      await closeTarget(kind, { kind: kind.key, target: t, ...r.extras }, openEnv, limits);
+      await closeTarget(kind, { kind: kind.key, target: t, ...r.extras }, openEnv, limits, context.privateFiles);
       return { ok: false, late: true };
     };
     const result = await openTarget(kind, t, {
@@ -286,10 +289,10 @@ export async function doctor(plan, env, host) {
     }
     if (check !== null) {
       if (check.ok) counts.ok += 1;
-      const detail = clip(hideSecrets(check.detail, hide), DETAIL_MAX);
+      const detail = clip(hideSecrets(context.privateFiles.hide(check.detail), hide), DETAIL_MAX);
       report(project, check.ok, { kind: kind.label, target: t.name, message: detail }, hide);
     }
-    await closeTarget(kind, result.opened, openEnv, limits);
+    await closeTarget(kind, result.opened, openEnv, limits, context.privateFiles);
   };
 
   // One port forward with a new server or cluster: OK with "connected", or the version of a new cluster, or FAIL with
@@ -370,13 +373,20 @@ export async function doctor(plan, env, host) {
     } catch (err) {
       report(project, false, { message: err.message }, heldValues, 'sockets');
     }
+    // What a ksproxy start that did not end left of the private files of keys and kubeconfigs; the next start removes them.
+    if (leftSecretFiles(sessionDir(bare)).length > 0) {
+      show(project, { event: 'target_warn', message: LEFT_PRIVATE }, [], 'session');
+    }
     const folder = makeDoctorFolder(env, proc.pid);
     const openEnv = { ...bare, [STATE_FOLDER]: folder };
+    // The private files of this run stand in its temporary folder, and go with it.
+    const privateFiles = secretFiles(sessionDir(openEnv), { env: commandEnv });
     let askpassRun = null;
     // The saved passwords of the first servers and of the tunnels of the clusters: looked up as a target's, never
     // remembered; the way out of a refused one is a line of the project, named by the label of that login (the tunnel
     // of a target, a port forward), with every value hidden.
     const passwords = {
+      privateFiles,
       askpass: () => askpassRun?.askpass ?? null,
       lookup,
       remember: async () => {},
@@ -429,6 +439,7 @@ export async function doctor(plan, env, host) {
         const context = {
           env: openEnv,
           sessionDir: sessionDir(openEnv),
+          privateFiles,
           secretFiles: [...files, ...tlsKey, ...flagCas],
           secretFilesProblem,
           extraCaBundle,
@@ -456,6 +467,7 @@ export async function doctor(plan, env, host) {
       // The shared connections of this project live for its run: closed before its temporary folder is removed.
       await masters.closeAll();
       if (askpassRun !== null) await askpassRun.close();
+      privateFiles.close();
       fs.rmSync(folder, { recursive: true, force: true });
     }
   };

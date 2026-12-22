@@ -26,6 +26,7 @@ import { loadProject, nameOf } from './start-many.js';
 import { makeStartTable, shownDescription } from './start-table.js';
 import { checkAccess, checkNamed } from './inventory-access.js';
 import { credentialVariables, referencesOf } from './inventory.js';
+import { secretFiles } from './secret-file.js';
 import { secretSources } from './secret-sources.js';
 import { makeTerminal } from './terminal.js';
 import { vaultAccess } from './vault-access.js';
@@ -133,7 +134,10 @@ function projectRun({ project, inventory, forwards }, env, {
     say,
   });
   let helper = null;
+  // The private files of a key or a kubeconfig from a source stand in the folder of this run, removed with it.
+  const privateFiles = secretFiles(sessionDir(openEnv), { env: bare });
   const passwords = {
+    privateFiles,
     askpass: () => helper?.askpass ?? null,
     lookup: (name, about) => sources.lookup(name, about),
     remember: async () => {},
@@ -193,6 +197,7 @@ function projectRun({ project, inventory, forwards }, env, {
       await owners.closeAll();
       await masters.closeAll();
       if (helper !== null) await helper.close();
+      privateFiles.close();
       sources.clear();
       for (const name of opened) log(PORT_CLOSE_EVENT, name);
       fs.rmSync(folder, { recursive: true, force: true });

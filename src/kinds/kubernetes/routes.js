@@ -42,7 +42,7 @@ export const ASK_REUSE_MS = 2000;
 //   signal: the stop of the run (Ctrl-C), which ends the start of a proxy that is under way, as closeAll does.
 //   startMs: how long the start of a proxy may take (FORWARD_START_MS); a test gives a longer one.
 //   passwords: for a proxy that opens the ssh tunnel of its cluster itself (own, or ownTunnel) when that tunnel has
-//     passwordEnv: { askpass, lookup, remember, say }. askpass() gives the helper of the run, or null; lookup(name,
+//     passwordEnv, and for a kubeconfig or a key from a source: { askpass, lookup, remember, say, privateFiles }. askpass() gives the helper of the run, or null; lookup(name,
 //     label) the value, as a target's; remember(names) keeps a typed value once the proxy opened without a problem
 //     (start only); say(line) says the way out (wayOutOf) of a value that the server may have refused. A reconnect gives
 //     its own lookup and say (openAgain). Without it, or without a helper, the tunnel opens as before.
@@ -120,6 +120,13 @@ export function clusterForwards({
     return { askpass, name: label, lookup: (secret) => access.lookup(secret, label) };
   };
 
+  // What a proxy of name needs for a kubeconfig or a key from a source (openForwardProxy), or undefined for a run
+  // without private files: the lookup of access, the lookup and say of a reconnect or passwords at the begin.
+  const keysOf = (name, access) => (passwords?.privateFiles === undefined ? undefined : {
+    files: passwords.privateFiles,
+    lookup: access?.lookup === undefined ? undefined : (ref) => access.lookup(ref, `the tunnel of ${name}`),
+  });
+
   // The start of a proxy: it gets the signal of closeAll, and that of a reconnect (openAgain); once one is aborted,
   // what it started is closed and nothing is kept. again: a reconnect, at which the ssh of its own tunnel cannot ask;
   // given: the lookup and say of that reconnect. The way out of a value that the server may have refused is said;
@@ -129,8 +136,10 @@ export function clusterForwards({
     const own = found.own === true;
     const access = again ? given : passwords;
     const password = passwordOf(name, found, access);
+    const keys = keysOf(name, access);
     const r = await io.open(found.target, places(name), {
       sessionDir, ownTunnel: ownTunnel || own, version: own, startMs, signal: stopped, again, ...(password === undefined ? {} : { password }),
+      ...(keys === undefined ? {} : { keys }),
     }, env);
     if (r.gaveSecret !== undefined) access.say(wayOutOf(r.gaveSecret, r.from), password.name);
     if (password !== undefined && !again && r.ok && r.problem === null && r.unusedSecrets === undefined) {

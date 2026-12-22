@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   ensureDir, kubectlBin, socketDir as socketDirOf, socketPath, writeFileAtomic,
 } from '../../paths.js';
+import { fetchPrivate } from '../../secret-file.js';
 import { processStartTime } from '../../session.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
 import { keyAloneText, lookedUpLogin } from '../ssh/password-login.js';
@@ -172,7 +173,7 @@ function logTail(file) {
 }
 
 // Stops the proxy of the forwards: SIGTERM to its process group, SIGKILL after closeMs less KILL_MS, then removes its
-// socket file, which kubectl leaves, and its pid file. A group whose proxy is gone already is not signalled: its pid
+// socket file, which kubectl leaves, its pid file and, at the end, the private files of its handle. A group whose proxy is gone already is not signalled: its pid
 // may belong to another process by then. Never throws.
 export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } = {}, env = process.env) {
   const {
@@ -194,6 +195,7 @@ export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } =
     }
   }
   if (tunnel) await closeMaster(tunnel, env);
+  handle?.cleanup?.();
 }
 
 // Starts the proxy of the forwards of a cluster { name, kubeconfig, tunnel } for its places (at least one): a kubernetes
@@ -213,20 +215,35 @@ export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } =
 // and what its questions name. The value is looked up only once the port of the tunnel is free, and its ssh logs in
 // through one login of the helper (lookedUpLogin; at a reconnect, again, it cannot ask any other question), never
 // batch. The result, ok or not, then also has the fields of that login: from, and gaveSecret or unusedSecrets.
+// keys, for a kubeconfig or a key of the own tunnel from a source: { files, lookup }, the secretFiles of the run and the
+// lookup of the value. Each is written under the name of the forwards of this cluster, the kubeconfig checked first, and
+// removed with the proxy (handle.cleanup).
 export async function openForwardProxy(cluster, places, {
-  sessionDir, startMs = FORWARD_START_MS, ownTunnel = false, version: checked = false, signal = NEVER, again = false, password,
+  sessionDir, startMs = FORWARD_START_MS, ownTunnel = false, version: checked = false, signal = NEVER, again = false, password, keys,
 }, env = process.env) {
   const logName = `fwd-${cluster.name}.log`;
   const handle = {
     child: null, socket: null, pidFile: null, tunnel: null,
   };
   let login = {};
+  const fileTarget = `forward ${cluster.name}`;
+  handle.cleanup = () => keys?.files?.removeTarget(fileTarget);
+  // The path of a field of the cluster: the private file of a value from a source.
+  const made = async (key, value) => {
+    const got = await fetchPrivate(keys?.files, {
+      target: fileTarget, key, value, lookup: keys?.lookup, signal,
+    });
+    if (got.error !== undefined) throw new Error(got.error);
+    return got.path;
+  };
+  const hide = keys?.files?.hide;
   try {
     const socket = socketPath('kfw', cluster.name, env);
     const dir = socketDirOf(env);
     ensureDir(dir);
+    const kubeconfig = await made('kubeconfig', cluster.kubeconfig);
     // Said without its path, which a port forward never shows.
-    if (!fs.existsSync(cluster.kubeconfig)) throw new Error('its kubeconfig file is not found');
+    if (!fs.existsSync(kubeconfig)) throw new Error('its kubeconfig file is not found');
     if (ownTunnel && cluster.tunnel) {
       // A port of the tunnel that something holds already, such as the same cluster in a start or in another ksproxy
       // portforward: said as it is, before ssh runs, whose own words would name the address. A bind tells first, so
@@ -234,13 +251,15 @@ export async function openForwardProxy(cluster, places, {
       const { localPort } = cluster.tunnel;
       if (await portHeld(localPort) || await portListening(localPort)) throw new Error(tunnelPortInUse(localPort));
       const tunnelSocket = socketPath('tun', cluster.name, env);
+      const identityFile = await made('tunnel.identityFile', cluster.tunnel.identityFile);
       const open = (askpass, batch = again) => openMaster({
         socket: tunnelSocket,
         host: cluster.tunnel.host,
         extra: ['-L', `127.0.0.1:${cluster.tunnel.localPort}:${cluster.tunnel.remote}`],
-        identityFile: cluster.tunnel.identityFile,
+        identityFile,
         options: cluster.tunnel.options,
         signal,
+        hide,
         ...(askpass === undefined ? { batch } : { askpass }),
       }, env);
       const saved = password !== undefined && cluster.tunnel.passwordEnv !== undefined;
@@ -271,7 +290,7 @@ export async function openForwardProxy(cluster, places, {
     const logFd = fs.openSync(path.join(sessionDir, logName), 'a', 0o600);
     const spawnedAt = Date.now();
     try {
-      handle.child = spawn(kubectlBin(env), forwardProxyArgs(cluster.kubeconfig, socket, places, checked), {
+      handle.child = spawn(kubectlBin(env), forwardProxyArgs(kubeconfig, socket, places, checked), {
         stdio: ['ignore', logFd, logFd],
         env: { ...env, KUBERC: 'off', KUBECTL_KUBERC: 'false' },
         detached: true,
@@ -311,7 +330,7 @@ export async function openForwardProxy(cluster, places, {
     };
   } catch (err) {
     await closeForwardProxy(handle, {}, env);
-    return { ok: false, error: err.message, ...login };
+    return { ok: false, error: keys?.files === undefined ? err.message : keys.files.hide(err.message), ...login };
   }
 }
 

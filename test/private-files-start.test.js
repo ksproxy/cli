@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { askCall } from '../src/broker.js';
+import { main } from '../src/cli.js';
 import { askControl } from '../src/control.js';
 import { callSocketPath, controlSocketPath } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
 import {
-  cleanupAll, freePorts, launch, makeWorld, ready, stopWith,
+  cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';
 
 // A kubeconfig, an ssh key and a client file of Kafka from a source: written to a private file for the program while
@@ -157,4 +158,61 @@ test('kafka: a client file from env; its path and content are hidden in the answ
   assert.match((await call()).text, /--command-config \[hidden\]/);
   assert.equal(await stopWith(run), 0);
   assert.equal(fs.existsSync(w.private), false);
+});
+
+test('a tunnel key and a port forward kubeconfig from a source are written for their ssh and proxy, and removed', async () => {
+  const [localPort, forwardPort] = await freePorts(2);
+  const w = await world({}, { HOP_KEY: KEY, LAB_KUBECONFIG: kubeconfig(), KSPROXY_FAKE_KUBECTL_API: '{}' });
+  fs.writeFileSync(path.join(w.env.KSPROXY_CONFIG_DIR, 'inventory.json'), JSON.stringify({
+    targets: {
+      redis: [{
+        name: 'cache', host: 'redis1.example.com', allow: ['ping'], tunnel: { host: 'bastion1', credentials: { identityFile: env('HOP_KEY') } },
+      }],
+    },
+    portforwards: {
+      kubernetes: [{
+        name: 'api', to: 'web.shop.svc:80', localPort: forwardPort, credentials: { kubeconfig: env('LAB_KUBECONFIG') },
+      }],
+    },
+  }));
+  assert.ok(localPort > 0);
+  const run = launch(w, { all: true });
+  await ready(run);
+  const [hop] = lines(w.sshKeys);
+  assert.equal(hop.content, `${KEY}\n`);
+  assert.equal(hop.mode, 0o600);
+  assert.ok(hop.file.startsWith(`${w.private}${path.sep}`), hop.file);
+  assert.ok(privateNames(w).some((name) => name.endsWith('.kubeconfig')), privateNames(w).join(' '));
+  for (const text of await agentTexts(w)) {
+    for (const part of ['made-up-key', 'made-up-kube-token', '/private/']) assert.ok(!text.includes(part), `${part} in ${text}`);
+  }
+  assert.equal(await stopWith(run), 0);
+  assert.equal(fs.existsSync(w.private), false);
+});
+
+test('doctor: writes its private files in its own folder, removes them, and says when a start left some', async () => {
+  const [proxyPort] = await freePorts(1);
+  const w = await world({
+    ssh: [{
+      name: 'web1', host: 'web1.example.com', allow: ['uptime'], credentials: { identityFile: env('SHOP_KEY') },
+    }],
+    kubernetes: [{
+      name: 'lab', proxyPort, allow: ['get ...'], credentials: { kubeconfig: env('LAB_KUBECONFIG') },
+    }],
+  }, { SHOP_KEY: KEY, LAB_KUBECONFIG: kubeconfig() });
+  fs.mkdirSync(w.private, { recursive: true });
+  fs.writeFileSync(path.join(w.private, 'web1.identityFile'), 'left');
+  const proc = fakeProcess();
+  const code = await main(['doctor'], w.env, { process: proc });
+  const out = proc.stdout.text;
+  assert.equal(code, 0, out);
+  assert.match(out, /private files of an earlier ksproxy start are left in its session folder/);
+  const [ssh] = lines(w.sshKeys);
+  assert.equal(ssh.content, `${KEY}\n`);
+  assert.ok(!ssh.file.startsWith(w.private), ssh.file);
+  assert.equal(fs.existsSync(ssh.file), false);
+  assert.equal(fs.existsSync(lines(w.kubeKeys)[0].file), false);
+  for (const part of ['made-up-key', 'made-up-kube-token', ssh.file]) assert.ok(!out.includes(part), out);
+  // What was left stays for the next start.
+  assert.deepEqual(privateNames(w), ['web1.identityFile']);
 });
