@@ -10,7 +10,7 @@ import { callTool } from '../src/tools.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import {
-  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor, withoutOldFields,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
 import { noChildLeft, tunnelTo as sharedTunnelTo } from './tunnel-helpers.js';
@@ -245,7 +245,7 @@ test('a real start of a tunnelled redis target: the trial, then calls; nothing o
     // The OPENING row (at once, for a route) has no connection; the audit log keeps it.
     assert.match(run.proc.stderr.text, rowRe('rds', 'OPENING', 'cache'));
     assert.deepEqual(openingsOf(w.auditLog, 'cache'), ['cache.internal:6379, database 2, password from REDIS_TUNNEL_PASSWORD, through bastion1, then 1 jump']);
-    assert.doesNotMatch(run.proc.stderr.text, /bastion1|REDIS_TUNNEL_PASSWORD/);
+    assert.doesNotMatch(withoutOldFields(run.proc.stderr.text), /bastion1|REDIS_TUNNEL_PASSWORD/);
     assert.match(run.proc.stderr.text, /WARN/);
     const before = s.commands.length;
     const agentEnv = { ...w.env };

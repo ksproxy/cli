@@ -142,7 +142,7 @@ function dropCut(text, hidden, atStart) {
 // hidden text: the agent can make a server repeat its own words in an error, and such a drop told whether a guess
 // starts a secret.
 export function shownText(text, { hidden, max, clean }) {
-  const whole = hideSecrets(clean(hideSecrets(String(text), hidden)), hidden);
+  const whole = hideSecrets(clean(hideSecrets(String(text), hidden, { lines: false })), hidden);
   return whole.length <= max ? whole : `${whole.slice(0, max - 1)}\u2026`;
 }
 
@@ -157,9 +157,10 @@ const cleanLines = (text) => text.split(/\r?\n/).map(cleanLine).join('\n');
 // still be writing it. Only then is the text split into lines; empty lines are left out.
 function stderrLines(text, hidden, count) {
   const forms = [...hidden, ...hidden.map(cleanLines)];
-  const cleaned = hideSecrets(cleanLines(hideSecrets(text.replace(/^\ufffd+|\ufffd+$/g, ''), hidden)), forms);
+  const cleaned = hideSecrets(cleanLines(hideSecrets(text.replace(/^\ufffd+|\ufffd+$/g, ''), hidden, { lines: false })), forms, { lines: false });
   const kept = dropCut(dropCut(cleaned, forms, true), forms, false);
-  const all = kept.split('\n').filter((line) => line.trim() !== '');
+  // Single lines of a value are hidden only now: hidden before, they would keep a cut value from being known.
+  const all = hideSecrets(kept, forms).split('\n').filter((line) => line.trim() !== '');
   return all.slice(Math.max(0, all.length - count));
 }
 

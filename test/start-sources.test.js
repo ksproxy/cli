@@ -16,7 +16,7 @@ import {
   ASK_PASSPHRASE, LOCKED, LOCKED_NO_TERMINAL, LOCKED_UNREACHABLE, vaultAccess,
 } from '../src/vault-access.js';
 import {
-  alive, cleanupAll, fakeProcess, makeWorld, registerRun, waitFor,
+  alive, cleanupAll, fakeProcess, makeWorld, registerRun, waitFor, withoutOldFields,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
 
@@ -644,7 +644,7 @@ for (const [signal, reason] of [['SIGINT', 'Ctrl-C'], ['SIGTERM', 'terminated']]
     assert.equal(await run.done, 0);
     assert.deepEqual(events, [], 'no passphrase is asked after the stop');
     assert.match(proc.stderr.text, new RegExp(`CLOSING +${reason}\\n`));
-    assert.doesNotMatch(proc.stderr.text, /K2_TOKEN/);
+    assert.doesNotMatch(withoutOldFields(proc.stderr.text), /K2_TOKEN/);
     assert.doesNotMatch(proc.stderr.text, /review is off/, 'the command that the stop ended gives no WARN line');
     assert.deepEqual(seen, []);
   });

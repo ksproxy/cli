@@ -344,8 +344,8 @@ test('the old fields keep working, and each is named once with its new form', ()
     'auth.basicPasswordEnv is old; write "credentials": { "password": { "from": "secret", "key": "P" } }',
   ]);
   assert.deepEqual(warnings('http', http('t', { auth: { headerName: 'X-Key', headerEnv: 'K' }, secretHeaders: { 'X-B': 'B', 'X-C': 'C' } })), [
-    'auth.headerEnv is old; write "credentials": { "headers": { "X-Key": { "from": "secret", "key": "K" } } }',
-    'secretHeaders is old; write "credentials": { "headers": { "X-B": { "from": "secret", "key": "B" }, "X-C": { "from": "secret", "key": "C" } } }',
+    'auth.headerEnv is old; write "credentials": { "headers": { "HEADER": { "from": "secret", "key": "K" } } }',
+    'secretHeaders is old; write "credentials": { "headers": { "HEADER1": { "from": "secret", "key": "B" }, "HEADER2": { "from": "secret", "key": "C" } } }',
   ]);
   assert.deepEqual(warnings('http', http('t', { auth: { scheme: 'GenieKey', tokenEnv: 'K' } })), [
     'auth.tokenEnv is old; write "credentials": { "scheme": "GenieKey", "token": { "from": "secret", "key": "K" } }',

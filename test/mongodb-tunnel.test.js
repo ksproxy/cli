@@ -15,7 +15,7 @@ import { callTool } from '../src/tools.js';
 import { main } from '../src/cli.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
-  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, withoutOldFields,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
 
@@ -349,7 +349,7 @@ test('a real start: the trial and the open through the tunnel, calls with the re
     // The OPENING row comes at once for a route, without the connection; the connection is in the audit log.
     assert.match(err, rowRe('mgo', 'OPENING', 'orders'));
     assert.deepEqual(openingsOf(w.auditLog, 'orders'), ['database shop, connection string from MGO_T_ORDERS, read only, through bastion1']);
-    assert.doesNotMatch(err, /bastion1|MGO_T_ORDERS/);
+    assert.doesNotMatch(withoutOldFields(err), /bastion1|MGO_T_ORDERS/);
     assert.match(err, rowRe('mgo', 'WARN', 'orders', esc(NO_CERTIFICATE_WHY)));
     assert.match(err, rowRe('mgo', 'UP', 'orders', '2 rules'));
     assert.match(err, rowRe('mgo', 'SKIPPED', 'jumped', 'an IPv6 service address cannot be used with jumps'));

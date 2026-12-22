@@ -11,8 +11,7 @@ import kubernetes from '../src/kinds/kubernetes/index.js';
 import { CAN_CHANGE } from '../src/inventory-access.js';
 import { processStartTime } from '../src/session.js';
 import {
-  alive, cleanupAll, launch, makeWorld, ready, stillRuns, stopWith, waitFor,
-} from './start-helpers.js';
+  alive, cleanupAll, launch, makeWorld, ready, stillRuns, stopWith, waitFor, withoutOldFields } from './start-helpers.js';
 import { tempDir } from './temp.js';
 
 // In the screen of start --interactive (the host option screen), the proxy of a cluster runs in a process group of its own, so that a Ctrl-C meant for
@@ -271,7 +270,7 @@ test('a Ctrl-C at the terminal while the proxy starts ends it at once, with the 
   assert.equal(fs.readFileSync(signals, 'utf8'), 'started\nSIGINT\n');
   assert.deepEqual(run.end, { code: 0, signal: null });
   assert.equal(run.out, '');
-  assert.deepEqual(untimed(run.err), [
+  assert.deepEqual(untimed(withoutOldFields(run.err)), [
     'kube  lab         SKIPPED           kubectl proxy did not start; see kube-lab.log',
     ...CLOSED_LINES,
   ]);
@@ -296,7 +295,7 @@ test('a Ctrl-C at the terminal while the proxy is probed ends it at once, with t
   assert.equal(fs.readFileSync(signals, 'utf8'), 'started\nSIGINT\n');
   assert.deepEqual(run.end, { code: 0, signal: null });
   assert.equal(run.out, '');
-  assert.deepEqual(untimed(run.err), CLOSED_LINES);
+  assert.deepEqual(untimed(withoutOldFields(run.err)), CLOSED_LINES);
   await waitFor(() => !alive(pid), 10000, 'the proxy to be gone');
   assert.equal(fs.existsSync(pidFile(world)), false);
   assert.equal(await portListening(port), false);
@@ -336,7 +335,7 @@ test('a SIGTERM to ksproxy start alone while the proxy is probed reaches the pro
   assert.equal(fs.readFileSync(signals, 'utf8'), 'started\nSIGTERM\n');
   assert.deepEqual(run.end, { code: 0, signal: null });
   assert.equal(run.out, '');
-  assert.deepEqual(untimed(run.err), SIGTERM_PROBE_LINES);
+  assert.deepEqual(untimed(withoutOldFields(run.err)), SIGTERM_PROBE_LINES);
   await waitFor(() => !alive(pid), 10000, 'the proxy to be gone');
   assert.equal(fs.existsSync(pidFile(world)), false);
 });

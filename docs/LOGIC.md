@@ -104,6 +104,7 @@ How to read the diagrams:
 - [src/trust.js](#srctrustjs)
 - [src/vault.js](#srcvaultjs)
 - [src/vault-access.js](#srcvault-accessjs)
+- [src/credentials.js](#srccredentialsjs)
 - [src/secret-sources.js](#srcsecret-sourcesjs)
 - [src/kinds/engines/file-roots.js](#srckindsenginesfile-rootsjs)
 - [src/kinds/engines/command.js](#srckindsenginescommandjs)
@@ -7743,7 +7744,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    S1["hideSecrets of text and values"] --> S0["withLines of each value: the value, and for one of more than a line each line of 8 characters or more"]
+    S1["hideSecrets of text and values"] --> S0["withLines of each value, unless lines is false: the value, and for one of more than a line each line of 8 characters or more"]
     S0 --> S2["spans: for each different value that is not empty, the start and the end of every occurrence in the text,<br/>found by indexOf from one character after the one before, so overlapping ones are found"]
     S2 --> S3{"any span?"}
     S3 -->|"no"| S4["OK: the text as it is"]

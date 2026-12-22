@@ -24,7 +24,7 @@ const REMOTE_RE = /^[A-Za-z0-9.-]+:\d{1,5}$/;
 // (src/portforward.js). kubeConnection checks them for both.
 export const KUBE_CONNECTION_KEYS = Object.freeze(['kubeconfig', 'tunnel', 'credentials']);
 // Every key of a kubernetes target.
-export const KUBE_KEYS = Object.freeze(['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'block', 'review']);
+export const KUBE_KEYS = Object.freeze(['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'block', 'review', 'credentials']);
 const TUNNEL_KEYS = ['host', 'localPort', 'remote', 'identityFile', 'options', 'passwordEnv'];
 
 function downMessage(target, state) {

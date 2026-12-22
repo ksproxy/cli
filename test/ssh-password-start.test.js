@@ -8,7 +8,7 @@ import {
   loginMemory, openAskpass, openTarget, readSecrets, sshTooOld, wayOutOf,
 } from '../src/start.js';
 import {
-  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, withoutOldFields,
 } from './start-helpers.js';
 
 after(() => cleanupAll());
@@ -117,7 +117,7 @@ test('start: a password from the variable logs in without a question, and nowher
   assert.match(run.proc.stderr.text, /ssh +UP +web1/);
   // The one WARN line is the inventory check; no other line warns.
   assert.ok(run.proc.stderr.text.startsWith(`WARN ${CAN_CHANGE}\n`), run.proc.stderr.text);
-  assert.doesNotMatch(run.proc.stderr.text.slice(`WARN ${CAN_CHANGE}\n`.length), /WARN/);
+  assert.doesNotMatch(withoutOldFields(run.proc.stderr.text.slice(`WARN ${CAN_CHANGE}\n`.length)), /WARN/);
   const [asked] = lines(w.logs.ask);
   assert.equal(asked.prompt, "alice@web1.example.com's password: ");
   assert.equal(asked.right, true);
@@ -291,7 +291,7 @@ test('start: with an identityFile and no value, and no terminal to ask in, the k
   const run = await startWith(w);
   assert.match(run.proc.stderr.text, /ssh +UP +web1/);
   assert.ok(run.proc.stderr.text.startsWith(`WARN ${CAN_CHANGE}\n`), run.proc.stderr.text);
-  assert.doesNotMatch(run.proc.stderr.text.slice(`WARN ${CAN_CHANGE}\n`.length), /WARN|SKIPPED|is not set/);
+  assert.doesNotMatch(withoutOldFields(run.proc.stderr.text.slice(`WARN ${CAN_CHANGE}\n`.length)), /WARN|SKIPPED|is not set/);
   assert.equal(masters(w).length, 1);
   const words = masters(w)[0];
   assert.ok(words.includes('BatchMode=yes'));

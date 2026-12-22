@@ -142,7 +142,9 @@ test('every mistake in a command entry is an inventory error that names the fiel
   for (const value of [[], 'X', null]) fails({ env: value }, env);
   fails({ env: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`V${i}`, { fromEnv: 'S' }])) }, env);
   const form = (name) => `command "r": env["${name}"]: must be a text or {"fromEnv": NAME}`;
-  for (const value of [5, null, {}, { fromEnv: 'S', extra: 1 }, { from: 'S' }, ['S']]) fails({ env: { TOKEN: value } }, form('TOKEN'));
+  for (const value of [5, null, {}, { fromEnv: 'S', extra: 1 }, ['S']]) fails({ env: { TOKEN: value } }, form('TOKEN'));
+  // An object with from is a source of credentials.
+  fails({ env: { TOKEN: { from: 'S' } } }, 'command "r": env["TOKEN"]: from: must be "secret", "env", "file" or "bash"');
   const shape = (name) => `command "r": env["${name}"]: must be the name of an environment variable: letters, digits and "_", not starting with a digit`;
   fails({ env: { 'A\nB': { fromEnv: 'S' } } }, shape('A\\nB'));
   fails({ env: { '1A': 'x' } }, shape('1A'));

@@ -13,6 +13,7 @@ import { processStartTime } from '../src/session.js';
 import {
   alive, cleanupAll, fakeProcess, freePorts, killRecordedProxies, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { withoutOldFields } from './start-helpers.js';
 
 const BIN = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
@@ -112,7 +113,7 @@ test('a doctor killed with SIGKILL leaves its short folder, its proxy and its ss
   assert.match(left.name, /^d-[A-Za-z0-9]{6}$/, 'd- and six random characters');
   const proc = fakeProcess();
   assert.equal(await main(['doctor', '--kube', 'lab'], w.env, { process: proc }), 0, proc.stdout.text);
-  assert.deepEqual(brief(proc.stdout.text), [
+  assert.deepEqual(brief(withoutOldFields(proc.stdout.text)), [
     WARN,
     `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
     '-- session OK no session is running',

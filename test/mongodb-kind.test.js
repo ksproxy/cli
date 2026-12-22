@@ -20,7 +20,7 @@ import { ruleTextAt } from '../src/rules-history.js';
 import { agentMdText } from '../src/agent-md.js';
 import { main } from '../src/cli.js';
 import {
-  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor, withoutOldFields,
 } from './start-helpers.js';
 import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 import { steady } from './steady.js';
@@ -810,7 +810,7 @@ test('FerretDB: doctor and start show the note as a WARN line of the target, nev
   const doctor = await cli(['doctor'], world.env);
   assert.match(doctor.stdout, new RegExp(`mgo +ferret +WARN +${FERRET_NOTE}$`, 'm'));
   assert.match(doctor.stdout, /mgo +ferret +OK +ping answered$/m);
-  assert.ok(!/writer +WARN/.test(doctor.stdout), 'no note for a target with writes');
+  assert.ok(!/writer +WARN/.test(withoutOldFields(doctor.stdout)), 'no note for a target with writes');
   const run = launch(world, { all: true });
   await ready(run);
   try {

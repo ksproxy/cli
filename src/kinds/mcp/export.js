@@ -37,7 +37,7 @@ const holdsHidden = (text) => text.search(HIDDEN_CHARS) !== -1;
 // A text of the server as the agent may see it: every secret hidden, then tabs as spaces and the hidden characters
 // removed, then every secret hidden again, as removing a character can join the pieces of one.
 export function cleanText(text, hidden) {
-  return hideSecrets(cleaned(hideSecrets(text, hidden)), hidden);
+  return hideSecrets(cleaned(hideSecrets(text, hidden, { lines: false })), hidden);
 }
 
 // Whether a schema holds a hidden character in a key, or in a text that is not the value of a description or a title,

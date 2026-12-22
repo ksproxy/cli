@@ -136,9 +136,9 @@ export function credentialRefs(commands = {}) {
       }
       if (PLAIN_USER_KINDS.includes(kind) && entry.user !== undefined) old('user', inCredentials('user', '"..."'));
       if (kind === 'http' && isObject(entry.auth)) warnAuth(entry.auth);
+      // A header name is not repeated: it is a part of how the target is reached, which start never shows.
       if (OTHER_KEYS[kind]?.includes('headers') && isObject(entry.secretHeaders)) {
-        const listed = Object.entries(entry.secretHeaders).filter(([, value]) => isString(value))
-          .map(([name, value]) => `"${name}": ${newForm(value)}`);
+        const listed = Object.values(entry.secretHeaders).filter(isString).map((value, i) => `"HEADER${i + 1}": ${newForm(value)}`);
         old('secretHeaders', inCredentials('headers', `{ ${listed.join(', ')} }`));
       }
       if (isObject(entry.tunnel)) {
@@ -151,7 +151,7 @@ export function credentialRefs(commands = {}) {
       if (isString(auth.bearerEnv)) old('auth.bearerEnv', inCredentials('token', newForm(auth.bearerEnv)));
       if (isString(auth.basicUserEnv)) old('auth.basicUserEnv', inCredentials('user', newForm(auth.basicUserEnv)));
       if (isString(auth.basicPasswordEnv)) old('auth.basicPasswordEnv', inCredentials('password', newForm(auth.basicPasswordEnv)));
-      if (isString(auth.headerEnv)) old('auth.headerEnv', inCredentials('headers', `{ "${auth.headerName}": ${newForm(auth.headerEnv)} }`));
+      if (isString(auth.headerEnv)) old('auth.headerEnv', inCredentials('headers', `{ "HEADER": ${newForm(auth.headerEnv)} }`));
       if (isString(auth.tokenEnv)) old('auth.tokenEnv', `"credentials": { "scheme": ${JSON.stringify(auth.scheme)}, "token": ${newForm(auth.tokenEnv)} }`);
     }
 

@@ -10,6 +10,9 @@ import './guard.js';
 export const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));
 export const fakeKubectl = fileURLToPath(new URL('./fixtures/fake-kubectl.js', import.meta.url));
 
+// The output without the warnings for old fields, for a test that says which other lines a run of an old inventory has.
+export const withoutOldFields = (text) => text.split('\n').filter((line) => !line.includes(' is old; write ')).join('\n');
+
 export const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function alive(pid) {

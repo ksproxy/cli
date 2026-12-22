@@ -18,7 +18,7 @@ import mqKind from '../src/kinds/rabbitmq/index.js';
 import { callTool } from '../src/tools.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import {
-  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor, withoutOldFields,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
 import { noChildLeft, tunnelTo as sharedTunnelTo } from './tunnel-helpers.js';
@@ -560,7 +560,7 @@ test('a real start of a tunnelled target of each kind: the trial, then calls; no
     // The audit log cuts a long message with a dots sign.
     assert.match(openingsOf(w.auditLog, 'es-logs')[0], /^http:\/\/es\.internal\.example\.com:9200\/, basic auth from HT_TUNNEL_USER and HT_TUNNEL_PASSWORD, through bastion1, then 1 j/);
     assert.match(openingsOf(w.auditLog, 'mq-prod')[0], /^http:\/\/mq\.internal\.example\.com:15672\/, basic auth from .*, through bastion1, then 1/);
-    assert.doesNotMatch(err, /bastion1|HT_TUNNEL_/);
+    assert.doesNotMatch(withoutOldFields(err), /bastion1|HT_TUNNEL_/);
     assert.equal((err.match(/the servers on the route can read and change the traffic/g) ?? []).length, 3);
 
     const agentEnv = { ...w.env };

@@ -22,6 +22,7 @@ import {
   cleanupAll, fakeProcess, freePorts, listenerTotal, makeWorld, waitFor,
 } from './start-helpers.js';
 import { logLine } from './log-line.js';
+import { withoutOldFields } from './start-helpers.js';
 
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
@@ -263,7 +264,7 @@ test('doctor with no selection checks every target, each in a temporary folder t
   const r = await runDoctor([], w);
   assert.equal(r.code, 0, r.out + r.err);
   assert.equal(r.err, '');
-  assert.deepEqual(brief(r.out), [
+  assert.deepEqual(brief(withoutOldFields(r.out)), [
     WARN,
     `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
     '-- session OK no session is running',

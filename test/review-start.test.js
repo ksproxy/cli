@@ -6,7 +6,7 @@ import path from 'node:path';
 import { callTool } from '../src/tools.js';
 import { askReview, startReviewServer } from '../src/review.js';
 import {
-  cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
+  cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor, withoutOldFields,
 } from './start-helpers.js';
 import { rowRe } from './start-rows.js';
 
@@ -212,7 +212,7 @@ test('7. a review service that cannot start turns review off with a warning and 
     const run = launch(world, { ssh: ['web1', 'web3'] }, { startReviewServer: failing });
     await ready(run);
     assert.match(run.proc.stderr.text, rowRe('ssh', 'WARN', 'web1', 'review is off: could not start the review service'));
-    assert.ok(!/REVIEW/.test(run.proc.stderr.text));
+    assert.ok(!/REVIEW/.test(withoutOldFields(run.proc.stderr.text)));
     assert.match(run.proc.stdout.text, /READY +2 targets/);
     for (const t of sessionOf(world).targets) assert.equal(Object.hasOwn(t, 'review'), false, t.name);
     const r = await callTool('ssh_exec', { server: 'web1', command: 'df -h' }, world.env);

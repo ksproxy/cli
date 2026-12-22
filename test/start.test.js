@@ -555,7 +555,7 @@ test('one session prints the standard lines, reports DOWN and UP, and closes wit
     const entries = auditEntries(s.auditLog);
     const events = entries.map((e) => e.event);
     assert.deepEqual(events.filter((e) => e !== 'call'), [
-      'target_opening', 'target_up', 'target_opening', 'target_up', 'session_start',
+      'target_opening', 'target_up', 'target_warn', 'target_opening', 'target_up', 'session_start',
       'call_start', 'list', 'target_down', 'target_recovered', 'session_closing', 'session_end',
     ]);
     const started = entries.find((e) => e.event === 'session_start');

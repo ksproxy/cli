@@ -918,6 +918,8 @@ async function readLimited(stream, maxBytes) {
   return { text: Buffer.concat(chunks).toString('utf8'), truncated, failed };
 }
 
+// lines false, for the first of two passes over a text that is cleaned in between, hides whole values only: a line that
+// is taken alone there would keep the whole value from being found after the cleaning.
 // A value and, when it has more than one line, such as a key of a file, each of its lines of LEAST_LINE characters or
 // more: a program may show one line of it alone. A shorter line, such as a brace, is in too many other texts.
 const LEAST_LINE = 8;
@@ -931,9 +933,9 @@ const withLines = (value) => (value.includes('\n')
 // one in clear, whichever is longer or starts first, and a [hidden] that was put in is never looked at again: a value
 // that is a piece of the word hidden cannot make the text grow a second time. No regular expression is built from the
 // values: one of a very long value would be refused.
-export function hideSecrets(text, values) {
+export function hideSecrets(text, values, { lines = true } = {}) {
   const spans = [];
-  for (const value of new Set(values.flatMap(withLines))) {
+  for (const value of new Set(lines ? values.flatMap(withLines) : values)) {
     if (value === '') continue;
     for (let at = text.indexOf(value); at !== -1; at = text.indexOf(value, at + 1)) spans.push([at, at + value.length]);
   }

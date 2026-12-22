@@ -185,7 +185,8 @@ test('validate: every inventory error', () => {
   refused({ command: ['x'], env: { DYLD_INSERT_LIBRARIES: 'x' } }, 'env["DYLD_INSERT_LIBRARIES"]: DYLD_INSERT_LIBRARIES changes how programs are loaded; name another variable');
   refused({ command: ['x'], env: { A: 'x\ny' } }, 'env["A"]: a text value is at most 4096 bytes, without control characters');
   refused({ command: ['x'], env: { A: 'x'.repeat(4097) } }, 'env["A"]: a text value is at most 4096 bytes, without control characters');
-  for (const bad of [1, null, {}, { fromEnv: 'A', more: 1 }, { from: 'A' }]) refused({ command: ['x'], env: { A: bad } }, 'env["A"]: must be a text or {"fromEnv": NAME}');
+  for (const bad of [1, null, {}, { fromEnv: 'A', more: 1 }]) refused({ command: ['x'], env: { A: bad } }, 'env["A"]: must be a text or {"fromEnv": NAME}');
+  refused({ command: ['x'], env: { A: { from: 'A' } } }, 'env["A"]: from: must be "secret", "env", "file" or "bash"');
   refused({ command: ['x'], env: { A: { fromEnv: 'PATH' } } }, 'env["A"].fromEnv: PATH is a variable the session needs; name a variable that must hold only the secret');
   refused({ command: ['x'], env: { A: { fromEnv: 'lower' } } }, 'env["A"].fromEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
   refused({ url: 'https://example.com', env: {} }, 'env: is only for a local MCP server (command)');
