@@ -102,6 +102,7 @@ fn known(number: i32) -> Option<(&'static str, &'static str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use serde_json::Value;
 
     // The numbers of the table are those of Linux.
