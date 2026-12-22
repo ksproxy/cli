@@ -195,6 +195,143 @@ pub fn in_node_words(value: Value) -> Value {
     }
 }
 
+/// As `check`, for recorded calls that name folders under `/tmp`: they are replayed under the real `/tmp`, which is
+/// `/private/tmp` on macOS, and the name is put back in the answer, as the recorder does for names.
+pub fn check_in_real_tmp(
+    module: &str,
+    function: &str,
+    port: impl FnMut(&mut [Value]) -> Result<Value, Thrown>,
+) -> usize {
+    check(module, function, replayed_under(&real_tmp(), port))
+}
+
+/// `check_marked` with the folders of `/tmp` replayed as `check_in_real_tmp` does.
+pub fn check_marked_in_real_tmp(
+    module: &str,
+    function: &str,
+    mut port: impl FnMut(&mut [Value], bool) -> Result<Value, Thrown>,
+) -> usize {
+    let real = real_tmp();
+    check_marked(module, function, |args, marked| {
+        replayed_under(&real, |moved: &mut [Value]| port(moved, marked))(args)
+    })
+}
+
+fn real_tmp() -> String {
+    std::fs::canonicalize("/tmp").map_or_else(|_| "/tmp".into(), |path| path.display().to_string())
+}
+
+// Each folder `from` written `to`, where it stands as a folder: alone or before "/". One pass: the first pair that
+// matches at a place is taken, and what is written is not looked at again.
+fn renamed_text(text: &str, pairs: &[(String, String)]) -> String {
+    let ends = |after: &str| !after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(next) = rest.chars().next() {
+        let found = pairs
+            .iter()
+            .find(|(from, _)| rest.strip_prefix(from.as_str()).is_some_and(ends));
+        let taken = match found {
+            Some((from, to)) => {
+                out.push_str(to);
+                from.len()
+            }
+            None => {
+                out.push(next);
+                next.len_utf8()
+            }
+        };
+        rest = rest.get(taken..).unwrap_or_default();
+    }
+    out
+}
+
+fn renamed_folder(value: &Value, pairs: &[(String, String)]) -> Value {
+    match value {
+        Value::String(text) => renamed_text(text, pairs).into(),
+        Value::Array(items) => items.iter().map(|item| renamed_folder(item, pairs)).collect(),
+        Value::Object(object) => {
+            let entries = object
+                .iter()
+                .map(|(key, value)| (key.clone(), renamed_folder(value, pairs)));
+            entries.collect::<serde_json::Map<_, _>>().into()
+        }
+        other => other.clone(),
+    }
+}
+
+// The names of the recorder's own folders of /tmp in the arguments: those that end in "tmp" and three digits.
+fn recorded_folders(value: &Value, found: &mut Vec<String>) {
+    match value {
+        Value::String(text) => {
+            for after in text.split("/tmp/").skip(1) {
+                let name = after
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                    .next();
+                let name = name.unwrap_or_default();
+                let digits = name.len() - name.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+                let temporary = name.trim_end_matches(|c: char| c.is_ascii_digit()).ends_with("tmp");
+                if digits == 3 && temporary && !found.iter().any(|known| known == name) {
+                    found.push(name.into());
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| recorded_folders(item, found)),
+        Value::Object(object) => object.values().for_each(|item| recorded_folders(item, found)),
+        _ => {}
+    }
+}
+
+// The folders of one call and what they are called under `real`. A folder of the recorder gets a name as much shorter
+// as `real` is longer than /tmp, so that its paths keep their length; its end stays, which tells folders apart.
+fn folder_pairs(args: &[Value], real: &str) -> Vec<(String, String)> {
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    let longer = real.len().saturating_sub("/tmp".len());
+    if longer > 0 {
+        let mut names = Vec::new();
+        args.iter().for_each(|arg| recorded_folders(arg, &mut names));
+        let mut taken: Vec<String> = Vec::new();
+        for name in names {
+            let length = name.len().saturating_sub(longer).max(1);
+            let mut short = name.get(name.len() - length..).unwrap_or(&name).to_owned();
+            let mut other = 0;
+            while taken.contains(&short) && other < 9 {
+                other += 1;
+                short.replace_range(..1, &other.to_string());
+            }
+            // A file system that folds case, as a Mac's does, also takes the name written in capitals.
+            let capitals = format!("/TMP/{}", name.to_ascii_uppercase());
+            pairs.push((capitals, format!("/TMP/{}", short.to_ascii_uppercase())));
+            pairs.push((format!("/tmp/{name}"), format!("{real}/{short}")));
+            taken.push(short);
+        }
+    }
+    pairs.push(("/tmp".into(), real.into()));
+    pairs
+}
+
+fn replayed_under(
+    real: &str,
+    mut port: impl FnMut(&mut [Value]) -> Result<Value, Thrown>,
+) -> impl FnMut(&mut [Value]) -> Result<Value, Thrown> {
+    let real = real.to_owned();
+    move |args| {
+        let there = folder_pairs(args, &real);
+        // Back, the longer path first: a folder of its own before the folder that holds it.
+        let mut back: Vec<(String, String)> = there.iter().map(|(from, to)| (to.clone(), from.clone())).collect();
+        back.sort_by_key(|(from, _)| std::cmp::Reverse(from.len()));
+        // The port gets a copy: the arguments are compared with the recorded ones afterwards.
+        let mut moved: Vec<Value> = args.iter().map(|arg| renamed_folder(arg, &there)).collect();
+        match port(&mut moved) {
+            Ok(value) => Ok(renamed_folder(&value, &back)),
+            Err(thrown) => Err(Thrown {
+                message: renamed_text(&thrown.message, &back),
+                ..thrown
+            }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -480,5 +617,41 @@ mod tests {
         let ours = json!({"reason": "took longer than 400 ms", "list": ["than 400 ms", 1], "n": null});
         let node = json!({"reason": "took longer than 100 ms", "list": ["than 100 ms", 1], "n": null});
         assert_eq!(js::stringify(&in_node_words(ours)), js::stringify(&node));
+    }
+
+    #[test]
+    fn a_recorded_tmp_is_replayed_in_the_real_one() {
+        let mut args = [json!({"cwd": "/tmp/x", "PATH": "/bin:/tmp/y", "tmp": "/tmp", "other": "/tmpfile"})];
+        let mut seen = Vec::new();
+        let mut port = replayed_under("/private/tmp", |args: &mut [Value]| {
+            seen.push(args[0].clone());
+            Ok(json!([args[0]["cwd"], "/private/tmp", "/private/var"]))
+        });
+        let got = port(&mut args).unwrap();
+        drop(port);
+        assert_eq!(
+            seen[0],
+            json!({"cwd": "/private/tmp/x", "PATH": "/bin:/private/tmp/y", "tmp": "/private/tmp", "other": "/tmpfile"})
+        );
+        assert_eq!(got, json!(["/tmp/x", "/tmp", "/private/var"]));
+        // The arguments that are compared afterwards are the recorded ones.
+        assert_eq!(args[0]["cwd"], "/tmp/x");
+        let mut port = replayed_under("/private/tmp", |_: &mut [Value]| Err("no /private/tmp/x".into()));
+        assert_eq!(port(&mut args), Err("no /tmp/x".into()));
+    }
+    // The recorder's folders get shorter names, so that a path is as long under the real /tmp as it was recorded:
+    // answers depend on the length of a path. Two names that end alike stay two.
+    #[test]
+    fn the_folders_of_the_recorder_keep_the_length_of_their_paths() {
+        let given = "/tmp/ks-lo-tmp001/a:/tmp/ks-lp-tmp001:/tmp/b:/TMP/KS-LO-TMP001/c";
+        let mut seen = String::new();
+        let mut port = replayed_under("/private/tmp", |args: &mut [Value]| {
+            seen = args[0].as_str().unwrap().to_owned();
+            Ok(args[0].clone())
+        });
+        let mut args = [json!(given)];
+        assert_eq!(port(&mut args), Ok(args[0].clone()));
+        drop(port);
+        assert_eq!(seen, "/private/tmp/p001/a:/private/tmp/1001:/private/tmp/b:/TMP/P001/c");
     }
 }

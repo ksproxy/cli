@@ -8,6 +8,7 @@ use std::ffi::CString;
 use std::fmt;
 use std::io;
 use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -80,7 +81,27 @@ impl WorkFolder {
 
 impl Drop for WorkFolder {
     fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
+        if std::fs::remove_dir_all(&self.0).is_err() {
+            // The program left a folder that cannot be read or written: the owner takes it back and tries once more.
+            open_folders(std::path::Path::new(&self.0));
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+}
+
+// u+rwx on the folder and each folder in it, never through a link.
+fn open_folders(folder: &std::path::Path) {
+    let Ok(found) = std::fs::symlink_metadata(folder) else {
+        return;
+    };
+    if !found.is_dir() {
+        return;
+    }
+    let mut permissions = found.permissions();
+    permissions.set_mode(permissions.mode() | 0o700);
+    std::fs::set_permissions(folder, permissions).ok();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        open_folders(&entry.path());
     }
 }
 

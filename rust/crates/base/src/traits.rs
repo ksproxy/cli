@@ -929,6 +929,8 @@ pub trait SecretFiles: Send + Sync {
     fn place<'a>(&'a self, file: PlaceFile<'a>) -> Boxed<'a, Result<String, String>>;
     /// The text with `[secret NAME]` in place of each private path that this object made.
     fn hide(&self, text: &str) -> String;
+    /// `removeTarget`: removes each private file of a target, once it is closed or did not open; false when one stayed.
+    fn remove_target(&self, target: &str) -> bool;
     /// The paths that this object made.
     fn paths(&self) -> Vec<String>;
 }

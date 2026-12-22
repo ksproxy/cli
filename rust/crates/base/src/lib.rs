@@ -25,6 +25,7 @@ pub mod local_folder;
 pub mod login_texts;
 pub mod mcp_names;
 pub mod opening_line;
+pub mod password_login;
 pub mod paths;
 pub mod projects;
 pub mod refs;
