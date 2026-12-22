@@ -13674,10 +13674,14 @@ Only for a call of `ksproxy mcp`, which is not inside the session: a program tha
 ```mermaid
 flowchart TD
     K1["sessionLook of the session folder and the session of the call"] --> K2["a timer each SESSION_LOOK_MS, 1000 ms, unref, so it never keeps the process alive.<br/>Gives its signal, and stop, which clears the timer"]
-    K2 --> K3["liveSession with a check of pidAlive alone: signal 0, no ps"]
-    K3 --> K4{"a session, with the same pid, processStartedAt and startedAt?"}
+    K2 --> K3{"sessionGone: pidAlive of the pid of the session, signal 0, no ps?"}
+    K3 -->|"no: its process ended"| K6["abort the signal, STOPPED_DURING is the reason of the refusal"]
+    K3 -->|"yes"| K7{"session.json read as JSON?"}
+    K7 -->|"ENOENT: the file or its folder is missing"| K6
+    K7 -->|"another read error, or no JSON"| K8["nothing: look again next time"]
+    K7 -->|"yes"| K4{"the same pid, processStartedAt and startedAt?"}
     K4 -->|"yes"| K5["nothing: also when the file was written again for the same session"]
-    K4 -->|"no: stopped, its process ended, or another session began"| K6["abort the signal, STOPPED_DURING is the reason of the refusal"]
+    K4 -->|"no: another session began"| K6
 ```
 
 ### auditStart and allowedFields

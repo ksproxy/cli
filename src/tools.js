@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { isPlainUser } from './credentials.js';
 import { run } from './exec.js';
 import { appendAudit, httpStatusOf } from './audit.js';
-import { liveSession, pidAlive } from './session.js';
+import { SESSION_FILE, liveSession, pidAlive } from './session.js';
 import { readSessionTools } from './session-tools.js';
 import { KINDS, kindByKey, kindByTool } from './kinds/index.js';
 import { refusedText } from './kinds/mcp/index.js';
@@ -676,14 +677,27 @@ const STOPPED_DURING = 'the session stopped during the call';
 // How often the session of a program that runs in ksproxy mcp is looked at.
 const SESSION_LOOK_MS = 1000;
 
+// Whether session runs no more: its process has ended, its file or the folder of it is missing, or the file is that of
+// another session, with another pid or start time. A file that cannot be read for another reason, or is no JSON, says
+// nothing: only the process is known then, until a later look.
+function sessionGone(dir, session) {
+  if (!pidAlive(session.pid)) return true;
+  const file = path.join(dir, SESSION_FILE);
+  let now;
+  try {
+    now = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    return err.code === 'ENOENT';
+  }
+  return ['pid', 'processStartedAt', 'startedAt'].some((field) => now?.[field] !== session[field]);
+}
+
 // Looks each SESSION_LOOK_MS, until stop, whether session still runs, with signal 0 alone, so that no ps starts. signal
-// aborts once it does not: the session file is gone, its process has ended, or the file is that of another session,
-// with another pid or start time. The timer does not keep the process alive.
+// aborts once it does not, see sessionGone. The timer does not keep the process alive.
 function sessionLook(dir, session) {
   const gone = new AbortController();
   const timer = setInterval(() => {
-    const now = liveSession(dir, (found) => pidAlive(found?.pid));
-    if (['pid', 'processStartedAt', 'startedAt'].some((field) => now?.[field] !== session[field])) gone.abort();
+    if (sessionGone(dir, session)) gone.abort();
   }, SESSION_LOOK_MS);
   timer.unref();
   return { signal: gone.signal, stop: () => clearInterval(timer) };

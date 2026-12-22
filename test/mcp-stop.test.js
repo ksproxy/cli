@@ -5,12 +5,14 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { serveAll } from '../src/mcp-all.js';
 import { serve } from '../src/mcp.js';
 import { PROJECT_KEY } from '../src/paths.js';
-import { clearSession, processStartTime, writeSession } from '../src/session.js';
+import {
+  SESSION_FILE, clearSession, processStartTime, writeSession,
+} from '../src/session.js';
 import { callTool } from '../src/tools.js';
 import { alive, waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
@@ -347,6 +349,79 @@ test('a session file that is written again for the same session ends no call', a
   assert.equal(textOf(await s.answer(1)), 'exit code: 0');
   s.input.end();
   assert.equal(await s.done, 0);
+});
+
+// Each way that session.json cannot be read for a while, though the start of the session runs.
+const UNREADABLE = [
+  ['cannot be read', (file) => fs.mkdirSync(file)],
+  ['is no JSON', (file) => fs.writeFileSync(file, '{"pid":')],
+];
+
+for (const [how, spoil] of UNREADABLE) {
+  test(`a session file that ${how} ends no call while the start of the session runs`, async () => {
+    const w = world();
+    const done = callTool('local_exec', { target: 'infra', command: 'sleep 2.5' }, w.env, { watchSession: true });
+    await waitFor(() => w.log().length === 1, DEADLINE, 'the call to start');
+    w.stop();
+    spoil(path.join(w.dir, SESSION_FILE));
+    assert.deepEqual(await done, { text: 'exit code: 0', isError: false });
+  });
+}
+
+// A start that was killed with SIGKILL leaves its session file behind.
+for (const [how, spoil] of [['is left as it was', () => {}], ...UNREADABLE]) {
+  test(`a call ends when the process of its session is killed and the session file ${how}`, async (t) => {
+    const w = world();
+    const start = spawn('sleep', ['600']);
+    const gone = new Promise((resolve) => { start.on('exit', resolve); });
+    t.after(() => start.kill('SIGKILL'));
+    w.live({ pid: start.pid, processStartedAt: undefined });
+    const s = served(w);
+    s.send(callOf(1, 'local'));
+    const pid = await w.started();
+    if (how !== 'is left as it was') {
+      w.stop();
+      spoil(path.join(w.dir, SESSION_FILE));
+    }
+    start.kill('SIGKILL');
+    await gone;
+    assert.equal(textOf(await s.answer(1)), `REFUSED (local infra): ${STOPPED}`);
+    assert.equal(alive(pid), false);
+    s.input.end();
+    assert.equal(await s.done, 0);
+  });
+}
+
+test('at the end of the input serve ends only once the output has taken every answer', async () => {
+  const w = world();
+  const input = new PassThrough();
+  // An output that takes a write only when the test says so.
+  const taken = [];
+  const held = [];
+  const output = new Writable({
+    write(chunk, encoding, done) {
+      held.push(() => {
+        taken.push(JSON.parse(String(chunk)).id);
+        done();
+      });
+    },
+  });
+  let ended = false;
+  const done = serve({
+    input, output, env: w.env, signals: new EventEmitter(),
+  }).then((code) => {
+    ended = true;
+    return code;
+  });
+  input.end(linesOf([request(1, 'ping'), request(2, 'ping')]));
+  for (const count of [1, 2]) {
+    await waitFor(() => held.length === count, DEADLINE, `write ${count}`);
+    for (let i = 0; i < 20; i += 1) await turn();
+    assert.equal(ended, false, `serve ended before write ${count} was taken`);
+    held[count - 1]();
+  }
+  assert.equal(await done, 0);
+  assert.deepEqual(taken, [1, 2]);
 });
 
 test('a call that is not one of ksproxy mcp, as one of the network listener, goes on when the session ends', async () => {
