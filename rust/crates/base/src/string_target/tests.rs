@@ -104,3 +104,30 @@ fn the_texts_of_a_string_are_hidden_under_names_that_are_no_variable() {
     );
     assert!(hidden_entries("U", &[]).is_empty());
 }
+
+// test/connection-string.test.js and the SQL and redis kinds: withTarget keeps everything but the target
+#[test]
+fn an_opened_entry_takes_the_filled_target_and_keeps_the_rest() {
+    let object = |value: serde_json::Value| value.as_object().cloned().unwrap_or_default();
+    let opened = Opened {
+        target: object(serde_json::json!({"host": null})),
+        extras: object(serde_json::json!({"program": "/bin/true"})),
+        held: Some(std::sync::Arc::new(7_u8)),
+        notes: vec!["n".into()],
+        ..Opened::default()
+    };
+    let same = with_target(&opened, &opened.target.clone());
+    assert!(matches!(same, Cow::Borrowed(_)));
+    let filled = object(serde_json::json!({"host": "db1"}));
+    let other = with_target(&opened, &filled);
+    assert_eq!(
+        (&other.target, &other.extras, &other.notes),
+        (&filled, &opened.extras, &opened.notes)
+    );
+    assert!(
+        other
+            .held
+            .as_ref()
+            .is_some_and(|held| held.downcast_ref::<u8>() == Some(&7))
+    );
+}

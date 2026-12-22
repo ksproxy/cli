@@ -326,3 +326,51 @@ fn an_output_prints_no_text_of_the_program_with_debug() {
         "{shown}"
     );
 }
+
+// test/command-kind.test.js: resolveProgram
+#[test]
+fn a_program_is_found_on_the_path_and_refused_for_every_reason() {
+    let world = World::new("resolve");
+    let (base, state, config) = (&world.base, format!("{}/st", world.base), format!("{}/cfg", world.base));
+    let executable = |path: &str, mode: u32| {
+        std::fs::write(path, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for dir in [&format!("{base}/bin"), &state, &config, &format!("{state}/p/ops")] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let fake = format!("{base}/bin/fake");
+    executable(&fake, 0o755);
+    let mut env = world.env.clone();
+    env.insert("PATH".into(), format!("relative/bin:{base}/bin:/usr/bin"));
+    env.insert("KSPROXY_CONFIG_DIR".into(), config.clone());
+    assert_eq!(resolve_program(&fake, &env), Ok(fake.clone()));
+    assert_eq!(resolve_program("fake", &env), Ok(fake.clone()));
+    let not_found = |name: &str| Err(format!("program {name} was not found on PATH"));
+    assert_eq!(
+        resolve_program("no-such-program-ks", &env),
+        not_found("no-such-program-ks")
+    );
+    let mut no_path = env.clone();
+    no_path.remove("PATH");
+    assert_eq!(resolve_program("fake", &no_path), not_found("fake"));
+    let plain = format!("{base}/plain");
+    executable(&plain, 0o644);
+    for path in [plain, base.clone(), format!("{base}/gone")] {
+        assert_eq!(
+            resolve_program(&path, &env),
+            Err(format!("program {path} is not an executable file"))
+        );
+    }
+    let own = |path: &str| Err(format!("program {path} is inside ksproxy's own folders"));
+    for dir in [state.clone(), config, format!("{state}/p/ops")] {
+        let inside = format!("{dir}/tool");
+        executable(&inside, 0o755);
+        assert_eq!(resolve_program(&inside, &env), own(&inside));
+        env.insert("PATH".into(), dir);
+        assert_eq!(resolve_program("tool", &env), own(&inside));
+    }
+    let link = format!("{base}/link");
+    symlink(format!("{state}/tool"), &link).unwrap();
+    assert_eq!(resolve_program(&link, &env), own(&link));
+}

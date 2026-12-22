@@ -137,7 +137,7 @@ pub fn realish(p: &str, platform: &str) -> Option<String> {
 
 /// ksproxy's own folders, as written and resolved: the root state folder, every project included, and the config
 /// folder.
-fn own_dirs(env: &Env, platform: &str) -> Result<Vec<String>, String> {
+pub(crate) fn own_dirs(env: &Env, platform: &str) -> Result<Vec<String>, String> {
     let mut dirs = Vec::new();
     for dir in [paths::root_state_dir(env)?, paths::config_dir(env)?] {
         let real = realish(&dir, platform);

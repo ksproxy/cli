@@ -176,7 +176,7 @@ The cases that need the request itself wait for `send`.
 
 ## string_target (test/redis-uri-env.test.js, sql-uri-env.test.js, sql-user-env.test.js)
 
-The cases through the redis and SQL kinds belong to those parts. `withTarget` waits for the type of an opened target (`traits.rs`).
+The cases through the redis and SQL kinds belong to those parts. `withTarget`: `string_target::an_opened_entry_takes_the_filled_target_and_keeps_the_rest`.
 
 | JavaScript | Test | Rust (`string_target::tests::`) |
 | --- | --- | --- |

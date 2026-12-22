@@ -2,7 +2,8 @@
 //! folder, a small environment with the entries the kind gives, and a stop at the output limit.
 
 use crate::Env;
-use crate::{exec, paths};
+use crate::js::path;
+use crate::{exec, local_folder, paths};
 use std::ffi::CString;
 use std::fmt;
 use std::io;
@@ -14,12 +15,50 @@ pub const WORK_FOLDER: &str = "run";
 
 /// The folder under the state folder that holds the working folder of each call: mode 0700, never a link or a file.
 pub fn work_root(env: &Env) -> io::Result<String> {
-    let root = crate::js::path::join(&[&paths::state_dir(env).map_err(io::Error::other)?, WORK_FOLDER]);
+    let root = path::join(&[&paths::state_dir(env).map_err(io::Error::other)?, WORK_FOLDER]);
     paths::ensure_dir(&root).map_err(io::Error::other)?;
     if !std::fs::symlink_metadata(&root)?.is_dir() {
         return Err(io::Error::other("the working folder root is not a folder"));
     }
     Ok(root)
+}
+
+/// The program as it will run, with an absolute path (`resolveProgram` of src/kinds/command/index.js). A plain name is
+/// looked up on the absolute entries of the PATH of ksproxy start. Nothing inside ksproxy's own folders runs.
+pub fn resolve_program(program: &str, env: &Env) -> Result<String, String> {
+    let found = if path::is_absolute(program) {
+        if !is_executable_file(program) {
+            return Err(format!("program {program} is not an executable file"));
+        }
+        program.to_owned()
+    } else {
+        let dirs = env.get("PATH").map_or("", String::as_str).split(':');
+        let mut named = dirs
+            .filter(|dir| path::is_absolute(dir))
+            .map(|dir| path::join(&[dir, program]));
+        let missing = || format!("program {program} was not found on PATH");
+        named.find(|file| is_executable_file(file)).ok_or_else(missing)?
+    };
+    let own = local_folder::own_dirs(env, paths::PLATFORM)?;
+    let insensitive = paths::is_case_insensitive(paths::PLATFORM);
+    let real = local_folder::realish(&found, paths::PLATFORM);
+    let inside = |spelling: &str| {
+        own.iter()
+            .any(|dir| local_folder::is_inside(spelling, dir, insensitive))
+    };
+    if inside(&found) || real.is_some_and(|real| inside(&real)) {
+        return Err(format!("program {found} is inside ksproxy's own folders"));
+    }
+    Ok(found)
+}
+
+fn is_executable_file(file: &str) -> bool {
+    let is_file = std::fs::metadata(file).is_ok_and(|found| found.is_file());
+    let Ok(file) = CString::new(file) else {
+        return false;
+    };
+    // SAFETY: `file` is a text that ends in one byte 0 and lives until the call returns.
+    is_file && unsafe { libc::access(file.as_ptr(), libc::X_OK) } == 0
 }
 
 /// The working folder of one call, removed when it is dropped, also when the call is given up.
@@ -88,7 +127,7 @@ pub async fn run_client(client: Client<'_>) -> io::Result<Output> {
     let cwd = folder.0.as_str();
     let mut extra = client.child_env.clone();
     for (key, name) in client.folder_paths {
-        extra.insert((*key).to_owned(), crate::js::path::join(&[cwd, name]));
+        extra.insert((*key).to_owned(), path::join(&[cwd, name]));
     }
     if client.home_in_work_folder {
         extra.insert("HOME".into(), cwd.to_owned());
