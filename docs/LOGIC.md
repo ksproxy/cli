@@ -12948,7 +12948,7 @@ flowchart TD
 
 `paintOf` finds the status that `start` wrote in colour in a line (its place in the line without codes, its length and its code), so that the screen can write it in colour again after it has cut the row to its own width. `say` is a line of a program that is not ksproxy, the ssh of a connection: a row of the log while the screen shows, else a line of the normal screen.
 
-The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. The helpers are private: `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
+The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `v` opens a box, and in a box `v` or `esc` closes it. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. The helpers are private: `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
 
 ```mermaid
 flowchart TD
@@ -12962,7 +12962,10 @@ flowchart TD
     K6 -->|"other"| K9{"the focus?"}
     K9 -->|"table"| K10["up, down, v, r, s"]
     K9 -->|"log"| K11["up, down, pageup, pagedown, home, end, f, v, slash, g, esc"]
-    K5 --> K12["redraw once for this turn of the loop"]
+    K5 --> K13{"a box, and v or esc?"}
+    K13 -->|"yes"| K14["the box is closed"]
+    K13 -->|"no"| K12["redraw once for this turn of the loop"]
+    K14 --> K12
     K7 --> K12
     K8 --> K12
     K10 --> K12
@@ -13016,9 +13019,9 @@ flowchart TD
 
 ## src/start-screen/view.js
 
-`paintWord` writes the status word of a cut row, or of a row of the table, in its colour when the cut left the whole word. A row with the selection or a search match is never in colour.
+`paintWord` writes the status word of a cut row or of a row of the table, or a key of the keys bar, in its colour when the cut left the whole word. A row with the selection or a search match is never in colour.
 
-The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`; `boxOver` puts a box over the screen; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE`, `BAR_TABLE_SECRET` and `BAR_LOG` are the keys bars (`s` shows only for a target skipped for a missing secret), and `REVERSE` and `RESET` the only codes a row may hold. The helpers are private: `pad`, `cutPad`, `reverse` and `highlight`, which marks the places of the search in any case.
+The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`; `boxOver` puts a box over the screen; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE`, `BAR_TABLE_SECRET` and `BAR_LOG` are the keys bars (`s` shows only for a target skipped for a missing secret) and `BAR_BOX` the one while a box is open. With colour, `keyBar` cuts a bar first and then writes each key that the cut left whole in `KEY` (bold cyan), `q` in `QUIT_KEY` (bold red). A row may hold no code but these two, the colours of a status, `REVERSE` and `RESET`. The helpers are private: `keyBar`, `pad`, `cutPad`, `reverse` and `highlight`, which marks the places of the search in any case.
 
 ```mermaid
 flowchart TD
@@ -13028,7 +13031,12 @@ flowchart TD
     L3 -->|"no"| L5["the divider line"]
     L4 --> L5
     L5 --> L6["the log window: the newest rows when following, else the selection in view, each fit to the width, the search highlighted"]
-    L6 --> L7["the divider text at the right, then the bottom line: a question, a note, or the keys bar of the focus"]
+    L6 --> L7["the divider text at the right"]
+    L7 --> L8{"a question, an input or a note for the bottom line?"}
+    L8 -->|"yes"| L9["that text, cut to the width, plain"]
+    L8 -->|"no"| L10["the keys bar of the open box, else of the focus, cut to the width"]
+    L10 --> L11{"colour?"}
+    L11 -->|"yes"| L12["each whole key bold cyan, q bold red"]
     X1["boxOver of the base, a box and the size"] --> X2["a frame at most 100 places wide, scrolled, over the rows under the header"]
 ```
 
@@ -13049,7 +13057,7 @@ flowchart TD
 
 ## src/start-screen/term.js
 
-The full screen on one terminal. `makeTerm` gives `open`, `draw`, `close`, `state` and `size`. `open` takes the handlers `onKey`, `onResize`, `onSignal` and `onEnd`, enters the alternate screen with the cursor hidden and bracketed paste on, and sets raw mode; `draw` paints at most every `DRAW_PACE_MS` (100) and writes only the rows that changed; `close` puts back everything it changed, each step on its own, on every way out. `fitRow` cuts one row to the width, lets only the reset and reverse codes through, and cleans every other sign with `sanitizeForTerminal`, so that no text can move the cursor. A resize paints again, `SIGCONT` writes the modes again, `SIGINT` goes to `onSignal`, `SIGTERM` and `SIGHUP` end the screen. The helper `sizeOr` takes the size of the output or a default.
+The full screen on one terminal. `makeTerm` gives `open`, `draw`, `close`, `state` and `size`. `open` takes the handlers `onKey`, `onResize`, `onSignal` and `onEnd`, enters the alternate screen with the cursor hidden and bracketed paste on, and sets raw mode; `draw` paints at most every `DRAW_PACE_MS` (100) and writes only the rows that changed; `close` puts back everything it changed, each step on its own, on every way out. `fitRow` cuts one row to the width, lets only the reset, reverse, status and key colour codes through, and cleans every other sign with `sanitizeForTerminal`, so that no text can move the cursor. A resize paints again, `SIGCONT` writes the modes again, `SIGINT` goes to `onSignal`, `SIGTERM` and `SIGHUP` end the screen. The helper `sizeOr` takes the size of the output or a default.
 
 ```mermaid
 flowchart TD

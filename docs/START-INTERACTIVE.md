@@ -20,7 +20,6 @@ ksproxy start --all --interactive
 
 `-i` is the short form: `ksproxy start --all -i`. Only `start` has it.
 
-- **Not `ksproxy --interactive`.** That is another screen, for all your projects ([INTERACTIVE.md](INTERACTIVE.md)). This one is the `start` you already run.
 - **Questions first, on the normal screen.** `start` asks which targets to open, an ssh password and a secret as ever. The screen opens once `start` is ready.
 - **Questions later, on the bottom line.** A question after that, such as the passphrase of the store, shows there. You type it hidden.
 - **Every way out gives the terminal back.** That holds for `q`, Ctrl-C, an error and a signal. After the screen closes, the closing rows print as usual.
@@ -44,7 +43,7 @@ ksproxy start --all --interactive
   9d04e7a2  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/err…
 > c51b8f3e  14:20:10  mcp   github  STARTED           push_files
  ──────────────────────────────────────────────────────────────────── following
- ↑↓ select  v open  / search  g id  f follow  tab switch  t hide table  q quit
+ ↑↓ select  v view  / search  g id  f follow  tab switch  t hide table  q quit
 ```
 
 - **Header.** The project (or `all projects`), `running`, and the targets counted by state.
@@ -52,9 +51,9 @@ ksproxy start --all --interactive
 - **Log.** One row per line of `start`, newest at the bottom. A row is cut with `…` at the window width, so there is no sideways scroll. The last 5,000 rows are kept.
 - **Divider.** `following`, `paused, N new lines`, or `search "TEXT": N of M lines`.
 - **Typed lines.** With `--listen`, plain `start` reads `new-token` typed in its terminal. With `--interactive` nothing reads typed lines for it: the screen owns the keys.
-- **Colour.** A status is in colour as in plain `start`, in the table and in the log, and not with `NO_COLOR`. The selected row stays in reverse video.
+- **Colour.** A status is in colour as in plain `start`, in the table and in the log. On the keys bar each key is bold cyan, `q` bold red, and the words stay plain. A question, a note or an input on the bottom line has no colour. The selected row stays in reverse video. With `NO_COLOR` or `TERM=dumb` there is no colour.
 - **Other programs.** What the ssh of a connection says on its standard error is a row of the log (`ssh: ...`), never text on the screen. The ssh keeps writing there for as long as its connection lives; a message that comes late shows as a row too, and the DOWN row of the target gives the reason. At most 50 lines of one connection show, then a row says that more were not shown. Each row has the connection taken out: the host, user and port of the target, of its jumps and of its forwards, as `[host]`, `[user]` and `[port]`, and any IP address as `[address]`.
-- **Keys bar.** It follows the part that holds the selection. `>` and reverse video mark it.
+- **Keys bar.** It follows the part that holds the selection. `>` and reverse video mark it. While a box is open it shows the keys of the box: `↑↓ scroll  v hide  esc hide`.
 
 | Key | What it does |
 |---|---|
@@ -70,13 +69,13 @@ ksproxy start --all --interactive
 | `↑` `↓` | Select a target. |
 | `r` | Reconnect it, as `ksproxy reconnect NAME` does. The row shows `OPENING`, then its new state. |
 | `s` | Set the secret it was skipped for. |
-| `v` | Open a box with the target. |
+| `v` | Open a box with the target, or close it. |
 
 - **`r` on a target that is not up** reconnects at once.
 - **`r` on an `UP` target** asks `NAME is up: reconnect? y/n` first.
 - **`s` shows only for a target `SKIPPED` for a missing secret that you can type:** a `secret` source, or an [old field](SECRETS.md#the-old-fields). Not for an `env` variable or a whole file. It asks `VAR (typed hidden): ` on the bottom line and echoes nothing. It saves the value in the store, as `ksproxy secrets set VAR` does ([SECRETS.md](SECRETS.md)). Then it reconnects the target.
 - **The box of a target** shows its status and reason, its description and how much it allows. It also shows where its secrets come from, its limits, and its `allow` and `block` rules as texts.
-- **Scroll the box** with `↑` `↓`. `esc` closes it.
+- **Scroll the box** with `↑` `↓`. `v` or `esc` closes it.
 
 ## Keys in the log
 
@@ -85,7 +84,7 @@ ksproxy start --all --interactive
 | `↑` `↓`, `PgUp` `PgDn`, `Home` | Move the selection. Going up pauses the following. |
 | `End` | Jump to the newest row and follow. |
 | `f` | Follow on or off. |
-| `v` | Open a box with the selected row. |
+| `v` | Open a box with the selected row, or close it. |
 | `/` | Search. |
 | `g` | Go to the newest row whose id starts with the characters you type. |
 | `esc` | Clear the search. |
@@ -94,7 +93,7 @@ ksproxy start --all --interactive
 - **Search.** `/ TEXT▌` shows on the bottom line. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off.
 - **In a search,** the match is highlighted and new matching rows come in live. `enter` keeps the search, so you can move and open rows in the results. `esc` clears it.
 - **Go to an id.** `g` shows `id: 3f9▌`. Type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. A search that hides the row gives the same message.
-- **The box of a row** has the title `ID  TIME  KIND  NAME`, with no id for a row that is no call. Its lines are in the table below. `↑` `↓` scroll it and `esc` closes it.
+- **The box of a row** has the title `ID  TIME  KIND  NAME`, with no id for a row that is no call. Its lines are in the table below. `↑` `↓` scroll it, and `v` or `esc` closes it.
 - **A STARTED row in its box** updates when the call ends.
 - **Any other row** shows its whole text in the box.
 

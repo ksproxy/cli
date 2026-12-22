@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One program file for each platform, without Node.js:** each release has `ksproxy-darwin-arm64`, `ksproxy-darwin-x64`, `ksproxy-linux-x64` and `ksproxy-linux-arm64` as `.tar.gz`, and `SHA256SUMS`. The file holds Node.js 26.15.1. The npm package stays, on Node.js 24 or later. See [docs/INSTALL.md](docs/INSTALL.md).
 - **`install.sh` installs ksproxy without Node.js**: `curl -fsSL https://ksproxy.github.io/cli/install.sh | sh` takes the program file of the newest release, or of `KSPROXY_VERSION`, checks it against `SHA256SUMS`, and puts `ksproxy` in `~/.local/bin`, or `KSPROXY_INSTALL_DIR`. It changes no shell file.
 
+### Changed
+
+- `ksproxy start -i`: `v open` is now `v view`, `v` also closes the box it opened, the keys bar shows the keys of an open box, and its keys are in colour (not with `NO_COLOR` or `TERM=dumb`).
+
 ## [0.24.0] - 2026-12-22
 
 ### Added

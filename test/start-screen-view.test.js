@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { placesOf } from '../src/log-format.js';
 import { makeState } from '../src/start-screen/state.js';
 import {
-  screenLines, tableLines, boxOver, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_TABLE_SECRET, BAR_LOG,
+  screenLines, tableLines, boxOver, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_TABLE_SECRET, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
 } from '../src/start-screen/view.js';
 
 const widthOf = (line) => placesIn(line.split(REVERSE).join('').split(RESET).join(''));
@@ -119,6 +119,8 @@ test('screenLines: the bottom line is the question or input of the mode, else th
   api.s.mode = { type: 'box' };
   assert.equal(screenLines(api, { columns: 60, rows: 10 }).at(-1), ' no such id');
   api.s.note = '';
+  assert.equal(screenLines(api, { columns: 200, rows: 10 }).at(-1), BAR_BOX);
+  api.s.mode = null;
   assert.equal(screenLines(api, { columns: 200, rows: 10 }).at(-1), BAR_LOG);
 });
 
@@ -289,4 +291,57 @@ test('boxOver: a text with a wide sign is cut by places, not by signs; the frame
   assert.equal(placesOf('\u4e2d'), 2);
   assert.equal(out[2], `│ ${'\u4e2d'.repeat(8)} │`);
   for (const line of out.slice(1, 5)) assert.equal(placesIn(line), 20);
+});
+
+test('the keys bars: v view in all three, and the box has its own keys', () => {
+  assert.equal(BAR_TABLE, ' ↑↓ select  r reconnect  v view  tab switch  t hide table  q quit');
+  assert.equal(BAR_TABLE_SECRET, ' ↑↓ select  r reconnect  s secret  v view  tab switch  t hide table  q quit');
+  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  g id  f follow  tab switch  t hide table  q quit');
+  assert.equal(BAR_BOX, ' ↑↓ scroll  v hide  esc hide');
+});
+
+const cyan = (key) => `${KEY}${key}${RESET}`;
+const red = (key) => `${QUIT_KEY}${key}${RESET}`;
+function barOf(columns, { color = true, focus = 'log', secret = false, mode = null, note = '' } = {}) {
+  const api = makeState({ label: 'default', color });
+  Object.assign(api.s, { focus, mode, note });
+  api.canSecret = () => secret;
+  return screenLines(api, { columns, rows: 8 }).at(-1);
+}
+
+test('screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text', () => {
+  assert.equal(KEY, '\u001b[1;36m');
+  assert.equal(QUIT_KEY, '\u001b[1;31m');
+  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('g')} id  ${cyan('f')} follow  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('v')} view  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100, { focus: 'table', secret: true }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('s')} secret  ${cyan('v')} view  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100, { mode: { type: 'box' } }), ` ${cyan('↑↓')} scroll  ${cyan('v')} hide  ${cyan('esc')} hide`);
+  assert.equal(barOf(100, { color: false }), BAR_LOG);
+  assert.equal(barOf(100, { color: false, mode: { type: 'box' } }), BAR_BOX);
+});
+
+test('screenLines: a cut bar is the cut plain text, and a key that the cut touched stays plain', () => {
+  const unpainted = (line) => line.split(KEY).join('').split(QUIT_KEY).join('').split(RESET).join('');
+  for (const mode of [null, { type: 'box' }]) {
+    for (let columns = 1; columns <= 90; columns += 1) {
+      const line = barOf(columns, { mode });
+      assert.equal(unpainted(line), barOf(columns, { color: false, mode }), `${columns}`);
+      // Every code is closed: one reset for each.
+      assert.equal(line.split(KEY).length + line.split(QUIT_KEY).length - 2, line.split(RESET).length - 1, `${columns}`);
+    }
+  }
+  // ' ↑↓ select …' cut in the key, and right after it.
+  assert.equal(barOf(3), ' ↑…');
+  assert.equal(barOf(4), ` ${cyan('↑↓')}…`);
+  const tab = BAR_LOG.indexOf('tab');
+  assert.ok(barOf(tab + 3).endsWith('  ta…'));
+  assert.ok(barOf(tab + 4).endsWith(`  ${cyan('tab')}…`));
+});
+
+test('screenLines: a question, a note, a search and an id input on the bottom line stay plain, also with a box open', () => {
+  assert.equal(barOf(80, { mode: { type: 'prompt', bottom: ' q v esc: ' } }), ' q v esc: ');
+  assert.equal(barOf(80, { note: 'v q' }), ' v q');
+  assert.equal(barOf(80, { note: 'v q', mode: { type: 'box' } }), ' v q');
+  assert.equal(barOf(80, { mode: { type: 'search', bottom: ' / q▌' } }), ' / q▌');
+  assert.equal(barOf(80, { mode: { type: 'id', bottom: ' id: f▌' } }), ' id: f▌');
 });

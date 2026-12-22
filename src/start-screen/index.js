@@ -378,7 +378,7 @@ export function makeScreen({
       return;
     }
     if (mode.type === 'box') {
-      if (key === 'esc') s.mode = null;
+      if (key === 'esc' || key === 'v') s.mode = null;
       else if (key === 'up') mode.scroll = Math.max(0, mode.scroll - 1);
       else if (key === 'down') mode.scroll += 1;
       else if (key === 'pageup') mode.scroll = Math.max(0, mode.scroll - PAGE);

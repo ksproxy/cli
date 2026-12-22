@@ -149,7 +149,7 @@ test('the main screen: header, table, divider, log rows with the newest selected
     `${REVERSE}> c51b8f3e  14:20:03  ssh   web1    ok          0.1s  ls\u001b[0m`,
     '', '', '', '', '', '', '',
     `${'─'.repeat(70)} following`,
-    ' ↑↓ select  v open  / search  g id  f follow  tab switch  t hide table  q quit',
+    ' ↑↓ select  v view  / search  g id  f follow  tab switch  t hide table  q quit',
   ].join('\n').replace('ALLOWED', 'ALLOWED'));
 });
 
@@ -168,14 +168,14 @@ test('tab moves the selection between the table and the log, each with its bar; 
   const world = fixture({ targets: TARGETS });
   ready(world);
   world.key('tab');
-  assert.ok(world.text().includes('↑↓ select  r reconnect  v open  tab switch  t hide table  q quit'));
+  assert.ok(world.text().includes('↑↓ select  r reconnect  v view  tab switch  t hide table  q quit'));
   assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>ssh`)));
   world.key('down');
   assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>pg`)));
   world.screen.rows.record({ entry: { ts: NOW, event: 'target_skipped', kind: 'pg', target: 'db1', message: 'DB_PASSWORD is not set' }, project: null });
   world.clock.flush();
   world.key('tab', 'tab');
-  assert.ok(world.text().includes('r reconnect  s secret  v open'));
+  assert.ok(world.text().includes('r reconnect  s secret  v view'));
   world.key('tab');
   assert.ok(world.text().includes('/ search'));
 });
@@ -834,4 +834,46 @@ test('a scope that already ended counts for nothing, and a stop that fired befor
   const cancelled = await world.screen.terminal.ctrlCCancels(() => world.screen.terminal.ask('x: '), { stop: stop.signal, beforeBlock: () => told.push('aborted') });
   assert.deepEqual(cancelled, { cancelled: true });
   assert.deepEqual(told, []);
+});
+
+test('v closes the box of a row and the box of a target, as esc does, and the bottom line shows the keys of the box', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.row(1, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  const bottom = () => world.lines().at(-1);
+  for (const [focus, bar] of [[[], '↑↓ select  v view  / search'], [['tab'], '↑↓ select  r reconnect  v view']]) {
+    world.key(...focus);
+    for (const close of ['v', 'esc']) {
+      world.key('v');
+      assert.ok(world.text().includes('┌'));
+      assert.equal(bottom(), ' ↑↓ scroll  v hide  esc hide');
+      world.key(close);
+      assert.ok(!world.text().includes('┌'));
+      assert.ok(bottom().includes(bar));
+    }
+  }
+});
+
+test('a question over a box keeps the bottom line, and the box and its keys come back', async () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.row(1, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  world.key('v');
+  const answer = world.screen.terminal.ask('secret: ');
+  world.clock.flush();
+  assert.equal(world.lines().at(-1), ' secret: ');
+  world.key('v', 'enter');
+  assert.deepEqual(await answer, { value: 'v' });
+  assert.equal(world.lines().at(-1), ' ↑↓ scroll  v hide  esc hide');
+});
+
+test('colours: the keys of the bar are in colour, but not with NO_COLOR or TERM=dumb', () => {
+  const bottom = (env) => {
+    const world = fixture({ targets: TARGETS, env });
+    ready(world);
+    return world.lines().at(-1);
+  };
+  assert.ok(bottom({}).includes('\u001b[1;36mv\u001b[0m view'));
+  assert.ok(bottom({}).includes('\u001b[1;31mq\u001b[0m quit'));
+  for (const env of [{ NO_COLOR: '1' }, { TERM: 'dumb' }]) assert.ok(!bottom(env).includes('\u001b'));
 });
