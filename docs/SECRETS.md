@@ -219,11 +219,11 @@ cmd   report      FAIL              REPORT_TOKEN: the command failed (exit code 
 | a reviewer | `apiKey` |
 | `local`, `sqlite` | none |
 
-The rules of each kind hold for these keys too: a `uri` refuses `host` and `port` beside it, a `user` with a `uri` needs a `password`, and one `secret` or `env` name for two keys is refused. ksproxy does not compare two `bash` or `file` sources.
+The rules of each kind hold for these keys too: a `uri` refuses `host` and `port` beside it, a `user` with a `uri` needs a `password`, and one `secret` or `env` name, one `bash` line or one `file` path for two keys is refused.
 
 > [!WARNING]
 > **A `user` read from a name like a password is refused** on `postgres` and `mysql`: a name with `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`, such as `SHOP_DB_PASSWORD`. So a password swapped into `user` by such a name is stopped. `redis` takes any name.
-> These checks read only the names of `secret` and `env` sources. A `user` from `bash` or `file` is not checked, even when it is the same line or file as the password. Then the password is sent as the user name, and it is not hidden.
+> Only the names of `secret` and `env` sources are read for this, so a `user` from `bash` or `file` is not checked by name. The same `bash` line or `file` path as the password is refused; another line or file that gives the password is not noticed, and it is then sent as the user name, not hidden.
 
 ```json
 {
@@ -286,6 +286,7 @@ Why the user name is not hidden: a user `shop` would turn `shop_orders` into `[h
 > **The private file is on disk while the target is open:** in the folder `private/` of the project's session folder (folder 0700, file 0600). It is removed when the target closes or does not open, at the end of `start`, and at the next `start`. A reconnect writes it again. After a crash or `kill -9` it stays until the next `start` of the same project (what a killed `doctor` or `portforward` left is removed by the next `start`, `doctor` or `portforward`); `doctor` warns: `private files of an earlier ksproxy start are left in its session folder; the next ksproxy start removes them`.
 
 - **`doctor`** writes its own private files in its temporary folder, and removes them with it.
+- **A Kafka client file** from such a source: the path of its private copy stands in `session.json`, not in the audit log, the terminal or `AGENT.md`.
 - **The agent** gets no path or content from ksproxy, and a path in the output of a program is shown as `[secret NAME]`. But a tool of a local `mcp` server can read any file that you can, the private files too, and so can a `command` or `kubernetes` rule that writes a path into ksproxy's folder.
 - **A path with `%` or `${`** to the private folder is refused for an ssh key, which `ssh` would read as special: set `KSPROXY_STATE_DIR` to another folder.
 

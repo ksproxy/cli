@@ -90,10 +90,10 @@ Only the latest 0.x release is supported. Fixes are released as a new 0.x versio
 
 **What changes:**
 
-- **Credentials live only in the memory of `ksproxy start`.** It reads them from the environment, removes them from the environment of everything else it runs, and never writes them to the session folder, the log or an error text.
+- **Credentials live only in the memory of `ksproxy start`.** It reads them from the environment, removes them from the environment of everything else it runs, and never writes them to the log or an error text. It writes none to the session folder, with one exception: a `kubeconfig`, `identityFile` or `clientConfig` from a source other than `file` goes to a private file (mode 0600) in `private/` of the session folder. It is removed when the target closes, at the end of `start` and at the next `start` ([files as secrets](docs/SECRETS.md#files-as-secrets)).
 - **One private socket.** `ksproxy mcp` only forwards a call to `start` over a private Unix socket (mode 0600). `start` decides from its own list of open targets, never from `session.json`, so a rule added to the session file changes nothing.
 - **Every secret becomes `[hidden]` before any cut,** and a stream that did not end on its own loses at least its last 1 KiB (details in the fold of this section).
-- **Kafka client file.** The Kafka client program reads it, not ksproxy. Its contents are not hidden from output; ksproxy only keeps the agent from naming it and local targets from reading it.
+- **Kafka client file.** The Kafka client program reads it; ksproxy reads it only to hide the values of its password, secret and token properties in output. The rest of its contents is not hidden. ksproxy also keeps the agent from naming it and local targets from reading it.
 - **Failures are fixed texts:** no socket, a time limit, a reply that is too large or malformed, a stopped session. No error text reaches the agent.
 
 > [!WARNING]
@@ -159,7 +159,7 @@ A stream that did not end on its own (the time limit, a broken reply, a program 
 <details>
 <summary>Further points</summary>
 
-- **Kafka client file.** The Kafka client program reads it, not ksproxy. Its contents are not hidden from output; ksproxy only keeps the agent from naming it and local targets from reading it.
+- **Kafka client file.** The Kafka client program reads it; ksproxy reads it only to hide the values of its password, secret and token properties in output. The rest of its contents is not hidden. ksproxy also keeps the agent from naming it and local targets from reading it.
 
 </details>
 
@@ -940,7 +940,7 @@ Inside your home the folders above the file are yours, so the only way is a conf
 > **Hiding has limits.** Not covered, so shown: JSON inside a JSON string; other JSON writers; a secret inside base64 or another binary form; HTML entities; a body that is not UTF-8; the record form of PostgreSQL; a value whose spaces a server squeezes or splits. Four things stay open in the output of a service target: a cut after a newline for a stream with more than 27 KiB of hiding work, the raw-size refusals of Redis and mcp, and a user name the agent knows beside the password. Do not build a password from its user name. A credential that is only spaces is sent as an empty value.
 
 > [!WARNING]
-> **A swap of the `user` and `password` sources** sends the password as the user name, on the client's command line and into its error, which reaches the agent unhidden. Only a `user` source whose name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` between `_` is refused; other swaps go through, also with a connection string. Keep the two variables apart. These checks read only the names of `secret` and `env` sources. A `user` from `bash` or `file` is not checked, even when it is the same line or file as the password. Then the password is sent as the user name, and it is not hidden.
+> **A swap of the `user` and `password` sources** sends the password as the user name, on the client's command line and into its error, which reaches the agent unhidden. Only a `user` source whose name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` between `_` is refused; other swaps go through, also with a connection string. Keep the two variables apart. Only the names of `secret` and `env` sources are read for this, so a `user` from `bash` or `file` is not checked by name. The same `bash` line or `file` path as the password is refused; another line or file that gives the password is not noticed, and it is then sent as the user name, not hidden.
 
 > [!WARNING]
 > **With `NODE_USE_ENV_PROXY=1`,** a plain `http` URL is sent to the proxy with the target's credential in its headers, and an answer the proxy makes itself reaches the agent as if the service had sent it. Use `https`.

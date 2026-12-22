@@ -14885,7 +14885,7 @@ flowchart TD
     Y1["comes from: checkArgs"] --> N1{"env absent?"}
     N1 -->|"yes"| N2["no variables"]
     N1 -->|"no"| N3{"an object of at most 50 entries?"}
-    N3 -->|"no"| E1["ERROR: env: must be an object of at most 50 variables, each a text or fromEnv NAME"]
+    N3 -->|"no"| E1["ERROR: env: must be an object of at most 50 variables, each a text or a source (from secret, key NAME)"]
     N3 -->|"yes"| N4["for each entry, at is env and the name clipped to 64 as JSON in square brackets.<br/>name: letters, digits and _, not starting with a digit (the pattern of mcp), so TF_VAR_region works;<br/>two names that differ only in letter case are refused"]
     N4 --> N5b{"in capitals: KSPROXY_, PATH, HOME, LANG, NODE_OPTIONS or another variable the session needs?"}
     N5b -->|"yes"| E5["ERROR: NAME is a variable the session needs or one of ksproxy's own"]
@@ -14894,7 +14894,7 @@ flowchart TD
     N6 -->|"no"| N6b{"the value a text?"}
     N6b -->|"yes"| N6f["the text checks of Plain env values below, then kept in plainEnv, apart from the secrets"]
     N6b -->|"no"| N7{"the value an object with exactly the key fromEnv?"}
-    N7 -->|"no"| E3["ERROR: must be a text or fromEnv NAME"]
+    N7 -->|"no"| E3["ERROR: must be a text or a source (from secret, key NAME)"]
     N7 -->|"yes"| N8["checkSecretVariable of the source name at .fromEnv, kept as the source of the child name"]
     N6f --> L1["checkCommandAllow"]
     N8 --> L1
@@ -14923,7 +14923,7 @@ flowchart TD
     R3 -->|"yes"| R5
     R3 -->|"no"| R4["ERROR: NAME makes a program run other code, another file or another program"]
     R5 --> R6{"secretStrength of name and text is strong?"}
-    R6 -->|"yes"| R7["ERROR: looks like a secret, put it in a variable of ksproxy start and name it with fromEnv"]
+    R6 -->|"yes"| R7["ERROR: looks like a secret, remember it with ksproxy secrets set NAME and write from secret, key NAME"]
     R6 -->|"no"| R8["kept in plainEnv"]
     W1["ruleWarnings: envWarnings of the target"] --> W2["fromEnv entry with a refusedName: warning, it still loads"]
     W1 --> W3["warnedName in capitals: a name that ends in _PROXY or _HOST, holds _ENDPOINT, _CA_BUNDLE, PGHOST, PGHOSTADDR, SSL_CERT_FILE, SSL_CERT_DIR, PGSSLMODE with a plain text disable, allow or prefer, a name that switches a check of a certificate off: warning"]
@@ -15048,7 +15048,7 @@ flowchart TD
     W3 --> W4["the slow and never warnings sorted by the number of the block rule, first"]
     W4 --> W5["allowWarnings of allow: slow patterns of allow"]
     W5 --> W6["the dead allow warnings, last"]
-    W6 --> W7["then one warning for each fixed argument N that textHoldsSecret, in the src/checks.js section: args N holds a text that looks like a secret, the arguments are written whole to session.json and the log, so put the secret in env with fromEnv"]
+    W6 --> W7["then one warning for each fixed argument N that textHoldsSecret, in the src/checks.js section: args N holds a text that looks like a secret, the arguments are written whole to session.json and the log, so put the secret in env with from secret, key NAME"]
     N1["neverBlocks of the target"] --> N2["the names: program and its last path part. written: the first words of the word rules of allow"]
     N2 --> N3["for each block rule N"]
     N3 --> N4["neverBlocksText of the rule"]
@@ -19523,11 +19523,11 @@ flowchart TD
 | `command[0]: program: must be an absolute path, ...` | the program as the command kind refuses it |
 | `command: ...` | the text of `pinProblem` |
 | `login: is only for a remote MCP server (url)`, and the same for `tokenEnv`, `userEnv`, `scopes` and `callbackPort` | with `command` |
-| `env: must be an object of at most 50 variables, each a text or {"fromEnv": NAME}` | not an object, or too many |
+| `env: must be an object of at most 50 variables, each a text or { "from": "secret", "key": NAME }` | not an object, or too many |
 | `env["N"]: must be the name of an environment variable: letters, digits and "_", not starting with a digit` | a name that is not 1 to 128 characters of that form |
 | `env["N"]: N changes how programs are loaded; name another variable` | `LD_` or `DYLD_` first |
 | `env["N"]: a text value is at most 4096 bytes, without control characters` | a text value too long or with a control character |
-| `env["N"]: must be a text or {"fromEnv": NAME}` | a value that is not a text and not an object whose only key is `fromEnv` |
+| `env["N"]: must be a text or { "from": "secret", "key": NAME }` | a value that is not a text and not an object whose only key is `fromEnv` |
 | `env: is only for a local MCP server (command)` | with `url` |
 
 ### checkUrl and checkLogin
@@ -19618,16 +19618,16 @@ flowchart TD
 
 | Warning | When |
 |---|---|
-| `env.NAME: holds a plain text, but its name looks like a secret; write {"fromEnv": NAME} so that start holds it and hides it` | a local target, a text value, a name that holds one of the five words |
-| `env.NAME: holds a plain text that looks like a secret; write {"fromEnv": NAME} so that start holds it and hides it` | a local target, a text value that `secretStrength` calls strong: a token, or a name that says so with a value of 12 characters or more |
+| `env.NAME: holds a plain text, but its name looks like a secret; write { "from": "secret", "key": NAME } so that start holds it and hides it` | a local target, a text value, a name that holds one of the five words |
+| `env.NAME: holds a plain text that looks like a secret; write { "from": "secret", "key": NAME } so that start holds it and hides it` | a local target, a text value that `secretStrength` calls strong: a token, or a name that says so with a value of 12 characters or more |
 | `url.path[N]: looks like a secret; the log and session.json show it as [hidden], but the inventory file holds it as written` | a remote target whose piece N of the path looks like a secret (`secretLike` gives anything but null) |
-| `url.query[N]: its name looks like a secret; the log and session.json hold the origin and the path only, and answers hide its value when it has 8 characters or more, but the inventory file holds it as written; give the secret through login "token" or "basic" with tokenEnv, which start holds and hides` | a remote target whose query name N, from 0, holds one of the seven words. A remote target has no `env`, so the advice is its login |
+| `url.query[N]: its name looks like a secret; the log and session.json hold the origin and the path only, and answers hide its value when it has 8 characters or more, but the inventory file holds it as written; give the secret through login "token" or "basic" with credentials.token, which start holds and hides` | a remote target whose query name N, from 0, holds one of the seven words. A remote target has no `env`, so the advice is its login |
 | `url.query[N]: its value looks like a secret; ...` | the same text after the first words, for a query value that `secretLike` finds with its name and whose name is not one of the seven words |
-| `command[N]: holds a text that looks like a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or a piece of it, is a token, an address with a user part (`https://TOKEN@host`) or has a query name that looks like a secret (`?api_key=`), and no warning above was given for the word |
-| `command[N]: holds a URL with a user name and a password; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N holds such a URL |
-| `command[N]: looks like an option that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N is such an option, with or without `=VALUE` |
-| `command[N]: looks like a header that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or the value of the option after its `=`, is a header line whose name holds a secret word (`Authorization: Bearer ...`, `X-Api-Key: ...`) |
-| `command[N]: sets a variable whose name looks like a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or the value of the option after its `=`, is `NAME=VALUE` with a value and a name that holds one of the five words (`-e GH_TOKEN=...`; `-e GH_TOKEN` alone passes the variable on and is fine) |
+| `command[N]: holds a text that looks like a secret; the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }` | a local target whose word N, or a piece of it, is a token, an address with a user part (`https://TOKEN@host`) or has a query name that looks like a secret (`?api_key=`), and no warning above was given for the word |
+| `command[N]: holds a URL with a user name and a password; the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }` | a local target whose word N holds such a URL |
+| `command[N]: looks like an option that gives a secret; the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }` | a local target whose word N is such an option, with or without `=VALUE` |
+| `command[N]: looks like a header that gives a secret; the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }` | a local target whose word N, or the value of the option after its `=`, is a header line whose name holds a secret word (`Authorization: Bearer ...`, `X-Api-Key: ...`) |
+| `command[N]: sets a variable whose name looks like a secret; the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }` | a local target whose word N, or the value of the option after its `=`, is `NAME=VALUE` with a value and a name that holds one of the five words (`-e GH_TOKEN=...`; `-e GH_TOKEN` alone passes the variable on and is fine) |
 | `url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it` | a remote target whose url is http and whose host is not localhost, 127.0.0.1 or the IPv6 loopback |
 | `allow[N].arguments.NAME: this pattern can be very slow on some inputs` | a regex value of a rule that `ruleWarning` finds slow |
 | `block[N].arguments.NAME: this pattern can be very slow on some inputs` | the same, for a block rule |

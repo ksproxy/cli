@@ -342,7 +342,7 @@ In `mysql` the same entry reads `{ "name": "crm-db", "credentials": { "uri": { "
 | has one source in two of `uri`, `user`, `password` | `credentials.user: names the same variable as credentials.password; the user name and the password each need a variable of their own` |
 | has `credentials.user` named like a password | `credentials.user: SHOP_DB_PASSWORD is named like a password; a password belongs in credentials.password, and credentials.user names the variable of the user name` |
 
-- **Named like a password:** the name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`. So a password swapped into `credentials.user` by such a name is stopped. Only the names of `secret` and `env` sources are read: a `user` from `bash` or `file` is not checked, even when it is the same line or file as the password. Then the password is sent as the user name, and it is not hidden.
+- **Named like a password:** the name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`. So a password swapped into `credentials.user` by such a name is stopped. Only the names of `secret` and `env` sources are read for this, so a `user` from `bash` or `file` is not checked by name. The same `bash` line or `file` path as the password is refused; another line or file that gives the password is not noticed, and it is then sent as the user name, not hidden.
 - **Why one source twice is refused:** the password would then be shown as the user name. For `uri` and `password` the text is `credentials.uri: names the same variable as credentials.password; the connection string and the password each need a variable of their own`.
 
 </details>

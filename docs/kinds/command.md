@@ -72,7 +72,7 @@ ALLOWED by rule: usage *
 | `block` | Optional. Rules that refuse a command whatever `allow` holds. [Block rules](#block-rules) |
 | `allow` | A list of rules. `"allow": "any"` is not supported on this kind. |
 
-- **Plain `env` values are not hidden.** A value that looks like a secret is refused: `env["NAME"]: looks like a secret; put it in a variable of ksproxy start and name it with {"fromEnv": NAME}`. Write a source object instead. Names that make a program run other code are refused (`BASH_ENV`, `PYTHON*`, `GIT_*`, `*_EDITOR`, `*_CONFIG_FILE` and more). Names ending in `_PROXY`, `_HOST` or `_ENDPOINT`, or that point at a certificate or turn its check off, only warn.
+- **Plain `env` values are not hidden.** A value that looks like a secret is refused: `env["NAME"]: looks like a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`. Names that make a program run other code are refused (`BASH_ENV`, `PYTHON*`, `GIT_*`, `*_EDITOR`, `*_CONFIG_FILE` and more). Names ending in `_PROXY`, `_HOST` or `_ENDPOINT`, or that point at a certificate or turn its check off, only warn.
 - **A target is skipped** when the program is not found, is not an executable file, or lies inside ksproxy's own state or configuration folders.
 - **Key names** of `secret` and `env` follow the rule in [SECRETS.md](../SECRETS.md#the-four-sources). The program cannot get `PATH`, `HOME` or `NODE_OPTIONS`, and names that start with `LD_` or `DYLD_` are refused.
 - **The program's name for a variable** may differ from the key of the source.
