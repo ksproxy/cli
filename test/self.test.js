@@ -13,7 +13,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 function world(env, argv = ['/usr/bin/ksproxy', '/usr/bin/ksproxy']) {
   const seen = { cli: [], page: [], askpass: [], written: '' };
   const proc = {
-    env, argv, exitCode: undefined, stdout: { write: (text) => { seen.written += text; } },
+    env, argv, on: () => {}, exitCode: undefined, stdout: { write: (text) => { seen.written += text; } },
   };
   const parts = {
     cli: async () => ({ runCli: (words) => { seen.cli.push([words, { ...env }]); } }),

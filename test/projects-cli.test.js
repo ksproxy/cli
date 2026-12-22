@@ -265,13 +265,13 @@ test('mcp --all-projects serves every running project, ends the process itself, 
   }
 });
 
-test('mcp without the flag serves one project as before, and does not end the process itself', async () => {
+test('mcp without the flag serves one project as before, and ends the process itself', async () => {
   const { env, st } = world();
   liveSessionOf(path.join(st, 'session'), '2026-12-13T08:00:00.000Z', ['web0']);
   liveSessionOf(path.join(st, 'p', 'shop', 'session'), '2026-12-13T09:00:00.000Z', ['web1']);
   for (const [args, names] of [[[], ['web0']], [['--project', 'shop'], ['web1']], [['--project=default', '-v', 'word', '--al', 'all-projects'], ['web0']]]) {
     const r = await mcp(args, env, [LIST_TARGETS]);
-    assert.deepEqual([r.code, r.exited, r.stderr], [0, undefined, ''], args.join(' '));
+    assert.deepEqual([r.code, r.exited, r.stderr], [0, 0, ''], args.join(' '));
     assert.deepEqual(JSON.parse(r.answers[0].result.content[0].text).targets.map((target) => target.name), names);
   }
 });
@@ -558,6 +558,7 @@ async function mcpListTargets(env) {
   stdout.on('data', (c) => { written += c; });
   proc.stdin = stdin;
   proc.stdout = stdout;
+  proc.exit = () => {};
   const done = main(['mcp'], env, { process: proc });
   stdin.write(`${JSON.stringify({
     jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_targets', arguments: {} },

@@ -31,6 +31,9 @@ const QUIT = 'stop ksproxy and close every target? y/n';
 const BOX_WIDTH = 100;
 const MAX_SEARCH = 200;
 const PAGE = 10;
+// A terminal sends each step of the wheel or the trackpad as the key up or down, and a swipe goes on after the fingers have
+// left. An up that comes this long after the one before it, or later, is a new move.
+const SCROLL_REST_MS = 300;
 const clean = (text) => sanitizeForTerminal(String(text));
 // The id column of a row that is no call: blank, as wide as an id and its two spaces.
 const NO_ID = ' '.repeat(ID_WIDTH);
@@ -64,6 +67,9 @@ export function makeScreen({
   let opened = false;
   let closed = false;
   let drawTimer = null;
+  // When the last up reached the log, and whether f or End ended the scroll that it may belong to.
+  let lastUp = -Infinity;
+  let scrollEnded = false;
   let rows = null;
   let real = null;
   const term = given ?? makeTerm({
@@ -338,15 +344,30 @@ export function makeScreen({
     } else if (key === 's' && secretVarOf(target) !== null) secretFlow(target);
   }
 
+  function follow(on) {
+    state.setFollow(on);
+    scrollEnded = on && clock.now() - lastUp < SCROLL_REST_MS;
+  }
+
+  // One row up in the log. The rest of a scroll that f or End ended moves nothing, else it would leave the newest row again.
+  function upInLog() {
+    const now = clock.now();
+    const goesOn = now - lastUp < SCROLL_REST_MS;
+    lastUp = now;
+    if (scrollEnded && goesOn) return;
+    scrollEnded = false;
+    state.moveLog(-1);
+  }
+
   function inLog(key) {
     const row = state.selectedRow();
-    if (key === 'up') state.moveLog(-1);
+    if (key === 'up') upInLog();
     else if (key === 'down') state.moveLog(1);
     else if (key === 'pageup') state.moveLog(-PAGE);
     else if (key === 'pagedown') state.moveLog(PAGE);
     else if (key === 'home') state.moveLog(-Infinity);
-    else if (key === 'end') state.setFollow(true);
-    else if (key === 'f') state.setFollow(!s.follow);
+    else if (key === 'end') follow(true);
+    else if (key === 'f') follow(!s.follow);
     else if (key === 'v' && row !== undefined) openBox(boxOfRow(row.id));
     else if (key === '/') {
       s.mode = {

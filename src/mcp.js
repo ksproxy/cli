@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import readline from 'node:readline';
 import { loadInventory } from './inventory.js';
 import { inventoryPath, sessionDir, startCommand } from './paths.js';
@@ -191,15 +192,104 @@ export async function answerOnStdio(message, env, watch, pollMs, options = {}) {
   return response;
 }
 
+// The signals that stop serve, and serveAll of src/mcp-all.js.
+const STOP_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
+
+// What stops a server on stdio before its input ends: a signal from signals, or a client that is gone, as clientGone
+// is called or output fails. The first one stops the server: signal aborts, which kills the programs that run in this
+// process and ends the waits for ksproxy start, then onStop ends the reading. code() is null before, then 128 and the
+// number of the signal, or 0 for a client that is gone; a first signal after that gives its code. A second signal calls
+// onSecondSignal: nothing is waited for any more. release removes every listener.
+export function stopSwitch({
+  signals, output, onStop, onSecondSignal,
+}) {
+  const controller = new AbortController();
+  let code = null;
+  let signalled = false;
+  const stop = (exitCode) => {
+    code = exitCode;
+    controller.abort();
+    onStop();
+  };
+  const clientGone = () => {
+    if (code === null) stop(0);
+  };
+  const onSignal = (name) => {
+    if (signalled) {
+      onSecondSignal();
+      return;
+    }
+    signalled = true;
+    stop(128 + os.constants.signals[name]);
+  };
+  const handlers = STOP_SIGNALS.map((name) => [name, () => onSignal(name)]);
+  for (const [name, handler] of handlers) signals.on(name, handler);
+  output.on('error', clientGone);
+  return {
+    signal: controller.signal,
+    code: () => code,
+    clientGone,
+    release() {
+      output.off('error', clientGone);
+      for (const [name, handler] of handlers) signals.off(name, handler);
+    },
+  };
+}
+
+// The options of a call that ksproxy mcp runs, on stdio: the signal of stopSwitch also ends the waits for ksproxy start
+// (leave), and a program that runs here ends with its session (watchSession, see callTool).
+export const stdioCall = (options) => ({ ...options, leave: options.signal, watchSession: true });
+
+// One whole pass of the event loop. A write whose client is gone has failed, and said so, by the end of it. With nothing
+// held back the write is tried at once, and its error comes before any setImmediate. An output that still holds data
+// keeps the write back, and the error comes when the loop looks at the output again: that can be after the next
+// setImmediate, but never after the one behind it.
+export const loopPass = () => new Promise((resolve) => { setImmediate(() => setImmediate(resolve)); });
+
+// Serves the project of env, one message after the other, until the input ends, the client is gone or a signal comes,
+// and gives the exit code.
+//
+// - The input ends: every call that was read is answered first, and the output has taken each answer. Then 0.
+// - The client is gone, as the output or the input fails, or a signal comes, see stopSwitch: nothing is written any
+//   more, and no other message is taken. The server ends once the running call has ended, so its end is in the log. A
+//   second signal does not wait.
+//
+// No listener is left at the end. The input may still be open then, so the caller ends the process.
 // pollMs: how often the poll runs, LIST_POLL_MS unless a test lowers it. The poll's timer does not keep the process
-// alive, and it stops when the input ends.
+// alive, and it stops when the server ends.
 export async function serve({
-  input = process.stdin, output = process.stdout, env = process.env, pollMs = LIST_POLL_MS,
+  input = process.stdin, output = process.stdout, env = process.env, pollMs = LIST_POLL_MS, signals = process,
 } = {}) {
+  const { promise: over, resolve: finish } = Promise.withResolvers();
+  // The writes that the output has not taken, and whether no more message is taken.
+  let unwritten = 0;
+  let read = false;
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
-  const watch = listWatch(env, (text) => output.write(text));
-  try {
+  const stopper = stopSwitch({
+    signals, output, onStop: () => rl.close(), onSecondSignal: finish,
+  });
+  const check = () => {
+    if (read && (stopper.code() !== null || unwritten === 0)) finish();
+  };
+  // One line, in one write. A write that fails says that the client is gone, as the error event of the output does: an
+  // output that was closed before gives no event.
+  const write = (text) => {
+    if (stopper.code() !== null) return;
+    unwritten += 1;
+    output.write(text, (err) => {
+      unwritten -= 1;
+      if (err) stopper.clientGone();
+      check();
+    });
+  };
+  rl.on('error', stopper.clientGone);
+  const project = oneProject(env);
+  const backend = { ...project, call: (name, args, options) => project.call(name, args, stdioCall(options)) };
+  const watch = listWatch(env, write);
+  const loop = async () => {
     for await (const line of rl) {
+      // The lines of a piece of input that was read before a stop still come here.
+      if (stopper.code() !== null) break;
       if (line.trim() === '') continue;
       let response;
       let parsed;
@@ -208,10 +298,21 @@ export async function serve({
       } catch {
         response = failure(null, -32700, 'Parse error');
       }
-      if (response === undefined) response = await answerOnStdio(parsed, env, watch, pollMs);
-      if (response !== null) output.write(`${JSON.stringify(response)}\n`);
+      if (response === undefined) response = await answerOnStdio(parsed, env, watch, pollMs, { backend, signal: stopper.signal });
+      if (response === null) continue;
+      write(`${JSON.stringify(response)}\n`);
+      // Before the next message: a client that is gone has said so, and its call never starts.
+      await loopPass();
     }
-  } finally {
-    watch.stop();
-  }
+  };
+  // The loop fails only as the input does, which has stopped the server by then.
+  const done = () => {
+    read = true;
+    check();
+  };
+  loop().then(done, done);
+  await over;
+  watch.stop();
+  stopper.release();
+  return stopper.code() ?? 0;
 }

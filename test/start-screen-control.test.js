@@ -15,7 +15,10 @@ const REVERSE = '\u001b[7m';
 
 function fakeClock() {
   const timers = [];
+  let time = 0;
   return {
+    now: () => time,
+    pass(ms) { time += ms; },
     setTimeout: (fn) => { timers.push(fn); return fn; },
     clearTimeout: (timer) => { const at = timers.indexOf(timer); if (at !== -1) timers.splice(at, 1); },
     flush() { while (timers.length > 0) timers.shift()(); },
@@ -189,6 +192,61 @@ test('t hides and shows the table; with it hidden tab does nothing', () => {
   assert.ok(world.text().includes('/ search'));
   world.key('t');
   assert.ok(world.text().includes('KIND'));
+});
+
+// A terminal sends each step of the wheel or the trackpad as an up or a down, and a swipe goes on after the fingers have left.
+for (const [name, press] of [['f', 'f'], ['End', 'end']]) {
+  test(`${name} during a scroll up: the rest of that scroll moves nothing, the newest row stays selected`, () => {
+    const world = fixture({ rows: 14 });
+    world.open();
+    for (let i = 1; i <= 30; i += 1) world.row(PAD(i), { type: 'message', ts: NOW, message: 'x' }, `${PAD(i)}  line ${i}`);
+    const scroll = (steps, every) => {
+      for (let i = 0; i < steps; i += 1) {
+        world.clock.pass(every);
+        world.key('up');
+      }
+    };
+    // Past the top: the selection stays on the first row.
+    scroll(60, 16);
+    assert.match(selectedLine(world), /line 1$/);
+    world.clock.pass(40);
+    world.key(press);
+    scroll(20, 16);
+    // The end of a swipe comes slowly.
+    scroll(3, 250);
+    assert.match(selectedLine(world), /line 30$/);
+    assert.ok(world.text().includes('following'));
+    // A new row is still followed.
+    world.row(PAD(31), { type: 'message', ts: NOW, message: 'x' }, `${PAD(31)}  line 31`);
+    assert.match(selectedLine(world), /line 31$/);
+    // After a rest, up is a new move.
+    world.clock.pass(300);
+    world.key('up');
+    assert.match(selectedLine(world), /line 30$/);
+    assert.ok(world.text().includes('paused'));
+    // And f with no scroll before it holds nothing back.
+    world.clock.pass(300);
+    world.key(press, 'up');
+    assert.match(selectedLine(world), /line 30$/);
+  });
+}
+
+test('f during a scroll that has not reached the top goes to the newest row too, and f that pauses holds no up back', () => {
+  const world = fixture({ rows: 14 });
+  world.open();
+  for (let i = 1; i <= 30; i += 1) world.row(PAD(i), { type: 'message', ts: NOW, message: 'x' }, `${PAD(i)}  line ${i}`);
+  world.key('up', 'up', 'up', 'f', 'up', 'up');
+  assert.match(selectedLine(world), /line 30$/);
+  assert.ok(world.text().includes('following'));
+  // Any other key is done at once, and down goes on from there.
+  world.key('home');
+  assert.match(selectedLine(world), /line 1$/);
+  world.clock.pass(300);
+  world.key('f');
+  world.key('f');
+  assert.ok(world.text().includes('paused'));
+  world.key('up');
+  assert.match(selectedLine(world), /line 29$/);
 });
 
 test('up pauses the log and counts the new rows; f and End follow again; PgUp, PgDn and Home move', () => {

@@ -89,9 +89,9 @@ The workflow files carry no comments; the reasoning is here.
 ### ci.yml
 
 - Triggers on push to `main` and on pull requests. Pull requests from forks run with a read-only token. A change that touches only `site/**` does not start it; the `pages` workflow covers the homepage.
-- It is kept small on purpose, to cost as few Actions minutes as possible: one job on `ubuntu-latest`. Minutes are rounded up per job, and a macOS runner counts ten times in a private repository, so there is no matrix and no macOS job.
-- It runs on Node 24, the minimum in `package.json`, with the coverage gate (`npm test`, which fails below 100% lines, branches and functions).
-- `npm run test:plain` runs the same tests without the gate. Use it on a newer Node version, because coverage accounting differs slightly between versions and a counting difference should not fail a correct build.
+- It is kept small on purpose: two jobs on `ubuntu-latest`, side by side, and no macOS job, since a macOS runner counts ten times in a private repository.
+- The job `test` runs on Node 24, the minimum in `package.json`, with the coverage gate (`npm test`, which fails below 100% lines, branches and functions).
+- The job `test on Node 26` runs the same tests on Node 26, which the program files hold. It runs `npm run test:plain`, without the gate, because coverage accounting differs slightly between versions and a counting difference should not fail a correct build.
 - macOS is not tested on GitHub. It is tested on your own machine: `scripts/release.sh` runs `npm test` before every publish, and two tests exist only for macOS.
 - The concurrency group is per workflow and ref and cancels superseded runs.
 - There is no install step because the package has no dependencies. `esbuild`, the one `devDependency`, only builds the program files, and no test loads it.

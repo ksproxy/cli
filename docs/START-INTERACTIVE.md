@@ -74,6 +74,7 @@ ksproxy start --all --interactive
 - **`r` on a target that is not up** reconnects at once.
 - **`r` on an `UP` target** asks `NAME is up: reconnect? y/n` first.
 - **`s` shows only for a target `SKIPPED` for a missing secret that you can type:** a `secret` source, or an [old field](SECRETS.md#the-old-fields). Not for an `env` variable or a whole file. It asks `VAR (typed hidden): ` on the bottom line and echoes nothing. It saves the value in the store, as `ksproxy secrets set VAR` does ([SECRETS.md](SECRETS.md)). Then it reconnects the target.
+- **The box** opens in the middle of the screen.
 - **The box of a target** shows its status and reason, its description and how much it allows. It also shows where its secrets come from, its limits, and its `allow` and `block` rules as texts.
 - **Scroll the box** with `↑` `↓`. `v` or `esc` closes it.
 
@@ -90,6 +91,7 @@ ksproxy start --all --interactive
 | `esc` | Clear the search. |
 
 - **Following.** Off, the view stays still and the divider counts the new rows. On, it jumps to the newest row.
+- **Scrolling.** The terminal sends the wheel and the trackpad as `↑` `↓`, and a swipe goes on for a moment. `f` or `End` ends a scroll up: the rest of it moves nothing.
 - **Search.** `/ TEXT▌` shows on the bottom line. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off.
 - **In a search,** the match is highlighted and new matching rows come in live. `enter` keeps the search, so you can move and open rows in the results. `esc` clears it.
 - **Go to an id.** `g` shows `id: 3f9▌`. Type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. A search that hides the row gives the same message.

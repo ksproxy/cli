@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-22
+
+### Changed
+
+- `ksproxy start -i`: the box of `v view` opens in the middle of the screen, no longer over the first targets.
+
+### Fixed
+
+- **ksproxy now ends the programs it started when it ends.** What a killed ksproxy could not end is ended by the next `start`, `doctor` or `portforward` on the same computer, of any project, which says so.
+- **A program that `ksproxy mcp` runs no longer stays behind:** `ssh`, `kubectl` and `local` calls end when `ksproxy mcp` gets `SIGTERM`, `SIGINT` or `SIGHUP`, when the agent is gone, and when the session of the call stops.
+- `ksproxy start -i`: `f` or `End` during a scroll up now stays on the newest row. The rest of the scroll moved the selection up again and paused the following.
+
 ## [0.25.1] - 2026-12-22
 
 ### Fixed

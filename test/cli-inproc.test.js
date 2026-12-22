@@ -302,10 +302,12 @@ test('mcp serves the protocol on the given input and output', async () => {
   stdout.on('data', (c) => { written += c; });
   proc.stdin = stdin;
   proc.stdout = stdout;
+  proc.exit = (code) => { proc.exited = code; };
   const done = main(['mcp'], env, { process: proc });
   stdin.write('{"jsonrpc":"2.0","id":1,"method":"ping"}\n');
   stdin.end();
   assert.equal(await done, 0);
+  assert.equal(proc.exited, 0);
   assert.deepEqual(JSON.parse(written), { jsonrpc: '2.0', id: 1, result: {} });
 });
 

@@ -792,12 +792,10 @@ export async function main(argv, env = process.env, host = {}) {
       // mcp ignores a word that it does not know, but not a near miss of the flag: the agent would get one project only.
       const near = taken.rest.find((arg) => arg.startsWith('--all'));
       if (near !== undefined) return usageError(ctx, `unknown option: ${near} (did you mean ${ALL_PROJECTS}?)`);
-      const streams = { input: proc.stdin, output: proc.stdout, env: projectEnv };
-      if (taken.allProjects !== true) {
-        await serve(streams);
-        return 0;
-      }
-      const code = await serveAll({ ...streams, signals: proc });
+      const streams = {
+        input: proc.stdin, output: proc.stdout, env: projectEnv, signals: proc,
+      };
+      const code = await (taken.allProjects === true ? serveAll : serve)(streams);
       // After a signal, an answer that nobody reads, or a program that a second signal did not wait for, would keep the
       // process alive. At the end of the input every answer is written by now.
       proc.exit(code);

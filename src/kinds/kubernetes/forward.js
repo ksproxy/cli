@@ -8,6 +8,7 @@ import {
 } from '../../paths.js';
 import { fetchPrivate } from '../../secret-file.js';
 import { processStartTime } from '../../session.js';
+import { noted } from '../../started.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
 import { keyAloneText, lookedUpLogin } from '../ssh/password-login.js';
 import { portHeld, portListening, tunnelPortInUse } from './cluster.js';
@@ -300,6 +301,8 @@ export async function openForwardProxy(cluster, places, {
     }
     const { child } = handle;
     child.on('error', () => {});
+    // In the list of this process (src/started.js) while it runs.
+    child.on('exit', noted(child.pid, { program: kubectlBin(env), group: true, startedAt: spawnedAt }));
     if (Number.isInteger(child.pid)) {
       const pidFile = path.join(dir, `fwd-${cluster.name}.pid`);
       handle.pidFile = pidFile;

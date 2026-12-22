@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { isPlainUser } from './credentials.js';
 import { run } from './exec.js';
 import { appendAudit, httpStatusOf } from './audit.js';
-import { liveSession } from './session.js';
+import { SESSION_FILE, liveSession, pidAlive } from './session.js';
 import { readSessionTools } from './session-tools.js';
 import { KINDS, kindByKey, kindByTool } from './kinds/index.js';
 import { refusedText } from './kinds/mcp/index.js';
@@ -669,12 +670,45 @@ function detailProblem(tool, detail) {
   return null;
 }
 
+// The reason of a call that the stop of its session ended: in the audit log, and for a program that ran in ksproxy mcp
+// in the answer to the agent too.
+const STOPPED_DURING = 'the session stopped during the call';
+
+// How often the session of a program that runs in ksproxy mcp is looked at.
+const SESSION_LOOK_MS = 1000;
+
+// Whether session runs no more: its process has ended, its file or the folder of it is missing, or the file is that of
+// another session, with another pid or start time. A file that cannot be read for another reason, or is no JSON, says
+// nothing: only the process is known then, until a later look.
+function sessionGone(dir, session) {
+  if (!pidAlive(session.pid)) return true;
+  const file = path.join(dir, SESSION_FILE);
+  let now;
+  try {
+    now = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    return err.code === 'ENOENT';
+  }
+  return ['pid', 'processStartedAt', 'startedAt'].some((field) => now?.[field] !== session[field]);
+}
+
+// Looks each SESSION_LOOK_MS, until stop, whether session still runs, with signal 0 alone, so that no ps starts. signal
+// aborts once it does not, see sessionGone. The timer does not keep the process alive.
+function sessionLook(dir, session) {
+  const gone = new AbortController();
+  const timer = setInterval(() => {
+    if (sessionGone(dir, session)) gone.abort();
+  }, SESSION_LOOK_MS);
+  timer.unref();
+  return { signal: gone.signal, stop: () => clearInterval(timer) };
+}
+
 // The options are those of callTool, each with its value there. signal: undefined, or the AbortSignal of the network
-// listener or of ksproxy mcp --all-projects: an abort kills the program of the call at once. A brokered call does not
-// take it: its session ends it when it stops. leave: undefined, or the AbortSignal that ends the two waits for ksproxy
-// start, for its reviewer and for a brokered call. view is for the answer for an unknown target.
+// listener or of ksproxy mcp: an abort kills the program of the call at once. A brokered call does not take it: its
+// session ends it when it stops. leave: undefined, or the AbortSignal that ends the two waits for ksproxy start, for its
+// reviewer and for a brokered call. view is for the answer for an unknown target.
 async function execTool(tool, args, session, dir, env, {
-  stderr, review, origin, signal, leave, view,
+  stderr, review, origin, signal, leave, view, watchSession,
 }) {
   const kindObject = kindByTool(tool);
   const {
@@ -764,7 +798,14 @@ async function execTool(tool, args, session, dir, env, {
     dir, env, session, input: detail,
   });
   auditStart(env, entry, reviewed, stderr);
-  const result = await run(spec.program, spec.args, { ...limits, ...spec.options, signal });
+  const look = watchSession === true ? sessionLook(dir, session) : null;
+  const ends = [signal, look?.signal].filter((given) => given !== undefined);
+  const result = await run(spec.program, spec.args, { ...limits, ...spec.options, signal: ends.length === 0 ? undefined : AbortSignal.any(ends) });
+  look?.stop();
+  // The session ended first: its end is in the log as that of a brokered call that the stop of the session ended.
+  if (look?.signal.aborted === true && signal?.aborted !== true) {
+    return refuse(callRefusal(STOPPED_DURING, word, name).text, 'session stopped', STOPPED_DURING);
+  }
   audit(env, {
     ...entry,
     ...allowedFields(reviewed),
@@ -965,7 +1006,7 @@ export async function answerCall(request, {
     release();
   }
   if (result === STOPPED) {
-    if (signal.aborted) return refuse(callRefusal(CALL_FAILED.noAnswer, word, name).text, 'session stopped', 'the session stopped during the call');
+    if (signal.aborted) return refuse(callRefusal(CALL_FAILED.noAnswer, word, name).text, 'session stopped', STOPPED_DURING);
     // Not the stop of the session: the cut of a reconnect.
     return refuse(callRefusal(CALL_FAILED.failed, word, name).text, 'target reconnected', RECONNECTED);
   }
@@ -1036,11 +1077,13 @@ async function callDirect(name, args, env, options) {
 // that the reviewer has not approved yet is then refused, and a brokered call that start was not told to run is audited
 // here as one that the session did not answer. One that start was told to run goes on there, within its time limit, and
 // start writes its end entry.
+// watchSession: true for a call that ksproxy mcp runs. A program that runs in this process is then killed once the
+// session of the call runs no more, and the call is refused.
 export async function callTool(name, args, env = process.env, {
-  stderr = process.stderr, review = askReview, origin, signal, leave, view = plainView(env),
+  stderr = process.stderr, review = askReview, origin, signal, leave, view = plainView(env), watchSession = false,
 } = {}) {
   const options = {
-    stderr, review, origin, signal, leave, view,
+    stderr, review, origin, signal, leave, view, watchSession,
   };
   try {
     if (name !== LIST_TARGETS.name && kindByTool(name) === undefined) {
