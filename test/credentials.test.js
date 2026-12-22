@@ -9,6 +9,7 @@ import {
   validateInventory,
 } from '../src/inventory.js';
 import { hideSecrets } from '../src/kinds/engines/http.js';
+import { wayOutOf } from '../src/kinds/ssh/password-login.js';
 import { kindByKey } from '../src/kinds/index.js';
 import { everySecretFile } from '../src/projects.js';
 import { secretSources } from '../src/secret-sources.js';
@@ -526,4 +527,48 @@ test('the web page lists the names of secrets of sources, and no file or command
   };
   const line = secretsLineOf(watched, false, undefined);
   assert.deepEqual(line.items.map((item) => item.name), ['AK', 'BP', 'CK', 'MQ', 'PW']);
+});
+
+test('a target and its tunnel keep their own sources, also when both have the same name', () => {
+  const tunnel = (more) => ({ host: 'bastion1', ...more });
+  const load1 = (entry) => {
+    const { inventory, target } = one('postgres', sql('t', entry));
+    return [target.passwordEnv, tunnelRoute(inventory, 'postgres', 't').passwordEnv];
+  };
+  assert.deepEqual(load1({ credentials: { user: 'u', password: secret('P') }, tunnel: tunnel({ credentials: { password: fromEnv('P') } }) }), ['secret P', 'env P']);
+  assert.deepEqual(load1({ user: 'u', passwordEnv: 'P', tunnel: tunnel({ credentials: { password: secret('P') } }) }), ['P', 'secret P']);
+  assert.deepEqual(load1({ credentials: { user: 'u', password: secret('P') }, tunnel: tunnel({ passwordEnv: 'P' }) }), ['secret P', 'P']);
+  const web = one('http', http('t', { auth: { basicUserEnv: 'U', basicPasswordEnv: 'P' }, tunnel: tunnel({ credentials: { password: secret('P') } }) }));
+  assert.equal(web.target.auth.basicPasswordEnv, 'P');
+  assert.equal(tunnelRoute(web.inventory, 'http', 't').passwordEnv, 'secret P');
+});
+
+test('a lookup names the key that asked: of the target, of its tunnel, and a header by its number', async () => {
+  const inventory = load({
+    postgres: [sql('t', { credentials: { user: 'u', password: fromEnv('P') }, tunnel: { host: 'bastion1', credentials: { password: fromEnv('P') } } })],
+    http: [http('h', { credentials: { headers: { 'X-Private': fromEnv('H') } } })],
+  });
+  const { sources } = sourcesOf(inventory);
+  assert.equal((await sources.lookup('env P', 't')).error, 'credentials.password: env P is not set');
+  assert.equal((await sources.lookup('env P', 'the tunnel of t')).error, 'tunnel.credentials.password: env P is not set');
+  assert.equal((await sources.lookup('env H', 'h')).error, 'credentials.headers[#1]: env H is not set');
+});
+
+test('a key that is needed and not given is said as needed', () => {
+  refuses({ postgres: [sql('t', { credentials: { user: 'u' } })] }, 'postgres "t": credentials.password is needed: { from, key }');
+});
+
+test('the way out of a refused password is one that can be typed, for every source', () => {
+  assert.equal(wayOutOf('secret P', 'store'), 'to replace P, run: ksproxy secrets set P');
+  assert.equal(wayOutOf('env P', 'env'), 'P came from the variable P: change it and start again');
+  assert.equal(wayOutOf('file #1', 'file'), 'the password came from its file in "credentials": change the file and start again');
+  assert.equal(wayOutOf('bash #2', 'bash'), 'the password came from its bash source in "credentials": change what it gives and start again');
+});
+
+test('lines are hidden also without their indent, and fast when there are thousands', () => {
+  assert.equal(hideSecrets('password: made-up-pw-1', ['db:\n    password: made-up-pw-1\n']), '[hidden]');
+  const many = Array.from({ length: 7000 }, (_, i) => `line-${i}-x`).join('\n');
+  const started = Date.now();
+  assert.equal(hideSecrets(`${'line-none '.repeat(100000)}line-6999-x`, [many]).endsWith(' [hidden]'), true);
+  assert.ok(Date.now() - started < 5000);
 });

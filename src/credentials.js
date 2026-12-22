@@ -102,10 +102,13 @@ export function credentialRefs(commands = {}) {
 
     // The source of one key, checked, and the placeholder that the field gets for it: the variable's name of secret
     // and env, so that a rule about the name holds, else a name of no variable.
-    function place(source, field, targets) {
-      const ref = add(source, field, about);
+    function place(source, field, targets, tunnel = false) {
+      // A lookup of a tunnel asks under its label: that of a port forward is its own name (firstServerLabel of start).
+      const ref = add(source, field, tunnel && !about.startsWith('portforward ') ? `the tunnel of ${about}` : about);
       const placeholder = source.from === 'secret' || source.from === 'env' ? source.key : `KSREF_${ref.split('#')[1]}`;
-      written.push({ placeholder, ref, targets });
+      written.push({
+        placeholder, ref, targets, tunnel,
+      });
       return placeholder;
     }
     const sourceAt = (value, field, holds) => checkSource(value, `${where}: ${field}`, holds);
@@ -181,7 +184,7 @@ export function credentialRefs(commands = {}) {
         source = sourceAt(value, name, HOLDS[key]);
       }
       if (PLAIN_USER_KINDS.includes(kind) && key === 'user' && holder.user !== undefined) both('user', name);
-      fields[field] = place(source, name, VALIDATED[field]);
+      fields[field] = place(source, name, VALIDATED[field], at !== '');
     }
 
     const objectAt = (value, name) => {
@@ -202,7 +205,7 @@ export function credentialRefs(commands = {}) {
       entry.secretHeaders = Object.fromEntries(Object.entries(headers).map(([name, value], n) => {
         const at = headerPlace('credentials.headers', name, n);
         const source = sourceAt(value, at, 'header value');
-        return [name, place(source, at, [['secretHeaders', name]])];
+        return [name, place(source, `credentials.headers[#${n + 1}]`, [['secretHeaders', name]])];
       }));
     }
 
@@ -213,6 +216,9 @@ export function credentialRefs(commands = {}) {
       } = given;
       if (token === undefined && scheme === undefined && user === undefined && password === undefined) return;
       if (entry.auth !== undefined) both('auth', 'credentials.token, credentials.user or credentials.password');
+      if (typeof scheme === 'string' && scheme.toLowerCase() === 'basic') {
+        throw new InventoryError(`${where}: credentials.scheme: Basic is sent by credentials.user and credentials.password`);
+      }
       if (scheme !== undefined && token === undefined) throw new InventoryError(`${where}: credentials.scheme: needs credentials.token`);
       if (token !== undefined) {
         if (user !== undefined || password !== undefined) {
@@ -288,13 +294,16 @@ export function credentialRefs(commands = {}) {
     if (ENV_KINDS.includes(kind) && isObject(entry.env)) takeEnv();
 
     // Puts the references where the kind kept the placeholders, in the objects that it gave: under the names of
-    // VALIDATED anywhere, or at the one path of a header or a variable.
-    function restore(checked) {
+    // VALIDATED, or at the one path of a header or a variable. A target and its tunnel both have a passwordEnv, and two
+    // sources may share a placeholder, so each gets only its own: route is true for the route that checkTunnel gave,
+    // else a tunnel is what stands under the key tunnel.
+    function restore(checked, { route = false } = {}) {
       const walk = (value, path) => {
         for (const [key, item] of Object.entries(value)) {
           const at = [...path, key];
           if (isObject(item)) walk(item, at);
-          const found = written.find(({ placeholder, targets }) => placeholder === item && targets.some((target) => (
+          const inTunnel = route || at[0] === 'tunnel';
+          const found = written.find(({ placeholder, targets, tunnel }) => tunnel === inTunnel && placeholder === item && targets.some((target) => (
             Array.isArray(target) ? target.every((part, i) => at.at(i - target.length) === part) : key === target
           )));
           if (found !== undefined) value[key] = found.ref;
@@ -314,7 +323,9 @@ export function credentialRefs(commands = {}) {
       const pattern = new RegExp(`(?<![\\w.])(${words.map((word) => (word === 'user' ? '^user' : word)).join('|')})(?![\\w])`, 'g');
       const head = `${where}: `;
       const text = err.message.startsWith(head) ? err.message.slice(head.length) : err.message;
-      return new InventoryError(`${err.message.startsWith(head) ? head : ''}${text.replace(pattern, (word) => names[word])}`);
+      // A key that was not given is needed, rather than a name that is not one.
+      const named = text.replace(pattern, (word) => names[word]).replace(/^(credentials\.[A-Za-z]+): must be the name of an environment variable.*$/, '$1 is needed: { from, key }');
+      return new InventoryError(`${err.message.startsWith(head) ? head : ''}${named}`);
     }
 
     // The fields of the kind that a refusal may name though the entry did not give them.

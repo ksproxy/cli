@@ -11,6 +11,7 @@ import { CAN_CHANGE, checkAccess, checkNamed } from './inventory-access.js';
 import {
   InventoryError, credentialVariables, loadInventory, oldFieldWarnings, referencesOf, sharedOldFieldWarnings, tunnelRoute,
 } from './inventory.js';
+import { secretNameOf } from './credentials.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
 import {
   clusterForwards, forwardsAgain, movedWarning, openMayAsk, placesThrough, routeAsks, routeMasters,
@@ -377,7 +378,8 @@ export function loginMemory({ tooOld = false } = {}) {
   const failed = new Set();
   const worked = new Set();
   const option = (t, key) => (t.options ?? []).find((item) => item.toLowerCase().startsWith(`${key}=`))?.slice(key.length + 1) ?? '';
-  const serverOf = (t) => [t.passwordEnv, t.host, option(t, 'user'), option(t, 'port')].join('\n');
+  // The same name written in the old form and in credentials is one password: a refused one is not sent twice.
+  const serverOf = (t) => [secretNameOf(t.passwordEnv ?? '') ?? t.passwordEnv, t.host, option(t, 'user'), option(t, 'port')].join('\n');
   const failedBy = new Map();
   return {
     // The reason a target with passwordEnv is not tried, or null; at a reconnect only an ssh that is too old.

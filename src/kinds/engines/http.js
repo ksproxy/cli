@@ -918,14 +918,30 @@ async function readLimited(stream, maxBytes) {
   return { text: Buffer.concat(chunks).toString('utf8'), truncated, failed };
 }
 
-// lines false, for the first of two passes over a text that is cleaned in between, hides whole values only: a line that
-// is taken alone there would keep the whole value from being found after the cleaning.
-// A value and, when it has more than one line, such as a key of a file, each of its lines of LEAST_LINE characters or
-// more: a program may show one line of it alone. A shorter line, such as a brace, is in too many other texts.
+// The lines of a value of more than one line, such as a key of a file, that are hidden by themselves: a program may
+// show one line alone, also without its indent. Each of LEAST_LINE characters or more: a shorter one, such as a brace,
+// is in too many other texts.
 const LEAST_LINE = 8;
-const withLines = (value) => (value.includes('\n')
-  ? [value, ...value.split(/\r?\n/).filter((line) => line.length >= LEAST_LINE)]
-  : [value]);
+const linesOf = (value) => (value.includes('\n')
+  ? value.split(/\r?\n/).flatMap((line) => [line, line.trim()]).filter((line) => line.length >= LEAST_LINE)
+  : []);
+
+// Adds to spans every place of the lines in text. A value can have thousands of lines, so the text is read once: the
+// lines are kept by their first LEAST_LINE characters, and each place of the text is looked up among them.
+function findLines(text, lines, spans) {
+  if (lines.size === 0) return;
+  const byStart = new Map();
+  for (const line of lines) {
+    const start = line.slice(0, LEAST_LINE);
+    if (byStart.has(start)) byStart.get(start).push(line);
+    else byStart.set(start, [line]);
+  }
+  for (let at = 0; at + LEAST_LINE <= text.length; at += 1) {
+    for (const line of byStart.get(text.slice(at, at + LEAST_LINE)) ?? []) {
+      if (text.startsWith(line, at)) spans.push([at, at + line.length]);
+    }
+  }
+}
 
 // Every place of a text that a value covers, hidden, in a text that goes back to the agent: every occurrence of every
 // value is found in the text as it came, also where two overlap, and each run of covered characters becomes one
@@ -933,9 +949,12 @@ const withLines = (value) => (value.includes('\n')
 // one in clear, whichever is longer or starts first, and a [hidden] that was put in is never looked at again: a value
 // that is a piece of the word hidden cannot make the text grow a second time. No regular expression is built from the
 // values: one of a very long value would be refused.
+// lines false, for the first of two passes over a text that is cleaned in between, hides whole values only: a line that
+// is taken alone there would keep the whole value from being found after the cleaning.
 export function hideSecrets(text, values, { lines = true } = {}) {
   const spans = [];
-  for (const value of new Set(lines ? values.flatMap(withLines) : values)) {
+  if (lines) findLines(text, new Set(values.flatMap(linesOf)), spans);
+  for (const value of new Set(values)) {
     if (value === '') continue;
     for (let at = text.indexOf(value); at !== -1; at = text.indexOf(value, at + 1)) spans.push([at, at + value.length]);
   }

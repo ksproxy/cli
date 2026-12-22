@@ -7744,7 +7744,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    S1["hideSecrets of text and values"] --> S0["withLines of each value, unless lines is false: the value, and for one of more than a line each line of 8 characters or more"]
+    S1["hideSecrets of text and values"] --> S0["unless lines is false, linesOf each value of more than a line, each line and each line without its indent of 8 characters or more, all found by findLines in one pass over the text"]
     S0 --> S2["spans: for each different value that is not empty, the start and the end of every occurrence in the text,<br/>found by indexOf from one character after the one before, so overlapping ones are found"]
     S2 --> S3{"any span?"}
     S3 -->|"no"| S4["OK: the text as it is"]
@@ -14126,7 +14126,7 @@ The warnings: `newForm` gives a command of `secrets` as a `bash` source and any 
 ```mermaid
 flowchart TD
     W1["old of a field and the text"] --> W2["found: FIELD is old, write TEXT"]
-    R1["restore of what the kind gave"] --> R2["walk every object: a placeholder under a name of VALIDATED, or at its path, gives way to the reference"]
+    R1["restore of what the kind gave, route true for a route"] --> R2["walk every object: a placeholder under a name of VALIDATED, or at its path,<br/>gives way to the reference that the same scope wrote, the target or its tunnel"]
 ```
 
 ## src/secret-sources.js

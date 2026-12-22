@@ -330,7 +330,7 @@ export function validateInventory(raw) {
       try {
         const { own: unforwarded, forward } = takeForward(kind, taken.entry, where, forwards);
         const { own, route: written } = takeTunnel(kind, unforwarded, where);
-        const route = forward === null ? taken.restore(written) : forward.route;
+        const route = forward === null ? taken.restore(written, { route: true }) : forward.route;
         const checked = taken.restore(validateForwarded(kind, own, where, ctx, forward));
         const limited = limit === undefined ? checked : { ...checked, maxOutputKiB: limit };
         const target = roots === undefined ? limited : { ...limited, fileRoots: roots };

@@ -1,3 +1,4 @@
+import { secretNameOf } from '../../credentials.js';
 import { refusedText } from './login-texts.js';
 
 // A login with a saved password (passwordEnv) for each ssh that ksproxy opens with one: an ssh target, the shared
@@ -8,7 +9,11 @@ import { refusedText } from './login-texts.js';
 
 // The line that tells how to replace a secret that a server refused, by where its value came from: the store (a
 // stored or a typed value), the variable, or the command of the inventory. Never the value.
-export function wayOutOf(name, from) {
+export function wayOutOf(ref, from) {
+  if (from === 'file') return 'the password came from its file in "credentials": change the file and start again';
+  if (from === 'bash') return 'the password came from its bash source in "credentials": change what it gives and start again';
+  // A reference of credentials names its variable or secret after its first word.
+  const name = secretNameOf(ref);
   if (from === 'env') return `${name} came from the variable ${name}: change it and start again`;
   if (from === 'command') return `${name} came from its command in "secrets": change what the command gives and start again`;
   return `to replace ${name}, run: ksproxy secrets set ${name}`;

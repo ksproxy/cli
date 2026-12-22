@@ -256,7 +256,8 @@ export async function doctor(plan, env, host) {
     // The secrets are hidden from the moment they are read, before the tunnel's trial. A kind with close is closed
     // again when a stop arrived while it opened, as start does.
     const onSecrets = (secrets) => {
-      hide = [...heldValues, ...Object.values(secrets), ...formsOf(kind, t, secrets)];
+      const values = Object.entries(secrets).filter(([name]) => !name.startsWith('user #')).map(([, value]) => value);
+      hide = [...heldValues, ...values, ...formsOf(kind, t, secrets)];
     };
     const open = async (call) => {
       const r = await call();
@@ -338,7 +339,7 @@ export async function doctor(plan, env, host) {
     });
     const lookup = async (name, about) => {
       const got = await sources.lookup(name, about);
-      if (got.value !== undefined) heldValues.push(got.value);
+      if (got.value !== undefined && got.from !== 'plain') heldValues.push(got.value);
       return got;
     };
     const routes = routesOf(inventory, selection);
