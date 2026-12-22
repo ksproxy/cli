@@ -403,13 +403,10 @@ impl Drop for Ending {
         if let Some(listed) = self.listed.take() {
             listed.forget();
         }
+        // Here and now, though `ps` takes its time: this is only for a run that is given up, and work handed to a
+        // runtime that is going often never runs.
         if !target.below.is_empty() {
-            let below = std::mem::take(&mut target.below);
-            match tokio::runtime::Handle::try_current() {
-                // The runtime waits for it before it goes.
-                Ok(runtime) => drop(runtime.spawn_blocking(move || end_programs(below))),
-                Err(_) => drop(end_programs(below)),
-            }
+            end_programs(std::mem::take(&mut target.below));
         }
     }
 }
@@ -1103,6 +1100,42 @@ mod tests {
         );
         for secret in ["s3cret", "t0ken", "115, 51", "ret"] {
             assert!(!shown.contains(secret), "{shown}");
+        }
+    }
+
+    // A run that is given up because the runtime goes (a return from `main`, a panic) still ends what it started.
+    #[test]
+    fn a_run_that_the_runtime_drops_leaves_nothing_below_it() {
+        for round in 0..8 {
+            let env = env();
+            let file = std::env::temp_dir().join(format!("ksp-exec-{}-below-{round}", std::process::id()));
+            std::fs::remove_file(&file).ok();
+            let line = format!("sleep 25 >/dev/null 2>&1 & echo $! > {}; wait", file.display());
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.spawn(async move {
+                script(
+                    &line,
+                    Options {
+                        terminal: true,
+                        tree: true,
+                        ..Options::new(&env)
+                    },
+                )
+                .await;
+            });
+            let below = (0..500)
+                .find_map(|_| {
+                    std::thread::sleep(Duration::from_millis(10));
+                    std::fs::read_to_string(&file).ok()?.trim_ascii().parse::<i32>().ok()
+                })
+                .unwrap();
+            drop(runtime);
+            let gone = gone_soon(below);
+            signal(below, libc::SIGKILL).ok();
+            assert!(gone, "round {round}");
         }
     }
 }

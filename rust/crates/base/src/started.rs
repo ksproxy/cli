@@ -207,7 +207,8 @@ pub fn noted(pid: Option<u32>, program: &Program) -> Noted {
 static STARTING: Mutex<bool> = Mutex::new(false);
 
 /// The right to start one program: taken before the spawn and given to the list with it, so that no program is
-/// started that `end_listed` would not see. Nothing may be awaited while it is held.
+/// started that `end_listed` would not see. While it is held, nothing may be awaited, and the same thread must not call
+/// `exit` or `end_listed`: it would wait for itself.
 pub struct Starting {
     // Held only.
     _closing: MutexGuard<'static, bool>,
@@ -291,7 +292,8 @@ fn raw_off() {
         ignore.sa_sigaction = libc::SIG_IGN;
         let mut old: libc::sigaction = std::mem::zeroed();
         libc::sigaction(libc::SIGTTOU, &raw const ignore, &raw mut old);
-        libc::tcsetattr(fd, libc::TCSADRAIN, &raw const before);
+        // At once: a terminal that takes no output any more would be waited for.
+        libc::tcsetattr(fd, libc::TCSANOW, &raw const before);
         libc::sigaction(libc::SIGTTOU, &raw const old, std::ptr::null_mut());
     }
 }
