@@ -1,6 +1,6 @@
 //! What the tests of the part agent share.
 
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 use std::io::Read;
 
@@ -14,3 +14,5 @@ pub fn unpack(data: &[u8]) -> String {
 
 mod agent_md_fake;
 pub use agent_md_fake::agent_md_kinds;
+mod world;
+pub use world::Scratch;

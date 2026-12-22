@@ -34,3 +34,13 @@ A text that one kind gives (its bullet, its hint, its section of `AGENT.md`, its
 | Case | Covered by |
 | --- | --- |
 | a session file edited by hand: a kind that no list has, targets that are no objects | a_target_of_no_kind_has_no_section |
+
+## test/mcp-direct.test.js: mcp-tools.json (src/session-tools.js)
+
+| Case | Covered by |
+| --- | --- |
+| the tools of the live session come in the order of the file, with nothing more | `session_tools.rs`: the_tools_come_in_the_order_of_the_file_with_nothing_more |
+| a stale file is never used: another pid, another start time | a_stale_file_is_never_used |
+| a missing, malformed, oversized or odd file gives no tools | a_missing_malformed_oversized_or_odd_file_gives_no_tools, only_a_regular_file_of_at_most_the_limit_is_read |
+| the largest mcp-tools.json that start can write is read whole | only_a_regular_file_of_at_most_the_limit_is_read (the limit itself); what start writes: the part mcpkind |
+| the stamp changes when a file is written and when the process ends | the_stamp_changes_with_the_files_and_the_process |
