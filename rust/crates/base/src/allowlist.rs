@@ -15,7 +15,7 @@ mod ways;
 mod words;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use decide::decide_by;
 pub use decide::{

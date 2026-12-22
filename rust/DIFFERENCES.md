@@ -29,18 +29,20 @@ An argument or a path that holds the byte 0 cannot be handed to a program. Node 
 ## A home folder that is set but empty
 
 With `HOME=` (set, empty) Node takes it, so that `~/.ksproxy` is a folder under the working one. Rust takes the home folder of the user's entry in the system instead.
+
 ## `regex(...)` rules
 
 The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vendor/regress/KSPROXY.md).
 
 - **Groups at most 250 deep.** A rule with more is refused when the inventory is read: `regex does not compile: Invalid regular expression: /.../: more than 250 groups inside each other`. Node takes thousands. Two rules of the recorded tests are deeper; both are made by a test.
 - **More than 65,535 repeats in one rule** are refused in the same way. Node takes such a rule, and then it never matches.
-- **A match may take 400 ms,** in Node 100 ms. The texts `took longer than 400 ms` say so. Where one of the two is too slow and the other is not, they decide otherwise: an allow rule that is too slow matches nothing, and a block rule that is too slow blocks. So where Rust is the slow one, it is the stricter one.
-  - Counted on 51 million pairs of a pattern and a text: 18 too slow in Rust only, 155 in Node only. None of the 18 is a pattern of a recorded rule. Example: `(?:(^(?:|\1)){7}){7}` on `bb`.
-  - With 100 ms in Rust too, 11 pairs of the recorded rules would be too slow in Rust only. Example: `GET .*.*.*.*.*.*.*.*.*.*.*.*x` on `GET /logs /_search`.
+- **A rule too big for the engine of Node** is taken there, and then every match fails at once: such an allow rule matches nothing, and such a block rule stops every call. Rust runs the rule as it is written. Example: `regex(rm ` + 4,500 times `.{3}` + `|b)`. Node's edge is at about 16,600 characters of `.{3}`, or 32,800 of plain text.
+- **A match may take 400 ms,** in Node 100 ms. The texts `took longer than 400 ms` say so. A rule that is too slow matches nothing in an allow list and blocks in a block list. So the two decide otherwise in both directions:
+  - A match that is too slow in Node and not here gets the answer that the rule really gives. So a block rule can let a call through here that Node stops, and an allow rule can allow one that Node refuses. Example: block `regex((?:\S+ ?)+ zz)` on `get pods -n web --all secrets abc -x`, which it does not match.
+  - A match that is too slow here and not in Node is refused or blocked here.
+  - Counted on 39 million pairs of a pattern and a text: 27 too slow in Rust only, 257 in Node only. 25 of the 27 are random patterns; the other 2 take Node over 100 ms too when nothing else runs. Example: `(?:(^(?:|\1)){7}){7}` on `bb`.
+- **A pattern with over 1,000 groups or spaces in a row that may be left out** names no word beside them. Node follows them further, so it can name one there and allow what Rust refuses. Example: 1,100 times `(?:a )?` and then `--force`.
 - **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26. The engine here misses none: 0 wrong answers against Node.js 26 in 12 million pairs with single characters, classes and escapes, half of them in such a group, and in 1.6 million pairs with random patterns; and each UTF-16 unit against each other one. So `caseGroupProblem` and `withCaseGroups` are not ported, and the 40 recorded answers of `caseGroupProblem` are not checked.
-- **A match may take 400 ms,** in Node 100 ms, since this engine needs more time for a heavy pattern. The texts `took longer than 400 ms` say so. A pattern that is too slow in one of the two and not in the other is decided otherwise: an allow rule that is too slow matches nothing, a block rule that is too slow blocks. Example: 28 times `(?:-w1|[^a]+)` in a row on a command that it does not match.
-- **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26.
 
 ## An address that Node cannot read, in the check for secrets
 

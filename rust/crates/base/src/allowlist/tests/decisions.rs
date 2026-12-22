@@ -3,7 +3,7 @@ use crate::allowlist::*;
 use serde_json::json;
 
 /// A pattern that no engine finishes in time on the arguments below.
-pub const SLOW: &str = "regex(get .*.*.*.*.*.*.*.*.*.*.*.*x)";
+pub const SLOW: &str = "regex(get .*.*.*.*.*.*.*.*.*.*.*.*[xy])";
 
 pub fn slow_args() -> Vec<String> {
     vec!["get".to_owned(), "a".repeat(995)]
