@@ -16,7 +16,7 @@ Run one Kafka command-line client at a time against a cluster, with the clients 
 - **One client command per call.** The first word picks the client (`topics`, `groups`, ...). The other words go to it as arguments, without a shell.
 - **No Kafka protocol.** ksproxy only runs your clients. A rule can name a consuming or producing client (`console-consumer`), only on a target with `"writes": true`.
 - **Every flag is written into a rule.** `*` and `...` never match a word that starts with `-`.
-- **The credentials stay in your client file.** ksproxy never prints it, and local targets cannot read it. With `"from": "file"`, ksproxy never reads it either.
+- **The credentials stay in your client file.** ksproxy never prints it, and local targets cannot read it. ksproxy reads it only to hide the password values in it.
 - **Start flag and label:** `ksproxy start --kafka a,b`, label `kfk`.
 
 > [!WARNING]
@@ -68,7 +68,7 @@ Run one Kafka command-line client at a time against a cluster, with the clients 
 Old field: `clientConfig` on the entry still works with a warning until 1.0: [The old fields](../SECRETS.md#the-old-fields).
 
 - **Any other source works too,** such as `{ "from": "secret", "key": "SHOP_KAFKA_CLIENT" }` after `ksproxy secrets set SHOP_KAFKA_CLIENT --from-file ~/secrets/kafka-client.properties`. The clients then get a private copy that ksproxy writes ([Files as secrets](../SECRETS.md#files-as-secrets)).
-- **Single values are hidden too.** In a client file from a source, the value of each property whose name holds `password`, `secret` or `token` (such as `sasl.password`), and each quoted one of a JAAS line (`sasl.jaas.config`), is also hidden on its own.
+- **Single values are hidden too.** In every client file, from any source, the value of each property whose name holds `password`, `secret` or `token` (such as `sasl.password`), and each quoted one of a JAAS line (`sasl.jaas.config`), is also hidden on its own.
 
 `name`, `description`, `allow` and `review` work as on every service kind. `"allow": "any"` is not supported on a kafka target.
 

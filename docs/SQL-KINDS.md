@@ -342,7 +342,7 @@ In `mysql` the same entry reads `{ "name": "crm-db", "credentials": { "uri": { "
 | has one source in two of `uri`, `user`, `password` | `credentials.user: names the same variable as credentials.password; the user name and the password each need a variable of their own` |
 | has `credentials.user` named like a password | `credentials.user: SHOP_DB_PASSWORD is named like a password; a password belongs in credentials.password, and credentials.user names the variable of the user name` |
 
-- **Named like a password:** the name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`. So a password swapped into `credentials.user` never goes to the client as the user name.
+- **Named like a password:** the name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`. So a password swapped into `credentials.user` by such a name is stopped. Only the names of `secret` and `env` sources are read: a `user` from `bash` or `file` is not checked, even when it is the same line or file as the password. Then the password is sent as the user name, and it is not hidden.
 - **Why one source twice is refused:** the password would then be shown as the user name. For `uri` and `password` the text is `credentials.uri: names the same variable as credentials.password; the connection string and the password each need a variable of their own`.
 
 </details>
@@ -355,7 +355,7 @@ In `mysql` the same entry reads `{ "name": "crm-db", "credentials": { "uri": { "
 ksproxy cannot read a string before the secret is read. So the string is checked when the target opens, and a string that is wrong skips the target.
 
 - **Every part is checked** like the field of the same name (`host`, `port`, `user`, `database`). So a database such as `x host=evil` never reaches the client.
-- **The texts name the source and never a part of the string.** It is `secret NAME`, `env NAME`, `file #N` or `bash #N`; for an old field, the variable alone.
+- **The texts name the source and never a part of the string.** It is `secret NAME`, `env NAME`, `file (uri)` or `bash (uri)`; for an old field, the variable alone.
 
 <details>
 <summary>Which part wins</summary>
@@ -400,14 +400,14 @@ A message of the client itself may still name them to the agent, as it does for 
 
 ### Reconnect, tunnel and port forward
 
-- **At a reconnect** the source is read again (a command runs again), so a new string can name another server. `ksproxy reconnect` then says `now connects to another server (secret SHOP_DB_URI changed)` and never names the server.
+- **At a reconnect** the source is read again (a command runs again), so a new string can name another server. `ksproxy reconnect` then says `now connects to another server (credentials.uri (secret SHOP_DB_URI) changed)` and never names the server.
 - **Tunnel.** The route goes to the host of the string: [TUNNELS.md](TUNNELS.md#what-each-kind-does).
 - **Port forward.** The server of the string must be the `to` of the port forward.
 
 <details>
 <summary>More on reconnect and tunnel</summary>
 
-- **At a reconnect** the source is read again (a command runs again), so a new string can name another server. `ksproxy reconnect` then says `now connects to another server (secret SHOP_DB_URI changed)` after the kind and the name, and never names the server.
+- **At a reconnect** the source is read again (a command runs again), so a new string can name another server. `ksproxy reconnect` then says `now connects to another server (credentials.uri (secret SHOP_DB_URI) changed)` after the kind and the name, and never names the server.
 - **Tunnel.** The route goes to the host of the string. The string is read when the target opens, so a string that does not make a connection skips the target before a tunnel is made. See [TUNNELS.md](TUNNELS.md#what-each-kind-does).
 - **Port forward.** With a `portforward`, the server of the string must be the `to` of the port forward.
 

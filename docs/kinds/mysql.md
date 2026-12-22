@@ -317,7 +317,7 @@ The user name, the password or the whole string comes from a source, such as a c
 - **`trustServerCertificate`** lowers `useSSL=true` to `require` only in a `mariadb://` or `jdbc:mariadb` string, and only when each of its values is `true` or `1` in exactly this spelling; any other value, such as `yes` or `TRUE`, leaves `verify`.
 - **A value that cannot be read, or a client certificate, is refused.**
 - **A driver word** such as `srv` in `mysql+srv://` is refused, since it means another server than the one written there.
-- **At a reconnect and through a tunnel** it is the same as for `postgres`: a new string can name another server, `ksproxy reconnect` says so (`now connects to another server (secret CRM_DB_URI changed)`), and the route goes to the host of the string. With a `portforward`, the server of the string must be the `to` of the port forward.
+- **At a reconnect and through a tunnel** it is the same as for `postgres`: a new string can name another server, `ksproxy reconnect` says so (`now connects to another server (credentials.uri (secret CRM_DB_URI) changed)`), and the route goes to the host of the string. With a `portforward`, the server of the string must be the `to` of the port forward.
 
 </details>
 

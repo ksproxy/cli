@@ -27,7 +27,7 @@ The README has the short version.
 A service target lets the agent send one request, one query or one command to a service that needs a password or a token.
 
 - **The agent never holds the credential.** The `credentials` of a target say where each value comes from ([SECRETS.md](SECRETS.md)). `ksproxy start` reads it once, keeps it in its own memory, removes the variables that hold credentials from the environment of everything else it runs, and uses it to carry out the call.
-- **Two kinds differ.** `sqlite` has no credential: it reads a database file. `kafka` keeps its credentials in a client configuration file (`credentials.clientConfig`), which the Kafka client reads on every call. With `"from": "file"`, `ksproxy start` never reads or hides that file. From another source, see [Files as secrets](SECRETS.md#files-as-secrets).
+- **Two kinds differ.** `sqlite` has no credential: it reads a database file. `kafka` keeps its credentials in a client configuration file (`credentials.clientConfig`), which the Kafka client reads on every call. With `"from": "file"`, the client reads your file. ksproxy reads it only to hide the password values in it. From another source, see [Files as secrets](SECRETS.md#files-as-secrets).
 - **`ksproxy mcp` only forwards.** The program on the agent's side checks the shape of the call and forwards it to `ksproxy start` over a private socket. The exact steps: "Brokered kinds" in [KINDS.md](KINDS.md).
 
 **Every call is default-deny.** A call runs only when all of these hold:

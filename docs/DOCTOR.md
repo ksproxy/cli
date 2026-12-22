@@ -201,7 +201,7 @@ It applies to `credentials.password` of an `ssh` target or of a new server of th
 - **Missing value.** `FAIL` with the text of its source (above), unless the entry has an `identityFile`. Doctor then tries the key alone, in batch mode with no password. The line is `FAIL` with `ssh exited with code 255; the key alone was tried: `, then that text, only when the key is refused.
 - **Refused value.** `FAIL` with `ssh exited with code 255 after it got NAME; if the server refused it, replace it`. It is not sent again to the same server in the same run.
 - **Any other question** of ssh, such as an unknown host key, is asked in the terminal of doctor, hidden.
-- **OpenSSH 8.4 or later** is needed: `passwordEnv needs OpenSSH 8.4 or later on this machine`.
+- **OpenSSH 8.4 or later** is needed: `a saved password needs OpenSSH 8.4 or later on this machine`.
 
 </details>
 

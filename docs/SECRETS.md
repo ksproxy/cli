@@ -40,12 +40,12 @@ An entry says where each credential comes from, never the value:
 - **One source per key.** ksproxy tries no other one.
 - **Only chosen targets.** Nothing is looked up or asked for a target you did not choose.
 - **No value, no target.** The target is skipped, with the reason; the other targets open.
-- **Hidden.** A value from a source is hidden in every answer, log and error. A plain `user`, and the user name of a `postgres` or `mysql` target, are not.
+- **Hidden.** A value from a source is hidden in every answer, log and error. A plain `user` name is not a secret: do not count on it being hidden. The user name of a `postgres` or `mysql` target is not hidden.
 - **Who reads no secret.** `ksproxy check`, `status`, `log`, `init` and `mcp` read none.
 - **Old fields** such as `passwordEnv` still work, with a warning: [The old fields](#the-old-fields).
 
 > [!WARNING]
-> The inventory is your own file. A `bash` source and a `command` in it run as you, at `start` and `doctor`, like the `command` of a local `mcp` target. The agent can never make one run: it cannot change the inventory, and it cannot name a command in a call.
+> The inventory is your own file. A `bash` source and a `command` in it run as you, at `start`, `doctor` and `portforward`, like the `command` of a local `mcp` target. The agent can never make one run: it cannot change the inventory, and it cannot name a command in a call.
 
 ## Set it up
 
@@ -193,6 +193,7 @@ When a command is stopped (by the two-minute limit or by Ctrl-C) while it asks f
 Real output of `ksproxy doctor --command report` for a target whose old field names `REPORT_TOKEN`, with a command of `secrets` that ends with code 3:
 
 ```text
+cmd   report      WARN              env[#1].fromEnv is old; write "env": { "REPORT_TOKEN": { "from": "bash", "args": "..." } }
 cmd   report      SKIPPED           REPORT_TOKEN: the command failed (exit code 3)
 cmd   report      FAIL              REPORT_TOKEN: the command failed (exit code 3)
 0 of 1 targets OK
@@ -218,10 +219,11 @@ cmd   report      FAIL              REPORT_TOKEN: the command failed (exit code 
 | a reviewer | `apiKey` |
 | `local`, `sqlite` | none |
 
-The rules of each kind hold for these keys too: a `uri` refuses `host` and `port` beside it, a `user` with a `uri` needs a `password`, and one source for two keys is refused.
+The rules of each kind hold for these keys too: a `uri` refuses `host` and `port` beside it, a `user` with a `uri` needs a `password`, and one `secret` or `env` name for two keys is refused. ksproxy does not compare two `bash` or `file` sources.
 
 > [!WARNING]
-> **A `user` read from a name like a password is refused** on `postgres` and `mysql`: a name with `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`, such as `SHOP_DB_PASSWORD`. So a password swapped into `user` never goes to the client as the user name. `redis` takes any name.
+> **A `user` read from a name like a password is refused** on `postgres` and `mysql`: a name with `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`, such as `SHOP_DB_PASSWORD`. So a password swapped into `user` by such a name is stopped. `redis` takes any name.
+> These checks read only the names of `secret` and `env` sources. A `user` from `bash` or `file` is not checked, even when it is the same line or file as the password. Then the password is sent as the user name, and it is not hidden.
 
 ```json
 {
@@ -281,13 +283,13 @@ Why the user name is not hidden: a user `shop` would turn `shop_orders` into `[h
 - **No hidden question.** A file is never typed. The text is `secrets NAME is not set; run ksproxy secrets set NAME --from-file PATH`.
 
 > [!IMPORTANT]
-> **The private file is on disk while the target is open:** in the folder `private/` of the project's session folder (folder 0700, file 0600). It is removed when the target closes or does not open, at the end of `start`, and at the next `start`. A reconnect writes it again. After a crash or `kill -9` it stays until the next `start`; `doctor` warns: `private files of an earlier ksproxy start are left in its session folder; the next ksproxy start removes them`.
+> **The private file is on disk while the target is open:** in the folder `private/` of the project's session folder (folder 0700, file 0600). It is removed when the target closes or does not open, at the end of `start`, and at the next `start`. A reconnect writes it again. After a crash or `kill -9` it stays until the next `start` of the same project (what a killed `doctor` or `portforward` left is removed by the next `start`, `doctor` or `portforward`); `doctor` warns: `private files of an earlier ksproxy start are left in its session folder; the next ksproxy start removes them`.
 
 - **`doctor`** writes its own private files in its temporary folder, and removes them with it.
-- **The agent** gets neither the path nor the content. A path in the output of a program is shown as `[secret NAME]`.
+- **The agent** gets no path or content from ksproxy, and a path in the output of a program is shown as `[secret NAME]`. But a tool of a local `mcp` server can read any file that you can, the private files too, and so can a `command` or `kubernetes` rule that writes a path into ksproxy's folder.
 - **A path with `%` or `${`** to the private folder is refused for an ssh key, which `ssh` would read as special: set `KSPROXY_STATE_DIR` to another folder.
 
-**A kubeconfig from a source is checked before it is used**, with `kubectl config view` (not `--raw`, so no secret is read). A failed check skips the target.
+**A kubeconfig from a source is checked before it is used**, with `kubectl config view` (without `--raw`; what `kubectl` prints stays in memory and is never shown). A failed check skips the target.
 
 - **No relative path:** `certificate-authority`, `client-certificate`, `client-key`, `tokenFile`, an `exec` command such as `./get-token`, or the `idp-certificate-authority` of an `auth-provider`. The private copy stands in another folder. Use the `-data` field or an absolute path.
 - **A current context** that names a context, with its cluster (with a `server`) and its user.
@@ -421,6 +423,8 @@ cmd   report      FAIL              env[#1]: secrets REPORT_TOKEN is not set; ru
 
 `credentials.password` on an `ssh` target, and on a new server under `portforwards`, is the login password of an ssh server. So is `tunnel.credentials.password` of a service or `kubernetes` target or of a new cluster under `portforwards`. It takes the sources above like any other secret. The setup, who gets the value, its limits (1023 bytes, OpenSSH 8.4 or later), key and password together, and the host-key rule are in [kinds/ssh.md](kinds/ssh.md#a-saved-password). This section has the cases.
 
+The tables here show an old field. With `credentials`, a missing value reads `credentials.password: secrets WEB1_PASSWORD is not set; run ksproxy secrets set WEB1_PASSWORD`, and a text names the source, such as `secret WEB1_PASSWORD` or `bash (password)`.
+
 **No value, and nobody to ask.** Where nothing can ask (`start` without a terminal, `doctor`, `ksproxy portforward`; `doctor` and `portforward` never ask, even in a terminal):
 
 | Entry | Result |
@@ -466,7 +470,7 @@ cmd   report      FAIL              env[#1]: secrets REPORT_TOKEN is not set; ru
 | Message | When |
 |---|---|
 | `WEB1_PASSWORD cannot be an ssh password: it has a line end or is longer than 1023 bytes` | the value is refused before `ssh` starts |
-| `passwordEnv needs OpenSSH 8.4 or later on this machine` | an older `ssh` ignores the way ksproxy answers it; the target is skipped. A version that cannot be read counts as new enough |
+| `a saved password needs OpenSSH 8.4 or later on this machine` | an older `ssh` ignores the way ksproxy answers it; the target is skipped. A version that cannot be read counts as new enough |
 | `WEB1_PASSWORD was not needed: ssh logged in without it` | an `identityFile` was enough; the typed value is not tried and not remembered |
 | `ssh exited with code 255; the key alone was tried: WEB1_PASSWORD is not set` | the key alone was tried and refused |
 | `the server refused WEB1_PASSWORD` | a second password question; the next line says how to replace the value |
@@ -677,7 +681,7 @@ When the store needs its passphrase and the running `start` has not unlocked it 
 
 **A failure of the store that stays.** Only `the store is locked` (three wrong tries, or a cancelled question) is forgotten at the next reconnect. Any other failure to open the store, once the running `start` has met it, at its begin or at a reconnect, stays until `start` is stopped and started again, also after the store was mended: `the store is locked: vault/key.json cannot be read`, `the store is locked: the keychain cannot be reached here`, `the store is locked: the keychain does not hold its key`, `the store cannot be made: vault/key.json cannot be written`, and, without a terminal, `the store is locked in the running start: stop start and start it again`. So after one of these, `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`, does not help: stop `start` and start it again.
 
-**A string that names another server.** The command of a `uri` runs again at a reconnect, so a new string can name another server, also through a tunnel. When the server is not the one of the last open that was left open, `ksproxy reconnect` and the log say `now connects to another server (SHOP_DB_URI changed)` after the kind and the name of the target. The line names the variable, never a server.
+**A string that names another server.** The command of a `uri` runs again at a reconnect, so a new string can name another server, also through a tunnel. When the server is not the one of the last open that was left open, `ksproxy reconnect` and the log say `now connects to another server (credentials.uri (secret SHOP_DB_URI) changed)` after the kind and the name of the target (an old field: `(SHOP_DB_URI changed)`). The line names the source, never a server.
 
 **A browser login.** A remembered login of an `mcp` target is read again from the store. When it has ended, or there is none, the running `start` logs in again through the browser, and `ksproxy reconnect` shows the address and opens the browser; see [A new browser login](RECONNECT.md#a-new-browser-login). The new login is written to the store once the target is up. When the store does not exist yet, it is made then: the keychain asks nothing; else `start` asks for a new passphrase twice in its terminal, and the command prints `waiting for the passphrase of the store in the terminal of start` first. Ctrl-C there, or a `start` without a terminal, leaves the target up and the login not remembered.
 
