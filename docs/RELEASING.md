@@ -42,7 +42,7 @@ git tag -a v0.1.0 -m "v0.1.0"
 git push origin main --follow-tags
 ```
 
-The tag is pushed together with `main`, so the `release` workflow also starts for `v0.1.0`. It asks npm whether that version is already published; because you just published it by hand, it skips its own publish step and only creates the GitHub release. The same check makes re-running the workflow for an existing tag harmless.
+The tag is pushed together with `main`, so the `release` workflow also starts for `v0.1.0`. It asks npm whether that version is already published; because you just published it by hand, it skips its own publish step, builds the program files and creates the GitHub release with them. The same check keeps a re-run for an existing tag from publishing to npm twice.
 
 ## Later releases
 
@@ -56,7 +56,7 @@ The tag is pushed together with `main`, so the `release` workflow also starts fo
    git push origin vX.Y.Z
    ```
 
-The `release` workflow then runs the tests, checks that the tag equals `v` plus the version in `package.json`, publishes to npm with provenance through Trusted Publishing (no token is stored in the repository), and creates the GitHub release with generated notes.
+The `release` workflow first builds and tries the program files of the four platforms. It then runs the tests, checks that the tag equals `v` plus the version in `package.json`, publishes to npm with provenance through Trusted Publishing (no token is stored in the repository), and creates the GitHub release with generated notes, the four `ksproxy-PLATFORM.tar.gz` and `SHA256SUMS`. `site/install.sh` downloads from there.
 
 ## Pinned actions
 
@@ -104,6 +104,7 @@ Builds the program file of each platform and tries it (`scripts/build-binary.mjs
 - One runner for each file, as the program holds compiled code of its own platform: `macos-15` (Apple silicon), `macos-15-intel` (Intel; GitHub retires it in November 2027), `ubuntu-24.04` and `ubuntu-24.04-arm`. `fail-fast` is off, so one platform that fails does not hide the others.
 - Node inside the file is the version that `scripts/build-binary.mjs` names (26.15.1), downloaded from nodejs.org and checked against its `SHASUMS256.txt`. The runner's Node 24 only runs the scripts.
 - `npm ci --ignore-scripts` installs `esbuild` at the version and hash of `package-lock.json`. Its install script is not needed.
+- `test/install-script.test.js` runs `site/install.sh` against a made-up release on each runner too, as `ci.yml` runs it on Linux only and macOS has another `sh`, `tar` and `shasum`.
 - The file is tried as it is packed: the `.tar.gz` is unpacked, and `ksproxy` in it runs with a `PATH` without `node`, in a made-up home, with a made-up ssh target whose `ssh` is `test/fixtures/fake-ssh.js`. So no real `sshd` is tried.
 - Node's documents say a program file on macOS x64 (Intel) is not supported. It is built and tried there all the same.
 - macOS: the file is signed ad hoc (`codesign --sign -`), as macOS runs no program without a signature. It is not notarized: that needs a paid account of Apple. A file that a browser downloaded is therefore stopped by macOS; one that `curl` downloaded is not.
@@ -116,7 +117,7 @@ Builds the program file of each platform and tries it (`scripts/build-binary.mjs
 - The tag must equal `v` plus the `package.json` version, so a mistyped tag cannot publish the wrong version.
 - The job `binaries` (`binaries.yml`) builds and tries the four program files first; `publish` needs it. A platform that fails therefore stops the release before npm or GitHub has anything.
 - `SHA256SUMS` names each of the four files, so a file that did not arrive stops the job before the publish.
-- The files and `SHA256SUMS` go up with the GitHub release. When the release exists already, as after a run that stopped half way, `gh release upload --clobber` puts them there again; a new build does not give the same bytes, so all five are replaced together.
+- The files and `SHA256SUMS` go up with the GitHub release. When the release exists already, as after a run that stopped half way, `gh release upload --clobber` puts them there again; a new build does not give the same bytes, so all five are replaced together. `gh release create` with files makes a draft, uploads, then publishes: `gh release edit --draft=false` publishes a draft that a run left behind (a cancelled job or a lost runner). Do not use "Re-run all jobs" on a release that is complete: it builds other bytes and replaces public files one by one. "Re-run failed jobs" keeps the files of the first build.
 - Tests run before publishing. `npm publish --provenance --access public` attaches a provenance statement linking the package to this workflow run.
 - `gh release create` uses `GH_TOKEN` from `github.token`, with `--verify-tag` and generated notes.
 

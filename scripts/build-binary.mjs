@@ -14,6 +14,8 @@ export const NODE_VERSION = '26.15.1';
 export const TARGETS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'];
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NODE_DOWNLOADS = `https://nodejs.org/dist/v${NODE_VERSION}`;
+// What each .tar.gz holds, at its top level.
+export const ARCHIVE_FILES = ['ksproxy', 'LICENSE', 'LICENSE-node'];
 
 export function targetOf(platform = process.platform, arch = process.arch) {
   const target = `${platform}-${arch}`;
@@ -92,10 +94,10 @@ export async function buildBinary({ out, target = targetOf(), say = console.log 
     fs.copyFileSync(output, path.join(stage, 'ksproxy'));
     fs.chmodSync(path.join(stage, 'ksproxy'), 0o755);
     fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(stage, 'LICENSE'));
-    fs.copyFileSync(licence, path.join(stage, 'NODE-LICENSE'));
+    fs.copyFileSync(licence, path.join(stage, 'LICENSE-node'));
     const archive = `${output}.tar.gz`;
     // COPYFILE_DISABLE: without it the tar of macOS adds a ._ file beside each file.
-    execFileSync('tar', [...ownerFlags(target), '-czf', archive, '-C', stage, 'ksproxy', 'LICENSE', 'NODE-LICENSE'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    execFileSync('tar', [...ownerFlags(target), '-czf', archive, '-C', stage, ...ARCHIVE_FILES], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
     say(`${output}\n${archive}`);
     return { output, archive };
   } finally {

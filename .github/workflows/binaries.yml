@@ -50,8 +50,10 @@ jobs:
           mkdir unpacked
           tar -xzf "dist/ksproxy-$TARGET.tar.gz" -C unpacked
           test -f unpacked/LICENSE
-          test -f unpacked/NODE-LICENSE
+          test -f unpacked/LICENSE-node
           node scripts/test-binary.mjs unpacked/ksproxy
+      - name: Try install.sh against a made-up release
+        run: node --import ./test/guard.js --test test/install-script.test.js
       - name: Keep the packed file
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

@@ -74,6 +74,7 @@ jobs:
           files="dist/ksproxy-darwin-arm64.tar.gz dist/ksproxy-darwin-x64.tar.gz dist/ksproxy-linux-x64.tar.gz dist/ksproxy-linux-arm64.tar.gz dist/SHA256SUMS"
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" $files --repo "$REPO" --clobber
+            gh release edit "$TAG" --repo "$REPO" --draft=false
           else
             gh release create "$TAG" $files --repo "$REPO" --verify-tag --title "$TAG" --generate-notes
           fi

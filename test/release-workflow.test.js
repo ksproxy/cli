@@ -83,7 +83,9 @@ test('the release gets the four files and SHA256SUMS, also when it exists alread
     assert.equal(w.run('Sum the program files').status, 0);
     const done = w.run('Create GitHub release');
     assert.equal(done.status, 0, done.stderr);
-    const said = w.gh().at(-1);
+    const said = w.gh().find((line) => /^release (upload|create) /.test(line));
+    // gh release create with files makes a draft first: one that stopped there is published by the next run.
+    assert.equal(w.gh().at(-1) === 'release edit v1.2.3 --repo o/r --draft=false', exists, w.gh().join(' | '));
     assert.ok(said.startsWith(exists ? 'release upload v1.2.3 ' : 'release create v1.2.3 '), said);
     for (const name of [...ARCHIVES, 'SHA256SUMS']) assert.ok(said.includes(` dist/${name}`), `${name}: ${said}`);
     assert.ok(said.includes('--repo o/r'), said);

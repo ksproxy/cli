@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  NODE_VERSION, TARGETS, checkedSum, nodeArchive, ownerFlags, seaConfig, targetOf,
+  ARCHIVE_FILES, NODE_VERSION, TARGETS, checkedSum, nodeArchive, ownerFlags, seaConfig, targetOf,
 } from '../scripts/build-binary.mjs';
 import { pageFiles } from '../src/web/page-process.js';
 
@@ -72,4 +72,10 @@ test('the binaries workflow builds and tries each of the four files on a runner 
 test('the files of the archive belong to root, whoever built them: GNU tar and the tar of macOS each have their words', () => {
   assert.deepEqual(ownerFlags('linux-x64'), ['--owner=0', '--group=0', '--numeric-owner']);
   assert.deepEqual(ownerFlags('darwin-arm64'), ['--uid', '0', '--gid', '0', '--numeric-owner']);
+});
+
+test('each archive holds ksproxy, our LICENSE and the licence of Node as LICENSE-node', () => {
+  assert.deepEqual(ARCHIVE_FILES, ['ksproxy', 'LICENSE', 'LICENSE-node']);
+  const workflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'binaries.yml'), 'utf8');
+  for (const name of ARCHIVE_FILES.slice(1)) assert.ok(workflow.includes(`test -f unpacked/${name}\n`), name);
 });
