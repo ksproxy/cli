@@ -82,3 +82,4 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/command-kind.test.js | resolveProgram: an absolute path, a name on PATH, every refusal (the recorded answers hold folders of the recording and are not replayed) | `command::a_program_is_found_on_the_path_and_refused_for_every_reason` |
 | test/private-files-protect.test.js | offLimits: a `file:` word, separators in names and in the state folder, very many parts, a trailing slash, a loop (the cases through the kinds are for their parts) | `file_limits::*` |
 | src/tools.js | the decision after a review | `traits::a_reviewed_call_keeps_the_words_and_the_prefix` |
+| review of audit | a half line before an append; rotations of the same second; offsets of a time | `audit::a_line_after_a_half_line_is_read`, `audit::logs_rotated_at_the_same_second_do_not_replace_each_other`, `time::an_offset_is_read_as_node_reads_it` |

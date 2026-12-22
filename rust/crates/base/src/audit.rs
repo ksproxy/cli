@@ -9,7 +9,7 @@ use crate::{Env, Object};
 use serde_json::Value;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 
 /// A log over this size is rotated.
 pub const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
@@ -56,15 +56,22 @@ pub fn append_audit(file: &str, entry: &Object) -> Result<(), String> {
     let mut line = Object::new();
     line.insert("ts".into(), time::iso_string(time::now_ms()).into());
     line.extend(clip_entry(entry));
-    let failed = |step| move |error: io::Error| system_error(&error, step, &[file]);
     let mut log = OpenOptions::new()
+        .read(true)
         .append(true)
         .create(true)
         .mode(0o600)
         .open(file)
-        .map_err(failed("open"))?;
-    log.write_all(format!("{}\n", js::stringify(&line.into())).as_bytes())
-        .map_err(failed("write"))
+        .map_err(|error| system_error(&error, "open", &[file]))?;
+    // A write that stopped half way (a full disk, a kill) left no line end: the new line starts one of its own.
+    let length = log.metadata().map_or(0, |found| found.len());
+    let mut last = *b"\n";
+    if let Some(at) = length.checked_sub(1) {
+        log.read_at(&mut last, at).ok();
+    }
+    let start = if last == *b"\n" { "" } else { "\n" };
+    log.write_all(format!("{start}{}\n", js::stringify(&line.into())).as_bytes())
+        .map_err(|error| system_error(&error, "write", &[]))
 }
 
 /// The rotated files of the folder, the newest first.
@@ -82,6 +89,15 @@ pub fn rotated_logs(dir: &str) -> Vec<String> {
     logs.into_iter().map(|(_, name)| name).collect()
 }
 
+// Removes the old name, unless it holds a new file by now.
+fn remove_if_same(file: &str, target: &str) -> io::Result<()> {
+    let inode = |path: &str| std::fs::symlink_metadata(path).map(|found| (found.dev(), found.ino()));
+    if inode(file)? == inode(target)? {
+        std::fs::remove_file(file)?;
+    }
+    Ok(())
+}
+
 /// Renames the file to a rotated name of the time `when` (milliseconds), with -2, -3 when the name is taken.
 pub fn move_to_rotated(file: &str, dir: &str, when: i64) -> Result<String, String> {
     let at = time::utc(when);
@@ -89,14 +105,27 @@ pub fn move_to_rotated(file: &str, dir: &str, when: i64) -> Result<String, Strin
         "audit-{:04}{:02}{:02}-{:02}{:02}{:02}",
         at.year, at.month, at.day, at.hour, at.minute, at.second
     );
-    let mut target = path::join(&[dir, &format!("{base}.log")]);
     let mut n = 1u64;
-    while std::path::Path::new(&target).exists() {
+    loop {
+        let name = if n == 1 {
+            format!("{base}.log")
+        } else {
+            format!("{base}-{n}.log")
+        };
+        let target = path::join(&[dir, &name]);
         n += 1;
-        target = path::join(&[dir, &format!("{base}-{n}.log")]);
+        // A link does not replace what is there, as a rename would when two processes rotate in the same second.
+        let moved = match std::fs::hard_link(file, &target) {
+            Ok(()) => remove_if_same(file, &target),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            // A file system without links.
+            Err(_) if !std::path::Path::new(&target).exists() => std::fs::rename(file, &target),
+            Err(_) => continue,
+        };
+        return moved
+            .map(|()| target.clone())
+            .map_err(|error| system_error(&error, "rename", &[file, &target]));
     }
-    std::fs::rename(file, &target).map_err(|error| system_error(&error, "rename", &[file, &target]))?;
-    Ok(target)
 }
 
 /// Removes the rotated files but the newest five.
@@ -823,6 +852,43 @@ mod tests {
         std::fs::write(format!("{dir}/audit-20261121-060000.log"), "x").unwrap();
         prune_rotated(&dir);
         assert_eq!(names(&dir).len(), others.len() + 5);
+    }
+
+    // A full disk or a kill in the middle of a write leaves half a line: the next one is not lost with it.
+    #[test]
+    fn a_line_after_a_half_line_is_read() {
+        let dir = folder("half");
+        let file = format!("{dir}/audit.log");
+        std::fs::write(&file, "{\"a\":1}\n{\"ha").unwrap();
+        append_audit(&file, &object(&json!({"b": 2}))).unwrap();
+        append_audit(&file, &object(&json!({"c": 3}))).unwrap();
+        let entries = read_audit_entries(&file);
+        assert_eq!(entries.len(), 3);
+        assert_eq!((&entries[1].0["b"], &entries[2].0["c"]), (&json!(2), &json!(3)));
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("\n\n"));
+    }
+
+    #[test]
+    fn logs_rotated_at_the_same_second_do_not_replace_each_other() {
+        let dir = folder("race");
+        let when = at("2026-11-21T12:00:00Z");
+        for round in 0..100 {
+            let into = format!("{dir}/{round}");
+            std::fs::create_dir(&into).unwrap();
+            let start = std::sync::Barrier::new(4);
+            std::thread::scope(|scope| {
+                for n in 0..4 {
+                    let (into, start) = (&into, &start);
+                    scope.spawn(move || {
+                        let file = format!("{into}/from-{n}");
+                        std::fs::write(&file, "x").unwrap();
+                        start.wait();
+                        move_to_rotated(&file, into, when).unwrap();
+                    });
+                }
+            });
+            assert_eq!(names(&into).len(), 4, "round {round}");
+        }
     }
 
     fn put(file: &str, text: &str, when: &str) {

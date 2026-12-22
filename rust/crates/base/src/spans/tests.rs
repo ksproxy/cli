@@ -82,6 +82,9 @@ fn marks_become_spans_of_the_logged_text() {
     let marks = vec![group(0, 5, 1), group(3, 4, 2), mark(2, 3, "wild")];
     let expected = [(0, 6, "group", Some(1)), (2, 4, "wild", None), (4, 5, "group", Some(2))];
     assert_eq!(on("ls  -l", marks), expected);
+    let marks = vec![group(0, 2, 1), group(3, 5, 1)];
+    let expected = [(0, 2, "group", Some(1)), (4, 6, "group", Some(1))];
+    assert_eq!(on("ls  -l", marks), expected);
     // Past the joined words: dropped.
     assert_eq!(on("ls  -l", vec![mark(5, 6, "wild")]), []);
     let many = (0..40).map(|i| mark(2 * i, 2 * i + 1, if i % 2 == 0 { "match" } else { "wild" }));
