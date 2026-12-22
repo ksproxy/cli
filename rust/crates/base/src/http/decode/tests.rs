@@ -1,0 +1,372 @@
+use super::*;
+use flate2::Compression;
+use flate2::write::{DeflateEncoder, GzEncoder, ZlibEncoder};
+use std::io::Write;
+
+fn gz(data: &[u8]) -> Vec<u8> {
+    let mut e = GzEncoder::new(Vec::new(), Compression::default());
+    e.write_all(data).unwrap();
+    e.finish().unwrap()
+}
+
+fn zlib(data: &[u8]) -> Vec<u8> {
+    let mut e = ZlibEncoder::new(Vec::new(), Compression::default());
+    e.write_all(data).unwrap();
+    e.finish().unwrap()
+}
+
+fn raw(data: &[u8]) -> Vec<u8> {
+    let mut e = DeflateEncoder::new(Vec::new(), Compression::default());
+    e.write_all(data).unwrap();
+    e.finish().unwrap()
+}
+
+fn never() -> bool {
+    false
+}
+
+/// The body read in pieces of `size` bytes.
+fn read_in(codings: &str, body: &[u8], max: usize, size: usize) -> Body {
+    let names: Vec<&str> = codings.split(',').collect();
+    let mut reader = BodyReader::new(&names, max);
+    for chunk in body.chunks(size.max(1)) {
+        if !reader.push(chunk, &never) {
+            break;
+        }
+    }
+    reader.finish()
+}
+
+fn read(codings: &str, body: &[u8]) -> Body {
+    read_in(codings, body, 1 << 20, usize::MAX)
+}
+
+fn body(text: &str) -> Body {
+    Body {
+        text: text.into(),
+        truncated: false,
+        failed: false,
+    }
+}
+
+fn broken(text: &str) -> Body {
+    Body {
+        failed: true,
+        ..body(text)
+    }
+}
+
+// test/http-transport.test.js: the encodings fetch decoded
+#[test]
+fn gzip_and_deflate_are_decoded_the_last_coding_first() {
+    for (codings, data, text) in [
+        ("gzip", gz(b"hello gzip"), "hello gzip"),
+        ("x-gzip", gz(b"x-gzip"), "x-gzip"),
+        ("deflate", zlib(b"zlib deflate"), "zlib deflate"),
+        ("deflate", raw(b"raw deflate"), "raw deflate"),
+        ("deflate", Vec::new(), ""),
+        ("deflate, gzip", gz(&zlib(b"two layers")), "two layers"),
+        ("gzip,gzip,gzip,gzip,gzip", gz(&gz(&gz(&gz(&gz(b"five"))))), "five"),
+        ("gzip", [gz(b"one"), gz(b"two")].concat(), "onetwo"),
+    ] {
+        assert_eq!(read(codings, &data), body(text), "{codings}");
+        assert_eq!(
+            read_in(codings, &data, 1 << 20, 1),
+            body(text),
+            "{codings} byte by byte"
+        );
+    }
+}
+
+#[test]
+fn an_unknown_coding_gives_the_body_as_it_came() {
+    for codings in ["compress", "gzip, foo", "", "identity"] {
+        assert_eq!(read(codings, b"as it came"), body("as it came"), "{codings}");
+    }
+}
+
+/// What `zlib.gzipSync` of Node writes for the text below, and what Node gives when it is cut after so many bytes.
+const BY_NODE: &str = "1f8b08000000000000034b54c8c9cf4b4f2d522849ad285128c9482c51c82c56482e2d51c84f4b53480409a52aa4e6a500004c4973d528000000";
+
+fn hex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_reply_that_stops_too_early_gives_the_text_that_node_gives() {
+    let whole = hex(BY_NODE);
+    for (cut, text) in [
+        (3, ""),
+        (12, "a"),
+        (20, "a longer "),
+        (25, "a longer text "),
+        (30, "a longer text that "),
+        (40, "a longer text that is cut off"),
+        (54, "a longer text that is cut off at the end"),
+        (whole.len(), "a longer text that is cut off at the end"),
+    ] {
+        assert_eq!(read("gzip", &whole[..cut]), body(text), "{cut}");
+        assert_eq!(
+            read_in("gzip", &whole[..cut], 1 << 20, 1),
+            body(text),
+            "{cut} byte by byte"
+        );
+    }
+}
+
+#[test]
+fn what_follows_a_stream_is_read_as_node_reads_it() {
+    let one = gz(b"one");
+    let then = |more: &[u8]| [one.as_slice(), more].concat();
+    for more in [&b"\0\0\0"[..], b"\0junk", b"\x1f", b"\x1f\x8b", b"x"] {
+        assert_eq!(read("gzip", &then(more)), body("one"), "{more:?}");
+    }
+    for more in [&b"junk"[..], b"\x1fx"] {
+        assert_eq!(read("gzip", &then(more)), broken(""), "{more:?}");
+    }
+    assert_eq!(read("deflate", &[zlib(b"one"), b"junk".to_vec()].concat()), body("one"));
+    assert_eq!(read("deflate", &[raw(b"one"), b"junk".to_vec()].concat()), body("one"));
+    // A wrong check sum or length.
+    for at in [one.len() - 8, one.len() - 1] {
+        let mut bad = one.clone();
+        bad[at] ^= 1;
+        assert_eq!(read("gzip", &bad), broken(""), "{at}");
+    }
+    let mut bad = zlib(b"one");
+    *bad.last_mut().unwrap() ^= 1;
+    assert_eq!(read("deflate", &bad), broken(""));
+}
+
+#[test]
+fn a_gzip_header_may_hold_more_fields() {
+    // The flags name an extra field, a file name, a comment and a check sum of the header.
+    let plain = gz(b"named");
+    let mut named = vec![0x1f, 0x8b, 8, 4 | 8 | 16 | 2, 0, 0, 0, 0, 0, 3];
+    named.extend_from_slice(&[2, 0, b'x', b'y']);
+    named.extend_from_slice(b"name\0comment\0");
+    let mut sum = flate2::Crc::new();
+    sum.update(&named);
+    let check = sum.sum().to_le_bytes();
+    let wrong = [named.clone(), vec![check[0] ^ 1, check[1]], plain[10..].to_vec()].concat();
+    assert_eq!(read("gzip", &wrong), broken(""));
+    named.extend_from_slice(&check[..2]);
+    named.extend_from_slice(&plain[10..]);
+    for size in [1, 4096] {
+        assert_eq!(read_in("gzip", &named, 100, size), body("named"), "{size}");
+    }
+    let mut empty_extra = vec![0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 0, 3, 0, 0];
+    empty_extra.extend_from_slice(&plain[10..]);
+    assert_eq!(read("gzip", &empty_extra), body("named"));
+    assert_eq!(read("gzip", &[0x1f, 0x8b, 8, 0xe0, 0, 0, 0, 0, 0, 3]), broken(""));
+    assert_eq!(read("gzip", &[0x1f, 0x8b, 7]), broken(""));
+}
+
+#[test]
+fn a_body_that_does_not_decode_is_cut_off() {
+    assert_eq!(read("gzip", b"not gzip at all"), broken(""));
+    assert_eq!(read("deflate", &[0x78, 0x9c, 0xff, 0xff, 0xff]), broken(""));
+    // What earlier pieces gave is kept.
+    let mut reader = BodyReader::new(&["gzip"], 1000);
+    assert!(reader.push(&gz(b"one"), &never));
+    assert!(!reader.push(b"junk junk junk", &never));
+    assert_eq!(reader.finish(), broken("one"));
+}
+
+#[test]
+fn the_limit_counts_decoded_bytes_and_stops_a_bomb() {
+    assert_eq!(read_in("gzip", &gz(b"0123456789"), 10, 64), body("0123456789"));
+    let cut = Body {
+        truncated: true,
+        ..body("0123456789")
+    };
+    assert_eq!(read_in("gzip", &gz(b"0123456789A"), 10, 64), cut);
+    assert_eq!(read_in("compress", b"0123456789A", 10, 3), cut);
+    // 50 MiB of one letter in about 50 KiB: the read stops at the limit, long before the end.
+    let big = vec![b'a'; 50 * 1024 * 1024];
+    for (codings, data) in [("gzip", gz(&big)), ("deflate", zlib(&big))] {
+        let got = read(codings, &data[..]);
+        assert!(got.truncated || got.text.len() == 1 << 20, "{codings}");
+        let small = read_in(codings, &data, 1000, 65536);
+        assert_eq!(
+            (small.text.as_str(), small.truncated, small.failed),
+            (&"a".repeat(1000)[..], true, false)
+        );
+    }
+}
+
+#[test]
+fn bytes_that_are_no_utf_8_become_the_replacement_character() {
+    assert_eq!(read("", b"a\xffb\xc3"), body("a\u{fffd}b\u{fffd}"));
+}
+
+#[test]
+fn br_and_zstd_wait_for_their_packages_and_count_as_broken() {
+    for codings in ["br", "zstd", "gzip, br"] {
+        assert_eq!(read(codings, b"x"), broken(""), "{codings}");
+    }
+}
+
+#[test]
+fn bytes_after_a_deflate_stream_that_come_later_are_left() {
+    let data = [zlib(b"one"), b"junk".to_vec()].concat();
+    assert_eq!(read_in("deflate", &data, 100, 1), body("one"));
+}
+
+// test/http-engine.test.js: a reply whose connection breaks keeps what came.
+#[test]
+fn a_stream_that_breaks_keeps_its_text_and_is_marked() {
+    let mut reader = BodyReader::new(&[], 100);
+    assert!(reader.push(b"half of it", &never));
+    reader.broke();
+    assert_eq!(reader.finish(), broken("half of it"));
+}
+
+// Review 1: a header is read once, and the name and comment in it are not kept.
+#[test]
+fn a_header_with_a_very_long_name_takes_no_time_and_no_memory() {
+    let mut data = vec![0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 3];
+    data.resize(20 << 20, b'n');
+    let started = std::time::Instant::now();
+    assert_eq!(read_in("gzip", &data, 1000, 1000), body(""));
+    data.extend_from_slice(b"\0");
+    data.extend_from_slice(&gz(b"after")[10..]);
+    assert_eq!(read_in("gzip", &data, 1000, 1000), body("after"));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+/// Three layers of deflate around very many empty blocks: nearly no input, very much work, no output.
+fn empty_blocks() -> Vec<u8> {
+    // An empty stored block that is not the last one.
+    let inner: Vec<u8> = [0u8, 0, 0, 0xff, 0xff].repeat(2 << 20);
+    zlib(&zlib(&inner))
+}
+
+// Review 2: the work of one reply is bounded, whatever comes out, and it can be stopped.
+#[test]
+fn a_reply_that_is_all_work_is_stopped_and_so_is_a_call_that_is_ended() {
+    let data = empty_blocks();
+    let got = read_in("deflate,deflate,deflate", &data, 1000, 65536);
+    assert_eq!(got, broken(""));
+    let mut reader = BodyReader::new(&["deflate", "deflate", "deflate"], 1 << 30);
+    let asked = std::cell::Cell::new(0);
+    let halt = || {
+        asked.set(asked.get() + 1);
+        asked.get() > 5
+    };
+    assert!(!reader.push(&data, &halt));
+    assert_eq!(asked.get(), 6);
+    assert_eq!(reader.finish(), broken(""));
+}
+
+// Review 3: a distance that points before the start of the data is damage, as Node says.
+#[test]
+fn a_distance_that_points_before_the_start_is_cut_off() {
+    // A fixed block: the letter a, then 3 bytes from 2 back.
+    let far = [0x4b, 0x04, 0x42, 0x00, 0x00];
+    let gzip = [&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3][..], &far, &[0; 8]].concat();
+    let zlib_stream = [&[0x78, 0x9c][..], &far, &[0; 4]].concat();
+    for (codings, data) in [("deflate", &far[..]), ("deflate", &zlib_stream), ("gzip", &gzip)] {
+        assert_eq!(read(codings, data), broken(""), "{codings} {data:?}");
+        assert!(read_in(codings, data, 100, 1).failed, "{codings} byte by byte");
+    }
+    // Far back after much output is right, also across the pieces.
+    let text: Vec<u8> = (0..200_000u32)
+        .flat_map(|i| (i % 977).to_string().into_bytes())
+        .collect();
+    let want = String::from_utf8(text.clone()).unwrap();
+    for (codings, data) in [("gzip", gz(&text)), ("deflate", zlib(&text)), ("deflate", raw(&text))] {
+        for size in [7, 4096, usize::MAX] {
+            assert_eq!(read_in(codings, &data, 1 << 20, size), body(&want), "{codings} {size}");
+        }
+    }
+}
+
+#[test]
+fn a_body_prints_no_text_with_debug() {
+    let shown = format!("{:?}", body("SHOWN"));
+    assert!(!shown.contains("SHOWN") && shown.contains("***"), "{shown}");
+}
+
+// Review: members that give nothing must cost something, or a few thousand bytes keep the reader busy.
+#[test]
+fn millions_of_empty_members_are_stopped_soon() {
+    let inner = gz(b"").repeat(1 << 20);
+    let data = zlib(&inner);
+    let started = std::time::Instant::now();
+    assert_eq!(read_in("gzip,deflate", &data, 256 * 1024, 16 * 1024), broken(""));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    // A few members are no work at all.
+    let few = [gz(b"").repeat(100), gz(b"after")].concat();
+    assert_eq!(read("gzip", &few), body("after"));
+}
+
+/// A stored block of `before` letters and then a match of 3 bytes from `distance` back, which ends the stream.
+fn far_after(before: u16, distance: u16) -> Vec<u8> {
+    let mut out = vec![0];
+    out.extend_from_slice(&before.to_le_bytes());
+    out.extend_from_slice(&(!before).to_le_bytes());
+    out.extend(std::iter::repeat_n(b'a', usize::from(before)));
+    // The bits of a fixed block, the first one lowest: a Huffman code from its highest bit, extra bits from the lowest.
+    let mut bits = Vec::new();
+    let mut plain = |value: u32, count: u32| bits.extend((0..count).map(|i| value >> i & 1));
+    plain(1, 1);
+    plain(1, 2);
+    let mut code = |value: u32, count: u32| (0..count).rev().for_each(|i| plain(value >> i & 1, 1));
+    code(1, 7);
+    // Distance code 26 starts at 8193 and takes 12 more bits.
+    code(26, 5);
+    plain(u32::from(distance) - 8193, 12);
+    plain(0, 7);
+    out.extend(
+        bits.chunks(8)
+            .map(|byte| byte.iter().enumerate().fold(0u8, |n, (i, &b)| n | (b as u8) << i)),
+    );
+    out
+}
+
+// Review: damage in the last part of a stream is seen, whatever the pieces it came in.
+#[test]
+fn a_distance_before_the_start_is_seen_at_the_end_of_a_stream_too() {
+    let data = far_after(2000, 10_000);
+    for size in [1, 100, 512, usize::MAX] {
+        assert!(read_in("deflate", &data, 1 << 20, size).failed, "raw {size}");
+    }
+    // The same where the reply stops before the stream says that it ended.
+    let cut = &data[..data.len() - 1];
+    for size in [1, 100, usize::MAX] {
+        assert!(read_in("deflate", cut, 1 << 20, size).failed, "cut {size}");
+    }
+    let gzip = [&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3][..], &data].concat();
+    for size in [100, usize::MAX] {
+        assert!(read_in("gzip", &gzip, 1 << 20, size).failed, "gzip {size}");
+    }
+}
+
+// Review: the check sum of a gzip member is compared as soon as it is there.
+#[test]
+fn a_wrong_check_sum_is_seen_before_the_length_has_come() {
+    let whole = gz(b"one");
+    let cut = &whole[..whole.len() - 4];
+    assert_eq!(read("gzip", cut), body("one"));
+    let mut wrong = cut.to_vec();
+    *wrong.last_mut().unwrap() ^= 1;
+    assert_eq!(read("gzip", &wrong), broken(""));
+    assert!(read_in("gzip", &wrong, 100, 1).failed);
+}
+
+#[test]
+fn a_reply_that_stops_before_a_stream_gave_anything_is_no_error() {
+    assert_eq!(read("deflate", &zlib(b"one")[..2]), body(""));
+    assert_eq!(read("gzip", &gz(b"one")[..10]), body(""));
+}
