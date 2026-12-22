@@ -401,7 +401,7 @@ fn silent() -> Act {
 }
 
 fn simple(words: &[String]) -> Act {
-    let name = words[0].to_uppercase();
+    let name = words[0].to_ascii_uppercase();
     let second = words.get(1).map_or("", String::as_str);
     send(&match name.as_str() {
         "AUTH" | "SELECT" | "SET" => "+OK\r\n".to_owned(),

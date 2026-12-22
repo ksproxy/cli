@@ -189,7 +189,7 @@ fn every_call_of_the_javascript_tests_gives_the_same() {
         .unwrap();
     let mut count = 0;
     for line in all.lines() {
-        let case: Value = serde_json::from_str(line).unwrap();
+        let case: Value = crate::js::parse(line).unwrap();
         count += 1;
         let (f, a, want) = (text(&case["f"]), &case["a"], &case["r"]);
         let got = match f {

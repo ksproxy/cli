@@ -109,7 +109,7 @@ fn a_good_request_gives_the_method_the_segments_the_query_and_the_body() {
         ["%E6%97%A5", "%F0%9F%98%80", "a%3Fb"]
     );
     for method in METHODS {
-        let lower = read(json!({"method": method.to_lowercase(), "path": "/x"})).unwrap();
+        let lower = read(json!({"method": method.to_ascii_lowercase(), "path": "/x"})).unwrap();
         assert_eq!(lower.method, method);
     }
     // the kind that takes the virtual host "/"

@@ -101,7 +101,7 @@ impl Call<'_> {
 fn alive(world: &World) -> bool {
     let pid: i32 = std::fs::read_to_string(world.pid_file())
         .unwrap()
-        .trim()
+        .trim_ascii()
         .parse()
         .unwrap();
     // SAFETY: signal 0 only asks whether the process is there.

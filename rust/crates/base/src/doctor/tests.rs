@@ -149,7 +149,7 @@ fn an_http_check_says_the_status_and_no_more() {
 
 #[test]
 fn a_client_check_says_what_went_wrong_without_the_text_of_the_program() {
-    let describe = |out: &str| (out.trim() == "1").then(|| "connected".to_owned());
+    let describe = |out: &str| (out.trim_ascii() == "1").then(|| "connected".to_owned());
     let of = |r: &Checked<'_>| client_verdict(r, "psql", &describe, &[] as &[String], false);
     assert_eq!(of(&result(Some(0), "1\n", "")), yes("connected"));
     assert_eq!(

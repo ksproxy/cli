@@ -142,8 +142,8 @@ pub fn http_verdict<S: AsRef<str>>(
         None => result.stdout.get(1..),
     };
     let detail = body
-        .and_then(|body| serde_json::from_str(body).ok())
-        .and_then(|body: Value| describe(&body));
+        .and_then(|body| js::parse(body).ok())
+        .and_then(|body| describe(&body));
     match detail {
         Some(detail) => say(true, &detail),
         None => {
