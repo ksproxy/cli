@@ -10,7 +10,7 @@ Show that a Rust program can be built for the four platforms and installed with 
 
 ## Run
 
-- Workflow `rust-npm`, run `51081025648`, commit `097bd8d`.
+- Workflow `rust-npm`, run `51081025648`, commit `097bd8d`. The Apple silicon job ended after 15 minutes without a machine ("The job was not acquired by Runner"), so "pack all four" was skipped.
 - In the container first: Linux x64, Node 24.24.0 and 26.15.1, pnpm 10.28.0, yarn 1.22.22.
 - The program: `tokio`, `hyper`, `rustls`, `serde_json`, `libc` (48 crates on Linux x64, `Cargo.lock` committed). `fetch https://example.com` answered 200 on every platform that ran.
 
@@ -23,7 +23,7 @@ Show that a Rust program can be built for the four platforms and installed with 
 | `x86_64-apple-darwin` | `macos-15-intel` | 114 s | 2,011,096 bytes | `codesign --verify` passed |
 | `aarch64-apple-darwin` | `macos-15` | not run yet | | |
 
-- Both Linux files ran in `debian:11` and `alpine:3` (pulled without a login): version, standard input and output, exit code, one HTTPS request.
+- An older system was **not** tried as the task now stands: only images that `scripts/e2e.sh` downloads may be used. Before that correction arrived, run `51081025648` had already pulled `debian:11` and `alpine:3` on GitHub (no login); both Linux files ran there (version, standard input and output, exit code, one HTTPS request).
 - The runners have Rust 1.100.1. The trial pins 1.97.0 with `rust-toolchain.toml` (`rustup toolchain install` reads it). Proposal: pin the same way, in `rust/rust-toolchain.toml`.
 
 ## Installs
