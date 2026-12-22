@@ -84,3 +84,6 @@ pub fn repeated_key_problem(text: &str) -> Option<String> {
         found.place.column
     ))
 }
+
+#[cfg(test)]
+mod tests;

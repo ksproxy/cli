@@ -380,3 +380,12 @@ async fn an_input_error_fails_the_selection() {
     let got = line_checkbox("Pick", &items(), &mut input, &mut Output::default()).await;
     assert_eq!(got, Err("input broke".into()));
 }
+
+#[tokio::test]
+async fn a_stop_that_nothing_can_set_any_more_stops_nothing() {
+    let (send, stop) = watch::channel(false);
+    drop(send);
+    let (screen, mut output) = (Fake::default(), Output::default());
+    let got = raw_checkbox("Pick", &items(), &mut chunks(&[b" \r"]), &mut output, &screen, stop).await;
+    assert_eq!(got, Ok(Some(vec![0])));
+}

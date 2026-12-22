@@ -170,6 +170,8 @@ async fn a_folder_has_six_random_signs_mode_0700_and_the_record_of_its_owner() {
     );
     let forwards = make_doctor_folder(&world.env, own_pid(), FORWARDS_FOLDER).unwrap();
     assert!(js::path::basename(&forwards, None).starts_with("f-"));
+    let failed = make_doctor_folder(&world.env, own_pid(), "none/d-").unwrap_err();
+    assert!(failed.starts_with("ENOENT: ") && failed.contains("mkdtemp"), "{failed}");
     // A live owner: nothing is taken.
     let calls = Calls::default();
     assert_eq!(
@@ -189,7 +191,8 @@ async fn a_folder_is_cleaned_only_when_its_owner_is_gone_and_a_folder_that_resis
     world.folder("d-live01", Some(&live));
     world.folder("d-made01", None);
     world.folder("d-junk01", Some("not json"));
-    world.folder("f-gone01", Some(DEAD));
+    let gone = world.folder("f-gone01", Some(DEAD));
+    fs::write(format!("{gone}/note"), "").unwrap();
     let reused = format!(r#"{{"pid":{},"processStartedAt":1}}"#, own_pid());
     world.folder("d-reuse1", Some(&reused));
     world.folder("keep01", Some(DEAD));

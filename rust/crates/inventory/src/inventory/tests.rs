@@ -124,3 +124,15 @@ fn the_debug_text_holds_nothing_of_the_file() {
     let shown = format!("{inventory:?}");
     assert!(!shown.contains("web1") && shown.contains("***"), "{shown}");
 }
+
+// src/portforward.js forwardCluster: the new cluster of a name, or the kubernetes target of that name.
+#[test]
+fn a_cluster_of_the_port_forwards_may_be_a_target() {
+    let raw = serde_json::json!({"kubernetes": [{"name": "lab", "proxyPort": 8001}]});
+    let inventory = validate_inventory(&raw, &kinds()).unwrap();
+    assert_eq!(
+        inventory.forward_cluster("lab").and_then(|c| c["proxyPort"].as_u64()),
+        Some(8001)
+    );
+    assert!(inventory.forward_cluster("none").is_none());
+}

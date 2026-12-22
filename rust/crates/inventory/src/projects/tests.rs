@@ -246,3 +246,19 @@ fn a_project_value_that_breaks_the_rule_is_an_error() {
     assert!(other_inventories(&env).is_err() && readable_inventories(&env).is_err());
     assert!(used_ports(&env, &Others::default(), &kinds()).is_err());
 }
+
+// Number.isInteger, for a port as a session or a file writes it.
+#[test]
+fn a_port_is_a_whole_number() {
+    for (text, port) in [
+        ("3000", Some(3000)),
+        ("1e3", Some(1000)),
+        ("1e18", Some(1_000_000_000_000_000_000)),
+        ("-1", Some(-1)),
+    ] {
+        assert_eq!(integer(&js::parse(text).unwrap()), port, "{text}");
+    }
+    for text in ["1.5", "1e300", "\"3000\"", "null"] {
+        assert_eq!(integer(&js::parse(text).unwrap()), None, "{text}");
+    }
+}

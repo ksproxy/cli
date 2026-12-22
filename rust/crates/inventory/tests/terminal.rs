@@ -186,3 +186,20 @@ async fn what_is_typed_after_the_picker_is_the_next_question_s() {
         assert!(said.contains(r#"NEXT "abc\n""#), "{pause} ms: {said}");
     }
 }
+
+#[tokio::test]
+async fn an_input_that_cannot_be_read_fails_the_picker() {
+    let mut command = command();
+    let folder = std::fs::File::open("/").expect("the root folder");
+    command
+        .stdin(Stdio::from(folder))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let done = tokio::time::timeout(
+        Duration::from_secs(20),
+        command.spawn().expect("the child").wait_with_output(),
+    );
+    let done = done.await.expect("the child ends").expect("the end");
+    let got = got(&done.stdout);
+    assert!(got.starts_with("Err(\"EISDIR"), "{got}");
+}
