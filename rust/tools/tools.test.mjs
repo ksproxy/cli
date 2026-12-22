@@ -166,6 +166,8 @@ test('real port numbers of ksproxy are not renamed', () => {
     url({ port: 27017 });
     url({ proxyPort: 16444, port: 1 });
     url({ port: 45000 });
+    url({ port: 1, args: ['--port=33333'] });
   `);
-  assert.deepEqual(w.answers('m').map((l) => l.a[0].proxyPort ?? l.a[0].port).sort(), [16444, 27017, 50001]);
+  assert.deepEqual(w.answers('m').filter((l) => !l.a[0].args).map((l) => l.a[0].proxyPort ?? l.a[0].port).sort(), [16444, 27017, 50001]);
+  assert.deepEqual(w.answers('m').flatMap((l) => l.a[0].args ?? []), ['--port=40001']);
 });

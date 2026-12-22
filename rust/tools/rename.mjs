@@ -44,7 +44,7 @@ const VALUES = [
   },
   {
     // The ports of a proxy and of a tunnel that tests pick at random, from 10000 up.
-    find: /(?<="(?:proxyPort|localPort)\\?":|"f":"portInUse","a":\[|"seenPorts":\{"\$":"set","v":\[(?:\d+,)*|\\"ports\\":\{\\"\d+\\":|--port\\",\\")\d{5}(?!\d)/g,
+    find: /(?<="(?:proxyPort|localPort)\\?":|"f":"portInUse","a":\[|"seenPorts":\{"\$":"set","v":\[(?:\d+,)*|\\"ports\\":\{\\"\d+\\":|--port\\",\\"|--port=)\d{5}(?!\d)/g,
     is: (old) => Number(old) <= 60999 && !REAL_PORTS.has(old),
     everywhere: true,
     fixed: (old, i) => String(40001 + i),
