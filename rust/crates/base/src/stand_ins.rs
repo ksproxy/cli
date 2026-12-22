@@ -7,13 +7,16 @@ use crate::broker::CallAnswer;
 use crate::checks::{Checked, check_allow, check_keys};
 use crate::exec::minimal_env;
 use crate::js;
+use crate::opening_line::Exclusive;
 use crate::traits::{
     Boxed, CommandCtx, Decided, Detail, Kind, Kinds, Master, MasterOpen, Names, OpenCtx, OpenFailed, Opened, PlaceFile,
     RecordCtx, SecretFiles, SessionLink, Spawn, SshConnections, Tool, ValidateCtx,
 };
-use crate::traits::{CallOptions, Stop};
+use crate::traits::{CallOptions, OwnerTerminal, Reviewed, Stop, Turn, Typed};
 use crate::{Env, Object};
 use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -51,7 +54,7 @@ impl Kind for StandIn {
         Ok(entry.clone())
     }
 
-    fn opening_message(&self, _target: &Object) -> String {
+    fn opening_message(&self, _target: &Object, _extra_ca_bundle: Option<&str>) -> String {
         String::new()
     }
 
@@ -342,7 +345,7 @@ impl Kind for EchoKind {
         Ok(target)
     }
 
-    fn opening_message(&self, target: &Object) -> String {
+    fn opening_message(&self, target: &Object, _extra_ca_bundle: Option<&str>) -> String {
         format!("prints the words of {}", shown(target, "name"))
     }
 
@@ -473,6 +476,15 @@ impl SecretFiles for StandInFiles {
         self.paths().iter().fold(text.to_owned(), hidden)
     }
 
+    fn remove_target(&self, target: &str) -> bool {
+        let own = format!("/private/{target}.");
+        self.placed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|made| !made.starts_with(&own));
+        true
+    }
+
     fn paths(&self) -> Vec<String> {
         self.placed.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
@@ -481,7 +493,7 @@ impl SecretFiles for StandInFiles {
 /// A session that gives one answer to every call, and one to every review.
 pub struct StandInLink {
     pub answer: CallAnswer,
-    pub review: Value,
+    pub review: Reviewed,
 }
 
 impl SessionLink for StandInLink {
@@ -501,14 +513,119 @@ impl SessionLink for StandInLink {
         _subject: &'a Value,
         _wait: Duration,
         _leave: Option<Stop>,
-    ) -> Boxed<'a, Value> {
+    ) -> Boxed<'a, Reviewed> {
         Box::pin(async { self.review.clone() })
+    }
+}
+
+/// A terminal that gives the answers it was made with, in order, and keeps what was asked and said.
+#[derive(Default)]
+pub struct StandInTerminal {
+    pub answers: Mutex<VecDeque<Typed>>,
+    said: Mutex<Vec<String>>,
+    turn: tokio::sync::Mutex<()>,
+    stopped: AtomicBool,
+}
+
+impl StandInTerminal {
+    pub fn new(answers: impl IntoIterator<Item = Typed>) -> Self {
+        StandInTerminal {
+            answers: Mutex::new(answers.into_iter().collect()),
+            ..StandInTerminal::default()
+        }
+    }
+
+    /// Each prompt and note so far.
+    pub fn said(&self) -> Vec<String> {
+        self.said.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+impl Exclusive for StandInTerminal {
+    fn run<'a>(&'a self, work: Box<dyn FnOnce(bool) + Send + 'a>) -> Boxed<'a, ()> {
+        Box::pin(async move {
+            let waited = self.turn.try_lock().is_err();
+            let _turn = self.turn.lock().await;
+            work(waited);
+        })
+    }
+}
+
+impl OwnerTerminal for StandInTerminal {
+    fn can_ask(&self) -> bool {
+        true
+    }
+
+    fn exclusive(&self, _hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>> {
+        Box::pin(async {
+            let held = self.turn.lock().await;
+            Box::new(StandInTurn {
+                terminal: self,
+                _held: held,
+            }) as Box<dyn Turn + '_>
+        })
+    }
+
+    fn note(&self, text: &str) {
+        self.said
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(text.to_owned());
+    }
+
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        _stop: Option<Stop>,
+        _before_block: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()> {
+        work
+    }
+
+    fn lend_input(&self, _stop: Arc<dyn Fn() + Send + Sync>, _again: Arc<dyn Fn() + Send + Sync>) {}
+
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
+
+    fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+}
+
+// One turn of the stand-in terminal.
+struct StandInTurn<'a> {
+    terminal: &'a StandInTerminal,
+    _held: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl Turn for StandInTurn<'_> {
+    fn ask<'a>(&'a mut self, prompt: &'a str, _stop: Option<Stop>) -> Boxed<'a, Typed> {
+        Box::pin(async move {
+            if self.ended() {
+                return Typed::Cancelled;
+            }
+            self.terminal.note(prompt);
+            let mut answers = self.terminal.answers.lock().unwrap_or_else(PoisonError::into_inner);
+            answers.pop_front().unwrap_or(Typed::Cancelled)
+        })
+    }
+
+    fn note(&mut self, text: &str) {
+        if !self.ended() {
+            self.terminal.note(text);
+        }
+    }
+
+    fn ended(&self) -> bool {
+        self.terminal.stopped()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::traits::Certainty;
     use std::collections::BTreeSet;
 
     fn object(value: Value) -> Object {
@@ -537,7 +654,7 @@ mod tests {
             stop: None,
             batch: false,
             login: None,
-            hide: &str::to_owned,
+            hide: Arc::new(str::to_owned),
         };
         assert_eq!(ssh.open_master(open, &env).await, Ok(Master::default()));
         assert!(ssh.check_master("s", "web1", &env).await);
@@ -554,6 +671,16 @@ mod tests {
         assert_eq!(files.place(file).await, Ok("/private/web1.identityFile".to_owned()));
         assert_eq!(files.paths(), ["/private/web1.identityFile"]);
         assert_eq!(files.hide("at /private/web1.identityFile"), "at [secret]");
+        let other = PlaceFile {
+            target: "web10",
+            key: "identityFile",
+            value: "secret KEY",
+            secrets: &env,
+            stop: None,
+        };
+        files.place(other).await.unwrap();
+        assert!(files.remove_target("web1"));
+        assert_eq!(files.paths(), ["/private/web10.identityFile"]);
         let answer = CallAnswer {
             answer: crate::broker::Answer {
                 text: "done".into(),
@@ -563,13 +690,16 @@ mod tests {
         };
         let link = StandInLink {
             answer: answer.clone(),
-            review: json!({"allowed": false}),
+            review: Reviewed::Not {
+                short: "model refused".into(),
+            },
         };
         let (request, options) = (json!({}), CallOptions::default());
         assert_eq!(link.call("/s", &request, Duration::ZERO, options).await, answer);
+        assert_eq!(link.review("/s", &request, Duration::ZERO, None).await, link.review);
         assert_eq!(
-            link.review("/s", &request, Duration::ZERO, None).await,
-            json!({"allowed": false})
+            (Certainty::Sure.as_str(), Certainty::Likely.as_str()),
+            ("sure", "likely")
         );
     }
 
@@ -599,7 +729,7 @@ mod tests {
                 .0
                 .starts_with("echo \"say\"")
         );
-        assert_eq!(EchoKind.opening_message(&target), "prints the words of say");
+        assert_eq!(EchoKind.opening_message(&target, None), "prints the words of say");
         let env: Env = [("PATH".to_owned(), "/usr/bin:/bin".to_owned())].into_iter().collect();
         let decided = EchoKind.decide(&target, &json!("say  hello"), &env);
         assert!(decided.is_allowed());
@@ -659,7 +789,7 @@ mod tests {
                 seen_ports: &mut ports,
             };
             assert_eq!(kind.validate(&target, "a", ctx), Ok(target.clone()));
-            assert!(kind.sample().is_empty() && kind.opening_message(&target).is_empty());
+            assert!(kind.sample().is_empty() && kind.opening_message(&target, None).is_empty());
             let opened = Opened {
                 target: target.clone(),
                 ..Opened::default()
@@ -718,7 +848,7 @@ mod tests {
         assert_eq!(mcp.detail_text(&object(json!({"tool": "t"}))).as_deref(), Some("t"));
         assert_eq!(EchoKind.detail_text(&Object::new()), None);
         let (env, say): (Env, crate::traits::Say) = (Env::default(), Arc::new(|_, _| {}));
-        let (ssh, files) = (StandInSsh::default(), StandInFiles::default());
+        let (ssh, files) = (Arc::new(StandInSsh::default()), Arc::new(StandInFiles::default()));
         let (_send, stop) = tokio::sync::watch::channel(false);
         let ctx = OpenCtx {
             env: &env,
@@ -729,8 +859,8 @@ mod tests {
             secrets: &env,
             stop,
             say,
-            ssh: &ssh,
-            files: &files,
+            ssh,
+            files,
             tunnel: None,
             login: None,
             on_refused: None,
@@ -925,5 +1055,44 @@ mod tests {
             })
             .collect();
         assert_eq!(got, expected);
+    }
+
+    #[tokio::test]
+    async fn the_terminal_gives_its_answers_one_turn_at_a_time() {
+        use crate::traits::{OwnerTerminal, Typed};
+        let secret = Typed::Text("hunter2".into());
+        assert_eq!(
+            format!("{secret:?} {:?} {:?}", Typed::Cancelled, Typed::TooLong),
+            "Text(***) Cancelled TooLong"
+        );
+        let terminal = StandInTerminal::new([secret.clone(), Typed::TooLong, secret.clone()]);
+        assert!(terminal.can_ask() && !terminal.stopped());
+        let mut turn = terminal.exclusive(true).await;
+        // A second turn waits for the end of the first.
+        let second = tokio::time::timeout(Duration::from_millis(20), terminal.exclusive(false));
+        assert!(second.await.is_err());
+        assert_eq!(turn.ask("one: ", None).await, secret);
+        turn.note("said");
+        assert_eq!(turn.ask("two: ", None).await, Typed::TooLong);
+        assert!(!turn.ended());
+        drop(turn);
+        let (_send, stop) = tokio::sync::watch::channel(false);
+        assert_eq!(terminal.ask_alone("three: ", stop).await, secret);
+        terminal.note("outside");
+        let mut ran = false;
+        terminal
+            .ctrl_c_cancels(None, None, Box::pin(async { ran = true }))
+            .await;
+        let mut waited = None;
+        terminal.run(Box::new(|w| waited = Some(w))).await;
+        assert_eq!((ran, waited), (true, Some(false)));
+        terminal.stop();
+        let mut turn = terminal.exclusive(true).await;
+        assert_eq!(
+            (turn.ask("four: ", None).await, turn.ended(), terminal.stopped()),
+            (Typed::Cancelled, true, true)
+        );
+        turn.note("not written");
+        assert_eq!(terminal.said(), ["one: ", "said", "two: ", "three: ", "outside"]);
     }
 }

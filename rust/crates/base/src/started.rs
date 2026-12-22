@@ -1154,15 +1154,18 @@ mod tests {
             let env = env.clone();
             async move { look(&env, 1500).await }
         });
+        // The lists are taken over one after the other, each with a `ps` or two, which takes long on macOS: wait for
+        // both, not for the first alone.
+        let prefix = format!("{}-", me());
+        let mut own = Vec::new();
         let taken = (0..100).any(|_| {
             std::thread::sleep(Duration::from_millis(10));
-            !std::path::Path::new(&old).exists()
+            own = files(&env);
+            !own.is_empty() && own.iter().all(|name| name.starts_with(&prefix))
         });
-        assert!(taken, "the old list is gone before the programs end");
-        let own = files(&env);
         assert!(
-            !own.is_empty() && own.iter().all(|name| name.starts_with(&format!("{}-", me()))),
-            "{own:?}"
+            taken && !std::path::Path::new(&old).exists(),
+            "the old lists are gone before the programs end: {own:?}"
         );
         assert_eq!(read(&env, &own[0])["programs"][0]["pid"], pid);
         let second = look(&env, 300).await;
@@ -1554,7 +1557,8 @@ mod tests {
         assert_eq!(now.c_cc[libc::VMIN], 1);
         assert_eq!(now.c_cc[libc::VTIME], 0);
         drop(raw);
-        assert_eq!(settings(&slave).c_lflag, before.c_lflag);
+        // macOS sets PENDIN itself when a terminal goes back to lines: it is no setting of ksproxy.
+        assert_eq!(settings(&slave).c_lflag & !libc::PENDIN, before.c_lflag & !libc::PENDIN);
         assert_eq!(settings(&slave).c_iflag, before.c_iflag);
         assert!(RawMode::enter(-1).is_err());
     }

@@ -106,3 +106,7 @@ Measured with `-C instrument-coverage` over the tests of ksp-base, run as root a
 | test/broker.test.js | callRefusal, answerBytes, callSocketOpen; the server and askCall are for the part wire | `broker::*` |
 | src/checks.js, src/rules-id.js | checkServiceUrl, sha256 | waits for the package: `checks::what_waits_for_a_package_fails` |
 | test/rules-id.test.js, src/rules-id.js | the text that is hashed for the 40 recorded calls of rulesId; the id itself waits for the package | `rules_id::the_hashed_text_is_that_of_node`, `rules_id::there_is_no_id_before_there_is_a_hash` |
+| test/terminal.test.js | the terminal itself is for the part secrets; ksp-base has its trait and a stand-in | `stand_ins::the_terminal_gives_its_answers_one_turn_at_a_time` |
+| the run on macOS | recorded /tmp folders under the real /tmp | `answers::a_recorded_tmp_is_replayed_in_the_real_one` |
+| the parts | lookedUpLogin: the memory, the value, the key alone, a stop | `password_login::a_login_is_looked_up_after_the_memory_and_before_a_stop` |
+| the parts | a folder without permissions in the working folder is removed, a link is not followed | `command::a_folder_that_cannot_be_read_is_removed_with_the_working_folder` (says most as an ordinary user) |
