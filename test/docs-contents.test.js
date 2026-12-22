@@ -16,6 +16,7 @@ const PAGES = {
   'docs/COMMANDS.md': 2,
   'docs/DEVELOPMENT.md': 2,
   'docs/DOCTOR.md': 2,
+  'docs/INSTALL.md': 2,
   'docs/JUMPS.md': 2,
   'docs/KINDS.md': 2,
   'docs/LIMITS.md': 2,

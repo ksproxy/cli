@@ -20,6 +20,7 @@ What ksproxy protects, what each feature changes, what it does not protect again
 - [What a portforward through a cluster changes](#what-a-portforward-through-a-cluster-changes)
 - [What `ksproxy portforward` changes](#what-ksproxy-portforward-changes)
 - [What a saved ssh password changes](#what-a-saved-ssh-password-changes)
+- [What the program file changes](#what-the-program-file-changes)
 - [Inventory permissions](#inventory-permissions)
 - [What is not in scope](#what-is-not-in-scope)
 - [Hardening the agent](#hardening-the-agent)
@@ -765,6 +766,14 @@ Its `--accept-paths` let through only, for a service entry, a GET of the service
 - **With a store in the keychain** a program that runs as you can ask the keychain for the key and read the remembered value, as for every secret ([What the encrypted store changes](#what-the-encrypted-store-changes)).
 
 </details>
+
+## What the program file changes
+
+The program file of a release is Node.js's own program with ksproxy inside ([docs/INSTALL.md](docs/INSTALL.md)). Rules, secrets and logs are the same as with npm.
+
+- **It holds its own Node.js.** A security fix of Node.js reaches you only with a new ksproxy release. Update by running the install line again.
+- **The download.** `install.sh` checks the file against `SHA256SUMS` of the same release. That finds a broken download, not a replaced release. The file carries no signature of ksproxy; on macOS it is signed ad hoc and not notarized.
+- **Variables.** `NODE_OPTIONS` reaches the file as it reaches `node`. ksproxy starts its own page process and ssh password helper with `KSPROXY_PART`, and takes it out before any other program starts.
 
 ## Inventory permissions
 

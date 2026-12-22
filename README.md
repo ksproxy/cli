@@ -25,17 +25,26 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 
 ## Install
 
+One program file, without Node.js:
+
+```
+curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
+```
+
+Or with npm, on Node.js 24 or later:
+
 ```
 npm install -g @ksproxy/cli
 ```
 
-- **You need:** Node.js 24 or later and `ssh`, on macOS or Linux. No npm dependencies.
+- **You need:** `ssh`, on macOS or Linux. No npm dependencies.
+- **Versions, folders, requirements, update:** [docs/INSTALL.md](docs/INSTALL.md).
 
 <details>
 <summary>More requirements and install from a checkout</summary>
 
 - **Clients only for the kinds you use:** `kubectl`, `psql`, `mysql` or `mariadb`, `sqlite3` 3.37 or later, `mongosh`, the Kafka clients.
-- **`env -S` is needed** (macOS, or GNU coreutils 8.30 or later): `ksproxy` starts Node through it with `--disable-sigusr1`.
+- **With npm, `env -S` is needed** (macOS, or GNU coreutils 8.30 or later): `ksproxy` starts Node through it with `--disable-sigusr1`.
 - **From a checkout:** `git clone https://github.com/ksproxy/cli.git ksproxy`, `cd ksproxy`, `npm link`.
 
 </details>
@@ -73,7 +82,7 @@ npm install -g @ksproxy/cli
    ksproxy start --ssh web1
    ```
 
-4. **Connect your agent once.** `ksproxy mcp-template claude` prints one line for Claude Code (`claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`) to copy or pipe to your shell. `ksproxy mcp-template json` prints the `mcpServers` JSON for any other agent. Both take `--project NAME` or `--all-projects`, and neither needs a running session.
+4. **Connect your agent once.** `ksproxy mcp-template claude` prints one line for Claude Code (`claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`, or `claude mcp add ksproxy -- <path to ksproxy> mcp` with the program file) to copy or pipe to your shell. `ksproxy mcp-template json` prints the `mcpServers` JSON for any other agent. Both take `--project NAME` or `--all-projects`, and neither needs a running session.
 5. **Press Ctrl-C to stop.** It closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md)).
 
 <details>
