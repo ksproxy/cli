@@ -39,6 +39,8 @@ async function world(targets, extraEnv = {}) {
   return w;
 }
 const lines = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+// The private folder as a text would name it: a temp folder of macOS is under /private, so that word alone says nothing.
+const PRIVATE = path.join('session', 'private');
 const privateNames = (w) => (fs.existsSync(w.private) ? fs.readdirSync(w.private).sort() : []);
 
 // Everything the agent can read, but the private folder itself: the files of the session folder and list_targets.
@@ -71,7 +73,7 @@ test('ssh: a key from env is a 0600 file while open, written again at a reconnec
   assert.equal(fs.statSync(w.private).mode & 0o777, 0o700);
   assert.deepEqual(privateNames(w), ['web1.identityFile']);
   for (const text of await agentTexts(w)) {
-    for (const part of ['made-up-key', 'web1.identityFile', '/private/']) assert.ok(!text.includes(part), `${part} in ${text}`);
+    for (const part of ['made-up-key', 'web1.identityFile', w.private, PRIVATE]) assert.ok(!text.includes(part), `${part} in ${text}`);
   }
   assert.match(await reconnect(w, 'web1'), /web1 UP/);
   assert.equal(lines(w.sshKeys).length >= 2, true);
@@ -121,7 +123,7 @@ test('kubernetes: a kubeconfig and a tunnel key from a source, checked first; a 
   assert.match(run.proc.stderr.text, /SKIPPED +bad +BAD_KUBECONFIG: users\[0\]\.user\.client-key is a relative path/);
   assert.deepEqual(privateNames(w), ['lab.kubeconfig', 'lab.tunnel.identityFile']);
   for (const text of await agentTexts(w)) {
-    for (const part of ['made-up-kube-token', 'made-up-tunnel-key', '/private/']) assert.ok(!text.includes(part), `${part} in ${text}`);
+    for (const part of ['made-up-kube-token', 'made-up-tunnel-key', w.private, PRIVATE]) assert.ok(!text.includes(part), `${part} in ${text}`);
   }
   assert.match(await reconnect(w, 'lab'), /lab UP/);
   assert.equal(lines(w.kubeKeys).at(-1).content, `${kubeconfig()}\n`);
@@ -152,7 +154,7 @@ test('kafka: a client file from env; its path and content are hidden in the answ
   }, 30000, 'kafka');
   const answer = await call();
   assert.equal(answer.isError, false, answer.text);
-  for (const part of ['made-up-client-password', 'logs.clientConfig', '/private']) assert.ok(!answer.text.includes(part), answer.text);
+  for (const part of ['made-up-client-password', 'logs.clientConfig', w.private, PRIVATE]) assert.ok(!answer.text.includes(part), answer.text);
   assert.match(answer.text, /--command-config \[hidden\]/);
   assert.match(await reconnect(w, 'logs'), /logs UP/);
   assert.match((await call()).text, /--command-config \[hidden\]/);
@@ -184,7 +186,7 @@ test('a tunnel key and a port forward kubeconfig from a source are written for t
   assert.ok(hop.file.startsWith(`${w.private}${path.sep}`), hop.file);
   assert.ok(privateNames(w).some((name) => name.endsWith('.kubeconfig')), privateNames(w).join(' '));
   for (const text of await agentTexts(w)) {
-    for (const part of ['made-up-key', 'made-up-kube-token', '/private/']) assert.ok(!text.includes(part), `${part} in ${text}`);
+    for (const part of ['made-up-key', 'made-up-kube-token', w.private, PRIVATE]) assert.ok(!text.includes(part), `${part} in ${text}`);
   }
   assert.equal(await stopWith(run), 0);
   assert.equal(fs.existsSync(w.private), false);

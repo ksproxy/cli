@@ -113,7 +113,7 @@ const linked = (w) => [
   `x=file://localhost${w.key}`,
   `file://localhost${w.proj}/dirlink/../private/web1.identityFile`,
 ];
-const SYSTEM = ['/proc', '/proc/meminfo', '/proc/self/root/etc/hostname', '/dev/fd/3', '/dev/stdin', '/sys/class', 'file:///proc/meminfo', 'a=/sys/x', '../../../../../../../../proc/meminfo'];
+const SYSTEM = ['/proc', '/proc/meminfo', '/proc/self/root/etc/hostname', '/dev/fd/3', '/dev/stdin', '/sys/class', 'file:///proc/meminfo', 'a=/sys/x', `${'../'.repeat(40)}proc/meminfo`];
 
 test('a command target follows links one part at a time, and reads the path of a file: URL', () => {
   const w = world();
@@ -157,7 +157,8 @@ function separatorWords(w) {
   fs.mkdirSync(shop);
   const words = [
     `${shop}/../st/session/private/web1.identityFile`,
-    `${shop}/../../../proc/meminfo`,
+    // As many .. as shop is deep: the temp folder is deeper on macOS, under /private.
+    `${shop}${'/..'.repeat(shop.split('/').length - 1)}/proc/meminfo`,
   ];
   for (const sign of ['@', ':', ',', '=']) {
     const link = path.join(w.proj, `s${sign}l`);
