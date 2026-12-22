@@ -49,6 +49,18 @@ export function commandLine(pid) {
   return out.status === 0 ? out.stdout.trim() : null;
 }
 
+// Whether a command line holds the socket path whole: after the start of the line, a space or an equals sign, and
+// before the end of the line or a space. A longer path that starts or ends with it does not count.
+export function holdsSocket(command, socket) {
+  return command !== null && new RegExp(`(?:^|[\\s=])${RegExp.escape(String(socket))}(?:\\s|$)`).test(command);
+}
+
+// Whether a command line is the proxy a record names: it holds " proxy ", or it is only the recorded program name.
+export function isProxyCommand(command, program) {
+  if (command.includes(' proxy ')) return true;
+  return typeof program === 'string' && program !== '' && command === program;
+}
+
 // Whether the process pid is gone: kill(pid, 0) fails with ESRCH. Any other answer, EPERM included, is not gone.
 export function pidGone(pid, kill) {
   try {

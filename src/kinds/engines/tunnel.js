@@ -9,6 +9,7 @@ import {
 import { minimalEnv } from '../../exec.js';
 import { fetchPrivate, isSecretRef } from '../../secret-file.js';
 import { socketPath, sshBin } from '../../paths.js';
+import { noted } from '../../started.js';
 import {
   MAX_JUMPS, checkMaster, checkSshOptions, closeMaster, jumpWords, openMaster, parseJump, zshEqualsWord,
 } from '../ssh/master.js';
@@ -227,6 +228,7 @@ function killGroup(child) {
 // 'connect' is emitted when the child is running.
 export function openStream(args, env = process.env) {
   const child = spawn(sshBin(env), args, { env: minimalEnv(env), stdio: 'pipe', detached: true });
+  const forget = noted(child.pid, { program: sshBin(env), group: true });
   const kept = [];
   let keptBytes = 0;
   let spawnError = null;
@@ -304,6 +306,7 @@ export function openStream(args, env = process.env) {
   });
   child.on('close', (code, signal) => {
     gone = true;
+    forget();
     clearTimeout(timer);
     release();
     if (!killed && code !== 0) {

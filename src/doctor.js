@@ -3,6 +3,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { logOptionsFor } from './audit.js';
 import { makeDoctorFolder, reapDoctorFolders } from './doctor-folder.js';
+import { endLeftovers } from './started.js';
 import { isPlainUser } from './credentials.js';
 import { hideSecrets } from './kinds/engines/http.js';
 import {
@@ -544,6 +545,11 @@ export async function doctor(plan, env, host) {
       const text = lines.join('; ');
       const expired = trusted.error === undefined && trusted.result.certificates.some((certificate) => hasExpired(certificate, at));
       precheck(RUN, 'extra CAs', trusted.error ?? (expired ? text : null), text);
+    }
+    // What a killed ksproxy left, before anything opens: first the programs it started (src/started.js).
+    for (const line of await endLeftovers(env, proc.pid)) {
+      if (line.startsWith('WARN ')) show(RUN, { event: 'target_warn', message: line.slice(5) }, [], 'leftovers');
+      else precheck(RUN, 'leftovers', null, line);
     }
     // What a killed doctor left, before anything opens: its proxies and ssh masters are stopped, its folder removed.
     for (const line of await reapDoctorFolders(withoutVariables(env, credentials), proc.pid)) precheck(RUN, 'leftovers', null, line);

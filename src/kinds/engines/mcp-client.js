@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { noted } from '../../started.js';
 import { parseChallenge } from '../mcp/oauth-http.js';
 import { hideSecrets, reachReason } from './http.js';
 import pkg from '../../../package.json' with { type: 'json' };
@@ -502,6 +503,7 @@ function startStdio({ argv, env, cwd }, session) {
   const child = spawn(argv[0], argv.slice(1), {
     env, cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true,
   });
+  const forget = noted(child.pid, { program: argv[0], group: true });
   let stderr = Buffer.alloc(0);
   let spawnError = null;
   let exit = null;
@@ -554,6 +556,7 @@ function startStdio({ argv, env, cwd }, session) {
     stopping = true;
     for (const timer of timers) clearTimeout(timer);
     killGroup();
+    forget();
     const info = exit ?? { code: null, signal: null };
     session.end(info);
     resolveDone(info);

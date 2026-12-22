@@ -11,7 +11,10 @@ import {
   decideNamed, isRegexRule, namedInPattern, regexSource, ruleSample, withAt,
 } from '../../allowlist.js';
 import { blockWarnings } from '../../block.js';
-import { commandLine, pidGone, processStartTime } from '../../session.js';
+import {
+  commandLine, isProxyCommand, pidGone, processStartTime,
+} from '../../session.js';
+import { noted } from '../../started.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
 import { savedPasswordLogin } from '../ssh/password-login.js';
 import { limitsChecker } from '../../secret-file.js';
@@ -1291,12 +1294,6 @@ export async function closeCluster(handle, env = process.env, { graceMs = 2000, 
   }
 }
 
-// Whether a command line is the proxy a record names: it holds " proxy ", or it is only the recorded program name.
-function isProxyCommand(command, program) {
-  if (command.includes(' proxy ')) return true;
-  return typeof program === 'string' && program !== '' && command === program;
-}
-
 // Stop proxies left behind by a start that died without cleaning up.
 // Kills a recorded pid only when it is still the same process (start time within 5 s) and it is a proxy: its command
 // line contains " proxy ", or, for a kubectl that hides its arguments (the one in k3s shows only its name), the command
@@ -1435,12 +1432,15 @@ export async function openCluster(target, {
     // when open gives a proxy that runs: from then on closeCluster ends it.
     stop?.addEventListener('abort', onStop);
     let exited = false;
+    // In the list of this process (src/started.js) while it runs.
+    const unlist = noted(child.pid, { program: kubectlBin(env), group });
     child.on('error', () => {
       exited = true;
       forget();
     });
     child.on('exit', () => {
       exited = true;
+      unlist();
       forget();
     });
     if (Number.isInteger(child.pid)) {

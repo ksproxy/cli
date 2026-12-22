@@ -80,6 +80,7 @@ How to read the diagrams:
 - [src/self.js](#srcselfjs)
 - [src/entry.js](#srcentryjs)
 - [src/session-tools.js](#srcsession-toolsjs)
+- [src/started.js](#srcstartedjs)
 - [src/kinds/ssh/master.js](#srckindssshmasterjs)
 - [src/kinds/ssh/askpass.js](#srckindssshaskpassjs)
 - [src/kinds/ssh/connection-words.js](#srckindssshconnection-wordsjs)
@@ -336,7 +337,8 @@ This diagram shows how a run that owns the state removes what an earlier run lef
 ```mermaid
 flowchart TD
     Y1["comes from: 2a.1, no live session exists"] --> A10["this run now owns the state: clearSession removes a stale session.json"]
-    A10 --> A10a["reapDoctorFolders of env and the pid of the process: what a killed ksproxy doctor left in the root state folder,<br/>each line it gives printed as the lines below, nothing when there is nothing to clean, see src/doctor-folder.js"]
+    A10 --> A10b["endLeftovers of env and the pid of the process: the programs that a killed ksproxy of any project left are ended,<br/>each line it gives printed, see src/started.js"]
+    A10b --> A10a["reapDoctorFolders of env and the pid of the process: what a killed ksproxy doctor left in the root state folder,<br/>each line it gives printed as the lines below, nothing when there is nothing to clean, see src/doctor-folder.js"]
     A10a --> A11["walk the kinds in reverse list order, calling reapStale where a kind has it and printing the lines it gives, diagram 4"]
     A11 --> A12["command: reapStale removes the work folder that a killed run left in the state folder, no line.<br/>Every kind but command, kubernetes and ssh, local among them, has no reapStale"]
     A12 --> A13["kubernetes: reapStaleProxies, then the line closed N proxy process(es) left by an earlier run when N is over 0"]
@@ -4100,7 +4102,7 @@ flowchart TD
 
 ## src/doctor-folder.js
 
-The temporary state folders of `ksproxy doctor` and of `ksproxy portforward`, and the clean-up after one that was killed. `doctor` makes one folder per project in the root state folder (`makeDoctorFolder`): its name is `d-` (`PREFIX`) and six random characters from `fs.mkdtempSync`, so its socket paths are at most 9 bytes longer than those of the default session of `start`, and shorter than those of a project with a name of 6 characters or more. Each folder holds an owner record, `owner.json` (`OWNER`), written by `writeOwner` as `session.json` is: the pid of the process and its start time from `processStartTime`, or null when `ps` cannot tell. A doctor removes its folder when its project is done, but a doctor killed with SIGKILL cannot: its folder stays, and in it a cluster proxy that holds the port of its target with the credential, and the ssh master of a target or of a tunnel. `reapDoctorFolders` stops them and removes the folder; `doctor` calls it after its session pre-checks, `start` before it reaps its own leftovers (diagram 2a.2), so either one cleans up. `ksproxy portforward` makes its folders in the same way, with the prefix `f-` (`FORWARDS_FOLDER`, the third argument `prefix` of `makeDoctorFolder`), one per project of the run, and removes each at its end. A killed one leaves the same things, the ssh tunnel of a cluster included; the next `doctor`, `start` or `ksproxy portforward` cleans them up, as it calls `reapDoctorFolders` before it opens anything.
+The temporary state folders of `ksproxy doctor` and of `ksproxy portforward`, and the clean-up after one that was killed. `doctor` makes one folder per project in the root state folder (`makeDoctorFolder`): its name is `d-` (`PREFIX`) and six random characters from `fs.mkdtempSync`, so its socket paths are at most 9 bytes longer than those of the default session of `start`, and shorter than those of a project with a name of 6 characters or more. Each folder holds an owner record, `owner.json` (`OWNER`), written by `writeOwner` as `session.json` is: the pid of the process and its start time from `processStartTime`, or null when `ps` cannot tell. A doctor removes its folder when its project is done, but a doctor killed with SIGKILL cannot: its folder stays, and in it a cluster proxy that holds the port of its target with the credential, and the ssh master of a target or of a tunnel. `reapDoctorFolders` stops them and removes the folder; `doctor` calls it after its session pre-checks, `start` before it reaps its own leftovers (diagram 2a.2), so either one cleans up. Before each call of it, `endLeftovers` of `src/started.js` ends the programs that the killed run listed. `ksproxy portforward` makes its folders in the same way, with the prefix `f-` (`FORWARDS_FOLDER`, the third argument `prefix` of `makeDoctorFolder`), one per project of the run, and removes each at its end. A killed one leaves the same things, the ssh tunnel of a cluster included; the next `doctor`, `start` or `ksproxy portforward` cleans them up, as it calls `reapDoctorFolders` before it opens anything.
 
 A folder is a doctor folder only when it is a folder, not a link or a file, its name starts with `d-` or `f-` (`PREFIXES`) and it holds an owner record; it is stale only when `isLive` of `src/session.js` says that the record names no live process. The entries of the root state folder are read with their types, which, as `lstat`, do not follow a link, so a `d-` or `f-` link is never followed. A folder without a record is left alone while it is recent: a live doctor may be making it. A doctor killed after it made its folder and before it wrote its record leaves a folder that holds nothing, or only the temporary file of the record; once it has not changed for 5 minutes (`ABANDONED_MS`) it is no live doctor's, and `removeAbandoned` removes it. The clean-up first takes each stale folder over (`takeOver`), writing its own owner record in it, all before its first await: another `start` of the same process, as the sessions of several projects run at once, or another process, then finds a live owner and leaves the folder, so each leftover is stopped once.
 
@@ -4188,7 +4190,7 @@ Every line is a line of the log, built by a printer of `src/log-format.js` in it
 | `inventory` | `loaded FILE` | the InventoryError of `start` |
 | `session` | `no session is running` | `runningText`: `a session of project NAME is running (pid N): start would stop here; see ksproxy status`. With `--all-projects` such a project gets one `SKIPPED` line instead, `already running (pid N)`, which is no failure |
 | `extra CAs`, only with extra CA files | the lines of `trustLines` joined by `; `, such as `extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`, a certificate that ends within 30 days included | the `TrustError` of `start`, such as `extra CA file ~/certs/proxy-root.pem: cannot be read`, and then no target is checked; or, when a certificate has expired, the same lines as OK, its own ending in `, expired`, and the targets are still checked |
-| `leftovers`, only after a killed doctor | each line of `reapDoctorFolders`, such as `closed 1 proxy process(es) left by an earlier run` | none |
+| `leftovers`, only after a killed run | each line of `endLeftovers` (a helper line is a `WARN`, not a failure) and of `reapDoctorFolders`, such as `ended 1 program that an earlier run left: node (pid 4120)` | none |
 | `listen`, one per value | the value | the parse error of `start`, or `cannot listen on HOST:PORT: MESSAGE` |
 | `tls`, with the two files | `the certificate and the key work together` | the text of `start` |
 | `listener` | `no other listener is running` | `another ksproxy start is listening (pid N)` |
@@ -4204,7 +4206,7 @@ flowchart TD
     D3 --> D4["1: the lines of the projects that are skipped, then one inventory line of each project, in order.<br/>2: one session line of each project, in order"]
     D4 --> D7["credentials: the variables of every loaded inventory, credentialVariables. One store for the run, vaultAccess of env without them<br/>and without everyCredential of env, every valid inventory file, with the terminal of the run on stdin and stderr: it is read for the targets, never made"]
     D7 --> DT["the extra CAs, see below: one line when any extra CA file is named"]
-    DT --> D7a["reapDoctorFolders of env without them and the pid of the process, see src/doctor-folder.js:<br/>an OK leftovers line for each line it gives"]
+    DT --> D7a["endLeftovers, then reapDoctorFolders of env without them and the pid of the process, see src/started.js and src/doctor-folder.js:<br/>an OK leftovers line for each line, a WARN one for a helper line"]
     D7a --> D5{"a --listen value?"}
     D5 -->|"yes"| D6["the listen checks, 3 to 7, see below"]
     D5 -->|"no"| D8
@@ -4437,7 +4439,7 @@ flowchart TD
     X2 --> X3{"spawn threw?"}
     X3 -->|"yes"| X4["spawnError is the message"]
     X4 --> Z1["continues in: run, finishing"]
-    X3 -->|"no: first onSpawn of the pid, when onSpawn is given and the child has a pid"| X5{"inherit and not terminal?"}
+    X3 -->|"no: first noted of a grouped child, then onSpawn of the pid, when given and the child has a pid"| X5{"inherit and not terminal?"}
     X5 -->|"no"| X6["collect stdout with its cap, and stderr too unless terminal, count open streams, and a ring of tailBytes for each when tailBytes is over 0"]
     X7["start the timeout timer"]
     X6 --> S1{"a signal given?"}
@@ -4491,7 +4493,7 @@ flowchart TD
     F8 -->|"yes"| F9["remove it from the signal"]
     F8 -->|"no"| F4{"neither inherit nor terminal, and the child has a pid?"}
     F9 --> F4
-    F4 -->|"yes"| F5["SIGKILL the whole process group, errors ignored"]
+    F4 -->|"yes"| F5["SIGKILL the whole process group, errors ignored, then forget: out of the list of src/started.js"]
     F4 -->|"no"| F6["clear the timers, set durationMs"]
     F5 --> F6
     F6 --> F7["OK: resolve the result, run never rejects"]
@@ -6686,7 +6688,8 @@ flowchart TD
 flowchart TD
     O7b["comes from: openCluster"] --> O7["spawn kubectl proxy with proxyArgs and rejectPaths of the allow and block of the target, output appended to kube-NAME.log<br/>in the session folder. With group, in a process group of its own, without the terminal. Without, in the group of ksproxy, as before"]
     O7 --> O7a["with stop, a stop of the run sends SIGINT to the group of the proxy at once, signalProxy: the poll sees it exit, or the probe fails.<br/>Until the proxy exits or fails to start, or openCluster gives one that runs. A stop that came before the spawn does nothing"]
-    O7a --> O8{"the child has a pid?"}
+    O7a --> O7c["noted: the proxy is in the list of this process until it exits, see src/started.js"]
+    O7c --> O8{"the child has a pid?"}
     O8 -->|"yes"| O9["write kube-NAME.pid in the socket folder: pid, processStartTime and program, the base name of kubectlBin,<br/>and group true with group"]
     O8 -->|"no"| O10["poll portListening every 250 ms for up to 10 s,<br/>stop early when the child exits or errors"]
     O9 --> O10
@@ -6818,7 +6821,7 @@ The diagrams draw a double quote as a single quote. This is the exact short text
 
 The second kubectl proxy of a cluster: the one of the port forwards of the `portforwards` section, and of the targets that use one, that go through that cluster. The cluster is a kubernetes target of the selection, opened before, or a cluster that is open for the port forwards only: a kubernetes target that is not in the selection, or a new cluster of the port forwards (see `src/kinds/kubernetes/routes.js`). The first proxy, of a kubernetes target, serves the agent on a port; this one listens on a socket file, `kfw-NAME` in the private socket folder, which only the pod streams of ksproxy use (see the `src/kinds/engines/pod-stream.js` section). It runs with `KUBERC` off and `KUBECTL_KUBERC` false, as every kubectl of ksproxy, in a process group of its own, and logs to `fwd-NAME.log` in the session folder.
 
-`forwardAcceptPaths` gives its `--accept-paths`, so that it lets through only what the streams need: for a service entry, the service, the list of the pods of its namespace and the port-forward of any pod there (its selector may pick any); for a pod entry, that pod and its port-forward. With `version`, for a cluster that is open for the port forwards only, `VERSION_PATH`, `/version`, comes first, so that the proxy lets through the check of its version too, as the proxy of a kubernetes target does. `FORWARD_REJECT_METHODS` refuses POST, PUT, PATCH and DELETE; a port-forward is a GET that asks for an upgrade. `forwardProxyArgs` puts them together. `versionOf` asks `GET /version` through the socket (`apiGet` of `src/kinds/engines/pod-stream.js`) and gives the `gitVersion` of the answer, each run of control characters (`CONTROL_RUN`) as one space and cut at 64 characters, or the problem: the fixed reason of the failure, or `REASONS.answer` for an answer without a version. `probePath` is the path of the service, or the pod, of a place: `placeProblem` asks for it through `apiGet` and gives null when it works (a place that is not found counts, as each stream asks again), else the fixed reason. The pid file `fwd-NAME.pid` has the form of the first proxy, with `group: true`, so that `reapStaleProxies` stops one that a killed run left. It is written at once after the spawn, with the time of the spawn, and again with the start time that `processStartTime` gives, so that a run killed while the proxy starts leaves no proxy without a record. `signal`, the stop of `start` (`NEVER` when nothing stops it), ends the start at once: the wait for the socket and the first GET end, and what was started is closed.
+`forwardAcceptPaths` gives its `--accept-paths`, so that it lets through only what the streams need: for a service entry, the service, the list of the pods of its namespace and the port-forward of any pod there (its selector may pick any); for a pod entry, that pod and its port-forward. With `version`, for a cluster that is open for the port forwards only, `VERSION_PATH`, `/version`, comes first, so that the proxy lets through the check of its version too, as the proxy of a kubernetes target does. `FORWARD_REJECT_METHODS` refuses POST, PUT, PATCH and DELETE; a port-forward is a GET that asks for an upgrade. `forwardProxyArgs` puts them together. `versionOf` asks `GET /version` through the socket (`apiGet` of `src/kinds/engines/pod-stream.js`) and gives the `gitVersion` of the answer, each run of control characters (`CONTROL_RUN`) as one space and cut at 64 characters, or the problem: the fixed reason of the failure, or `REASONS.answer` for an answer without a version. `probePath` is the path of the service, or the pod, of a place: `placeProblem` asks for it through `apiGet` and gives null when it works (a place that is not found counts, as each stream asks again), else the fixed reason. The pid file `fwd-NAME.pid` has the form of the first proxy, with `group: true`, so that `reapStaleProxies` stops one that a killed run left. It is written at once after the spawn, with the time of the spawn, and again with the start time that `processStartTime` gives, so that a run killed while the proxy starts leaves no proxy without a record. The proxy is also in the list of this process (`noted` of `src/started.js`) until it exits. `signal`, the stop of `start` (`NEVER` when nothing stops it), ends the start at once: the wait for the socket and the first GET end, and what was started is closed.
 
 A proxy of a kubernetes target of the selection that did not start is told by `fwd-NAME.log` for `start`, whose session folder stays while it runs. With `ownTunnel`, for `doctor`, which removes its folder and the log with it at its end, and for a cluster that is open for the port forwards only, the log is not named: `logTail` gives the last 3 lines of the log that are not empty, from its last 4096 bytes, each cut at 200 characters and joined by ` | `, or `, and said nothing`. In those lines each character that is not printable ASCII is `?`, and `plainWords` says only plain words, since no other text of doctor shows the host of a cluster: a word of `PLAIN`, 1 to 20 letters with a little punctuation around them, such as `error:` or `(refused)`. Every other word, such as a link, an address, a path, a number or a name with a dot, a dash, a digit or a quote, is `<hidden>`, and so is the word after a word whose letters hold a word of `SECRET` (`token`, `password`, `passwd`, `pwd`, `secret`, `key`, `bearer`, `basic`, `authorization`, `credential`, so also `apikey:` or `client-secret`), the word after a word whose letters are a word of `NAMED` (`lookup`, `host`, `hostname`, `server`, `for`, `not`, `user`, `username`, `context`, `cluster`, `match`, `via`, `at`, `get`, `post`, also as `server:`), and the next words of a list that such a word begins, while each ends in a comma. A word of punctuation alone, such as `=` or `:`, is hidden and keeps what the word before it began. Hidden words that follow each other are one `<hidden>`. `FORWARD_START_MS`, 10 s, is the limit of the start of a proxy, `startMs`; `clusterForwards` gives it, and a test of `start` gives a longer one through `host.limits.forwardStartMs`.
 
@@ -9775,7 +9778,8 @@ flowchart TD
     M6 -->|"ports"| M10{"any project with ports, once all are asked?"}
     M10 -->|"no"| M11["ERROR: NOTHING_ANYWHERE, 1"]
     M10 -->|"yes"| M12["handlers: SIGINT, SIGTERM, SIGHUP, an error of stdout or stderr, and onFatal ask the stop with a reason;<br/>the stop also stops the terminal once it is made, so a question in it, a passphrase or a question of ssh, ends"]
-    M12 --> M13["reapDoctorFolders of env without everyCredential, and the pid: what a killed run left, each line printed"]
+    M12 --> M13b["endLeftovers of env without everyCredential, and the pid: the programs that a killed run left, see src/started.js"]
+    M13b --> M13["reapDoctorFolders of the same env and the pid: what a killed run left, each line printed"]
     M13 --> M13a["the terminal: host.terminal, else makeTerminal on stdin and stderr; the store: host.vault, else vaultAccess of env without every credential, read only"]
     M13a --> M14["the table, then projectRun and checkRouteSockets of each project: an error is the label and its text, 1;<br/>then openHelper of each: an error is the label and the ssh helper could not start: its text, 1"]
     M14 --> M15["the header, then openAll of each project in turn, until a stop is asked"]
@@ -10538,7 +10542,7 @@ flowchart TD
 
 ## src/session.js
 
-Reads, writes and clears session.json (`SESSION_FILE`) and decides whether the session in it is still running: `writeSession`, `readSession`, `liveSession`, `clearSession`, `isLive`, `pidAlive`, `processStartTime`, `parseLstart` and `psEnv`. `pidAlive` alone starts no program: the poll of `ksproxy mcp` uses it through `toolsStamp`. It also holds two helpers about a process that `reapStaleProxies` of `src/kinds/kubernetes/cluster.js` and `stopMaster` of `src/kinds/ssh/master.js` share: `commandLine` and `pidGone`, which moved here from `src/kinds/kubernetes/cluster.js`.
+Reads, writes and clears session.json (`SESSION_FILE`) and decides whether the session in it is still running: `writeSession`, `readSession`, `liveSession`, `clearSession`, `isLive`, `pidAlive`, `processStartTime`, `parseLstart` and `psEnv`. `pidAlive` alone starts no program: the poll of `ksproxy mcp` uses it through `toolsStamp`. It also holds four helpers about a process that `reapStaleProxies` of `src/kinds/kubernetes/cluster.js`, `stopMaster` of `src/kinds/ssh/master.js` and `src/started.js` share: `commandLine`, `pidGone`, `isProxyCommand` and `holdsSocket`, which moved here from the files of the kinds.
 
 ### commandLine and pidGone
 
@@ -10554,6 +10558,20 @@ flowchart TD
     G3 -->|"yes"| G5{"the code is ESRCH?"}
     G5 -->|"yes"| G6["true: the process is gone"]
     G5 -->|"no, EPERM or another"| G4
+```
+
+### holdsSocket and isProxyCommand
+
+```mermaid
+flowchart TD
+    H1["holdsSocket of a command line and the socket"] --> H2{"a command line, null is none?"}
+    H2 -->|"no"| H5["false"]
+    H2 -->|"yes"| H3{"the socket path, escaped, after the start, a space or an equals sign,<br/>and before the end or a space?"}
+    H3 -->|"yes"| H4["true"]
+    H3 -->|"no, a longer path that starts or ends with it"| H5
+    P1["isProxyCommand of a command line and the program of a record"] --> P2{"holds proxy with a space on each side,<br/>or is exactly the program name, for a kubectl that hides its arguments?"}
+    P2 -->|"yes"| P3["true"]
+    P2 -->|"no"| P4["false"]
 ```
 
 ### isLive, pidAlive and processStartTime
@@ -10616,12 +10634,13 @@ flowchart TD
 What `bin/ksproxy.js` runs. `runEntry` runs the part of ksproxy that the process is; `PARTS` loads each part when it is run.
 
 - Inside a program file `takePart` takes `KSPROXY_PART` out of the environment first, so that no target and no other process gets it.
+- Only the part `cli` opens the list of the programs it starts (`openList` of `src/started.js`), so a test that calls `main` in its own process has none.
 - The page gets the flags of its permission switch in `NODE_OPTIONS`, which only Node can read at its start; `runEntry` takes that variable out too.
 
 ```mermaid
 flowchart TD
     E1["runEntry of proc"] --> E2{"inside a program file?"}
-    E2 -->|"no, from npm or the tree"| E5["cli: runCli with the words after the second"]
+    E2 -->|"no, from npm or the tree"| E5["cli: openList of env and proc, see src/started.js, then runCli with the words after the second"]
     E2 -->|"yes"| E3["read KSPROXY_PART and delete it from env"]
     E3 --> E4{"which part?"}
     E4 -->|"page"| E6["delete NODE_OPTIONS, then runPage of proc"]
@@ -10688,6 +10707,72 @@ flowchart TD
     S2 --> S3{"the same as the last stamp?"}
     S3 -->|"yes"| S4["that stamp: no file is read"]
     S3 -->|"no"| S5["the pid that readSession of the folder gives, or null, then toolsStamp again with it: the stamp kept and given"]
+```
+
+## src/started.js
+
+The programs that this ksproxy started, so that none stays when it ends. While a program runs it is in the list of this process, one file `started/PID-RANDOM.json` in the root state folder (folder 0700, file 0600): `{ "version": 1, "pid", "processStartedAt", "programs": [{ "pid", "startedAt", "program", "group", "socket"? }] }`. `program` is the base name only; the list holds no argument, environment or credential. The file exists only while a program is in it. Listed: the programs of `run` of `src/exec.js` that have a group of their own, the streams of the service tunnels, the stdio MCP servers, the two kubectl proxies and the shared ssh connections. Not listed: the browser of a login, the web page and a credential command that asks in the terminal. The `.pid` files and `reapStale` of the kinds stay, for what older versions left.
+
+`runEntry` calls `openList` for the part `cli` only. `noted` gives `forget`, called when the program is gone; `save` writes the list and never lets a failure break a call. `endListed` runs at the `exit` of the process, so after `process.exit` and after an error that nothing caught too. A process that a signal kills has no `exit`: its list is what `endLeftovers` reads.
+
+```mermaid
+flowchart TD
+    O1["openList of env and proc"] --> O2["the file name of this process, no programs, and endListed at the exit of proc"]
+    N1["noted of pid, program, group, startedAt and socket"] --> N2{"a list is open, and pid is an integer?"}
+    N2 -->|"no"| N3["forget does nothing"]
+    N2 -->|"yes"| N4["the record with the base name of the program, then save"]
+    N4 --> N5["forget: take the record out, then save"]
+    S1["save"] --> S2{"any program in the list?"}
+    S2 -->|"no"| S3["remove the file"]
+    S2 -->|"yes"| S4["ensureDir, the start time of this process once, writeFileAtomic"]
+    X1["endListed"] --> X2{"a list is open?"}
+    X2 -->|"yes"| X3["for each program: a shared connection only while holdsSocket of its command line"]
+    X3 --> X4["signal SIGKILL to targetOf: the group, or the program alone"]
+    X4 --> X5["save of the empty list, and no list"]
+```
+
+`endLeftovers` is called by `start`, `doctor` and `ksproxy portforward`, before `reapDoctorFolders`. Every list whose owner is gone is taken over before the first await (`takeOver`), so two starts at once never clean the same one, and a killed clean-up is done by the next.
+
+```mermaid
+flowchart TD
+    E1["endLeftovers of env, pid and graceMs 2000"] --> E2{"the folder started can be read?"}
+    E2 -->|"no"| E3["no lines"]
+    E2 -->|"yes"| E4["each file, not a link or a folder"]
+    E4 --> E5{"its name?"}
+    E5 -->|"a list"| E6["takeOver"]
+    E5 -->|"a temporary file of a process that is gone"| E7["remove"]
+    E6 --> E8["all programs at the same time: endProgram"]
+    E8 --> E9["remove the files that were taken"]
+    E9 --> E10["ended N programs that an earlier run left: named each"]
+    E10 --> E11["one WARN line for each group whose helpers may still run"]
+    T1["takeOver of a file"] --> T2{"a version other than 1?"}
+    T2 -->|"yes"| T3["left alone"]
+    T2 -->|"no"| T4{"version 1 with a list of programs?"}
+    T4 -->|"no, a broken file"| T5["remove it, nothing is ended"]
+    T4 -->|"yes"| T6{"isLive of its owner?"}
+    T6 -->|"yes"| T3
+    T6 -->|"no"| T7["write the owner record new, for pid, and give the usable records"]
+```
+
+`usable` passes over a record that could never be signalled: no object, a pid that is no integer above 1 or is this process, or no program name. Before each signal comes the proof (`proven`), since the system gives the number of a program to another one again. When `ps` cannot tell, nothing is ended. A helper of a group whose leader is gone is never signalled: it is said.
+
+```mermaid
+flowchart TD
+    P1["proven of a record"] --> P2{"processStartTime of its pid within 5 s of startedAt?"}
+    P2 -->|"no, or not known"| P0["false"]
+    P2 -->|"yes"| P3{"group?"}
+    P3 -->|"yes"| P4{"row of ps: its own pid as process group, and not ended, a zombie?"}
+    P3 -->|"no, with a socket"| P5["holdsSocket of commandLine"]
+    P3 -->|"no, without"| P6["isProxyCommand of commandLine"]
+    A1["endProgram"] --> A2{"proven, and signal SIGTERM reaches it?"}
+    A2 -->|"yes"| A3["wait up to graceMs, looking every 50 ms"]
+    A3 --> A4{"still there and proven?"}
+    A4 -->|"yes"| A5["signal SIGKILL"]
+    A2 -->|"no"| A6["helpersOf"]
+    A4 -->|"no"| A6
+    A6 --> H1{"a group whose leader is gone or ended?"}
+    H1 -->|"yes"| H2["ps -A: the members of that group that have not ended, pid and name"]
+    H1 -->|"no"| H3["none"]
 ```
 
 ## src/kinds/ssh/master.js
@@ -10841,7 +10926,8 @@ flowchart TD
 flowchart TD
     C1["closeMaster of socket, host and pid, null when not given,<br/>env, and exitMs 5000, waitMs 1000, termMs 2000"] --> C2["run ssh with controlArgs exit, within exitMs, errors ignored"]
     C2 --> C3["stopMaster of the pid and the socket, with waitMs and termMs"]
-    C3 --> C4["remove the socket file, errors ignored"]
+    C3 --> C3a["unlist: out of the list of src/started.js, once no process of its pid holds the socket"]
+    C3a --> C4["remove the socket file, errors ignored"]
     C4 --> C5["OK: done, never throws"]
     S1["closeStaleSockets of dir and env, the reapStale of the ssh kind"] --> S2{"readable?"}
     S2 -->|"no"| S4["nothing"]
@@ -10850,7 +10936,19 @@ flowchart TD
 
 `closeStaleSockets` moved here from `src/start.js`, which no longer exports it.
 
-### stopMaster, waitGone and holdsSocket
+A shared connection is in the list of this process (`src/started.js`) from the moment its pid is known: `openMaster` calls `list` with the pid of its last check, with the start time that `processStartTime` gives, since that process begins only after the login, and with its socket path.
+
+```mermaid
+flowchart TD
+    L1["list of the socket, the pid and env"] --> L2{"a pid?"}
+    L2 -->|"no, ssh does not write it"| L3["nothing"]
+    L2 -->|"yes"| L4["noted: program ssh, no group, start time, socket"]
+    U1["unlist of the socket"] --> U2{"an entry, and its process is gone or no longer holds the socket?"}
+    U2 -->|"yes"| U3["forget it"]
+    U2 -->|"no"| U4["it stays"]
+```
+
+### stopMaster and waitGone
 
 ```mermaid
 flowchart TD
@@ -10869,11 +10967,6 @@ flowchart TD
     T8 --> T9
     W1["waitGone of pid, ms and kill"] --> W2["pidGone of src/session.js, every 50 ms, until it is true or ms passed"]
     W2 --> W3["pidGone once more: true when the process is gone"]
-    H1["holdsSocket of a command line and the socket"] --> H2{"a command line, null is none?"}
-    H2 -->|"no"| H5["false"]
-    H2 -->|"yes"| H3{"the socket path, escaped, after the start, a space or an equals sign,<br/>and before the end or a space?"}
-    H3 -->|"yes"| H4["true"]
-    H3 -->|"no, a longer path that starts or ends with it"| H5
 ```
 
 ### Argument and config builders
@@ -11254,6 +11347,8 @@ flowchart TD
 ```
 
 ### openStream
+
+The child is in the list of this process (`noted` of `src/started.js`) from its spawn to its close.
 
 This diagram shows one ssh child as a Duplex stream. The child runs in a process group of its own with the minimal environment, so the terminal's signals do not reach it and killGroup ends it with what it started.
 
@@ -13126,7 +13221,7 @@ flowchart TD
 
 ## src/text.js
 
-The small text helpers that sit below everything else and import nothing: `clip` of text and max, and `sizeText` of a number of bytes, the short form of a size in the cut lines of an answer (`src/tools.js`). `clip` was in `src/audit.js`; `src/audit.js` imports the list of kinds and the kinds import the cluster mechanics, which need `clip`, so keeping it in `src/audit.js` made a loop of imports. Now `src/audit.js`, `src/review.js`, `src/tools.js`, `src/broker.js`, `src/kinds/kubernetes/cluster.js`, `src/kinds/engines/http.js` and the kinds `http`, `command`, `kafka` and `mongodb` (the last also in its `document.js`) import it from here.
+The small text helpers that sit below everything else and import nothing: `sanitizeForTerminal` (moved here from `src/audit.js`, which exports it too, so that `src/started.js` can use it without a loop of imports; its diagram is under "Small helpers" there), `clip` of text and max, and `sizeText` of a number of bytes, the short form of a size in the cut lines of an answer (`src/tools.js`). `clip` was in `src/audit.js`; `src/audit.js` imports the list of kinds and the kinds import the cluster mechanics, which need `clip`, so keeping it in `src/audit.js` made a loop of imports. Now `src/audit.js`, `src/review.js`, `src/tools.js`, `src/broker.js`, `src/kinds/kubernetes/cluster.js`, `src/kinds/engines/http.js` and the kinds `http`, `command`, `kafka` and `mongodb` (the last also in its `document.js`) import it from here.
 
 ```mermaid
 flowchart TD
@@ -19204,6 +19299,8 @@ flowchart TD
 ```
 
 ### startStdio: the program and its events
+
+The program is in the list of this process (`noted` of `src/started.js`) from its spawn to its close, after its group was killed.
 
 ```mermaid
 flowchart TD

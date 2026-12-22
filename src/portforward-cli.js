@@ -18,6 +18,7 @@ import { FORWARD_KEY, forwardCluster, hideRoute } from './portforward.js';
 import {
   everyCredential, otherInventories, portTaken, usedPorts,
 } from './projects.js';
+import { endLeftovers } from './started.js';
 import { checkbox } from './select.js';
 import {
   checkRouteSockets, chooseTargets, chosenNames, clustersOf, healthEvery, openAskpass, routesOf, withoutVariables,
@@ -345,6 +346,7 @@ export async function portforwardCommand(plan, env, host = {}) {
   try {
     // What a killed run left is closed with the environment without the credential variables of any inventory file.
     const reapEnv = withoutVariables(env, everyCredential(withProject(env, chosen[0].project)));
+    for (const line of await endLeftovers(reapEnv, proc.pid)) say(line);
     for (const line of await reapDoctorFolders(reapEnv, proc.pid)) say(line);
     // The store, read only, by the environment without any credential variable, as for the reap.
     const vault = host.vault ?? vaultAccess({ env: reapEnv, terminal });
