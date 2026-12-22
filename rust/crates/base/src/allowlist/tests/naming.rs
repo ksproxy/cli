@@ -243,6 +243,14 @@ fn a_very_long_pattern_ends_in_an_answer() {
     assert_eq!(rule_warning(&format!("regex({open})")), None);
 }
 
+/// An octal escape has up to three digits: read shorter, its last digit would count as a character of its own.
+#[test]
+fn an_octal_escape_is_one_piece_of_a_count() {
+    assert_eq!(run_ways("\\052+", "***"), 4.0);
+    assert_eq!(run_ways("(?:\\052+)*", "***"), 40.0);
+    assert_eq!(run_ways("(?:\\060+)+b", "0000"), 1364.0);
+}
+
 #[test]
 fn a_decision_inside_a_check_shares_the_count_of_the_one_around_it() {
     let args = words(&format!("r{}", dashes(24)));
