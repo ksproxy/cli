@@ -1,10 +1,20 @@
-//! src/exec.js: run a program with a time limit and an output limit. Only the run that waits is here yet.
+//! src/exec.js: run a program with a time limit and an output limit.
 
 use crate::Env;
+use crate::js::{error_code, system_error};
+use crate::session::{self, kill};
+use crate::started::{Noted, Program, noted};
+use std::cmp::Ordering;
+use std::collections::VecDeque;
+use std::fs::OpenOptions;
 use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::sync::watch;
 
 /// Runs a program with this environment alone and waits for it, as `spawnSync` of Node with a time limit: its exit
 /// code and standard output. The code is None when it was ended by a signal or by the time limit; None alone when it
@@ -52,9 +62,504 @@ pub fn run_sync(program: &str, args: &[&str], env: &Env, timeout: Duration) -> O
     Some((code, out))
 }
 
+/// Every program that roots name and every program below them: the pid and start time of each, or None when `ps`
+/// fails. A root is its pid and its start in milliseconds after the start of this process; NaN when it is not known.
+pub fn programs_below(roots: &[(i32, f64)], ps: &str) -> Option<Vec<(i32, f64)>> {
+    let rows = list_programs(ps)?;
+    let mut found: Vec<(i32, f64)> = Vec::new();
+    for row in &rows {
+        // A root that started later than it says is another program with the same number. A start that is not known,
+        // NaN, fits any.
+        let root = roots.iter().find(|(pid, _)| *pid == row.pid);
+        if root.is_some_and(|(_, start)| (row.start - start).partial_cmp(&SAME_START_MS) != Some(Ordering::Greater)) {
+            found.push((row.pid, row.start));
+        }
+    }
+    // `found` grows while it is walked. A pid is taken once, so a list that changed while it was read cannot loop.
+    let mut at = 0;
+    while let Some(&(above, _)) = found.get(at) {
+        at += 1;
+        for row in rows.iter().filter(|row| row.parent == above) {
+            if !found.iter().any(|(pid, _)| *pid == row.pid) {
+                found.push((row.pid, row.start));
+            }
+        }
+    }
+    Some(found)
+}
+
+/// Sends the signal to each pid; one that ended is passed over.
+pub fn signal_each(pids: &[i32], signal: i32) {
+    for &pid in pids {
+        // It may have ended already.
+        kill(pid, signal).ok();
+    }
+}
+
+/// Kills the programs of `roots` and every program below them, and gives them as `programs_below` does.
+pub fn end_programs(roots: Vec<(i32, f64)>) -> Vec<(i32, f64)> {
+    let mut known = roots;
+    let mut stopped: Vec<i32> = Vec::new();
+    // Each is stopped before they are listed again, so that it starts no other, until a list has no new one.
+    for _ in 0..END_TURNS {
+        if let Some(below) = programs_below(&known, "ps") {
+            known = below;
+        }
+        let fresh: Vec<i32> = known
+            .iter()
+            .map(|&(pid, _)| pid)
+            .filter(|pid| !stopped.contains(pid))
+            .collect();
+        if fresh.is_empty() {
+            break;
+        }
+        signal_each(&fresh, libc::SIGSTOP);
+        stopped.extend(fresh);
+    }
+    signal_each(&known.iter().map(|&(pid, _)| pid).collect::<Vec<_>>(), libc::SIGKILL);
+    known
+}
+
+/// What `run` runs a program with. `Options::new` gives the defaults.
+pub struct Options<'a> {
+    /// The environment of the program, the whole of it.
+    pub env: &'a Env,
+    pub cwd: Option<&'a str>,
+    pub timeout: Duration,
+    /// The most bytes kept of each stream.
+    pub max_bytes: usize,
+    /// How long the streams may stay open after the program ended.
+    pub grace: Duration,
+    /// Kills the program at once when it becomes true.
+    pub stop: Option<watch::Receiver<bool>>,
+    /// Kills the program as soon as a stream passes `max_bytes`.
+    pub stop_at_limit: bool,
+    /// Keeps the last bytes of each stream too, whatever `max_bytes` kept.
+    pub tail_bytes: usize,
+    /// Written whole to standard input, a pipe that is then ended. Without it standard input is /dev/null.
+    pub input: Option<Vec<u8>>,
+    /// The program has the terminal of this process.
+    pub inherit: bool,
+    /// With `inherit`, standard error is appended to this file (mode 0600), not the terminal's.
+    pub stderr_file: Option<&'a str>,
+    /// For a credential command that may ask a question: standard input and error are those of this process, standard
+    /// output is collected, and the program stays in this process group, as one in a group of its own cannot read the
+    /// terminal. `inherit` and `input` are not used then.
+    pub terminal: bool,
+    /// With `terminal`, a signal to the program goes to every program below it too, and those that it did not end are
+    /// killed when the run finishes.
+    pub tree: bool,
+    /// Called once, right after the spawn, with the pid; not when the spawn failed.
+    pub on_spawn: Option<Box<dyn FnOnce(u32) + Send + 'a>>,
+}
+
+impl<'a> Options<'a> {
+    pub fn new(env: &'a Env) -> Self {
+        Options {
+            env,
+            cwd: None,
+            timeout: Duration::from_millis(60_000),
+            max_bytes: 262_144,
+            grace: Duration::from_millis(500),
+            stop: None,
+            stop_at_limit: false,
+            tail_bytes: 0,
+            input: None,
+            inherit: false,
+            stderr_file: None,
+            terminal: false,
+            tree: false,
+            on_spawn: None,
+        }
+    }
+}
+
+/// What a run gave. `signal` is the name of the signal that ended the program, such as SIGKILL. `cut_off` is true when
+/// the grace after the exit ended with a stream still open.
+#[derive(Debug, Default)]
+pub struct Ran {
+    pub exit_code: Option<i32>,
+    pub signal: Option<&'static str>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub stdout_bytes: u64,
+    pub stderr_bytes: u64,
+    pub stdout_tail: Option<Vec<u8>>,
+    pub stderr_tail: Option<Vec<u8>>,
+    pub truncated: bool,
+    pub cut_off: bool,
+    pub timed_out: bool,
+    pub duration_ms: u64,
+    pub spawn_error: Option<String>,
+}
+
+/// Runs a program. It never fails: a program that cannot be started is told in `spawn_error`.
+pub async fn run(file: &str, args: &[&str], options: Options<'_>) -> Ran {
+    let started = Instant::now();
+    let mut ran = run_program(file, args, options).await;
+    ran.duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    ran
+}
+
+/// PATH, HOME, LANG, LC_ALL and TMPDIR of `env`, with `own` its KSPROXY_ variables too, and `extra` over both.
+pub fn minimal_env(env: &Env, extra: &Env, own: bool) -> Env {
+    let mut out: Env = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR"]
+        .iter()
+        .filter_map(|&key| Some((key.to_owned(), env.get(key)?.clone())))
+        .collect();
+    let ours = env.iter().filter(|(key, _)| own && key.starts_with("KSPROXY_"));
+    out.extend(ours.chain(extra).map(|(k, v)| (k.clone(), v.clone())));
+    out
+}
+
+// Two starts further apart than this, in milliseconds, are two programs. `ps` gives whole seconds.
+const SAME_START_MS: f64 = 2000.0;
+// How many times `end_programs` looks for a program that was started meanwhile.
+const END_TURNS: usize = 5;
+
+struct Row {
+    pid: i32,
+    parent: i32,
+    // Milliseconds after the start of this process, so that a change of the clock moves none; NaN when it is not known.
+    start: f64,
+}
+
+// The `ps` of busybox has no lstart, and is asked again without it.
+fn list_programs(ps: &str) -> Option<Vec<Row>> {
+    let path = std::env::var("PATH").ok();
+    let env: Env = path.into_iter().map(|path| ("PATH".into(), path)).collect();
+    let env = session::ps_env(&env);
+    let limit = Duration::from_secs(2);
+    let mut out = run_sync(ps, &["-A", "-o", "pid=", "-o", "ppid=", "-o", "lstart="], &env, limit)?;
+    // No code when it took too long: it is not asked again then.
+    if out.0.is_some_and(|code| code != 0) {
+        out = run_sync(ps, &["-A", "-o", "pid=", "-o", "ppid="], &env, limit)?;
+    }
+    if out.0 != Some(0) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.1);
+    let rows: Vec<Row> = text
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let (pid, parent) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?);
+            let start = session::parse_lstart(&words.collect::<Vec<_>>().join(" ")).map_or(f64::NAN, |ms| ms as f64);
+            Some(Row { pid, parent, start })
+        })
+        .collect();
+    let own_pid = i32::try_from(std::process::id()).ok()?;
+    let own = rows
+        .iter()
+        .find(|row| row.pid == own_pid)
+        .map_or(f64::NAN, |row| row.start);
+    Some(
+        rows.into_iter()
+            .map(|row| Row {
+                start: row.start - own,
+                ..row
+            })
+            .collect(),
+    )
+}
+
+// The first `max` bytes of a stream, and the last `tail` ones.
+#[derive(Default)]
+struct Kept {
+    head: Vec<u8>,
+    tail: VecDeque<u8>,
+    bytes: u64,
+    over: bool,
+}
+
+impl Kept {
+    fn take(&mut self, chunk: &[u8], max: usize, tail: usize) {
+        self.bytes += chunk.len() as u64;
+        let room = max.saturating_sub(self.head.len());
+        self.over |= chunk.len() > room;
+        self.head
+            .extend_from_slice(chunk.get(..room.min(chunk.len())).unwrap_or_default());
+        if tail > 0 {
+            self.tail
+                .extend(chunk.get(chunk.len().saturating_sub(tail)..).unwrap_or_default());
+            self.tail.drain(..self.tail.len().saturating_sub(tail));
+        }
+    }
+}
+
+// What a signal of a run goes to.
+struct Target {
+    // None when the pid is not known, which a spawn that succeeded always gives.
+    pid: Option<i32>,
+    // It leads a group of its own.
+    grouped: bool,
+    exited: bool,
+    // Signal the programs below it too (`tree` with `terminal`).
+    tree: bool,
+    below: Vec<(i32, f64)>,
+}
+
+impl Target {
+    fn signal(&mut self, signal: i32) {
+        let Some(pid) = self.pid else {
+            return;
+        };
+        if self.grouped {
+            if kill(-pid, signal).is_err() && !self.exited {
+                kill(pid, signal).ok();
+            }
+            return;
+        }
+        if self.exited {
+            return;
+        }
+        if self.tree {
+            // Listed before the signal: once the program ended, they are no longer below it.
+            let mut roots = self.below.clone();
+            roots.push((pid, f64::NAN));
+            self.below = if signal == libc::SIGKILL {
+                end_programs(roots)
+            } else {
+                programs_below(&roots, "ps").unwrap_or(roots)
+            };
+            self.below.retain(|&(other, _)| other != pid);
+            if signal != libc::SIGKILL {
+                signal_each(&self.below.iter().map(|&(other, _)| other).collect::<Vec<_>>(), signal);
+            }
+        }
+        kill(pid, signal).ok();
+    }
+}
+
+// The end of a run, also of one whose future is dropped: the group goes, and it leaves the list of this process.
+struct Ending {
+    target: Target,
+    listed: Option<Noted>,
+}
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        let target = &mut self.target;
+        if let Some(pid) = target.pid {
+            if target.grouped {
+                // The group may be gone already.
+                kill(-pid, libc::SIGKILL).ok();
+            } else if !target.exited {
+                target.signal(libc::SIGKILL);
+            }
+        }
+        if let Some(listed) = self.listed.take() {
+            listed.forget();
+        }
+        if !target.below.is_empty() {
+            end_programs(std::mem::take(&mut target.below));
+        }
+    }
+}
+
+fn signal_name(signal: i32) -> Option<&'static str> {
+    let names = [
+        (libc::SIGHUP, "SIGHUP"),
+        (libc::SIGINT, "SIGINT"),
+        (libc::SIGQUIT, "SIGQUIT"),
+        (libc::SIGILL, "SIGILL"),
+        (libc::SIGTRAP, "SIGTRAP"),
+        (libc::SIGABRT, "SIGABRT"),
+        (libc::SIGBUS, "SIGBUS"),
+        (libc::SIGFPE, "SIGFPE"),
+        (libc::SIGKILL, "SIGKILL"),
+        (libc::SIGUSR1, "SIGUSR1"),
+        (libc::SIGSEGV, "SIGSEGV"),
+        (libc::SIGUSR2, "SIGUSR2"),
+        (libc::SIGPIPE, "SIGPIPE"),
+        (libc::SIGALRM, "SIGALRM"),
+        (libc::SIGTERM, "SIGTERM"),
+        (libc::SIGXCPU, "SIGXCPU"),
+        (libc::SIGXFSZ, "SIGXFSZ"),
+        (libc::SIGSYS, "SIGSYS"),
+    ];
+    names
+        .iter()
+        .find(|(number, _)| *number == signal)
+        .map(|&(_, name)| name)
+}
+
+async fn read_some<R: AsyncRead + Unpin>(stream: &mut Option<R>, buffer: &mut [u8]) -> usize {
+    match stream {
+        Some(stream) => stream.read(buffer).await.unwrap_or(0),
+        None => std::future::pending().await,
+    }
+}
+
+// Resolves when the stop signal is true; never without one, or when its sender is gone before.
+async fn stopped(stop: &mut Option<watch::Receiver<bool>>) {
+    if let Some(stop) = stop
+        && stop.wait_for(|stop| *stop).await.is_ok()
+    {
+        return;
+    }
+    std::future::pending().await
+}
+
+async fn at(time: Option<Instant>) {
+    match time {
+        Some(time) => tokio::time::sleep_until(time.into()).await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran {
+    let mut ran = Ran::default();
+    // shared: the whole terminal. grouped: a process group of its own, with every stream piped or ignored.
+    let mixed = options.inherit && options.stderr_file.is_some() && !options.terminal;
+    let shared = options.inherit && !options.terminal && !mixed;
+    let grouped = !options.inherit && !options.terminal;
+    let piped = grouped && options.input.is_some();
+    let mut command = tokio::process::Command::new(file);
+    command
+        .args(args)
+        .env_clear()
+        .envs(options.env.iter().filter(|(key, _)| !key.contains(['=', '\0'])));
+    if let Some(cwd) = options.cwd {
+        command.current_dir(cwd);
+    }
+    if grouped {
+        command.process_group(0);
+        command.stdin(if piped { Stdio::piped() } else { Stdio::null() });
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    } else if options.terminal {
+        command.stdout(Stdio::piped());
+    } else if let Some(path) = options.stderr_file.filter(|_| mixed) {
+        match OpenOptions::new().append(true).create(true).mode(0o600).open(path) {
+            Ok(file) => command.stderr(file),
+            Err(err) => {
+                ran.spawn_error = Some(system_error(&err, "open", &[path]));
+                return ran;
+            }
+        };
+    }
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(err) => {
+            let why = error_code(&err).map_or_else(|| err.to_string(), Into::into);
+            ran.spawn_error = Some(format!("spawn {file} {why}"));
+            return ran;
+        }
+    };
+    let pid = child.id().and_then(|pid| i32::try_from(pid).ok());
+    let target = Target {
+        pid,
+        grouped,
+        exited: false,
+        tree: options.tree && options.terminal,
+        below: Vec::new(),
+    };
+    let program = Program {
+        program: file,
+        group: true,
+        started_at: None,
+        socket: None,
+    };
+    let mut ending = Ending {
+        target,
+        listed: grouped.then(|| noted(child.id(), &program)),
+    };
+    if let (Some(told), Some(pid)) = (options.on_spawn.take(), child.id()) {
+        told(pid);
+    }
+    let writer = child.stdin.take().zip(options.input.take()).map(|(mut stdin, input)| {
+        tokio::spawn(async move {
+            // EPIPE when the program ends or closes its standard input without reading all of it: its exit code and
+            // output are the result.
+            stdin.write_all(&input).await.ok();
+            stdin.shutdown().await.ok();
+        })
+    });
+
+    let (mut stdout, mut stderr) = (child.stdout.take(), child.stderr.take());
+    let mut kept = [Kept::default(), Kept::default()];
+    let mut buffers = [vec![0u8; 65536], vec![0u8; 65536]];
+    let [out_buffer, err_buffer] = &mut buffers;
+    let mut time_limit = Instant::now().checked_add(options.timeout);
+    let (mut kill_at, mut grace_at) = (None, None);
+    while !ending.target.exited || stdout.is_some() || stderr.is_some() {
+        tokio::select! {
+            () = stopped(&mut options.stop) => {
+                options.stop = None;
+                ending.target.signal(libc::SIGKILL);
+            }
+            size = read_some(&mut stdout, out_buffer) => {
+                if size == 0 {
+                    stdout = None;
+                } else {
+                    kept[0].take(out_buffer.get(..size).unwrap_or_default(), options.max_bytes, options.tail_bytes);
+                    if kept[0].over && options.stop_at_limit {
+                        ending.target.signal(libc::SIGKILL);
+                    }
+                }
+            }
+            size = read_some(&mut stderr, err_buffer) => {
+                if size == 0 {
+                    stderr = None;
+                } else {
+                    kept[1].take(err_buffer.get(..size).unwrap_or_default(), options.max_bytes, options.tail_bytes);
+                    if kept[1].over && options.stop_at_limit {
+                        ending.target.signal(libc::SIGKILL);
+                    }
+                }
+            }
+            status = child.wait(), if !ending.target.exited => {
+                ending.target.exited = true;
+                match status {
+                    Ok(status) => {
+                        ran.exit_code = status.code();
+                        ran.signal = status.signal().and_then(signal_name);
+                    }
+                    Err(err) => ran.spawn_error = Some(err.to_string()),
+                }
+                if !shared {
+                    grace_at = Instant::now().checked_add(options.grace);
+                }
+            }
+            () = at(time_limit) => {
+                time_limit = None;
+                ran.timed_out = true;
+                ending.target.signal(libc::SIGTERM);
+                kill_at = Instant::now().checked_add(Duration::from_secs(2));
+            }
+            () = at(kill_at) => {
+                kill_at = None;
+                ending.target.signal(libc::SIGKILL);
+            }
+            () = at(grace_at) => {
+                ran.cut_off = true;
+                break;
+            }
+        }
+    }
+    drop(ending);
+    if let Some(writer) = writer {
+        writer.abort();
+    }
+    let [out, err] = kept;
+    ran.truncated = out.over || err.over;
+    ran.stdout_bytes = out.bytes;
+    ran.stderr_bytes = err.bytes;
+    if options.tail_bytes > 0 {
+        ran.stdout_tail = Some(out.tail.into());
+        ran.stderr_tail = Some(err.tail.into());
+    }
+    ran.stdout = out.head;
+    ran.stderr = err.head;
+    ran
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::answers;
+    use crate::session::pid_gone;
+    use serde_json::Value;
 
     fn sh(script: &str, env: &Env, timeout: u64) -> Option<(Option<i32>, Vec<u8>)> {
         run_sync("/bin/sh", &["-c", script], env, Duration::from_millis(timeout))
@@ -76,5 +581,417 @@ mod tests {
         // A program that is left holding the output does not hold the caller.
         assert_eq!(sh("sleep 5 & echo b", &env, 200), Some((Some(0), b"b\n".to_vec())));
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    fn env() -> Env {
+        Env::from([("PATH".into(), "/usr/bin:/bin".into())])
+    }
+
+    async fn script<'a>(script: &str, options: Options<'a>) -> Ran {
+        run("/bin/sh", &["-c", script], options).await
+    }
+
+    fn text(bytes: &[u8]) -> String {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+
+    fn gone_soon(pid: i32) -> bool {
+        (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            pid_gone(pid) || std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| s.contains(") Z "))
+        })
+    }
+
+    #[test]
+    fn minimal_env_answers_as_node() {
+        answers::check("exec", "minimalEnv", |a| {
+            let env = |i: usize| -> Env {
+                let object = a.get(i).and_then(Value::as_object).cloned().unwrap_or_default();
+                object
+                    .into_iter()
+                    .filter_map(|(k, v)| Some((k, v.as_str()?.to_owned())))
+                    .collect()
+            };
+            let own = a.get(2).and_then(|o| o["own"].as_bool()).unwrap_or(true);
+            let got = minimal_env(&env(0), &env(1), own);
+            // In the order of the JavaScript: the five names, the KSPROXY_ ones as env had them, then extra.
+            let mut order: Vec<String> = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR"].map(String::from).to_vec();
+            order.extend(a[0].as_object().into_iter().flatten().map(|(k, _)| k.clone()));
+            order.extend(env(1).into_keys());
+            let mut object = crate::Object::new();
+            for key in order {
+                if let Some(value) = got.get(&key) {
+                    object.insert(key, value.as_str().into());
+                }
+            }
+            assert_eq!(object.len(), got.len());
+            Ok(object.into())
+        });
+    }
+
+    #[test]
+    fn programs_below_answers_as_node() {
+        answers::check("exec", "programsBelow", |a| {
+            // The recorded pid is of no program; this one is above every limit of Linux.
+            let found = programs_below(
+                &[(4_248_625, -2000.0)],
+                a.get(1).and_then(Value::as_str).unwrap_or("ps"),
+            );
+            Ok(found.map_or(Value::Null, |found| {
+                answers::collection("map", found.iter().map(|&(p, s)| serde_json::json!([p, s])).collect())
+            }))
+        });
+        answers::check("exec", "signalEach", |_| {
+            signal_each(&[1 << 30, 4_248_625], libc::SIGTERM);
+            Ok(answers::undefined())
+        });
+    }
+
+    // test/exec.test.js
+    #[tokio::test]
+    async fn output_and_the_exit_code_are_captured() {
+        let env = env();
+        let ran = script("printf hi; printf e >&2; exit 3", Options::new(&env)).await;
+        assert_eq!(
+            (text(&ran.stdout), text(&ran.stderr), ran.exit_code),
+            ("hi".into(), "e".into(), Some(3))
+        );
+        assert!(!ran.timed_out && !ran.truncated && !ran.cut_off && ran.spawn_error.is_none() && ran.signal.is_none());
+        let ran = run("/bin/echo", &["$(id); echo x"], Options::new(&env)).await;
+        assert_eq!(text(&ran.stdout), "$(id); echo x\n", "no shell reads the arguments");
+    }
+
+    #[tokio::test]
+    async fn the_output_is_cut_at_the_limit_and_the_tail_is_kept() {
+        let env = env();
+        let flood = "i=0; while [ $i -lt 500 ]; do printf 0123456789; i=$((i+1)); done; printf END";
+        let ran = script(
+            flood,
+            Options {
+                max_bytes: 1000,
+                tail_bytes: 13,
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!((ran.stdout.len(), ran.truncated, ran.stdout_bytes), (1000, true, 5003));
+        assert_eq!(text(&ran.stdout_tail.unwrap()), "0123456789END");
+        assert_eq!(ran.stderr_tail.unwrap(), b"");
+        for terminal in [false, true] {
+            let options = Options {
+                max_bytes: 1000,
+                stop_at_limit: true,
+                terminal,
+                ..Options::new(&env)
+            };
+            let ran = script("exec yes", options).await;
+            assert_eq!(
+                (ran.stdout.len(), ran.truncated, ran.timed_out, ran.signal),
+                (1000, true, false, Some("SIGKILL"))
+            );
+        }
+    }
+
+    // test/exec.test.js and test/exec-extra.test.js: what is left running
+    #[tokio::test]
+    async fn the_group_of_a_program_ends_with_it() {
+        let env = env();
+        // A grandchild that ignores SIGTERM and holds no stream.
+        let left = "sh -c 'trap \"\" TERM; exec sleep 30' >/dev/null 2>&1 & echo $!";
+        let ran = script(left, Options::new(&env)).await;
+        assert_eq!((ran.exit_code, ran.cut_off), (Some(0), false));
+        assert!(gone_soon(text(&ran.stdout).trim().parse().unwrap()));
+        let ran = script(
+            &format!("{left}; exec sleep 30"),
+            Options {
+                timeout: Duration::from_millis(500),
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert!(ran.timed_out);
+        assert_eq!(ran.signal, Some("SIGTERM"));
+        assert!(gone_soon(text(&ran.stdout).trim().parse().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn a_held_output_is_left_after_the_grace() {
+        let env = env();
+        // Out of the group, so that nothing ends it with the program.
+        let held = "set -m; sleep 20 & echo $!; echo still writing";
+        let started = Instant::now();
+        let ran = script(
+            held,
+            Options {
+                grace: Duration::from_millis(200),
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        let mut lines = std::str::from_utf8(&ran.stdout).unwrap().lines();
+        let pid: i32 = lines.next().unwrap().parse().unwrap();
+        kill(pid, libc::SIGKILL).ok();
+        assert_eq!(
+            (ran.exit_code, ran.cut_off, lines.next()),
+            (Some(0), true, Some("still writing"))
+        );
+        assert!(started.elapsed() >= Duration::from_millis(200) && started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[tokio::test]
+    async fn a_time_limit_ends_a_program_that_ignores_sigterm() {
+        let env = env();
+        let started = Instant::now();
+        let ran = script(
+            "trap '' TERM; echo ready; read x",
+            Options {
+                timeout: Duration::from_millis(300),
+                input: None,
+                terminal: false,
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!(ran.exit_code, Some(1), "read ends at once on /dev/null");
+        let ran = script(
+            "trap '' TERM; echo ready; while :; do sleep 1; done",
+            Options {
+                timeout: Duration::from_millis(300),
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!(
+            (ran.timed_out, ran.signal, text(&ran.stdout)),
+            (true, Some("SIGKILL"), "ready\n".into())
+        );
+        assert!(started.elapsed() >= Duration::from_millis(2300) && ran.duration_ms >= 2300);
+    }
+
+    #[tokio::test]
+    async fn a_program_that_cannot_start_is_reported() {
+        let env = env();
+        for (inherit, terminal) in [(false, false), (true, false), (false, true)] {
+            let mut spawned = false;
+            let options = Options {
+                inherit,
+                terminal,
+                on_spawn: Some(Box::new(|_| spawned = true)),
+                ..Options::new(&env)
+            };
+            let ran = run("/nonexistent/ksp-no-such-program", &[], options).await;
+            assert_eq!(
+                ran.spawn_error.as_deref(),
+                Some("spawn /nonexistent/ksp-no-such-program ENOENT")
+            );
+            assert_eq!(ran.exit_code, None);
+            assert!(!spawned);
+        }
+        let ran = run("/bin/echo", &["bad\0argument"], Options::new(&env)).await;
+        assert!(ran.spawn_error.is_some() && ran.stdout.is_empty() && !ran.timed_out);
+    }
+
+    #[tokio::test]
+    async fn on_spawn_gets_the_pid_in_every_mode() {
+        let env = env();
+        for (inherit, terminal) in [(false, false), (true, false), (false, true)] {
+            let mut pid = 0;
+            let options = Options {
+                inherit,
+                terminal,
+                on_spawn: Some(Box::new(|p| pid = p)),
+                ..Options::new(&env)
+            };
+            let ran = script(if inherit { "exit 0" } else { "printf $$" }, options).await;
+            assert_eq!(ran.exit_code, Some(0));
+            assert!(pid > 0);
+            if !inherit {
+                assert_eq!(text(&ran.stdout), pid.to_string());
+            }
+        }
+    }
+
+    // test/exec-input.test.js
+    #[tokio::test]
+    async fn input_is_written_whole_to_a_pipe() {
+        let env = env();
+        let large = "insert 'é中😀';\n".repeat(200_000).into_bytes();
+        let ran = script(
+            "cat",
+            Options {
+                input: Some(large.clone()),
+                max_bytes: 8 << 20,
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!(ran.exit_code, Some(0));
+        assert_eq!(ran.stdout, large);
+        let ran = script(
+            "cat; echo end",
+            Options {
+                input: Some(Vec::new()),
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!(text(&ran.stdout), "end\n");
+        let ran = script("cat; echo end", Options::new(&env)).await;
+        assert_eq!(text(&ran.stdout), "end\n", "without input it is /dev/null");
+        let ran = script(
+            "echo left unread; exit 4",
+            Options {
+                input: Some(vec![b'x'; 4 << 20]),
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!(
+            (ran.spawn_error, ran.exit_code, text(&ran.stdout)),
+            (None, Some(4), "left unread\n".into())
+        );
+        let ran = script(
+            "exit 5",
+            Options {
+                inherit: true,
+                input: Some(b"x".to_vec()),
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!(ran.exit_code, Some(5));
+    }
+
+    // test/exec-terminal.test.js
+    #[tokio::test]
+    async fn with_terminal_the_program_shares_the_group_and_the_streams() {
+        let env = env();
+        let show = "ps -o pgid= -p $$; readlink /proc/$$/fd/2; echo asked >&2";
+        let ran = script(
+            show,
+            Options {
+                terminal: true,
+                inherit: true,
+                input: Some(b"x".to_vec()),
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!((ran.exit_code, ran.stderr.len(), ran.stderr_bytes), (Some(0), 0, 0));
+        // SAFETY: getpgrp only gives a number.
+        let group = unsafe { libc::getpgrp() }.to_string();
+        let own = text(&ran.stdout);
+        let mut lines = own.lines();
+        assert_eq!(lines.next().map(str::trim), Some(group.as_str()));
+        if cfg!(target_os = "linux") {
+            assert_eq!(lines.next(), std::fs::read_link("/proc/self/fd/2").unwrap().to_str());
+        }
+        let ran = script(show, Options::new(&env)).await;
+        assert_ne!(text(&ran.stdout).lines().next().map(str::trim), Some(group.as_str()));
+        assert_eq!(text(&ran.stderr), "asked\n");
+        let bytes = run(
+            "/usr/bin/printf",
+            &["a\\000\\377\\376\\r\\n"],
+            Options {
+                terminal: true,
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!(bytes.stdout, b"a\0\xff\xfe\r\n");
+        let ran = script(
+            "exec sleep 30",
+            Options {
+                terminal: true,
+                timeout: Duration::from_millis(200),
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!((ran.timed_out, ran.signal), (true, Some("SIGTERM")));
+    }
+
+    #[tokio::test]
+    async fn a_stop_kills_the_program_before_or_during_the_run() {
+        let env = env();
+        for already in [false, true] {
+            for terminal in [false, true] {
+                let (stop, signal) = watch::channel(already);
+                let options = Options {
+                    terminal,
+                    stop: Some(signal),
+                    ..Options::new(&env)
+                };
+                let later = async {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    stop.send(true).ok();
+                };
+                let (ran, ()) = tokio::join!(script("exec sleep 30", options), later);
+                assert_eq!(
+                    (ran.signal, ran.timed_out),
+                    (Some("SIGKILL"), false),
+                    "{already} {terminal}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn tree_takes_what_is_below_the_program() {
+        let env = env();
+        let below = "sleep 30 >/dev/null 2>&1 & echo $!; wait";
+        let options = Options {
+            terminal: true,
+            tree: true,
+            timeout: Duration::from_millis(500),
+            ..Options::new(&env)
+        };
+        let ran = script(below, options).await;
+        assert!(ran.timed_out);
+        assert!(gone_soon(text(&ran.stdout).trim().parse().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn standard_error_goes_to_a_file() {
+        let env = env();
+        let file = std::env::temp_dir().join(format!("ksp-exec-{}-err", std::process::id()));
+        std::fs::write(&file, "before ").unwrap();
+        let file = file.to_str().unwrap();
+        let ran = script(
+            "echo said >&2",
+            Options {
+                inherit: true,
+                stderr_file: Some(file),
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!(ran.exit_code, Some(0));
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "before said\n");
+        let ran = script(
+            "exit 0",
+            Options {
+                inherit: true,
+                stderr_file: Some("/nonexistent/f"),
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        assert_eq!(
+            ran.spawn_error.as_deref(),
+            Some("ENOENT: no such file or directory, open '/nonexistent/f'")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_run_that_is_dropped_leaves_nothing() {
+        let env = env();
+        let file = std::env::temp_dir().join(format!("ksp-exec-{}-pid", std::process::id()));
+        let line = format!("echo $$ > {}; exec sleep 30", file.display());
+        let dropped = tokio::time::timeout(Duration::from_millis(500), script(&line, Options::new(&env))).await;
+        assert!(dropped.is_err());
+        assert!(gone_soon(
+            std::fs::read_to_string(&file).unwrap().trim().parse().unwrap()
+        ));
     }
 }

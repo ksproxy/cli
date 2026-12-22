@@ -54,3 +54,9 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/started.test.js | a file that cannot be taken over; a helper that ps cannot list; when ps cannot tell; the one that removes the old list has it | not written: they need a folder without write rights (the tests run as root) or a changed PATH or unlink of the whole process |
 | test/started.test.js | run of exec lists the group | `exec` tests |
 | test/started.test.js | tunnel, MCP server, ssh master, kubectl proxies, browser, local target, doctor, portforward, start | for the crates that start those programs |
+| test/exec.test.js | stdout, stderr and the exit code; maxBytes; arguments and no shell; spawn failure; onSpawn | `exec::output_and_the_exit_code_are_captured`, `exec::the_output_is_cut_at_the_limit_and_the_tail_is_kept`, `exec::a_program_that_cannot_start_is_reported`, `exec::on_spawn_gets_the_pid_in_every_mode` |
+| test/exec.test.js | cutOff; times out; the grandchildren (three tests) | `exec::a_held_output_is_left_after_the_grace`, `exec::the_group_of_a_program_ends_with_it` |
+| test/exec-extra.test.js | a spawn that throws; inherit; SIGKILL after the timeout; the grace period | `exec::a_program_that_cannot_start_is_reported`, `exec::a_time_limit_ends_a_program_that_ignores_sigterm`, `exec::a_held_output_is_left_after_the_grace` |
+| test/exec-extra.test.js | a timeout that fires after the process group is gone | not written: needs a program that leaves its group; the loop has one path for it |
+| test/exec-input.test.js | all | `exec::input_is_written_whole_to_a_pipe`, `exec::a_program_that_cannot_start_is_reported` |
+| test/exec-terminal.test.js | all | `exec::with_terminal_the_program_shares_the_group_and_the_streams`, `exec::a_stop_kills_the_program_before_or_during_the_run`, `exec::the_output_is_cut_at_the_limit_and_the_tail_is_kept`; keepStdout has no form: `stdout` is always the bytes |
