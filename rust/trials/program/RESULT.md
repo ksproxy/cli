@@ -1,6 +1,6 @@
 # Trial 0d: the program file and npm
 
-**Linux x64, Linux arm64 and Intel macOS build and install; Apple silicon was NOT tried (GitHub had no machine, twice).**
+**Linux x64, Linux arm64 and Intel macOS build and install; Apple silicon was NOT tried (GitHub had no machine, three times).**
 
 Nothing was published. All package names are made up (`@example/tool`, `@example/tool-PLATFORM`).
 
@@ -10,7 +10,7 @@ Show that a Rust program can be built for the four platforms and installed with 
 
 ## Run
 
-- Workflow `rust-npm`, run `51081025648` (commit `097bd8d`) and run `51087452327` (commit `153079c`). Three platforms passed in both. Both times the `aarch64-apple-darwin` job ended after 15 minutes without a machine ("The job was not acquired by Runner"), so "pack all four" was skipped and both runs show as failed.
+- Workflow `rust-npm`, run `51081025648` (commit `097bd8d`) and run `51087452327` (commit `153079c`). Three platforms passed in both. Both times the `aarch64-apple-darwin` job ended after 15 minutes without a machine ("The job was not acquired by Runner"), so "pack all four" was skipped and both runs show as failed. The failed jobs of run `51087452327` were then run again (attempt 2, 15:16 UTC): no machine again.
 - In the container first: Linux x64, Node 24.24.0 and 26.15.1, pnpm 10.28.0, yarn 1.22.22.
 - The program: `tokio`, `hyper`, `rustls`, `serde_json`, `libc` (48 crates on Linux x64, `Cargo.lock` committed). `fetch https://example.com` answered 200 on every platform that ran.
 
@@ -81,7 +81,7 @@ Served by `registry.mjs`, about 30 lines of this trial, so no registry package w
 4. **Licences of the crates.** MIT, Apache and BSD ask that their texts go with the program. Proposal: the release workflow writes them into each platform package and `.tar.gz` (for example with `cargo-about`, a build tool to be looked up and approved).
 5. **A broken program file.** Proposal: leave it; a package that npm verified is not cut off.
 
-6. **Apple silicon.** Proposal: before gate 0, run the failed jobs of run `51087452327` again at a quieter hour (one job, then "pack all four"). The release of 0.25.0 had the same wait.
+6. **Apple silicon.** Three tries on 2026-12-22 between 14:22 and 15:31 UTC got no machine; no further run was started. Proposal: run the failed jobs of run `51087452327` again on another day, before gate 0.
 
 ## Not tried
 
