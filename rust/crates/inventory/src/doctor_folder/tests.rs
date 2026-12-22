@@ -47,7 +47,7 @@ impl Kind for Reaping {
             )]
         })
     }
-    fn opening_message(&self, _: &Object) -> String {
+    fn opening_message(&self, _: &Object, _: Option<&str>) -> String {
         String::new()
     }
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {

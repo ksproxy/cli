@@ -667,7 +667,7 @@ impl Kind for Refusing {
     fn validate(&self, _: &Object, place: &str, _: &mut ValidateCtx<'_>) -> Checked<Object> {
         Err(InventoryError(format!("{place}: {}: no", self.0)))
     }
-    fn opening_message(&self, _: &Object) -> String {
+    fn opening_message(&self, _: &Object, _: Option<&str>) -> String {
         String::new()
     }
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
