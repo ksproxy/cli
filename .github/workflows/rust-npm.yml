@@ -1,0 +1,168 @@
+name: rust-npm
+
+on:
+  push:
+    branches:
+      - rust-npm
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-npm-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            platform: linux-x64
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: aarch64-apple-darwin
+            platform: darwin-arm64
+            runner: macos-15
+          - target: x86_64-apple-darwin
+            platform: darwin-x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+      CC_x86_64_unknown_linux_musl: gcc
+      CC_aarch64_unknown_linux_musl: gcc
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Note the Rust of the runner
+        run: |
+          echo "::notice title=runner-rust::$(rustc --version); $(cargo --version); $(rustup --version 2>/dev/null | head -1)"
+      - name: Build
+        working-directory: rust/trials/program
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+          start=$(date +%s)
+          cargo build --release --locked --target "$TARGET"
+          seconds=$(($(date +%s) - start))
+          mkdir bin
+          cp "target/$TARGET/release/ksptrial" bin/ksptrial
+          echo "::notice title=build::$(rustc --version); $seconds s; $(wc -c < bin/ksptrial | tr -d ' ') bytes"
+      - name: Check that the Linux file is static
+        if: runner.os == 'Linux'
+        working-directory: rust/trials/program
+        run: |
+          file bin/ksptrial
+          said=$(ldd bin/ksptrial 2>&1 || true)
+          echo "$said"
+          grep -Eq 'statically linked|not a dynamic executable' <<< "$said"
+          echo "::notice title=static::$(file -b bin/ksptrial | cut -d, -f1-4); ldd: $(echo $said)"
+      - name: Sign the macOS file and check the signature
+        if: runner.os == 'macOS'
+        working-directory: rust/trials/program
+        run: |
+          codesign --force --sign - bin/ksptrial
+          codesign --verify --strict --verbose=2 bin/ksptrial
+          codesign -dv bin/ksptrial
+          otool -L bin/ksptrial
+          echo "::notice title=signed::codesign --verify passed; $(file -b bin/ksptrial)"
+      - name: Try the file
+        working-directory: rust/trials/program
+        run: |
+          test "$(bin/ksptrial --version)" = 1.0.0
+          echo "::notice title=tls::$(bin/ksptrial fetch https://example.com)"
+      - name: Try the Linux file in small old systems
+        if: runner.os == 'Linux'
+        working-directory: rust/trials/program
+        run: |
+          for image in debian:11 alpine:3; do
+            if ! docker pull -q "$image"; then
+              echo "::notice title=old-$image::not tried: the image could not be pulled without a login"
+              continue
+            fi
+            run() { docker run --rm -i -v "$PWD/bin:/t:ro" "$image" /t/ksptrial "$@"; }
+            test "$(run --version)" = 1.0.0
+            code=0
+            said=$(printf 'line\n' | run mcp --exit 7) || code=$?
+            test "$code" = 7
+            test "$(tail -1 <<< "$said")" = line
+            echo "::notice title=old-$image::version, stdin, stdout and exit code ok; fetch: $(run fetch https://example.com)"
+          done
+      - name: Try the other cryptography library of rustls
+        if: runner.os == 'macOS'
+        working-directory: rust/trials/program
+        run: |
+          start=$(date +%s)
+          cargo build --release --locked --target "$TARGET" --no-default-features --features aws-lc --target-dir target/aws
+          seconds=$(($(date +%s) - start))
+          echo "::notice title=aws-lc::$seconds s; $(wc -c < "target/aws/$TARGET/release/ksptrial" | tr -d ' ') bytes; $("target/aws/$TARGET/release/ksptrial" fetch https://example.com)"
+      - name: Install with Node.js 24
+        working-directory: rust/trials/program
+        run: |
+          node pack.mjs --out out --binary "$PLATFORM=bin/ksptrial" --stubs
+          node install-test.mjs out --result "$RUNNER_TEMP/$PLATFORM-node24.json"
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26
+      - name: Install with Node.js 26
+        working-directory: rust/trials/program
+        run: node install-test.mjs out --result "$RUNNER_TEMP/$PLATFORM-node26.json"
+      - name: Report
+        if: always()
+        working-directory: rust/trials/program
+        run: node report.mjs "$RUNNER_TEMP/$PLATFORM"-node*.json
+      - name: Keep the program file
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ksptrial-${{ matrix.platform }}
+          path: rust/trials/program/bin/ksptrial
+          if-no-files-found: error
+
+  pack:
+    name: pack all four
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Get the four program files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: rust/trials/program/built
+      - name: Pack and install
+        working-directory: rust/trials/program
+        run: |
+          echo "::notice title=modes-after-download::$(stat -c '%a %n' built/*/ksptrial | tr '\n' ' ')"
+          words=()
+          for platform in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
+            words+=(--binary "$platform=built/ksptrial-$platform/ksptrial")
+          done
+          node pack.mjs --out out "${words[@]}" | tee packed.txt
+          echo "::notice title=packed::$(sed 's/%/%25/g' packed.txt | awk '{printf "%s%%0A", $0}')"
+          node install-test.mjs out --result "$RUNNER_TEMP/pack-linux-x64-node24.json"
+          node report.mjs "$RUNNER_TEMP/pack-linux-x64-node24.json"
