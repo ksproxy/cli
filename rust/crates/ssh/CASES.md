@@ -2,11 +2,11 @@
 
 `replay` is `tests/replay.rs`: every call that the JavaScript test makes to the kind, against what Node answered (`tests/cases/record.sh` records them). The number is how many different calls. What such a test asserts beyond the kind (the program that then runs, the text of a tool answer, the log) belongs to the parts agent and start.
 
-Random calls: `tests/random/make-*.mjs` makes them with the answers of Node, a small file of each stands beside it, and `KSPROXY_RANDOM` names a folder with larger ones (`words-1.jsonl.gz`, `calls-1.jsonl.gz`, `questions-1.jsonl.gz` and so on).
+Random calls: `tests/random/make-*.mjs` makes them with the answers of Node, a small file of each stands beside it, and `KSPROXY_RANDOM` names a folder with larger ones (`words-1.jsonl.gz`, `calls-1.jsonl.gz`, `questions-1.jsonl.gz`, `tunnels-1.jsonl.gz` and so on).
 
-Lines without a test: in `src/askpass.rs` the wait after a connection that the system could not give (no free file descriptor), and a second try of a write that the system did not take at once (an answer is far shorter than its buffer).
+Lines without a test: in `src/askpass.rs` the wait after a connection that the system could not give (no free file descriptor), and a second try of a write that the system did not take at once (an answer is far shorter than its buffer); in `src/listener.rs` the same wait after a connection that the system could not give; in `src/shared.rs` the way without an entry in `begin` (no entry is ever taken out of the table). The lines of `src/stream.rs` between the fork and the exec of ssh run in the child, where nothing counts them; `stream::an_ssh_gets_the_small_environment_and_a_session_of_its_own` tests them.
 
-Rows that wait name the JavaScript file that is not ported yet. Test files that are not listed yet are of such a file.
+A row that names another part is a case of that part's own files: its tests start the whole program, or read an inventory. What such a case needs of this crate is tested here with the functions themselves. The tunnels of `sql`, `mongodb`, `redis` and `http` are cases of those kinds.
 
 ## test/ssh-connection-words.test.js
 
@@ -160,7 +160,7 @@ Rows that wait name the JavaScript file that is not ported yet. Test files that 
 | openCluster gives both fields of its tunnel to openMaster; the handle keeps neither | part kube |
 | checkTunnel of a service target accepts and keeps both fields, and only when they are given | `answers::the_checks_of_a_connection_answer_as_node` |
 | the same-server rule of service tunnels: every target behind one first server gives the same fields, or none | `replay`, 2 |
-| sharedMasters opens the connection of a first server with the fields given to its first open | waits for tunnel.js |
+| sharedMasters opens the connection of a first server with the fields given to its first open | `shared::the_connection_opens_with_the_fields_of_its_first_open` |
 
 ## test/ssh-askpass.test.js
 
@@ -396,6 +396,397 @@ Rows that wait name the JavaScript file that is not ported yet. Test files that 
 | with a real shell: a first entry that opens no shell does not run the check command | `open::with_a_real_shell_init_and_a_call_run_in_it` |
 | with a real shell: a later entry that fails makes the check fail with a code, and the command does not run | `open::with_a_real_shell_init_and_a_call_run_in_it` |
 | the ssh of the check gets the small environment: PATH, HOME, LANG, LC_ALL, TMPDIR and the KSPROXY_ values only | `open::the_ssh_of_the_check_gets_the_small_environment` |
+
+## test/tunnel-route.test.js
+
+| Case | Covered by |
+| --- | --- |
+| checkTunnel gives the host and the jumps, the jumps an empty list when there are none | `answers::the_checks_of_a_connection_answer_as_node` |
+| checkTunnel refuses a value that is not an object, an unknown key and a bad host | `answers::the_checks_of_a_connection_answer_as_node` |
+| checkTunnel refuses jumps that are not a list of at most five | `answers::the_checks_of_a_connection_answer_as_node` |
+| checkTunnel refuses each jump as an ssh target does, with its place | `answers::the_checks_of_a_connection_answer_as_node` |
+| the isolation options are exactly the ones of the design | `answers::the_words_of_tunnel_answer_as_node` |
+| without jumps the shared connection itself connects: -W, the address, the token -- and the fixed name | `answers::the_words_of_tunnel_answer_as_node` |
+| with one jump the first server runs one ssh with -W just before its server and nothing after it | `answers::the_words_of_tunnel_answer_as_node` |
+| with two jumps each one is nested after the -- of the one before it, -W only in the last | `answers::the_words_of_tunnel_answer_as_node` |
+| every word of the nested command is plain, so each shell on the way reads it as it is written | `answers::the_words_of_tunnel_answer_as_node`, `tunnel_words::random_routes_answer_as_node`, `tunnel_words::every_word_of_five_nested_jumps_is_plain` |
+| a service address that is not host:port or [IPv6]:port is refused, and its value is never in the message | `answers::the_words_of_tunnel_answer_as_node`, `tunnel_words::random_routes_answer_as_node`, `shared::the_words_of_a_route_are_checked_when_the_connector_is_made` |
+| an IPv6 address is refused with jumps: its brackets would reach a shell | `answers::the_words_of_tunnel_answer_as_node`, `tunnel_words::random_routes_answer_as_node` |
+| jumps that are not a list of at most five, or a jump that breaks the grammar, are refused | `answers::the_words_of_tunnel_answer_as_node`, `tunnel_words::random_routes_answer_as_node`, `tunnel_words::the_message_of_a_word_or_a_jump_that_is_refused_never_holds_it` |
+| a stream ssh whose socket is gone fails and reaches no host: the real ssh client | `tunnel_words::a_real_ssh_whose_socket_is_gone_reaches_no_host` (runs only where there is an ssh client, as in the JavaScript) |
+
+## test/tunnel-stream.test.js
+
+| Case | Covered by |
+| --- | --- |
+| openStream: 1 MiB of random bytes pass both ways unchanged, with jumps, and the fake checked every argument | `stream::a_mebibyte_passes_both_ways_with_jumps` |
+| openStream: a reader that is slow holds the child back, and loses nothing | `stream::a_reader_that_is_slow_holds_the_ssh_back_and_loses_nothing` |
+| openStream: half close passes both ways, without jumps | `stream::half_close_passes_both_ways` |
+| openStream: the other side ends first, and what is written after that still arrives | `stream::what_is_written_after_the_other_side_ended_still_arrives` |
+| openStream: a child that fails gives its stderr as the reason, capped, and is never blocked by it | `stream::an_ssh_that_fails_gives_its_standard_error_which_never_blocks_it`, `stream::what_came_before_a_failure_is_read_first` |
+| openStream: a child that fails without a word, by a signal, or that cannot start, says so | `stream::an_ssh_that_fails_without_a_word_by_a_signal_or_that_cannot_start_says_so` |
+| openStream: after a child that ended well, what is written is dropped and the stream ends when its user ends it | `stream::after_an_ssh_that_ended_well_what_is_written_is_dropped`, `stream::what_an_ssh_reads_no_more_is_dropped` |
+| openStream: destroying the stream kills the child at once, and close comes after it is gone | `stream::a_stream_that_is_dropped_kills_its_ssh_at_once_and_what_it_started`, `stream::a_stream_that_its_owner_ends_fails_for_its_user` |
+| openStream: a child whose output ended is told that its input ended, and goes before the time is up | `stream::an_ssh_whose_output_ended_is_told_that_its_input_ended` |
+| openStream: a child whose output ended is given a moment to exit, then killed | `stream::an_ssh_whose_output_ended_is_killed_after_a_moment` |
+| openListener: closed while nobody holds it, and connect is never called then | `stream::the_port_is_closed_while_nobody_holds_it` |
+| openListener: 1 MiB both ways through the listener, half close, then nothing left after close | `stream::a_mebibyte_passes_through_the_port_and_nothing_is_left_after_the_close` |
+| openListener: the gate, the release and a hold taken after close | `stream::the_gate_ends_with_its_last_hold_and_no_hold_counts_after_the_close` |
+| openListener: connections kept by another process end with the call, and the next call has every place | `stream::connections_that_another_process_keeps_end_with_the_call` |
+| openListener: a connection ends with the holds that were taken when it was made, whatever holds follow | `stream::a_connection_ends_with_the_holds_of_its_time` |
+| openListener: once close was asked no connection is taken, although a call still holds the gate | `stream::once_a_close_was_asked_no_connection_is_taken` |
+| openListener: at most 16 connections at once | `stream::at_most_sixteen_connections_are_open` |
+| openListener: a client that leaves kills its child, and a failing child closes its client | `stream::a_client_that_leaves_ends_its_ssh_and_an_ssh_that_fails_closes_its_client`, `stream::an_ssh_that_fails_gives_its_place_back_though_its_client_stays` |
+| openListener: when connect throws, the connection is closed; two listeners get two ports | `stream::the_port_is_closed_while_nobody_holds_it` |
+| sharedMasters: one connection per first server, its socket named by a hash of the host | `shared::one_connection_per_first_server`, `shared::the_socket_is_named_by_a_hash_of_the_host` (the name itself waits for the package of SHA-256; the test then compares it by itself) |
+| sharedMasters: a server that fails stays failed, a dead connection stays down, and connect refuses both | `shared::a_server_that_fails_stays_failed_and_a_dead_connection_stays_down` |
+| sharedMasters: a check that fails once does not end the connection; a later check brings it back | `shared::a_check_that_fails_once_is_undone_by_a_later_one` |
+| sharedMasters: after closeAll, and for a connection that never opened, check and answers stay false and run no ssh | `shared::a_connection_that_never_opened_or_is_closed_is_not_asked` |
+| sharedMasters: closeAll stops a shared connection by the pid its open gave when the exit hangs | `shared::the_close_stops_a_connection_by_its_pid_when_the_exit_hangs` |
+| sharedMasters: after closeAll nothing opens, for a host first seen by socketFor or a new one | `shared::a_connection_that_never_opened_or_is_closed_is_not_asked` |
+| sharedMasters: a check that ends after closeAll began does not bring the connection back | `shared::a_check_that_ends_after_the_close_began_brings_nothing_back` |
+| sharedMasters: once closeAll began, no connect works on any connection, also one whose close has not come yet | `shared::once_the_close_began_no_connection_gives_a_stream` |
+| sharedMasters: an open that ends after closeAll began gives no connection to connect | `shared::an_open_that_ends_after_the_close_began_is_closed_again` |
+| sharedMasters: the arguments of a route are checked when the connector is made | `shared::the_words_of_a_route_are_checked_when_the_connector_is_made` |
+| sharedMasters: at most 8 connections with jumps at once over one shared connection, without a limit for the others | `shared::at_most_eight_streams_with_jumps_and_six_for_one_target`, `shared::a_stream_keeps_its_place_until_it_is_closed` |
+| sharedMasters: one target holds at most 6 of the 8 connections with jumps, so another still connects | `shared::at_most_eight_streams_with_jumps_and_six_for_one_target` |
+| sharedMasters: a socket path that is too long is an error before anything opens | `shared::a_socket_path_that_is_too_long_or_taken_is_an_error_before_anything_opens` |
+| sharedMasters: two hosts whose hashes would give the same socket are refused | `shared::a_socket_path_that_is_too_long_or_taken_is_an_error_before_anything_opens` (with a stand-in for the hash) |
+
+## test/tunnel-run.test.js
+
+| Case | Covered by |
+| --- | --- |
+| without jumps the shared connection runs the words: -T -e none, the token --, the fixed name, then each word | `answers::the_words_of_tunnel_answer_as_node` |
+| with one jump the first server runs one ssh, its server, the token --, then the words | `answers::the_words_of_tunnel_answer_as_node` |
+| with two jumps each one is nested after the -- of the one before it, and the words come last | `answers::the_words_of_tunnel_answer_as_node`, `tunnel_words::every_word_of_five_nested_jumps_is_plain` |
+| a word that a shell could read in another way is refused, and the word is never in the message | `answers::the_words_of_tunnel_answer_as_node`, `tunnel_words::random_routes_answer_as_node`, `tunnel_words::the_message_of_a_word_or_a_jump_that_is_refused_never_holds_it` |
+| a jump of a run that uses -J or ProxyJump, in any written form, is refused before anything starts, with 1 and 2 jumps | `answers::the_words_of_tunnel_answer_as_node`, `tunnel_words::random_routes_answer_as_node`, `tunnel_words::the_message_of_a_word_or_a_jump_that_is_refused_never_holds_it` |
+| quieted puts LogLevel=ERROR right after BatchMode=yes, and throws for words without it | `answers::the_words_of_tunnel_answer_as_node` |
+| jumps that are not a list of at most five, or a jump that breaks the grammar, are refused | `answers::the_words_of_tunnel_answer_as_node`, `tunnel_words::random_routes_answer_as_node` |
+| a run gives the result of the client on the server, the statement on its standard input and on no command line | `shared::a_run_gives_the_result_of_the_client_and_its_text_is_on_no_command_line` |
+| the fake checks the exact words, and the run gets the env of a stream ssh | `shared::a_run_gives_the_result_of_the_client_and_its_text_is_on_no_command_line`, `shared::a_run_gets_the_environment_of_a_stream` |
+| a word that is not plain is refused before any process starts | `shared::a_run_is_refused_before_anything_starts` |
+| a gone shared connection refuses the run with the fixed text: a failed server, a failed check, closeAll | `shared::a_run_is_refused_before_anything_starts` |
+| one target holds at most 6 runs at once, also without jumps, and a run that ended gives its place back | `shared::one_target_holds_at_most_six_runs` |
+| runs and streams with jumps share the 8 places of one shared connection; a stream without jumps is not counted | `shared::runs_and_streams_with_jumps_share_the_places` |
+| a run whose working folder cannot be made fails, and gives its place back | `shared::a_run_without_its_working_folder_fails_and_gives_its_place_back` |
+| an ssh that fails on the route: the text of ssh is the reason, never the stderr of the result | `shared::an_ssh_that_fails_on_the_route_gives_its_text_as_the_reason_only` |
+| every ssh of a run notes nothing below ERROR, so a run that works never names a server of the route | `answers::the_words_of_tunnel_answer_as_node`, `tunnel_words::every_word_of_five_nested_jumps_is_plain`: each ssh has `LogLevel=ERROR` right after its `BatchMode=yes`; the notes themselves are those of the stand-in of the JavaScript |
+| a run stopped by its time limit whose ssh ended with 255 gives the fixed text and no reason | `shared::a_run_that_is_stopped_gives_the_fixed_text_and_no_reason` |
+| a run stopped by its signal, killed without an exit code, gives the fixed text and no reason | `shared::a_run_that_is_stopped_gives_the_fixed_text_and_no_reason` |
+| a program that is missing on the server, a client that fails, a time limit and the output limit | `shared::a_client_that_fails_a_time_limit_and_the_output_limit` |
+
+## test/tunnel-open.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the stand-in kinds meet the contract | part start |
+| routeText names the first server and the number of jumps | part start |
+| routesOf gives the route of each selected target that has one, in the order start opens them | part start |
+| checkRouteSockets checks the socket of every first server before anything opens | part start |
+| openFirstServers opens each first server once, in order, and stops when asked | part start |
+| a stream kind: the tunnel is { connect }, the trial runs through it, and close leaves no ssh | part start |
+| a listener kind: the tunnel is { host, port, hold }, and the listener accepts only while held and not down | part start |
+| tunnelControl and holdTunnel of an entry without a tunnel, or of none | part start |
+| a first server that failed skips the target with the text of ssh, and says that it was the first server, never its host | part start |
+| tunnelTo: a refusal, a throw, another shape and a broken address each skip the target, and nothing opens | part start |
+| a listener that cannot open skips the target | part start |
+| a trial whose ssh ended with an error is a failure of the route, with its reason on one line | part start |
+| a trial whose connection could not be made is a failure of the route | part start |
+| a trial that fails with no reason of its route, while the shared connection no longer answers, is a failure of the route | part start |
+| a new server of a port forward: its failure and a shared connection that no longer answers name the port forward, never the server | part start |
+| the check after a failed trial runs once and leaves the shared connection alone: a check that fails once does not stop the next target | part start |
+| answers of the shared connections: false for a host never opened and after closeAll, else the check, which changes nothing | `shared::a_connection_that_never_opened_or_is_closed_is_not_asked`, `shared::a_check_that_fails_once_is_undone_by_a_later_one` |
+| a stop during the check of the shared connection after a failed trial says nothing more | part start |
+| a trial that fails through a route that works is a failure of the service | part start |
+| a doctor hook that throws, gives another shape, or does not finish in time fails the trial | part start |
+| a stop during the trial closes the tunnel and gives late, for both kinds | part start |
+| a stop that comes while a failed trial waits for its reason gives late, and nothing is said | part start |
+| a way out counts only when it and the reason are texts that are not empty | part start |
+| tunnelChecked: a check sets down, and once the control was closed it stays down whatever a late check says | part start |
+| closeTarget: the kind closes first, then its tunnel, within the limit of each | part start |
+| openTarget with a tunnel: OPENING names the route, one WARN without a checked certificate, the entry gets the tunnel | part start |
+| openTarget with a tunnel: the gate is held while open runs, and released after | part start |
+| openTarget with a tunnel: a skip of the tunnel, a failed open, a late open and a throwing open close everything | part start |
+| the log reader gives nothing for a log that is made but still empty | the stand-in of the JavaScript only |
+| masters.openAgain: a connection that answers is kept, with one check and no exit, no new master | `shared::a_connection_that_answers_is_kept_at_a_reconnect` |
+| masters.openAgain: a connection that does not answer is closed by its pid, then opened again with the setting given | `shared::a_connection_that_does_not_answer_is_closed_by_its_pid_and_opened_again` |
+| masters.openAgain: two calls at once while the connection is down share one open, and open gives the same | `shared::two_reconnects_at_once_share_one_open` |
+| masters.openAgain: a first server that failed is opened, a failure is kept for connector, and nothing closes what never opened | `shared::a_first_server_that_failed_is_opened_at_a_reconnect` |
+| masters.openAgain after closeAll opens nothing, for a known host and a new one | `shared::a_connection_that_never_opened_or_is_closed_is_not_asked` |
+| masters.openAgain: closeAll during the close of the old connection: nothing new opens, and closeAll waits for it | `shared::a_close_during_a_reconnect_opens_nothing_new_and_waits_for_it` |
+| masters.openAgain: a stop, its signal, during the close of the old connection: nothing new opens | `shared::a_stop_during_a_reconnect_opens_nothing_new` |
+| masters.openAgain: closeAll during its check of a connection that answers: the connection is not made open again | `shared::a_close_during_the_check_of_a_reconnect_keeps_it_closed` |
+| masters.check: a check that began before an open again ended does not undo it | `shared::a_check_that_began_before_a_reconnect_does_not_undo_it` |
+| closeAll waits for a masters.openAgain whose -M runs, then closes the connection it opened: nothing is left | `shared::a_close_waits_for_the_ssh_of_a_reconnect_and_closes_what_it_made` |
+| masters.openAgain: after a health check that failed, a connection that answers is open again at once, with only a check | `shared::a_connection_that_answers_is_kept_at_a_reconnect` |
+| openMaster with a signal: a stop ends the -M at once, also after the -M ended, and nothing is left; one asked before runs no -M | `shared::a_stop_during_a_reconnect_opens_nothing_new`, `master::a_stop_without_a_password_ends_the_ssh_and_a_connection_it_made` |
+| openTarget: a tunnel step that fails after the stop keeps its SKIPPED line at the begin, and is late at a reconnect | part start |
+
+## test/ssh-password-routes.test.js
+
+| Case | Covered by |
+| --- | --- |
+| inventory: a service tunnel takes passwordEnv, its route keeps the name, and the host key rule holds there too | part inventory |
+| inventory: targets behind one first server must give the same passwordEnv; one that differs, or leaves it out, is refused | part inventory |
+| inventory: a port forward takes passwordEnv for a new server and in the tunnel of a new cluster; through a target, that of the target | part inventory |
+| credentialVariables: the names of the routes and of the tunnels of clusters; any object that validateInventory did not give throws | part inventory |
+| keptValues: the value of a variable for the passwordEnv of each route of a slot, or of each connection given | part start |
+| passwordWanted, clustersOf and firstServerLabel | part start |
+| openFirstServers gives masters the label of the first route to each server | part start |
+| refusedByServer, notNeeded and wayOutOf | login-texts.js, part trunk: `ksp-base` CASES.md |
+| savedPasswordLogin: a login that cannot be made, one that worked, one refused, one at a stop, one that never asked | `master::a_wrong_value_names_the_secret_and_marks_the_server`, `master::a_key_that_is_enough_leaves_the_value_unused`, `master::a_stop_after_the_value_was_given_marks_nothing_and_leaves_no_ssh`, `shared::a_right_password_is_remembered_at_the_begin_and_a_refused_one_says_its_way_out` |
+| lookedUpLogin: the memory first, then the value, then a stop, then the login with where the value came from | `shared::a_login_is_looked_up_after_the_memory_and_before_a_stop`, `shared::a_right_password_is_remembered_at_the_begin_and_a_refused_one_says_its_way_out` |
+| sharedMasters: a route with passwordEnv opens nothing without the passwords or the helper, nor at a reconnect without its lookup | `shared::a_route_with_a_saved_password_opens_nothing_without_the_helper_or_the_value` |
+| sharedMasters: through the fake ssh, a right value is remembered at the begin and not at a reconnect; a refused one says its way out | `shared::a_right_password_is_remembered_at_the_begin_and_a_refused_one_says_its_way_out` |
+| clusterForwards: the own tunnel of a cluster gets the login, a value that opened is remembered, a refused one says its way out | part kube |
+| openForwardProxy: an own tunnel with passwordEnv logs in through the helper and gives where the value came from | part kube |
+| the kubernetes kind: a reconnect without the value of a tunnel with an identityFile tries the key alone and says why | part kube |
+| sharedMasters: at a reconnect a route with an identityFile whose value is not found opens with the key alone, batch, or says why it failed | `shared::without_the_value_a_route_with_a_key_opens_with_the_key_alone` |
+| the kubernetes kind: at a start that could not ask, a tunnel with an identityFile whose value is not found opens with the key alone, batch | part kube |
+| sharedMasters: at a start that could not ask, a route with an identityFile whose value is not found opens with the key alone, batch, or says why it failed; one that asked is skipped | `shared::without_the_value_a_route_with_a_key_opens_with_the_key_alone` |
+| openForwardProxy: at a start that could not ask, an own tunnel with an identityFile whose value is not found tries the key alone in batch; one that asked fails | part kube |
+| openForwardProxy: at a reconnect an own tunnel with an identityFile whose value is not found tries the key alone; without one it fails | part kube |
+
+## test/private-files-errors.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a shared connection with a key from a source opens nothing without a lookup, or when the lookup fails | `shared::a_key_from_a_source_opens_nothing_without_its_value`, `shared::a_key_from_a_source_is_written_for_each_open_and_goes_with_the_connection` |
+| the proxy of the forwards with a kubeconfig from a source does not start without its private files | part kube |
+| an open again of the forwards without a lookup gives the proxy none | part kube |
+| a kafka client file from a source: an empty value is refused | the kind kafka: another part |
+| the password values of a kafka client file are hidden whatever its source | the kind kafka: another part |
+| a kafka open that cannot write its private file gives that error | the kind kafka: another part |
+| an ssh open without private files gives its problem with the path as written | `open::a_target_that_is_not_whole_starts_nothing`, `open::a_key_from_a_source_is_placed_for_the_ssh_that_logs_in`; the text of an empty value: part secrets |
+| a close during the lookup of a key opens nothing | `shared::a_close_during_the_lookup_of_a_key_opens_nothing` |
+| an ssh target with an empty key from a source does not open | `open::a_target_that_is_not_whole_starts_nothing`, `open::a_key_from_a_source_is_placed_for_the_ssh_that_logs_in`; the text of an empty value: part secrets |
+| the password values of a .properties file are read as Java reads them | the kind kafka: another part |
+| a .properties file that ends in a continued line | the kind kafka: another part |
+
+## test/tunnel-run-open.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the stand-in runs kind meets the contract | the stand-in kind of the JavaScript |
+| a runs kind: the tunnel is { run }, the trial runs through it, and its result has no reason | part start; the runs themselves: `tests/shared.rs` |
+| close stops every run that is still going, and waits until each ssh is gone | part start; the runs themselves: `tests/shared.rs` |
+| a trial whose ssh fails on the route is a failure of the route, with the text of ssh on one line | part start; the runs themselves: `tests/shared.rs` |
+| a trial whose run could not start is a failure of the route, with the fixed text | part start; the runs themselves: `tests/shared.rs` |
+| a route whose jump uses -J or ProxyJump skips a runs target with the fixed text, and runs nothing | part start; the runs themselves: `tests/shared.rs` |
+| a run whose working folder cannot be made rejects: in the trial the check failed, after it the kind gets the error | part start; the runs themselves: `tests/shared.rs` |
+| a trial that fails on a route that works gives the reason of the kind as it is | part start; the runs themselves: `tests/shared.rs` |
+| the trial of a runs kind has a step for the first server and each jump, and one more; the run is stopped at the end | part start; the runs themselves: `tests/shared.rs` |
+| a first server that failed skips a runs target with the text of ssh and its name, and runs nothing | part start; the runs themselves: `tests/shared.rs` |
+| a stop during the trial stops its run and gives late | part start; the runs themselves: `tests/shared.rs` |
+| openTarget of a runs kind: OPENING names the route, no WARN about a certificate, open and the entry get the tunnel | part start; the runs themselves: `tests/shared.rs` |
+
+## test/tunnel-run-start.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the stand-in runs kind meets the contract | parts start and inventory |
+| a kind with tunnelRuns takes a route: the target is the same as without it, and the route is kept beside it | parts start and inventory |
+| start opens runs targets through their routes, a call runs the client on the server, and Ctrl-C closes all | parts start and inventory |
+| nothing of the route reaches the agent: session files, list_targets, answers, refusals, call entries | parts start and inventory |
+| a trial that fails skips the target and its open never runs: the first server, the route, the client | parts start and inventory |
+| a dead shared connection makes a runs target DOWN, and a call on it is refused with the fixed text | parts start and inventory |
+| doctor opens a runs target as start does, checks it through a run, and names the layer that failed | parts start and inventory |
+
+## test/tunnel-start.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the log reader gives nothing for a log that is made but still empty | part start |
+| start opens the first servers one at a time, then each target: tunnelTo, the trial, open; Ctrl-C closes in reverse | part start |
+| a first server that fails skips every target behind it with the text of ssh; the others open | part start |
+| a trial that fails skips the target and its open never runs: the route, then the service | part start |
+| a tunnelled target whose TLS check fails is SKIPPED with the reason and the way out of an untunnelled one | part start |
+| a stop during the first-server phase closes what opened and opens no target | part start |
+| a stop during the trial closes the listener and the stream, and open never runs | part start |
+| a stop during open: a kind with close is closed again, a kind without one is closed by the core | part start |
+| a dead shared connection makes its targets DOWN, a call on one fails cleanly, and they stay DOWN | part start |
+| a shared connection whose check fails once comes back: DOWN, then UP, and a call works again | part start |
+| nothing of the route or the port reaches the agent: session files, list_targets, answers, refusals, call entries | part start |
+| --all-projects: a project left out after its shared connection opened leaves no process and no file${stop ? ', also when Ctrl-C comes meanwhile' : ''} | part start |
+| a socket path of a first server that is too long stops start before anything opens | part start |
+| doctor of one project while a session of another project uses the same first server | part start |
+| doctor names the layer that failed: the first server, the route, the service | part start |
+| doctor: a stop during the first-server phase, and a socket path that is too long | part start |
+| doctor checks the socket path that start will use for a first server | part start |
+| doctor says each socket path message once for an ssh target and a tunnelled target | part start |
+| identityFile and options: the shared connection opens with them, a missing key skips the targets behind it, nothing reaches the agent | part start |
+
+## test/tunnel-inventory.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the stand-in kind meets the contract | part inventory |
+| a kind with tunnelTo: tunnel is taken off before validate and kept beside the target | part inventory |
+| a route without jumps, a route with spaces in a jump, and a route with maxOutputKiB | part inventory |
+| a route cannot be changed after it was validated | part inventory |
+| tunnelRoute refuses an object that validateInventory did not give, a copy of one included | part inventory |
+| every refusal of a route on a kind with tunnelTo, with its exact text | part inventory |
+| tunnelProblem: a text it gives is an inventory error for that target | part inventory |
+| a kind with tunnelTo and no tunnelProblem takes a route | part inventory |
+| the other checks come in their order: maxOutputKiB, then the route, then the kind, then tunnelProblem | part inventory |
+| a brokered kind without tunnelTo: tunnel is refused, for every such kind of this step | part inventory |
+| http, elasticsearch and rabbitmq take a route: the target is the same as without it, and the route is beside it | part inventory |
+| ssh and local refuse tunnel as an unknown key, as before; kubernetes keeps its own tunnel | part inventory |
+| no copy, text or listing of the inventory or of its targets holds the route | part inventory |
+| a session of a target with a route: session.json, AGENT.md, list_targets and the session files hold none of it | part inventory |
+| a service tunnel jump with a hop that starts with "-" is refused with the full text the owner sees | part inventory |
+
+## test/reconnect-tunnel.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the log reader gives nothing for a log that is made but still empty | part start; the connections themselves: `tests/shared.rs` |
+| the shared connection is opened again only when it is down | part start; the connections themselves: `tests/shared.rs` |
+| two reconnects at the same time while the shared connection is down open one new connection | part start; the connections themselves: `tests/shared.rs` |
+| a first server that failed at start: a reconnect opens it once it lets ksproxy in, and the other target stays skipped until its own reconnect | part start; the connections themselves: `tests/shared.rs` |
+| a reconnect during a stop opens no shared connection, also when it outlives the wait of the stop, and nothing is left | part start; the connections themselves: `tests/shared.rs` |
+| a stop during the reconnect of an ssh target ends its ssh at once, and nothing is left | part start; the connections themselves: `tests/shared.rs` |
+| a stop during the -M of a shared connection that a reconnect opens ends that ssh at once, and nothing is left | part start; the connections themselves: `tests/shared.rs` |
+| a stop while a reconnect waits in its tunnel step for the -M that another reconnect started: no line of it after CLOSING | part start; the connections themselves: `tests/shared.rs` |
+| at the begin of start, a stop during the -M of ${what} waits for that ssh, as before | part start; the connections themselves: `tests/shared.rs` |
+| a stop during the route step of a reconnect: the target is not opened, and no line or audit entry of it comes after CLOSING | part start; the connections themselves: `tests/shared.rs` |
+| the -M of a reconnect of ${what} cannot ask a question, and the -M at the begin of start is as before | part start; the connections themselves: `tests/shared.rs` |
+| options cannot switch BatchMode off: the setting is refused in the inventory | part start; the connections themselves: `tests/shared.rs` |
+
+## test/ssh-password-start.test.js
+
+| Case | Covered by |
+| --- | --- |
+| start: a password from the variable logs in without a question, and nowhere else is it | part start |
+| start: the session, the agent file and list_targets hold nothing of the password | part start |
+| start: a typed password is asked once, hidden, and remembered after the target opened | part start |
+| start: a wrong typed password skips the target with a way out, and is not remembered | part start |
+| start: a wrong password from the variable says to change the variable | part start |
+| start: the second target to the same server is not tried after a refused password, another server is | part start |
+| start: ssh older than 8.4 skips the target before any question, and is looked at once | part start |
+| start: ssh 8.4 and newer, and an unreadable version, open the target; no ssh -V without the field | part start |
+| start: a value that is not one line of at most 1023 bytes is refused before ssh starts | part start |
+| start: with a key that was enough, the typed value is not used, not remembered, and a WARN says so | part start |
+| start: with an identityFile and no value, and no terminal to ask in, the key alone opens the target, in batch, with no helper | part start |
+| start: with an identityFile and no value, and no terminal, a key that is refused fails with the target, the variable and no value | part start |
+| start: with a terminal that can ask, an identityFile and no value still ask; Enter skips the target as before | part start |
+| start: without an identityFile and no value, and no terminal, the target is skipped and no ssh starts | part start |
+| doctor: with an identityFile and no value, the key alone is tried in batch: OK when it works, FAIL with the variable when it is refused | part start |
+| start: no short-secret warning for a password that ssh alone gets | part start |
+| start: another question of ssh goes to the terminal, hidden, and is never remembered | part start |
+| start: an Enter alone at a question that is not a password question is an answer, an empty line | part start |
+| start: a question of ssh without a terminal ends the login with a text | part start |
+| start: a stop during the login ends the ssh and says nothing of the value | part start |
+| start: an entry without the field opens as before: no helper, no ssh -V, the same words | part start |
+| doctor: a password from the variable is used once and the check says OK; no value says it is not set | part start |
+| doctor: a refused password shows the way out, and a later target to that server is not tried | part start |
+| doctor: ssh older than 8.4 fails the target with the reason | part start |
+| wayOutOf: one line by where the value came from, never a value | part start |
+| readSecrets passes on where each value came from | part start |
+| sshTooOld: below 8.4 only; nothing readable, or no program, counts as new enough | part start |
+| loginMemory: a server is skipped after a login that failed with the value, never after one that worked | part start |
+| openAskpass: null without a target with the field, else one server per project that close removes | part start |
+| openTarget: a reconnect is never skipped by the memory of the logins; a login that gave its value says its way out | part start |
+| openTarget: at a reconnect an ssh older than 8.4 still skips the target before any lookup | part start |
+| openTarget: a secret that may be missing reaches open as missingSecrets at a reconnect, and at a start only when it could not be asked | part start |
+| readSecrets: at a reconnect only a name of optionalAtReconnect may be missing, with its error kept | part start |
+| loginMemory: at a reconnect only an ssh older than 8.4 is a problem, never an earlier login that failed | part start |
+| openTarget: the memory of the ssh logins never skips a kind without passwordWay, whatever its passwordEnv | part start |
+| start: a question that was not answered after the value was given has no way out line and marks no server | part start |
+| start: a helper that cannot start ends the run with an error; one that arrives after the stop is closed | part start |
+| doctor: a helper that cannot start is a FAIL line of that project, not the end of the run | part start |
+
+## test/ssh-password-reconnect.test.js
+
+| Case | Covered by |
+| --- | --- |
+| reconnect: the saved value opens the server again through the helper, looked up again, without BatchMode=yes | part start |
+| reconnect: a changed password ends with after it got NAME and the way out; the next reconnect may try again | part start |
+| reconnect: a one-time code, or a host key, ends the login with its text and the terminal is never asked | part start |
+| reconnect: a stop during the login leaves no ssh behind | part start |
+| reconnect: an entry without the field opens as before: BatchMode=yes, no helper | part start |
+| reconnect: with an identityFile and no value, the key alone opens as before; a key that fails says why | part start |
+| reconnect: without an identityFile a missing value skips the target, and no ssh starts | part start |
+| reconnect: an ssh older than 8.4 skips the target, as at start | part start |
+
+## test/ssh-password-tunnels.test.js
+
+| Case | Covered by |
+| --- | --- |
+| start: two targets behind one first server with passwordEnv: one question, one login, the value remembered once | part start |
+| start: a target behind a first server whose value is missing is skipped with the reason, and nothing logs in | part start |
+| start: the first server of a service tunnel with an identityFile and no value, and no terminal, is tried with the key alone | part start |
+| start: the first server of a service tunnel whose key is refused says the key alone was tried and the variable | part start |
+| start: the first server of a service tunnel without an identityFile and no value is skipped, and a terminal that can ask still asks | part start |
+| start: the tunnel of a cluster with an identityFile and no value, and no terminal, opens with the key alone; a refused key says why | part start |
+| start: a port forward through a new server with an identityFile and no value, and no terminal, opens with the key alone | part start |
+| ksproxy portforward: a new server with an identityFile and no value opens with the key alone, never asks, and a refused key says why | part start |
+| doctor: a target behind a first server with an identityFile and no value is checked with the key alone; a refused key says why | part start |
+| start: a wrong value goes to one server once, whether an ssh target, the tunnel of a cluster or a service tunnel uses it | part start |
+| start: another account on the same host is another server: each is tried once with the value | part start |
+| start: a right value logs in to each of the three, and never reaches kubectl | part start |
+| start: a tunnel port of a cluster that something holds is said before any ssh, with the text of ksproxy portforward | part start |
+| start: a key that was enough for the first server: the value is said not needed and not remembered | part start |
+| start and reconnect: the tunnel of a cluster that never asked for the value opens with a note; a reconnect logs in again | part start |
+| reconnect: a shared connection that answers is kept without a lookup; one that is gone is opened with the value looked up again | part start |
+| start and reconnect: a port forward through a new server with passwordEnv opens with the value, and a reconnect looks it up again | part start |
+| doctor: a target behind a first server with passwordEnv is checked with the value and nothing is saved; a wrong one says its way out | part start |
+| ksproxy portforward: a new server with passwordEnv logs in with the value of the variable, and the variable reaches no program | part start |
+| ksproxy portforward: a value that is not found is the reason, never a question; a helper that cannot start ends the run | part start |
+| without the helper a route with passwordEnv opens nothing: start, doctor and ksproxy portforward say it was not looked up | part start |
+
+## test/ssh-init-start.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a reviewed call sends the first entry on the command line and the reviewed command on standard input | part start |
+| start: a target with init opens after its check, a failed check skips its target and closes its connection, and a call goes through init | part start |
+| a reconnect runs the check again: ok gives UP, a failure SKIPPED with the reason | part start |
+| doctor runs the check of init when it opens a target: FAIL with the reason, OK when it passes | part start |
+| the text of the server in a failed check is cleaned in the SKIPPED line of start | part start |
+| the text of the server in a failed check is cleaned in the FAIL line of doctor | part start |
+| the text of the server in a failed check is cleaned in the lines of a reconnect | part start |
+| a stop of start while the check of init waits ends start at once and closes the connection | part start |
+| a stop of doctor while the check of init waits ends doctor at once and closes the connection | part start |
+| a failed check closes the connection by its pid when the exit request does not end it | part start |
+
+## test/identity-file-start.test.js
+
+| Case | Covered by |
+| --- | --- |
+| start: an ssh target opens with the key and the settings, a missing key skips its target, nothing reaches the agent | part start |
+| start: a Kubernetes tunnel opens with the key and the settings, a missing key skips its cluster | part start |
+| doctor: the target with a missing key is SKIPPED, then FAIL with the reason, and the others are checked | part start |
+
+## test/identity-file-protect.test.js
+
+| Case | Covered by |
+| --- | --- |
+| secretFiles of the ssh and Kubernetes kinds give the key files; routeKeyFiles gives those of the service tunnels | parts start and inventory, and the kind local |
+| knownHostsFiles: the absolute UserKnownHostsFile of options, ~/ expanded, never one with % or a relative one | parts start and inventory, and the kind local |
+| the UserKnownHostsFile of options is kept from local targets in the four places | parts start and inventory, and the kind local |
+| UserKnownHostsFile=/dev/null breaks nothing: the ssh target and a local target both open | parts start and inventory, and the kind local |
+| otherSecretFiles takes identityFile of ssh entries and tunnel.identityFile of every kind in the other files | parts start and inventory, and the kind local |
+| ksproxy check refuses a local folder that holds the key of an ssh target, a Kubernetes tunnel, a service tunnel, or another file | parts start and inventory, and the kind local |
+| start skips and doctor fails a local target whose folder holds the key, with the text of a kubeconfig | parts start and inventory, and the kind local |
+
+## test/jumps-cli.test.js
+
+| Case | Covered by |
+| --- | --- |
+| check allows a command that matches a rule and shows what would be sent | part commands |
+| check on a target without jumps prints only the rule | part commands |
+| check refuses a command that matches no rule | part commands |
+| check refuses a word that starts with "=" | part commands |
+
+## test/jumps-start.test.js
+
+| Case | Covered by |
+| --- | --- |
+| jumps are recorded, shown as a count in the opening line and kept out of AGENT.md | part start |
+| agentMdText adds the line only for a target that has jumps | part start |
 
 ## test/kinds-contract.test.js
 

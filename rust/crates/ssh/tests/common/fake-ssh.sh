@@ -13,6 +13,10 @@
 #   NOSTAY    a -M makes no socket; DROP: it removes it again after 900 ms and ends with 255; BEFORE: seconds before it
 #   HANG      -O exit never ends; EXITWAIT: a file, -O exit waits while it is there
 #   CHECKING  a file that -O check makes; it then takes 0.6 s
+#   FAILING   a file: a -M fails while it is there; MASTERWAIT: a file, a -M waits while it is there
+#   HELD      a file: -O check writes `held` into it and waits while it is there; CHECKONCE: a file, the check that finds
+#             it removes it and fails
+#   STREAM    the script of a stream (-W) and of a run in place of this; PORT: where the relay of it connects to
 #   REPLY     the script that the check of init runs in place of its shell; SHELL: init and calls run in /bin/sh
 say() { printf '%s\n' "$1" >&2; }
 [ -z "$KSPROXY_FAKE_LOG" ] || { printf '%s|' "$@"; echo; } >> "$KSPROXY_FAKE_LOG"
@@ -59,6 +63,9 @@ elif [ -n "$master" ]; then
   [ -z "$KSPROXY_FAKE_ENV" ] || env > "$KSPROXY_FAKE_ENV"
   [ -z "$KSPROXY_FAKE_SAY" ] || printf '%b' "$KSPROXY_FAKE_SAY" >&2
   [ "$KSPROXY_FAKE_FAIL" = "$last" ] && exit 255
+  [ -e "$KSPROXY_FAKE_FAILING" ] && exit 255
+  [ ! -e "$KSPROXY_FAKE_MASTERWAIT" ] || waits
+  while [ -e "$KSPROXY_FAKE_MASTERWAIT" ]; do sleep 0.02; done
   logged= password=
   for step in $(cat "${0%/*}/ask" 2>/dev/null); do
     case "$step" in
@@ -97,6 +104,17 @@ Are you sure you want to continue connecting (yes/no/[fingerprint])? "
   exit 0
 elif [ "$op" = check ]; then
   [ -z "$KSPROXY_FAKE_CHECKING" ] || { : > "$KSPROXY_FAKE_CHECKING"; sleep 0.6; }
+  if [ -e "$KSPROXY_FAKE_CHECKONCE" ]; then
+    rm -f "$KSPROXY_FAKE_CHECKONCE"
+    exit 255
+  fi
+  if [ -e "$KSPROXY_FAKE_HELD" ]; then
+    there=
+    [ -e "$socket" ] && there=1
+    [ "$(cat "$KSPROXY_FAKE_HELD")" = hold ] && printf held > "$KSPROXY_FAKE_HELD" &&
+      while [ -e "$KSPROXY_FAKE_HELD" ]; do sleep 0.02; done
+    [ -n "$there" ] || exit 255
+  fi
   [ -e "$socket" ] || exit 255
   pid=$(cat "$socket")
   [ -z "$pid" ] || printf 'Master running (pid=%s)\r\n' "$pid" >&2
@@ -106,6 +124,11 @@ elif [ "$op" = exit ]; then
   [ -s "$socket" ] && kill "$(cat "$socket")" 2>/dev/null
   rm -f "$socket"
   exit 0
+elif [ -n "$KSPROXY_FAKE_STREAM" ]; then
+  waits
+  [ -e "$socket" ] || { say "Control socket connect($socket): No such file or directory"; exit 255; }
+  eval "$KSPROXY_FAKE_STREAM"
+  exit
 elif [ -n "$KSPROXY_FAKE_SHELL" ]; then
   exec /bin/sh -c "$last"
 elif [ "$1 $2" = '-F /dev/null' ]; then

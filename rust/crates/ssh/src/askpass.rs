@@ -8,7 +8,7 @@ use ksp_base::js::{self, system_error};
 use ksp_base::login_texts::{CANNOT_SHOW, HELPER_NO_ANSWER, NO_TERMINAL, NOT_ANSWERED, RECONNECT_CANNOT, refused_text};
 use ksp_base::self_part::{PART_VARIABLE, Part};
 use ksp_base::text::sanitize_for_terminal;
-use ksp_base::traits::{AskLogin, AskResult, Boxed, Stop};
+use ksp_base::traits::{AskLogin, AskResult, Boxed, OwnerTerminal, Stop, Typed};
 use ksp_base::{Env, Object, paths};
 use serde_json::json;
 use std::collections::HashMap;
@@ -150,20 +150,6 @@ pub enum Answered {
 /// Who answers the questions of ssh but the one for the saved password.
 pub trait Questions: Send + Sync {
     fn ask<'a>(&'a self, question: Question<'a>) -> Boxed<'a, Answered>;
-}
-
-/// What was typed at a question of the terminal. It has no `Debug`.
-pub enum Typed {
-    Text(String),
-    Cancelled,
-    TooLong,
-}
-
-/// The terminal of the owner, as far as a question of ssh needs it (`terminal` of src/terminal.js).
-pub trait OwnerTerminal: Send + Sync {
-    fn can_ask(&self) -> bool;
-    /// `terminal.exclusive(() => terminal.ask(prompt, { stop }))`: a hidden question, one at a time.
-    fn ask_alone<'a>(&'a self, prompt: &'a str, stop: Stop) -> Boxed<'a, Typed>;
 }
 
 /// The questions in the owner's terminal (`terminalQuestion`); None is a start without one.
@@ -401,7 +387,7 @@ fn remove(file: &str) {
 }
 
 /// The words of Node for a socket that cannot be made; it takes a missing folder for one that may not be used.
-fn listen_error(error: io::Error, socket: &str) -> String {
+pub(crate) fn listen_error(error: io::Error, socket: &str) -> String {
     let missing = error.raw_os_error() == Some(libc::ENOENT);
     let error = if missing {
         io::Error::from_raw_os_error(libc::EACCES)

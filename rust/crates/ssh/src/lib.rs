@@ -6,9 +6,12 @@ pub mod connection_words;
 mod error_lines;
 pub mod init;
 mod kind;
+pub mod listener;
 pub mod master;
-mod password_login;
+pub mod password_login;
+pub mod shared;
 pub mod ssh_askpass;
+pub mod stream;
 pub mod tunnel;
 mod warnings;
 

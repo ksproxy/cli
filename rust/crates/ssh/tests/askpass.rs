@@ -1,12 +1,13 @@
 //! src/kinds/ssh/askpass.js: the recorded answers, the cases of test/ssh-askpass-server.test.js and random questions.
 
 use ksp_base::login_texts::{CANNOT_SHOW, HELPER_NO_ANSWER, NO_TERMINAL, NOT_ANSWERED, RECONNECT_CANNOT};
-use ksp_base::traits::{AskLogin, Boxed, Stop};
+use ksp_base::opening_line::Exclusive;
+use ksp_base::stand_ins::StandInTerminal;
+use ksp_base::traits::{AskLogin, Boxed, OwnerTerminal, Stop, Turn, Typed};
 use ksp_base::{Env, answers, exec, js, paths};
 use ksp_ssh::askpass::{
-    ASK_PROGRAM_NAME, Answered, AskpassServer, Decision, MAX_ASK_CONNECTIONS, OwnerTerminal, Question, Questions,
-    ServerOptions, TerminalQuestions, Typed, decide, is_password_question, program_text, question_text, shell_quote,
-    ssh_password_problem,
+    ASK_PROGRAM_NAME, Answered, AskpassServer, Decision, MAX_ASK_CONNECTIONS, Question, Questions, ServerOptions,
+    TerminalQuestions, decide, is_password_question, program_text, question_text, shell_quote, ssh_password_problem,
 };
 use ksp_ssh::ssh_askpass::MAX_ASK_LINE_BYTES;
 use serde_json::{Value, json};
@@ -739,43 +740,46 @@ async fn the_program_file_gives_the_part_the_words_and_the_exit_code() {
     assert_eq!(run(&file, &[], &env, |_| {}).await.code, Some(3));
 }
 
-/// A terminal that keeps what it showed and gives what was typed.
-struct FakeTerminal {
-    typed: Mutex<Vec<Typed>>,
-    shown: Mutex<Vec<String>>,
-}
+/// A terminal that is none: it can ask nothing.
+struct NoTerminal(StandInTerminal);
 
-impl FakeTerminal {
-    fn new(typed: Vec<Typed>) -> Arc<Self> {
-        Arc::new(FakeTerminal {
-            typed: Mutex::new(typed),
-            shown: Mutex::default(),
-        })
+impl Exclusive for NoTerminal {
+    fn run<'a>(&'a self, work: Box<dyn FnOnce(bool) + Send + 'a>) -> Boxed<'a, ()> {
+        self.0.run(work)
     }
 }
 
-impl OwnerTerminal for FakeTerminal {
+impl OwnerTerminal for NoTerminal {
     fn can_ask(&self) -> bool {
-        !self.typed.lock().expect("the keys").is_empty()
+        false
     }
-
-    fn ask_alone<'a>(&'a self, prompt: &'a str, stop: Stop) -> Boxed<'a, Typed> {
-        Box::pin(async move {
-            assert!(!is_aborted(&stop));
-            self.shown.lock().expect("the lines").push(prompt.into());
-            self.typed.lock().expect("the keys").remove(0)
-        })
+    fn exclusive(&self, _: bool) -> Boxed<'_, Box<dyn Turn + '_>> {
+        panic!("asked")
+    }
+    fn note(&self, _: &str) {}
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        _: Option<Stop>,
+        _: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()> {
+        work
+    }
+    fn lend_input(&self, _: Arc<dyn Fn() + Send + Sync>, _: Arc<dyn Fn() + Send + Sync>) {}
+    fn stop(&self) {}
+    fn stopped(&self) -> bool {
+        false
     }
 }
 
 #[tokio::test]
 async fn a_question_in_the_terminal_gives_what_was_typed() {
-    let terminal = FakeTerminal::new(vec![
+    let terminal = Arc::new(StandInTerminal::new([
         Typed::Text("yes".into()),
         Typed::Text("jump-secret".into()),
         Typed::Cancelled,
         Typed::TooLong,
-    ]);
+    ]));
     let questions = TerminalQuestions(Some(terminal.clone()));
     let ask = |text: &'static str, jump| {
         let (_send, stop) = watch::channel(false);
@@ -790,17 +794,26 @@ async fn a_question_in_the_terminal_gives_what_was_typed() {
     assert!(matches!(ask(Q_JUMP, true).await, Answered::Text(text) if text == "jump-secret"));
     assert!(matches!(ask(Q_JUMP, true).await, Answered::Nothing));
     assert!(matches!(ask(Q_JUMP, true).await, Answered::Nothing));
-    // No key is left: a terminal that cannot ask.
-    assert!(matches!(ask(Q_JUMP, true).await, Answered::Failed(why) if why == NO_TERMINAL));
-    let shown = terminal.shown.lock().expect("the lines");
+    let shown = terminal.said();
     assert_eq!(shown[0], question_text("web1", Q_HOST_KEY, false));
     assert_eq!(shown[1], question_text("web1", Q_JUMP, true));
+    let none = TerminalQuestions(Some(Arc::new(NoTerminal(StandInTerminal::default()))));
+    let question = Question {
+        text: Q_JUMP,
+        target: "web1",
+        jump: true,
+        stop: watch::channel(false).1,
+    };
+    assert!(matches!(none.ask(question).await, Answered::Failed(why) if why == NO_TERMINAL));
 }
 
 #[tokio::test]
 async fn a_login_with_the_terminal() {
     let w = World::new();
-    let terminal = FakeTerminal::new(vec![Typed::Text("yes".into()), Typed::Text(String::new())]);
+    let terminal = Arc::new(StandInTerminal::new([
+        Typed::Text("yes".into()),
+        Typed::Text(String::new()),
+    ]));
     let login = w.login(Some(Arc::new(TerminalQuestions(Some(terminal.clone())))));
     login.started(10);
     let ask = |pid, prompt| raw(socket(&*login), asks(&*login, pid, prompt).leak());
@@ -808,14 +821,7 @@ async fn a_login_with_the_terminal() {
     assert_eq!(ask(10, Q_PASSWORD).await, answer_line(VALUE));
     assert_eq!(ask(11, Q_JUMP).await, "");
     assert_eq!(result(&*login), (true, true, why(NOT_ANSWERED)));
-    assert!(
-        terminal
-            .shown
-            .lock()
-            .expect("the lines")
-            .iter()
-            .all(|line| !line.contains(VALUE))
-    );
+    assert!(terminal.said().iter().all(|line| !line.contains(VALUE)));
 
     let none = w.login(Some(Arc::new(TerminalQuestions(None))));
     none.started(10);

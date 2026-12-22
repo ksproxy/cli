@@ -7,7 +7,7 @@ use ksp_ssh::{init, master, tunnel};
 use serde_json::{Value, json};
 
 mod common;
-use common::{call, env, node_ran_out_of_time, text, texts};
+use common::{call, env, node_ran_out_of_time, run_words, stream_words, text, texts};
 
 #[test]
 fn decide_answers_as_node() {
@@ -138,6 +138,27 @@ fn the_words_of_master_answer_as_node() {
 fn the_words_of_tunnel_answer_as_node() {
     answers::check("kinds.engines.tunnel", "isolationArgs", |a| {
         Ok(json!(tunnel::isolation_args(text(&a[0]))))
+    });
+    // The short text of a reader is dropped here, as no caller shows it.
+    let thrown = |a: &Value, message: String| {
+        let jumps = texts(&a["jumps"]);
+        let mut errors = jumps
+            .iter()
+            .filter_map(|jump| allowlist::tokenize_ssh_command(jump).err());
+        let short = errors.find(|error| error.message == message).map(|error| error.short);
+        Thrown { message, short }
+    };
+    answers::check("kinds.engines.tunnel", "streamArgs", |a| {
+        stream_words(&a[0]).map_err(|message| thrown(&a[0], message))
+    });
+    answers::check("kinds.engines.tunnel", "runArgs", |a| {
+        run_words(&a[0]).map_err(|message| thrown(&a[0], message))
+    });
+    answers::check("kinds.engines.tunnel", "quieted", |a| {
+        Ok(json!(tunnel::quieted(texts(&a[0]))?))
+    });
+    answers::check("kinds.engines.tunnel", "notLookedUp", |a| {
+        Ok(tunnel::not_looked_up(text(&a[0])).into())
     });
 }
 

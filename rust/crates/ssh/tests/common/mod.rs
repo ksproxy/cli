@@ -5,7 +5,7 @@
 use ksp_base::allowlist::Decision;
 use ksp_base::traits::{CommandCtx, Decided, Kind, Opened, RecordCtx, ValidateCtx};
 use ksp_base::{Env, Object, answers, js};
-use ksp_ssh::SshKind;
+use ksp_ssh::{SshKind, tunnel};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs;
@@ -202,6 +202,25 @@ pub fn call(function: &str, a: &[Value]) -> Result<Value, String> {
         "agentSection" => SshKind.agent_section(&target).into(),
         other => panic!("no such call: {other}"),
     })
+}
+
+/// `streamArgs` with the arguments of the JavaScript.
+pub fn stream_words(a: &Value) -> Result<Value, String> {
+    let jumps = tunnel::jumps_of(&a["jumps"])?;
+    Ok(json!(tunnel::stream_args(text(&a["socket"]), &jumps, text(&a["to"]))?))
+}
+
+/// `runArgs` with the arguments of the JavaScript. The type of the words rules out what is no list of texts: a list that
+/// is none has no words here, and a word that is no text is an empty one.
+pub fn run_words(a: &Value) -> Result<Value, String> {
+    let jumps = tunnel::jumps_of(&a["jumps"])?;
+    let words: Vec<String> = a["words"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|word| text(word).to_owned())
+        .collect();
+    Ok(json!(tunnel::run_args(text(&a["socket"]), &jumps, &words)?))
 }
 
 /// The lines of a file of JSON lines, packed or not.
