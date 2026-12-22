@@ -17,7 +17,14 @@ Asked: step 0c of the plan to move ksproxy to Rust. Done on 2026-12-22 with Rust
 | CA list, files of a listener, decoders | container and GitHub | `node more.mjs target/release/tls` |
 | TLS to the servers of `e2e/` | GitHub, images of `scripts/e2e.sh` | `./servers.sh target/release/tls` |
 
-RUNS
+Runs on GitHub (workflow `rust-lock`):
+
+| Run | Commit | What it gave |
+| --- | --- | --- |
+| 51079874947 | `141b82f` | The lock: Linux, Docker and **macOS** passed |
+| 51081060701 | `9436c40` | The lock on Linux with the run without a lock, and the made-up TLS servers: passed. The `e2e` servers did not start (a mistake in `servers.sh`, fixed). No Apple silicon machine was free |
+| 51084567498 | `01b8579` | All Linux jobs passed, with the `e2e` servers |
+| 51085545895 | `566b278` | The same. Again no Apple silicon machine was free, so the run is marked as failed |
 
 ## Part 1: the lock
 
@@ -42,7 +49,7 @@ It listens first, then locks itself, then reads. The lock holds for the whole pr
 
 ### Tries from inside the locked program
 
-"Yes" means that it could be done. A run without the lock showed that each forbidden try works there, on Linux. (The macOS run without the lock: see "Not checked".)
+"Yes" means that it could be done. A run without the lock showed that each forbidden try works there, on Linux. On macOS that run is missing.
 
 | Try | Node | Rust, Linux | Rust, macOS 15 | Rust is |
 | --- | --- | --- | --- | --- |
@@ -108,7 +115,7 @@ PostgreSQL and MariaDB (TLS after a first plain message, through `psql` and `mar
 | Static Linux (musl) | built here with plain `gcc` | **needs `musl-gcc`**, which `ubuntu-24.04` on GitHub does not have; plain `gcc` fails |
 | Size of the trial program; first build here | 2.5 MB; 20 s | 4.6 MB; 32 s |
 
-Proposal: `aws-lc-rs`. `ring` is the way back if the musl build makes trouble. Built: Linux x64 (both), static Linux x64 (`ring`). MACBUILD
+Proposal: `aws-lc-rs`. `ring` is the way back if the musl build makes trouble. Built: Linux x64 (both), static Linux x64 (`ring`).
 
 ### Where rustls differs from Node 26.15.1
 
@@ -182,6 +189,7 @@ Compared with the decoders of `src/kinds/engines/http.js`, together with `flate2
 
 ## Not checked
 
+- On macOS, what was added after the first run: the tries without the lock, a direct `exec`, the control sockets of projects (`p/`) in the profile, and the build of the TLS client. GitHub had no Apple silicon machine for it, twice. "Start a program" was refused there with "No such file or directory", which the lock may not be the reason for; starting a process (fork) was refused by the lock.
 - macOS 26 and 27, Intel Macs, WSL2, a real kernel older than 6.18, a kernel of 7.1 or later.
 - Linux on arm64: the locked page was built for it, not run.
 - `aws-lc-rs` in a static Linux program: no `musl-gcc` here or on the GitHub machine.
