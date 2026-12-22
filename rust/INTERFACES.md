@@ -54,7 +54,7 @@ A kind is a type that implements `traits::Kind`, one function for each field of 
 
 - **A crate** for a kind depends on `ksp-base` (`ksp-base = { path = "../base" }`, and the same with `features = ["answers"]` under `dev-dependencies`, which also gives `stand_ins`).
 - **In `validate`,** `place` is the text a message starts with (`echo "say"`); the entry has passed `checks::check_common`. An error is `checks::InventoryError(format!("{place}: ..."))`. The target it gives carries `kind`.
-- **`open`** is an async block in `Box::pin`. It tells the owner a thing with `(ctx.say)(text, false)`. `ssh` and `kubernetes` watch `ctx.stop` only at a reconnect, with a saved password or with the key alone: at the begin the terminal ends their ssh.
+- **`open`** is an async block in `Box::pin`. It tells the owner a thing with `(ctx.say)(text, false)`. Every kind gives `ctx.stop` to all that it waits for in `open`, and then returns, except `ssh` and `kubernetes`: at the begin the terminal ends their ssh, so their login watches it only at a reconnect, with a saved password or with the key alone. `ssh` always gives it to its check of `init`, `kubernetes` in the full screen to its proxy.
 - **Before `validate`** the core takes `maxOutputKiB` and `fileRoots` out of the entry and puts them on the target after it. `credentials` reach a kind as references in its old fields (`secret NAME`), which `secrets` must name.
 - **`decide`** answers `allowlist::Decision` in a `Decided` (`ruled.into()`), with what `command` or `perform` needs beside it; a reader of words that fails becomes `Decided::from(error)`. After a review the core takes `Decided::reviewed()`.
 - **Two ways of a call.** `ksproxy mcp` runs the one program of a call itself: the kind has `command` and `state`. Or the call runs inside `ksproxy start`: the kind says `brokered` and has `perform`, never both. `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `mcp` start programs and are brokered.
@@ -486,7 +486,8 @@ pub trait Kind: Send + Sync {
     fn brokered(&self) -> bool { ... }
 
     /// `target` is the record, not the inventory target; the address and the like are in `ctx.opened.target`. An error is
-    /// a text that the agent gets.
+    /// never shown: the agent and the log get the fixed text of a call that failed. What the agent may read goes into
+    /// `Performed.stderr`.
     fn perform<'a>(
         &'a self,
         target: &'a Object,
