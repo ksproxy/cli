@@ -35,3 +35,21 @@ Every call that the file makes of the reader is in `tests/data/connection-string
 | connection-string | the mongodb kind keeps uriPieces and passwordParts | a case of the data part, not of this module |
 
 Not in the cases: a string with half of a surrogate pair (rust/DIFFERENCES.md). `requireAuth`, `gssRequired` and `isCaFileOption` have no case in the JavaScript file: `require_auth_and_gss_required_read_their_option`.
+
+## local_folder (the folder functions of src/kinds/local/folder.js)
+
+The JavaScript cases that go through the local kind (`decide`, `callTool`, `scrubOutput`) belong to the parts that have those. Below are the cases of the folder functions.
+
+| JavaScript | Test | Rust (`local_folder::tests::`) |
+| --- | --- | --- |
+| local-paths (L1) | padded arguments, the 512 and 1000 byte limits, names too long, links, harmless spellings | `a_padded_argument_is_judged_by_what_it_opens`, `a_folder_that_is_too_broad_or_holds_ksproxys_files_is_refused` |
+| local-paths (L1) | a directory that cannot be searched | `a_folder_that_cannot_be_searched_cannot_be_examined` (not run as root) |
+| local, local-paths | isInside, realish | answers, `realish_follows_links_and_appends_what_does_not_exist`, `realish_is_none_for_every_error_but_a_missing_path` |
+| local-paths | cleanPath | `clean_path_drops_relative_entries_and_entries_inside_a_folder` |
+| local-paths (L3) | sessionProtected | `session_protected_lists_the_files_then_the_own_folders_once` |
+| local, local-paths (B1) | localFolderProblem, the Data spelling | `a_folder_that_is_too_broad_or_holds_ksproxys_files_is_refused`, `the_data_spelling_is_judged_like_the_plain_one_on_darwin` |
+| local-pseudo | every case | `a_link_into_proc_dev_or_sys_is_refused`; a `readlink` that throws has no test, since no file gives it |
+| protect-local | looksSecret | answers |
+| protect-local | protected and secret-looking paths, guardedPaths, review | `protected_and_secret_looking_paths_are_refused` |
+| (none) | writtenValues, writtenProblem | `a_written_word_is_checked_with_each_value_it_carries` |
+| local-paths (B2) | a decision checks each distinct argument once | not ported: a count of file calls; the same cache is there |
