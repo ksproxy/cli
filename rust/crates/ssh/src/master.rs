@@ -14,8 +14,9 @@ use ksp_base::{Env, js, paths};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
@@ -340,11 +341,7 @@ fn password_end(result: &AskResult, name: &str, ran: &Ran, open: bool) -> String
         return HELPER_NO_ANSWER.into();
     }
     let error = result.error.as_deref();
-    match ran.exit_code {
-        Some(code) => end_text(error, result.given, name, code),
-        // Node writes a missing code as null.
-        None => end_text(error, result.given, name, 0).replacen("with code 0", "with code null", 1),
-    }
+    end_text(error, result.given, name, ran.exit_code)
 }
 
 /// The ssh of an open is in no group of its own, so `exec::run` does not list it; it is listed while it runs, as it may
@@ -373,6 +370,29 @@ impl Drop for Running {
     fn drop(&mut self) {
         if let Some(noted) = self.0.take() {
             noted.forget();
+        }
+    }
+}
+
+/// Work that is done only when the open that holds it is dropped half way: Node runs each open to its end. It needs the
+/// runtime; what a runtime that is going leaves is ended with the list of this process.
+pub(crate) struct GivenUp(Option<Boxed<'static, ()>>);
+
+impl GivenUp {
+    pub(crate) fn then(work: impl Future<Output = ()> + Send + 'static) -> Self {
+        GivenUp(Some(Box::pin(work)))
+    }
+
+    /// The open came to its end.
+    pub(crate) fn never(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for GivenUp {
+    fn drop(&mut self) {
+        if let (Some(work), Ok(runtime)) = (self.0.take(), Handle::try_current()) {
+            runtime.spawn(work);
         }
     }
 }
@@ -426,12 +446,37 @@ pub(crate) async fn open_once(
             ));
         }
     }
-    let quiet = open.batch.then(|| no_question_env(env));
-    let ssh_env = login.map_or(quiet.as_ref().unwrap_or(env), AskLogin::env);
     // Under `start --interactive` the standard error of the ssh goes to a file that is read from now on, so that a line
     // that comes before a question of the ssh is shown before it.
     let error_file = format!("{socket}.err");
     let lines = error_lines::route().map(|route| ErrorLines::follow(&error_file, open, route));
+    let given_up = {
+        let (socket, host, env, lines) = (socket.to_owned(), host.to_owned(), env.clone(), lines.clone());
+        GivenUp::then(async move {
+            if let Some(lines) = lines {
+                lines.stop();
+            }
+            stopped_open(&socket, &host, &env, None).await;
+        })
+    };
+    let made = make_connection(open, login, ends, limit, env, lines).await;
+    given_up.never();
+    made
+}
+
+/// The ssh of an open, from its start to the check of what it made.
+async fn make_connection(
+    open: &MasterOpen<'_>,
+    login: Option<&dyn AskLogin>,
+    ends: Option<Stop>,
+    limit: Duration,
+    env: &Env,
+    lines: Option<Arc<ErrorLines>>,
+) -> Result<Option<i32>, String> {
+    let (socket, host, stop) = (open.socket, open.host, open.stop.as_ref());
+    let error_file = format!("{socket}.err");
+    let quiet = open.batch.then(|| no_question_env(env));
+    let ssh_env = login.map_or(quiet.as_ref().unwrap_or(env), AskLogin::env);
     let words = master_args(
         socket,
         host,

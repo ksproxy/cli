@@ -49,7 +49,7 @@ fn plain<'a>(socket: &'a str, host: &'a str) -> MasterOpen<'a> {
         stop: None,
         batch: false,
         login: None,
-        hide: &str::to_owned,
+        hide: Arc::new(str::to_owned),
     }
 }
 
@@ -208,10 +208,11 @@ async fn a_key_file_that_is_none_starts_nothing() {
     let with = |file: String| {
         let fake = &fake;
         async move {
-            let hide = |text: &str| text.replace(&fake.dir.path, "[dir]");
+            let dir = fake.dir.path.clone();
+            let hide = move |text: &str| text.replace(&dir, "[dir]");
             let words = MasterOpen {
                 identity_file: Some(&file),
-                hide: &hide,
+                hide: Arc::new(hide),
                 ..plain(socket, "h")
             };
             open(fake, words).await
@@ -425,7 +426,7 @@ async fn a_wrong_value_names_the_secret_and_marks_the_server() {
         .open(&fake, plain(&fake.socket, "web1"))
         .await
         .expect_err("no login");
-    assert_eq!(failed.error, after_it_got_text(255, NAME));
+    assert_eq!(failed.error, after_it_got_text(Some(255), NAME));
     assert_eq!(
         (failed.gave_secret, helper.told()),
         (why(NAME), vec!["failed web1".to_owned()])
@@ -780,6 +781,24 @@ async fn an_open_that_is_dropped_leaves_no_ssh() {
     assert!(opening.await.is_err());
     let pid: i32 = read(&fake.dir.at("pid")).trim_end_matches('\n').parse().expect("a pid");
     until("the end of the ssh", || signal(pid, 0).is_err()).await;
+}
+
+// The -M ended and its connection stays in the background: Node goes on to its check, here the open is dropped.
+#[tokio::test]
+async fn an_open_that_is_dropped_after_its_ssh_leaves_no_connection() {
+    let mut fake = Fake::new(&[("PROCESS", STAYS)]);
+    fake.set("CHECKING", &fake.dir.at("checking"));
+    let pid: i32 = {
+        let mut opening = std::pin::pin!(open(&fake, plain(&fake.socket, "web1")));
+        let checking = until("the check", || fs::metadata(fake.dir.at("checking")).is_ok());
+        tokio::select! {
+            _ = &mut opening => panic!("it ended"),
+            () = checking => {}
+        }
+        read(&fake.socket).parse().expect("a pid")
+    };
+    until("the end of the connection", || !pid_alive(pid)).await;
+    until("the end of its socket", || fs::metadata(&fake.socket).is_err()).await;
 }
 
 /// A ksproxy of its own with a list of its programs (`started::open_list`), which this test program is when the test

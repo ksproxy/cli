@@ -135,7 +135,7 @@ pub fn call(function: &str, a: &[Value]) -> Result<Value, String> {
             answers::collection("map", pairs.collect())
         }
         "sshMayAsk" => SshKind.ssh_may_ask(&target).into(),
-        "openingMessage" => SshKind.opening_message(&target).into(),
+        "openingMessage" => SshKind.opening_message(&target, None).into(),
         "record" => {
             let ctx = RecordCtx {
                 env: &Env::new(),

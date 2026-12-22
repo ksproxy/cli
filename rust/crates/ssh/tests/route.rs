@@ -4,7 +4,9 @@
 use ksp_base::traits::MasterOpen;
 use ksp_ssh::master::{CloseTimes, Masters, close_master};
 use ksp_ssh::route_master_stderr;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::MutexGuard;
@@ -59,7 +61,7 @@ fn plain(socket: &str) -> MasterOpen<'_> {
         stop: None,
         batch: false,
         login: None,
-        hide: &str::to_owned,
+        hide: Arc::new(str::to_owned),
     }
 }
 
@@ -185,7 +187,18 @@ async fn a_line_comes_without_the_key_and_without_the_connection() {
         "SAY",
         &format!("Load key \"{key}\": error for web1.example.com\\n{said}\\n"),
     );
-    let hide = |text: &str| text.replace(&key, "[secret KEY]");
+    // A line can hold a private path of another target too, and one that is made after the open.
+    let (own, other) = (key.clone(), fake.dir.at("made-later"));
+    let later = Arc::new(AtomicBool::new(false));
+    let made = later.clone();
+    let hide = move |text: &str| {
+        let text = text.replace(&own, "[secret KEY]");
+        if made.load(Ordering::SeqCst) {
+            text.replace(&other, "[secret OTHER]")
+        } else {
+            text
+        }
+    };
     let options = ["ProxyJump=bastion1.example.com".to_owned()];
     let extra = ["-p".to_owned(), "2222".to_owned()];
     let words = MasterOpen {
@@ -193,7 +206,7 @@ async fn a_line_comes_without_the_key_and_without_the_connection() {
         extra: &extra,
         identity_file: Some(&key),
         options: &options,
-        hide: &hide,
+        hide: Arc::new(hide),
         ..plain(&fake.socket)
     };
     assert!(Masters.open_master(words, &fake.env).await.is_ok());
@@ -204,5 +217,37 @@ async fn a_line_comes_without_the_key_and_without_the_connection() {
             "added '[host]' ([address]) as [user] on port [port] via [host]"
         ]
     );
+    later.store(true, Ordering::SeqCst);
+    let mut file = OpenOptions::new()
+        .append(true)
+        .open(format!("{}.err", fake.socket))
+        .expect("the file of the lines");
+    writeln!(file, "Load key {}", fake.dir.at("made-later")).expect("a line");
+    until("the line", || lines.all().len() == 3).await;
+    assert_eq!(lines.all()[2], "Load key [secret OTHER]");
     close(&fake).await;
+}
+
+#[tokio::test]
+async fn an_open_that_is_dropped_ends_its_reader() {
+    let lines = Lines::new().await;
+    let fake = Fake::new(&[("ASK", "hang"), ("SAY", "first\\n")]);
+    let file = format!("{}.err", fake.socket);
+    {
+        let mut opening = std::pin::pin!(open(&fake));
+        let said = until("the first line", || lines.all() == ["first"]);
+        tokio::select! {
+            _ = &mut opening => panic!("it ended"),
+            () = said => {}
+        }
+    }
+    until("the clean-up", || {
+        fake.steps().last().is_some_and(|step| step == "exit")
+    })
+    .await;
+    let mut more = OpenOptions::new().append(true).open(&file).expect("the file");
+    writeln!(more, "second").expect("a line");
+    // More than the time between two reads.
+    sleep(Duration::from_millis(900)).await;
+    assert_eq!(lines.all(), ["first"]);
 }

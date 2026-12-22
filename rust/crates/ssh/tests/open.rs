@@ -66,7 +66,6 @@ impl<'a> Ctx<'a> {
             .collect();
         let missing: Option<BTreeMap<String, String>> = self.missing.map(|why| [(NAME.into(), why.into())].into());
         let socket = json!(fake.socket);
-        let files = StandInFiles::default();
         let ctx = OpenCtx {
             env: &fake.env,
             session_dir: "",
@@ -76,8 +75,8 @@ impl<'a> Ctx<'a> {
             secrets: &secrets,
             stop: self.stop,
             say: Arc::new(|_, _| {}),
-            ssh: &Masters,
-            files: &files,
+            ssh: Arc::new(Masters),
+            files: Arc::new(StandInFiles::default()),
             tunnel: None,
             login: None,
             on_refused: None,
@@ -254,7 +253,7 @@ async fn a_password_that_the_server_refused_is_named() {
             ..ctx
         };
         let failed = wrong.fails(&fake, &with_password()).await;
-        assert_eq!(failed, (after_it_got_text(255, NAME), world::why(NAME)));
+        assert_eq!(failed, (after_it_got_text(Some(255), NAME), world::why(NAME)));
     }
     let long = "x".repeat(1100);
     let bad = Ctx {
@@ -547,4 +546,22 @@ async fn with_a_real_shell_init_and_a_call_run_in_it() {
     let (code, out) = call(&bad, &fake).await;
     assert!(code != Some(0) && out.is_empty());
     fake.set("SHELL", "");
+}
+
+#[tokio::test]
+async fn an_open_that_is_dropped_during_the_check_of_init_leaves_no_connection() {
+    let mut fake = Fake::new(&[("PROCESS", "while :; do sleep 0.05; done"), ("REPLY", "exec sleep 60")]);
+    fake.set("PIDLOG", &fake.dir.at("pid"));
+    let with_init = target(&json!({ "init": ["true"] }));
+    let pid: i32 = {
+        let mut opening = std::pin::pin!(Ctx::new(None).open(&fake, &with_init));
+        let checking = until("the check", || fs::metadata(fake.dir.at("pid")).is_ok());
+        tokio::select! {
+            _ = &mut opening => panic!("it ended"),
+            () = checking => {}
+        }
+        fs::read_to_string(&fake.socket).unwrap().parse().unwrap()
+    };
+    until("the end of the connection", || !pid_alive(pid)).await;
+    until("the end of its socket", || fs::metadata(&fake.socket).is_err()).await;
 }

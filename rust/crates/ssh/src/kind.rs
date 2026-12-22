@@ -2,7 +2,7 @@
 
 use crate::init::{INIT_CHECK_LIMIT, InitCheck, check_init_list, check_init_runs, init_input, parse_init, usable_init};
 use crate::master::{
-    CloseTimes, check_master, close_master, close_stale_sockets, exec_args, jump_prefix, ssh_config_text,
+    CloseTimes, GivenUp, check_master, close_master, close_stale_sockets, exec_args, jump_prefix, ssh_config_text,
 };
 use crate::warnings::{NEEDS_INIT, rule_is_plain, rule_warnings};
 use ksp_base::allowlist::{
@@ -24,6 +24,7 @@ use ksp_base::traits::{
 use ksp_base::{Env, Object, block, exec, js, paths, shared, spans};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The kind `ssh`.
@@ -382,7 +383,7 @@ impl Kind for SshKind {
         true
     }
 
-    fn opening_message(&self, target: &Object) -> String {
+    fn opening_message(&self, target: &Object, _: Option<&str>) -> String {
         let host = template(target, "host");
         match truthy(target, "jumps").and_then(Value::as_array).map(Vec::len) {
             None => host,
@@ -435,7 +436,7 @@ impl Kind for SshKind {
             });
             let batch = login.is_none() && (ctx.reconnect || missing.is_some());
             let options = items(target.get("options"));
-            let hide = |text: &str| ctx.files.hide(text);
+            let files = ctx.files.clone();
             let open = MasterOpen {
                 socket,
                 host,
@@ -445,7 +446,7 @@ impl Kind for SshKind {
                 stop: (batch || login.is_some()).then(|| ctx.stop.clone()),
                 batch,
                 login,
-                hide: &hide,
+                hide: Arc::new(move |text: &str| files.hide(text)),
             };
             let master = ctx
                 .ssh
@@ -464,7 +465,14 @@ impl Kind for SshKind {
                     stop: Some(ctx.stop.clone()),
                     limit: INIT_CHECK_LIMIT,
                 };
-                if let Err(why) = check_init_runs(check, ctx.env).await {
+                let given_up = {
+                    let (ssh, env, pid) = (ctx.ssh.clone(), ctx.env.clone(), master.pid);
+                    let (socket, host) = (socket.to_owned(), host.to_owned());
+                    GivenUp::then(async move { ssh.close_master(&socket, &host, pid, &env).await })
+                };
+                let checked = check_init_runs(check, ctx.env).await;
+                given_up.never();
+                if let Err(why) = checked {
                     ctx.ssh.close_master(socket, host, master.pid, ctx.env).await;
                     return Err(why.into());
                 }

@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -257,6 +258,8 @@ struct Logins {
 impl Login {
     fn end(&self) {
         lock(&self.logins).by_token.remove(&self.token);
+        // Under the lock of the state: what looks at `ended` with it hands nothing over after the end.
+        let _state = lock(&self.state);
         self.ended.send_replace(true);
     }
 
@@ -275,6 +278,9 @@ impl Login {
             match decide(pid, state.pid, prompt, state.asked) {
                 Decision::Refused => return Some(Err(refused_text(&self.name))),
                 Decision::Password => {
+                    if *self.ended.borrow() {
+                        return None;
+                    }
                     state.asked = true;
                     return Some(Ok(Reply {
                         text: self.value.clone(),
@@ -379,6 +385,7 @@ pub struct AskpassServer {
     /// How many connections are open.
     open: Arc<watch::Sender<usize>>,
     listening: Mutex<Option<JoinHandle<()>>>,
+    removed: AtomicBool,
 }
 
 fn remove(file: &str) {
@@ -440,6 +447,7 @@ impl AskpassServer {
             closing,
             open,
             listening: Mutex::new(Some(listening)),
+            removed: AtomicBool::new(false),
         })
     }
 
@@ -499,12 +507,12 @@ impl AskpassServer {
         }))
     }
 
-    /// Ends every login that runs, then closes the socket, then removes the program file.
-    pub async fn close(&self) {
+    /// Ends every login that runs, and takes no login and no connection from now on; false when that was done before.
+    fn shut(&self) -> bool {
         let running: Vec<Arc<Login>> = {
             let mut logins = lock(&self.logins);
             if std::mem::replace(&mut logins.closed, true) {
-                return;
+                return false;
             }
             logins.by_token.values().cloned().collect()
         };
@@ -512,14 +520,37 @@ impl AskpassServer {
             login.end();
         }
         self.closing.send_replace(true);
+        true
+    }
+
+    /// Removes both files, once: the next helper has files of the same names.
+    fn remove_files(&self) {
+        if !self.removed.swap(true, Ordering::SeqCst) {
+            remove(&self.socket);
+            remove(&self.program);
+        }
+    }
+
+    /// Ends every login that runs, then closes the socket, then removes the program file.
+    pub async fn close(&self) {
+        if !self.shut() {
+            return;
+        }
         let listening = lock(&self.listening).take();
         if let Some(listening) = listening {
             listening.await.ok();
         }
         // The sender is here, so the wait ends only with the last connection.
         self.open.subscribe().wait_for(|open| *open == 0).await.ok();
-        remove(&self.socket);
-        remove(&self.program);
+        self.remove_files();
+    }
+}
+
+/// A helper that is dropped without its close, or in the middle of it, leaves no login and no file.
+impl Drop for AskpassServer {
+    fn drop(&mut self) {
+        self.shut();
+        self.remove_files();
     }
 }
 
@@ -528,6 +559,13 @@ struct Running {
     login: Arc<Login>,
     program: String,
     env: Env,
+}
+
+/// A login that is given up, as with an open that is dropped, ends as one whose ssh ended.
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.login.end();
+    }
 }
 
 impl AskLogin for Running {
@@ -635,12 +673,16 @@ impl Connection {
     }
 
     /// Hands the answer to the socket. `handed` runs before the helper can have read the end of it, under the lock that
-    /// `result` takes: an ssh that ended because of the answer is always seen to have got it.
-    async fn write(&self, line: &[u8], login: &Login, password: bool) -> io::Result<()> {
+    /// `result` takes: an ssh that ended because of the answer is always seen to have got it. False: the login ended
+    /// before, and nothing was handed over.
+    async fn write(&self, line: &[u8], login: &Login, password: bool) -> io::Result<bool> {
         let mut rest = line;
         loop {
             self.stream.writable().await?;
             let mut state = lock(&login.state);
+            if *login.ended.borrow() {
+                return Ok(false);
+            }
             match self.stream.try_write(rest) {
                 Ok(written) => rest = rest.get(written..).unwrap_or_default(),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
@@ -648,7 +690,7 @@ impl Connection {
             }
             if rest.is_empty() {
                 state.given |= password;
-                return Ok(());
+                return Ok(true);
             }
         }
     }
@@ -702,12 +744,14 @@ async fn serve(mut connection: Connection, mut serving: Serving) {
     };
     let late = Instant::now() + serving.limit;
     let handed = tokio::select! {
-        handed = connection.write(line.as_bytes(), &login, reply.password) => handed.is_ok(),
-        () = sleep_until(late) => false,
-        () = turned(&mut serving.closed) => false,
+        handed = connection.write(line.as_bytes(), &login, reply.password) => handed.ok(),
+        () = sleep_until(late) => None,
+        () = turned(&mut serving.closed) => None,
     };
-    if !handed {
-        return login.fail(HELPER_NO_ANSWER);
+    match handed {
+        Some(true) => {}
+        Some(false) => return,
+        None => return login.fail(HELPER_NO_ANSWER),
     }
     connection.stream.shutdown().await.ok();
     // A client that does not close its side is dropped.

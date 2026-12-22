@@ -6,6 +6,8 @@ Random calls: `tests/random/make-*.mjs` makes them with the answers of Node, a s
 
 Lines without a test: in `src/askpass.rs` the wait after a connection that the system could not give (no free file descriptor), and a second try of a write that the system did not take at once (an answer is far shorter than its buffer); in `src/listener.rs` the same wait after a connection that the system could not give; in `src/shared.rs` the way without an entry in `begin` (no entry is ever taken out of the table). The lines of `src/stream.rs` between the fork and the exec of ssh run in the child, where nothing counts them; `stream::an_ssh_gets_the_small_environment_and_a_session_of_its_own` tests them.
 
+What Node always runs to its end can be dropped half way in Rust. The tests of that have no case in the JavaScript: `askpass::a_login_that_is_dropped_without_its_end_gives_the_value_to_nobody`, `askpass::a_login_that_ended_and_says_that_nothing_was_given_gives_nothing_later`, `askpass::a_helper_that_is_dropped_without_its_close_leaves_nothing`, `master::an_open_that_is_dropped_leaves_no_ssh`, `master::an_open_that_is_dropped_after_its_ssh_leaves_no_connection`, `route::an_open_that_is_dropped_ends_its_reader`, `open::an_open_that_is_dropped_during_the_check_of_init_leaves_no_connection`, `shared::connections_that_are_dropped_without_their_close_are_closed`, `stream::a_port_that_is_dropped_leaves_nothing`.
+
 A row that names another part is a case of that part's own files: its tests start the whole program, or read an inventory. What such a case needs of this crate is tested here with the functions themselves. The tunnels of `sql`, `mongodb`, `redis` and `http` are cases of those kinds.
 
 ## test/ssh-connection-words.test.js

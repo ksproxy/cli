@@ -472,6 +472,33 @@ async fn the_connection_opens_with_the_fields_of_its_first_open() {
     assert_eq!(w.masters.open(&gone, None).await, failed(&why));
 }
 
+// Node has no such end: here an error on the way can drop them before `close_all`.
+#[tokio::test]
+async fn connections_that_are_dropped_without_their_close_are_closed() {
+    let fake = streams(None, &[("PROCESS", STAYS)]);
+    let run = Run::new(None, Ok(("", "")));
+    let w = World::with(fake, Some(run.clone()));
+    assert_eq!(w.masters.open(&first(), None).await, ok());
+    let (pid, socket) = (w.pid(), w.socket("bastion1"));
+    let World { fake, masters } = w;
+    let copy = masters.clone();
+    drop(masters);
+    assert!(copy.check("bastion1").await);
+    drop(copy);
+    until("the end of the connection", || pid_gone(pid)).await;
+    until("the end of its socket", || fs::metadata(&socket).is_err()).await;
+    assert_eq!(run.told(), ["remove tunnel bastion1"]);
+    // What was closed is not closed again: another run can have its socket by then.
+    let w = World::with(fake, Some(run.clone()));
+    assert_eq!(w.masters.open(&first(), None).await, ok());
+    w.masters.close_all().await;
+    let count = w.seen(0).len();
+    let World { fake, masters } = w;
+    drop(masters);
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(fake.calls().len(), count);
+}
+
 // ---- the open of a reconnect ----
 
 #[tokio::test]
@@ -1059,7 +1086,7 @@ type Answer = Result<(&'static str, &'static str), (&'static str, bool)>;
 struct Run {
     askpass: Option<Arc<dyn Askpass>>,
     answer: Mutex<Answer>,
-    files: Option<Files>,
+    files: Option<Arc<dyn SecretFiles>>,
     stopped: AtomicBool,
     /// What was asked, said, remembered and removed.
     told: Mutex<Vec<String>>,
@@ -1080,7 +1107,7 @@ impl Run {
 
     fn with_files(files: Files, answer: Answer) -> Arc<Self> {
         let mut run = Arc::into_inner(Run::new(None, answer)).unwrap();
-        run.files = Some(files);
+        run.files = Some(Arc::new(files));
         Arc::new(run)
     }
 
@@ -1138,8 +1165,8 @@ impl Passwords for Run {
         self.stopped.load(Ordering::SeqCst)
     }
 
-    fn private_files(&self) -> Option<&dyn SecretFiles> {
-        self.files.as_ref().map(|files| files as &dyn SecretFiles)
+    fn private_files(&self) -> Option<Arc<dyn SecretFiles>> {
+        self.files.clone()
     }
 
     fn remove_private_files(&self, target: &str) {

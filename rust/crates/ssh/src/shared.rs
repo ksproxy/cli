@@ -1,7 +1,7 @@
 //! The shared connections of one start, of one doctor run of a project or of `ksproxy portforward` (`sharedMasters` of
 //! src/kinds/engines/tunnel.js): at most one per first server, for the tunnels of the targets.
 
-use crate::master::{CloseTimes, OPEN_LIMIT, check_master, close_master, open_master_within};
+use crate::master::{CloseTimes, GivenUp, OPEN_LIMIT, check_master, close_master, open_master_within};
 use crate::password_login::{Found, LookUp, Next, NotFound, look_up_login};
 use crate::stream::{Place, TunnelStream};
 use crate::tunnel::{jumps_of, not_looked_up, run_args, stream_args};
@@ -84,7 +84,7 @@ pub trait Passwords: Access {
     fn remember<'a>(&'a self, names: &'a [String]) -> Boxed<'a, ()>;
     fn stopped(&self) -> bool;
     /// The private files of the run, where a key from a source is written for its ssh.
-    fn private_files(&self) -> Option<&dyn SecretFiles>;
+    fn private_files(&self) -> Option<Arc<dyn SecretFiles>>;
     /// `privateFiles.removeTarget`: removes each private file of the target.
     fn remove_private_files(&self, target: &str);
 }
@@ -172,6 +172,25 @@ struct Inner {
     table: Mutex<Table>,
 }
 
+/// The connections that nobody closed with `close_all` are closed when the last copy goes.
+impl Drop for Inner {
+    fn drop(&mut self) {
+        let table = std::mem::take(&mut *self.table());
+        for entry in table.entries.into_iter().filter(|entry| entry.opened) {
+            let one = One {
+                at: 0,
+                host: entry.host,
+                socket: entry.socket,
+            };
+            self.remove_key(&one);
+            let env = self.env.clone();
+            drop(GivenUp::then(async move {
+                close_master(&one.socket, &one.host, entry.pid, &env, CloseTimes::default()).await;
+            }));
+        }
+    }
+}
+
 /// How one open logs in.
 struct How {
     stop: Option<Stop>,
@@ -237,7 +256,7 @@ impl Inner {
         self.table().shut
     }
 
-    fn private_files(&self) -> Option<&dyn SecretFiles> {
+    fn private_files(&self) -> Option<Arc<dyn SecretFiles>> {
         self.passwords.as_ref()?.private_files()
     }
 
@@ -280,7 +299,7 @@ impl Inner {
         login: Option<PasswordLogin<'_>>,
     ) -> Opened {
         let files = self.private_files();
-        let hide = |text: &str| files.map_or_else(|| text.to_owned(), |files| files.hide(text));
+        let hide = move |text: &str| files.as_ref().map_or_else(|| text.to_owned(), |files| files.hide(text));
         let open = MasterOpen {
             socket: &one.socket,
             host: &one.host,
@@ -290,7 +309,7 @@ impl Inner {
             stop: how.stop.clone(),
             batch,
             login,
-            hide: &hide,
+            hide: Arc::new(hide),
         };
         match open_master_within(open, OPEN_LIMIT, &self.env).await {
             Ok(master) => {
@@ -631,7 +650,7 @@ impl SharedMasters {
                 };
                 Inner::wait(opening).await;
                 let pid = inner.table().entries.get_mut(one.at).and_then(|entry| {
-                    entry.ok = false;
+                    (entry.ok, entry.opened) = (false, false);
                     entry.pid
                 });
                 close_master(&one.socket, &one.host, pid, &inner.env, CloseTimes::default()).await;

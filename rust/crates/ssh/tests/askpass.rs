@@ -890,3 +890,87 @@ fn a_command_of_a_test_has_no_inherited_variable() {
     let out = exec::command("/usr/bin/env", &Env::new()).output().expect("env");
     assert!(out.stdout.is_empty());
 }
+
+// ---- what is given up half way: Rust drops what Node always runs to its end ----
+
+#[tokio::test]
+async fn a_login_that_is_dropped_without_its_end_gives_the_value_to_nobody() {
+    let w = World::new();
+    let login = w.login(None);
+    login.started(10);
+    let (path, line, stop) = (socket(&*login).to_owned(), asks(&*login, 10, Q_PASSWORD), login.stop());
+    drop(login);
+    assert!(is_aborted(&stop));
+    assert_eq!(raw(&path, &line).await, "");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_login_that_ended_and_says_that_nothing_was_given_gives_nothing_later() {
+    let w = World::new();
+    let mut given = 0;
+    for turn in 0..3000u64 {
+        let login = w.login(None);
+        login.started(10);
+        let (path, line) = (socket(&*login).to_owned(), asks(&*login, 10, Q_PASSWORD));
+        let asking = tokio::spawn(async move { raw(&path, &line).await });
+        // The end comes at any moment of the question.
+        let result = tokio::task::spawn_blocking(move || {
+            let begun = std::time::Instant::now();
+            while begun.elapsed() < Duration::from_micros(turn % 300) {
+                std::hint::spin_loop();
+            }
+            login.end();
+            login.result()
+        })
+        .await
+        .unwrap();
+        let got = asking.await.unwrap();
+        assert!(
+            result.given || got.is_empty(),
+            "turn {turn}: it was handed over after the end"
+        );
+        assert_eq!(result.error, None);
+        given += usize::from(result.given);
+    }
+    println!("{given} of 3000 got the value before the end");
+}
+
+#[tokio::test]
+async fn a_helper_that_is_dropped_without_its_close_leaves_nothing() {
+    let w = World::new();
+    let login = w.login(None);
+    let stop = login.stop();
+    let World {
+        root,
+        env,
+        session,
+        server,
+    } = w;
+    let (path, program) = (server.socket().to_owned(), server.program().to_owned());
+    drop(server);
+    assert!(is_aborted(&stop));
+    assert!(fs::metadata(&path).is_err() && fs::metadata(&program).is_err());
+
+    // One that is closed leaves the files of the next one alone when it is dropped later; so does one whose close was
+    // given up.
+    let own = helper_program(&root, "ksproxy");
+    let open = || {
+        AskpassServer::open(ServerOptions {
+            program: Some(&own),
+            ..ServerOptions::new(&env, &session)
+        })
+        .unwrap()
+    };
+    let old = open();
+    old.close().await;
+    let new = open();
+    drop(old);
+    assert!(fs::metadata(&path).is_ok() && fs::metadata(&program).is_ok());
+    let kept = UnixStream::connect(&path).await.unwrap();
+    until("the connection", || true).await;
+    let given_up = tokio::time::timeout(Duration::ZERO, new.close()).await;
+    drop((kept, given_up));
+    drop(new);
+    assert!(fs::metadata(&path).is_err() && fs::metadata(&program).is_err());
+    drop(root);
+}

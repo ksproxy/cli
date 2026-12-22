@@ -68,12 +68,9 @@ struct State {
 impl ErrorLines {
     pub(crate) fn follow(file: &str, open: &MasterOpen<'_>, route: Route) -> Arc<ErrorLines> {
         let mask = ConnectionMask::new(open.host, open.extra, open.options);
-        // The reader outlives the open and its `hide`; the one private path that this ssh knows is that of its key.
-        let key = open.identity_file.map(|key| (key.to_owned(), (open.hide)(key)));
-        let say = move |line: &str| {
-            let hidden = key.as_ref().map(|(key, hidden)| line.replace(key.as_str(), hidden));
-            route(&mask.apply(hidden.as_deref().unwrap_or(line)));
-        };
+        // Asked for each line: a line of ssh can hold any private path, and one that was made later.
+        let hide = open.hide.clone();
+        let say = move |line: &str| route(&mask.apply(&hide(line)));
         let reader = Arc::new(ErrorLines {
             file: file.into(),
             socket: open.socket.into(),
