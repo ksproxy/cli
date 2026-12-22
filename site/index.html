@@ -145,7 +145,7 @@ footer li { margin: 0; }
   <p>An agent that manages infrastructure normally needs your ssh keys, your kubeconfig, your database password and an API key for each MCP server, spread over the config of every tool and every project. Once it holds them, it can do whatever they allow. ksproxy keeps them on your side, in one place: you open the connections, and the agent gets one MCP server with a narrow, logged set of tools.</p>
   <ul>
     <li><strong>One MCP entry for every connection.</strong> ssh, Kubernetes, databases, queues, HTTP APIs and other MCP servers, in every project, behind <code>ksproxy mcp</code>.</li>
-    <li><strong>One place for your secrets.</strong> A variable, your password manager, or ksproxy's encrypted store, typed once. Never in an agent's config.</li>
+    <li><strong>One place for your secrets.</strong> ksproxy's encrypted store, typed once, a variable, a file or your password manager. Never in an agent's config.</li>
     <li><strong>No credential for the agent.</strong> You hold it; the agent only calls tools.</li>
     <li><strong>Default deny.</strong> A call that no rule allows is refused.</li>
     <li><strong>Everything is logged.</strong> You see each call as it happens, in the terminal or in your browser, and can read it later.</li>
@@ -212,10 +212,10 @@ footer li { margin: 0; }
         <tr><td>ssh servers</td><td>One command, with no shell syntax. A server behind another server works too. A login password can be saved in the store.</td></tr>
         <tr><td>Kubernetes clusters</td><td>One <code>kubectl</code> call through a local proxy. <code>exec</code>, <code>port-forward</code> and secrets are refused unless a rule names them.</td></tr>
         <tr><td>Local folders</td><td>One listed command inside a folder on your machine.</td></tr>
-        <tr><td>Databases</td><td><code>postgres</code>, <code>mysql</code>, <code>sqlite</code>, <code>mongodb</code>, <code>redis</code>: one statement or command, read-only by default where the kind has it. Except for <code>sqlite</code>, the whole connection string can come from a variable, <code>"uriEnv": "SHOP_DB_URI"</code>, so the inventory holds no login. A <code>sqlite</code> file can be on a server too, read by the <code>sqlite3</code> that runs there.</td></tr>
+        <tr><td>Databases</td><td><code>postgres</code>, <code>mysql</code>, <code>sqlite</code>, <code>mongodb</code>, <code>redis</code>: one statement or command, read-only by default where the kind has it. Except for <code>sqlite</code>, the whole connection string can come from the store, a variable, a file or a command, <code>"uri": { "from": "secret", "key": "SHOP_DB_URI" }</code> under <code>credentials</code>, so the inventory holds no login. A <code>sqlite</code> file can be on a server too, read by the <code>sqlite3</code> that runs there.</td></tr>
         <tr><td>Queues and search</td><td><code>kafka</code>, <code>rabbitmq</code>, <code>elasticsearch</code>.</td></tr>
-        <tr><td>HTTP APIs and programs</td><td><code>http</code>: any API with a token or basic auth, its own word before the key (<code>auth.scheme</code>), secret headers (<code>secretHeaders</code>) and plain headers (<code>headers</code>). <code>command</code>: one client program that you name, with plain values in <code>env</code>.</td></tr>
-        <tr><td>MCP servers</td><td>The tools you allow of any MCP server, local or remote (a remote one may get <code>headers</code> and <code>secretHeaders</code>), under the name <code>TARGET__TOOL</code>. One entry can serve every project: the name is then <code>PROJECT__TARGET__TOOL</code>.</td></tr>
+        <tr><td>HTTP APIs and programs</td><td><code>http</code>: any API with a token or basic auth, its own word before the key (<code>scheme</code>), secret headers (<code>credentials.headers</code>) and plain headers (<code>headers</code>). <code>command</code>: one client program that you name, with plain values in <code>env</code>.</td></tr>
+        <tr><td>MCP servers</td><td>The tools you allow of any MCP server, local or remote (a remote one may get plain and secret headers), under the name <code>TARGET__TOOL</code>. One entry can serve every project: the name is then <code>PROJECT__TARGET__TOOL</code>.</td></tr>
       </tbody>
     </table>
   </div>
@@ -225,11 +225,13 @@ footer li { margin: 0; }
     <pre tabindex="0"><code>{
   "targets": {
     "kubernetes": [
-      { "name": "k8s-dev", "kubeconfig": "~/.kube/dev.yaml", "proxyPort": 8001, "allow": ["get ..."] }
+      { "name": "k8s-dev", "credentials": { "kubeconfig": { "from": "file", "key": "~/.kube/dev.yaml" } },
+        "proxyPort": 8001, "allow": ["get ..."] }
     ],
     "postgres": [
       { "name": "billing-db", "portforward": "billing", "database": "billing", "user": "agent_ro",
-        "passwordEnv": "BILLING_DB_PASSWORD", "allow": ["select ..."] }
+        "credentials": { "password": { "from": "secret", "key": "BILLING_DB_PASSWORD" } },
+        "allow": ["select ..."] }
     ]
   },
   "portforwards": {
@@ -247,7 +249,7 @@ footer li { margin: 0; }
 
 <section aria-labelledby="allow">
   <h2 id="allow">You decide what it may run</h2>
-  <p>Targets live in <code>~/.config/ksproxy/inventory.json</code>, by kind under <code>targets</code>. <code>portforwards</code> and the settings of the whole file, such as <code>secrets</code>, stand beside it. Each target has an <code>allow</code> list; a target with no <code>allow</code> refuses everything.</p>
+  <p>Targets live in <code>~/.config/ksproxy/inventory.json</code>, by kind under <code>targets</code>. <code>portforwards</code> and the settings of the whole file, such as <code>reviewers</code>, stand beside it. Each target has an <code>allow</code> list; a target with no <code>allow</code> refuses everything.</p>
   <div class="codeblock has-copy">
     <pre tabindex="0"><code>{
   "targets": {
@@ -332,7 +334,7 @@ ksproxy log --log-format json</code></pre>
     </li>
   </ol>
   <p>If <code>start</code> fails, run <code>ksproxy doctor</code> with the same arguments, without <code>--log-format</code>: it checks every target and shows every problem in one run. The <a href="https://github.com/ksproxy/cli#quick-start">README</a> has the full steps.</p>
-  <p>To keep a token or a password in the encrypted store, run <code>ksproxy secrets set NAME</code>, with the name that your target uses. It asks for the value, hidden, and shows a hint such as <code>ab***z</code>. See <a href="https://github.com/ksproxy/cli/blob/main/docs/SECRETS.md">Secrets</a>.</p>
+  <p>A target names where its password or token comes from: <code>"password": { "from": "secret", "key": "NAME" }</code> under <code>credentials</code>. To keep the value in the encrypted store, run <code>ksproxy secrets set NAME</code>. It asks for the value, hidden, and shows a hint such as <code>ab***z</code>. See <a href="https://github.com/ksproxy/cli/blob/main/docs/SECRETS.md">Secrets</a>.</p>
 </section>
 
 <section aria-labelledby="limits">

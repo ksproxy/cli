@@ -3,7 +3,7 @@
 One place for every connection your AI agents use. ksproxy puts your servers, clusters, databases, queues, HTTP APIs and MCP servers behind one MCP server with an allow list, and keeps their secrets in one place, so no agent ever holds a credential.
 
 - **One MCP entry for everything.** Give each agent `ksproxy mcp` in place of a server, a key and a config for each tool. `ksproxy mcp --all-projects` serves every project.
-- **One place for your secrets.** A variable, a command of your password manager, or ksproxy's encrypted store, where you type it once. No agent config, `.mcp.json` or `.env` holds it. `ksproxy secrets` lists them by name, never by value.
+- **One place for your secrets.** ksproxy's encrypted store, where you type one once, a variable, a file or a command of your password manager. No agent config, `.mcp.json` or `.env` needs to hold it. `ksproxy secrets` lists the store by name, never by value.
 - **Default deny.** Every call is checked against the allow list of its target. Anything not allowed is refused.
 - **Everything is logged,** in your terminal as it happens and in your browser with `ksproxy start --view`. Ctrl-C closes all access.
 - **Works with** any MCP client that can run a local command, such as Claude Code, and, over your network, clients that send a token in a header.
@@ -67,7 +67,7 @@ npm install -g @ksproxy/cli
    DENIED: not on the allowlist for this target. Allowed: uptime; df -h; systemctl status *
    ```
 
-3. **Start it** and leave it running. A table shows each target and its rules, then one line per call. Run it with the environment variables your targets name; ssh may ask for a password in this terminal (a key is better). Secrets can also come from your password manager or a private encrypted store ([docs/SECRETS.md](docs/SECRETS.md)).
+3. **Start it** and leave it running. A table shows each target and its rules, then one line per call. An entry says where each secret comes from, under `credentials` ([docs/SECRETS.md](docs/SECRETS.md)). ssh may ask for a password in this terminal (a key is better).
 
    ```
    ksproxy start --ssh web1
@@ -98,13 +98,17 @@ The inventory lists your targets by kind, under `targets`:
       { "name": "web1", "host": "web1", "allow": ["uptime", "df -h"] }
     ],
     "postgres": [
-      { "name": "billing-db", "host": "db.example.com", "database": "billing", "user": "agent_ro", "passwordEnv": "BILLING_DB_PASSWORD", "allow": ["select ..."] }
+      {
+        "name": "billing-db", "host": "db.example.com", "database": "billing",
+        "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "BILLING_DB_PASSWORD" } },
+        "allow": ["select ..."]
+      }
     ]
   }
 }
 ```
 
-- **Settings of the whole file** stand beside `targets`, not in it: `secrets`, `reviewers`, `extraCaFiles` and [`portforwards`](docs/PORTFORWARDS.md#in-short).
+- **Settings of the whole file** stand beside `targets`, not in it: `secrets` (for old fields only), `reviewers`, `extraCaFiles` and [`portforwards`](docs/PORTFORWARDS.md#in-short).
 - **The older form is still read:** the same kinds at the top level, without `targets`. One file uses one form. ksproxy refuses a file that mixes them and names the keys to move.
 - **Strict inventory:** an unknown key is an error, and so is a list or a setting written twice, so a typo never drops a restriction. A missing `allow` refuses everything.
 

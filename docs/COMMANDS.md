@@ -24,7 +24,7 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | `ksproxy log [-n N] [--denied] [--json \| --log-format FORMAT] [--from ADDRESS]` | The history of calls and events, the newest first. |
 | `ksproxy start --view` | The same `start`, and a page in your browser, only on this machine: projects, targets, logs as they grow, secrets by name and the text to connect an agent. It only shows and copies ([WEB-PAGE.md](WEB-PAGE.md)). |
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
-| `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]`, `ksproxy secrets forget NAME` | List (with a hint of each value in a terminal), set (typed hidden, or given as VALUE, which then stays in your shell history) and forget the credentials that the store remembers ([SECRETS.md](SECRETS.md)). |
+| `ksproxy secrets`, `ksproxy secrets set NAME [VALUE \| --from-file PATH]`, `ksproxy secrets forget NAME` | List (in a terminal with a hint of each value, or the size of one with several lines), set (typed hidden, read from a file, or given as VALUE, which then stays in your shell history) and forget the credentials that the store remembers ([SECRETS.md](SECRETS.md#the-command-ksproxy-secrets)). |
 | `ksproxy mcp` | The MCP server. Your agent starts it. `--project NAME` serves one project, `--all-projects` every project that runs. |
 | `ksproxy mcp-template claude`, `ksproxy mcp-template json` | Print the line that adds ksproxy to Claude Code, or the `mcpServers` JSON for another agent. `--project NAME` or `--all-projects`. |
 
@@ -39,9 +39,9 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 1. **`ksproxy init`** writes a sample inventory to `~/.config/ksproxy/inventory.json` (mode 0600, in a folder of mode 0700 when it makes the folder). It never overwrites a file.
 2. **Add your targets,** each with an `allow` list. [EXAMPLES.md](EXAMPLES.md) links to a read-only and a read-and-write target for every kind. Test a rule without opening anything: `ksproxy check ssh web1 df -h`.
 3. **`ksproxy start`** asks which targets to open (or use `--all` or the kind flags), shows a table of the targets with their kind, status, name, description and what they allow, stays in the foreground and prints one line per call.
-   - Run it with the environment variables your targets name.
-   - ssh may ask for a password in that terminal, or, with `passwordEnv` on the ssh target, take a saved one. A key is still the better way ([ssh.md](kinds/ssh.md#a-saved-password)).
-   - A variable can also get its value from a command of your password manager, or be typed once in that terminal, hidden, and remembered in a private encrypted store ([SECRETS.md](SECRETS.md)).
+   - Run it with the environment variables your targets name (`"from": "env"`).
+   - ssh may ask for a password in that terminal, or, with `credentials.password` on the ssh target, take a saved one. A key is still the better way ([ssh.md](kinds/ssh.md#a-saved-password)).
+   - A value can also come from a file, a command of your password manager, or be typed once in that terminal, hidden, and remembered in a private encrypted store ([SECRETS.md](SECRETS.md#the-four-sources)).
 4. **If it fails, run `ksproxy doctor`** with the same arguments, but without `--log-format` and `--portforward` ([DOCTOR.md](DOCTOR.md)).
 5. **Connect your agent once.** `start` prints the command that gives you the line. For Claude Code, `ksproxy mcp-template claude` prints one line, `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`, that you can copy or pipe to your shell. For every other agent, `ksproxy mcp-template json` prints the `mcpServers` JSON.
 6. **Ctrl-C** closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([SESSION-AND-LOG.md](SESSION-AND-LOG.md)).
