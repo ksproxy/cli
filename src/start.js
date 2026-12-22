@@ -6,6 +6,7 @@ import {
 import { agentMdText, connectHint, mcpConfig } from './agent-md.js';
 import { targetWarnings } from './checks.js';
 import { reapDoctorFolders } from './doctor-folder.js';
+import { endLeftovers } from './started.js';
 import { CAN_CHANGE, checkAccess, checkNamed } from './inventory-access.js';
 import {
   InventoryError, credentialVariables, loadInventory, oldFieldWarnings, referencesOf, sharedOldFieldWarnings, tunnelRoute,
@@ -1744,6 +1745,8 @@ export async function start(options, startEnv = process.env, host = {}) {
     clearSession(sessionDir);
     // The private files that a killed start left.
     removeSecretFiles(sessionDir);
+    // The programs that a killed ksproxy of any project left are ended first (src/started.js).
+    for (const line of await endLeftovers(env, proc.pid)) say(line);
     // What a killed ksproxy doctor left in the root state folder goes first, with the lines of the kinds, as below.
     for (const line of await reapDoctorFolders(env, proc.pid)) say(line);
     // What a killed run left is cleaned in reverse list order: the cluster proxies are stopped before the sockets are closed.

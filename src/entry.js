@@ -1,4 +1,5 @@
 import { IN_PROGRAM, PART_VARIABLE } from './self.js';
+import { openList } from './started.js';
 
 // What bin/ksproxy.js runs: the part of ksproxy that this process is (src/self.js).
 
@@ -27,6 +28,8 @@ export async function runEntry(proc, { inProgram = IN_PROGRAM, parts = PARTS } =
     const { main } = await parts.askpass();
     proc.exitCode = await main(proc.argv.slice(2), proc.env, (text) => proc.stdout.write(text));
   } else {
+    // What this process starts is listed, and ended when it ends (src/started.js).
+    openList(proc.env, proc);
     (await parts.cli()).runCli(proc.argv.slice(2));
   }
 }

@@ -221,7 +221,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 
 - **A connection is closed** when the ones that were running when it was made have ended, also when later calls still run.
 - **Not in the checked list.** These ports are not in the list of ports that ksproxy checks across inventory files. The kubernetes `proxyPort` and `tunnel.localPort` are unchanged.
-- **After SIGKILL** the port is gone with the process, and the ssh children end when their streams close. The next `ksproxy start` closes the shared connection that was left behind.
+- **After SIGKILL** the port is gone with the process, and the ssh children end when their streams close. The shared connection stays until the next `ksproxy start`, `doctor` or `portforward`, of any project, which ends every program that the killed run started and says so: `ended 2 programs that an earlier run left: ssh (pid 4120), node (pid 4133)`. A helper that such a program had started, and that outlived it, is not ended: a `WARN` line names it.
 
 </details>
 

@@ -117,7 +117,7 @@ test('a doctor killed with SIGKILL leaves its short folder, its proxy and its ss
     WARN,
     `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
     '-- session OK no session is running',
-    '-- leftovers OK closed 1 proxy process(es) left by an earlier run',
+    `-- leftovers OK ended 1 program that an earlier run left: fake-kubectl.js (pid ${left.proxyPid})`,
     'kube lab OK server v1.31.2',
     '1 of 1 targets OK',
   ]);
@@ -128,9 +128,22 @@ test('a doctor killed with SIGKILL leaves its short folder, its proxy and its ss
   assert.equal(await portListening(left.port), false);
 });
 
-test('the next start stops what a killed doctor left with the line of its own clean-up, removes the folder, and opens the cluster on that port', async () => {
+test('the next doctor stops what a killed doctor of an older version left, with the line of its own clean-up', async () => {
   const w = await world();
   const left = await killedDoctor(w);
+  // An older version listed no program (src/started.js): its .pid file alone tells of its proxy.
+  fs.rmSync(path.join(w.root, 'started'), { recursive: true });
+  const proc = fakeProcess();
+  assert.equal(await main(['doctor', '--kube', 'lab'], w.env, { process: proc }), 0, proc.stdout.text);
+  assert.ok(brief(proc.stdout.text).includes('-- leftovers OK closed 1 proxy process(es) left by an earlier run'), proc.stdout.text);
+  await waitFor(() => !alive(left.proxyPid), 10000, 'the stale proxy to be gone');
+});
+
+test('the next start stops what a killed doctor of an older version left, one without a list of its programs, with the line of its own clean-up, removes the folder, and opens the cluster on that port', async () => {
+  const w = await world();
+  const left = await killedDoctor(w);
+  // An older version listed no program (src/started.js): its .pid file alone tells of its proxy.
+  fs.rmSync(path.join(w.root, 'started'), { recursive: true });
   const run = launch(w, { all: true });
   await ready(run);
   assert.ok(run.proc.stderr.text.startsWith(START_WARN), run.proc.stderr.text);

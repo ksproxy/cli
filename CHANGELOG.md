@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A program that ksproxy started does not stay when ksproxy ends: what a killed ksproxy could not end is ended by the next `start`, `doctor` or `portforward`, of any project, which says it.
+
 ## [0.25.1] - 2026-12-22
 
 ### Fixed

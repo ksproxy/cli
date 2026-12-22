@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { parseLstart, psEnv } from './session.js';
+import { noted } from './started.js';
 
 // The last size bytes written to it, in one buffer of that size: write(chunk) adds a chunk, bytes() gives them in order.
 function lastBytes(size) {
@@ -128,6 +129,8 @@ export function run(file, args, {
     let killTimer = null;
     let graceTimer = null;
     let onAbort = null;
+    // Takes the group of the child out of the list of this process (src/started.js).
+    let forget = () => {};
     // The programs below the child that got a signal (tree).
     let below = new Map();
 
@@ -142,6 +145,7 @@ export function run(file, args, {
           // the group is already gone
         }
       }
+      forget();
       if (below.size > 0) endPrograms(below);
       clearTimeout(timer);
       clearTimeout(killTimer);
@@ -175,6 +179,7 @@ export function run(file, args, {
     } finally {
       if (errFd !== null) fs.closeSync(errFd);
     }
+    if (grouped) forget = noted(child.pid, { program: file, group: true });
     if (onSpawn !== undefined && Number.isInteger(child.pid)) onSpawn(child.pid);
 
     const chunks = { stdout: [], stderr: [] };

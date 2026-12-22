@@ -8,7 +8,8 @@ import { HELPER_NO_ANSWER, NOT_ANSWERED, endText } from './login-texts.js';
 import {
   ASK_SOCKET_NAME, CALL_SOCKET_NAME, CONTROL_SOCKET_NAME, REVIEW_SOCKET_NAME, expandHome, sshBin,
 } from '../../paths.js';
-import { commandLine, pidGone } from '../../session.js';
+import { commandLine, holdsSocket, pidGone, processStartTime } from '../../session.js';
+import { noted } from '../../started.js';
 import { connectionMask } from './connection-words.js';
 
 export const MAX_JUMPS = 5;
@@ -234,12 +235,6 @@ export function masterPid(text) {
   return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
 }
 
-// Whether a command line holds the socket path whole: after the start of the line, a space or an equals sign, and
-// before the end of the line or a space. A longer path that starts or ends with it does not count.
-function holdsSocket(command, socket) {
-  return command !== null && new RegExp(`(?:^|[\\s=])${RegExp.escape(String(socket))}(?:\\s|$)`).test(command);
-}
-
 // Waits up to ms, looking every 50 ms, for the process pid to be gone; true when it is.
 async function waitGone(pid, ms, kill) {
   const deadline = Date.now() + ms;
@@ -264,6 +259,28 @@ export async function stopMaster(pid, socket, { waitMs = 1000, termMs = 2000, ki
   }
 }
 
+// The shared connections that are in the list of this process (src/started.js): socket to { pid, forget }. A connection
+// is listed once its pid is known, with the start time of that process, which begins only after the login.
+const listed = new Map();
+
+function list(socket, pid, env) {
+  if (pid === null) return;
+  listed.set(socket, {
+    pid, forget: noted(pid, {
+      program: sshBin(env), group: false, startedAt: processStartTime(pid), socket,
+    }),
+  });
+}
+
+// Takes the connection of socket out of the list once no process of its pid holds the socket: it ended, or it is a zombie.
+function unlist(socket) {
+  const known = listed.get(socket);
+  if (known === undefined) return;
+  if (!pidGone(known.pid, process.kill.bind(process)) && holdsSocket(commandLine(known.pid), socket)) return;
+  known.forget();
+  listed.delete(socket);
+}
+
 // Asks the shared connection to exit (-O exit, within exitMs), stops it by its pid when that did not end it
 // (stopMaster, with waitMs and termMs), then removes the socket file. Never throws.
 export async function closeMaster({ socket, host, pid = null }, env = process.env, { exitMs = 5000, waitMs = 1000, termMs = 2000 } = {}) {
@@ -273,6 +290,7 @@ export async function closeMaster({ socket, host, pid = null }, env = process.en
     // run never rejects; guard anyway
   }
   await stopMaster(pid, socket, { waitMs, termMs });
+  unlist(socket);
   try {
     fs.rmSync(socket, { force: true });
   } catch {
@@ -453,7 +471,9 @@ async function openOnce({
   const check = await run(sshBin(env), controlArgs(socket, 'check', host), { timeoutMs: 5000, env });
   if (signal?.aborted) return stoppedOpen(socket, host, env);
   if (check.exitCode !== 0) return { ok: false, error: 'the connection did not stay open' };
-  return { ok: true, pid: masterPid(check.stderr) };
+  const pid = masterPid(check.stderr);
+  list(socket, pid, env);
+  return { ok: true, pid };
 }
 
 // Gives { ok: true, pid }: pid comes from the stderr of the last -O check (masterPid), so that closeMaster can stop

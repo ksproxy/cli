@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { KINDS, kindByKey } from './kinds/index.js';
 import { PROJECT_DEFAULT } from './paths.js';
-import { clip } from './text.js';
+import { clip, sanitizeForTerminal } from './text.js';
+
+export { sanitizeForTerminal };
 
 export const MAX_LOG_BYTES = 5 * 1024 * 1024;
 export const ROTATED_KEEP = 5;
@@ -126,15 +128,6 @@ function day(ts) {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return '----------';
   return `${String(d.getFullYear()).padStart(4, '0')}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-}
-
-const TERMINAL_UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
-
-export function sanitizeForTerminal(text) {
-  return String(text).replace(
-    TERMINAL_UNSAFE,
-    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`,
-  );
 }
 
 export function formatDuration(ms) {
