@@ -379,7 +379,7 @@ export function loginMemory({ tooOld = false } = {}) {
   const worked = new Set();
   const option = (t, key) => (t.options ?? []).find((item) => item.toLowerCase().startsWith(`${key}=`))?.slice(key.length + 1) ?? '';
   // The same name written in the old form and in credentials is one password: a refused one is not sent twice.
-  const serverOf = (t) => [secretNameOf(t.passwordEnv ?? '') ?? t.passwordEnv, t.host, option(t, 'user'), option(t, 'port')].join('\n');
+  const serverOf = (t) => [secretNameOf(t.passwordEnv) ?? t.passwordEnv, t.host, option(t, 'user'), option(t, 'port')].join('\n');
   const failedBy = new Map();
   return {
     // The reason a target with passwordEnv is not tried, or null; at a reconnect only an ssh that is too old.

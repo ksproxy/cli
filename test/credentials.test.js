@@ -13,6 +13,7 @@ import { wayOutOf } from '../src/kinds/ssh/password-login.js';
 import { kindByKey } from '../src/kinds/index.js';
 import { everySecretFile } from '../src/projects.js';
 import { secretSources } from '../src/secret-sources.js';
+import { loginMemory } from '../src/start.js';
 import { readProjects } from '../src/web/data.js';
 import { itemsOf, secretsLineOf } from '../src/web/project-lines.js';
 import { newTally } from '../src/web/tally.js';
@@ -580,4 +581,16 @@ test('a refusal of a kind about a plain user names credentials.user; a kind with
       name: 'c', program: 'echo', allow: 7, env: { A: secret('A') },
     }],
   }), { message: /^command "c": allow/ });
+});
+
+test('a password that a server refused is one, however its name is written; a source without a name is its own', () => {
+  const memory = loginMemory();
+  const way = (name, passwordEnv) => ({
+    name, host: 'web1', options: [], passwordEnv,
+  });
+  memory.failed(way('a', 'P'));
+  assert.match(memory.problem(way('b', 'secret P')), /^not tried: an earlier login of a failed/);
+  memory.failed(way('c', 'bash #1'));
+  assert.match(memory.problem(way('d', 'bash #1')), /^not tried: an earlier login of c failed/);
+  assert.equal(memory.problem(way('e', 'bash #2')), null);
 });
