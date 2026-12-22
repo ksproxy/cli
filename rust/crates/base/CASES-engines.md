@@ -81,6 +81,7 @@ The JavaScript cases that go through the local kind (`decide`, `callTool`, `scru
 | doctor-hooks-services | the client checks: a short reason, never the text of the program | `doctor::tests::a_client_check_says_what_went_wrong_without_the_text_of_the_program`, `the_reason_of_a_failure_text_is_the_login_then_a_refusal_then_any_other` |
 | doctor-hooks-services | the redis check | `doctor::tests::a_redis_check_wants_pong` |
 | http-engine | hideSecrets replaces every value | `http::hide::tests` (answers and three tests) |
+| review | a "\\r" at the end of the last line; many hits and many lines are fast | `a_return_at_the_end_of_the_last_line_stays_part_of_it`, `many_overlapping_hits_and_many_lines_are_fast` |
 
 ## http, the request reader (test/http-engine.test.js)
 

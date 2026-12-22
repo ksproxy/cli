@@ -47,3 +47,38 @@ fn a_line_of_a_key_is_hidden_by_itself_only_when_long_enough_and_asked_for() {
     assert_eq!(hide_secrets("say indented-secret", &[indented], true), "say [hidden]");
     assert_eq!(hide_secrets("a          b", &[indented], true), "a          b");
 }
+
+// Review: only a "\r" that a "\n" follows belongs to the line end.
+#[test]
+fn a_return_at_the_end_of_the_last_line_stays_part_of_it() {
+    let value = "secret-1\r\nsecretx\r";
+    assert_eq!(hide_secrets("say secretx\r now", &[value], true), "say [hidden] now");
+    assert_eq!(hide_secrets("say secret-1 now", &[value], true), "say [hidden] now");
+    // Without the "\r" the last line is no line of the value.
+    assert_eq!(hide_secrets("say secretx now", &[value], true), "say secretx now");
+    // It is one once the blanks at its ends are off, which Node's trim takes too.
+    assert_eq!(
+        hide_secrets("say secretxy now", &["a\n secretxy\r"], true),
+        "say [hidden] now"
+    );
+}
+
+// Review: a long text of one letter with a long value of it took many seconds.
+#[test]
+fn many_overlapping_hits_and_many_lines_are_fast() {
+    let text = "a".repeat(2 << 20);
+    let value = "a".repeat(1000);
+    let started = std::time::Instant::now();
+    assert_eq!(hide_secrets(&text, &[&value], true), "[hidden]");
+    // Thousands of lines that start alike, in a text that holds their start everywhere.
+    let lines: Vec<String> = (0..3000)
+        .map(|i| format!("bbbbbbbbbb-{i:05}-{}", "b".repeat(30)))
+        .collect();
+    let text = "b".repeat(1 << 20);
+    assert_eq!(hide_secrets(&text, &[lines.join("\n")], true), text);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}
