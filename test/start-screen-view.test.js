@@ -234,17 +234,33 @@ test('screenLines: a text with escape codes shows no raw code; the only codes ar
   assert.ok(shown.includes('x\\u001b[2Jy\\u001b]0;title\\u0007z\\u000dw\\u001b[31m'));
 });
 
-test('boxOver: a framed box over the screen, centred, with the title, the lines and the bottom', () => {
+test('boxOver: a framed box in the middle of the screen, with the title, the lines and the bottom', () => {
   const base = Array.from({ length: 12 }, (_, i) => `base ${i}`);
   const out = boxOver(base, { title: 'web1', lines: ['one', 'two'], scroll: 0 }, { columns: 40, rows: 12 });
   assert.equal(out.length, 12);
   assert.equal(out[0], 'base 0');
-  assert.equal(out[1], `┌ web1 ${'─'.repeat(40 - 2 - ' web1 '.length)}┐`);
-  assert.equal(out[2], `│ one${' '.repeat(40 - 4 - 3)} │`);
-  assert.equal(out[3], `│ two${' '.repeat(40 - 4 - 3)} │`);
-  assert.equal(out[4], `└${'─'.repeat(38)}┘`);
-  assert.equal(out[5], 'base 5');
-  assert.equal(base[1], 'base 1');
+  assert.equal(out[3], 'base 3');
+  assert.equal(out[4], `┌ web1 ${'─'.repeat(40 - 2 - ' web1 '.length)}┐`);
+  assert.equal(out[5], `│ one${' '.repeat(40 - 4 - 3)} │`);
+  assert.equal(out[6], `│ two${' '.repeat(40 - 4 - 3)} │`);
+  assert.equal(out[7], `└${'─'.repeat(38)}┘`);
+  assert.equal(out[8], 'base 8');
+  assert.equal(base[4], 'base 4');
+});
+
+test('boxOver: as many rows above the box as below it, one more below when they are odd', () => {
+  const place = (count, rows) => {
+    const base = Array.from({ length: rows }, () => 'base');
+    const out = boxOver(base, { title: 't', lines: Array.from({ length: count }, () => 'x'), scroll: 0 }, { columns: 20, rows });
+    assert.equal(out.length, rows);
+    return [out.findIndex((line) => line.startsWith('┌')), rows - 1 - out.findIndex((line) => line.startsWith('└'))];
+  };
+  assert.deepEqual(place(2, 12), [4, 4]);
+  assert.deepEqual(place(3, 12), [3, 4]);
+  assert.deepEqual(place(7, 12), [1, 2]);
+  assert.deepEqual(place(8, 12), [1, 1]);
+  // The header and the keys bar stay in sight, however long the text is.
+  assert.deepEqual(place(50, 12), [1, 1]);
 });
 
 test('boxOver: at most 100 wide and centred, the room is the rows, lines scroll, a long title and a wide line are cut', () => {
@@ -266,17 +282,17 @@ test('boxOver: at most 100 wide and centred, the room is the rows, lines scroll,
   out = boxOver(base, { title: 't', lines, scroll: -5 }, { columns: 140, rows: 8 });
   assert.ok(out[2].includes('line 0'));
   out = boxOver(base, { title: 'T'.repeat(80), lines: ['x'.repeat(200), '\u4e2d'.repeat(10)], scroll: 0 }, { columns: 30, rows: 8 });
-  assert.equal(placesIn(out[1]), 30);
-  assert.ok(out[1].includes('…'));
-  assert.equal(out[2], `│ ${'x'.repeat(26)} │`);
-  assert.equal(placesIn(out[3]), 30);
+  assert.equal(placesIn(out[2]), 30);
+  assert.ok(out[2].includes('…'));
+  assert.equal(out[3], `│ ${'x'.repeat(26)} │`);
+  assert.equal(placesIn(out[4]), 30);
   assert.equal(out.length, 8);
 });
 
 test('boxOver: an empty box has no line; a box taller than the screen is cut to it; a title that is empty', () => {
   const base = Array.from({ length: 6 }, () => 'base');
   let out = boxOver(base, { title: '', lines: [], scroll: 0 }, { columns: 20, rows: 6 });
-  assert.deepEqual(out.slice(1, 4), [`┌  ${'─'.repeat(16)}┐`, `└${'─'.repeat(18)}┘`, 'base']);
+  assert.deepEqual(out.slice(1, 5), ['base', `┌  ${'─'.repeat(16)}┐`, `└${'─'.repeat(18)}┘`, 'base']);
   out = boxOver(base, { title: 'x', lines: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], scroll: 0 }, { columns: 20, rows: 6 });
   assert.equal(out.length, 6);
   assert.match(out[4], /^└─+┘$/);

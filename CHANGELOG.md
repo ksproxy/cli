@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `ksproxy start -i`: the box of `v view` opens in the middle of the screen, no longer over the first targets.
+
 ### Fixed
 
 - **A program that ksproxy started no longer stays when ksproxy ends:** what a killed ksproxy could not end is ended by the next `start`, `doctor` or `portforward`, of any project, which says so.

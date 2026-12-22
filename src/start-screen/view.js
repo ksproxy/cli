@@ -143,7 +143,8 @@ export function screenLines(api, { columns, rows }) {
   return out.slice(0, rows);
 }
 
-// A box over the screen: title and lines (already cut to the room by wrapText), scrolled by `scroll` rows.
+// A box in the middle of the screen: title and lines (already cut to the room by wrapText), scrolled by `scroll` rows.
+// The first and the last row, the header and the keys bar, stay in sight.
 export function boxOver(base, { title, lines, scroll }, { columns, rows }) {
   const width = Math.min(columns, 100);
   const inner = width - 4;
@@ -159,7 +160,8 @@ export function boxOver(base, { title, lines, scroll }, { columns, rows }) {
   ];
   box.push(`${left}└${'─'.repeat(width - 2)}┘`);
   const out = [...base];
-  box.forEach((line, i) => { out[1 + i] = line; });
+  const top = 1 + Math.floor((rows - 2 - height) / 2);
+  box.forEach((line, i) => { out[top + i] = line; });
   return out.slice(0, rows);
 }
 

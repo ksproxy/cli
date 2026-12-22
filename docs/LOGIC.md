@@ -13185,7 +13185,7 @@ flowchart TD
     L8 -->|"no"| L10["the keys bar of the open box, else of the focus, cut to the width"]
     L10 --> L11{"colour?"}
     L11 -->|"yes"| L12["each whole key bold cyan, q bold red"]
-    X1["boxOver of the base, a box and the size"] --> X2["a frame at most 100 places wide, scrolled, over the rows under the header"]
+    X1["boxOver of the base, a box and the size"] --> X2["a frame at most 100 places wide, scrolled, in the middle of the screen,<br/>never over the header or the keys bar"]
 ```
 
 ## src/start-screen/boxes.js
