@@ -2,7 +2,7 @@
 //! test/ssh-password.test.js, ssh-init-run.test.js and the last one of ssh-master-pid.test.js.
 
 use ksp_base::exec::{self, Options};
-use ksp_base::login_texts::after_it_got_text;
+use ksp_base::login_texts::{RECONNECT_CANNOT, after_it_got_text};
 use ksp_base::session::pid_alive;
 use ksp_base::stand_ins::StandInFiles;
 use ksp_base::traits::{CheckCtx, CommandCtx, Kind, OpenCtx, OpenFailed, Opened, Stop};
@@ -564,4 +564,76 @@ async fn an_open_that_is_dropped_during_the_check_of_init_leaves_no_connection()
     };
     until("the end of the connection", || !pid_alive(pid)).await;
     until("the end of its socket", || fs::metadata(&fake.socket).is_err()).await;
+}
+
+// At the begin of `start` the ssh that logs in gets no stop: Node lets it end by itself.
+#[tokio::test]
+async fn an_open_at_the_begin_gets_no_stop() {
+    let fake = Fake::new(&[]);
+    let (_send, stop) = watch::channel(true);
+    let stopped = |ctx| Ctx {
+        stop: stop.clone(),
+        ..ctx
+    };
+    assert!(stopped(Ctx::new(None)).open(&fake, &target(&json!({}))).await.is_ok());
+    let again = stopped(Ctx::again(None)).fails(&fake, &target(&json!({}))).await;
+    assert_eq!(again, ("stopped".into(), None));
+}
+
+// The exit does not work: only the pid of the open ends the connection.
+#[tokio::test]
+async fn a_stop_during_init_ends_it_and_the_connection_by_its_pid() {
+    let mut fake = Fake::new(&[("PROCESS", "while :; do sleep 0.05; done"), ("REPLY", "exec sleep 60")]);
+    fake.set("DEAF", "1");
+    fake.set("PIDLOG", &fake.dir.at("pid"));
+    let (send, stop) = watch::channel(false);
+    let ctx = Ctx { stop, ..Ctx::new(None) };
+    let with_init = target(&json!({ "init": ["true"] }));
+    let began = Instant::now();
+    let acting = async {
+        until("the check", || fs::metadata(fake.dir.at("pid")).is_ok()).await;
+        send.send_replace(true);
+        world::read(&fake.socket).parse().expect("a pid")
+    };
+    let (failed, pid) = tokio::join!(ctx.fails(&fake, &with_init), acting);
+    assert_eq!(failed, ("stopped".into(), None));
+    assert!(!pid_alive(pid) && began.elapsed() < Duration::from_secs(10));
+}
+
+#[tokio::test]
+async fn an_open_that_is_dropped_after_a_failed_init_leaves_no_connection() {
+    let mut fake = Fake::new(&[("PROCESS", "while :; do sleep 0.05; done"), ("REPLY", "exit 1")]);
+    fake.set("EXITWAIT", &fake.dir.at("exitwait"));
+    fake.set("PIDLOG", &fake.dir.at("pid"));
+    let with_init = target(&json!({ "init": ["true"] }));
+    let pid: i32 = {
+        let mut opening = std::pin::pin!(Ctx::new(None).open(&fake, &with_init));
+        let closing = async {
+            until("the connection", || {
+                fs::metadata(&fake.socket).is_ok_and(|stat| stat.len() > 0)
+            })
+            .await;
+            fs::write(fake.dir.at("exitwait"), "").unwrap();
+            until("the close", || {
+                fake.steps().iter().filter(|step| *step == "exit").count() == 2
+            })
+            .await;
+        };
+        tokio::select! {
+            _ = &mut opening => panic!("it ended"),
+            () = closing => {}
+        }
+        world::read(&fake.socket).parse().unwrap()
+    };
+    fs::remove_file(fake.dir.at("exitwait")).unwrap();
+    until("the end of the connection", || !pid_alive(pid)).await;
+}
+
+#[tokio::test]
+async fn the_owner_is_asked_at_the_begin_and_never_at_a_reconnect() {
+    let mut fake = Fake::new(&[("ASK", "hostkey password")]);
+    let helper = Helper::new(&mut fake, world::always("yes"));
+    assert!(Ctx::new(Some(&helper)).open(&fake, &with_password()).await.is_ok());
+    let failed = Ctx::again(Some(&helper)).fails(&fake, &with_password()).await;
+    assert_eq!(failed, (RECONNECT_CANNOT.into(), None));
 }

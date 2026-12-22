@@ -11,7 +11,9 @@
 #   PROCESS   a -M leaves a process whose command line holds ControlPath=SOCKET, and the socket file holds its pid
 #   PIDLOG    a file: the pid of a -M or a check of init that waits
 #   NOSTAY    a -M makes no socket; DROP: it removes it again after 900 ms and ends with 255; BEFORE: seconds before it
+#   DEAF      -O exit fails and ends nothing
 #   HANG      -O exit never ends; EXITWAIT: a file, -O exit waits while it is there
+#   UNWELL    -O check fails, though the connection is there
 #   CHECKING  a file that -O check makes; it then takes 0.6 s
 #   FAILING   a file: a -M fails while it is there; MASTERWAIT: a file, a -M waits while it is there
 #   HELD      a file: -O check writes `held` into it and waits while it is there; CHECKONCE: a file, the check that finds
@@ -116,10 +118,12 @@ elif [ "$op" = check ]; then
     [ -n "$there" ] || exit 255
   fi
   [ -e "$socket" ] || exit 255
+  [ -z "$KSPROXY_FAKE_UNWELL" ] || { printf 'Master running (pid=%s)\r\n' "$(cat "$socket")" >&2; exit 1; }
   pid=$(cat "$socket")
   [ -z "$pid" ] || printf 'Master running (pid=%s)\r\n' "$pid" >&2
   exit 0
 elif [ "$op" = exit ]; then
+  [ -z "$KSPROXY_FAKE_DEAF" ] || exit 255
   while [ -n "$KSPROXY_FAKE_HANG" ] || [ -e "$KSPROXY_FAKE_EXITWAIT" ]; do sleep 0.02; done
   [ -s "$socket" ] && kill "$(cat "$socket")" 2>/dev/null
   rm -f "$socket"

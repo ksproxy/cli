@@ -471,11 +471,11 @@ impl Kind for SshKind {
                     GivenUp::then(async move { ssh.close_master(&socket, &host, pid, &env).await })
                 };
                 let checked = check_init_runs(check, ctx.env).await;
-                given_up.never();
-                if let Err(why) = checked {
+                if checked.is_err() {
                     ctx.ssh.close_master(socket, host, master.pid, ctx.env).await;
-                    return Err(why.into());
                 }
+                given_up.never();
+                checked?;
             }
             let mut extras = Object::new();
             extras.insert("socket".into(), socket.into());

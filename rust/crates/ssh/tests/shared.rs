@@ -3,12 +3,12 @@
 //! test/ssh-password-routes.test.js and test/private-files-errors.test.js.
 
 use ksp_base::command::Output;
+use ksp_base::password_login::{Found, NotFound};
 use ksp_base::rules_id::sha256;
 use ksp_base::session::{command_line, pid_alive, pid_gone, signal};
 use ksp_base::traits::{AskLogin, Askpass, Boxed, PlaceFile, SecretFiles};
 use ksp_base::{Object, js, paths};
 use ksp_ssh::master::{Login, master_args};
-use ksp_ssh::password_login::{Found, LookUp, Next, NotFound, look_up_login};
 use ksp_ssh::shared::{
     Access, Again, Connector, MAX_JUMP_CONNECTIONS, MAX_TARGET_JUMP_CONNECTIONS, Opening, Passwords, RUN_FAILED,
     RunEnd, RunOptions, Runner, SharedMasters, TunnelRoute,
@@ -16,7 +16,7 @@ use ksp_ssh::shared::{
 use ksp_ssh::stream::TunnelStream;
 use ksp_ssh::tunnel::{run_args, stream_args};
 use std::fs;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1005,81 +1005,6 @@ impl Askpass for Remembers {
     fn failed(&self, _: &Object) {}
 }
 
-fn next(next: Next) -> String {
-    match next {
-        Next::Fail(why) => format!("fail: {why}"),
-        Next::KeyAlone(why) => format!("key: {why}"),
-        Next::Value(found) => format!("value: {} {}", found.value, found.from),
-    }
-}
-
-#[tokio::test]
-async fn a_login_is_looked_up_after_the_memory_and_before_a_stop() {
-    let looked = AtomicUsize::new(0);
-    let there = || async {
-        looked.fetch_add(1, Ordering::SeqCst);
-        Ok(Found {
-            value: VALUE.into(),
-            from: "env".into(),
-        })
-    };
-    let missing = |unasked| async move {
-        Err(NotFound {
-            error: "P is not set".into(),
-            unasked,
-        })
-    };
-    let way = Object::new();
-    let with = |askpass, reconnect, has_key| LookUp {
-        askpass,
-        way: &way,
-        reconnect,
-        has_key,
-        stop: None,
-        stopped: &|| false,
-    };
-    let (failed, fresh) = (Remembers(Some("not tried")), Remembers(None));
-    assert_eq!(
-        next(look_up_login(with(&failed, false, true), there()).await),
-        "fail: not tried"
-    );
-    assert_eq!(looked.load(Ordering::SeqCst), 0);
-    let value = "value: correct horse 42 env";
-    assert_eq!(next(look_up_login(with(&failed, true, true), there()).await), value);
-    assert_eq!(next(look_up_login(with(&fresh, false, false), there()).await), value);
-    // Without the value: the key alone at a reconnect and when the owner could not be asked, never after an answer.
-    let not_set = "fail: P is not set";
-    assert_eq!(
-        next(look_up_login(with(&fresh, false, true), missing(false)).await),
-        not_set
-    );
-    assert_eq!(
-        next(look_up_login(with(&fresh, true, false), missing(true)).await),
-        not_set
-    );
-    assert_eq!(
-        next(look_up_login(with(&fresh, false, true), missing(true)).await),
-        "key: P is not set"
-    );
-    assert_eq!(
-        next(look_up_login(with(&fresh, true, true), missing(false)).await),
-        "key: P is not set"
-    );
-    // A stop never opens, with the value or with the key alone.
-    let (send, stop) = watch::channel(false);
-    for (on, stopped) in [(true, false), (false, true)] {
-        send.send_replace(on);
-        let with = || LookUp {
-            stop: Some(&stop),
-            stopped: if stopped { &|| true } else { &|| false },
-            ..with(&fresh, false, true)
-        };
-        assert_eq!(next(look_up_login(with(), there()).await), "fail: stopped");
-        assert_eq!(next(look_up_login(with(), missing(true)).await), "fail: stopped");
-        assert_eq!(next(look_up_login(with(), missing(false)).await), not_set);
-    }
-}
-
 type Answer = Result<(&'static str, &'static str), (&'static str, bool)>;
 
 /// What a run gives to the connections.
@@ -1089,24 +1014,31 @@ struct Run {
     files: Option<Arc<dyn SecretFiles>>,
     stopped: AtomicBool,
     /// What was asked, said, remembered and removed.
-    told: Mutex<Vec<String>>,
+    told: Arc<Mutex<Vec<String>>>,
     on_lookup: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Run {
     fn new(askpass: Option<Arc<dyn Askpass>>, answer: Answer) -> Arc<Self> {
+        let told: Arc<Mutex<Vec<String>>> = Arc::default();
+        let files = Files {
+            folder: "/no/folder".into(),
+            fails: true,
+            told: told.clone(),
+        };
         Arc::new(Run {
             askpass,
             answer: Mutex::new(answer),
-            files: None,
+            files: Some(Arc::new(files)),
+            told,
             stopped: AtomicBool::new(false),
-            told: Mutex::default(),
             on_lookup: Mutex::default(),
         })
     }
 
-    fn with_files(files: Files, answer: Answer) -> Arc<Self> {
+    fn with_files(mut files: Files, answer: Answer) -> Arc<Self> {
         let mut run = Arc::into_inner(Run::new(None, answer)).unwrap();
+        files.told = run.told.clone();
         run.files = Some(Arc::new(files));
         Arc::new(run)
     }
@@ -1167,10 +1099,6 @@ impl Passwords for Run {
 
     fn private_files(&self) -> Option<Arc<dyn SecretFiles>> {
         self.files.clone()
-    }
-
-    fn remove_private_files(&self, target: &str) {
-        self.tell(format!("remove {target}"));
     }
 }
 
@@ -1328,6 +1256,7 @@ async fn without_the_value_a_route_with_a_key_opens_with_the_key_alone() {
 struct Files {
     folder: String,
     fails: bool,
+    told: Arc<Mutex<Vec<String>>>,
 }
 
 impl SecretFiles for Files {
@@ -1349,12 +1278,17 @@ impl SecretFiles for Files {
     fn paths(&self) -> Vec<String> {
         Vec::new()
     }
+    fn remove_target(&self, target: &str) -> bool {
+        self.told.lock().unwrap().push(format!("remove {target}"));
+        true
+    }
 }
 
 fn files(fake: &Fake, fails: bool) -> Files {
     Files {
         folder: fake.dir.path.clone(),
         fails,
+        told: Arc::default(),
     }
 }
 

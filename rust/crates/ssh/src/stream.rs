@@ -299,34 +299,12 @@ fn failure(status: io::Result<ExitStatus>, wrote: &[u8]) -> Option<String> {
     }
     Some(match (status.code(), status.signal()) {
         (Some(code), _) => format!("ssh exited with code {code}"),
-        (None, signal) => format!("ssh ended with signal {}", signal_name(signal.unwrap_or_default())),
+        (None, signal) => {
+            let signal = signal.unwrap_or_default();
+            let name = exec::signal_name(signal).map_or_else(|| signal.to_string(), str::to_owned);
+            format!("ssh ended with signal {name}")
+        }
     })
-}
-
-/// The name of a signal that can end an ssh.
-fn signal_name(signal: i32) -> String {
-    let names = [
-        (libc::SIGHUP, "SIGHUP"),
-        (libc::SIGINT, "SIGINT"),
-        (libc::SIGQUIT, "SIGQUIT"),
-        (libc::SIGILL, "SIGILL"),
-        (libc::SIGTRAP, "SIGTRAP"),
-        (libc::SIGABRT, "SIGABRT"),
-        (libc::SIGBUS, "SIGBUS"),
-        (libc::SIGFPE, "SIGFPE"),
-        (libc::SIGKILL, "SIGKILL"),
-        (libc::SIGUSR1, "SIGUSR1"),
-        (libc::SIGSEGV, "SIGSEGV"),
-        (libc::SIGUSR2, "SIGUSR2"),
-        (libc::SIGPIPE, "SIGPIPE"),
-        (libc::SIGALRM, "SIGALRM"),
-        (libc::SIGTERM, "SIGTERM"),
-        (libc::SIGXCPU, "SIGXCPU"),
-        (libc::SIGXFSZ, "SIGXFSZ"),
-        (libc::SIGSYS, "SIGSYS"),
-    ];
-    let known = names.iter().find(|(number, _)| *number == signal);
-    known.map_or_else(|| signal.to_string(), |(_, name)| (*name).to_owned())
 }
 
 async fn watch_over(mut child: Child, stderr: ChildStderr, mut watched: Watched) {

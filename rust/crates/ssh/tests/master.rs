@@ -4,7 +4,9 @@
 
 use ksp_base::login_texts::{HELPER_NO_ANSWER, NOT_ANSWERED, RECONNECT_CANNOT, after_it_got_text, refused_text};
 use ksp_base::session::{command_line, pid_alive, signal};
-use ksp_base::traits::{Master, MasterOpen, OpenFailed, PasswordLogin, SshConnections, Stop};
+use ksp_base::traits::{
+    AskLogin, AskResult, Askpass, Master, MasterOpen, OpenFailed, PasswordLogin, SshConnections, Stop,
+};
 use ksp_base::{Env, Object, exec, js, paths, started};
 use ksp_ssh::askpass::{Answered, MAX_ASK_CONNECTIONS};
 use ksp_ssh::master::{
@@ -820,6 +822,19 @@ async fn a_ksproxy_that_ends() {
         .await
         .expect("a connection");
     assert_eq!(list(), 1);
+    // The end signals the pid only while it holds the socket that the list names.
+    let file = format!("{folder}/started/{}", world::names(&format!("{folder}/started"))[0]);
+    let kept = js::parse(&read(&file)).expect("JSON");
+    assert_eq!(
+        (&kept["programs"][0]["socket"], &kept["programs"][0]["pid"]),
+        (&json!(socket), &json!(opened.pid))
+    );
+    // A close that did not end the connection leaves it in the list.
+    let mut deaf = env.clone();
+    deaf.insert("KSPROXY_FAKE_DEAF".into(), "1".into());
+    close_master(&socket, "web1", None, &deaf, CloseTimes::default()).await;
+    assert_eq!(list(), 1);
+    fs::write(&socket, opened.pid.expect("a pid").to_string()).expect("the socket");
     close_master(&socket, "web1", opened.pid, &env, CloseTimes::default()).await;
     assert_eq!(list(), 0);
     let opened = Masters
@@ -850,4 +865,169 @@ async fn a_ksproxy_that_ends_leaves_no_ssh() {
         let pid = read(&fake.dir.at(name)).trim_end_matches('\n').parse().expect("a pid");
         until("the end of an ssh", || !pid_alive(pid)).await;
     }
+}
+
+/// As `a_ksproxy_that_ends`, but it ends while `ps` is asked for the start of a new connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ksproxy_that_ends_while_ps_answers() {
+    let Ok(folder) = std::env::var("KSP_TEST_PS") else {
+        return;
+    };
+    let mut env = Env::from_process();
+    env.insert("KSPROXY_STATE_DIR".into(), folder.clone());
+    let _list = started::open_list(&env).expect("a list");
+    let socket = format!("{folder}/ssh-web1");
+    let ending = async {
+        until("ps", || fs::metadata(format!("{folder}/ps-asked")).is_ok()).await;
+        started::exit(7);
+    };
+    let _ = tokio::join!(Masters.open_master(plain(&socket, "web1"), &env), ending);
+}
+
+#[tokio::test]
+async fn a_connection_is_in_the_list_before_ps_answers() {
+    let mut fake = Fake::new(&[("PROCESS", STAYS)]);
+    fake.dir.dir("bin");
+    let slow = format!(
+        "#!/bin/sh\ncase \"$*\" in *lstart*) : > '{}'; sleep 2 ;; esac\nPATH=/usr/bin:/bin exec ps \"$@\"\n",
+        fake.dir.at("ps-asked")
+    );
+    fake.dir.script("bin/ps", &slow);
+    let path = format!("{}:{}", fake.dir.at("bin"), fake.env["PATH"]);
+    fake.env.insert("PATH".into(), path);
+    fake.env.insert("KSP_TEST_PS".into(), fake.dir.path.clone());
+    let own = std::env::current_exe().expect("this program");
+    let words = ["--exact", "a_ksproxy_that_ends_while_ps_answers", "--nocapture"];
+    let gave = world::run(own.to_str().expect("UTF-8"), &words, &fake.env, |_| {}).await;
+    assert_eq!(gave.code, Some(7), "{}", gave.out);
+    let pid = read(&fake.socket).parse().expect("a pid");
+    until("the end of the connection", || !pid_alive(pid)).await;
+}
+
+#[tokio::test]
+async fn a_failed_check_ends_the_connection_too() {
+    let mut fake = Fake::new(&[("PROCESS", STAYS), ("UNWELL", "1")]);
+    fake.set("DEAF", "1");
+    let seen = until("the connection", || {
+        fs::metadata(&fake.socket).is_ok_and(|stat| stat.len() > 0)
+    });
+    let pid = async {
+        seen.await;
+        read(&fake.socket).parse().expect("a pid")
+    };
+    let (opened, pid) = tokio::join!(open(&fake, plain(&fake.socket, "web1")), pid);
+    assert_eq!(opened, Err("the connection did not stay open".into()));
+    until("the end of the connection", || !pid_alive(pid)).await;
+    assert!(fs::metadata(&fake.socket).is_err());
+}
+
+// The exit does not work: only the pid that the check gives ends the connection.
+#[tokio::test]
+async fn a_stop_during_the_check_ends_the_connection_by_its_pid() {
+    let mut fake = Fake::new(&[("PROCESS", STAYS), ("DEAF", "1")]);
+    let checking = fake.dir.at("checking");
+    fake.set("CHECKING", &checking);
+    let (send, stop) = watch::channel(false);
+    let words = MasterOpen {
+        stop: Some(stop),
+        ..plain(&fake.socket, "web1")
+    };
+    let acting = async {
+        until("the check", || fs::metadata(&checking).is_ok()).await;
+        send.send_replace(true);
+        read(&fake.socket).parse().expect("a pid")
+    };
+    let (opened, pid) = tokio::join!(open(&fake, words), acting);
+    assert_eq!(opened, Err("stopped".into()));
+    until("the end of the connection", || !pid_alive(pid)).await;
+}
+
+// The text of the login says that the server refused the value, but a stop came during the clean-up.
+#[tokio::test]
+async fn a_stop_during_the_clean_up_marks_no_server() {
+    let mut fake = Fake::new(&[("ASK", "kbdint password")]);
+    let wait = fake.dir.at("exitwait");
+    fake.set("EXITWAIT", &wait);
+    let helper = Helper::new(&mut fake, None);
+    let (send, stop) = watch::channel(false);
+    let saved = Saved {
+        value: "wrong value",
+        stop: Some(stop),
+        ..Saved::new(&helper)
+    };
+    let acting = async {
+        until("the question", || asked(&fake).len() == 1).await;
+        fs::write(&wait, "").expect("a file");
+        let exits = || fake.steps().iter().filter(|step| *step == "exit").count();
+        until("the clean-up", || exits() == 2).await;
+        send.send_replace(true);
+        fs::remove_file(&wait).expect("the file");
+    };
+    let (failed, ()) = tokio::join!(saved.open(&fake, plain(&fake.socket, "web1")), acting);
+    let failed = failed.expect_err("no login");
+    assert_eq!((failed.error, failed.gave_secret), (refused_text(NAME), None));
+    assert!(helper.told().is_empty());
+}
+
+/// A login whose question was asked, but whose value was not given.
+struct AskedOnly(Env);
+
+impl AskLogin for AskedOnly {
+    fn name(&self) -> &str {
+        NAME
+    }
+    fn program(&self) -> &str {
+        "true"
+    }
+    fn env(&self) -> &Env {
+        &self.0
+    }
+    fn started(&self, _: u32) {}
+    fn stop(&self) -> Stop {
+        watch::channel(false).1
+    }
+    fn result(&self) -> AskResult {
+        AskResult {
+            asked: true,
+            ..AskResult::default()
+        }
+    }
+    fn question_open(&self) -> bool {
+        false
+    }
+    fn end(&self) {}
+}
+
+struct AsksOnly(Env);
+
+impl Askpass for AsksOnly {
+    fn login(&self, _: &str, _: &str, _: &str, _: bool) -> Result<Box<dyn AskLogin>, String> {
+        Ok(Box::new(AskedOnly(self.0.clone())))
+    }
+    fn problem(&self, _: &Object, _: bool) -> Option<String> {
+        None
+    }
+    fn worked(&self, _: &Object) {
+        panic!("the value was not given");
+    }
+    fn failed(&self, _: &Object) {
+        panic!("the value was not given");
+    }
+}
+
+#[tokio::test]
+async fn a_value_that_was_asked_for_is_not_called_unused() {
+    let fake = Fake::new(&[]);
+    let (way, askpass) = (way(), AsksOnly(fake.env.clone()));
+    let words = MasterOpen {
+        login: Some(PasswordLogin {
+            askpass: &askpass,
+            way: &way,
+            value: VALUE,
+            reconnect: false,
+        }),
+        ..plain(&fake.socket, "web1")
+    };
+    let opened = Masters.open_master(words, &fake.env).await.expect("a connection");
+    assert!(opened.unused_secrets.is_empty());
 }

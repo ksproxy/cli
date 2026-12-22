@@ -221,16 +221,39 @@ fn listed() -> MutexGuard<'static, HashMap<String, (i32, Noted)>> {
     LISTED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Lists it at once, as `ps` takes its time and ksproxy can end meanwhile, then again with what `ps` gave.
 async fn list(socket: &str, pid: i32, env: &Env) {
-    let started_at = spawn_blocking(move || process_start_time(pid)).await.ok().flatten();
-    let program = Program {
-        program: &paths::ssh_bin(env),
+    let ssh = paths::ssh_bin(env);
+    let program = |started_at| Program {
+        program: &ssh,
         group: false,
-        started_at: started_at.and_then(|ms| u64::try_from(ms).ok()),
+        started_at,
         socket: Some(socket),
     };
-    let noted = started::noted(u32::try_from(pid).ok(), &program);
-    listed().insert(socket.to_owned(), (pid, noted));
+    let id = u32::try_from(pid).ok();
+    match started::starting() {
+        Some(starting) => {
+            let noted = starting.noted(id, &program(None));
+            let before = listed().insert(socket.to_owned(), (pid, noted));
+            if let Some((_, noted)) = before {
+                noted.forget();
+            }
+        }
+        // ksproxy is ending: its list is closed, and nothing else would end this connection.
+        None => {
+            signal(pid, libc::SIGKILL).ok();
+            return;
+        }
+    }
+    let started_at = spawn_blocking(move || process_start_time(pid)).await.ok().flatten();
+    let Some(started_at) = started_at.and_then(|ms| u64::try_from(ms).ok()) else {
+        return;
+    };
+    let mut listed = listed();
+    if let Some((_, noted)) = listed.get_mut(socket).filter(|(known, _)| *known == pid) {
+        let exact = started::noted(id, &program(Some(started_at)));
+        std::mem::replace(noted, exact).forget();
+    }
 }
 
 /// Takes the connection of `socket` out of the list once no process of its pid holds the socket: it ended, or it is a
@@ -243,7 +266,15 @@ async fn unlist(socket: &str) {
     if !pid_gone(pid) && holds(pid, socket).await {
         return;
     }
-    if let Some((_, noted)) = listed().remove(socket) {
+    take_out(socket, pid);
+}
+
+/// Takes the entry of the socket out when it is still that of the pid: another open can have listed its own meanwhile.
+fn take_out(socket: &str, pid: i32) {
+    let mut listed = listed();
+    if listed.get(socket).is_some_and(|(known, _)| *known == pid)
+        && let Some((_, noted)) = listed.remove(socket)
+    {
         noted.forget();
     }
 }
@@ -546,7 +577,8 @@ async fn make_connection(
         return Err(stopped_open(socket, host, env, None).await);
     }
     if check.exit_code != Some(0) {
-        return Err("the connection did not stay open".into());
+        let text = "the connection did not stay open".to_owned();
+        return Err(stopped_open(socket, host, env, Some(text)).await);
     }
     let pid = master_pid(&String::from_utf8_lossy(&check.stderr));
     if let Some(pid) = pid {
@@ -605,6 +637,28 @@ mod tests {
         running.note(ssh.id(), "sleep", "/s");
         assert!(running.0.is_none());
         assert_eq!(ssh.wait().unwrap().code(), None);
+        // The same for a connection whose pid is known only then.
+        let mut ssh = exec::command("sleep", &env).arg("60").spawn().unwrap();
+        let pid = i32::try_from(ssh.id()).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        runtime.block_on(list("/late", pid, &env));
+        assert_eq!(ssh.wait().unwrap().code(), None);
+        assert!(!listed().contains_key("/late"));
+    }
+
+    #[test]
+    fn an_entry_goes_only_with_its_own_pid() {
+        let program = Program {
+            program: "ssh",
+            group: false,
+            started_at: None,
+            socket: Some("/taken"),
+        };
+        listed().insert("/taken".into(), (2, started::noted(None, &program)));
+        take_out("/taken", 1);
+        assert!(listed().contains_key("/taken"));
+        take_out("/taken", 2);
+        assert!(!listed().contains_key("/taken"));
     }
 
     // The end of ksproxy comes after the start of the ssh and before it is in the list.

@@ -2,11 +2,11 @@
 //! src/kinds/engines/tunnel.js): at most one per first server, for the tunnels of the targets.
 
 use crate::master::{CloseTimes, GivenUp, OPEN_LIMIT, check_master, close_master, open_master_within};
-use crate::password_login::{Found, LookUp, Next, NotFound, look_up_login};
 use crate::stream::{Place, TunnelStream};
 use crate::tunnel::{jumps_of, not_looked_up, run_args, stream_args};
 use ksp_base::command::{Client, Output, run_client};
 use ksp_base::login_texts::{key_alone_text, not_needed, way_out_of};
+use ksp_base::password_login::{Found, LookUp, Next, NotFound, look_up_login};
 use ksp_base::refs::{is_secret_ref, secret_name_of};
 use ksp_base::traits::{Askpass, Boxed, MasterOpen, PasswordLogin, PlaceFile, SecretFiles, Stop};
 use ksp_base::{Env, Object, exec, js, paths, rules_id};
@@ -85,8 +85,6 @@ pub trait Passwords: Access {
     fn stopped(&self) -> bool;
     /// The private files of the run, where a key from a source is written for its ssh.
     fn private_files(&self) -> Option<Arc<dyn SecretFiles>>;
-    /// `privateFiles.removeTarget`: removes each private file of the target.
-    fn remove_private_files(&self, target: &str);
 }
 
 /// What a reconnect opens with: `lookup` and `say` of its own, and the name of what is opened.
@@ -261,8 +259,8 @@ impl Inner {
     }
 
     fn remove_key(&self, one: &One) {
-        if let Some(passwords) = &self.passwords {
-            passwords.remove_private_files(&one.key_target());
+        if let Some(files) = self.private_files() {
+            files.remove_target(&one.key_target());
         }
     }
 
