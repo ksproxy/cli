@@ -39,3 +39,18 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/session-extra.test.js | psEnv; parseLstart | `session::answers_as_node` |
 | test/session-extra.test.js | processStartTime is the same whatever TZ is | `ps_env` gives TZ and `parse_lstart` reads UTC without a time zone of the machine: nothing of the process's TZ is read |
 | test/session-extra.test.js | EPERM; commandLine (two tests); pidGone | `session::a_session_lives_while_its_process_is_the_same`, `session::a_command_line_is_given_whole`, `session::a_pid_is_gone_only_when_no_process_has_it` |
+| test/started.test.js | without a list noted writes nothing; the list of this process | `started::the_list_is_written_only_while_a_program_is_in_it` |
+| test/started.test.js | a list that cannot be written | `started::a_list_that_cannot_be_written_breaks_nothing` |
+| test/started.test.js | endListed | `started::end_kills_what_is_listed` |
+| test/started.test.js | process.exit; Ctrl-C and the signals with no listener; a signal after the last program | `started::the_listed_programs_end_with_the_process`, `started::a_claimed_signal_is_left_to_its_listener` |
+| test/started.test.js | an error that nothing caught | the guard of `open_list` runs while a panic unwinds |
+| test/started.test.js | a signal that another part hears | `started::a_claimed_signal_is_left_to_its_listener`; a signal emitted by hand has no form in Rust |
+| test/started.test.js | the leftovers; two clean-ups at once; taken over before ended; in two lists | `started::leftovers_are_ended_and_said_in_one_line`, `started::a_list_is_taken_over_and_a_program_ended_once` |
+| test/started.test.js | a kubectl proxy and a shared ssh connection | `started::a_program_without_a_group_is_proved_by_its_command_line` |
+| test/started.test.js | live owner; another program now; never the first process or this one | `started::what_is_not_proven_is_left_alone` |
+| test/started.test.js | a helper of a gone leader; SIGTERM ends a leader whose helper stays | `started::a_helper_of_a_gone_leader_is_said_and_not_ended` |
+| test/started.test.js | a broken file, another version, another computer | `started::only_a_list_of_this_version_and_machine_is_taken` |
+| test/started.test.js | born, and where no born can be read | `started::born_speaks_before_the_start_time` |
+| test/started.test.js | a file that cannot be taken over; a helper that ps cannot list; when ps cannot tell; the one that removes the old list has it | not written: they need a folder without write rights (the tests run as root) or a changed PATH or unlink of the whole process |
+| test/started.test.js | run of exec lists the group | `exec` tests |
+| test/started.test.js | tunnel, MCP server, ssh master, kubectl proxies, browser, local target, doctor, portforward, start | for the crates that start those programs |

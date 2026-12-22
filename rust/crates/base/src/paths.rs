@@ -246,12 +246,17 @@ pub fn ensure_dir(dir: &str) -> io::Result<()> {
     fs::set_permissions(dir, Permissions::from_mode(0o700))
 }
 
+/// `bytes` random bytes of the system as hex, for the name of a file; not for a key or a token.
+pub fn random_hex(bytes: usize) -> io::Result<String> {
+    let mut random = vec![0u8; bytes];
+    File::open("/dev/urandom")?.read_exact(&mut random)?;
+    Ok(random.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// Writes through a temporary file and a rename, mode 0600, so that a reader sees the old text or the new one. `keep`
 /// is asked just before the rename: false removes the temporary file, leaves the file as it was and gives false.
 pub fn write_file_atomic(file: &str, text: &[u8], keep: impl FnOnce() -> bool) -> io::Result<bool> {
-    let mut random = [0u8; 6];
-    File::open("/dev/urandom")?.read_exact(&mut random)?;
-    let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let suffix = random_hex(6)?;
     let temporary = format!("{file}.{}.{suffix}.tmp", std::process::id());
     let written = (|| {
         let mut out = OpenOptions::new()
