@@ -8,7 +8,7 @@ import { oldFieldWarnings, sampleInventory, validateInventory } from '../src/inv
 import { cleanupAll, fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 
-// ksproxy validate: offline, no value, no path of a file source, no args of a bash source, no text of a program.
+// ksproxy validate: offline, runs no program, and shows no value, no path of a file source and no args of a bash source.
 
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
@@ -97,7 +97,7 @@ test('validate: every source of a target, a reviewer and a tunnel is checked, an
     '-- reviewer gpt OK apiKey: secret REVIEW_KEY, remembered',
     'ssh web1 OK password: env WEB_PW, set; identityFile: file, 2.0 KiB',
     'http jira FAIL token: env JIRA_TOKEN is not set',
-    'http grafana OK token: bash, ran, 14 bytes',
+    'http grafana OK token: bash, not run (start and doctor run it)',
     'http wiki OK headers[#1]: file, 16 B',
     'pg shop-db OK user: plain; password: secret SHOP_DB_PASSWORD, remembered',
     '4 of 5 targets OK, 0 warnings',
@@ -109,8 +109,8 @@ test('validate: every source of a target, a reviewer and a tunnel is checked, an
   assert.deepEqual(vault.calls.map(([, , name]) => name).sort(), ['REVIEW_KEY', 'SHOP_DB_PASSWORD']);
 });
 
-test('validate: a missing secret, empty and unreadable files, a failing bash and a bad ssh password are FAIL lines', async () => {
-  const w = world({ default: {} });
+test('validate: a missing secret, empty and unreadable files, a bad ssh password are FAIL lines, and a bash source is not run', async () => {
+  const w = world({ default: {} }, { TWO: 'one\ntwo' });
   const empty = path.join(w.base, 'empty');
   fs.writeFileSync(empty, '');
   const dir = path.join(w.base, 'folder');
@@ -121,7 +121,7 @@ test('validate: a missing secret, empty and unreadable files, a failing bash and
         { name: 'a', host: 'a.example.com', allow: ['uptime'], credentials: { identityFile: fromFile(empty) } },
         { name: 'b', host: 'b.example.com', allow: ['uptime'], credentials: { identityFile: fromFile(path.join(w.base, 'gone')) } },
         { name: 'c', host: 'c.example.com', allow: ['uptime'], credentials: { identityFile: fromFile(dir) } },
-        { name: 'd', host: 'd.example.com', allow: ['uptime'], credentials: { password: fromBash('printf "one\\ntwo"') } },
+        { name: 'd', host: 'd.example.com', allow: ['uptime'], credentials: { password: fromEnv('TWO') } },
       ],
       http: [
         http('e', { token: secret('NOPE') }),
@@ -136,12 +136,12 @@ test('validate: a missing secret, empty and unreadable files, a failing bash and
     'ssh a FAIL identityFile: the file is empty',
     'ssh b FAIL identityFile: the file cannot be read (ENOENT)',
     'ssh c FAIL identityFile: the file is not a regular file',
-    'ssh d FAIL password: bash cannot be an ssh password: it has a line end or is longer than 1023 bytes',
+    'ssh d FAIL password: env cannot be an ssh password: it has a line end or is longer than 1023 bytes',
     'http e FAIL token: secrets NOPE is not set; run ksproxy secrets set NOPE',
-    'http f FAIL token: bash: the command failed (exit code 3)',
-    'http g FAIL token: bash: the command failed (exit code 2)',
+    'http f OK token: bash, not run (start and doctor run it)',
+    'http g OK token: bash, not run (start and doctor run it)',
     'http h FAIL token: the file is empty',
-    '0 of 8 targets OK, 0 warnings',
+    '2 of 8 targets OK, 0 warnings',
   ]);
   assert.equal(r.code, 1);
   assert.equal((r.out + r.err).includes('STDERR-MARK'), false);
@@ -307,12 +307,20 @@ test('validate: a usage error is 2', async () => {
   }
 });
 
+// A store that sends the process a signal at its first read.
+function stoppingVault(proc, signal) {
+  return {
+    async read() {
+      proc.emit(signal);
+      return { value: 'a-value', written: '2026-12-01' };
+    },
+  };
+}
+
 test('validate: a stop ends the checks', async () => {
-  const w = world({ default: { targets: { http: [http('a', { token: fromBash('sleep 30') }), http('b', { token: fromBash('sleep 30') })] } } });
+  const w = world({ default: { targets: { http: [http('a', { token: secret('A') }), http('b', { token: secret('B') })] } } });
   const proc = fakeProcess();
-  const done = main(['validate'], w.env, { process: proc, vault: fakeVault() });
-  setTimeout(() => proc.emit('SIGINT'), 300);
-  assert.equal(await done, 1);
+  assert.equal(await main(['validate'], w.env, { process: proc, vault: stoppingVault(proc, 'SIGINT') }), 1);
   assert.match(proc.stdout.text, /stopped: Ctrl-C/);
   assert.equal(proc.listenerCount('SIGINT'), 0);
 });
@@ -359,12 +367,10 @@ test('validate: a cluster with no tunnel, a tunnel key file, a plain user, a pla
 });
 
 test('validate: a stop between two projects starts no other one', async () => {
-  const one = { targets: { http: [http('a', { token: fromBash('sleep 30') })] } };
+  const one = { targets: { http: [http('a', { token: secret('A') })] } };
   const w = world({ default: one, shop: one });
   const proc = fakeProcess();
-  const done = main(['validate', '--all-projects'], w.env, { process: proc, vault: fakeVault() });
-  setTimeout(() => proc.emit('SIGTERM'), 300);
-  assert.equal(await done, 1);
+  assert.equal(await main(['validate', '--all-projects'], w.env, { process: proc, vault: stoppingVault(proc, 'SIGTERM') }), 1);
   assert.equal(proc.stdout.text.includes('shop'), false);
   assert.match(proc.stdout.text, /stopped: terminated/);
 });
@@ -405,16 +411,16 @@ test('validate: a whole file from a source is checked as its source, never as a 
     'kube lab FAIL tunnel.identityFile: secrets MISSING_KEY is not set; run ksproxy secrets set MISSING_KEY --from-file PATH',
     'kfk events OK clientConfig: env KEY_VAR, set',
     'fwd pf OK identityFile: env KEY_VAR, set',
-    'fwd pk OK kubeconfig: bash, ran, 14 bytes; its content is checked at start',
+    'fwd pk OK kubeconfig: bash, not run (start and doctor run it)',
     '2 of 3 targets OK, 0 warnings',
   ]);
   assert.equal(r.out.includes('MARK'), false);
 });
 
 test('validate: a value that start refuses before it connects is a FAIL line, without the value', async () => {
-  const lineEnd = fromBash('printf "MARK-one\\nMARK-two"');
+  const lineEnd = fromEnv('LINES');
   const w = world({ default: {} }, {
-    BAD_URI: 'MARK-garbage', BAD_USER: 'MARK user', BLANK: '   ', MONGO: 'MARK://db1',
+    LINES: 'MARK-one\nMARK-two', BAD_URI: 'MARK-garbage', BAD_USER: 'MARK user', BLANK: '   ', MONGO: 'MARK://db1',
   });
   const sql = (name, credentials) => ({
     name, host: 'db1.example.com', database: 'shop', allow: ['select 1'], credentials,
@@ -461,15 +467,46 @@ test('validate: a closed output ends it without a trace', async () => {
   }
 });
 
-test('validate: one bash line for a file and for a password runs once', async () => {
+test('validate: no bash source and no command of secrets is run; without bash on PATH a bash source fails', async () => {
   const w = world({ default: {} });
-  const count = path.join(w.base, 'count');
-  const source = fromBash(`echo run >> '${count}'; echo value`);
+  const ran = path.join(w.base, 'ran');
   fs.writeFileSync(path.join(w.config, 'inventory.json'), JSON.stringify({
-    targets: { ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'], credentials: { identityFile: source, password: source } }] },
+    secrets: { CMD_TOKEN: { command: ['touch', ran] } },
+    targets: {
+      http: [
+        http('a', { token: fromBash(`touch '${ran}'`) }),
+        {
+          name: 'b', baseUrl: 'https://b.example.com/', auth: { bearerEnv: 'CMD_TOKEN' }, allow: ['GET /x'],
+        },
+      ],
+    },
   }));
-  assert.equal((await run(w)).code, 0);
-  assert.equal(fs.readFileSync(count, 'utf8'), 'run\n');
+  const r = await run(w);
+  const got = lines(r.out);
+  assert.equal(got[1], 'http a OK token: bash, not run (start and doctor run it)');
+  assert.match(got[2], /^http b WARN auth\.bearerEnv is old; write /);
+  assert.equal(r.code, 0);
+  assert.equal(fs.existsSync(ran), false);
+  const without = await run({ ...w, env: { ...w.env, PATH: w.base } });
+  assert.equal(lines(without.out)[1], 'http a FAIL token: bash: not found on PATH');
+  assert.equal(without.code, 1);
+  // A variable comes before the command, as at start; without a warning the line names what was read.
+  const set = await run({ ...w, env: { ...w.env, CMD_TOKEN: 'from-env-value' } });
+  assert.match(lines(set.out)[2], /^http b WARN /);
+});
+
+test('validate: an old name with a command is not run when another of its target fails', async () => {
+  const w = world({
+    default: {
+      secrets: { CMD_TOKEN: { command: ['false'] } },
+      targets: {
+        http: [{
+          name: 'b', baseUrl: 'https://b.example.com/', auth: { bearerEnv: 'CMD_TOKEN' }, secretHeaders: { 'X-Key': 'NOT_SET' }, allow: ['GET /x'],
+        }],
+      },
+    },
+  });
+  assert.equal(lines((await run(w)).out)[1], 'http b FAIL headers[#1]: NOT_SET is not set');
 });
 
 test('validate: values that the kinds take are OK, and a bad secret header of a remote mcp server is a FAIL', async () => {

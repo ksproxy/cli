@@ -67,7 +67,7 @@ const LOG_FORMAT_USAGE = `${'  log ... --log-format FORMAT'.padEnd(DESCRIPTION_I
 const DOCTOR_USAGE = `${'  doctor ... [NAME...]'.padEnd(DESCRIPTION_INDENT.length)}check each target start ... would open, then close it`;
 // The validate line.
 const VALIDATE_USAGE = `  validate [--project NAME | ${ALL_PROJECTS}]
-${DESCRIPTION_INDENT}check the inventory and every credential, without connecting`;
+${DESCRIPTION_INDENT}check the inventory and every credential, without connecting or running a command`;
 // The commands that take a list of projects and --all-projects, as start does.
 const START_LIKE = ['start', 'doctor', 'portforward'];
 // The portforward line of the usage: the ports for yourself alone, without a start and without anything for an agent.

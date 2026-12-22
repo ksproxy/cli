@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { logOptionsFor } from './audit.js';
 import {
   CAN_CHANGE, checkAccess, checkNamed, refusalText,
@@ -10,7 +11,6 @@ import { KINDS } from './kinds/index.js';
 import { sshPasswordProblem } from './kinds/ssh/askpass.js';
 import { makeLogPrinter, parseLogFormat } from './log-format.js';
 import { OWNER_LABEL } from './owner-ports.js';
-import { withProject } from './paths.js';
 import {
   FORWARD_KEY, forwardCluster, forwardsOf, newClusters,
 } from './portforward.js';
@@ -23,11 +23,12 @@ import { stopSignals, withoutVariables } from './start.js';
 import { makeTerminal } from './terminal.js';
 import { vaultAccess } from './vault-access.js';
 
-// ksproxy validate: what doctor checks without contacting anything. The inventory of each project (an error is one FAIL
-// line with the text of start), then every credential of every target, reviewer, tunnel and new port forward: a secret
-// remembered, an env variable set, a file readable, a bash source run once, without the terminal. It writes nothing,
-// asks for no missing value, and no line holds a value, a path of a file source, the args of a bash source or a text
-// of a program.
+// ksproxy validate: whether every credential is provided and the inventory file is well formed, without contacting
+// anything and without running a program of the inventory. The inventory of each project (an error is one FAIL line with
+// the text of start), then every credential of every target, reviewer, tunnel and new port forward: a secret
+// remembered, an env variable set, a file readable. A bash source and a command of secrets are not run: only start and
+// doctor run them. It writes nothing, asks for no missing value, and no line holds a value, a path of a file source or
+// the args of a bash source.
 
 const FORMAT = parseLogFormat('{kind}  {name}  {status}  {command}').format;
 // A line is never clipped: the reason can be long.
@@ -88,19 +89,35 @@ function pathProblem(file) {
   return { text: `file, ${sizeOf(stat.size)}` };
 }
 
+// Whether a bash that this user may run is in a folder of PATH.
+function hasBash(searched = '') {
+  return searched.split(path.delimiter).filter((dir) => dir !== '').some((dir) => {
+    const file = path.join(dir, 'bash');
+    try {
+      fs.accessSync(file, fs.constants.X_OK);
+      return fs.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
+
+// A source that only a program gives: not run, so there is no value to check.
+const notRun = (label, what) => ({ text: `${label}: ${what}, not run (start and doctor run it)` });
+
 // What a value that was read is, without the value: its source and name, or its size.
 function sourceText(got, name) {
   const bytes = Buffer.byteLength(got.value);
   if (got.from === 'env') return `env ${name}, set`;
   if (got.from === 'store') return `secret ${name}, remembered`;
   if (got.from === 'plain') return 'plain';
-  if (got.from === 'file') return `file, ${sizeOf(bytes)}`;
-  const ran = `ran, ${bytes} bytes`;
-  return got.from === 'bash' ? `bash, ${ran}` : `command ${name}, ${ran}`;
+  return `file, ${sizeOf(bytes)}`;
 }
 
 // One credential: { text } or { error }, each with its label in front.
-async function checkItem(item, { sources, refs, about }) {
+async function checkItem(item, {
+  sources, refs, about, commands, held, searched,
+}) {
   const { label } = item;
   if (item.plain) return { text: `${label}: plain` };
   if (item.path !== undefined) {
@@ -108,6 +125,9 @@ async function checkItem(item, { sources, refs, about }) {
     return got.error === undefined ? { text: `${label}: ${got.text}` } : { error: `${label}: ${got.error}` };
   }
   const ref = refs.get(item.name);
+  if (ref?.source.from === 'bash') return hasBash(searched) ? notRun(label, 'bash') : { error: `${label}: bash: not found on PATH` };
+  // An old field: its variable comes before its command, as at start.
+  if (ref === undefined && !held.get(item.name) && Object.hasOwn(commands, item.name)) return notRun(label, `command ${item.name}`);
   const got = ref === undefined ? await sources.lookup(item.name, about) : await sources.read(ref.source, about, ref.whole);
   if (got.error !== undefined) return { error: `${label}: ${got.error}` };
   const name = ref === undefined ? item.name : ref.source.key;
@@ -171,7 +191,8 @@ export async function validate(plan, env, host) {
     }
     if (stop.aborted) return false;
     const errors = results.flatMap((r) => (r.error === undefined ? [] : [r.error]));
-    if (errors.length === 0) {
+    // A kind judges its values only when it has all of them: one that only a program gives is not read here.
+    if (errors.length === 0 && items.every((item, i) => item.plain || item.path !== undefined || results[i].value !== undefined)) {
       const values = items.flatMap((item, i) => (results[i].value === undefined ? [] : [[item.name, results[i].value]]));
       const refused = refuses(Object.fromEntries(values));
       if (refused !== null) errors.push(refused);
@@ -190,22 +211,23 @@ export async function validate(plan, env, host) {
   };
 
   const checkProject = async (project, inventory, vault) => {
-    const own = withProject(env, project);
     const prefix = several ? `${nameOf(project)}/` : '';
     const held = new Map(credentialVariables(inventory).map((name) => [name, env[name]]));
     const refs = referencesOf(inventory);
     const sources = secretSources({
       held,
-      commands: inventory.secrets,
-      commandEnv: withoutVariables(own, [...held.keys(), ...everyCredential(own)]),
+      // No command is ever run.
+      commands: {},
+      commandEnv: {},
       vault,
       terminal,
       ask: false,
       signal: stop,
       refs,
-      commandsOnTerminal: false,
     });
-    const context = (about) => ({ sources, refs, about });
+    const context = (about) => ({
+      sources, refs, about, commands: inventory.secrets, held, searched: env.PATH,
+    });
     for (const [name, reviewer] of Object.entries(inventory.reviewers)) {
       const items = reviewer.keyEnv === null ? [] : [{ label: 'apiKey', name: reviewer.keyEnv }];
       await entry(null, `${prefix}reviewer ${name}`, items, oldFieldWarnings(inventory, 'reviewer', name), context(`the reviewer ${name}`));
