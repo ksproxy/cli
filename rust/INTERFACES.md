@@ -34,6 +34,7 @@ What a session that writes one part needs. It may change only its own crate and 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`.
 - `cargo check --workspace --all-targets --target aarch64-apple-darwin` (`rustup target add aarch64-apple-darwin`; no Mac is needed).
 - Author and committer are those of the last commit of `origin/main`, for merges too (`git config user.name` and `user.email` from `git log -1 origin/main`). No attribution line, no real host, login or name.
+- Recorded files hold no home folder, no path and no user name of your machine; the tests also run with another `HOME` and not as root.
 - After a push, send the main session the commit and end the turn, so that its messages are seen.
 
 ## Where the shared functions go
