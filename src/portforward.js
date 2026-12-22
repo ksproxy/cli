@@ -3,7 +3,7 @@ import {
   InventoryError, absolutePath, checkCommon, checkKeys, checkPort, isObject,
 } from './checks.js';
 import { checkTo } from './kinds/engines/tunnel.js';
-import { KUBE_CONNECTION_KEYS, kubeConnection } from './kinds/kubernetes/index.js';
+import { KUBE_CONNECTION_KEYS, checkKubeconfigPath, kubeConnection } from './kinds/kubernetes/index.js';
 import { SSH_CONNECTION_KEYS, sshConnection } from './kinds/ssh/index.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
 
@@ -30,8 +30,8 @@ export const AGENT_KEYS = Object.freeze(['allow', 'block', 'review', 'init', 'ma
 // The kind of a list with its article, in a text.
 const A_KIND = { ssh: 'an ssh', kubernetes: 'a kubernetes' };
 const WAYS = {
-  ssh: 'either "target", the name of an ssh target of this file, or a new server: "host", with optional "identityFile", "options" and "jumps"',
-  kubernetes: 'either "target", the name of a kubernetes target of this file, or a new cluster: "kubeconfig", with an optional "tunnel"',
+  ssh: 'either "target", the name of an ssh target of this file, or a new server: "host", with optional "credentials", "options" and "jumps"',
+  kubernetes: 'either "target", the name of a kubernetes target of this file, or a new cluster: "credentials" with a "kubeconfig", and an optional "tunnel"',
 };
 const agentText = (key) => (key === 'proxyPort'
   ? 'a port forward needs none, since no agent uses it'
@@ -85,7 +85,10 @@ export function heldByTargets(lists, keys) {
     const cluster = clusterKey(entry);
     if (cluster !== null) kubeconfigs.set(cluster, entry.name);
   }
-  return { names, ports, kubeconfigs };
+  const written = new Map((lists.ssh ?? []).filter(isObject).map((entry) => [entry.name, entry]));
+  return {
+    names, ports, kubeconfigs, written,
+  };
 }
 
 // What tells which cluster an entry is, as it is written: the resolved file of its kubeconfig, or the source of
@@ -179,7 +182,7 @@ function checkEntry(kindKey, entry, where, {
   } else {
     // The kubeconfig says which cluster it is, so it is read first, from either place.
     const written = taken();
-    absolutePath(written.entry.kubeconfig, `${where}: kubeconfig`);
+    checkKubeconfigPath(written.entry.kubeconfig, where);
     const file = clusterKey(entry);
     // That cluster is a kubernetes target of the file, whatever its tunnel: the entry goes through it.
     const same = held.kubeconfigs.get(file);
@@ -195,6 +198,7 @@ function checkEntry(kindKey, entry, where, {
   const localPort = entry.localPort ?? null;
   return {
     name: entry.name,
+    written: entry,
     description: entry.description ?? '',
     kind: kindKey,
     to: entry.to,
@@ -217,7 +221,9 @@ export function checkSection(raw, {
 }) {
   const entries = new Map();
   const clusters = new Map();
-  if (raw === undefined) return { entries, clusters };
+  // The ssh targets as the file holds them, by name, for a refusal that names one.
+  const written = held.written;
+  if (raw === undefined) return { entries, clusters, written };
   if (!isObject(raw)) throw new InventoryError(`inventory: ${SECTION_KEY}: must be an object with the lists ${FORWARD_KINDS.join(' and ')}`);
   checkKeys(raw, FORWARD_KINDS, `inventory: ${SECTION_KEY}`);
   for (const kindKey of FORWARD_KINDS) {
@@ -239,7 +245,7 @@ export function checkSection(raw, {
       }));
     });
   }
-  return { entries, clusters };
+  return { entries, clusters, written };
 }
 
 // The route of an entry through ssh: the connection of the server, its own or that of its target, with no jumps as [],
@@ -252,22 +258,41 @@ const sshRoute = (server) => ({
   ...(server.passwordEnv === undefined ? {} : { passwordEnv: server.passwordEnv }),
 });
 
+// Whether an entry or a tunnel, as written, holds an old field of a shared connection.
+const wroteOld = (written) => written?.identityFile !== undefined || written?.passwordEnv !== undefined;
+
+// The settings of a shared connection as a refusal names them: the old fields where one side of the connection wrote one,
+// else the keys of credentials. prefix is "tunnel." for a tunnel.
+export const sharedNames = (old, prefix = '') => (old
+  ? ['identityFile', 'options', 'passwordEnv']
+  : ['credentials.identityFile', 'options', 'credentials.password'].map((name) => `${prefix}${name}`));
+
 // The same-server rule of the routes through ssh: every route to one first server shares one connection (sharedMasters),
 // so each must give the identityFile, options and passwordEnv of the first route to that host in the file (same path
 // after "~/" is expanded, same settings in the same order, same name), or leave them out as it did. seen maps a host to
 // the fields of its first route. said(where) is the refusal: a port forward does not name the host, which only its own
 // entry or target holds.
-export function checkSharedRoute(route, where, seen, said) {
+export function checkSharedRoute(route, where, seen, said, written) {
   const fields = JSON.stringify([route.identityFile ?? null, route.options ?? [], route.passwordEnv ?? null]);
   const first = seen.get(route.host);
-  if (first === undefined) seen.set(route.host, fields);
-  else if (first !== fields) throw new InventoryError(said(where));
+  if (first === undefined) seen.set(route.host, { fields, old: wroteOld(written) });
+  else if (first.fields !== fields) {
+    // An old passwordEnv "P" reads the variable P, then a command, the store or a question; a secret "P" the store or a
+    // question only: they can give two values for one connection, so they are not the same.
+    const [a, b] = [JSON.parse(first.fields)[2], route.passwordEnv ?? null];
+    const older = [a, b].find((name) => name !== null && [a, b].includes(`secret ${name}`));
+    const why = older === undefined ? '' : `. The old field with "${older}" and the secret "${older}" are not the same: the old field reads the variable first`;
+    throw new InventoryError(`${said(where, first.old || wroteOld(written))}${why}`);
+  }
 }
 // The refusal of the same-server rule for an entry: one with a new server gives the fields itself; one through a target
-// does not, so its text names that target.
-const FORWARD_SHARED = (where, target) => (target === null
-  ? `${where}: every port forward and every tunnel through one first server must give the same identityFile, options and passwordEnv, or none (they share one connection)`
-  : `${where}: target: the ssh target "${target}" gives other identityFile, options or passwordEnv than another port forward or tunnel through its first server; they share one connection, so give them the same ones`);
+// does not, so its text names that target. old is for sharedNames.
+const FORWARD_SHARED = (where, target, old) => {
+  const [identityFile, options, password] = sharedNames(old);
+  return target === null
+    ? `${where}: every port forward and every tunnel through one first server must give the same ${identityFile}, ${options} and ${password}, or none (they share one connection)`
+    : `${where}: target: the ssh target "${target}" gives other ${identityFile}, ${options} or ${password} than another port forward or tunnel through its first server; they share one connection, so give them the same ones`;
+};
 
 // The routes of the entries once the ssh and kubernetes targets are checked (validated holds their lists): each entry
 // gets its route and, through a cluster, its cluster, which are put on it. Through ssh, the route is the connection of
@@ -283,7 +308,8 @@ export function settleForwards(section, validated, seen) {
       const server = entry.connection ?? validated.ssh.find((t) => t.name === entry.target);
       entry.route = sshRoute(server);
       if (entry.target !== null) checkSshTo(entry.to, where, entry.route.jumps.length > 0);
-      checkSharedRoute(entry.route, where, seen, (at) => FORWARD_SHARED(at, entry.target));
+      const written = entry.target === null ? entry.written : section.written.get(entry.target);
+      checkSharedRoute(entry.route, where, seen, (at, old) => FORWARD_SHARED(at, entry.target, old), written);
       entry.cluster = null;
       continue;
     }

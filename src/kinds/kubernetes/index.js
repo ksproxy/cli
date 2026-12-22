@@ -46,13 +46,19 @@ const SAMPLE = [
   },
 ];
 
+// The kubeconfig of an entry, expanded. One that was not written at all is asked for by its key of credentials.
+export function checkKubeconfigPath(value, where) {
+  if (value === undefined) throw new InventoryError(`${where}: credentials.kubeconfig is needed: { from, key }`);
+  return absolutePath(value, `${where}: kubeconfig`);
+}
+
 // The connection to a cluster, the fields of KUBE_CONNECTION_KEYS of an entry: a kubernetes target, or a new cluster of
 // a port forward, which both call it, so that each field has the same check and the same message in both. The port of the
 // tunnel is checked with seenPorts, as every port of the file. Gives { kubeconfig, tunnel }: kubeconfig with "~/"
 // expanded, tunnel null or { host, localPort, remote }, with identityFile, options and passwordEnv (the saved password
 // of the login of its ssh, checked as the one of an ssh target) only when they are given.
 export function kubeConnection(entry, where, seenPorts) {
-  const kubeconfig = absolutePath(entry.kubeconfig, `${where}: kubeconfig`);
+  const kubeconfig = checkKubeconfigPath(entry.kubeconfig, where);
   if (entry.tunnel === undefined) return { kubeconfig, tunnel: null };
   if (!isObject(entry.tunnel)) throw new InventoryError(`${where}: tunnel: must be an object`);
   checkKeys(entry.tunnel, TUNNEL_KEYS, `${where}: tunnel`);

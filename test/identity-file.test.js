@@ -382,8 +382,10 @@ test('the same-server rule of service tunnels: every target behind one first ser
   const both = load(redis('r1', opts), redis('r2', opts));
   assert.deepEqual(tunnelRoute(both, 'redis', 'r1'), { host: 'bastion1', jumps: [], options: ['Port=2222', 'User=deploy'] });
   assert.ok(Object.isFrozen(tunnelRoute(both, 'redis', 'r1').options));
-  assert.equal(refused(redis('r1', opts), redis('r2', { host: 'bastion1', options: ['User=deploy', 'Port=2222'] })), sameServer('redis "r2"', 'bastion1'));
-  assert.equal(refused(redis('r1', opts), redis('r2', { host: 'bastion1' })), sameServer('redis "r2"', 'bastion1'));
+  // Neither side wrote an old field: the keys of credentials are named.
+  const plain = 'redis "r2": tunnel: every target behind bastion1 must give the same tunnel.credentials.identityFile, tunnel.options and tunnel.credentials.password, or none (they share one connection)';
+  assert.equal(refused(redis('r1', opts), redis('r2', { host: 'bastion1', options: ['User=deploy', 'Port=2222'] })), plain);
+  assert.equal(refused(redis('r1', opts), redis('r2', { host: 'bastion1' })), plain);
   // Both fields together, and the jumps may differ.
   const all = { ...key, ...opts };
   load(redis('r1', all), redis('r2', { ...all, jumps: ['ssh ops@192.0.2.20'] }));

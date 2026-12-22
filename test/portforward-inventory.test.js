@@ -371,8 +371,8 @@ test('every refusal of an entry, with its exact text', () => {
 });
 
 test('one way of exactly two: an existing target or a new server or cluster, never both and never neither', () => {
-  const SSH_WAYS = 'either "target", the name of an ssh target of this file, or a new server: "host", with optional "identityFile", "options" and "jumps"';
-  const KUBE_WAYS = 'either "target", the name of a kubernetes target of this file, or a new cluster: "kubeconfig", with an optional "tunnel"';
+  const SSH_WAYS = 'either "target", the name of an ssh target of this file, or a new server: "host", with optional "credentials", "options" and "jumps"';
+  const KUBE_WAYS = 'either "target", the name of a kubernetes target of this file, or a new cluster: "credentials" with a "kubeconfig", and an optional "tunnel"';
   const ssh = (entry) => refused({ ssh: [WEB], ...section({ ssh: [entry] }) });
   const kube = (entry) => refused({ kubernetes: [KUBE], ...section({ kubernetes: [entry] }) });
   for (const field of ['host', 'identityFile', 'options', 'jumps']) {
@@ -385,7 +385,7 @@ test('one way of exactly two: an existing target or a new server or cluster, nev
   assert.equal(kube({ name: 'f', to: 'a.b.svc:1', localPort: 3000 }), `portforwards.kubernetes "f": needed: ${KUBE_WAYS}`);
   // One field of a new server or cluster is a new one: its other fields are checked as those of a target.
   assert.equal(ssh({ name: 'f', to: 'db1.example.com:5432', jumps: ['ssh a@b'] }), 'portforwards.ssh "f": host: must match /^[A-Za-z0-9][A-Za-z0-9._@-]*$/ (no leading "-")');
-  assert.equal(kube({ name: 'f', to: 'a.b.svc:1', tunnel: NEW_KUBE.tunnel }), 'portforwards.kubernetes "f": kubeconfig: must be a non-empty path');
+  assert.equal(kube({ name: 'f', to: 'a.b.svc:1', tunnel: NEW_KUBE.tunnel }), 'portforwards.kubernetes "f": credentials.kubeconfig is needed: { from, key }');
 });
 
 test('the fields of an agent are refused, not ignored, each with its own text', () => {

@@ -131,9 +131,12 @@ function worldFor(kind, entry) {
   if (kind.key === 'kafka') {
     for (const name of KAFKA_CLIENTS) fakeProgram(bin, name);
     target.binDir = bin;
-    if (entry.clientConfig !== undefined) {
-      target.clientConfig = path.join(base, 'client.properties');
-      fs.writeFileSync(target.clientConfig, '');
+    // The client file of a page, in either form, is a temp file here; a source other than a file needs none.
+    const client = path.join(base, 'client.properties');
+    fs.writeFileSync(client, '');
+    if (entry.clientConfig !== undefined) target.clientConfig = client;
+    if (entry.credentials?.clientConfig?.from === 'file') {
+      target.credentials = { ...entry.credentials, clientConfig: { from: 'file', key: client } };
     }
   }
   const { fileRoots, word } = fileRootsWorld(entry, base);

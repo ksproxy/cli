@@ -33,7 +33,7 @@ test('a description that is not a string is rejected', () => {
 
 test('a kubeconfig that is missing, empty or not a string is rejected', () => {
   for (const kubeconfig of [undefined, '', 12]) {
-    rejects({ kubernetes: [{ ...KUBE, kubeconfig }] }, /kubeconfig: must be a non-empty path/);
+    rejects({ kubernetes: [{ ...KUBE, kubeconfig }] }, /kubeconfig(: must be a non-empty path| is needed)/);
   }
 });
 

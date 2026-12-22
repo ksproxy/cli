@@ -11,7 +11,7 @@ import { checkTunnel } from './kinds/engines/tunnel.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
 import {
   FORWARD_KINDS, FORWARD_KEY, SECTION_KEY, checkForwardAddress, checkSection, checkSharedRoute, forwardCluster, heldByTargets,
-  keepForwards, newClusterFiles, newClusters, settleForwards, takeForward, validateForwarded,
+  keepForwards, newClusterFiles, newClusters, settleForwards, takeForward, sharedNames, validateForwarded,
 } from './portforward.js';
 import { repeatedKeyProblem } from './raw-inventory.js';
 import { readLimitedFile } from './trust.js';
@@ -257,7 +257,10 @@ function takeTunnel(kind, entry, where) {
 
 // The refusal of the same-server rule (checkSharedRoute of src/portforward.js) for the tunnel of a target: the targets
 // and port forwards behind one first server share one connection.
-const TUNNEL_SHARED = (host) => (where) => `${where}: tunnel: every target behind ${host} must give the same identityFile, options and passwordEnv, or none (they share one connection)`;
+const TUNNEL_SHARED = (host) => (where, old) => {
+  const [identityFile, options, password] = sharedNames(old, 'tunnel.');
+  return `${where}: tunnel: every target behind ${host} must give the same ${identityFile}, ${options} and ${password}, or none (they share one connection)`;
+};
 
 // The frozen route that tunnelRoute gives: host and jumps, and identityFile, options and passwordEnv only when they are given. For
 // a target that uses a portforward entry, forward, the name of the entry, and expect, its "to", which the connector
@@ -380,7 +383,7 @@ export function validateInventory(raw) {
           // tunnelProblem is pure and sees no secret: a text it gives refuses the route of this target.
           const problem = kind.tunnelProblem === undefined ? null : kind.tunnelProblem(target);
           if (typeof problem === 'string') throw new InventoryError(`${where}: tunnel: ${problem}`);
-          if (forward === null) checkSharedRoute(route, where, shared, TUNNEL_SHARED(route.host));
+          if (forward === null) checkSharedRoute(route, where, shared, TUNNEL_SHARED(route.host), rest.tunnel);
           routes.set(`${kind.key}:${target.name}`, frozenRoute(route, forward));
         }
         return target;

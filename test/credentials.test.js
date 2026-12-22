@@ -169,7 +169,7 @@ test('one key file of a source behind one server is one connection, two are refu
   assert.doesNotThrow(() => load({ redis: [hop('a', 'K'), hop('b', 'K')] }));
   refuses(
     { redis: [hop('a', 'K'), hop('b', 'OTHER')] },
-    'redis "b": tunnel: every target behind bastion1 must give the same identityFile, options and credentials.password, or none (they share one connection)',
+    'redis "b": tunnel: every target behind bastion1 must give the same tunnel.credentials.identityFile, tunnel.options and tunnel.credentials.password, or none (they share one connection)',
   );
 });
 
@@ -639,4 +639,18 @@ test('a password that a server refused is one, however its name is written; a so
   memory.failed(way('c', 'bash (password)'));
   assert.match(memory.problem(way('d', 'bash (password)')), /^not tried: an earlier login of c failed/);
   assert.equal(memory.problem(way('e', 'bash (password 2)')), null);
+});
+
+test('passwordEnv and a secret source of the same name behind one server are not the same, and the refusal says why', () => {
+  const server = (name, more) => ({
+    name, host: 'redis1', allow: ['ping'], tunnel: { host: 'bastion1', ...more },
+  });
+  assert.throws(
+    () => load({ redis: [server('a', { passwordEnv: 'P' }), server('b', { credentials: { password: secret('P') } })] }),
+    { message: /must give the same .* \(they share one connection\)\. The old field with "P" and the secret "P" are not the same: the old field reads the variable first$/ },
+  );
+  assert.throws(
+    () => load({ redis: [server('a', { credentials: { password: secret('P') } }), server('b', {})] }),
+    { message: 'redis "b": tunnel: every target behind bastion1 must give the same tunnel.credentials.identityFile, tunnel.options and tunnel.credentials.password, or none (they share one connection)' },
+  );
 });

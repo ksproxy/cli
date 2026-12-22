@@ -5604,6 +5604,8 @@ flowchart TD
     K5 -->|"no"| K7
 ```
 
+`checkKubeconfigPath` checks the kubeconfig of an entry for `kubeConnection` and for a new cluster of the port forwards: one that was not written is asked for as `credentials.kubeconfig`.
+
 ### secretFiles
 
 ```mermaid
@@ -9179,6 +9181,8 @@ A target names an entry with its field `portforward`. `FORWARD_KEY` is that word
 For example, `billing-pg` goes to `db1.example.com:5432` through the new server `bastion1.example.com` and a jump to `192.0.2.10`, `cache-route` to `192.0.2.30:6379` through the ssh target `web1`, `billing-k8s` to `postgres.billing.svc:5432` through the kubernetes target `k8s-dev`, and `reports` to `reports.reports.svc:8080` through a new cluster with the kubeconfig `~/.kube/reports.yaml` and a tunnel through `bastion2.example.com`.
 
 `clusterKey` tells which cluster an entry or a target is: the resolved file of its kubeconfig, or the source of `credentials` that gives its content, so that the same source is one cluster.
+
+A refusal of the same-server rule names the settings with `sharedNames`: the old fields where one side of the connection wrote one (`wroteOld`), else the keys of `credentials`. An old `passwordEnv` and a `secret` source of the same name are two settings, and the refusal says why.
 
 ### checkSection: the section and its lists
 
