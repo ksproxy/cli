@@ -475,8 +475,7 @@ fn decide_local(target: &Object, input: &Value, env: &Env) -> Decided {
     };
     let protected = strings(target.get("protected"));
     let cwd = text_of(target, "cwd");
-    // An edited session can hold no folder or an empty one, which the folder check does not judge.
-    if cwd.is_empty() || local_folder_problem(cwd, env, &protected, paths::PLATFORM).is_some() {
+    if local_folder_problem(cwd, env, &protected, paths::PLATFORM).is_some() {
         let check = paths::check_command(env).unwrap_or_else(|_| "ksproxy check".into());
         return refused(
             format!(

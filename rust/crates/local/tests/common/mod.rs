@@ -6,7 +6,7 @@ use ksp_base::allowlist;
 use ksp_base::traits::{
     CheckCtx, CommandCtx, Decided, ForCheckCtx, Kind, OpenCtx, Opened, RecordCtx, SecretFiles, ValidateCtx,
 };
-use ksp_base::{Env, Object, js, stand_ins};
+use ksp_base::{Env, Object, answers, js, stand_ins};
 use ksp_local::LocalKind;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -62,25 +62,8 @@ pub fn opened(target: &Value) -> Opened {
     }
 }
 
-/// The result of decideLocal, its keys in the order of the JavaScript.
-pub fn decision(decided: Decided) -> Value {
-    let mut out = object(&decided.ruled.to_json());
-    // An allowed call gets its trace after `argv`; a refusal has it before what is added to it.
-    let trace = decided.ruled.is_allowed().then(|| out.shift_remove("trace")).flatten();
-    if let Some(argv) = decided.argv {
-        out.insert("argv".into(), json!(argv));
-    }
-    if let Some(why) = decided.not_reviewed {
-        out.insert("notReviewed".into(), json!(why));
-    }
-    if let Some(trace) = trace {
-        out.insert("trace".into(), trace);
-    }
-    Value::Object(out)
-}
-
 pub fn decide(target: &Value, command: &Value, env: &Env) -> Value {
-    decision(LocalKind.decide(&object(target), command, env))
+    LocalKind.decide(&object(target), command, env).to_json()
 }
 
 fn open(target: &Value, ctx: &Value) -> Value {
@@ -119,14 +102,16 @@ fn open(target: &Value, ctx: &Value) -> Value {
     }
 }
 
-/// Two recorded calls have a rule that Node gave up after 100 ms and that ends in time here (DIFFERENCES.md,
-/// `regex(...)` rules). Here the rule must simply not match; Node's answer goes back to the check.
+/// Two recorded calls have a rule that Node gave up after 100 ms and that may end in time here (DIFFERENCES.md,
+/// `regex(...)` rules). Here the rule then does not match, and Node's answer goes back to the check. Where the rule is
+/// too slow here too, only the number of milliseconds differs.
 pub fn node_ran_out_of_time(target: &Value, command: &Value, got: Value) -> Value {
+    let got = answers::in_node_words(got);
     let slow = ".*.*.*.*.*.*.*.*.*.*.*.*x)";
     let allow = format!("regex(wc {slow}");
     let block = format!("regex(cat {slow}");
-    if target["allow"] == json!([allow]) && text(command).len() > 900 && target["listedPrograms"].is_array() {
-        assert_eq!(got["short"], "not on allowlist");
+    let long = text(command).len() > 900 && target["listedPrograms"].is_array();
+    if target["allow"] == json!([allow]) && long && got["short"] == "not on allowlist" {
         return json!({
             "allowed": false,
             "reason": format!(
@@ -136,8 +121,8 @@ pub fn node_ran_out_of_time(target: &Value, command: &Value, got: Value) -> Valu
             "unmatched": true,
         });
     }
-    if target["block"] == json!([block]) && text(command) == format!("cat {}", "a".repeat(30)) {
-        assert_eq!(got["rule"], "cat *");
+    let short = text(command) == format!("cat {}", "a".repeat(30));
+    if target["block"] == json!([block]) && short && got["rule"] == "cat *" {
         return json!({
             "allowed": false,
             "blocked": true,
