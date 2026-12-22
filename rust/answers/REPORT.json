@@ -1,0 +1,4241 @@
+{
+ "report": {
+  "agent-md.js agentMdText": {
+   "kept": 45,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "agent-md.js claudeCommand": {
+   "kept": 30,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "agent-md.js connectHint": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "agent-md.js mcpConfig": {
+   "kept": 24,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "agent-md.js shellWord": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "all-projects.js allProjects": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "all-projects.js directName": {
+   "kept": 64,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "all-projects.js fullName": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "all-projects.js parseName": {
+   "kept": 41,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "allowlist.js allowWarnings": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js blockMarks": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js checkRawSshCommand": {
+   "kept": 92,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js countRules": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js decide": {
+   "kept": 113,
+   "dropped": 51,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "allowlist.js decideNamed": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "allowlist.js describeAllow": {
+   "kept": 12,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js fieldWarnings": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "allowlist.js groupPlaces": {
+   "kept": 56,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js isRegexRule": {
+   "kept": 197,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js marked": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "allowlist.js markedWith": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "allowlist.js matchNamed": {
+   "kept": 3228,
+   "dropped": 4,
+   "notRecorded": []
+  },
+  "allowlist.js matchRule": {
+   "kept": 3504,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js matchRuleDetail": {
+   "kept": 38,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js matchWords": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js namedInPattern": {
+   "kept": 2106,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js namingReadings": {
+   "kept": 0,
+   "dropped": 4,
+   "notRecorded": []
+  },
+  "allowlist.js plainWordsRefusal": {
+   "kept": 205,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "allowlist.js readerTrace": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "allowlist.js refusalTrace": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js regexSource": {
+   "kept": 50,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js ruleSample": {
+   "kept": 68,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js ruleTokens": {
+   "kept": 19,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js ruleWarning": {
+   "kept": 2490,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js runWays": {
+   "kept": 50,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js splitCommand": {
+   "kept": 1185,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js tokenizeSshCommand": {
+   "kept": 540,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js validateRule": {
+   "kept": 27,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js withAt": {
+   "kept": 2,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "allowlist.js wordMarks": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "allowlist.js writtenInPattern": {
+   "kept": 846,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "audit.js adoptOldLogs": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "audit.js appendAudit": {
+   "kept": 1,
+   "dropped": 129,
+   "notRecorded": []
+  },
+  "audit.js clipEntry": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "audit.js clock": {
+   "kept": 15,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "audit.js formatDuration": {
+   "kept": 10,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "audit.js httpStatusOf": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "audit.js logFields": {
+   "kept": 1604,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "audit.js logOptionsFor": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "audit.js moveToRotated": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "audit.js pruneRotated": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "audit.js readAuditEntries": {
+   "kept": 1,
+   "dropped": 121,
+   "notRecorded": []
+  },
+  "audit.js rotateAudit": {
+   "kept": 1,
+   "dropped": 2,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "audit.js rotatedLogs": {
+   "kept": 3,
+   "dropped": 12,
+   "notRecorded": []
+  },
+  "audit.js sanitizeForTerminal": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "audit.js statusColor": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "block.js blockRefusal": {
+   "kept": 87,
+   "dropped": 3,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "block.js blockWarnings": {
+   "kept": 16,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "block.js describeBlock": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "block.js ruleCovers": {
+   "kept": 3000,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "broker.js askCall": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "broker.js callRefusal": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "broker.js callSocketOpen": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "broker.js sendAndClose": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "broker.js startCallServer": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "checks.js addressFindings": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js addressHidden": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js addressWarnings": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js checkAllow": {
+   "kept": 168,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js checkBlock": {
+   "kept": 13,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js checkFileRoots": {
+   "kept": 10,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "checks.js checkHeaderFields": {
+   "kept": 9,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js checkIdentityFile": {
+   "kept": 14,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "checks.js checkInteger": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js checkKeys": {
+   "kept": 176,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js checkReview": {
+   "kept": 103,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js checkSecretVariable": {
+   "kept": 109,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js headerGroup": {
+   "kept": 42,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js headerNameRefusal": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js headerWarnings": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js nameLooksSecret": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js outputKiB": {
+   "kept": 13,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js plainHttpWarnings": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js queryValues": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js secretLike": {
+   "kept": 109,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js secretStrength": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js secretTextWarnings": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js shownAddress": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js targetWarnings": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "checks.js textHoldsSecret": {
+   "kept": 45,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "checks.js textPieces": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "cli.js main": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "cli.js runCli": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "cli.js takeProject": {
+   "kept": 92,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "control.js askControl": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "control.js startControlServer": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "credentials.js credentialRefs": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "credentials.js secretNameOf": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "credentials.js shownRef": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "doctor-folder.js reapDoctorFolders": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "entry.js runEntry": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "exec.js endPrograms": {
+   "kept": 0,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "exec.js minimalEnv": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "exec.js programsBelow": {
+   "kept": 2,
+   "dropped": 5,
+   "notRecorded": []
+  },
+  "exec.js run": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "exec.js signalEach": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "inventory-access.js checkAccess": {
+   "kept": 1,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "inventory-access.js checkNamed": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "inventory-access.js filesOf": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "inventory-access.js inspectFiles": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "inventory-access.js isPrivateGroup": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "inventory-access.js namedFiles": {
+   "kept": 2,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "inventory-access.js ownGid": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "inventory-access.js ownUid": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "inventory-access.js refusalLines": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "inventory-access.js refusalText": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "inventory-access.js unwritableText": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "inventory.js credentialFiles": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "inventory.js credentialVariables": {
+   "kept": 2,
+   "dropped": 27,
+   "notRecorded": []
+  },
+  "inventory.js loadInventory": {
+   "kept": 2,
+   "dropped": 104,
+   "notRecorded": []
+  },
+  "inventory.js oldFieldWarnings": {
+   "kept": 0,
+   "dropped": 35,
+   "notRecorded": []
+  },
+  "inventory.js referencesOf": {
+   "kept": 1,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "inventory.js routeKeyFiles": {
+   "kept": 1,
+   "dropped": 24,
+   "notRecorded": []
+  },
+  "inventory.js sampleInventory": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "inventory.js sharedOldFieldWarnings": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "inventory.js tunnelRoute": {
+   "kept": 2,
+   "dropped": 200,
+   "notRecorded": []
+  },
+  "inventory.js validateInventory": {
+   "kept": 5206,
+   "dropped": 127,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "json-place.js jsonErrorPlace": {
+   "kept": 73,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "json-place.js repeatedKey": {
+   "kept": 128,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "keychain.js keychainLoad": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "keychain.js keychainProgram": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "keychain.js keychainSave": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/command/index.js hasLookaround": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/command/index.js matchNamedFlags": {
+   "kept": 14,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/command/index.js resolveProgram": {
+   "kept": 9,
+   "dropped": 13,
+   "notRecorded": []
+  },
+  "kinds/elasticsearch/index.js fixedRefusals": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/command.js runClient": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/engines/command.js workRoot": {
+   "kept": 1,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "kinds/engines/connection-string.js channelBinding": {
+   "kept": 9,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/connection-string.js describe": {
+   "kept": 48,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/connection-string.js hiddenParts": {
+   "kept": 109,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/connection-string.js isTlsOption": {
+   "kept": 26,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/connection-string.js laterForm": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/connection-string.js optionKey": {
+   "kept": 25,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/connection-string.js optionRefused": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/connection-string.js otherScheme": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/connection-string.js readConnectionString": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/connection-string.js tlsAsked": {
+   "kept": 115,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/connection-string.js unusedNote": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/connection-string.js unusedOptions": {
+   "kept": 12,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/doctor.js hiddenOf": {
+   "kept": 9,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/doctor.js httpVerdict": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/doctor.js shown": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/file-roots.js fileRootsRefusal": {
+   "kept": 47,
+   "dropped": 116,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/http-block.js httpBlockRefusal": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http-block.js httpRuleWarnings": {
+   "kept": 453,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http-service.js firstRefusal": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http-service.js fixedItem": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js authHeader": {
+   "kept": 16,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js authProblem": {
+   "kept": 34,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js authVariables": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js buildUrl": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js connectOf": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/http.js encodedForms": {
+   "kept": 17,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js extraHeaders": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js headerNameProblem": {
+   "kept": 45,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js headerNameWarnings": {
+   "kept": 20,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js hideSecrets": {
+   "kept": 27,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js matchRequestNamed": {
+   "kept": 10,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js matchRequestRule": {
+   "kept": 307,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js reachReason": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/http.js readRequest": {
+   "kept": 1940,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/http.js requestRefusal": {
+   "kept": 22,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js requestWords": {
+   "kept": 313,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js reviewWords": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js ruleEndings": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js ruleProblem": {
+   "kept": 14,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js schemePrefix": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js secretHeadersProblem": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js send": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/engines/http.js splitRule": {
+   "kept": 80,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js tunnelConnect": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/http.js urlAddress": {
+   "kept": 9,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js validateBaseUrl": {
+   "kept": 21,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/http.js widenNoProxy": {
+   "kept": 33,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/mcp-client.js connectHttp": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/engines/mcp-client.js connectStdio": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/engines/pod-stream.js apiGet": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/engines/pod-stream.js clientFrame": {
+   "kept": 0,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "kinds/engines/pod-stream.js errorReason": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/pod-stream.js findPod": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "kinds/engines/pod-stream.js frameReader": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/engines/pod-stream.js podStream": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "result"
+   ]
+  },
+  "kinds/engines/resp.js encodeCommand": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/resp.js escapeText": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/resp.js exchange": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/resp.js formatReply": {
+   "kept": 34,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/resp.js readReply": {
+   "kept": 89,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/engines/resp.js streamConnector": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/sql-connection.js connectionOf": {
+   "kept": 271,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql-connection.js withConnection": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/sql-service.js blockRuleWarnings": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql-service.js blockedStatement": {
+   "kept": 3000,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql-service.js checkDbHost": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql-service.js checkDbName": {
+   "kept": 10,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql-service.js checkSqlBlock": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql-service.js tlsFailure": {
+   "kept": 56,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql-service.js writesData": {
+   "kept": 73,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js calledFunction": {
+   "kept": 14,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js headWords": {
+   "kept": 19,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js heldStart": {
+   "kept": 165,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js judgeFindings": {
+   "kept": 80,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js matchSqlWords": {
+   "kept": 3008,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js matchStatementRule": {
+   "kept": 168,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js moduleHole": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js nameHole": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js namedStatementWords": {
+   "kept": 344,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js pairsAt": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js patternCapitals": {
+   "kept": 57,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js patternNumberName": {
+   "kept": 281,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js plainName": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js readStatement": {
+   "kept": 6958,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js ruleStatement": {
+   "kept": 37,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js splitRule": {
+   "kept": 4687,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js sqlRuleWarnings": {
+   "kept": 57,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js starWarning": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js statementTokens": {
+   "kept": 1569,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js wordStarts": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/tunnel.js checkTunnel": {
+   "kept": 84,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "kinds/engines/tunnel.js isolationArgs": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/tunnel.js notLookedUp": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/tunnel.js openListener": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/engines/tunnel.js openStream": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/engines/tunnel.js quieted": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/tunnel.js runArgs": {
+   "kept": 120,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/tunnel.js sharedMasters": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "result"
+   ]
+  },
+  "kinds/engines/tunnel.js streamArgs": {
+   "kept": 123,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/http/reach.js codeOf": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/http/reach.js hostAnswers": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/index.js cliName": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/index.js countOf": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/index.js flaggedKinds": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/index.js kindByCliName": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/index.js kindByFlag": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/index.js kindByKey": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/index.js kindByTool": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/index.js secretFilesOf": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/cluster.js closeCluster": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/kubernetes/cluster.js hardRefusal": {
+   "kept": 109,
+   "dropped": 20,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/kubernetes/cluster.js hardRefusalDetail": {
+   "kept": 81,
+   "dropped": 16,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/kubernetes/cluster.js kubeconfigText": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/cluster.js kubectlArgs": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/cluster.js openCluster": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "kinds/kubernetes/cluster.js portHeld": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "kinds/kubernetes/cluster.js portListening": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/kubernetes/cluster.js probeVersion": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "kinds/kubernetes/cluster.js proxyArgs": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/cluster.js reapStaleProxies": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/kubernetes/cluster.js rejectPaths": {
+   "kept": 272,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/forward.js closeForwardProxy": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/kubernetes/forward.js forwardAcceptPaths": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/forward.js forwardHealth": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/kubernetes/forward.js forwardProxyArgs": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/forward.js openForwardProxy": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/kubernetes/forward.js probePath": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/routes.js clusterDown": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/routes.js clusterForwards": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/kubernetes/routes.js forwardsAgain": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/routes.js movedWarning": {
+   "kept": 14,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/routes.js notOpen": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/routes.js openMayAsk": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/kubernetes/routes.js ownClusterDown": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/routes.js placesThrough": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/kubernetes/routes.js routeMasters": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "result"
+   ]
+  },
+  "kinds/local/folder.js cleanPath": {
+   "kept": 24,
+   "dropped": 6,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js covers": {
+   "kept": 14,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js crossesPseudoFs": {
+   "kept": 6,
+   "dropped": 4,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/local/folder.js guardedPaths": {
+   "kept": 2,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js isInside": {
+   "kept": 14,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js isPath": {
+   "kept": 16,
+   "dropped": 11,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js localFolderProblem": {
+   "kept": 39,
+   "dropped": 17,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js localScope": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js looksSecret": {
+   "kept": 63,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js pathsOf": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js plainValues": {
+   "kept": 29,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js protectedPaths": {
+   "kept": 3,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js realish": {
+   "kept": 10,
+   "dropped": 8,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/local/folder.js reviewProblem": {
+   "kept": 2,
+   "dropped": 52,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js sessionProtected": {
+   "kept": 10,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js valueProblem": {
+   "kept": 62,
+   "dropped": 33,
+   "notRecorded": []
+  },
+  "kinds/local/folder.js wildcardProblem": {
+   "kept": 12,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "kinds/local/scope.js actingPrograms": {
+   "kept": 582,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/local/scope.js argumentValues": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/local/scope.js programNames": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/local/scope.js programsOf": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/local/scope.js sedScriptRefused": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/local/scope.js sedScripts": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/activity.js activityText": {
+   "kept": 21,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/answer.js answerOf": {
+   "kept": 93,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/answer.js cutBytes": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/browser-login.js authorizeAddress": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/browser-login.js browserLogin": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/browser-login.js challengeOf": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/browser-login.js listenForAnswer": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "kinds/mcp/browser-login.js newState": {
+   "kept": 0,
+   "dropped": 5,
+   "notRecorded": []
+  },
+  "kinds/mcp/browser-login.js openBrowser": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/browser-login.js pkcePair": {
+   "kept": 0,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "kinds/mcp/browser-login.js readTokens": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/discover.js discover": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/mcp/discover.js scopesFor": {
+   "kept": 9,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/export.js cleanText": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/export.js exportTools": {
+   "kept": 80,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/export.js indexTools": {
+   "kept": 76,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/export.js isDuplicate": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/export.js toolsFileText": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/index.js refusedText": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/index.js serverEnv": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/index.js tailLines": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/login.js loginName": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/login.js openLogin": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/login.js plainLoginWarning": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/login.js withLoginLock": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/oauth-client.js clientIdFor": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/oauth-http.js askJson": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/mcp/oauth-http.js holdsHidden": {
+   "kept": 52,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/oauth-http.js loginUrlProblem": {
+   "kept": 30,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/oauth-http.js parseChallenge": {
+   "kept": 18,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/oauth-http.js plainLoginHosts": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/oauth-http.js resourceOf": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/pin.js pinProblem": {
+   "kept": 110,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js allowingRule": {
+   "kept": 3000,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js blockedCall": {
+   "kept": 1189,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js blocksTool": {
+   "kept": 10,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js checkMcpAllow": {
+   "kept": 63,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js checkMcpBlock": {
+   "kept": 75,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js checkPinned": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js decideCall": {
+   "kept": 538,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js describeRule": {
+   "kept": 72,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js describeRules": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js mcpBlockWarnings": {
+   "kept": 235,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js readCall": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mcp/rules.js regexWarnings": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mcp/rules.js sortedJson": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mongodb/document.js boundCommand": {
+   "kept": 43,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mongodb/document.js closedRefusal": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mongodb/document.js judgeCommand": {
+   "kept": 40,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mongodb/document.js passwordParts": {
+   "kept": 39,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mongodb/document.js readCommand": {
+   "kept": 68,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mongodb/document.js serviceAddress": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mongodb/document.js throughTunnel": {
+   "kept": 29,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mongodb/document.js uriPieces": {
+   "kept": 15,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mysql/index.js batchForms": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mysql/index.js clientFamily": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mysql/index.js mysqlFindings": {
+   "kept": 3019,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mysql/index.js mysqlInvocation": {
+   "kept": 39,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mysql/index.js mysqlRunOf": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mysql/index.js mysqlServer": {
+   "kept": 13,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mysql/index.js mysqlTunnelProblem": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/postgres/index.js postgresFindings": {
+   "kept": 53,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/postgres/index.js postgresServer": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/postgres/index.js psqlInvocation": {
+   "kept": 41,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/rabbitmq/index.js fixedRefusals": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/redis/connection.js redisConnection": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/redis/index.js checkHostName": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/redis/words.js commandRefusal": {
+   "kept": 74,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/redis/words.js fixedRefusal": {
+   "kept": 163,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/redis/words.js matchCommandNamed": {
+   "kept": 18,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/redis/words.js normalizeWords": {
+   "kept": 353,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/redis/words.js readCommand": {
+   "kept": 377,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/redis/words.js regexRuleCase": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/redis/words.js regexRuleWord": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/redis/words.js wordsRefusal": {
+   "kept": 20,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/shared.js echoForms": {
+   "kept": 12,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/shared.js jsonBodyForms": {
+   "kept": 10,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/shared.js jsonForms": {
+   "kept": 10,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/shared.js tooDeep": {
+   "kept": 16,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/sqlite/index.js fileProblem": {
+   "kept": 14,
+   "dropped": 4,
+   "notRecorded": []
+  },
+  "kinds/sqlite/index.js guardOf": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/sqlite/index.js remoteWords": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/sqlite/index.js sqliteArgs": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/sqlite/index.js sqliteFindings": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/sqlite/index.js versionProblem": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/ssh/askpass.js askpassServer": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "kinds/ssh/askpass.js decide": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/askpass.js programText": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/askpass.js questionText": {
+   "kept": 9,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/askpass.js shellQuote": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/askpass.js sshPasswordProblem": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/askpass.js terminalQuestion": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "result"
+   ]
+  },
+  "kinds/ssh/connection-words.js connectionMask": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/ssh/connection-words.js connectionNames": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/init.js checkInitRuns": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/ssh/init.js initCheckArgs": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/init.js initInput": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/init.js parseInit": {
+   "kept": 109,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/init.js usableInit": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/login-texts.js refusedText": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js checkMaster": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "kinds/ssh/master.js checkSshOptions": {
+   "kept": 55,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js closeMaster": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "kinds/ssh/master.js closeStaleSockets": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "kinds/ssh/master.js controlArgs": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js execArgs": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js jumpPrefix": {
+   "kept": 20,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js jumpWords": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js knownHostsFiles": {
+   "kept": 2,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js masterArgs": {
+   "kept": 25,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js masterPid": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js noQuestionEnv": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js openMaster": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "kinds/ssh/master.js parseJump": {
+   "kept": 57,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js routeMasterStderr": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/ssh/master.js sshConfigText": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/master.js stopMaster": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/ssh/master.js zshEqualsWord": {
+   "kept": 17,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/password-login.js lookedUpLogin": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/ssh/password-login.js notNeeded": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/password-login.js refusedByServer": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/ssh/password-login.js savedPasswordLogin": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/ssh/password-login.js wayOutOf": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "listen-status.js listenerLines": {
+   "kept": 1,
+   "dropped": 6,
+   "notRecorded": []
+  },
+  "listen-status.js readListener": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "listen.js allowedHosts": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "listen.js clientBook": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "listen.js clientName": {
+   "kept": 15,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "listen.js listenPath": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "listen.js parseListen": {
+   "kept": 54,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "listen.js startListener": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "log-follow.js eachLine": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "log-follow.js renamedFile": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "log-follow.js startFollower": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "log-format.js idOf": {
+   "kept": 3008,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "log-format.js makeLogPrinter": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "result"
+   ]
+  },
+  "log-format.js parseLogFormat": {
+   "kept": 66,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "log-format.js placesOf": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "log-read.js bare": {
+   "kept": 120,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "mcp-all.js serveAll": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "mcp.js handleMessage": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "mcp.js instructionsFor": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "mcp.js inventoryForTools": {
+   "kept": 1,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "mcp.js listWatch": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "mcp.js listedTools": {
+   "kept": 3,
+   "dropped": 6,
+   "notRecorded": []
+  },
+  "mcp.js mayHaveMcp": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "mcp.js oneProject": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "mcp.js serve": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "opening-line.js openingNotice": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "owner-ports.js listenOwner": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "owner-ports.js ownerForwards": {
+   "kept": 0,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "owner-ports.js ownerPorts": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "owner-ports.js ownerWarning": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "owner-ports.js portAnswers": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "owner-ports.js portBusy": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "owner-ports.js sharedWarning": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js askSocketPath": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js auditLogPath": {
+   "kept": 19,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "paths.js callSocketPath": {
+   "kept": 12,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js checkCommand": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js configDir": {
+   "kept": 4,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "paths.js controlSocketPath": {
+   "kept": 32,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js ensureDir": {
+   "kept": 14,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js expandHome": {
+   "kept": 1,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "paths.js initCommand": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js inventoryPath": {
+   "kept": 41,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js isCaseInsensitive": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js kubectlBin": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js listenDir": {
+   "kept": 9,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js logDir": {
+   "kept": 9,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "paths.js mongoshBin": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js mysqlBin": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js projectOf": {
+   "kept": 21,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js projectsDir": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js psqlBin": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js reviewSocketPath": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js rootStateDir": {
+   "kept": 15,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "paths.js secretToolBin": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js securityBin": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js sessionDir": {
+   "kept": 41,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "paths.js socketDir": {
+   "kept": 78,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "paths.js socketPath": {
+   "kept": 19,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "paths.js sqlite3Bin": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js sshBin": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js startCommand": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js stateDir": {
+   "kept": 16,
+   "dropped": 19,
+   "notRecorded": []
+  },
+  "paths.js vaultDir": {
+   "kept": 2,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "paths.js withProject": {
+   "kept": 102,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js writeFileAtomic": {
+   "kept": 3,
+   "dropped": 3,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "portforward-cli.js NOT_HERE": {
+   "kept": 13,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "portforward-cli.js parsePortforwardArgs": {
+   "kept": 22,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "portforward-cli.js portInUse": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "portforward-cli.js portforwardCommand": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "portforward.js clusterHost": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "portforward.js clusterTo": {
+   "kept": 26,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "portforward.js forwardCluster": {
+   "kept": 1,
+   "dropped": 12,
+   "notRecorded": []
+  },
+  "portforward.js forwardOfTarget": {
+   "kept": 1,
+   "dropped": 132,
+   "notRecorded": []
+  },
+  "portforward.js forwardWarnings": {
+   "kept": 1,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "portforward.js forwardsOf": {
+   "kept": 1,
+   "dropped": 26,
+   "notRecorded": []
+  },
+  "portforward.js hideRoute": {
+   "kept": 42,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "portforward.js newClusterFiles": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "portforward.js newClusters": {
+   "kept": 1,
+   "dropped": 5,
+   "notRecorded": []
+  },
+  "portforward.js routeSaid": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "projects.js everyCredential": {
+   "kept": 0,
+   "dropped": 4,
+   "notRecorded": []
+  },
+  "projects.js everySecretFile": {
+   "kept": 1,
+   "dropped": 55,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "projects.js isProjectFolder": {
+   "kept": 14,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "projects.js liveSessions": {
+   "kept": 1,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "projects.js otherInventories": {
+   "kept": 2,
+   "dropped": 58,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "projects.js otherSecretFiles": {
+   "kept": 0,
+   "dropped": 5,
+   "notRecorded": []
+  },
+  "projects.js portProblem": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "projects.js portTaken": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "projects.js projectFileNames": {
+   "kept": 0,
+   "dropped": 4,
+   "notRecorded": []
+  },
+  "projects.js projectNames": {
+   "kept": 1,
+   "dropped": 8,
+   "notRecorded": []
+  },
+  "projects.js readableInventories": {
+   "kept": 0,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "projects.js usedPorts": {
+   "kept": 2,
+   "dropped": 11,
+   "notRecorded": []
+  },
+  "raw-inventory.js forwardItems": {
+   "kept": 84,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "raw-inventory.js placesOfForms": {
+   "kept": 33,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "raw-inventory.js rawItems": {
+   "kept": 244,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "raw-inventory.js repeatedKeyProblem": {
+   "kept": 247,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "reconnect-cli.js reconnectCommand": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "review.js askModel": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "review.js askReview": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "review.js buildRequest": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "review.js judge": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "review.js parseAnswer": {
+   "kept": 13,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "review.js startReviewServer": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "rule-tester.js answerTest": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "rule-tester.js byOf": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rule-tester.js cleanReason": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rule-tester.js exactInput": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "rule-tester.js failure": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rule-tester.js hiddenValues": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rule-tester.js inputSize": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rule-tester.js inputTyped": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "rule-tester.js makeTestRouter": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "rule-tester.js readTestMessage": {
+   "kept": 32,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rule-tester.js requestSample": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rule-tester.js ruleTextOf": {
+   "kept": 10,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "rules-history.js compacted": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rules-history.js historyRecords": {
+   "kept": 1,
+   "dropped": 5,
+   "notRecorded": []
+  },
+  "rules-history.js latestRules": {
+   "kept": 1,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "rules-history.js namedVersions": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "rules-history.js recordRules": {
+   "kept": 0,
+   "dropped": 1,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "rules-history.js ruleLookup": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "rules-history.js ruleTextAt": {
+   "kept": 6,
+   "dropped": 14,
+   "notRecorded": []
+  },
+  "rules-history.js rulesAt": {
+   "kept": 2,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "rules-history.js rulesHistoryPath": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rules-id.js blockList": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rules-id.js canonicalJson": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "rules-id.js ruleAtOf": {
+   "kept": 44,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rules-id.js ruleAtPlace": {
+   "kept": 14,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rules-id.js rulesId": {
+   "kept": 40,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "rules-id.js targetRulesId": {
+   "kept": 2,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "secret-command.js runSecretCommand": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "secret-command.js valueOf": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "secret-file.js checkKubeconfig": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "secret-file.js fetchPrivate": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "secret-file.js isSecretRef": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "secret-file.js leftSecretFiles": {
+   "kept": 1,
+   "dropped": 4,
+   "notRecorded": []
+  },
+  "secret-file.js offLimits": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "secret-file.js removeSecretFiles": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "secret-file.js secretFiles": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "secret-sources.js checkSource": {
+   "kept": 87,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "secret-sources.js notSetName": {
+   "kept": 16,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "secret-sources.js secretSources": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "secrets-cli.js hintOf": {
+   "kept": 25,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "secrets-cli.js secretsCommand": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "secrets-cli.js sizeOf": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "select.js checkbox": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "select.js parseNumberSelection": {
+   "kept": 10,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "select.js reduceKey": {
+   "kept": 19,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "self.js ownFile": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "server-change.js serverAddressOf": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "server-change.js serverMoved": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "session-tools.js toolsStamp": {
+   "kept": 0,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "session.js clearSession": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "session.js commandLine": {
+   "kept": 1,
+   "dropped": 9,
+   "notRecorded": []
+  },
+  "session.js isLive": {
+   "kept": 8,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "session.js liveSession": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "session.js parseLstart": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "session.js pidAlive": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "session.js pidGone": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "session.js processStartTime": {
+   "kept": 1,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "session.js psEnv": {
+   "kept": 2,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "session.js readSession": {
+   "kept": 3,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "session.js writeSession": {
+   "kept": 160,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "spans.js argsPlaces": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "spans.js commandPlaces": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "spans.js requestPlaces": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "spans.js spansOf": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "spans.js statementPlaces": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "ssh-askpass.js askOnce": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "ssh-askpass.js fitsOneLine": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "ssh-askpass.js main": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "ssh-askpass.js startedAsProgram": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-live.js makeRows": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start-live.js rowsOf": {
+   "kept": 27,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-many.js nameOf": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-many.js projectUrl": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-many.js servedEnvs": {
+   "kept": 0,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "start-many.js startMany": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start-many.js wrapProcess": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start-screen/boxes.js rowBox": {
+   "kept": 26,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start-screen/boxes.js targetBox": {
+   "kept": 30,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/index.js makeScreen": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start-screen/index.js secretVarOf": {
+   "kept": 9,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/keys.js flushKeys": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/keys.js readKeys": {
+   "kept": 98,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/places.js signPlaces": {
+   "kept": 13,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/state.js makeState": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "start-screen/state.js summaryOf": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/term.js fitRow": {
+   "kept": 16,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/term.js makeTerm": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start-screen/view.js boxOver": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/view.js fit": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/view.js placesIn": {
+   "kept": 68,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/view.js screenLines": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start-screen/view.js tableLines": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/view.js wrapText": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-table.js makeStartTable": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "start.js bounded": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js checkRouteSockets": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js chooseTargets": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "start.js chosenNames": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start.js closeTarget": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js clustersOf": {
+   "kept": 0,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "start.js emptyDirectory": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start.js fileSize": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "start.js firstServerLabel": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start.js forwardGoneText": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start.js goneTextOf": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js keptValues": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js loginMemory": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "start.js openAskpass": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "start.js openFirstServers": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js openTarget": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js openTunnel": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js openWebPage": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js passwordWanted": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start.js readSecrets": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "start.js routeText": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start.js routesOf": {
+   "kept": 1,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "start.js sshTooOld": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "start.js start": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js stopSignals": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "start.js storeOfReconnect": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js tunnelChecked": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start.js tunnelGoneText": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start.js webFailed": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start.js webLine": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start.js withoutVariables": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "terminal.js makeTerminal": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "terminal.js readHidden": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "text.js clip": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "text.js sizeText": {
+   "kept": 16,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "token.js checkToken": {
+   "kept": 1,
+   "dropped": 2,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "token.js expiryWarning": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "token.js newToken": {
+   "kept": 0,
+   "dropped": 36,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "token.js noteUse": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "token.js revokeToken": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "token.js sameDigest": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "token.js tokenLines": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "token.js tokenPath": {
+   "kept": 9,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "token.js tokenState": {
+   "kept": 0,
+   "dropped": 7,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "tools.js answerCall": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "tools.js callTool": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "tools.js directTools": {
+   "kept": 2,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "tools.js dropCutFolder": {
+   "kept": 13,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "tools.js holdTunnel": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "result"
+   ]
+  },
+  "tools.js keepTunnel": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "tools.js noSessionText": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "tools.js reviewRoute": {
+   "kept": 523,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "tools.js reviewWordsProblem": {
+   "kept": 64,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "tools.js scrubOutput": {
+   "kept": 35,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "tools.js targetState": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "tools.js toolDefinitions": {
+   "kept": 16,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "tools.js tunnelControl": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "trust.js applyExtraCas": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "trust.js bundleText": {
+   "kept": 12,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "trust.js hasExpired": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "trust.js readCaText": {
+   "kept": 0,
+   "dropped": 1,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "trust.js readExtraCas": {
+   "kept": 1,
+   "dropped": 16,
+   "notRecorded": [
+    "args",
+    "result"
+   ]
+  },
+  "trust.js readLimitedFile": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "trust.js removeBundle": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "trust.js trustExtraCas": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "trust.js trustLines": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "trust.js writeBundle": {
+   "kept": 2,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "vault-access.js vaultAccess": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "result"
+   ]
+  },
+  "vault.js itemFile": {
+   "kept": 52,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "vault.js listItems": {
+   "kept": 6,
+   "dropped": 30,
+   "notRecorded": []
+  },
+  "vault.js readItem": {
+   "kept": 15,
+   "dropped": 26,
+   "notRecorded": []
+  },
+  "vault.js removeItem": {
+   "kept": 11,
+   "dropped": 4,
+   "notRecorded": []
+  },
+  "vault.js seal": {
+   "kept": 6,
+   "dropped": 20,
+   "notRecorded": []
+  },
+  "vault.js unseal": {
+   "kept": 33,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "vault.js writeItem": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "web/data.js feedLogTally": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/data.js inventoryOf": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "web/data.js newLogTally": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/data.js readProjects": {
+   "kept": 1,
+   "dropped": 127,
+   "notRecorded": []
+  },
+  "web/data.js sessionTargets": {
+   "kept": 1,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "web/data.js sessionView": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "async"
+   ]
+  },
+  "web/data.js writtenOf": {
+   "kept": 2,
+   "dropped": 24,
+   "notRecorded": []
+  },
+  "web/fields.js fieldsOf": {
+   "kept": 80,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/fields.js jsonOf": {
+   "kept": 60,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/fields.js rulesOf": {
+   "kept": 24,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js countsLine": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js forwardLine": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js helloLine": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js listenerLine": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js logLine": {
+   "kept": 1333,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js pathsLine": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js projectLine": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js projectsLine": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js recordLine": {
+   "kept": 26,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js rememberedLine": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js secretsLine": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/lines.js targetLine": {
+   "kept": 13,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "web/page-process.js assetFiles": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "web/page-process.js ownPageFiles": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "web/page-process.js pageFiles": {
+   "kept": 1,
+   "dropped": 2,
+   "notRecorded": []
+  },
+  "web/page-process.js runPage": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "web/process.js lineSplitter": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "web/process.js nodeFlags": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/process.js nodeOptions": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/process.js openPage": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
+  "web/process.js pageEnv": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/process.js parseLine": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/process.js permissionFlags": {
+   "kept": 14,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "web/process.js spawnOptions": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/project-lines.js itemsOf": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/project-lines.js secretsLineOf": {
+   "kept": 2,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "web/read.js entryAt": {
+   "kept": 0,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "web/read.js firstRead": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "web/read.js placeText": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/read.js sessionForwards": {
+   "kept": 1,
+   "dropped": 4,
+   "notRecorded": []
+  },
+  "web/read.js tokenDates": {
+   "kept": 0,
+   "dropped": 3,
+   "notRecorded": []
+  },
+  "web/server.js startPage": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "web/state.js makeState": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "result"
+   ]
+  },
+  "web/tally.js countCall": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/tally.js countsOf": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/tally.js feedTally": {
+   "kept": 2331,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/tally.js newCounts": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/tally.js newTally": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/tally.js ruleOf": {
+   "kept": 17,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "web/tester-route.js failed": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "web/tester-route.js makeTestAsker": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "web/tester-route.js messageOf": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  }
+ },
+ "half": [
+  "{\"m\":\"allowlist.js\",\"f\":\"runWays\",\"a\":[\"(?:\\ud83d|😀x)\",\"😀x\"],\"r\":2}",
+  "{\"m\":\"kinds/engines/connection-string.js\",\"f\":\"hiddenParts\",\"a\":[\"\\ud800\"],\"r\":[\"\\ud800\",\"\\\\ud800\"]}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"exportTools\",\"a\":[{\"name\":\"j\",\"allow\":[\"t\"],\"arguments\":{}},{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"description\":\"A\\ud800B\",\"inputSchema\":{\"type\":\"object\",\"title\":\"T\\ud800\",\"description\":\"D\\ud800\",\"properties\":{\"q\":{\"type\":\"string\",\"description\":\"q\\ud800\",\"title\":\"Q\\ud800\"}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\"]}}]]},[]],\"r\":{\"exported\":[{\"tool\":\"t\",\"definition\":{\"name\":\"j__t\",\"description\":\"[from the MCP server \\\"j\\\"] AB\",\"inputSchema\":{\"type\":\"object\",\"title\":\"T\",\"description\":\"D\",\"properties\":{\"q\":{\"type\":\"string\",\"description\":\"q\",\"title\":\"Q\"}}}}}],\"notes\":[]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"exportTools\",\"a\":[{\"name\":\"j\",\"allow\":[\"t\"],\"arguments\":{}},{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"array\",\"items\":{\"examples\":[[\"e\\ud800\"]]}}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\"]}}]]},[]],\"r\":{\"exported\":[],\"notes\":[\"tool t is not exported: its input schema holds a hidden character (a control, format or variation selector character) in a key or in a value other than a description or a title\"]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"exportTools\",\"a\":[{\"name\":\"j\",\"allow\":[\"t\"],\"arguments\":{}},{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\",\"default\":\"x\\ud800\"}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\"]}}]]},[]],\"r\":{\"exported\":[],\"notes\":[\"tool t is not exported: its input schema holds a hidden character (a control, format or variation selector character) in a key or in a value other than a description or a title\"]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"exportTools\",\"a\":[{\"name\":\"j\",\"allow\":[\"t\"],\"arguments\":{}},{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\",\"enum\":[\"a\",\"b\\ud800\"]}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\"]}}]]},[]],\"r\":{\"exported\":[],\"notes\":[\"tool t is not exported: its input schema holds a hidden character (a control, format or variation selector character) in a key or in a value other than a description or a title\"]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"exportTools\",\"a\":[{\"name\":\"j\",\"allow\":[\"t\"],\"arguments\":{}},{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\",\"pattern\":\"^a\\ud800$\"}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\"]}}]]},[]],\"r\":{\"exported\":[],\"notes\":[\"tool t is not exported: its input schema holds a hidden character (a control, format or variation selector character) in a key or in a value other than a description or a title\"]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"exportTools\",\"a\":[{\"name\":\"j\",\"allow\":[\"t\"],\"arguments\":{}},{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\\ud800\":{\"type\":\"string\"}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\\ud800\"]}}]]},[]],\"r\":{\"exported\":[],\"notes\":[\"tool t is not exported: its input schema holds a hidden character (a control, format or variation selector character) in a key or in a value other than a description or a title\"]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"exportTools\",\"a\":[{\"name\":\"j\",\"allow\":[\"t\"],\"arguments\":{}},{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"x-\\ud800\":1}},\"properties\":null}]]},[]],\"r\":{\"exported\":[],\"notes\":[\"tool t is not exported: its input schema holds a hidden character (a control, format or variation selector character) in a key or in a value other than a description or a title\"]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"indexTools\",\"a\":[[{\"name\":\"t\",\"description\":\"A\\ud800B\",\"inputSchema\":{\"type\":\"object\",\"title\":\"T\\ud800\",\"description\":\"D\\ud800\",\"properties\":{\"q\":{\"type\":\"string\",\"description\":\"q\\ud800\",\"title\":\"Q\\ud800\"}}}}]],\"r\":{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"description\":\"A\\ud800B\",\"inputSchema\":{\"type\":\"object\",\"title\":\"T\\ud800\",\"description\":\"D\\ud800\",\"properties\":{\"q\":{\"type\":\"string\",\"description\":\"q\\ud800\",\"title\":\"Q\\ud800\"}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\"]}}]]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"indexTools\",\"a\":[[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"array\",\"items\":{\"examples\":[[\"e\\ud800\"]]}}}}}]],\"r\":{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"array\",\"items\":{\"examples\":[[\"e\\ud800\"]]}}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\"]}}]]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"indexTools\",\"a\":[[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\",\"default\":\"x\\ud800\"}}}}]],\"r\":{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\",\"default\":\"x\\ud800\"}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\"]}}]]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"indexTools\",\"a\":[[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\",\"enum\":[\"a\",\"b\\ud800\"]}}}}]],\"r\":{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\",\"enum\":[\"a\",\"b\\ud800\"]}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\"]}}]]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"indexTools\",\"a\":[[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\",\"pattern\":\"^a\\ud800$\"}}}}]],\"r\":{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\",\"pattern\":\"^a\\ud800$\"}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\"]}}]]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"indexTools\",\"a\":[[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\\ud800\":{\"type\":\"string\"}}}}]],\"r\":{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\\ud800\":{\"type\":\"string\"}}}},\"properties\":{\"$\":\"set\",\"v\":[\"q\\ud800\"]}}]]}}",
+  "{\"m\":\"kinds/mcp/export.js\",\"f\":\"indexTools\",\"a\":[[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"x-\\ud800\":1}}]],\"r\":{\"$\":\"map\",\"v\":[[\"t\",{\"tool\":{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"x-\\ud800\":1}},\"properties\":null}]]}}",
+  "{\"m\":\"kinds/redis/words.js\",\"f\":\"readCommand\",\"a\":[\"GET a\\ud800\"],\"e\":{\"name\":\"Error\",\"message\":\"character U+D800 is not allowed: a redis command cannot hold a control character, whatever the rules say\",\"short\":\"character U+D800 not allowed\"}}",
+  "{\"m\":\"secrets-cli.js\",\"f\":\"hintOf\",\"a\":[\"\\ud800bcdefghijkl\"],\"r\":\"?b***l\"}"
+ ]
+}
