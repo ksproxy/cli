@@ -21,3 +21,17 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | resp-engine | a reply over the output limit is truncated; a malformed one fails | `resp::tests::a_reply_over_the_limit_is_cut_and_marked_and_a_malformed_one_fails` |
 | resp-engine | the time limit and the signal end a call and destroy the socket | `resp::tests::the_time_limit_and_the_stop_signal_end_a_call_and_close_the_socket` |
 | resp-engine | TLS checks the certificate against the host name | part: `resp::tests::a_tls_target_that_does_not_shake_hands_gets_the_tls_text_and_no_password`; the handshake waits (rustls) |
+
+## connection_string (test/connection-string.test.js)
+
+Every call that the file makes of the reader is in `tests/data/connection-string-cases.json.gz`, made by `tests/data/make-connection-string-cases.mjs`, with the checks and printed forms that it passes as tables. All run in `connection_string::tests::every_call_of_the_javascript_tests_gives_the_same`.
+
+| JavaScript | Test | Rust |
+| --- | --- | --- |
+| connection-string | readConnectionString, tlsAsked, channelBinding, unusedOptions, unusedNote, hiddenParts | `every_call_of_the_javascript_tests_gives_the_same` |
+| connection-string | describe, the texts, laterForm, optionKey, isTlsOption | answers: `the_small_functions_answer_as_node` |
+| connection-string | no text of a refusal holds a piece of the string | the same texts, compared exactly |
+| connection-string | hiddenParts stays fast and short for a long string | the long strings are in the cases; no time bound |
+| connection-string | the mongodb kind keeps uriPieces and passwordParts | a case of the data part, not of this module |
+
+Not in the cases: a string with half of a surrogate pair (rust/DIFFERENCES.md). `requireAuth`, `gssRequired` and `isCaFileOption` have no case in the JavaScript file: `require_auth_and_gss_required_read_their_option`.
