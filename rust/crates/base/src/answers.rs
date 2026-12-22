@@ -150,7 +150,8 @@ pub fn bytes(value: &Value) -> Option<Vec<u8>> {
     if value["$"] != "bytes" {
         return None;
     }
-    base64_decode(value["v"].as_str()?)
+    let text = value["v"].as_str()?;
+    js::is_base64(text).then(|| base64_decode(text))
 }
 
 /// A Buffer as the answer files write it.

@@ -25,3 +25,7 @@ An argument or a path that holds the byte 0 cannot be handed to a program. Node 
 ## The marks of Unicode
 
 `js::is_nonspacing_mark` and `js::is_enclosing_mark` (`\p{Mn}`, `\p{Me}`) and the case of letters were tabled with Node 24.24. A newer Node can know a character that they do not.
+
+## A home folder that is set but empty
+
+With `HOME=` (set, empty) Node takes it, so that `~/.ksproxy` is a folder under the working one. Rust takes the home folder of the user's entry in the system instead.

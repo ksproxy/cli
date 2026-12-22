@@ -2,7 +2,7 @@
 
 use crate::Env;
 use crate::js::{error_code, system_error};
-use crate::session::{self, kill};
+use crate::session::{self, signal as send, signal_group};
 use crate::started::{Noted, Program, starting};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
@@ -16,17 +16,26 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
 
+/// The command of a program with this environment and no other variable. Every program that ksproxy starts is made by
+/// this, so that none gets the variables of the process by inheritance (`KSPROXY_PART` among them).
+pub fn command(program: &str, env: &Env) -> Command {
+    let mut command = Command::new(program);
+    // A name with "=" or a byte 0 is none that a program can be given.
+    command.env_clear().envs(
+        env.iter()
+            .filter(|(name, value)| !name.contains(['=', '\0']) && !value.contains('\0')),
+    );
+    command
+}
+
 /// Blocks its thread, up to the time limit: async code calls it in `spawn_blocking`.
 ///
 /// Runs a program with this environment alone and waits for it, as `spawnSync` of Node with a time limit: its exit
 /// code and standard output. The code is None when it was ended by a signal or by the time limit; None alone when it
 /// could not start.
 pub fn run_sync(program: &str, args: &[&str], env: &Env, timeout: Duration) -> Option<(Option<i32>, Vec<u8>)> {
-    let env = env.iter().filter(|(key, _)| !key.contains(['=', '\0']));
-    let mut child = Command::new(program)
+    let mut child = command(program, env)
         .args(args)
-        .env_clear()
-        .envs(env)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -57,8 +66,10 @@ pub fn run_sync(program: &str, args: &[&str], env: &Env, timeout: Duration) -> O
         }
     };
     let mut out = Vec::new();
-    // The output ends with the program, unless a program that it left holds it: then what came is kept.
-    while let Ok(chunk) = receive.recv_timeout(Duration::from_millis(100)) {
+    // The output ends with the program, unless a program that it left holds it: then it is waited for until the time
+    // limit of the call, and a moment more when that has passed.
+    let end = deadline.max(Instant::now() + Duration::from_millis(100));
+    while let Ok(chunk) = receive.recv_timeout(end.saturating_duration_since(Instant::now())) {
         out.extend(chunk);
     }
     Some((code, out))
@@ -96,7 +107,7 @@ pub fn programs_below(roots: &[(i32, f64)], ps: &str) -> Option<Vec<(i32, f64)>>
 pub fn signal_each(pids: &[i32], signal: i32) {
     for &pid in pids {
         // It may have ended already.
-        kill(pid, signal).ok();
+        send(pid, signal).ok();
     }
 }
 
@@ -182,7 +193,7 @@ impl<'a> Options<'a> {
 
 /// What a run gave. `signal` is the name of the signal that ended the program, such as SIGKILL. `cut_off` is true when
 /// the grace after the exit ended with a stream still open.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Ran {
     pub exit_code: Option<i32>,
     pub signal: Option<&'static str>,
@@ -197,6 +208,24 @@ pub struct Ran {
     pub timed_out: bool,
     pub duration_ms: u64,
     pub spawn_error: Option<String>,
+}
+
+// By hand: the output of a credential command is the secret itself. The lengths only.
+impl std::fmt::Debug for Ran {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let bytes = |count: usize| format_args!("{count} bytes").to_string();
+        f.debug_struct("Ran")
+            .field("exit_code", &self.exit_code)
+            .field("signal", &self.signal)
+            .field("stdout", &format_args!("{}", bytes(self.stdout.len())))
+            .field("stderr", &format_args!("{}", bytes(self.stderr.len())))
+            .field("truncated", &self.truncated)
+            .field("cut_off", &self.cut_off)
+            .field("timed_out", &self.timed_out)
+            .field("duration_ms", &self.duration_ms)
+            .field("spawn_error", &self.spawn_error)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Runs a program. It never fails: a program that cannot be started is told in `spawn_error`.
@@ -311,8 +340,8 @@ impl Target {
             return;
         };
         if self.grouped {
-            if kill(-pid, signal).is_err() && !self.exited {
-                kill(pid, signal).ok();
+            if signal_group(pid, signal).is_err() && !self.exited {
+                send(pid, signal).ok();
             }
             return;
         }
@@ -328,7 +357,7 @@ impl Target {
             self.below = below.unwrap_or_default();
             self.below.retain(|&(other, _)| other != pid);
         }
-        kill(pid, signal).ok();
+        send(pid, signal).ok();
     }
 }
 
@@ -365,9 +394,9 @@ impl Drop for Ending {
         if let Some(pid) = target.pid {
             if target.grouped {
                 // The group may be gone already.
-                kill(-pid, libc::SIGKILL).ok();
+                signal_group(pid, libc::SIGKILL).ok();
             } else if !target.exited && !target.tree {
-                kill(pid, libc::SIGKILL).ok();
+                send(pid, libc::SIGKILL).ok();
             }
         }
         if let Some(listed) = self.listed.take() {
@@ -442,11 +471,8 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
     let shared = options.inherit && !options.terminal && !mixed;
     let grouped = !options.inherit && !options.terminal;
     let piped = grouped && options.input.is_some();
-    let mut command = tokio::process::Command::new(file);
-    command
-        .args(args)
-        .env_clear()
-        .envs(options.env.iter().filter(|(key, _)| !key.contains(['=', '\0'])));
+    let mut command = tokio::process::Command::from(command(file, options.env));
+    command.args(args);
     if let Some(cwd) = options.cwd {
         command.current_dir(cwd);
     }
@@ -602,7 +628,7 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
 mod tests {
     use super::*;
     use crate::answers;
-    use crate::session::pid_gone;
+    use crate::session::{pid_gone, signal};
     use serde_json::Value;
 
     fn sh(script: &str, env: &Env, timeout: u64) -> Option<(Option<i32>, Vec<u8>)> {
@@ -611,7 +637,7 @@ mod tests {
 
     #[test]
     fn run_sync_gives_the_code_and_the_output() {
-        let env = Env::from([("WORD".into(), "hi".into()), ("=state-folder".into(), "/t".into())]);
+        let env = Env::from([("WORD".into(), "hi".into())]).with_state_folder("/t");
         assert_eq!(
             sh("printf %s \"$WORD$HOME\"; echo no >&2; exit 3", &env, 5000),
             Some((Some(3), b"hi".to_vec()))
@@ -661,7 +687,7 @@ mod tests {
             // In the order of the JavaScript: the five names, the KSPROXY_ ones as env had them, then extra.
             let mut order: Vec<String> = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR"].map(String::from).to_vec();
             order.extend(a[0].as_object().into_iter().flatten().map(|(k, _)| k.clone()));
-            order.extend(env(1).into_keys());
+            order.extend(env(1).into_iter().map(|(key, _)| key));
             let mut object = crate::Object::new();
             for key in order {
                 if let Some(value) = got.get(&key) {
@@ -774,7 +800,7 @@ mod tests {
         .await;
         let mut lines = std::str::from_utf8(&ran.stdout).unwrap().lines();
         let pid: i32 = lines.next().unwrap().parse().unwrap();
-        kill(pid, libc::SIGKILL).ok();
+        signal(pid, libc::SIGKILL).ok();
         assert_eq!(
             (ran.exit_code, ran.cut_off, lines.next()),
             (Some(0), true, Some("still writing"))
@@ -1040,5 +1066,42 @@ mod tests {
         assert!(gone_soon(
             std::fs::read_to_string(&file).unwrap().trim_ascii().parse().unwrap()
         ));
+    }
+
+    #[test]
+    fn every_program_gets_this_environment_alone() {
+        let env = Env::from([("ONLY".into(), "1".into()), ("NUL\0".into(), "x".into())]).with_state_folder("/t");
+        let out = command("/usr/bin/env", &env).output().unwrap();
+        assert_eq!(text(&out.stdout), "ONLY=1\n");
+    }
+
+    #[test]
+    fn run_sync_waits_for_late_output_until_the_time_limit() {
+        let env = env();
+        assert_eq!(
+            sh("(sleep 0.4; echo late) & echo now", &env, 3000),
+            Some((Some(0), b"now\nlate\n".to_vec()))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_debug_form_of_a_run_holds_no_output() {
+        let env = env();
+        let ran = script(
+            "printf s3cret; printf t0ken >&2",
+            Options {
+                tail_bytes: 3,
+                ..Options::new(&env)
+            },
+        )
+        .await;
+        let shown = format!("{ran:?}");
+        assert!(
+            shown.contains("stdout: 6 bytes") && shown.contains("stderr: 5 bytes"),
+            "{shown}"
+        );
+        for secret in ["s3cret", "t0ken", "115, 51", "ret"] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
     }
 }

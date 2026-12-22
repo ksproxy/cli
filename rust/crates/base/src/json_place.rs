@@ -37,7 +37,7 @@ pub fn repeated_key(text: &str, inside: &[&str]) -> Option<Repeated> {
             return;
         }
         // Two spellings of one key, with and without an escape, are the same key.
-        let Some(Ok(Value::String(key))) = text.get(start..end).map(js::parse) else {
+        let Some(Ok(Value::String(key))) = text.get(start..end).map(js::parse_lossy) else {
             return;
         };
         let seen = if depth == 1 { &mut outer } else { &mut inner };
@@ -302,5 +302,15 @@ mod tests {
         }
         assert_eq!(json_error_place("[\"\\é\"]"), Some(Place { line: 1, column: 4 }));
         assert_eq!(json_error_place("\"\\u12é\""), Some(Place { line: 1, column: 6 }));
+    }
+
+    // The key with half a pair is a key all the same: what stands under it is not under the key before it.
+    #[test]
+    fn a_key_that_rust_cannot_hold_is_still_the_parent() {
+        assert_eq!(repeated_key(r#"{"a":1,"\ud800":{"x":1,"x":2}}"#, &["a"]), None);
+        assert_eq!(
+            repeated_key(r#"{"\ud800":1,"\ud800":2}"#, &[]).map(|r| r.key),
+            Some("\u{fffd}".into())
+        );
     }
 }

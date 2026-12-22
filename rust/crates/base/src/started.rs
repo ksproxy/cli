@@ -10,8 +10,8 @@
 use crate::js::{self, path};
 use crate::paths::{ensure_dir, random_hex, root_state_dir, write_file_atomic};
 use crate::session::{
-    self, born_of, command_line, holds_socket, is_live, is_proxy_command, kill, machine_mark, pid_alive, pid_gone,
-    pid_of, process_start_time,
+    self, born_of, command_line, holds_socket, is_live, is_proxy_command, machine_mark, pid_alive, pid_gone, pid_of,
+    process_start_time, signal, signal_group,
 };
 use crate::text::sanitize_for_terminal;
 use crate::{Env, Object};
@@ -63,9 +63,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl List {
     /// The list of the process `pid`, in the root state folder of `env`. No file is written before the first program.
-    pub fn open(env: &Env, pid: i32) -> List {
-        let file = list_name(&path::join(&[&root_state_dir(env), FOLDER]), pid);
-        List {
+    pub fn open(env: &Env, pid: i32) -> Result<List, String> {
+        let file = list_name(&path::join(&[&root_state_dir(env)?, FOLDER]), pid);
+        Ok(List {
             held: Mutex::new(Held {
                 file,
                 pid,
@@ -74,7 +74,7 @@ impl List {
                 programs: Vec::new(),
                 next: 0,
             }),
-        }
+        })
     }
 
     /// Notes that the program `pid` was started. Gives the number to `forget` it by.
@@ -126,7 +126,7 @@ impl List {
                 continue;
             }
             // One that ended meanwhile is passed over.
-            kill(target_of(pid, &program), libc::SIGKILL).ok();
+            send(pid, &program, libc::SIGKILL).ok();
         }
         held.save();
     }
@@ -158,12 +158,12 @@ static LIST: Mutex<Option<Arc<List>>> = Mutex::new(None);
 ///
 /// The program calls this first: before anything listens for a signal (the handler of the list stays under one that is
 /// set later, which calls it too), and before it makes its runtime, so that the runtime is dropped before the guard.
-pub fn open_list(env: &Env) -> Guard {
+pub fn open_list(env: &Env) -> Result<Guard, String> {
     watch_signals();
     *lock(&STARTING) = false;
     let pid = i32::try_from(std::process::id()).unwrap_or_default();
-    *lock(&LIST) = Some(Arc::new(List::open(env, pid)));
-    Guard
+    *lock(&LIST) = Some(Arc::new(List::open(env, pid)?));
+    Ok(Guard)
 }
 
 pub struct Guard;
@@ -341,16 +341,22 @@ fn list_name(dir: &str, pid: i32) -> String {
     path::join(&[dir, &format!("{pid}-{random}.json")])
 }
 
-// What is signalled for a program: its process group when it leads one, else the program alone.
-fn target_of(pid: i32, record: &Value) -> i32 {
+// Signals a program: its process group when it leads one, else the program alone.
+fn send(pid: i32, record: &Value, number: i32) -> io::Result<()> {
     if record.get("group") == Some(&Value::Bool(true)) {
-        -pid
+        signal_group(pid, number)
     } else {
-        pid
+        signal(pid, number)
     }
 }
 
-fn write_list(file: &str, pid: i32, born: Option<&str>, started: Option<i64>, programs: Vec<Value>) -> io::Result<()> {
+fn write_list(
+    file: &str,
+    pid: i32,
+    born: Option<&str>,
+    started: Option<i64>,
+    programs: Vec<Value>,
+) -> Result<(), String> {
     let mut list = Object::new();
     list.insert("version".into(), VERSION.into());
     list.insert("mark".into(), mark_here().into());
@@ -443,16 +449,15 @@ struct Ended {
 
 // Ends one program of an earlier run: SIGTERM, up to the grace, SIGKILL, each only with the proof.
 fn end_program(pid: i32, record: &Value, grace: Duration) -> Ended {
-    let target = target_of(pid, record);
     let program = record.get("program").and_then(Value::as_str).unwrap_or_default();
-    let sent = (proven(pid, record) && kill(target, libc::SIGTERM).is_ok()).then(|| named(program, pid));
+    let sent = (proven(pid, record) && send(pid, record, libc::SIGTERM).is_ok()).then(|| named(program, pid));
     if sent.is_some() {
         let deadline = Instant::now() + grace;
-        while kill(target, 0).is_ok() && Instant::now() < deadline {
+        while send(pid, record, 0).is_ok() && Instant::now() < deadline {
             std::thread::sleep(LOOK);
         }
-        if kill(target, 0).is_ok() && proven(pid, record) {
-            kill(target, libc::SIGKILL).ok();
+        if send(pid, record, 0).is_ok() && proven(pid, record) {
+            send(pid, record, libc::SIGKILL).ok();
             return Ended {
                 sent,
                 helpers: Vec::new(),
@@ -536,7 +541,10 @@ fn is_list_name(name: &str) -> bool {
 // new lists removed. A program that two lists name, as a clean-up that was killed while it took one over leaves them, is
 // ended once.
 fn end_each(env: &Env, own: i32, grace: Duration) -> Vec<String> {
-    let dir = path::join(&[&root_state_dir(env), FOLDER]);
+    let Ok(root) = root_state_dir(env) else {
+        return Vec::new();
+    };
+    let dir = path::join(&[&root, FOLDER]);
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return Vec::new();
     };
@@ -641,7 +649,7 @@ fn watch_signals() {
                 // Only now, so that the signal that is sent again ends the process.
                 set_handler(i32::from(byte[0]), libc::SIG_DFL);
                 if let Ok(own) = i32::try_from(std::process::id()) {
-                    kill(own, i32::from(byte[0])).ok();
+                    signal(own, i32::from(byte[0])).ok();
                 }
             }
         });
@@ -754,7 +762,7 @@ mod tests {
         fn drop(&mut self) {
             for child in &mut self.0 {
                 // The whole group where it leads one: its sleep goes too.
-                kill(-(child.id() as i32), libc::SIGKILL).ok();
+                signal_group(child.id() as i32, libc::SIGKILL).ok();
                 child.kill().ok();
                 child.wait().ok();
             }
@@ -812,7 +820,7 @@ mod tests {
     #[test]
     fn the_list_is_written_only_while_a_program_is_in_it() {
         let env = new_env("list");
-        let list = List::open(&env, me());
+        let list = List::open(&env, me()).unwrap();
         assert!(!std::path::Path::new(&env["KSPROXY_STATE_DIR"]).exists());
         let one = list.noted(
             4_100_100,
@@ -869,7 +877,7 @@ mod tests {
     fn a_list_that_cannot_be_written_breaks_nothing() {
         let env = new_env("unwritable");
         std::fs::write(&env["KSPROXY_STATE_DIR"], "a file").unwrap();
-        let list = List::open(&env, me());
+        let list = List::open(&env, me()).unwrap();
         let id = list.noted(
             4_100_100,
             &Program {
@@ -889,7 +897,7 @@ mod tests {
     fn end_kills_what_is_listed() {
         let env = new_env("end");
         let mut programs = Programs::default();
-        let list = List::open(&env, me());
+        let list = List::open(&env, me()).unwrap();
         let socket = format!("{}/s/ssh-web1", env["KSPROXY_STATE_DIR"]);
         let led = programs.sleeper(true, false, &[]);
         let alone = programs.sleeper(false, false, &[]);
@@ -1045,7 +1053,7 @@ mod tests {
         );
         let lines = look(&env, 300).await;
         let runs = !pid_gone(helper);
-        kill(helper, libc::SIGKILL).ok();
+        signal(helper, libc::SIGKILL).ok();
         assert_eq!(
             lines,
             [format!(
@@ -1169,7 +1177,7 @@ mod tests {
         let env: Env = std::env::vars_os()
             .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
             .collect();
-        let guard = open_list(&env);
+        let guard = open_list(&env).unwrap();
         match how.as_str() {
             "many" => return start_many_and_exit(&env),
             "heard-before" => return listen_then_list(&env),
@@ -1213,7 +1221,7 @@ mod tests {
                 drop(claim);
                 std::thread::sleep(Duration::from_millis(300));
             }
-            "background" => kill(me(), libc::SIGTERM).unwrap(),
+            "background" => signal(me(), libc::SIGTERM).unwrap(),
             _ => {}
         }
         let wait = if how.starts_with("return") || how == "claim-ends" {
@@ -1387,7 +1395,7 @@ mod tests {
         for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
             let env = new_env(&format!("signal-{signal}"));
             let (mut child, pid) = helper(&env, "wait");
-            kill(child.id() as i32, signal).unwrap();
+            session::signal(child.id() as i32, signal).unwrap();
             assert_eq!(child.wait().unwrap().signal(), Some(signal));
             assert!(gone_soon(pid), "{signal}");
             assert!(files(&env).is_empty());
@@ -1399,18 +1407,18 @@ mod tests {
     fn a_claimed_signal_is_left_to_its_listener() {
         let env = new_env("claimed");
         let (mut child, pid) = helper(&env, "claimed");
-        kill(child.id() as i32, libc::SIGTERM).unwrap();
+        signal(child.id() as i32, libc::SIGTERM).unwrap();
         std::thread::sleep(Duration::from_millis(300));
         assert!(child.try_wait().unwrap().is_none());
         assert!(!pid_gone(pid));
         child.kill().unwrap();
         child.wait().unwrap();
-        kill(pid, libc::SIGKILL).ok();
+        signal(pid, libc::SIGKILL).ok();
         let (mut child, pid) = helper(&new_env("forgot"), "forgot");
         std::thread::sleep(Duration::from_millis(100));
-        kill(child.id() as i32, libc::SIGTERM).unwrap();
+        signal(child.id() as i32, libc::SIGTERM).unwrap();
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
-        kill(pid, libc::SIGKILL).ok();
+        signal(pid, libc::SIGKILL).ok();
     }
 
     // A program that ksproxy starts has no terminal: it cannot ask on it, nor type into the shell of the owner.
@@ -1454,7 +1462,7 @@ mod tests {
                 .filter_map(|line| line.split_ascii_whitespace().next()?.parse().ok())
                 .collect();
             for &pid in &left {
-                kill(pid, libc::SIGKILL).ok();
+                signal(pid, libc::SIGKILL).ok();
             }
             assert!(left.is_empty(), "round {round}: {} programs stayed", left.len());
         }
@@ -1463,14 +1471,14 @@ mod tests {
     #[test]
     fn a_signal_is_not_lost_when_another_listened_before_the_first_program() {
         let (mut child, pid) = helper(&new_env("heard-before"), "heard-before");
-        kill(child.id() as i32, libc::SIGINT).unwrap();
+        signal(child.id() as i32, libc::SIGINT).unwrap();
         let ended = (0..500).any(|_| {
             std::thread::sleep(Duration::from_millis(10));
             child.try_wait().unwrap().is_some()
         });
         child.kill().ok();
         let status = child.wait().unwrap();
-        kill(pid, libc::SIGKILL).ok();
+        signal(pid, libc::SIGKILL).ok();
         assert!(ended && status.signal() == Some(libc::SIGINT), "{status:?}");
     }
 
@@ -1478,7 +1486,7 @@ mod tests {
     fn a_signal_that_was_claimed_when_it_came_is_left_alone() {
         let (mut child, pid) = helper(&new_env("claim-ends"), "claim-ends");
         let status = child.wait().unwrap();
-        kill(pid, libc::SIGKILL).ok();
+        signal(pid, libc::SIGKILL).ok();
         assert_eq!(status.code(), Some(0), "{status:?}");
     }
 
@@ -1489,10 +1497,10 @@ mod tests {
             let (mut child, pid) = helper_on(&new_env(how), how, Some(&slave));
             if how == "wait-raw" {
                 assert!(is_raw(&slave));
-                kill(child.id() as i32, libc::SIGTERM).unwrap();
+                signal(child.id() as i32, libc::SIGTERM).unwrap();
             }
             child.wait().unwrap();
-            kill(pid, libc::SIGKILL).ok();
+            signal(pid, libc::SIGKILL).ok();
             assert!(!is_raw(&slave), "{how}");
         }
     }
@@ -1505,9 +1513,9 @@ mod tests {
         // SAFETY: tcsetattr reads the struct that was just filled.
         unsafe { libc::tcsetattr(std::os::fd::AsRawFd::as_raw_fd(&slave), libc::TCSANOW, &raw const raw) };
         let (mut child, pid) = helper_on(&new_env("foreign-raw"), "wait", Some(&slave));
-        kill(child.id() as i32, libc::SIGTERM).unwrap();
+        signal(child.id() as i32, libc::SIGTERM).unwrap();
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
-        kill(pid, libc::SIGKILL).ok();
+        signal(pid, libc::SIGKILL).ok();
         assert!(is_raw(&slave));
     }
 
@@ -1521,7 +1529,7 @@ mod tests {
         });
         child.kill().ok();
         child.wait().ok();
-        kill(pid, libc::SIGKILL).ok();
+        signal(pid, libc::SIGKILL).ok();
         assert_eq!(status.and_then(|s| s.signal()), Some(libc::SIGTERM), "{status:?}");
     }
 

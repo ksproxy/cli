@@ -1,7 +1,7 @@
 //! src/paths.js: the folders of ksproxy, the files in them, and the client programs.
 
 use crate::Env;
-use crate::js::path;
+use crate::js::{path, system_error};
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -10,10 +10,6 @@ pub const PROJECT_KEY: &str = "KSPROXY_PROJECT";
 pub const PROJECT_RULE: &str = "--project: a project name is 1 to 24 characters: lower-case letters, digits, \"-\" and \"_\", starting with a letter or a digit";
 /// The name that means the default inventory wherever --project is taken: it is never the name of a project.
 pub const PROJECT_DEFAULT: &str = "default";
-/// The key of `env` for a state folder that a run is given in place of its own (`ksproxy doctor` opens its targets in
-/// a temporary folder). No variable of a system can have this name, so only code can set it. `root_state_dir` and
-/// `config_dir` never follow it, so the guards keep using the real folders. `exec` hands it to no program.
-pub const STATE_FOLDER: &str = "=state-folder";
 pub const REVIEW_SOCKET_NAME: &str = "review-sock";
 pub const CALL_SOCKET_NAME: &str = "call-sock";
 /// The private socket of the owner's own commands to the running `ksproxy start`; the agent's side never uses it.
@@ -44,27 +40,42 @@ pub fn drop_data_volume(p: &str, platform: &str) -> String {
     }
 }
 
-/// `os.homedir()`: HOME of this process, else the folder of the user in the system's list.
-pub fn home_dir() -> String {
-    std::env::home_dir().map_or_else(|| "/".into(), |dir| dir.to_string_lossy().into_owned())
+/// `os.homedir()`: HOME of this process, also when it is empty, else the folder of the user in the system's list; an
+/// error when there is neither, as in Node.
+pub fn home_dir() -> Result<String, String> {
+    let home = std::env::home_dir().filter(|dir| !dir.as_os_str().is_empty());
+    home.map(|dir| dir.to_string_lossy().into_owned())
+        .ok_or_else(|| "A system error occurred: uv_os_homedir returned ENOENT (no such file or directory)".into())
 }
 
-pub fn expand_home(p: &str) -> String {
-    match p.strip_prefix("~/") {
-        Some(rest) => path::join(&[&home_dir(), rest]),
-        None if p == "~" => home_dir(),
+pub fn expand_home(p: &str) -> Result<String, String> {
+    Ok(match p.strip_prefix("~/") {
+        Some(rest) => path::join(&[&home_dir()?, rest]),
+        None if p == "~" => home_dir()?,
         None => p.into(),
-    }
+    })
 }
 
-pub fn config_dir(env: &Env) -> String {
+pub fn config_dir(env: &Env) -> Result<String, String> {
     if let Some(dir) = set(env, "KSPROXY_CONFIG_DIR") {
-        return dir.into();
+        return Ok(dir.into());
     }
-    match set(env, "XDG_CONFIG_HOME") {
+    Ok(match set(env, "XDG_CONFIG_HOME") {
         Some(dir) => path::join(&[dir, "ksproxy"]),
-        None => path::join(&[&home_dir(), ".config", "ksproxy"]),
-    }
+        None => path::join(&[&home_dir()?, ".config", "ksproxy"]),
+    })
+}
+
+/// The rule of a project name: /^[a-z0-9][a-z0-9_-]{0,23}$/.
+pub fn is_project_name(name: &str) -> bool {
+    let lead = name
+        .bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    let rest = name
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
+    lead && rest && name.len() <= 24
 }
 
 /// The project of a command, or None. A present value that breaks the rule is an error, so that a mistake can never
@@ -73,15 +84,7 @@ pub fn project_of(env: &Env) -> Result<Option<&str>, String> {
     let Some(name) = env.get(PROJECT_KEY).filter(|name| *name != PROJECT_DEFAULT) else {
         return Ok(None);
     };
-    // /^[a-z0-9][a-z0-9_-]{0,23}$/
-    let lead = name
-        .bytes()
-        .next()
-        .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
-    let rest = name
-        .bytes()
-        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
-    if lead && rest && name.len() <= 24 {
+    if is_project_name(name) {
         Ok(Some(name))
     } else {
         Err(PROJECT_RULE.into())
@@ -98,40 +101,43 @@ pub fn with_project(env: &Env, name: Option<&str>) -> Env {
     out
 }
 
-pub fn projects_dir(env: &Env) -> String {
-    path::join(&[&config_dir(env), "projects"])
+pub fn projects_dir(env: &Env) -> Result<String, String> {
+    Ok(path::join(&[&config_dir(env)?, "projects"]))
 }
 
 pub fn inventory_path(env: &Env) -> Result<String, String> {
     Ok(match project_of(env)? {
-        None => path::join(&[&config_dir(env), "inventory.json"]),
-        Some(project) => path::join(&[&projects_dir(env), &format!("{project}.json")]),
+        None => path::join(&[&config_dir(env)?, "inventory.json"]),
+        Some(project) => path::join(&[&projects_dir(env)?, &format!("{project}.json")]),
     })
 }
 
 /// The state folder of every project and of the default session; the guards use it, never `state_dir`.
-pub fn root_state_dir(env: &Env) -> String {
-    set(env, "KSPROXY_STATE_DIR").map_or_else(|| path::join(&[&home_dir(), ".ksproxy"]), Into::into)
+pub fn root_state_dir(env: &Env) -> Result<String, String> {
+    Ok(match set(env, "KSPROXY_STATE_DIR") {
+        Some(dir) => dir.into(),
+        None => path::join(&[&home_dir()?, ".ksproxy"]),
+    })
 }
 
 /// The folder of the network listener and of its token: one for every project.
-pub fn listen_dir(env: &Env) -> String {
-    path::join(&[&root_state_dir(env), "listen"])
+pub fn listen_dir(env: &Env) -> Result<String, String> {
+    Ok(path::join(&[&root_state_dir(env)?, "listen"]))
 }
 
 /// The folder of the encrypted store: one for every project.
-pub fn vault_dir(env: &Env) -> String {
-    path::join(&[&root_state_dir(env), "vault"])
+pub fn vault_dir(env: &Env) -> Result<String, String> {
+    Ok(path::join(&[&root_state_dir(env)?, "vault"]))
 }
 
 /// Where this session keeps its files.
 pub fn state_dir(env: &Env) -> Result<String, String> {
-    if let Some(dir) = env.get(STATE_FOLDER) {
-        return Ok(dir.clone());
+    if let Some(folder) = env.state_folder() {
+        return Ok(folder.into());
     }
     Ok(match project_of(env)? {
-        None => root_state_dir(env),
-        Some(project) => path::join(&[&root_state_dir(env), "p", project]),
+        None => root_state_dir(env)?,
+        Some(project) => path::join(&[&root_state_dir(env)?, "p", project]),
     })
 }
 
@@ -240,10 +246,23 @@ pub fn secret_tool_bin(env: &Env) -> String {
     program(env, "KSPROXY_SECRET_TOOL", "secret-tool")
 }
 
-/// Makes the folder and the ones above it, and gives it mode 0700.
-pub fn ensure_dir(dir: &str) -> io::Result<()> {
-    DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
-    fs::set_permissions(dir, Permissions::from_mode(0o700))
+/// Makes the folder and the ones above it, and gives it mode 0700. The error is the finished text of Node's.
+pub fn ensure_dir(dir: &str) -> Result<(), String> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(|error| {
+            // A link that leads nowhere: Node says that there is no such folder, Rust that the name is taken.
+            let nowhere = error.kind() == io::ErrorKind::AlreadyExists && fs::metadata(dir).is_err();
+            let error = if nowhere {
+                io::Error::from_raw_os_error(libc::ENOENT)
+            } else {
+                error
+            };
+            system_error(&error, "mkdir", &[dir])
+        })?;
+    fs::set_permissions(dir, Permissions::from_mode(0o700)).map_err(|error| system_error(&error, "chmod", &[dir]))
 }
 
 /// `bytes` random bytes of the system as hex, for the name of a file; not for a key or a token.
@@ -254,23 +273,31 @@ pub fn random_hex(bytes: usize) -> io::Result<String> {
 }
 
 /// Writes through a temporary file and a rename, mode 0600, so that a reader sees the old text or the new one. `keep`
-/// is asked just before the rename: false removes the temporary file, leaves the file as it was and gives false.
-pub fn write_file_atomic(file: &str, text: &[u8], keep: impl FnOnce() -> bool) -> io::Result<bool> {
-    let suffix = random_hex(6)?;
+/// is asked just before the rename: false removes the temporary file, leaves the file as it was and gives false. The
+/// error is the finished text of Node's, with the step that failed and its file.
+pub fn write_file_atomic(file: &str, text: &[u8], keep: impl FnOnce() -> bool) -> Result<bool, String> {
+    let suffix = random_hex(6).map_err(|error| system_error(&error, "open", &["/dev/urandom"]))?;
     let temporary = format!("{file}.{}.{suffix}.tmp", std::process::id());
+    let failed = |step: &'static str| {
+        let temporary = temporary.clone();
+        move |error: io::Error| system_error(&error, step, &[&temporary])
+    };
     let written = (|| {
         let mut out = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(&temporary)?;
-        out.write_all(text)?;
-        out.set_permissions(Permissions::from_mode(0o600))?;
+            .open(&temporary)
+            .map_err(failed("open"))?;
+        out.write_all(text)
+            .map_err(|error| system_error(&error, "write", &[]))?;
+        out.set_permissions(Permissions::from_mode(0o600))
+            .map_err(failed("chmod"))?;
         if !keep() {
-            fs::remove_file(&temporary)?;
+            fs::remove_file(&temporary).map_err(failed("unlink"))?;
             return Ok(false);
         }
-        fs::rename(&temporary, file)?;
+        fs::rename(&temporary, file).map_err(|error| system_error(&error, "rename", &[&temporary, file]))?;
         Ok(true)
     })();
     if written.is_err() {
@@ -322,30 +349,30 @@ mod tests {
             ("auditLogPath", audit_log_path),
             ("callSocketPath", call_socket_path),
             ("checkCommand", check_command),
-            ("configDir", |e| Ok(config_dir(e))),
+            ("configDir", config_dir),
             ("controlSocketPath", control_socket_path),
             ("initCommand", init_command),
             ("inventoryPath", inventory_path),
             ("kubectlBin", |e| Ok(kubectl_bin(e))),
-            ("listenDir", |e| Ok(listen_dir(e))),
+            ("listenDir", listen_dir),
             ("logDir", log_dir),
             ("mongoshBin", |e| Ok(mongosh_bin(e))),
-            ("projectsDir", |e| Ok(projects_dir(e))),
+            ("projectsDir", projects_dir),
             ("reviewSocketPath", review_socket_path),
-            ("rootStateDir", |e| Ok(root_state_dir(e))),
+            ("rootStateDir", root_state_dir),
             ("sessionDir", session_dir),
             ("socketDir", socket_dir),
             ("sshBin", |e| Ok(ssh_bin(e))),
             ("startCommand", start_command),
             ("stateDir", state_dir),
-            ("vaultDir", |e| Ok(vault_dir(e))),
+            ("vaultDir", vault_dir),
             ("psqlBin", |e| Ok(psql_bin(e))),
             ("sqlite3Bin", |e| Ok(sqlite3_bin(e))),
             ("securityBin", |e| Ok(security_bin(e))),
             ("secretToolBin", |e| Ok(secret_tool_bin(e))),
             ("sshBin", |e| Ok(ssh_bin(e))),
             ("kubectlBin", |e| Ok(kubectl_bin(e))),
-            ("configDir", |e| Ok(config_dir(e))),
+            ("configDir", config_dir),
             ("logDir", log_dir),
         ];
         for (name, port) in all {
@@ -383,7 +410,7 @@ mod tests {
             // Without an argument it is the platform of the recording, Linux.
             Ok(is_case_insensitive(a.first().and_then(Value::as_str).unwrap_or("linux")).into())
         });
-        answers::check("paths", "expandHome", |a| Ok(expand_home(text(&a[0])?).into()));
+        answers::check("paths", "expandHome", |a| Ok(expand_home(text(&a[0])?)?.into()));
         // ensureDir and writeFileAtomic were recorded in folders that are gone; the tests below try them.
         assert_eq!(undefined(), serde_json::json!({"$": "undefined"}));
     }
@@ -391,12 +418,12 @@ mod tests {
     #[test]
     fn home_and_data_volume() {
         let home = std::env::var("HOME").unwrap();
-        assert_eq!(home_dir(), home);
-        assert_eq!(expand_home("~"), home);
-        assert_eq!(expand_home("~/a"), format!("{home}/a"));
-        assert_eq!(expand_home("/x"), "/x");
-        assert_eq!(expand_home("~x"), "~x");
-        assert_eq!(config_dir(&Env::new()), format!("{home}/.config/ksproxy"));
+        assert_eq!(home_dir().unwrap(), home);
+        assert_eq!(expand_home("~").unwrap(), home);
+        assert_eq!(expand_home("~/a").unwrap(), format!("{home}/a"));
+        assert_eq!(expand_home("/x").unwrap(), "/x");
+        assert_eq!(expand_home("~x").unwrap(), "~x");
+        assert_eq!(config_dir(&Env::new()).unwrap(), format!("{home}/.config/ksproxy"));
         assert_eq!(state_dir(&Env::new()).unwrap(), format!("{home}/.ksproxy"));
         assert_eq!(log_dir(&Env::new()).unwrap(), format!("{home}/.ksproxy/logs"));
         for (p, darwin) in [
@@ -412,15 +439,12 @@ mod tests {
 
     #[test]
     fn a_state_folder_of_a_run_moves_the_session_only() {
-        let env = Env::from([
-            ("KSPROXY_STATE_DIR".into(), "/s".into()),
-            (STATE_FOLDER.into(), "/t".into()),
-        ]);
+        let env = Env::from([("KSPROXY_STATE_DIR".into(), "/s".into())]).with_state_folder("/t");
         assert_eq!(state_dir(&env).unwrap(), "/t");
         assert_eq!(socket_dir(&env).unwrap(), "/t/s");
-        assert_eq!(root_state_dir(&env), "/s");
-        assert_eq!(listen_dir(&env), "/s/listen");
-        assert!(with_project(&env, Some("shop")).contains_key(STATE_FOLDER));
+        assert_eq!(root_state_dir(&env).unwrap(), "/s");
+        assert_eq!(listen_dir(&env).unwrap(), "/s/listen");
+        assert_eq!(with_project(&env, Some("shop")).state_folder(), Some("/t"));
     }
 
     #[test]
@@ -490,7 +514,44 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "two");
         assert_eq!(names(&dir), ["ok.txt"]);
         let missing = write_file_atomic(&format!("{dir}/missing/file.txt"), b"x", || true).unwrap_err();
-        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+        assert!(missing.starts_with("ENOENT"));
         assert_eq!(names(&dir), ["ok.txt"]);
+    }
+
+    #[test]
+    fn the_name_of_a_project_has_a_rule() {
+        for name in ["a", "shop_1-x", "default", &"a".repeat(24)] {
+            assert!(is_project_name(name), "{name}");
+        }
+        for name in ["", "-a", "_a", "Shop", "a b", "a.b", "é", &"a".repeat(25)] {
+            assert!(!is_project_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_folder_or_file_that_cannot_be_made_says_which_step_failed() {
+        let dir = folder("errors");
+        std::os::unix::fs::symlink("/nonexistent/y", format!("{dir}/link")).unwrap();
+        assert_eq!(
+            ensure_dir(&format!("{dir}/link")).unwrap_err(),
+            format!("ENOENT: no such file or directory, mkdir '{dir}/link'")
+        );
+        std::fs::write(format!("{dir}/file"), "").unwrap();
+        assert_eq!(
+            ensure_dir(&format!("{dir}/file")).unwrap_err(),
+            format!("EEXIST: file already exists, mkdir '{dir}/file'")
+        );
+        let missing = write_file_atomic(&format!("{dir}/no/f"), b"x", || true).unwrap_err();
+        assert!(
+            missing.starts_with(&format!("ENOENT: no such file or directory, open '{dir}/no/f."))
+                && missing.ends_with(".tmp'"),
+            "{missing}"
+        );
+        std::fs::create_dir(format!("{dir}/folder")).unwrap();
+        let renamed = write_file_atomic(&format!("{dir}/folder"), b"x", || true).unwrap_err();
+        assert!(
+            renamed.contains(", rename '") && renamed.ends_with(&format!("' -> '{dir}/folder'")),
+            "{renamed}"
+        );
     }
 }
