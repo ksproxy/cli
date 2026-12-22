@@ -133,7 +133,8 @@ What the agent sees:
 - **Changes** are seen at the next call. The server looks every 2 seconds and tells the client when the tool list changed.
 - **Order.** Calls to one project run one after the other. Calls to different projects run at the same time. `list_targets` waits for no call, only for a `list_targets` that came before it. A call that names no project is answered at once.
 - **Wrong flags.** `--project` with `--all-projects` is a usage error (`--all-projects and --project cannot be given together`), and `ksproxy mcp` also refuses a wrong spelling such as `--all-project`.
-- **When the server gets a signal, or an answer cannot be written,** the calls that wait are dropped, and running `ssh`, `kubernetes` and `local` calls are stopped. A call to any other kind goes on in `ksproxy start` until it ends. When the agent only closes the input of the server, every call that was read is still carried out.
+- **When the server gets a signal (`SIGTERM`, `SIGINT` or `SIGHUP`), or an answer cannot be written,** the calls that wait are dropped, and running `ssh`, `kubernetes` and `local` calls are stopped. A call to any other kind goes on in `ksproxy start` until it ends. When the agent only closes the input of the server, every call that was read is still carried out. `ksproxy mcp` for one project does the same.
+- **When a project is stopped** while an `ssh`, `kubernetes` or `local` call of it runs, the server ends that call within about a second, and the agent is told `the session stopped during the call`.
 - **An older entry with another name** shows the agent the same targets a second time. Do not add the lines of the single projects as well.
 - **The hint:** when one `ksproxy start` runs more than one project, or `--all-projects`, it ends with the hint for `--all-projects`, once, as soon as one project opened, and the projects have no hint of their own.
 

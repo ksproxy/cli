@@ -1,17 +1,13 @@
-import os from 'node:os';
 import readline from 'node:readline';
 import { allProjects } from './all-projects.js';
 import {
-  LIST_POLL_MS, answerOnStdio, failure, listWatch,
+  LIST_POLL_MS, answerOnStdio, failure, listWatch, loopPass, stdioCall, stopSwitch,
 } from './mcp.js';
 import { withProject } from './paths.js';
 
 // ksproxy mcp --all-projects: one MCP server on stdio for every project. serve of src/mcp.js answers one message after
 // the other. Here a call of one project must not hold up another project, so this loop reads every message at once, and
 // only the calls of the same project wait for each other, and the calls of list_targets for each other.
-
-// The signals that stop the server.
-const STOP_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
 
 // The queue of list_targets, beside those of the projects. Each one asks for the state of every target, which costs a
 // connection to ksproxy start or a program for each, and start takes 64 connections at once: several at the same time
@@ -50,12 +46,6 @@ function callQueues() {
   };
 }
 
-// One whole pass of the event loop. A write whose client is gone has failed, and said so, by the end of it. With nothing
-// held back the write is tried at once, and its error comes before any setImmediate. An output that still holds data
-// keeps the write back, and the error comes when the loop looks at the output again: that can be after the next
-// setImmediate, but never after the one behind it.
-const loopPass = () => new Promise((resolve) => { setImmediate(() => setImmediate(resolve)); });
-
 // Whether a message is the notification that the client needs the answer of a request no more.
 const isCancel = (message) => message?.method === 'notifications/cancelled' && message.jsonrpc === '2.0' && !Object.hasOwn(message, 'id');
 
@@ -81,45 +71,34 @@ export async function serveAll({
   const root = withProject(env, null);
   const all = allProjects(root);
   const queues = callQueues();
-  const stopper = new AbortController();
   const { promise: over, resolve: finish } = Promise.withResolvers();
   // The messages that are not done with, the writes that the output has not taken, and whether the input ended.
   let open = 0;
   let unwritten = 0;
   let inputEnded = false;
-  // The exit code once the server stops, and whether a signal came.
-  let code = null;
-  let signalled = false;
 
   const check = () => {
-    if (open === 0 && (code !== null || (inputEnded && unwritten === 0))) finish();
+    if (open === 0 && (stopper.code() !== null || (inputEnded && unwritten === 0))) finish();
   };
-  const stop = (exitCode) => {
-    code = exitCode;
-    queues.drop(() => true);
-    stopper.abort();
-    lines.close();
-    check();
-  };
-  const clientGone = () => {
-    if (code === null) stop(0);
-  };
-  const onSignal = (name) => {
-    if (signalled) {
-      finish();
-      return;
-    }
-    signalled = true;
-    stop(128 + os.constants.signals[name]);
-  };
+  // lines is read from here on, and is there by then: no signal comes before this function has run.
+  const stopper = stopSwitch({
+    signals,
+    output,
+    onSecondSignal: finish,
+    onStop: () => {
+      queues.drop(() => true);
+      lines.close();
+      check();
+    },
+  });
   // One line, in one write. A write that fails says that the client is gone, as the error event of the output does: an
   // output that was closed before gives no event.
   const write = (text) => {
-    if (code !== null) return;
+    if (stopper.code() !== null) return;
     unwritten += 1;
     output.write(text, (err) => {
       unwritten -= 1;
-      if (err) clientGone();
+      if (err) stopper.clientGone();
       check();
     });
   };
@@ -139,7 +118,7 @@ export async function serveAll({
       dropped = !(await queues.turn(queue, message.id));
       if (dropped) return { text: '', isError: true };
       queued = queue;
-      return run({ ...options, leave: options.signal });
+      return run(stdioCall(options));
     };
     const response = await answerOnStdio(message, root, watch, pollMs, { backend: { ...all, call }, signal: stopper.signal });
     if (response !== null && !dropped) write(`${JSON.stringify(response)}\n`);
@@ -153,7 +132,7 @@ export async function serveAll({
 
   const onLine = (line) => {
     // After a stop nothing new starts: the other lines of a piece of input that was read before it still come here.
-    if (code !== null || line.trim() === '') return;
+    if (stopper.code() !== null || line.trim() === '') return;
     let message;
     try {
       message = JSON.parse(line);
@@ -167,12 +146,9 @@ export async function serveAll({
     take(message);
   };
 
-  const handlers = STOP_SIGNALS.map((name) => [name, () => onSignal(name)]);
-  for (const [name, handler] of handlers) signals.on(name, handler);
-  output.on('error', clientGone);
   const lines = readline.createInterface({ input, crlfDelay: Infinity });
   lines.on('line', onLine);
-  lines.on('error', clientGone);
+  lines.on('error', stopper.clientGone);
   lines.on('close', () => {
     inputEnded = true;
     check();
@@ -180,7 +156,6 @@ export async function serveAll({
 
   await over;
   watch.stop();
-  output.off('error', clientGone);
-  for (const [name, handler] of handlers) signals.off(name, handler);
-  return code ?? 0;
+  stopper.release();
+  return stopper.code() ?? 0;
 }

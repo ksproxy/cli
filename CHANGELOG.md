@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A program that `ksproxy mcp` runs no longer stays behind:** `ssh`, `kubectl` and `local` calls end when `ksproxy mcp` gets `SIGTERM`, `SIGINT` or `SIGHUP`, when the agent is gone, and when the session of the call stops.
+
 ## [0.25.1] - 2026-12-22
 
 ### Fixed
