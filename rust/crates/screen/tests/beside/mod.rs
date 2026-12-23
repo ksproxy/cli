@@ -127,6 +127,8 @@ pub fn node() -> Option<String> {
 pub struct World {
     pub dir: PathBuf,
     pub env: Env,
+    /// Words of the command line after `--all -i`, for the program and for Node; the test as the program takes none.
+    pub words: &'static [&'static str],
 }
 
 impl World {
@@ -161,7 +163,7 @@ impl World {
             ("TZ", "UTC".to_owned()),
         ];
         let env = env.into_iter().map(|(name, value)| (name.to_owned(), value)).collect();
-        World { dir, env }
+        World { dir, env, words: &[] }
     }
 
     pub fn file(&self, name: &str) -> PathBuf {
@@ -248,6 +250,7 @@ impl Session {
                     command.arg(flag);
                 }
                 command.args(["--all", "-i"]);
+                command.args(world.words);
                 command
             }
             // The program itself where it is named, else this test as the program.
@@ -259,6 +262,7 @@ impl Session {
                 } else {
                     command.args(["start", flag, "--all", "-i"]);
                 }
+                command.args(world.words);
                 command
             }
             Version::Rust => {
@@ -440,6 +444,13 @@ pub fn strip_looks(text: &str) -> String {
 
 // Times of day are those of each run: every digit of `HH:MM:SS` becomes a t.
 pub fn masked(line: &str) -> String {
+    if let Some((before, _)) = line.split_once("http://127.0.0.1:") {
+        return format!("{before}http://127.0.0.1:PORT/#k=KEY");
+    }
+    // The rest of a key that the width of the terminal put on a row of its own.
+    if line.len() >= 4 && line.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return "KEY".to_owned();
+    }
     let mut signs: Vec<char> = line.chars().collect();
     for at in 0..signs.len().saturating_sub(7) {
         let shape = signs[at..at + 8].iter().enumerate().all(|(i, sign)| {

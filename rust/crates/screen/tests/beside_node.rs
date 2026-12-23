@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use beside::{Session, Version, World, Written, lock, masked, modes, node};
-use ksp_base::js;
+use ksp_base::{Env, exec, js};
 use serde_json::{Value, json};
 
 #[derive(Debug, PartialEq)]
@@ -110,13 +110,19 @@ impl Run<'_> {
 
 // Runs the same steps with each version and compares what they showed.
 fn beside(name: &str, inventory: &Value, shop: bool, steps: impl Fn(&mut Run)) {
+    beside_with(name, inventory, shop, &[], steps);
+}
+
+// As `beside`, with more words on the command line.
+fn beside_with(name: &str, inventory: &Value, shop: bool, words: &'static [&'static str], steps: impl Fn(&mut Run)) {
     if node().is_none() {
         eprintln!("{name}: no Node 24 here, or no src/: nothing to compare with");
         return;
     }
     let flag = if shop { "--all-projects" } else { "--all" };
     let seen = |version| {
-        let world = World::new(name, inventory, shop);
+        let mut world = World::new(name, inventory, shop);
+        world.words = words;
         let session = Session::start(version, &world, flag);
         let mut run = Run {
             world: &world,
@@ -379,5 +385,32 @@ fn a_terminal_that_is_closed() {
         run.seen.push(("the exit code".to_owned(), Seen::Exit(code)));
         let events = run.events();
         run.seen.push(("the log".to_owned(), Seen::Events(events)));
+    });
+}
+
+#[test]
+fn the_page_of_c_with_view() {
+    // The process of the page is the program itself: the test as the program has none.
+    if std::env::var_os("KSC_PROGRAM").is_none() {
+        eprintln!("the_page_of_c_with_view: set KSC_PROGRAM to compare it");
+        return;
+    }
+    beside_with("view", &two_servers(), false, &["--view"], |run| {
+        run.until("2 targets: 2 up");
+        run.press("c", "back to the screen");
+        run.picture("the page with the address");
+        // The page ends on its own: its process is the one child of this start that stays.
+        let pid = run.session.child.id().to_string();
+        let env: Env = std::env::vars().collect();
+        let killed = exec::command("pkill", &env)
+            .args(["-9", "-P", &pid])
+            .status()
+            .expect("pkill");
+        assert!(killed.success(), "no page process");
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        run.press("\rc", "ended");
+        run.picture("the page after it ended");
+        run.press("\u{3}", "CLOSING");
+        run.ended();
     });
 }
