@@ -1170,6 +1170,18 @@ pub trait StreamEnd: Send + Sync {
 
 `traits::fetch_private(files, target, key, value, lookup, stop)` is `fetchPrivate` of src/secret-file.js.
 
+## The secret store
+
+`traits::Store` is what the sources of secrets and the browser login see of the store: `read`, `write`, `item_path` (`StoreRead::{Missing, Value { value, written }, Failed { error, damaged }}`). `ksp-secrets` implements it for `VaultAccess`; a reconnect may put its own `Store` around the `VaultAccess`. `list`, `remove` and `names_if_open` stay on `VaultAccess`, for commands and start.
+
+```rust
+pub trait Store: Send + Sync {
+    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead>;
+    fn write<'a>(&'a self, kind: &'a str, name: &'a str, value: &'a Value) -> Boxed<'a, Result<(), String>>;
+    fn item_path<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>>;
+}
+```
+
 ## Not there yet
 
 - The engines that are not in yet: `validateBaseUrl`.

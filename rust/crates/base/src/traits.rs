@@ -923,6 +923,45 @@ pub struct Master {
     pub unused_secrets: Vec<String>,
 }
 
+/// What `Store::read` found.
+#[derive(Clone, PartialEq)]
+pub enum StoreRead {
+    Missing,
+    Value {
+        value: Value,
+        written: String,
+    },
+    Failed {
+        error: String,
+        /// A damaged login, which is no login: it tells it from an error of the store.
+        damaged: bool,
+    },
+}
+
+// By hand: the value is the secret.
+impl fmt::Debug for StoreRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StoreRead::Missing => f.write_str("Missing"),
+            StoreRead::Value { written, .. } => write!(f, "Value(***, {written})"),
+            StoreRead::Failed { error, damaged } => write!(f, "Failed({error}, damaged {damaged})"),
+        }
+    }
+}
+
+/// The secret store, as far as the sources of secrets and the browser login need it: the `VaultAccess` of the part
+/// secrets, or what a reconnect puts around it to be told of each use. `kind` is `secret` or `login`.
+pub trait Store: Send + Sync {
+    /// The remembered thing of this kind and name.
+    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead>;
+
+    /// Writes a thing, and makes the store when there is none.
+    fn write<'a>(&'a self, kind: &'a str, name: &'a str, value: &'a Value) -> Boxed<'a, Result<(), String>>;
+
+    /// The file of a thing. It makes the store when there is none.
+    fn item_path<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>>;
+}
+
 /// The private files of a session, of a secret that is a whole file (`secretFiles` of src/secret-file.js): written by the
 /// part secrets. What a word of a command may not reach is `file_limits`, not this.
 pub trait SecretFiles: Send + Sync {
@@ -1570,5 +1609,21 @@ mod tests {
         assert!(files.paths().is_empty(), "nothing was written");
         let got = fetch_private(Some(&files), target, key, "secret KEY", Some(found), None).await;
         assert_eq!(files.paths(), [got.unwrap()]);
+    }
+
+    #[test]
+    fn a_read_of_the_store_hides_its_value() {
+        let value = StoreRead::Value {
+            value: json!("kept-to-itself"),
+            written: "2026-01-02T03:04:05.000Z".into(),
+        };
+        let failed = StoreRead::Failed {
+            error: "locked".into(),
+            damaged: false,
+        };
+        assert_eq!(
+            format!("{value:?} {failed:?} {:?}", StoreRead::Missing),
+            "Value(***, 2026-01-02T03:04:05.000Z) Failed(locked, damaged false) Missing"
+        );
     }
 }
