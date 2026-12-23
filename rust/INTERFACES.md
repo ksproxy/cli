@@ -57,6 +57,7 @@ What a session that writes one part needs. It may change only its own crate and 
 - `OpenCtx::ssh` and `OpenCtx::files` are `Arc<dyn ...>` (were borrowed): keep a clone in `held` for `close`, or for a `hide` that lives on.
 - `MasterOpen::hide` is a `traits::Hide` (an `Arc`): `Arc::new(move |text: &str| files.hide(text))` with a clone of `ctx.files`.
 - `login_texts::end_text` and `after_it_got_text` take the exit code as `Option<i32>`; None is written "null", a program that a signal ended.
+- `ksp_kube::routes::Again` has `name: Option<String>`, as `ksp_ssh::shared::Again`: what builds it fills the name of what is opened again (`firstServerLabel(key)` of start.js), else the lines and the login of an ssh route say "a tunnel".
 
 ## Where the shared functions go
 
@@ -1198,6 +1199,17 @@ pub trait Fetch: Send + Sync { fn fetch<'a>(&'a self, request: FetchRequest<'a>)
 - A redirect (3xx) is given as it is; nothing follows it.
 - There is no time limit: drop the future, or the `Reply`, and its connection is closed. No task is spawned.
 - `Reply::header(name)` and `header_of(headers, name)` are `headers.get(name)`.
+
+## The picker (`ksp-inventory`, `select`)
+
+```rust
+pub trait Source: Send { fn next(&mut self) -> Boxed<'_, Option<std::io::Result<Vec<u8>>>>; }
+impl Chunks { pub fn from_source(source: Box<dyn Source>) -> Chunks; }
+impl From<tokio::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>> for Chunks
+```
+
+- The program has one reader of the terminal for the picker, the questions and the screen: it gives the picker a `Source` of it. `next` is called only when the picker takes the piece, and is cancel safe: a future dropped before it is ready has taken nothing. None is the end of the input.
+- The source is dropped by the drop of `Chunks`, and by `raw_checkbox` as it ends, before raw mode is taken back.
 
 ## Not there yet
 

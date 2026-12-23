@@ -673,9 +673,11 @@ impl Masters for Side {
         &self,
         route: &Object,
         _: Option<Stop>,
-        _: Option<ksp_kube::routes::Again>,
+        again: Option<ksp_kube::routes::Again>,
     ) -> Boxed<'static, RouteOpen> {
-        self.call(format!("ssh openAgain {}", js::to_text(&route["host"])));
+        let name = again.and_then(|again| again.name);
+        let named = name.map(|name| format!(" for {name}")).unwrap_or_default();
+        self.call(format!("ssh openAgain {}{named}", js::to_text(&route["host"])));
         Box::pin(std::future::ready(RouteOpen::failed("ssh:openAgain")))
     }
     fn check(&self, host: &str) -> Boxed<'static, bool> {
@@ -1174,7 +1176,10 @@ async fn a_typed_value_is_kept_after_an_open_without_a_problem_and_only_then() {
     // Never at a reconnect.
     run.kept.lock().unwrap().clear();
     w.io.state().healthy = Some("gone");
-    let again = Again { access: run.clone() };
+    let again = Again {
+        access: run.clone(),
+        name: None,
+    };
     assert_eq!(w.clusters.open_again("k8s-dev", None, None, Some(again)).await, ok());
     assert!(w.io.opens.lock().unwrap()[1].password);
     assert!(run.kept.lock().unwrap().is_empty());
@@ -1370,4 +1375,20 @@ async fn a_run_with_private_files_gives_the_open_the_name_they_are_written_under
         Arc::ptr_eq(m.masters(), &side),
         "the runner of the JavaScript is that of the masters"
     );
+}
+
+// src/start.js, openAgain: the name of what is opened again goes to the ssh connections with the route.
+#[tokio::test]
+async fn the_name_of_a_reconnect_reaches_the_ssh_connections() {
+    let w = world(Options::default());
+    let side = Arc::new(Side::default());
+    let calls = side.calls.clone();
+    let m = RouteMasters::new(side, w.clusters.clone());
+    let ssh = object(json!({ "host": "bastion1", "jumps": [] }));
+    let again = Again {
+        access: Arc::new(Run::default()),
+        name: Some("web1".into()),
+    };
+    m.open_again(&ssh, None, Some(again)).await;
+    assert_eq!(*calls.lock().unwrap(), ["ssh openAgain bastion1 for web1"]);
 }
