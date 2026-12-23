@@ -9,11 +9,12 @@ use crate::fake::Folder;
 
 /// Puts the stand-in into the environment of a start.
 pub fn with_kubectl(folder: &Folder, env: &mut Env) {
-    let script = "#!/bin/sh\nexec \"$KSP_EXE\" --quiet --exact kubectl::fake_kubectl --nocapture -- \"$@\"\n";
-    let program = folder.script("kubectl", script);
-    let exe = std::env::current_exe().expect("this program");
-    env.insert("KSPROXY_KUBECTL".into(), program);
-    env.insert("KSP_EXE".into(), exe.display().to_string());
+    // The name of this program is in the script: a call gets an environment of its own.
+    let exe = std::env::current_exe().expect("this program").display().to_string();
+    let script = format!(
+        "#!/bin/sh\nKSP_EXE='{exe}' exec '{exe}' --quiet --exact kubectl::fake_kubectl --nocapture -- \"$@\"\n"
+    );
+    env.insert("KSPROXY_KUBECTL".into(), folder.script("kubectl", &script));
 }
 
 /// Not a test: the program that the script runs. Without its variable it does nothing.
@@ -23,6 +24,16 @@ fn fake_kubectl() {
         return;
     }
     use std::io::{Read, Write};
+    // A call of kubectl, which is no proxy, says its words.
+    if !std::env::args().any(|a| a == "proxy") {
+        let words: Vec<String> = std::env::args().skip_while(|a| a != "--").skip(1).collect();
+        println!("{words:?}");
+        ksp_base::started::exit(0);
+    }
+    if std::env::var_os("KSP_FAKE_IGNORE_TERM").is_some() {
+        // SAFETY: the signal is ignored, no handler runs.
+        unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
+    }
     fn answer(mut socket: impl Read + Write) {
         let _ = socket.read(&mut [0; 1024]);
         let body = r#"{"major":"1","minor":"31","gitVersion":"v1.31.2"}"#;

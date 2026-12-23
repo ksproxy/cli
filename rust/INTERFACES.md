@@ -1177,6 +1177,8 @@ pub trait Store: Send + Sync {
 }
 ```
 
+- `ksp_secrets::secret_sources::SecretSources::forget_held(&self)`: forgets the values of the variables (`Sources::held`); `start` calls it once its targets are open, then `clear`.
+
 ## `fetch`
 
 `ksp_base::http::{Fetch, NodeFetch, FetchRequest, Reply, Chunks, FetchError, header_of}` is `fetch` of Node for the MCP transport, the logins and the reviewer's model: one request, the reply's status and headers, the body piece by piece.

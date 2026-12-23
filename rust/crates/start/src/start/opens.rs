@@ -47,6 +47,7 @@ use crate::screen_host::Connect;
 use crate::table::StartTable;
 use crate::targets::{Selection, choose_targets, chosen_names, picker, without_variables};
 
+const KIND_FAILED: &str = "an error stopped the open of this kind";
 const CONTROL_OFF: &str = "reconnect is off: the control socket could not be opened";
 const CALLS_OFF_TEXT: &str = super::CALLS_OFF;
 
@@ -220,6 +221,22 @@ impl Run {
         }
     }
 
+    // The slot at `at` and each later one of its kind are said to be skipped by the error of its open; one that is
+    // open keeps its row.
+    fn skip_kind(&self, at: usize, kind: &Arc<dyn Kind>) {
+        let names: Vec<String> = lock(&self.slots)
+            .iter()
+            .enumerate()
+            .skip(at)
+            .filter(|(i, slot)| slot.kind.names().key == kind.names().key && (*i != at || slot.opened.is_none()))
+            .map(|(_, slot)| slot.name().to_owned())
+            .collect();
+        for name in names {
+            self.out
+                .lifecycle(entry("target_skipped", kind.names().label, &name, KIND_FAILED));
+        }
+    }
+
     // The run ended by an error of its own: it is the reason, also after a stop, while CLOSING is not said yet.
     pub(super) async fn ended_by_error(self: &Arc<Self>, error: &str) -> i32 {
         if !self.closing_shown.load(Ordering::SeqCst) {
@@ -238,6 +255,15 @@ impl Run {
         self.announce_closed();
         0
     }
+}
+
+// What a lookup gave, once a stop that ended its question counts: the terminal of the projects of start_many only
+// sends the signal, and the open that asked looks at the stop right after.
+fn heard<T>(run: &Weak<Run>, got: T) -> T {
+    if let Some(run) = run.upgrade() {
+        run.is_stopping();
+    }
+    got
 }
 
 /// The browser opener of a login: it gets no credential variable.
@@ -552,10 +578,11 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
     // The saved passwords of the connections that start opens without a target of their own.
     let logins = Logins {
         lookup: Some({
-            let sources = sources.clone();
+            let (sources, run) = (sources.clone(), Arc::downgrade(run));
             Arc::new(move |name: &str, label: &str| {
-                let (sources, name, label) = (sources.clone(), name.to_owned(), label.to_owned());
-                Box::pin(async move { sources.lookup(&name, &label).await }) as Boxed<'static, _>
+                let (sources, run) = (sources.clone(), run.clone());
+                let (name, label) = (name.to_owned(), label.to_owned());
+                Box::pin(async move { heard(&run, sources.lookup(&name, &label).await) }) as Boxed<'static, _>
             })
         }),
         remember: Some(sources.clone()),
@@ -869,10 +896,11 @@ async fn opened(
         }
         let name = name_of(&target).to_owned();
         let lookup: crate::open::Lookup = {
-            let (sources, about) = (sources.clone(), name.clone());
+            let (sources, about, run) = (sources.clone(), name.clone(), Arc::downgrade(run));
             Arc::new(move |wanted: &str| {
-                let (sources, wanted, about) = (sources.clone(), wanted.to_owned(), about.clone());
-                Box::pin(async move { sources.lookup(&wanted, &about).await }) as Boxed<'static, _>
+                let (sources, run) = (sources.clone(), run.clone());
+                let (wanted, about) = (wanted.to_owned(), about.clone());
+                Box::pin(async move { heard(&run, sources.lookup(&wanted, &about).await) }) as Boxed<'static, _>
             })
         };
         let login = run.login_ctx(
@@ -886,7 +914,17 @@ async fn opened(
             reconnect: false,
             ports: None,
         };
-        match run.open_slot(at, with).await {
+        // A kind whose open panics: a SKIPPED row with a fixed text for this target and each later one of its kind, so
+        // that each has its row and is counted; the error itself ends the run, and only CLOSING says it.
+        let result = super::state::caught(Box::pin(run.open_slot(at, with))).await;
+        let result = match result {
+            Ok(result) => result,
+            Err(panic) => {
+                run.skip_kind(at, &kind);
+                return Err(panic);
+            }
+        };
+        match result {
             OpenResult::Late => break,
             OpenResult::Skipped { .. } => {}
             OpenResult::Open(open) => {
@@ -926,7 +964,7 @@ async fn opened(
         run.out.say("nothing could be opened");
         return Ok(1);
     }
-    reviews_and_session(run, begin, &held, &open, forward_ports, audit_file).await
+    reviews_and_session(run, begin, held, &open, forward_ports, audit_file).await
 }
 
 /// What the server of a target with `uriEnv` is, only in memory.
@@ -966,7 +1004,7 @@ pub(super) fn review_text(target: &Object) -> (String, String) {
 async fn reviews_and_session(
     run: &Arc<Run>,
     begin: &mut Begin,
-    held: &Env,
+    held: Env,
     open: &[usize],
     forward_ports: Vec<i64>,
     audit_file: &str,
@@ -1062,9 +1100,12 @@ async fn reviews_and_session(
             let tunnel = cluster.get("tunnel").and_then(Value::as_object);
             tunnel.cloned().unwrap_or_default()
         }));
-        let kept = kept_values(&facts.selection.targets, held, &connections);
+        let kept = kept_values(&facts.selection.targets, &held, &connections);
         *lock(&run.kept) = kept;
     }
+    // The values of the variables are held no longer: a reconnect has what was kept of them.
+    drop(held);
+    sources.forget_held();
     sources.clear();
     if run.is_stopping() {
         return Ok(run.ended_by_stop().await);

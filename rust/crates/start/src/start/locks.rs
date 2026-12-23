@@ -338,7 +338,7 @@ impl Session {
             .map(|name| json!({ "name": name, "allow": ["say *"], "review": { "reviewer": "r1" } }))
             .collect();
         let inventory = json!({
-            "reviewers": { "r1": { "baseUrl": "https://example.com/v1", "model": "made-up" } },
+            "reviewers": { "r1": { "baseUrl": "https://example.com/v1", "model": "made-up", "keyEnv": "RKEY" } },
             "targets": { "echo": targets },
         });
         std::fs::write(at("c/inventory.json"), js::stringify(&inventory)).expect("written");
@@ -349,7 +349,10 @@ impl Session {
         ]
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value))
-        .chain([("KSPROXY_HEALTH_MS".to_owned(), "200".to_owned())])
+        .chain([
+            ("KSPROXY_HEALTH_MS".to_owned(), "200".to_owned()),
+            ("RKEY".to_owned(), "made-up-key".to_owned()),
+        ])
         .collect();
 
         let looks = Arc::new(Looks::default());
@@ -633,4 +636,37 @@ async fn a_screen_whose_work_fails_ends_the_start_as_an_error_does() {
         "{text}"
     );
     assert!(!std::path::Path::new(&file).exists());
+}
+
+// `held.clear()`: the values of the variables are gone once the targets are open, and a reconnect has its own.
+#[tokio::test(flavor = "current_thread")]
+async fn the_values_of_the_variables_are_forgotten_after_the_opens() {
+    let session = Session::begin("held", &["say1"], None);
+    session.ready().await;
+    let run = session.looks.run.get().and_then(Weak::upgrade).expect("the run");
+    let sources = run.sources.get().expect("the sources");
+    assert!(sources.lookup("RKEY", "the reviewer r1").await.is_err());
+    lock(&session.err.text).clear();
+    assert!(session.reconnect()("say1".to_owned(), Arc::new(|_| true)).await);
+    let text = lock(&session.err.text).clone();
+    assert!(
+        text.contains("reviewer r1, accepts") && !text.contains("review is off"),
+        "{text}"
+    );
+    drop(run);
+    session.signals.send(crate::signals::Signal::Interrupt);
+    assert_eq!(session.ended().await, Ok(0));
+}
+
+// A refusal that comes while the session is written for the first time is in the file all the same.
+#[tokio::test(flavor = "current_thread")]
+async fn a_refusal_during_the_first_write_is_in_the_session_file() {
+    let session = Session::begin("first", &["say1"], None);
+    *lock(&session.kind.refused_in_files) = Some("say1");
+    session.ready().await;
+    let record = std::fs::read_to_string(session.at("s/session/session.json")).expect("the record");
+    let record = js::parse(&record).expect("JSON");
+    assert_eq!(record["targets"][0]["state"], "down", "{record}");
+    session.signals.send(crate::signals::Signal::Interrupt);
+    assert_eq!(session.ended().await, Ok(0));
 }
