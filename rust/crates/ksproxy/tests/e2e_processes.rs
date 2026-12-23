@@ -89,4 +89,32 @@ fn a_ctrl_c_leaves_no_program() {
         start.said()
     );
     assert!(!std::path::Path::new(&socket).exists());
+    let lists = format!("{}/s/started", world.folder);
+    assert_eq!(
+        std::fs::read_dir(lists).expect("the folder of the lists").count(),
+        0,
+        "no file is left"
+    );
+}
+
+// A start of several projects ends what was left once, not once for each project.
+#[test]
+fn a_start_of_several_projects_ends_what_was_left_and_says_it_once() {
+    let world = world();
+    std::fs::write(format!("{}/wait", world.folder), "").unwrap();
+    let mut start = Start::new(&world, &["start", "--all"]);
+    let _goes = LetGo(world.folder.clone());
+    let pid = pid_of_the_ssh(&world, &start);
+    start.child.kill().unwrap();
+    start.child.wait().unwrap();
+    std::fs::remove_file(format!("{}/pids", world.folder)).unwrap();
+    let mut next = Start::new(&world, &["start", "--all", "--all-projects"]);
+    let _next_goes = LetGo(world.folder.clone());
+    let gone = wait(|| (!alive(pid)).then_some(()));
+    assert!(gone.is_some(), "it runs on: {}", next.said());
+    std::fs::remove_file(format!("{}/wait", world.folder)).unwrap();
+    wait(|| next.said().contains("2 up").then_some(())).unwrap_or_else(|| panic!("{}", next.said()));
+    next.stop();
+    let said = next.said();
+    assert_eq!(said.matches("that an earlier run left").count(), 1, "{said}");
 }
