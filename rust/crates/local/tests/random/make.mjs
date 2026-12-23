@@ -2,15 +2,26 @@
 //
 //   node make.mjs OUT.jsonl SEED COUNT
 //
-// The first line is the folder that both sides build; "@B" stands for where it is. Every other line is
+// KSPROXY_PLATFORM=darwin (or linux) adds what differs between systems: names in another letter case, other
+// spellings of a folder, composed and decomposed names, and calls of record, open and forCheck. Such a file holds for
+// the machine that made it. Without it the calls are for linux and hold on every machine.
+//
+// The first line is the folder that both sides build. In it and after it "@B" stands for the real path of the folder,
+// "@T" for its path through /tmp, "@D" and "@E" for these two behind /System/Volumes/Data. Every other line is
 // {"f", "raw": [argument texts], "marked", "want"} or "threw" in place of "want".
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { marked } from '../../../../../src/allowlist.js';
 import localKind from '../../../../../src/kinds/local/index.js';
 
 const [out, seedText = 'seed', countText = '4000'] = process.argv.slice(2);
+const platform = process.env.KSPROXY_PLATFORM || 'linux';
+const variants = Boolean(process.env.KSPROXY_PLATFORM);
+const DATA = '/System/Volumes/Data';
+// The same name composed and decomposed.
+const NFC = 'caf\u00e9';
+const NFD = 'cafe\u0301';
+const ONLY_NFD = 'ne\u0301e';
 
 let state = [...seedText].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 const random = () => {
@@ -33,12 +44,23 @@ const FOLDER = {
     ['work/docs/tosub', '@B/work/sub'], ['cwdlink', '@B/work']],
 };
 
-const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ks-rnd-')));
+if (variants) {
+  FOLDER.dirs.push(`work/${NFC}`, 'work/Mixed', 'work/sub/state');
+  FOLDER.files.push(`work/${NFC}/x.txt`, `work/${ONLY_NFD}`, 'work/Mixed/Id_RSA', 'work/sub/kube.yaml');
+  FOLDER.links.push(['work/tmplink', '@T/st'], ['work/datalink', '@D/st'], ['work/datatmp', '@E/outside.txt'],
+    ['work/inlink', '@D/work/sub'], ['work/uni', NFD], ['homelink', '@B/HOME']);
+}
+
+const made = fs.mkdtempSync('/tmp/ks-rnd-');
+const base = fs.realpathSync(made);
+const byTmp = base.startsWith('/private/tmp/') ? base.slice('/private'.length) : base;
+const SPELLINGS = [['@E', DATA + byTmp], ['@D', DATA + base], ['@B', base], ['@T', byTmp]];
+const here = (text) => SPELLINGS.reduce((t, [name, at]) => t.replaceAll(name, at), text);
+// The longest first; where /tmp is no link, "@T" and "@B" are one folder, which is written "@B".
+const back = (text) => SPELLINGS.reduce((t, [name, at]) => t.replaceAll(at, name), text);
 for (const dir of FOLDER.dirs) fs.mkdirSync(path.join(base, dir), { recursive: true });
 for (const file of FOLDER.files) fs.writeFileSync(path.join(base, file), 'x\n');
-for (const [link, to] of FOLDER.links) fs.symlinkSync(to.replace('@B', base), path.join(base, link));
-const here = (text) => text.replaceAll('@B', base);
-const back = (text) => text.replaceAll(base, '@B');
+for (const [link, to] of FOLDER.links) fs.symlinkSync(here(to), path.join(base, link));
 
 const PROGRAMS = ['cat', 'ls', 'grep', 'sed', 'gsed', 'find', 'tar', 'bsdtar', 'sort', 'zip', 'unzip', 'cpio', 'split', 'install',
   'diff3', 'git', 'sh', 'python3', './run.sh', 'venv/bin/run', '/bin/cat', 'echo', 'cp', 'CAT', 'docker-compose', '-x'];
@@ -56,6 +78,30 @@ const PATTERNS = ['.*', '\\S+', '-n \\S+', 'a\\.txt', '(a\\.txt|link)', '[a-z/.]
   '\\.env', 'keep\\.txt', '-n -v', '\\.\\./x', '/etc/hosts', '~/x', 'k@sub', 'stlink', 'docs/a\\.md', '(?:-l )?sub', 'x=~/y'];
 const PATHS = ['.', 'docs', 'docs/*.md', 'sub', 'a.txt', '**', '**/*.md', 'DOCS', 'docs/private', 'new', 'link', '*.txt', 'no/**'];
 const PROTECT = ['keep.txt', 'docs/private', 'sub', 'prod+creds', 'a.txt', 'gone', 'link'];
+const CWDS = ['@B/cwdlink', '@B', '@B/st', '@B/st/session', '@B/cfg', '@B/gone', '@B/work/a.txt', '/', '@B/work/dangling', '@B/work/sub', ''];
+const PROTECTED = ['@B/kube.yaml', '@B/work/sub/kube.yaml', '@B/work/a.txt', '@B/elsewhere'];
+const STATE = ['@B/st'];
+const CONFIG = ['@B/cfg'];
+if (variants) {
+  WORDS.push('A.TXT', 'Sub', 'SUB/b.txt', 'DOCS', 'Docs/Private', 'DOCS/PRIVATE/x.md', '.ENV', '.Env', 'KEEP.TXT', 'Keep.txt', 'LINK',
+    'StLink', 'STLINK/session', 'KUBELINK', 'Mixed', 'mixed/id_rsa', 'Mixed/Id_RSA', 'tmplink', 'tmplink/session', 'datalink',
+    'datalink/session', 'datatmp', 'inlink', 'inlink/b.txt', 'sub/kube.yaml', 'SUB/KUBE.YAML', 'sub/state', NFC, NFD, `${NFC}/x.txt`,
+    `${NFD}/x.txt`, ONLY_NFD, 'n\u00e9e', 'uni/x.txt', '.SSH', 'ID_RSA', 'SERVER.PEM');
+  RULE_WORDS.push('A.TXT', 'Sub', 'KEEP.TXT', '.ENV', 'STLINK', NFC, NFD, `${NFC}/x.txt`, `${NFD}/x.txt`, 'tmplink', 'datalink',
+    'SUB/kube.yaml', `${DATA}/private/etc/hosts`, '/private/etc/hosts');
+  PATTERNS.push('A\\.TXT', 'SUB/b\\.txt', '\\.ENV', 'Keep\\.TXT', `${NFC}/x\\.txt`, `${NFD}/x\\.txt`, `${NFC}|${NFD}`, ONLY_NFD,
+    'n\u00e9e', 'tmplink|datalink', '[A-Za-z/._]+', '\\S+/x\\.txt', 'StLink/session');
+  PATHS.push('Docs', 'SUB', 'A.TXT', NFC, NFD, 'mixed', 'inlink', 'd*/PRIVATE');
+  PROTECT.push('KEEP.TXT', 'Docs/Private', 'SUB', NFC, NFD, 'mixed', 'inlink', 'sub/state');
+  CWDS.push('@T/work', '@D/work', '@E/work', '@B/WORK', '@B/Work/sub', '@T', '@D', '@E/st', '@B/ST', '@B/Cfg', '@B/home', '@B/HOME',
+    '@D/home', '@B/homelink', `@B/work/${NFC}`, `@B/work/${NFD}`, '@B/work/Mixed', '@D/work/SUB', `${DATA}/private/etc`, '/private/tmp', '/tmp',
+    `${DATA}/private/tmp`, DATA, '/System', '/private', '/etc', '/dev', '@B/work/datalink', '@B/work/tmplink');
+  PROTECTED.push('@T/kube.yaml', '@D/kube.yaml', '@E/kube.yaml', '@B/KUBE.YAML', '@B/work/SUB/kube.yaml', `@B/work/${NFD}/x.txt`,
+    `@B/work/${NFC}/x.txt`, '@D/work/sub/kube.yaml', '@T/work/Mixed/Id_RSA', `@B/work/${ONLY_NFD}`);
+  STATE.push('@B/ST', '@T/st', '@D/st', '@E/st', '@B/work/sub/state', '@D/work/SUB/state', '@B/work/Sub/State', `@B/work/${NFD}/st`,
+    '@B/work/tmplink');
+  CONFIG.push('@B/CFG', '@T/cfg', '@D/cfg', '@E/cfg', '@B/work/sub/state', '@D/work/Mixed');
+}
 const JUNK = [null, 5, true, 'x', {}, [], [5], [null], { a: 1 }, ['a', 5]];
 
 function rule() {
@@ -71,14 +117,14 @@ function target() {
   const t = {
     kind: 'local',
     name: 'infra',
-    cwd: chance(0.85) ? '@B/work' : pick(['@B/cwdlink', '@B', '@B/st', '@B/st/session', '@B/cfg', '@B/gone', '@B/work/a.txt', '/', '@B/work/dangling', '@B/work/sub', '']),
+    cwd: chance(variants ? 0.7 : 0.85) ? '@B/work' : pick(CWDS),
     allow: chance(0.9) ? [rule(), ...some([null], 0), ...Array.from({ length: Math.floor(random() * 3) }, rule)] : [],
   };
   if (chance(0.25)) t.block = [rule()];
   if (chance(0.35)) t.paths = [pick(PATHS), ...some(PATHS, 2)];
   if (chance(0.45)) t.listedPrograms = [...some(PROGRAMS, 6), 'sed', 'cat'];
   if (chance(0.3)) t.protect = [pick(PROTECT), ...some(PROTECT, 1)];
-  if (chance(0.4)) t.protected = chance(0.7) ? [] : [pick(['@B/kube.yaml', '@B/work/sub/kube.yaml', '@B/work/a.txt', '@B/elsewhere'])];
+  if (chance(0.4)) t.protected = chance(variants ? 0.4 : 0.7) ? [] : [pick(PROTECTED)];
   if (chance(0.3)) {
     t.review = chance(0.9) ? true : pick(['yes', 1, false]);
     t.programs = some(PROGRAMS, 4);
@@ -124,25 +170,59 @@ function entry() {
 }
 
 process.env.HOME = path.join(base, 'home');
-const env = { KSPROXY_STATE_DIR: '@B/st', KSPROXY_CONFIG_DIR: '@B/cfg' };
-const lines = [JSON.stringify({ folder: FOLDER })];
-for (let i = 0; i < Number(countText); i += 1) {
-  const isValidate = chance(0.15);
-  const marking = !isValidate && chance(0.3);
-  let raw;
-  if (isValidate) {
-    raw = [JSON.stringify(entry())];
-  } else {
-    const t = target();
-    raw = [JSON.stringify(t), JSON.stringify(command(t)), JSON.stringify(env)];
+
+function environment() {
+  const env = {
+    KSPROXY_STATE_DIR: variants && chance(0.4) ? pick(STATE) : '@B/st',
+    KSPROXY_CONFIG_DIR: variants && chance(0.4) ? pick(CONFIG) : '@B/cfg',
+  };
+  if (variants) env.PATH = [pick(['@B/outdir', '@D/work', '@B/WORK/sub', '@T/work/sub', '/usr/bin', '.', '']), pick(['/bin', '@E/outdir', '@B/work/inlink'])].join(':');
+  return env;
+}
+
+// A target as start has it, for the functions that are not decide.
+function selected() {
+  const t = { kind: 'local', name: 'infra', description: '', cwd: chance(0.5) ? '@B/work' : pick(CWDS.filter(Boolean)), allow: ['ls'], block: [] };
+  if (chance(0.4)) t.protect = [pick(PROTECT)];
+  return t;
+}
+
+const files = () => (chance(0.3) ? [] : [pick(PROTECTED), ...some(PROTECTED, 1)]);
+
+// The call and its arguments, and how Node makes it.
+function call() {
+  const kind = random();
+  if (variants && kind < 0.05) {
+    const t = selected();
+    const ctx = { env: environment(), selected: [t, ...some([selected()], 1)], secretFiles: files(), reviewed: false };
+    return ['record', [t, ctx], (a) => localKind.record({ target: a[0] }, a[1])];
   }
-  const args = raw.map((text) => JSON.parse(here(text)));
-  const line = { f: isValidate ? 'validate' : 'decide', raw, marked: marking };
+  if (variants && kind < 0.1) {
+    return ['open', [selected(), { env: environment(), secretFiles: files() }], (a) => {
+      const got = localKind.open(a[0], a[1]);
+      return got.ok ? { ok: true, extras: got.extras, ...(got.notes ? { notes: got.notes } : {}) } : got;
+    }];
+  }
+  if (variants && kind < 0.15) {
+    return ['forCheck', [selected(), { env: environment(), secretFiles: files() }], (a) => localKind.forCheck(a[0], a[1])];
+  }
+  if (!variants && kind < 0.15) {
+    return ['validate', [entry()], (a) => localKind.validate(a[0], 'local "infra"', { reviewers: {} })];
+  }
+  const t = target();
+  return ['decide', [t, command(t), environment()], (a) => localKind.decide(a[0], a[1], a[2], platform)];
+}
+
+const lines = [JSON.stringify({ folder: FOLDER, platform })];
+for (let i = 0; i < Number(countText); i += 1) {
+  const [f, args, run] = call();
+  const marking = f === 'decide' && chance(0.3);
+  const raw = args.map((arg) => JSON.stringify(arg));
+  const line = { f, raw, marked: marking };
   try {
-    const run = isValidate
-      ? () => localKind.validate(args[0], 'local "infra"', { reviewers: {} })
-      : () => localKind.decide(args[0], args[1], args[2]);
-    line.want = JSON.parse(back(JSON.stringify(marking ? marked(run) : run())));
+    const real = raw.map((text) => JSON.parse(here(text)));
+    const answer = () => run(real);
+    line.want = JSON.parse(back(JSON.stringify(marking ? marked(answer) : answer())));
   } catch (err) {
     line.threw = back(String(err.message));
   }
