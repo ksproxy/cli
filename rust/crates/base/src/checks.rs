@@ -28,19 +28,13 @@ mod headers;
 mod inventory;
 mod secret_like;
 
-pub use address::{
-    Finding, LOCAL_HOSTS, address_findings, address_hidden, address_warnings, check_service_url, plain_http_warnings,
-    query_values, shown_address,
-};
-pub use headers::{MAX_HEADERS, check_header_fields, header_group, header_name_refusal, header_place, header_warnings};
+pub use address::{address_hidden, check_service_url, query_values, shown_address};
+pub use headers::{MAX_HEADERS, check_header_fields, header_group, header_name_refusal, header_place};
 pub use inventory::{
     MAX_SSH_OPTIONS, check_allow, check_block, check_common, check_review, check_ssh_options, check_tunnel,
     kube_connection, ssh_connection,
 };
-pub use secret_like::{
-    name_looks_secret, secret_like, secret_strength, secret_text_warnings, target_warnings, text_holds_secret,
-    text_pieces,
-};
+pub use secret_like::{name_looks_secret, secret_like, secret_strength, target_warnings};
 
 /// The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward.
 pub const SSH_CONNECTION_KEYS: [&str; 6] = ["host", "identityFile", "options", "jumps", "passwordEnv", "credentials"];

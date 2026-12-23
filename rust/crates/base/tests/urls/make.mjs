@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import {
-  addressFindings, addressHidden, checkServiceUrl, plainHttpWarnings, queryValues, shownAddress,
+  addressHidden, checkServiceUrl, queryValues, shownAddress,
 } from '../../../../../src/checks.js';
 
 const [out, seed, count] = process.argv.slice(2);
@@ -99,7 +99,7 @@ while (lines.length < Number(count)) {
     service = { error: err.message };
   }
   const checks = parts === null ? null
-    : [service, plainHttpWarnings(text, 'u').length, addressFindings(text), shownAddress(text), queryValues(text), addressHidden(text)];
+    : [service, shownAddress(text), queryValues(text), addressHidden(text)];
   lines.push(JSON.stringify([text, parts, checks]));
 }
 fs.writeFileSync(out, gzipSync(`${lines.join('\n')}\n`, { level: 9 }));

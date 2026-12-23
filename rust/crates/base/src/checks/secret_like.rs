@@ -4,8 +4,6 @@ use crate::Object;
 use crate::allowlist::{Allow, allow_warnings};
 use crate::js;
 use crate::js::url;
-use serde_json::Value;
-use std::collections::HashSet;
 
 /// Whether a name (of a header, a variable or a query) says that its value is a secret.
 pub fn name_looks_secret(name: &str) -> bool {
@@ -43,93 +41,20 @@ pub fn secret_like(name: &str, value: &str) -> Option<&'static str> {
     }
 }
 
-/// How sure a field is that it holds a secret: "strong", "weak" or None.
+/// "strong" when a field surely holds a secret: a value that is one, or a name that says so with a value of 12
+/// characters or more; else None. A field that takes plain values refuses the strong ones.
 pub fn secret_strength(name: &str, value: &str) -> Option<&'static str> {
     const LEAST_NAMED: usize = 12;
     let found = secret_like(name, value)?;
-    let strong = found == "value" || (found == "name" && js::len(value) >= LEAST_NAMED);
-    Some(if strong { "strong" } else { "weak" })
+    (found == "value" || (found == "name" && js::len(value) >= LEAST_NAMED)).then_some("strong")
 }
 
-/// The pieces of a text that rules, descriptions and command words are checked by.
-pub fn text_pieces(text: &str) -> Vec<String> {
-    let words: Vec<&str> = split_at(text, "=()'\"").collect();
-    let slashed = words
-        .iter()
-        .flat_map(|word| word.split('/').filter(|piece| !piece.is_empty()));
-    let mut known = HashSet::new();
-    std::iter::once(text)
-        .chain(words.iter().copied())
-        .chain(slashed)
-        .filter(|piece| known.insert(*piece))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// Whether a text holds a secret by its form.
-pub fn text_holds_secret(text: &str) -> bool {
-    const LEAST_SCHEME_TOKEN: usize = 12;
-    let words: Vec<&str> = split_at(text, "'\"()").collect();
-    let pieces = text_pieces(text);
-    let mut all = pieces.iter().map(String::as_str).chain(words.iter().copied());
-    if all.any(|piece| secret_like("", piece) == Some("value")) {
-        return true;
-    }
-    let scheme = |word: &str| {
-        ["bearer", "basic", "token"]
-            .iter()
-            .any(|s| word.eq_ignore_ascii_case(s))
-    };
-    let followed = words
-        .windows(2)
-        .any(|pair| matches!(pair, [word, next] if scheme(word) && js::len(next) >= LEAST_SCHEME_TOKEN));
-    followed
-        || words.iter().any(|word| {
-            let named = word.split_once('=').filter(|(name, _)| !name.is_empty());
-            named.is_some_and(|(name, value)| secret_strength(name, value) == Some("strong"))
-        })
-}
-
-/// The warnings of a target for the texts that the agent reads: its description and each rule of allow and block.
-pub fn secret_text_warnings(target: &Object) -> Vec<String> {
-    let warning = |field: String| {
-        format!(
-            "{field}: holds a text that looks like a secret; the agent reads it, so name a variable for the secret instead"
-        )
-    };
-    let mut warnings = Vec::new();
-    if target
-        .get("description")
-        .and_then(Value::as_str)
-        .is_some_and(text_holds_secret)
-    {
-        warnings.push(warning("description".into()));
-    }
-    for field in ["allow", "block"] {
-        let rules = target
-            .get(field)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .enumerate();
-        warnings.extend(
-            rules
-                .filter(|(_, rule)| rule_holds_secret(rule))
-                .map(|(i, _)| warning(format!("{field}[{i}]"))),
-        );
-    }
-    warnings
-}
-
-/// Every warning of start and check for a target: `own`, those of its kind (None: those of its allow rules), then
-/// those for a description or a rule that holds a secret.
+/// Every warning of start and check for a target: `own`, those of its kind, or None: those of its allow rules.
 pub fn target_warnings(own: Option<Vec<String>>, target: &Object) -> Vec<String> {
-    let mut warnings = own.unwrap_or_else(|| {
+    own.unwrap_or_else(|| {
         let allow = target.get("allow").and_then(|allow| Allow::read(allow).ok());
         allow.map_or_else(Vec::new, |allow| allow_warnings(&allow))
-    });
-    warnings.extend(secret_text_warnings(target));
-    warnings
+    })
 }
 
 const NAME_WORDS: [&str; 23] = [
@@ -229,12 +154,6 @@ fn parts_of(name: &str) -> Vec<String> {
         .collect()
 }
 
-// The pieces between white space and the signs given.
-fn split_at<'a>(text: &'a str, signs: &'a str) -> impl Iterator<Item = &'a str> {
-    text.split(move |c: char| js::is_space(c) || signs.contains(c))
-        .filter(|piece| !piece.is_empty())
-}
-
 // The names of a query in a text, ?name=value or &name=value, as `/[?&]([^=&#\s]+)=/g` finds them: a "?" stays in a
 // name.
 fn query_has_secret_name(text: &str) -> bool {
@@ -301,24 +220,11 @@ fn looks_random(value: &str) -> bool {
         && !uuid
 }
 
-// Whether any text of a rule holds a secret: a rule of an mcp target is an object with texts in it.
-fn rule_holds_secret(rule: &Value) -> bool {
-    match rule {
-        Value::String(text) => text_holds_secret(text),
-        Value::Array(items) => items.iter().any(rule_holds_secret),
-        Value::Object(object) => object.values().any(rule_holds_secret),
-        _ => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::answers::{self, Thrown};
-
-    fn text(value: &Value) -> Result<&str, Thrown> {
-        value.as_str().ok_or_else(|| "not text".into())
-    }
+    use crate::answers;
+    use serde_json::Value;
 
     fn or_null(found: Option<&str>) -> Value {
         found.map_or(Value::Null, Into::into)
@@ -340,13 +246,6 @@ mod tests {
                 a[0].as_str().unwrap_or_default(),
                 a[1].as_str().unwrap_or_default(),
             )))
-        });
-        answers::check("checks", "textPieces", |a| Ok(text_pieces(text(&a[0])?).into()));
-        answers::check("checks", "textHoldsSecret", |a| {
-            Ok(a[0].as_str().is_some_and(text_holds_secret).into())
-        });
-        answers::check("checks", "secretTextWarnings", |a| {
-            Ok(secret_text_warnings(a[0].as_object().ok_or("no object")?).into())
         });
         answers::check("checks", "targetWarnings", |a| {
             Ok(target_warnings(None, a[1].as_object().ok_or("no object")?).into())
@@ -401,12 +300,31 @@ mod tests {
         }
         assert_eq!(secret_like("", "a1b2c3d4e5f6a7b8c9d0"), Some("maybe"));
         assert_eq!(secret_like("", "12345678-1234-1234-1234-123456789012"), None);
-        assert_eq!(secret_strength("token", "short"), Some("weak"));
-        assert_eq!(secret_strength("token", "twelve-chars"), Some("strong"));
-        assert_eq!(secret_strength("", "a1b2c3d4e5f6a7b8c9d0"), Some("weak"));
-        assert!(text_holds_secret("Authorization: Bearer abcdefghijkl"));
-        assert!(text_holds_secret("x password=abcdefghijkl y"));
-        assert!(!text_holds_secret("password=short"));
+    }
+
+    // test/secret-like.test.js
+    #[test]
+    fn a_strength_is_strong_or_nothing() {
+        for (name, value) in [("X-Foo", "ghp_abcdefghij"), ("X-Api-Key", "abcdefghijkl")] {
+            assert_eq!(secret_strength(name, value), Some("strong"), "{name} {value}");
+        }
+        for (name, value) in [
+            ("X-Api-Key", "abcdefghijk"),
+            ("X-Atlassian-Token", "no-check"),
+            ("X-Csrf-Token", "Fetch"),
+            ("X-Foo", "abcdefghij0123456789"),
+            ("X-Foo", "team1"),
+            ("X-Api-Key", ""),
+        ] {
+            assert_eq!(secret_strength(name, value), None, "{name} {value}");
+        }
+        // Nothing is said about a text that looks like a secret.
+        let target = serde_json::json!({"allow": ["GET /a"], "description": "ghp_abcdefghij", "block": []});
+        assert!(target_warnings(None, target.as_object().unwrap()).is_empty());
+        assert_eq!(
+            target_warnings(Some(vec!["one".into()]), target.as_object().unwrap()),
+            ["one"]
+        );
     }
 
     // The answers of Node's `new URL` and of its QUERY_NAME.
@@ -432,19 +350,5 @@ mod tests {
         ] {
             assert_eq!(secret_like("", value), None, "{value:?}");
         }
-    }
-
-    // A rule or a description can hold very many words.
-    #[test]
-    fn many_different_words_are_cut_quickly() {
-        let text = (0..40_000).map(|n| format!("w{n}")).collect::<Vec<_>>().join(" ");
-        let start = std::time::Instant::now();
-        assert_eq!(text_pieces(&text).len(), 40_001);
-        // 0.2 s here; comparing each piece with every other takes 27 s.
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(10),
-            "{:?}",
-            start.elapsed()
-        );
     }
 }
