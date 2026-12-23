@@ -80,6 +80,23 @@ server.
 
 Not yet here: private-files-start's kafka client file (it waits for a mend in `open.rs`), and the port forward cases.
 
+## tests/kinds_ssh_password.rs
+
+This test has no harness: its `main` is the askpass helper of the ssh that it starts.
+
+| JavaScript (ssh-password-start; doctor and the unit cases are elsewhere) | Test |
+| --- | --- |
+| from the variable; the session holds nothing of it | `a_password_from_the_variable_logs_in_without_a_question_and_is_nowhere_else` |
+| typed (remembering it in the store is not read here) | `a_typed_password_is_asked_once_and_hidden` |
+| a wrong password, typed and from the variable | `a_wrong_password_skips_the_target_with_the_way_out_of_where_it_came_from` |
+| the second target of a login is not tried | `a_second_target_to_the_same_login_is_not_tried_after_a_refused_password` |
+| ssh older than 8.4; newer and unreadable | `ssh_older_than_8_4_skips_every_target_before_any_question_and_is_looked_at_once`, `ssh_8_4_and_an_unreadable_version_open_and_no_version_is_asked_without_the_field` |
+| not one line of 1023 bytes | `a_value_that_is_not_one_short_line_is_refused_before_ssh_starts` |
+| with an identityFile | `with_a_key_that_was_enough_the_typed_value_is_said_not_needed`, `with_a_key_no_value_and_no_terminal_the_key_alone_is_tried_in_batch`, `without_a_value_a_terminal_is_asked_and_enter_or_no_terminal_skips_the_target` |
+| no short-secret warning | `no_short_secret_warning_for_a_password_that_ssh_alone_gets` |
+| other questions of ssh | `another_question_of_ssh_goes_to_the_terminal_hidden_and_enter_alone_is_an_answer` |
+| a stop during the login | `a_stop_during_the_login_ends_the_ssh_and_says_nothing_of_the_value` |
+
 ## tests/kinds_local.rs
 
 | JavaScript (local-start) | Test |
