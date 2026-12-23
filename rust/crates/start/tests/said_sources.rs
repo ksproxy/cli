@@ -7,6 +7,9 @@
 //!
 //! Not here: the cases of `doctor`, which is a command of the part commands.
 
+// Some cases run on Linux alone, and what only they use is unused elsewhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 #[path = "support/fake.rs"]
 mod fake;
 #[path = "said_support/mod.rs"]
