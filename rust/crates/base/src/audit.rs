@@ -534,6 +534,8 @@ fn lifecycle_status(event: &str) -> Option<&'static str> {
         "target_review" => "REVIEW",
         "target_down" => "DOWN",
         "session_start" => "READY",
+        "session_exposed" => "EXPOSED",
+        "session_unexposed" => "CLOSED",
         "session_closing" => "CLOSING",
         "session_end" => "CLOSED",
         "doctor_ok" => "OK",
@@ -796,6 +798,13 @@ mod tests {
             );
             std::fs::remove_file(&file).unwrap();
         }
+    }
+
+    // src/audit.js: the events of `ksproxy expose`.
+    #[test]
+    fn a_session_that_is_exposed_and_no_longer_has_its_status() {
+        assert_eq!(lifecycle_status("session_exposed"), Some("EXPOSED"));
+        assert_eq!(lifecycle_status("session_unexposed"), Some("CLOSED"));
     }
 
     // test/audit.test.js and audit-extra.test.js: appendAudit, readAuditEntries

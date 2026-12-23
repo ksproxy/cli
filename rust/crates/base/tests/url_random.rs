@@ -6,9 +6,7 @@
 //! KSPROXY_RANDOM_URLS=/tmp/urls cargo test --release -p ksp-base --test url_random -- --nocapture
 //! ```
 
-use ksp_base::checks::{
-    address_findings, address_hidden, check_service_url, plain_http_warnings, query_values, shown_address,
-};
+use ksp_base::checks::{address_hidden, check_service_url, query_values, shown_address};
 use ksp_base::js::{self, url};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
@@ -34,17 +32,7 @@ fn parts(text: &str) -> Value {
 // The same functions of `src/checks.js` as make.mjs calls.
 fn checks(text: &str) -> Value {
     let service = check_service_url(&text.into(), "e").map_or_else(|e| json!({"error": e.0}), Value::from);
-    let findings = address_findings(text)
-        .into_iter()
-        .map(|one| json!({"at": one.at, "hide": one.hide}));
-    json!([
-        service,
-        plain_http_warnings(text, "u").len(),
-        findings.collect::<Vec<_>>(),
-        shown_address(text),
-        query_values(text),
-        address_hidden(text),
-    ])
+    json!([service, shown_address(text), query_values(text), address_hidden(text),])
 }
 
 #[test]

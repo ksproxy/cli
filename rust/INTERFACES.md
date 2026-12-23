@@ -1311,6 +1311,8 @@ src/paths.js: the folders of ksproxy, the files in them, and the client programs
 - `const ASK_SOCKET_NAME: &str`: The private socket of the ssh password helper to the running `ksproxy start`.
 - `const PLATFORM: &str`: `process.platform` of the machine this runs on.
 - `fn is_case_insensitive(platform: &str) -> bool`: Whether file names of the platform differ only by case.
+- `const DATA_VOLUME: &str`: The folder under which macOS has the files of the disk a second time.
+- `const MAC_STARTS: [&str; 3]`: macOS takes each of these from the start of a path before it looks.
 - `fn drop_data_volume(p: &str, platform: &str) -> String`: On macOS the same file can be named with or without the leading /System/Volumes/Data.
 - `fn home_dir() -> Result<String, String>`: `os.homedir()`.
 - `fn expand_home(p: &str) -> Result<String, String>`: A leading `~` or `~/` as the home folder.
@@ -1421,17 +1423,14 @@ src/checks.js and the small checks of the same kind that several parts share (pl
 - `fn kube_connection(entry: &Object, place: &str, seen: &mut BTreeSet<u16>) -> Checked<Object>`: The connection to a cluster, the fields of `KUBE_CONNECTION_KEYS`.
 - `fn name_looks_secret(name: &str) -> bool`: Whether a name (of a header, a variable or a query) says that its value is a secret.
 - `fn secret_like(name: &str, value: &str) -> Option<&'static str>`: "value" when the value is a secret by its form, "name" when the name says so, "maybe" when the value is long and random, else None.
-- `fn secret_strength(name: &str, value: &str) -> Option<&'static str>`: How sure a field is that it holds a secret: "strong", "weak" or None.
-- `fn text_pieces(text: &str) -> Vec<String>`: The pieces of a text that rules, descriptions and command words are checked by.
-- `fn text_holds_secret(text: &str) -> bool`: Whether a text holds a secret by its form.
-- `fn secret_text_warnings(target: &Object) -> Vec<String>`: The warnings of a target for the texts that the agent reads: its description and each rule of allow and block.
-- `fn target_warnings(own: Option<Vec<String>>, target: &Object) -> Vec<String>`: Every warning of start and check for a target.
+- `fn is_strong_secret(name: &str, value: &str) -> bool`: Whether a field surely holds a secret; a field that takes plain values refuses these.
+- `fn is_target_name(value: &str) -> bool`: The name of a target (`NAME_RE`): `^[a-z0-9][a-z0-9-]{0,30}$`. That of a project is `paths::is_project_name`.
+- `fn target_warnings(own: Option<Vec<String>>, target: &Object) -> Vec<String>`: Every warning of start and check for a target: those of its kind, or of its allow rules.
 - `const MAX_HEADERS: [(&str, usize); 2]`: The most entries of `headers` and of `secretHeaders`.
 - `fn header_group(name: &str) -> Option<&'static str>`: The group of a header name that ksproxy sets itself or that changes what a server does with a request.
 - `fn header_name_refusal(name: &str, mcp: bool, plain: bool) -> Option<&'static str>`: Why a header name may not be given, or None.
 - `fn header_place(field: &str, name: &str, n: usize) -> String`: The place of the header number `n` in a message.
 - `fn check_header_fields(entry: &Object, place: &str, mcp: bool) -> Checked<Object>`: The header fields of an entry, checked: an object with those that the entry has.
-- `fn header_warnings(headers: Option<&Object>, field: &str) -> Vec<String>`: The warnings for the plain headers that may hold a secret, by place, never the value.
 
 ### `json_place`
 
@@ -1796,7 +1795,6 @@ src/kinds/engines/connection-string.js: reads the connection string of a databas
 - `const NO_PASSWORD: &str`
 - `const NO_DATABASE: &str`
 - `const USER_WITHOUT_PASSWORD: &str`
-- `const NO_LOGIN: &str`
 - `fn other_scheme(schemes: &[&str]) -> String`: The text for a string whose scheme is not one of `schemes`.
 - `fn option_refused(name: &str) -> String`: The text for an option that would change the server, the login or the database; `name` is from the fixed list.
 - `fn describe(name: &str, result: &str) -> String`: The whole text: the name of the variable, then a text of this file.
@@ -2078,8 +2076,7 @@ The folders of the projects and the live sessions.
 
 - `paths::random_bytes(bytes: usize) -> io::Result<Vec<u8>>`: the random source of the system, for a key, a token or a name (`randomBytes`); `paths::random_hex` gives them as hex. No part writes its own.
 - `checks::check_service_url(value: &Value, at: &str) -> Checked<String>`: the `href` of a service URL.
-- `checks::plain_http_warnings(value: &str, field: &str) -> Vec<String>`, `checks::LOCAL_HOSTS`.
-- `checks::address_findings(href) -> Vec<Finding { at, hide }>`, `checks::shown_address(href) -> Option<String>` (None for no URL), `checks::query_values`, `checks::address_hidden`, `checks::address_warnings(href, field, why)`.
+- `checks::shown_address(href) -> Option<String>` (None for no URL), `checks::query_values`, `checks::address_hidden`.
 - `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: always Ok; use it for a hash. Only `token.rs` of wire keeps `sha2` itself (it cannot fail there).
 
 - `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. Always Some (None was the answer while SHA-256 was missing; code written for None keeps working).
