@@ -32,12 +32,6 @@ pub(super) fn init(host: &Host, env: &Env) -> Result<i32, String> {
     }
     .and_then(|()| paths::write_file_atomic(&file, text.as_bytes(), || true));
     if let Err(error) = written {
-        // Node removes its temporary file after a failed write, and where the folder is no folder it is that removal
-        // that fails.
-        let error = match error.strip_prefix("ENOTDIR") {
-            Some(_) => error.replacen(", open '", ", lstat '", 1),
-            None => error,
-        };
         // The text of an error of the system begins with its code.
         let code = error.split_once(':').map(|(code, _)| code);
         let Some(said) = unwritable_text(&file, code, &Real) else {

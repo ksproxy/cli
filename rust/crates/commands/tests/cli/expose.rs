@@ -430,6 +430,8 @@ async fn a_list_gives_the_preview_the_counts_and_the_log_rows_and_ends_at_ctrl_c
         ])
     );
     let exposed = |count: &str| vec![("session_exposed".to_owned(), format!("{count} on 127.0.0.1:{port}"))];
+    // The rows come after the token lines.
+    until("the rows", || !w.exposure("p/staging/").is_empty()).await;
     assert_eq!(w.exposure(""), exposed("2 of 3 targets"));
     assert_eq!(w.exposure("p/staging/"), exposed("all 1 target"));
     let answered = call(
@@ -540,6 +542,13 @@ async fn a_token_that_is_there_shows_its_dates_and_without_a_terminal_none_is_ma
     .await;
     until("the hint", || {
         typed.out().contains("[listen] type new-token to replace the token\n")
+    })
+    .await;
+    // A last line without its end is read at the end of the input, as readline reads it.
+    writer.write_all(b"new-token").unwrap();
+    drop(writer);
+    until("the third token", || {
+        typed.out().matches("a new token was made").count() == 3
     })
     .await;
     assert_eq!(typed.stop().await, 0);

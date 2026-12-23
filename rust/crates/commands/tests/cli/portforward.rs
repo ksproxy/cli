@@ -612,3 +612,38 @@ async fn an_inventory_that_others_can_write_is_refused_before_anything_opens() {
     );
     assert!(!w.exists("st"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_cluster_of_the_port_forwards_is_tried_and_skipped_when_its_proxy_does_not_start() {
+    let mut w = Bench::new();
+    w.world
+        .env
+        .insert("KSPROXY_KUBECTL".into(), "/nonexistent/kubectl".into());
+    w.put("kube.yaml", "apiVersion: v1\n");
+    let ports = free_ports(2);
+    w.inventory(json!({"portforwards": {
+        "ssh": [{"name": "orders", "host": "bastion1.example.com", "to": "db1.example.com:5432", "localPort": ports[0]}],
+        "kubernetes": [{"name": "svc", "kubeconfig": w.at("kube.yaml"), "to": "db.shop.svc:5432", "localPort": ports[1]}],
+    }}));
+    let run = w.start(&["--all"]);
+    run.opened().await;
+    let err = run.err();
+    assert!(has_row(&err, "fwd", "UP", "orders", ""), "{err}");
+    assert!(err.contains("SKIPPED") && err.contains("svc"), "{err}");
+    assert_eq!(run.stop(Signal::Interrupt).await.0, 0);
+    assert_eq!(w.folders(), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_killed_run_left_is_cleaned_before_the_ports_open() {
+    let w = Bench::new();
+    w.put(
+        "st/f-gone01/owner.json",
+        "{\"pid\": 1073741824, \"processStartedAt\": null}",
+    );
+    w.put("st/f-gone01/s/ssh-web1", "");
+    let run = w.start(&["--all"]);
+    run.opened().await;
+    assert!(!w.exists("st/f-gone01"), "{}", run.err());
+    assert_eq!(run.stop(Signal::Interrupt).await.0, 0);
+}
