@@ -193,3 +193,10 @@ Measured with `-C instrument-coverage` over the tests of ksp-base, run as root a
 | the run on macOS | recorded /tmp folders under the real /tmp | `answers::a_recorded_tmp_is_replayed_in_the_real_one` |
 | the parts | lookedUpLogin: the memory, the value, the key alone, a stop | `password_login::a_login_is_looked_up_after_the_memory_and_before_a_stop` |
 | the parts | a folder without permissions in the working folder is removed, a link is not followed | `command::a_folder_that_cannot_be_read_is_removed_with_the_working_folder` (says most as an ordinary user) |
+
+## Cases added when no test held them
+
+- audit-rotate: a log that cannot be renamed, old logs of one second, the newest five after old logs are taken over (`audit.rs`).
+- file-roots: the name order, /proc through links, the walk as the kernel walks it, real parts first, long paths, 4,096 steps (`file_roots/tests.rs`).
+- trust: the read past the limit and the closed file, the waited pipe (`trust.rs`), the bundle with the lists of the system (`tests/trust_apply.rs`).
+- private-files-protect: the folders of the second path (`file_limits.rs`).
