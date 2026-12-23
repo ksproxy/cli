@@ -5,6 +5,7 @@
 #![allow(clippy::disallowed_methods)]
 
 pub mod path;
+pub mod url;
 
 mod marks;
 

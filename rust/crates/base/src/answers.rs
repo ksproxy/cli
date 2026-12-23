@@ -579,16 +579,9 @@ mod tests {
         ("text.js", "text"),
     ];
     // Recorded, ported, and not compared: each with the reason.
-    const NOT_COMPARED: [&str; 12] = [
+    const NOT_COMPARED: [&str; 6] = [
         // The engine here has no fault with the flag `i`, so nothing is refused (the doc comment of allowlist).
         "allowlist.js caseGroupProblem",
-        // They read a URL, and wait for the package `url`.
-        "checks.js addressFindings",
-        "checks.js addressHidden",
-        "checks.js addressWarnings",
-        "checks.js plainHttpWarnings",
-        "checks.js queryValues",
-        "checks.js shownAddress",
         // Recorded in folders that are gone at a replay; tests by hand.
         "paths.js ensureDir",
         "paths.js writeFileAtomic",
