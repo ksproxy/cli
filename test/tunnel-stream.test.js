@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import {
 } from '../src/kinds/engines/tunnel.js';
 import { socketDir } from '../src/paths.js';
 import { commandLine } from '../src/session.js';
+import { endListed, openList } from '../src/started.js';
 import { alive } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { closed, pidsOf, streamWorld, until } from './tunnel-helpers.js';
@@ -235,6 +237,38 @@ test('openStream: destroying the stream kills the child at once, and close comes
   assert.equal(s.reason, null);
   assert.deepEqual(await s.exited, { reason: null });
   server.close();
+});
+
+test('openStream: destroyed with much output that nobody read, the stream closes at once and its child is forgotten', async () => {
+  const held = [];
+  const server = await service((sock) => {
+    held.push(sock);
+    sock.write(randomBytes(4 * 1024 * 1024));
+  });
+  const { dir, env, socket } = setup(server.port);
+  openList(env, Object.assign(new EventEmitter(), { pid: process.pid }));
+  const listed = () => fs.readdirSync(path.join(dir, 'started'));
+  const s = openStream(streamArgs({ socket, jumps: [], to: 'db:1' }), env);
+  try {
+    await until(() => s.readableLength >= s.readableHighWaterMark, 'a full buffer');
+    // Every pipe on the way fills: what the service could send stays the same for a while.
+    let left = -1;
+    await until(() => {
+      const same = held[0].writableLength === left;
+      left = held[0].writableLength;
+      return same;
+    }, 'full pipes', 10000, 200);
+    const [pid] = pids(env);
+    assert.equal(listed().length, 1);
+    s.destroy();
+    await until(() => s.closed, 'the close of the stream', 3000);
+    assert.equal(alive(pid), false);
+    assert.deepEqual(await s.exited, { reason: null });
+    assert.deepEqual(listed(), []);
+  } finally {
+    endListed();
+    server.close();
+  }
 });
 
 test('openStream: a child whose output ended is told that its input ended, and goes before the time is up', async () => {

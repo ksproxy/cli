@@ -11429,7 +11429,7 @@ flowchart TD
     W1 -->|"yes"| W2["done, the bytes after a child that is gone are dropped"]
     W1 -->|"no"| W3["wait for drain, or for an error of stdin, or for the end of the child"]
     O2 --> F1["the end of the writing side: end the stdin of the child"]
-    O2 --> R1["its stdout: read when the reader asks, pushed to the stream, paused while the reader is full, its end ends the reading side"]
+    O2 --> R1["its stdout: read when the reader asks, pushed to the stream, paused while the reader is full,<br/>never once the stream is destroyed, its end ends the reading side"]
     O2 --> R2["its stderr: always read, the first STDERR_CAP bytes kept"]
     O2 --> X1["the child closes"]
     X1 --> X2{"killed by the stream, or exit code 0?"}
