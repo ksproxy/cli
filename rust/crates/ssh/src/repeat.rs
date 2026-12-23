@@ -53,9 +53,20 @@ impl Repeats {
         }
     }
 
-    /// Does the repeats of one group here and now.
-    pub(crate) fn here(&self, group: i32) {
-        (self.again)(&[group]);
+    /// Does the repeats of one group here and now, and of all that wait: they never start later when the runtime ends
+    /// before a thread is free for them, and by then their numbers would be free.
+    pub(crate) fn here(&'static self, group: i32, done: impl FnOnce() + Send + 'static) {
+        let mut groups = std::mem::take(&mut self.queue.lock().unwrap_or_else(PoisonError::into_inner).groups);
+        groups.push((group, Box::new(done)));
+        self.work(groups);
+    }
+
+    fn work(&self, groups: Vec<(i32, Done)>) {
+        let leaders: Vec<i32> = groups.iter().map(|(group, _)| *group).collect();
+        (self.again)(&leaders);
+        for (_, done) in groups {
+            done();
+        }
     }
 }
 
@@ -74,11 +85,7 @@ impl Drop for Work {
                 }
                 std::mem::take(&mut queue.groups)
             };
-            let leaders: Vec<i32> = groups.iter().map(|(group, _)| *group).collect();
-            (self.0.again)(&leaders);
-            for (_, done) in groups {
-                done();
-            }
+            self.0.work(groups);
         }
     }
 }
