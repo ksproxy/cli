@@ -16,22 +16,23 @@ jobs:
   probe:
     name: output that does not end
     runs-on: macos-15-intel
-    timeout-minutes: 25
+    timeout-minutes: 10
     defaults:
       run:
-        working-directory: rust/crates/secrets
+        working-directory: rust/probe
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install the toolchain of rust-toolchain.toml
-        run: rustup toolchain install
-      - name: Build
-        run: cargo test -p ksp-secrets --lib --locked --no-run
       - name: Probe
         run: |
-          which -a printf
-          bin=$(cargo test -p ksp-secrets --lib --locked --no-run --message-format=json 2>/dev/null | grep '"executable":"' | sed -E 's/.*"executable":"([^"]*)".*/\1/' | tail -1)
-          echo "$bin"
-          bash ../../probe/run.sh "$bin" "$RUNNER_TEMP/probe"
+          sw_vers
+          uname -v
+          clang -O1 -Wall -o "$RUNNER_TEMP/ptyexec" ptyexec.c
+          for start in fork spawn; do
+            for pty in none empty unread; do
+              "$RUNNER_TEMP/ptyexec" $pty $start 0 8
+            done
+            "$RUNNER_TEMP/ptyexec" unread $start 1 8
+          done
