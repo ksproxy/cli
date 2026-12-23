@@ -290,6 +290,7 @@ async fn open_target(t: &Object, ctx: OpenCtx<'_>) -> Result<Opened, OpenFailed>
         batch: alone,
         group: ctx.in_screen,
         screen_stop: ctx.in_screen.then(|| ctx.stop.clone()),
+        run_stop: Some(ctx.stop.clone()),
         password,
         hide: Arc::new(move |text: &str| files.hide(text)),
     };

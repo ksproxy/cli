@@ -194,6 +194,8 @@ pub struct Opening<'a> {
     pub group: bool,
     /// The stop of the run, which ends a proxy of the screen while its start is waited for.
     pub screen_stop: Option<Stop>,
+    /// The stop of the run. Once it was asked, a proxy that has ended did not fail to start: a Ctrl-C ended it.
+    pub run_stop: Option<Stop>,
     pub password: Option<PasswordLogin<'a>>,
     pub hide: Hide,
 }
@@ -361,11 +363,23 @@ async fn start_proxy(
         return Err(not_started());
     }
     let state = probe_version(port, PROBE).await;
-    // A proxy that is gone did not start, and what answered on its port was another program.
-    if proxy.exited() {
+    // A proxy that is gone did not start, and what answered on its port was another program. Unless the run is being
+    // stopped: the Ctrl-C of the terminal ends the proxy too, and the open then ends as that of Node, which looks at no
+    // exit here.
+    if proxy.exited() && !stop_asked(opening.run_stop.clone()).await {
         return Err(not_started());
     }
     Ok(state)
+}
+
+// The same signal reaches the proxy and this process, and the proxy can be seen gone before the stop is known here.
+const STOP_HEARD: Duration = Duration::from_millis(500);
+
+async fn stop_asked(stop: Option<Stop>) -> bool {
+    match stop {
+        Some(stop) => tokio::time::timeout(STOP_HEARD, stopped(stop)).await.is_ok(),
+        None => false,
+    }
 }
 
 /// The record by which a later run finds the proxy of a run that was killed.

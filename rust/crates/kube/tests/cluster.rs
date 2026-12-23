@@ -272,6 +272,7 @@ fn opening<'a>(world: &'a World, target: &'a Object, ssh: Arc<dyn SshConnections
         batch: false,
         group: false,
         screen_stop: None,
+        run_stop: None,
         password: None,
         hide: Arc::new(str::to_owned),
     }
@@ -758,6 +759,7 @@ async fn a_stop_of_the_screen_while_the_proxy_starts_sends_sigint_to_its_group_a
     let screen = Opening {
         group: true,
         screen_stop: Some(stop),
+        run_stop: None,
         ..opening(&world, &target, Arc::new(StandInSsh::default()))
     };
     let env = world.env.clone();
@@ -1357,6 +1359,7 @@ async fn a_stop_that_came_before_the_spawn_or_comes_after_the_open_signals_nothi
         let screen = Opening {
             group: true,
             screen_stop: Some(stop),
+            run_stop: None,
             ..opening(&world, &target, Arc::new(StandInSsh::default()))
         };
         let opened = cluster::open_cluster(screen, &world.env).await.expect("open");
@@ -1380,6 +1383,7 @@ async fn a_stop_while_the_proxy_starts_reaches_what_it_started_too() {
     let screen = Opening {
         group: true,
         screen_stop: Some(stop),
+        run_stop: None,
         ..opening(&world, &target, Arc::new(StandInSsh::default()))
     };
     let env = world.env.clone();

@@ -704,6 +704,24 @@ mod tests {
         assert!(state.down());
     }
 
+    // The close can come between the look of a check at `closed` and its store. By chance, so many times.
+    #[test]
+    fn a_close_that_meets_a_check_leaves_the_tunnel_down() {
+        for round in 0..20_000 {
+            let tunnel = Arc::new(state());
+            let go = Arc::new(std::sync::Barrier::new(2));
+            let (other, start) = (tunnel.clone(), go.clone());
+            let closes = std::thread::spawn(move || {
+                start.wait();
+                other.shut();
+            });
+            go.wait();
+            tunnel.marked(true);
+            closes.join().expect("closed");
+            assert!(tunnel.down(), "round {round}");
+        }
+    }
+
     #[tokio::test]
     async fn a_tunnel_that_is_down_is_not_held() {
         let state = state();
