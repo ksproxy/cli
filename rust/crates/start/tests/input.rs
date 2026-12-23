@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ksp_base::traits::Typed;
+use ksp_inventory::select::{Chunks, Item, line_checkbox};
 use ksp_start::input::{Input, Interrupt};
 use support::{kept, pipe, read_some, readable, terminal, type_into};
 
@@ -126,4 +127,67 @@ async fn a_question_on_a_terminal() {
     let (answer, ()) = tokio::join!(ask, types);
     assert!(matches!(answer, Typed::Text(text) if text == "web1"));
     assert_eq!(err.text(), "name: \n");
+}
+
+fn one_item() -> Vec<Item> {
+    vec![Item {
+        label: "web1".to_owned(),
+        hint: None,
+    }]
+}
+
+async fn picks(chunks: &mut Chunks) -> Option<Vec<usize>> {
+    line_checkbox("Which ssh targets?", &one_item(), chunks, &mut Vec::new())
+        .await
+        .expect("picked")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picker_reads_through_the_input_and_leaves_the_rest() {
+    let (read, mut write) = pipe();
+    let input = Input::from_fd(read.as_raw_fd());
+    type_into(&mut write, "1\n");
+    assert_eq!(picks(&mut input.chunks()).await, Some(vec![0]));
+    type_into(&mut write, "all\n");
+    assert_eq!(picks(&mut input.chunks()).await, Some(vec![0]));
+    drop(write);
+    assert_eq!(picks(&mut input.chunks()).await, None, "the end of the input");
+}
+
+// A piece that was read for a picker that never took it is the next reader's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_piece_that_was_not_taken_goes_back() {
+    let (read, mut write) = pipe();
+    let input = Input::from_fd(read.as_raw_fd());
+    let mut chunks = input.chunks();
+    {
+        let items = one_item();
+        let mut output = Vec::new();
+        let asks = line_checkbox("Which ssh targets?", &items, &mut chunks, &mut output);
+        tokio::select! {
+            biased;
+            _ = asks => panic!("nothing was typed"),
+            () = std::future::ready(()) => {}
+        }
+    }
+    type_into(&mut write, "kept\n");
+    while readable(read.as_raw_fd(), 0) {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    drop(chunks);
+    let mut keys = input.keys().expect("keys");
+    assert_eq!(&*keys.next().await.expect("a piece"), b"kept\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_typed_ahead_of_a_picker_is_the_next_readers() {
+    let (mut screen, side, _quiet) = terminal();
+    let input = Input::from_fd(side.as_raw_fd());
+    let chunks = input.chunks();
+    type_into(&mut screen, "ahead\n");
+    assert!(readable(side.as_raw_fd(), 60_000));
+    drop(chunks);
+    assert!(!readable(side.as_raw_fd(), 0), "taken from the terminal");
+    let mut keys = input.keys().expect("keys");
+    assert_eq!(&*keys.next().await.expect("a piece"), b"ahead\n");
 }

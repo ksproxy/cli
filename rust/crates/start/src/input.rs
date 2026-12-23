@@ -20,7 +20,7 @@ use std::thread::JoinHandle;
 
 use ksp_base::started::{Claim, RawMode};
 use ksp_base::traits::{Boxed, OwnerTerminal};
-use ksp_inventory::select::Chunks;
+use ksp_inventory::select::{Chunks, Source};
 use ksp_secrets::cleared::Cleared;
 use ksp_secrets::terminal::{Console, Keys, Terminal};
 use tokio::signal::unix::{SignalKind, signal};
@@ -34,7 +34,7 @@ pub type Interrupt = Arc<dyn Fn() + Send + Sync>;
 // The most that is taken from a terminal at the end of a reader: a terminal that never stops is left alone.
 const MOST_LEFT: usize = 1 << 20;
 
-struct Source {
+struct Device {
     fd: RawFd,
     // What a reader took and did not use; the next one reads it first.
     left: Mutex<VecDeque<Cleared>>,
@@ -42,7 +42,7 @@ struct Source {
 
 /// **Drop** of the last clone reads nothing: each reader ended its own reading.
 #[derive(Clone)]
-pub struct Input(Arc<Source>);
+pub struct Input(Arc<Device>);
 
 impl Input {
     pub fn own() -> Input {
@@ -52,7 +52,7 @@ impl Input {
     /// An input on another descriptor, which stays open while the `Input` lives: the tests give a pipe or a terminal of
     /// their own.
     pub fn from_fd(fd: RawFd) -> Input {
-        Input(Arc::new(Source {
+        Input(Arc::new(Device {
             fd,
             left: Mutex::default(),
         }))
@@ -78,7 +78,8 @@ impl Input {
 
     /// The pieces as `raw_checkbox` and `line_checkbox` take them.
     pub fn chunks(&self) -> Chunks {
-        todo!("Chunks::from_source of ksp-inventory is not there yet")
+        // Without a thread to read with, the picker gets the error of it.
+        Chunks::from_source(Box::new(Pieces(Reader::start(self.0.clone()).map_err(Some))))
     }
 
     /// The pieces as the full screen reads them.
@@ -135,7 +136,7 @@ struct Thread {
 
 // One reader of the input, while it lives. Nothing changes the modes of the descriptor, which the shell shares.
 struct Reader {
-    source: Arc<Source>,
+    source: Arc<Device>,
     pieces: mpsc::UnboundedReceiver<io::Result<Cleared>>,
     thread: Option<Thread>,
     // A piece was asked for and has not come: it is not asked for again.
@@ -143,7 +144,7 @@ struct Reader {
 }
 
 impl Reader {
-    fn start(source: Arc<Source>) -> io::Result<Reader> {
+    fn start(source: Arc<Device>) -> io::Result<Reader> {
         let (send, pieces) = mpsc::unbounded_channel();
         let (ask, asked) = std::sync::mpsc::channel::<()>();
         let (woken, wake) = io::pipe()?;
@@ -232,6 +233,33 @@ impl Keys for Reader {
 impl Drop for Reader {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+// The pieces of a picker. What was read and not taken stays in the `Input`, for the next reader.
+struct Pieces(Result<Reader, Option<io::Error>>);
+
+impl Source for Pieces {
+    // Cancel safe, as `Reader::piece` is.
+    fn next(&mut self) -> Boxed<'_, Option<io::Result<Vec<u8>>>> {
+        Box::pin(async {
+            match &mut self.0 {
+                Ok(reader) => match reader.piece().await {
+                    Ok(piece) if piece.is_empty() => None,
+                    piece => Some(piece.map(Cleared::into_bytes)),
+                },
+                Err(error) => error.take().map(Err),
+            }
+        })
+    }
+}
+
+impl Drop for Pieces {
+    fn drop(&mut self) {
+        if let Ok(reader) = &mut self.0 {
+            let left = reader.stop();
+            reader.left().extend(left);
+        }
     }
 }
 
