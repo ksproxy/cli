@@ -245,6 +245,7 @@ mod whole {
                 crate::lock::tests::without_landlock();
             }
             println!("CODE {}", run_page(Env::from_process(), ksp_kinds::all()));
+            println!("HEAP {}", crate::lock::most_heap());
         }
     }
 
@@ -388,6 +389,11 @@ mod whole {
         // The end of its input ends it.
         drop(page.input.take());
         assert_eq!(page.line_with("CODE ").trim_end_matches('\n'), "CODE 0");
+        // The page set the limit of its heap.
+        assert_eq!(
+            page.line_with("HEAP ").trim_end_matches('\n'),
+            format!("HEAP {MOST_HEAP}")
+        );
         assert!(page.child.wait().unwrap().success());
     }
 

@@ -284,8 +284,10 @@ struct Reply {
     // Headers after Content-Length.
     extra: &'static str,
     body: Vec<u8>,
-    // The connection closes after it, whatever the request says.
+    // The connection closes after it, whatever the request says: `extra` says it,
     last: bool,
+    // or the header at its usual place does.
+    close: bool,
 }
 
 impl Reply {
@@ -296,6 +298,7 @@ impl Reply {
             extra: "",
             body,
             last: false,
+            close: false,
         }
     }
 
@@ -609,7 +612,7 @@ impl Connection {
     }
 
     async fn send(&mut self, reply: Reply, head: &Head) -> Result<(), Stop> {
-        let keep = head.keep_alive && !reply.last;
+        let keep = head.keep_alive && !reply.last && !reply.close;
         let connection = match (reply.last, keep) {
             (true, _) => "",
             (false, true) => KEEP,
@@ -649,8 +652,10 @@ impl Connection {
         let newest = line.ends_with(b" HTTP/1.1");
         // Node refuses this before anything else, without the headers of the page.
         if newest && head.host.is_none() {
+            // The end of its chunks, but none after HEAD.
+            let end = if head.method == "HEAD" { "" } else { "0\r\n\r\n" };
             let text = format!(
-                "HTTP/1.1 400 Bad Request\r\n{CLOSE}{}Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+                "HTTP/1.1 400 Bad Request\r\n{CLOSE}{}Transfer-Encoding: chunked\r\n\r\n{end}",
                 date()
             );
             self.write(text.as_bytes()).await?;
@@ -665,15 +670,13 @@ impl Connection {
             self.shared.answer(&head)
         } else {
             let mut reply = Reply::error(417, "not supported");
-            if expect == Expect::Continue {
-                reply.extra = CLOSE;
-                reply.last = true;
-            }
+            reply.close = expect == Expect::Continue;
             Answer::Reply(reply)
         };
         match answer {
             Answer::Reply(reply) => {
-                let last = reply.last;
+                // The body that a 100-continue waits to send never comes.
+                let last = reply.last || reply.close;
                 self.send(reply, &head).await?;
                 if last {
                     return Err(Stop::End);

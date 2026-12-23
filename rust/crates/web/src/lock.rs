@@ -253,7 +253,12 @@ mod system {
         // set (F_SETOWN, F_SETSIG, F_SETOWN_EX; FIOSETOWN, SIOCSPGRP).
         for (call, commands) in [
             (libc::SYS_fcntl, [8, 10, 15].as_slice()),
-            (libc::SYS_ioctl, &[0x8901, 0x8902]),
+            // And the flags of a file, which opening for reading is enough to set: FS_IOC_SETFLAGS of both widths and
+            // FS_IOC_FSSETXATTR.
+            (
+                libc::SYS_ioctl,
+                &[0x8901, 0x8902, 0x4008_6602, 0x4004_6602, 0x401c_5820],
+            ),
         ] {
             for command in commands {
                 let is = condition(1, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, *command)?;
@@ -275,6 +280,38 @@ mod system {
             let other = condition(pid, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, 0)?;
             rules.entry(call).or_default().push(one(other)?);
         }
+        // What else reaches out of the process, and the page never does: namespaces, userfaults, keys, the shared
+        // memory, semaphores and queues of the system, secret memory, the watching of files.
+        for call in [
+            libc::SYS_unshare,
+            libc::SYS_setns,
+            libc::SYS_userfaultfd,
+            libc::SYS_keyctl,
+            libc::SYS_add_key,
+            libc::SYS_request_key,
+            libc::SYS_shmget,
+            libc::SYS_shmat,
+            libc::SYS_shmctl,
+            libc::SYS_semget,
+            libc::SYS_semop,
+            libc::SYS_semtimedop,
+            libc::SYS_semctl,
+            libc::SYS_msgget,
+            libc::SYS_msgsnd,
+            libc::SYS_msgrcv,
+            libc::SYS_msgctl,
+            libc::SYS_mq_open,
+            libc::SYS_memfd_secret,
+            libc::SYS_inotify_init1,
+            libc::SYS_inotify_add_watch,
+            libc::SYS_fanotify_init,
+            // file_setattr: not in every libc crate.
+            469,
+        ] {
+            rules.insert(call, Vec::new());
+        }
+        #[cfg(target_arch = "x86_64")]
+        rules.insert(libc::SYS_inotify_init, Vec::new());
         // Calls that only name others, or that the page never needs even for itself.
         for call in [libc::SYS_ioprio_set, libc::SYS_move_pages, libc::SYS_migrate_pages] {
             rules.insert(call, Vec::new());
@@ -445,6 +482,12 @@ unsafe impl GlobalAlloc for Counted {
         // SAFETY: the block and its layout are those of the caller.
         unsafe { System.dealloc(at, layout) }
     }
+}
+
+/// The limit that is set.
+#[cfg(test)]
+pub(crate) fn most_heap() -> usize {
+    MOST.load(Ordering::Relaxed)
 }
 
 /// The most bytes that the heap of this process may hold from here on: more ends it, as --max-old-space-size of Node.

@@ -363,6 +363,8 @@ Landlock versions are asked for up to 9; what a kernel does not know is left out
 
 seccomp also refuses to change another process (`prlimit64`, `sched_set*`, `setpriority` with a pid that is not 0 or for a group or user; `ioprio_set`, `move_pages`, `migrate_pages` whole). seccomp allows `kill` with signal 0 only and `tgkill` for this process only, and refuses to say who gets the signals of a file (`F_SETOWN`, `F_SETOWN_EX`, `F_SETSIG`, `FIOSETOWN`, `SIOCSPGRP`). The macOS sandbox does not stop `F_SETOWN`; the signal that comes of it there is SIGIO, which does nothing where nothing waits for it.
 
+seccomp also refuses namespaces (`unshare`, `setns`), userfaults, the key rings, System V and POSIX queues and memory, secret memory, the watching of files (inotify, fanotify), and the setting of the flags and attributes of a file.
+
 The last two rows are what an older kernel leaves open. The permission flags of Node 24 do not limit sockets either.
 
 ## The memory of the page (no test of Node)
