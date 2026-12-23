@@ -157,7 +157,11 @@ impl LimitsChecker {
     }
 
     fn holds(&self, file: &str) -> bool {
-        let file = without_data_volume(file, self.platform);
+        let mut file = without_data_volume(file, self.platform);
+        // The data volume of a Mac lies under /System/Volumes: what holds it holds all that "/" holds there.
+        if self.platform == "darwin" && under("/System/Volumes/Data", file, true) {
+            file = "/";
+        }
         self.parents && self.state.iter().any(|dir| under(dir, file, self.insensitive()))
     }
 
@@ -596,6 +600,15 @@ mod tests {
             assert_eq!(on("darwin", &w.env, true, &word), Some(Reach::State), "{word}");
             assert_eq!(on("linux", &w.env, true, &word), None, "{word}");
         }
+        // The folders above the data volume hold all of it, as "/" does.
+        for word in ["/", "/System", "/system/volumes", "/System/Volumes", "k=/System"] {
+            assert_eq!(on("darwin", &w.env, true, word), Some(Reach::State), "{word}");
+            assert_eq!(on("darwin", &w.env, false, word), None, "{word}");
+        }
+        for word in ["/System", "/System/Volumes"] {
+            assert_eq!(on("linux", &w.env, true, word), None, "{word}");
+        }
+        assert_eq!(on("darwin", &w.env, true, "/System/Library"), None);
         // The state folder written in this way.
         let mut env = w.env.clone();
         env.insert("KSPROXY_STATE_DIR".into(), format!("/System/Volumes/Data{}/st", w.base));
