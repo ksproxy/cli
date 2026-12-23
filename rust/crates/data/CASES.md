@@ -414,3 +414,23 @@ is refused before it.
 | doctor works on the entry of the trial, without the extras of open, through the tunnel | mongodb_cases::the_doctor_pings_and_only_ok_1_is_an_answer |
 | a real start: the trial and the open through the tunnel, calls with the rewritten string, refusals SKIPPED, nothing of the route or the port for the agent | replay |
 | ksproxy doctor passes on a tunnelled mongodb target, the trial and the check each with the rewritten string | mongodb_cases::the_doctor_pings_and_only_ok_1_is_an_answer; the trial is the doctor command's |
+
+## test/hidden-forms.test.js (redis, mongodb)
+
+| Case | Covered by |
+| --- | --- |
+| redis: a reply over the read limit gives the same answer whatever the length of the password | `brokered::a_reply_over_the_read_limit_gives_the_same_answer_whatever_the_length_of_the_password` |
+| redis: the escaped password past the read limit or across the visible limit is never shown in part | `brokered::the_escaped_password_past_a_limit_is_never_shown_in_part` |
+| mongodb: the decoded password past the read limit or across the visible limit is never shown in part | `brokered::the_decoded_mongodb_password_past_a_limit_is_never_shown_in_part` |
+
+## test/secret-wiring.test.js (command)
+
+| Case | Covered by |
+| --- | --- |
+| command: the hidden forms of a secret, and no warning for an argument that looks like a secret | `command_kind` (recorded calls of hiddenForms and ruleWarnings) |
+
+## test/rules-at-kinds.test.js (kafka, mongodb, redis)
+
+| Case | Covered by |
+| --- | --- |
+| the readers of kafka, mongodb, redis, kubernetes, http and the services on http: reader | `rules_at::the_readers_of_kafka_mongodb_and_redis_and_the_check_of_a_redis_rule` |
