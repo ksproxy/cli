@@ -900,3 +900,329 @@ fn a_target_without_a_folder_has_a_folder_problem() {
         Some("folder cannot be resolved")
     );
 }
+
+// The folder of test/local.test.js.
+fn node_world(name: &str) -> Base {
+    let base = Base::new(name);
+    for folder in ["home", "work/sub", "st/session", "cfg", "outdir"] {
+        base.folder(folder);
+    }
+    for file in [
+        "work/a.txt",
+        "work/sub/b.txt",
+        "outside.txt",
+        "st/session/session.json",
+        "kube.yaml",
+    ] {
+        base.file(file);
+    }
+    base.link(&base.at("outside.txt"), "work/link");
+    base.link(&base.at("outdir"), "work/dirlink");
+    base.link(&base.at("nothing-here"), "work/dangling");
+    base.link(&base.at("st"), "work/stlink");
+    base.link(&base.at("kube.yaml"), "work/kubelink");
+    fs::hard_link(base.at("outside.txt"), base.at("work/hard")).unwrap();
+    base.link("loop-b", "work/loop-a");
+    base.link("loop-a", "work/loop-b");
+    base
+}
+
+fn problem_of(value: &str, target: &Object, env: &Env) -> Option<Problem> {
+    let scope = local_scope(target, env, "linux").unwrap();
+    value_problem(value, target, &scope, true)
+}
+
+fn problem(reason: String, short: &str) -> Option<Problem> {
+    Some(Problem {
+        reason,
+        short: short.into(),
+    })
+}
+
+const OVERLAPS: &str = "folder overlaps ksproxy's own files";
+const OFF_LIMITS: &str = "ksproxy's own files are off limits";
+
+#[test]
+fn a_state_folder_that_is_named_through_a_link_is_found_by_its_real_path() {
+    let base = node_world("state-link");
+    base.link(&base.at("st"), "state-link");
+    let mut env = base.env();
+    env.insert("KSPROXY_STATE_DIR".into(), base.at("state-link"));
+    for cwd in [base.at("st"), base.at("state-link")] {
+        let got = local_folder_problem_at(&cwd, &env, &[], "linux", &base.at("home"));
+        assert_eq!(got.as_deref(), Some(OVERLAPS), "{cwd}");
+    }
+}
+
+#[test]
+fn protected_paths_are_the_own_folders_and_the_listed_files() {
+    let base = node_world("protected");
+    base.link(&base.at("st"), "state-link");
+    let (mut linked, env) = (base.env(), base.env());
+    linked.insert("KSPROXY_STATE_DIR".into(), base.at("state-link"));
+    let set = |protected: Value, env: &Env| {
+        let target = object(&json!({"protected": protected}));
+        let mut list = protected_paths(&target, env, "linux").unwrap();
+        list.sort();
+        list.dedup();
+        list
+    };
+    let mut want = [
+        base.at("state-link"),
+        base.at("st"),
+        base.at("cfg"),
+        base.at("kube.yaml"),
+    ];
+    want.sort();
+    assert_eq!(set(json!([base.at("kube.yaml"), "", 5, null]), &linked), want);
+    let own = [base.at("cfg"), base.at("st")];
+    assert_eq!(set(json!(null), &env), own);
+    assert_eq!(set(json!("x"), &env), own);
+    let listed = set(json!([base.at("work/dangling")]), &env);
+    assert!(listed.contains(&base.at("work/dangling")), "{listed:?}");
+    assert!(!listed.contains(&base.at("nothing-here")), "{listed:?}");
+}
+
+#[test]
+fn a_value_is_refused_with_the_reason_and_the_short_form_of_node() {
+    let base = node_world("values");
+    let env = base.env();
+    let t = target(&base.at("work"), json!({}));
+    for value in [
+        "a.txt",
+        "sub/b.txt",
+        "./a.txt",
+        "new.txt",
+        ".",
+        "a..",
+        "..a",
+        "sub/..b",
+        "main..dev",
+        "hard",
+    ] {
+        assert_eq!(problem_of(value, &t, &env), None, "{value}");
+    }
+    assert_eq!(problem_of(&base.at("work/sub/b.txt"), &t, &env), None);
+    assert_eq!(
+        problem_of("../x", &t, &env),
+        problem("the argument ../x contains \"..\"".into(), "contains \"..\"")
+    );
+    for value in ["..", "sub/..", "sub/../x", "a/b/..", "/etc/../etc/hosts"] {
+        assert_eq!(short(value, &t, &env).as_deref(), Some("contains \"..\""), "{value}");
+    }
+    assert_eq!(
+        problem_of("dangling", &t, &env),
+        problem(
+            "the argument dangling is a link that cannot be resolved".into(),
+            "unresolvable link"
+        )
+    );
+    assert_eq!(
+        problem_of("link", &t, &env),
+        problem(
+            "the argument link points outside this target's folder".into(),
+            "outside the folder"
+        )
+    );
+    for (value, want) in [
+        ("dirlink/x", "outside the folder"),
+        ("./dirlink/new.txt", "outside the folder"),
+        ("/etc/hosts", "outside the folder"),
+        ("dangling/x", "unresolvable link"),
+        ("loop-a", "unresolvable link"),
+    ] {
+        assert_eq!(short(value, &t, &env).as_deref(), Some(want), "{value}");
+    }
+}
+
+#[test]
+fn the_files_of_ksproxy_are_off_limits_before_the_folder_rule() {
+    let base = node_world("own-first");
+    let env = base.env();
+    let t = target(&base.at("work"), json!({"protected": [base.at("kube.yaml")]}));
+    assert_eq!(
+        problem_of("stlink/x", &t, &env),
+        problem(OFF_LIMITS.into(), "ksproxy files")
+    );
+    for value in [
+        "stlink/session/session.json".to_owned(),
+        "./stlink/x".to_owned(),
+        base.at("st/session/session.json"),
+        base.at("st"),
+        base.at("cfg/inventory.json"),
+        base.at("kube.yaml"),
+    ] {
+        assert_eq!(short(&value, &t, &env).as_deref(), Some("ksproxy files"), "{value}");
+    }
+}
+
+// Letters count as the system that ksproxy runs on takes them, as in Node.
+#[test]
+fn a_state_folder_in_other_letters_is_the_same_where_letters_do_not_count() {
+    let base = node_world("letters");
+    let t = target(&base.at("work"), json!({}));
+    let upper = format!("{}/ST/session/session.json", crate::js::upper(&base.0));
+    let want = if paths::is_case_insensitive(paths::PLATFORM) {
+        "ksproxy files"
+    } else {
+        "outside the folder"
+    };
+    let scope = local_scope(&t, &base.env(), paths::PLATFORM).unwrap();
+    let got = value_problem(&upper, &t, &scope, true).map(|p| p.short);
+    assert_eq!(got.as_deref(), Some(want));
+}
+
+#[test]
+fn a_working_folder_that_is_a_link_is_compared_by_its_real_path() {
+    let base = node_world("cwd");
+    let env = base.env();
+    base.link(&base.at("work"), "work-link");
+    let t = target(&base.at("work-link"), json!({}));
+    for value in ["a.txt", "./sub/b.txt", &base.at("work/a.txt")] {
+        assert_eq!(short(value, &t, &env), None, "{value}");
+    }
+    for value in ["link", &base.at("outside.txt")] {
+        assert_eq!(short(value, &t, &env).as_deref(), Some("outside the folder"), "{value}");
+    }
+    let looped = target(&base.at("work/loop-a"), json!({}));
+    assert_eq!(short("x", &looped, &env).as_deref(), Some("unresolvable link"));
+    let gone = target(&base.at("no-such-folder"), json!({}));
+    assert_eq!(short("a", &gone, &env), None);
+}
+
+#[test]
+fn a_wildcard_word_is_refused_with_the_words_that_the_agent_sees() {
+    let base = node_world("wildcard");
+    let env = base.env();
+    let t = target(&base.at("work"), json!({}));
+    let of = |words: &[&str]| {
+        let mut scope = local_scope(&t, &env, "linux").unwrap();
+        wildcard_problem(words.iter().copied(), &t, &mut scope)
+    };
+    assert_eq!(of(&["a.txt", "sub/b.txt", "20"]), None);
+    assert_eq!(of(&[]), None);
+    let plain = "is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally";
+    assert_eq!(
+        of(&["/etc/hosts"]),
+        problem(format!("the argument /etc/hosts {plain}"), "not a plain argument")
+    );
+    for word in ["-n", "--since=2.days", "--x=a=b", "--config=/etc/hosts", &base.at("st")] {
+        assert_eq!(of(&[word]).unwrap().short, "not a plain argument", "{word}");
+    }
+    assert_eq!(of(&["link"]).unwrap().short, "outside the folder");
+    assert_eq!(of(&["a.txt", "link"]).unwrap().short, "outside the folder");
+}
+
+#[test]
+fn a_slash_at_the_end_hides_no_link() {
+    let base = node_world("slash");
+    let env = base.env();
+    let t = target(&base.at("work"), json!({"protected": [base.at("kube.yaml")]}));
+    for value in ["sub/", "sub//", "a.txt/"] {
+        assert_eq!(problem_of(value, &t, &env), None, "{value}");
+    }
+    for (value, want) in [
+        ("link//", "outside the folder"),
+        ("stlink/", "ksproxy files"),
+        ("kubelink/", "ksproxy files"),
+        (&format!("{}/", base.at("st")), "ksproxy files"),
+    ] {
+        assert_eq!(short(value, &t, &env).as_deref(), Some(want), "{value}");
+    }
+    assert_eq!(
+        problem_of("link/", &t, &env).unwrap().reason,
+        "the argument link/ points outside this target's folder"
+    );
+    assert_eq!(
+        problem_of("dangling/", &t, &env).unwrap().reason,
+        "the argument dangling/ is a link that cannot be resolved"
+    );
+}
+
+#[test]
+fn a_folder_that_holds_a_protected_file_is_refused() {
+    let base = node_world("holds");
+    let env = base.env();
+    base.link(&base.at("nowhere-at-all"), "kube-dangling");
+    base.link(&base.at("work"), "work-in");
+    let of =
+        |protected: &[String]| local_folder_problem_at(&base.at("work"), &env, protected, "linux", &base.at("home"));
+    let holds = Some(FOLDER_HOLDS_PROTECTED.to_owned());
+    for file in [
+        "work/sub/k.yaml",
+        "work/k.yaml",
+        "work/dirlink/k.yaml",
+        "work/kubelink",
+        "work-in/k.yaml",
+    ] {
+        assert_eq!(of(&[base.at(file)]), holds, "{file}");
+    }
+    for file in ["kube.yaml", "outdir/k.yaml", "kube-dangling"] {
+        assert_eq!(of(&[base.at(file)]), None, "{file}");
+    }
+    assert_eq!(of(&[]), None);
+    assert_eq!(of(&[String::new(), base.at("kube.yaml")]), None);
+    assert_eq!(
+        FOLDER_HOLDS_PROTECTED,
+        "folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)"
+    );
+}
+
+#[test]
+fn a_project_guards_the_root_state_folder_and_the_whole_config_folder() {
+    let base = node_world("project");
+    for folder in ["st/p/ops/session", "st/p/shop", "cfg/projects"] {
+        base.folder(folder);
+    }
+    base.link(&base.at("st"), "state-link");
+    let mut linked = base.env();
+    linked.insert("KSPROXY_STATE_DIR".into(), base.at("state-link"));
+    let shop = paths::with_project(&base.env(), Some("shop"));
+    let through = paths::with_project(&linked, Some("shop"));
+    let t = target(&base.at("work"), json!({}));
+    let folder = |cwd: &str, env: &Env| local_folder_problem_at(cwd, env, &[], "linux", &base.at("home"));
+    for cwd in [
+        "st",
+        "st/session",
+        "st/p",
+        "st/p/ops",
+        "st/p/ops/session",
+        "st/p/shop",
+        "cfg/projects",
+    ] {
+        assert_eq!(folder(&base.at(cwd), &shop).as_deref(), Some(OVERLAPS), "{cwd}");
+    }
+    for value in [
+        base.at("st/p/ops/session/session.json"),
+        base.at("st/session/session.json"),
+        base.at("st/p"),
+        base.at("cfg/projects/ops.json"),
+        "stlink/p/ops/session/session.json".to_owned(),
+        "stlink/session/session.json".to_owned(),
+    ] {
+        assert_eq!(
+            problem_of(&value, &t, &shop),
+            problem(OFF_LIMITS.into(), "ksproxy files"),
+            "{value}"
+        );
+    }
+    let own = [base.at("st"), base.at("cfg")];
+    let mut seen = protected_paths(&Object::new(), &shop, "linux").unwrap();
+    seen.dedup();
+    assert_eq!(seen, own);
+    assert_eq!(session_protected(&[], &shop).unwrap(), own);
+    for cwd in ["st/p/ops", "state-link/p/ops"] {
+        assert_eq!(folder(&base.at(cwd), &through).as_deref(), Some(OVERLAPS), "{cwd}");
+    }
+    for value in ["st/p/ops/x", "state-link/p/ops/x"] {
+        assert_eq!(
+            short(&base.at(value), &t, &through).as_deref(),
+            Some("ksproxy files"),
+            "{value}"
+        );
+    }
+    assert_eq!(
+        session_protected(&[], &through).unwrap(),
+        [base.at("state-link"), base.at("st"), base.at("cfg")]
+    );
+}

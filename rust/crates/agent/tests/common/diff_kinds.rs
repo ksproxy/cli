@@ -91,11 +91,11 @@ impl Kind for Fake {
     }
     fn words_not_for_review(&self, argv: &[String]) -> Option<String> {
         boom("words_not_for_review");
-        (argv.first().is_some_and(|w| w == "private")).then(|| "the fake words".to_owned())
+        (argv.first().is_some_and(|w| w == "private" || w == "both")).then(|| "the fake words".to_owned())
     }
     fn not_for_review(&self, argv: &[String]) -> Option<String> {
         boom("not_for_review");
-        (argv.first().is_some_and(|w| w == "hidden")).then(|| "the fake kind".to_owned())
+        (argv.first().is_some_and(|w| w == "hidden" || w == "both")).then(|| "the fake kind".to_owned())
     }
     fn scrub_dirs(&self, targets: &[Object]) -> Vec<(String, String)> {
         boom("scrub_dirs");

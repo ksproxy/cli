@@ -871,6 +871,35 @@ mod tests {
         })
     }
 
+    // test/local-exec.test.js: the folder of a program.
+    #[tokio::test]
+    async fn a_program_starts_in_its_folder_or_in_that_of_ksproxy() {
+        let dir = std::env::temp_dir().join(format!("ksp-exec-cwd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let env = minimal_env(
+            &crate::Env::from([("PATH".into(), "/usr/bin:/bin".into())]),
+            &Default::default(),
+            true,
+        );
+        let at = |cwd: Option<String>| {
+            let env = env.clone();
+            async move {
+                let mut options = Options::new(&env);
+                options.cwd = cwd.as_deref();
+                run("/bin/pwd", &[], options).await
+            }
+        };
+        let shown = |folder: &std::path::Path| format!("{}\n", folder.display()).into_bytes();
+        let folder = dir.to_str().unwrap().to_owned();
+        assert_eq!(at(Some(folder.clone())).await.stdout, shown(&dir));
+        let here = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
+        assert_eq!(at(None).await.stdout, shown(&here));
+        let gone = at(Some(format!("{folder}/missing"))).await;
+        assert!(gone.spawn_error.is_some() && gone.exit_code.is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn minimal_env_answers_as_node() {
         answers::check("exec", "minimalEnv", |a| {

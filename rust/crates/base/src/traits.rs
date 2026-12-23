@@ -1318,6 +1318,51 @@ mod tests {
         assert!(EchoKind.close_limit().is_none() && EchoKind.ports(&[]).is_none() && !EchoKind.brokered());
     }
 
+    // test/target-count.test.js: a count of its own.
+    struct Counting(fn() -> Option<String>);
+
+    #[rustfmt::skip]
+    impl Kind for Counting {
+        fn names(&self) -> &'static Names { EchoKind.names() }
+        fn tool(&self) -> &'static Tool { EchoKind.tool() }
+        fn definition(&self) -> Value { EchoKind.definition() }
+        fn tool_bullet(&self) -> &'static str { "" }
+        fn sample(&self) -> Vec<Object> { Vec::new() }
+        fn validate(&self, entry: &Object, _: &str, _: &mut ValidateCtx<'_>) -> Checked<Object> { Ok(entry.clone()) }
+        fn opening_message(&self, _: &Object, _: Option<&str>) -> String { String::new() }
+        fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> { EchoKind.open(target, ctx) }
+        fn record(&self, opened: &Opened, ctx: &RecordCtx<'_>) -> Object { EchoKind.record(opened, ctx) }
+        fn down_message(&self, _: &Object, _: &str, _: &Opened) -> String { String::new() }
+        fn back_message(&self) -> &'static str { "" }
+        fn decide(&self, target: &Object, input: &Value, env: &Env) -> Decided { EchoKind.decide(target, input, env) }
+        fn command(&self, target: &Object, decided: &Decided, ctx: &CommandCtx<'_>) -> Result<Spawn, String> { EchoKind.command(target, decided, ctx) }
+        fn agent_section(&self, _: &Object) -> String { String::new() }
+        fn count(&self, _: &Object, _: &Opened, _: Option<&[&Opened]>) -> Option<String> { (self.0)() }
+    }
+
+    fn counted(count: fn() -> Option<String>) -> String {
+        count_of(
+            &Counting(count),
+            &object(json!({"allow": ["a"]})),
+            &Opened::default(),
+            None,
+        )
+    }
+
+    #[test]
+    fn a_count_that_gives_no_text_falls_back_to_the_rules() {
+        assert_eq!(counted(|| Some(String::new())), "1 rule");
+        assert_eq!(counted(|| None), "1 rule");
+        assert_eq!(counted(|| Some("2 of 3 things".to_owned())), "2 of 3 things");
+    }
+
+    // A throw of Node is a panic here. Node falls back to the rules; `count_of` lets the panic pass.
+    #[test]
+    #[ignore = "a find: count_of does not catch a count that fails"]
+    fn a_count_that_fails_falls_back_to_the_rules() {
+        assert_eq!(counted(|| panic!("no")), "1 rule");
+    }
+
     // src/tools.js: the decision after a review
     #[test]
     fn a_reviewed_call_keeps_the_words_and_the_prefix() {

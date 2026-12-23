@@ -86,6 +86,86 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | src/tools.js | the decision after a review | `traits::a_reviewed_call_keeps_the_words_and_the_prefix` |
 | review of audit | a half line before an append; rotations of the same second; offsets of a time | `audit::a_line_after_a_half_line_is_read`, `audit::logs_rotated_at_the_same_second_do_not_replace_each_other`, `time::an_offset_is_read_as_node_reads_it` |
 
+## test/local.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the test home is the temporary one | the temporary home of the test itself; a Rust test passes the home |
+| isCaseInsensitive: darwin and win32 only | `paths::other_functions_answer_as_node` |
+| isInside: equal, child, a sibling that shares a prefix, and a root parent | `local_folder::the_functions_of_a_word_answer_as_node` |
+| isInside: a different letter case counts as inside exactly when the platform is case-insensitive | `local_folder::the_functions_of_a_word_answer_as_node` |
+| isInside: both platform values are honoured when given | `local_folder::the_functions_of_a_word_answer_as_node` |
+| realish: an existing file, and the real path of a symlink | `local_folder::realish_follows_links_and_appends_what_does_not_exist` |
+| realish: a missing file under an existing directory appends the rest | `local_folder::realish_follows_links_and_appends_what_does_not_exist` |
+| realish: a symlinked directory in the middle is followed, also for a missing rest | `local_folder::realish_follows_links_and_appends_what_does_not_exist` |
+| realish: a dangling symlink, a path through one, and a symlink loop are null | `local_folder::realish_follows_links_and_appends_what_does_not_exist` |
+| realish: nothing on the way exists, so the whole path is kept | `local_folder::realish_is_none_for_every_error_but_a_missing_path` |
+| localFolderProblem: a project folder is fine, a missing one too | `local_folder::a_folder_that_is_too_broad_or_holds_ksproxys_files_is_refused` |
+| localFolderProblem: the root, the home directory and a parent of home are too broad | `local_folder::a_folder_that_is_too_broad_or_holds_ksproxys_files_is_refused` |
+| localFolderProblem: a folder below the home directory is fine | `local_folder::a_folder_that_is_too_broad_or_holds_ksproxys_files_is_refused` |
+| localFolderProblem: the state folder, a folder inside it and a folder containing it overlap | `local_folder::a_folder_that_is_too_broad_or_holds_ksproxys_files_is_refused` |
+| localFolderProblem: the config folder overlaps too, found by its configured path | `local_folder::a_folder_that_is_too_broad_or_holds_ksproxys_files_is_refused` |
+| localFolderProblem: a state folder reached through a symlink is found by its real path | `local_folder::a_state_folder_that_is_named_through_a_link_is_found_by_its_real_path` |
+| localFolderProblem: a state folder that is a dangling link is still found by its configured path | `local_folder::a_folder_that_is_too_broad_or_holds_ksproxys_files_is_refused` |
+| localFolderProblem: a folder that is a link to nowhere cannot be resolved | `local_folder::a_folder_that_is_too_broad_or_holds_ksproxys_files_is_refused` |
+| localFolderProblem: a folder reached through a symlink is judged by its real path | `local_folder::a_folder_that_is_too_broad_or_holds_ksproxys_files_is_refused` |
+| localFolderProblem: a home directory that cannot be resolved falls back to its configured path | `local_folder::a_folder_that_is_too_broad_or_holds_ksproxys_files_is_refused` |
+| localFolderProblem: the environment defaults to process.env | not ported: Rust takes the environment as an argument |
+| plainValues: names and relative paths are plain, absolute ones never | `local_folder::the_functions_of_a_word_answer_as_node` |
+| plainValues: flags are never plain, with or without a value | `local_folder::the_functions_of_a_word_answer_as_node` |
+| plainValues: every other shape is refused | `local_folder::the_functions_of_a_word_answer_as_node` |
+| protectedPaths: the state and config folders, configured and real, and the listed kubeconfigs | `local_folder::protected_paths_are_the_own_folders_and_the_listed_files` |
+| valueProblem: values that stay inside the folder are fine, even when they do not exist | `local_folder::a_value_is_refused_with_the_reason_and_the_short_form_of_node` |
+| valueProblem: the reasons and short forms | `local_folder::a_value_is_refused_with_the_reason_and_the_short_form_of_node` |
+| valueProblem: ".." anywhere as a segment is refused, also with an absolute path | `local_folder::a_value_is_refused_with_the_reason_and_the_short_form_of_node` |
+| valueProblem: links that lead out, dangling links and loops are refused | `local_folder::a_value_is_refused_with_the_reason_and_the_short_form_of_node` |
+| valueProblem: a hard link cannot be told apart by path, so it is accepted | `local_folder::a_value_is_refused_with_the_reason_and_the_short_form_of_node` |
+| valueProblem: ksproxy files win over the folder rule | `local_folder::the_files_of_ksproxy_are_off_limits_before_the_folder_rule` |
+| valueProblem: an absolute path into the state folder in a different letter case is refused on a case-insensitive platform | `local_folder::a_state_folder_in_other_letters_is_the_same_where_letters_do_not_count` |
+| valueProblem: an absolute path outside the folder is refused, one inside it is fine | `local_folder::a_value_is_refused_with_the_reason_and_the_short_form_of_node` |
+| valueProblem: a folder that cannot be resolved lets nothing through | `local_folder::a_working_folder_that_is_a_link_is_compared_by_its_real_path` |
+| valueProblem: a working folder reached through a symlink is compared by real path | `local_folder::a_working_folder_that_is_a_link_is_compared_by_its_real_path` |
+| valueProblem: a loop as the working folder is refused as outside | `local_folder::a_working_folder_that_is_a_link_is_compared_by_its_real_path` |
+| wildcardProblem: plain arguments pass, others are refused as not plain with the wording the agent sees | `local_folder::a_wildcard_word_is_refused_with_the_words_that_the_agent_sees` |
+| wildcardProblem: absolute arguments are never plain, and the values of relative ones are checked | `local_folder::a_wildcard_word_is_refused_with_the_words_that_the_agent_sees` |
+| valueProblem: trailing slashes are removed before the path is resolved, so a link to a file cannot hide behind one | `local_folder::a_slash_at_the_end_hides_no_link` |
+| localFolderProblem: a folder that contains a file named in an inventory is refused, one elsewhere is fine | `local_folder::a_folder_that_holds_a_protected_file_is_refused` |
+| a project guards the root state folder, every project included, and the whole config folder | `local_folder::a_project_guards_the_root_state_folder_and_the_whole_config_folder` |
+| a project guards the root state folder also by its real path | `local_folder::a_project_guards_the_root_state_folder_and_the_whole_config_folder` |
+| the folder guard text names the kinds of file it keeps, not which one matched | `local_folder::a_folder_that_holds_a_protected_file_is_refused` |
+
+## test/local-exec.test.js
+
+| Case | Covered by |
+| --- | --- |
+| run starts the program in the cwd option, and keeps the current folder when there is none | `exec::a_program_starts_in_its_folder_or_in_that_of_ksproxy` |
+| a program is never run through a shell: shell syntax in an argument is passed as plain text | `exec::output_and_the_exit_code_are_captured` (no shell reads the arguments) |
+| minimalEnv passes KSPROXY_ variables by default and drops them with own: false | `exec::minimal_env_answers_as_node` |
+
+## test/projects-paths.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the project key and the name rule | `paths::the_name_of_a_project_has_a_rule`; the text: `paths::other_functions_answer_as_node` |
+| no project: every path is today's path | `paths::functions_of_env_answer_as_node`, `paths::other_functions_answer_as_node` |
+| a project has its own state folder and inventory file; the root stays the root | `paths::functions_of_env_answer_as_node`, `paths::other_functions_answer_as_node` |
+| withProject removes an inherited value, so only the flag chooses a project | `paths::functions_of_env_answer_as_node`, `paths::other_functions_answer_as_node` |
+| the name default is no project: withProject and projectOf never give it, so no path uses projects/default.json or p/default | `paths::functions_of_env_answer_as_node`, `paths::other_functions_answer_as_node` |
+| a present but invalid project value throws, it never falls back to the default | `paths::functions_of_env_answer_as_node`, `paths::other_functions_answer_as_node` |
+| the commands a message tells the user to run name the project | `paths::functions_of_env_answer_as_node`, `paths::other_functions_answer_as_node` |
+| a socket path that is too long names the project as a way out | `paths::a_socket_path_that_is_too_long_says_so`, `paths::other_functions_answer_as_node` |
+| an ssh master socket (ssh, tun, tnl) leaves 17 bytes for the temporary name ssh binds first: at most 83 bytes, the other sockets 100 | `paths::other_functions_answer_as_node` |
+
+## test/target-count.test.js
+
+| Case | Covered by |
+| --- | --- |
+| countRules: everything allowed, no rules, one rule, several rules | `allowlist` (`countRules`, recorded) |
+| countOf: every kind without a count of its own counts the rules of its target | `traits::a_kind_is_found_and_counted`: a kind without a count of its own |
+| countOf: a local target counts its programs after its rules | the part local: the recorded `count` of `ksp-local` (`tests/answers.rs`) |
+| countOf: an MCP target counts the tools it exports of the tools its server listed | the part mcpkind: `tests/kind.rs`, `tests/kind_oauth.rs` |
+| countOf: a count of its own that throws or gives no text falls back to the rules | `traits::a_count_that_gives_no_text_falls_back_to_the_rules`; a count that fails: `traits::a_count_that_fails_falls_back_to_the_rules`, ignored, since `count_of` does not catch it |
+
 ## Lines without a test
 
 Measured with `-C instrument-coverage` over the tests of ksp-base, run as root and as another user. The tests of a module and `vendor/` are not counted.
