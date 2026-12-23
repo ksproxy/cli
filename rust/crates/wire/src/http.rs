@@ -1,4 +1,4 @@
-//! The requests of a connection, read byte by byte as the parser of Node 24 (llhttp, strict) reads them: what it
+//! The requests of a connection of the network listener or of the page server, read byte by byte as the parser of Node 24 (llhttp, strict) reads them: what it
 //! refuses is refused here, at the same limits. hyper takes heads that Node refuses, such as lines that end with a
 //! line feed alone, and answers a broken one with other bytes.
 
@@ -49,9 +49,10 @@ const METHODS: [&str; 35] = [
     "UNSUBSCRIBE",
 ];
 
-/// A request that is refused before anything of it counts: the status that Node answers.
+/// A request that is refused before anything of it counts, with the status that Node answers to a server without a
+/// `clientError` handler. The page server has one, and answers 400 to each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Bad {
+pub enum Bad {
     Request,
     /// The extensions of a chunk are too long.
     Extensions,
@@ -60,7 +61,8 @@ pub(super) enum Bad {
 }
 
 impl Bad {
-    pub(super) fn status(self) -> u16 {
+    #[must_use]
+    pub fn status(self) -> u16 {
         match self {
             Bad::Request => 400,
             Bad::Extensions => 413,
@@ -69,17 +71,18 @@ impl Bad {
     }
 }
 
-/// The head of a request: what the listener looks at.
+/// The head of a request: what the two servers look at. Of a header that comes twice the first counts, but for `Origin`
+/// and `Expect`, whose values are joined with ", " as in Node.
 #[derive(Default, Clone)]
-pub(super) struct Head {
+pub struct Head {
     pub method: String,
     pub url: String,
     version: (u8, u8),
-    pub origin: bool,
+    pub origin: Option<String>,
     pub host: Option<String>,
     /// It holds the token: no Debug here.
     pub authorization: Option<String>,
-    pub user_agent: Option<String>,
+    pub(crate) user_agent: Option<String>,
     pub content_type: Option<String>,
     pub content_length: Option<u64>,
     expect: Option<String>,
@@ -89,7 +92,7 @@ pub(super) struct Head {
 
 /// What a request asks to be told before it sends its body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Expect {
+pub enum Expect {
     Nothing,
     Continue,
     Other,
@@ -97,7 +100,8 @@ pub(super) enum Expect {
 
 impl Head {
     /// `/(?:^|\W)100-continue(?:$|\W)/i` of the header; HTTP/1.1 alone has it.
-    pub(super) fn expect(&self) -> Expect {
+    #[must_use]
+    pub fn expect(&self) -> Expect {
         const CONTINUE: &str = "100-continue";
         let Some(text) = self.expect.as_ref().filter(|_| self.version == (1, 1)) else {
             return Expect::Nothing;
@@ -113,7 +117,7 @@ impl Head {
 }
 
 /// What came of a request.
-pub(super) enum Part {
+pub enum Part {
     Head(Box<Head>),
     /// The last bytes that were used, this many, are of the body.
     Data(usize),
@@ -162,7 +166,10 @@ enum At {
 
 /// The parser of one connection.
 #[derive(Clone)]
-pub(super) struct Parser {
+pub struct Parser {
+    // The most bytes and the most headers of a head, and of the trailers.
+    head_bytes: usize,
+    headers: usize,
     at: At,
     head: Head,
     // The method, the version, or the name or value of a header, as far as it came.
@@ -195,13 +202,39 @@ fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&byte| char::from(byte)).collect()
 }
 
+// As Node joins the values of a header that it keeps all of.
+fn join(known: &mut Option<String>, value: &str) {
+    match known {
+        Some(known) => *known += &format!(", {value}"),
+        none => *none = Some(value.into()),
+    }
+}
+
+impl Default for Parser {
+    fn default() -> Parser {
+        Parser::new()
+    }
+}
+
 fn is_blank(c: char) -> bool {
     c == ' ' || c == '\t'
 }
 
 impl Parser {
-    pub(super) fn new() -> Parser {
+    /// With the limits of the network listener.
+    #[must_use]
+    pub fn new() -> Parser {
+        Parser::with_limits(HEAD_BYTES, HEADERS)
+    }
+
+    /// With the limits of a server of Node: `head_bytes` is its `maxHeaderSize`, which the address and the headers must
+    /// stay under, and `headers` its `maxHeadersCount`, the most headers. Node 24 refuses a request with more, it does
+    /// not drop them.
+    #[must_use]
+    pub fn with_limits(head_bytes: usize, headers: usize) -> Parser {
         Parser {
+            head_bytes,
+            headers,
             at: At::Start,
             head: Head::default(),
             text: Vec::new(),
@@ -217,12 +250,16 @@ impl Parser {
     }
 
     /// Whether no request has begun.
-    pub(super) fn at_rest(&self) -> bool {
+    #[must_use]
+    pub fn at_rest(&self) -> bool {
         matches!(self.at, At::Start | At::Closed)
     }
 
     /// Reads on: how many bytes were used, and the part that they end, if any.
-    pub(super) fn next(&mut self, input: &[u8]) -> Result<(usize, Option<Part>), Bad> {
+    ///
+    /// # Errors
+    /// What is wrong with the request; the connection is done for.
+    pub fn next(&mut self, input: &[u8]) -> Result<(usize, Option<Part>), Bad> {
         // A body without bytes ends at once.
         if self.at == At::Body(0) {
             self.end();
@@ -256,7 +293,10 @@ impl Parser {
 
     /// Whether these bytes, which came with the end of a request, are wrong as the start of the next one: its head, and
     /// the line of its first chunk. Node reads that far before it hands on the first request.
-    pub(super) fn look_ahead(&self, input: &[u8]) -> Result<(), Bad> {
+    ///
+    /// # Errors
+    /// What is wrong with that start.
+    pub fn look_ahead(&self, input: &[u8]) -> Result<(), Bad> {
         let mut parser = self.clone();
         let (used, _) = parser.next(input)?;
         for byte in input.get(used..).unwrap_or_default() {
@@ -280,7 +320,7 @@ impl Parser {
 
     fn end(&mut self) {
         let closes = !self.keeps_alive();
-        *self = Parser::new();
+        *self = Parser::with_limits(self.head_bytes, self.headers);
         if closes {
             self.at = At::Closed;
         }
@@ -298,7 +338,7 @@ impl Parser {
     // One more byte that counts toward the limit of the head.
     fn count(&mut self) -> Result<(), Bad> {
         self.bytes += 1;
-        if self.bytes >= HEAD_BYTES {
+        if self.bytes >= self.head_bytes {
             return Err(Bad::Head);
         }
         Ok(())
@@ -471,7 +511,7 @@ impl Parser {
         if self.name.is_empty() {
             return Err(Bad::Request);
         }
-        if self.fields > HEADERS {
+        if self.fields > self.headers {
             return Err(Bad::Head);
         }
         self.at = At::BeforeValue;
@@ -535,11 +575,8 @@ impl Parser {
             "authorization" => first(&mut head.authorization),
             "user-agent" => first(&mut head.user_agent),
             "content-type" => first(&mut head.content_type),
-            "origin" => head.origin = true,
-            "expect" => match &mut head.expect {
-                Some(known) => *known += &format!(", {value}"),
-                none => *none = Some(value.into()),
-            },
+            "origin" => join(&mut head.origin, value),
+            "expect" => join(&mut head.expect, value),
             _ => {}
         }
         Ok(())

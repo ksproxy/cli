@@ -706,3 +706,15 @@ fn json_of_shows_of_a_source_only_where_its_value_comes_from() {
                "g": {"from": "secret", "key": h}, "headers": {"x": h}, "deep": {"a": {"b": h}}})
     );
 }
+
+// A target that has a key portforward of its own shows the entry that the item has, which may be none.
+#[test]
+fn a_portforward_of_a_target_without_one_and_a_written_entry_that_is_no_object() {
+    let item = item(
+        "ssh",
+        json!({"name": "web1", "portforward": "left-over", "allow": []}),
+        Value::Null,
+    );
+    assert!(rows(&item).is_empty());
+    assert_eq!(json_of(&item, Some(&Value::Null))["name"], "web1");
+}
