@@ -1031,3 +1031,114 @@ async fn a_stream_over_ssh_is_a_stream_of_a_route() {
     assert_eq!(stream.read(&mut [0; 4]).soon().await.unwrap(), 0);
     stream.handle().broken().soon().await;
 }
+
+/// A stream that panics at its first read, as a fault in the code of another part would.
+struct Faulty(Pod);
+
+impl RouteStream for Faulty {
+    fn handle(&self) -> Arc<dyn StreamEnd> {
+        self.0.handle()
+    }
+}
+
+impl AsyncRead for Faulty {
+    fn poll_read(self: Pin<&mut Self>, _: &mut Context<'_>, _: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        panic!("a planted fault in a stream")
+    }
+}
+
+impl AsyncWrite for Faulty {
+    fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        Poll::Ready(Ok(bytes.len()))
+    }
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+// A fault in the code of a route closes its own client only: each place comes back, and the port still closes.
+#[tokio::test]
+async fn a_panic_in_a_route_closes_its_client_only() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let fault = 2 * MAX_LISTENER_CONNECTIONS;
+    let connect = move || {
+        let call = count.fetch_add(1, Ordering::SeqCst);
+        assert!(call != 0, "a planted fault in connect");
+        let (near, _) = tokio::io::duplex(8);
+        let far = Arc::new(Far::default());
+        far.ends(None);
+        if call <= fault {
+            return Ok(Box::new(Faulty(Pod { near, far })) as _);
+        }
+        let (near, other) = tokio::io::duplex(8);
+        tokio::spawn(async move {
+            let (mut from, mut to) = tokio::io::split(other);
+            tokio::io::copy(&mut from, &mut to).await.ok();
+        });
+        let far = Arc::new(Far::default());
+        far.ends(None);
+        Ok(Box::new(Pod { near, far }) as _)
+    };
+    let listener = Listener::open(Arc::new(connect)).soon().await.unwrap();
+    let hold = listener.hold();
+    let mut idle = Vec::new();
+    for _ in 0..=fault {
+        let mut socket = client(&listener).soon().await;
+        is_closed(&mut socket).soon().await;
+        idle.push(socket);
+        // Its place comes back a moment after its client was closed.
+        sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), fault + 1);
+    let mut socket = client(&listener).soon().await;
+    says(&mut socket, "ping").soon().await;
+    drop(hold);
+    timeout(Duration::from_secs(10), listener.close())
+        .await
+        .expect("the port never closes");
+    is_closed(&mut socket).soon().await;
+}
+
+// The port is free as soon as `close` is done. Another program can take the number of one of them at that moment, so
+// one that is free is enough.
+#[tokio::test]
+async fn the_port_is_free_once_the_close_is_done() {
+    let mut free = false;
+    for _ in 0..5 {
+        let listener = Listener::open(Arc::new(|| Err("no".into()))).soon().await.unwrap();
+        listener.close().soon().await;
+        free |= std::net::TcpListener::bind((HOST, listener.port())).is_ok();
+    }
+    assert!(free);
+}
+
+// Whoever closes the port in another runtime does not wait for one that is gone.
+#[test]
+fn a_port_whose_runtime_ended_closes() {
+    let runtime = || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    };
+    for ran in [false, true] {
+        let first = runtime();
+        let listener = first.block_on(async {
+            let (listener, _) = pods().await;
+            let hold = listener.hold();
+            if ran {
+                let _socket = client(&listener).await;
+                sleep(Duration::from_millis(50)).await;
+            }
+            drop(hold);
+            listener
+        });
+        drop(first);
+        let closed = runtime().block_on(async { timeout(Duration::from_secs(5), listener.close()).await });
+        assert!(closed.is_ok(), "it waits for ever, {ran}");
+    }
+}

@@ -4,6 +4,7 @@
 use crate::askpass::listen_error;
 use ksp_base::traits::RouteStream;
 use std::collections::{HashMap, HashSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::io::copy_bidirectional;
@@ -88,7 +89,9 @@ impl Inner {
         if gate.closing || gate.holds.is_empty() || gate.live.len() >= MAX_LISTENER_CONNECTIONS {
             return;
         }
-        let Ok(stream) = connect() else {
+        // It is code of the route: a panic there costs this client, as an error does, and not the port. Nothing of the
+        // listener is half done meanwhile.
+        let Ok(Ok(stream)) = catch_unwind(AssertUnwindSafe(connect)) else {
             return;
         };
         let (end, ends) = watch::channel(false);
@@ -96,21 +99,25 @@ impl Inner {
         let number = gate.number();
         gate.live.insert(number, Pair { owners, end });
         self.open.send_modify(|open| *open += 1);
-        let inner = self.clone();
+        // A runtime that is ending drops the task at once, and the place takes this lock then.
+        drop(gate);
+        let place = Place {
+            inner: self.clone(),
+            number,
+        };
         tokio::spawn(async move {
             join(socket, stream, ends).await;
-            inner.gate().live.remove(&number);
-            inner.open.send_modify(|open| *open -= 1);
+            drop(place);
         });
     }
 
-    async fn accept(self: Arc<Self>, listener: TcpListener, connect: Arc<Connect>) {
+    async fn accept(self: Arc<Self>, port: Port, connect: Arc<Connect>) {
         let mut stop = self.stop.subscribe();
         loop {
             let accepted = tokio::select! {
                 biased;
                 _ = stop.wait_for(|stop| *stop) => break,
-                accepted = listener.accept() => accepted,
+                accepted = port.listener.accept() => accepted,
             };
             match accepted {
                 Ok((socket, _)) => self.accepted(socket, connect.as_ref()),
@@ -118,8 +125,34 @@ impl Inner {
                 Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
             }
         }
-        drop(listener);
-        self.port_closed.send_replace(true);
+    }
+}
+
+/// The place of one connection. It is given back when this is dropped: also after a panic in the stream, and with a
+/// runtime that ends.
+struct Place {
+    inner: Arc<Inner>,
+    number: u64,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.inner.gate().live.remove(&self.number);
+        self.inner.open.send_modify(|open| *open -= 1);
+    }
+}
+
+/// The open port. The fields are dropped in this order: it is told as closed once it is.
+struct Port {
+    listener: TcpListener,
+    _closed: Closed,
+}
+
+struct Closed(Arc<Inner>);
+
+impl Drop for Closed {
+    fn drop(&mut self) {
+        self.0.port_closed.send_replace(true);
     }
 }
 
@@ -160,7 +193,11 @@ impl Listener {
             stop: watch::channel(false).0,
             port_closed: watch::channel(false).0,
         });
-        tokio::spawn(inner.clone().accept(listener, connect));
+        let listening = Port {
+            listener,
+            _closed: Closed(inner.clone()),
+        };
+        tokio::spawn(inner.clone().accept(listening, connect));
         Ok(Listener { port, inner })
     }
 
