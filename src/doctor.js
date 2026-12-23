@@ -20,11 +20,13 @@ import {
   STATE_FOLDER, ensureDir, inventoryPath, projectOf, sessionDir, socketDir, withProject,
 } from './paths.js';
 import {
+  listenerProblem, parseAddresses, readTls, tokenProblem,
+} from './listener-lines.js';
+import {
   everyCredential, everySecretFile, otherInventories, portTaken, usedPorts,
 } from './projects.js';
 import {
-  EVERY_RUNNING, listenerProblem, loadProject, nameOf, notRunning, parseAddresses, readTls, runningSession,
-  tokenProblem,
+  EVERY_RUNNING, loadProject, nameOf, notRunning, runningSession,
 } from './start-many.js';
 import { sharedMasters } from './kinds/engines/tunnel.js';
 import { clusterForwards, placesThrough, routeMasters } from './kinds/kubernetes/routes.js';

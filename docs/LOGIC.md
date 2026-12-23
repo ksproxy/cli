@@ -93,6 +93,7 @@ How to read the diagrams:
 - [src/opening-line.js](#srcopening-linejs)
 - [src/start-table.js](#srcstart-tablejs)
 - [src/start-many.js](#srcstart-manyjs)
+- [src/listener-lines.js](#srclistener-linesjs)
 - [src/terminal.js](#srcterminaljs)
 - [src/start-live.js](#srcstart-livejs)
 - [src/start-screen/index.js](#srcstart-screenindexjs)
@@ -12654,7 +12655,7 @@ flowchart TD
 
 ## src/start-many.js
 
-Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`, or `--all-projects` in place of the list). `startMany` checks everything before anything opens (`checkProjects`, or `checkEveryProject` with `--all-projects`, then `checkListen`, then the page of `--view` with `openWebPage` of `src/start.js`, whose lines go to the router of the rule test, `makeTestRouter` of `src/rule-tester.js`, with which each session registers its tester through `register` of `host.webPage`, and `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line that is no log line, starts the listener once every session is ready, and stops them together. A log line goes past the prefix, through `writeWhole`, and names its project in its name column: `PROJECT/TARGET`, or the project alone for a line that belongs to no target. Every session gets `several` and `logNames`, the chosen targets of every project that starts, so that the log lines of all projects line up. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1), `runningSession` (2), `parseAddresses` (3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7); `checkProjects` and `checkListen` call them in order and give the same results and texts as before. `loadProjects` runs check 1 for every project. `notRunning`, for `startMany` and `doctor`, takes out the projects that run. `servedEnvs` builds the env of each project for the listener, and `projectUrl` the URL the terminal prints. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `OUTPUT_CLOSED` is the one when a line of its own cannot be written; `EVERY_RUNNING` (`every project is already running`) and `NOTHING_ANYWHERE` (`no project has anything to open`) are the two errors that only `--all-projects` has; `LISTEN` is the prefix of its own lines; `DAY_MS` is the default time between two expiry warnings. With one project of `--project` the prefix is empty, so its lines are as they were; with `--all-projects` (`everyProject` in the plan) it is always shown; `cli.js` runs a start with one project and no `--listen` without `startMany` at all. A CA is trusted by the whole process, so `startMany` trusts the extra CA files of every project and of `--extra-ca-file` once, right after `checkProjects` (`trustCas` of `src/start.js`), and every project's targets trust all of them: the one thing two projects of one `start` share. Each `start` then gets `host.extraCasApplied` and sets nothing itself. With `--view`, once every session is ready or left out, `startMany` sends the page `{"remembered": ...}` once, the names and dates of `namesIfOpen()` of the one shared store, or null while it is locked (never a question); each session sends the secrets of its own project.
+Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`, or `--all-projects` in place of the list). `startMany` checks everything before anything opens (`checkProjects`, or `checkEveryProject` with `--all-projects`, then `checkListen`, then the page of `--view` with `openWebPage` of `src/start.js`, whose lines go to the router of the rule test, `makeTestRouter` of `src/rule-tester.js`, with which each session registers its tester through `register` of `host.webPage`, and `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line that is no log line, starts the listener once every session is ready, and stops them together. A log line goes past the prefix, through `writeWhole`, and names its project in its name column: `PROJECT/TARGET`, or the project alone for a line that belongs to no target. Every session gets `several` and `logNames`, the chosen targets of every project that starts, so that the log lines of all projects line up. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1) and `runningSession` (2) here, and the checks of the listener (3 to 7) in `src/listener-lines.js`; `checkProjects` and `checkListen` call them in order. `loadProjects` runs check 1 for every project. `notRunning`, for `startMany` and `doctor`, takes out the projects that run. `servedEnvs` builds the env of each project for the listener. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `OUTPUT_CLOSED` is the one when a line of its own cannot be written; `EVERY_RUNNING` (`every project is already running`) and `NOTHING_ANYWHERE` (`no project has anything to open`) are the two errors that only `--all-projects` has; With one project of `--project` the prefix is empty, so its lines are as they were; with `--all-projects` (`everyProject` in the plan) it is always shown; `cli.js` runs a start with one project and no `--listen` without `startMany` at all. A CA is trusted by the whole process, so `startMany` trusts the extra CA files of every project and of `--extra-ca-file` once, right after `checkProjects` (`trustCas` of `src/start.js`), and every project's targets trust all of them: the one thing two projects of one `start` share. Each `start` then gets `host.extraCasApplied` and sets nothing itself. With `--view`, once every session is ready or left out, `startMany` sends the page `{"remembered": ...}` once, the names and dates of `namesIfOpen()` of the one shared store, or null while it is locked (never a question); each session sends the secrets of its own project.
 
 Once every inventory is loaded, `checkNamed` checks the files that they name before any CA is trusted; a refusal is said on standard error and the start gives 1.
 
@@ -12717,31 +12718,6 @@ flowchart TD
 ```
 
 A project that another start opens between this check and its own open is found by `start` itself, which says `a session is already running` and touches nothing of it: it opened nothing, so it is left out.
-
-```mermaid
-flowchart TD
-    L1["checkListen of plan, env, now, terminal"] --> L2{"3, parseAddresses: each --listen value, parseListen with the interfaces of this machine, throws?"}
-    L2 -->|"yes"| X1["ERROR: its message, such as --listen: HOST is not a loopback or private address of this machine"]
-    L2 -->|"no"| L3{"4, readTls of the two file names: TLS files given?"}
-    L3 -->|"no"| L6["tls null"]
-    L3 -->|"yes"| L4{"the cert file, then the key file: readLimitedFile with pipes, see src/trust.js,<br/>so a process substitution such as a pass command works: can it be read?"}
-    L4 -->|"no, a FileProblem: a folder, a named pipe or a device, at once, or over 4 MiB"| X6["ERROR: --tls-cert: cannot read FILE: is not a regular file, or: is larger than 4 MiB, --tls-key the same"]
-    L4 -->|"no, another error"| X2["ERROR: --tls-cert: cannot read FILE, or --tls-key: cannot read FILE"]
-    L4 -->|"yes"| L5["tls: both files as buffers, read once here and kept in memory"]
-    L5 --> L10{"createSecureContext of the cert and the key throws?"}
-    L10 -->|"yes: not PEM, or a key of another certificate"| X5["ERROR: --tls-cert and --tls-key cannot be used together: MESSAGE"]
-    L10 -->|"no"| L7{"5, listenerProblem: liveListener of env, a live pid in listen.json?"}
-    L6 --> L7
-    L7 -->|"yes"| X3["ERROR: another ksproxy start is listening, pid N"]
-    L7 -->|"no"| L11["tokenProblem: tokenState of env at now"]
-    L11 --> L8{"6: no --new-token, and the state is unreadable?"}
-    L8 -->|"yes"| X4["ERROR: cannot read FILE: start with --new-token to replace it"]
-    L8 -->|"no"| L12{"7: a new token would be made, --new-token or a state that is not ok,<br/>and terminal is false: stdout is a file or a pipe?"}
-    L12 -->|"yes"| X6["ERROR: a new token is shown only on a terminal: run this start once with its output on a terminal"]
-    L12 -->|"no"| L9["OK: the addresses and tls"]
-```
-
-The exact text of check 5: `another ksproxy start is listening (pid N)`. Check 5 refuses before anything opens, also with `--new-token`, so the token of the running listener is never replaced from here. Check 4 makes the TLS context the servers will use, so a pair that cannot work together stops the start before any session opens. Check 7 keeps a new token out of a file: with `start ... --listen ... | tee start.log`, the token would be written into `start.log`, so such a start is refused before anything opens, whether the token is missing, revoked or expired, or `--new-token` asks for one.
 
 ### The selection: chooseAll
 
@@ -12854,17 +12830,12 @@ flowchart TD
     L2 --> L3{"it threw?"}
     L3 -->|"yes"| X1["fail: LISTEN cannot listen: MESSAGE on the real stderr, null"]
     L3 -->|"no"| L4["print LISTEN listening on the bound addresses, joined by a comma and a space, then http or https"]
-    L4 --> L5["tokenState of the root env, read only now that this listener runs"]
-    L5 --> L6{"--new-token, or the state is not ok: none, revoked, expired or unreadable?"}
-    L6 -->|"yes"| L13{"stdout is a terminal? Else the token changed since check 7"}
-    L13 -->|"no"| X3["fail: close this listener, LISTEN a new token is shown only on a terminal on the real stderr, null"]
-    L13 -->|"yes"| L7["showNewToken, see the token lines"]
-    L6 -->|"no"| L8["print LISTEN token from DAY, expires DAY, then for each project in opened LISTEN NAME: its projectUrl"]
-    L7 --> L9["warn once now, then every warnMs, a day unless host.limits names it, a timer that does not keep the process alive"]
-    L8 --> L9
+    L4 --> L6{"token of terminalLines, read only now that this listener runs: false,<br/>as a new token is needed and stdout is no terminal?"}
+    L6 -->|"yes"| X3["fail: close this listener, LISTEN a new token is shown only on a terminal on the real stderr, null"]
+    L6 -->|"no"| L9["watchExpiry every warnMs, a day unless host.limits names it"]
     L9 --> L14["with host.screen: connect of the listener, its servers, token and renew, for the page of the key c"]
     L14 --> L10{"the real stdin is a terminal?"}
-    L10 -->|"yes"| L11["read its lines with readline, terminal false, so Ctrl-C stays a signal, see the token lines,<br/>and lend the input to the shared terminal, see the lender below"]
+    L10 -->|"yes"| L11["read its lines with readline, terminal false, so Ctrl-C stays a signal, for typed of terminalLines,<br/>and lend the input to the shared terminal, see the lender below"]
     L10 -->|"no"| L12["OK: the listener"]
     L11 --> L12
     L4 -->|"a later step threw, such as newToken"| X2["fail: close this listener again, then LISTEN cannot listen: MESSAGE on the real stderr, null"]
@@ -12872,17 +12843,12 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    V1["onEvent of the listener"] --> V2{"connected?"}
-    V2 -->|"yes"| V3["print LISTEN ADDRESS CLIENT connected"]
-    V2 -->|"no, refused"| V4["print LISTEN refused N wrong token (for 1) or wrong tokens (for more) from ADDRESS"]
     F1["fail of a text"] --> F2{"a listener was started?"}
     F2 -->|"yes"| F3["close it: its calls are ended and listen.json is released"]
     F2 -->|"no"| F4["complain: LISTEN and the text on the real stderr"]
     F3 --> F4
     F4 --> F5["null: startMany stops every session with NO_LISTENER, exit 1"]
 ```
-
-LISTEN is `[listen] `. Every line of the listener, the token and the warning goes to the real stdout with no project prefix, one line each. Its errors go to the real stderr through `complain`: `[listen] cannot listen: MESSAGE`, `[listen] cannot make a new token: MESSAGE` and `[listen] a new token is shown only on a terminal`; so does an error that stops the start before any session opens. The listener closes first at every stop: `stopAll` and `relay` close it before any session is told to stop. When no listener was opened, both tell every session at once, with nothing awaited before: a session calls `stopAll` only after a step of its own run, never while `startMany` starts it, so every `host.stop` is there to settle. A new token is made only once `startListener` has resolved, so a start whose listener is refused never replaces the token of the one that runs.
 
 The reader of the typed lines lends the input to the shared terminal (`lendInput` of `src/terminal.js`). A question, or a block of questions such as the passphrase of the store that a reconnect asks, calls `stop` before it takes the input and `again` once it gave it back: once per block. `readline` reads the input through a listener of its own, which `pause` does not take off, so `stop` closes the reader, and `again` makes a new one, which resumes the input. So no byte typed at the question reaches the reader as a line, and `new-token` typed as a passphrase makes no token; after the question, `new-token` works again. Neither throws: a `stop` that throws (or finds no reader) only forgets the reader, and `again` makes a new one; an `again` that throws leaves no reader, so typed lines are not read until the `again` of the next question tries once more.
 
@@ -12897,31 +12863,7 @@ flowchart TD
     D4 -->|"no throw"| D6
 ```
 
-### The token lines, the typed lines and the warning
-
-```mermaid
-flowchart TD
-    T1["a typed line"] --> T2["trimmed"]
-    T2 --> T3{"empty?"}
-    T3 -->|"yes"| T4["ignored"]
-    T3 -->|"no"| T5{"new-token?"}
-    T5 -->|"no"| T6["print LISTEN type new-token to replace the token"]
-    T5 -->|"yes"| T8{"stdout is a terminal?"}
-    T8 -->|"no"| T9["LISTEN a new token is shown only on a terminal, on the real stderr: nothing changes"]
-    T8 -->|"yes"| N1["showNewToken with the bound addresses"]
-    N1 --> N2["makeToken: newToken of the root env at now, the old token stops at once, only its digest is kept.<br/>With host.screen its text stays in memory, in made"]
-    N2 -->|"it threw, before anything is printed"| T7["from a typed line: LISTEN cannot make a new token: MESSAGE on the real stderr, the old token stays.<br/>From openListener: the throw goes on to its catch, see the listener"]
-    N2 --> N3["print LISTEN a new token was made, it is shown only now"]
-    N3 --> N4["for each project in opened, without any prefix so it can be copied: claude mcp add --transport http ksproxy-NAME URL<br/>--header Authorization: Bearer TOKEN, the URL from projectUrl, ksproxy-default for the default"]
-    W1["warn"] --> W2["tokenState of the root env at now"]
-    W2 --> W3{"a record, and expiryWarning of it gives a text: not revoked, at most 30 days left?"}
-    W3 -->|"yes"| W4["print LISTEN the token expires on DAY, type new-token to replace it, or press c, then n, with host.screen"]
-    W3 -->|"no"| W5["nothing"]
-```
-
-The exact texts with a semicolon: `[listen] a new token was made; it is shown only now` and `[listen] the token expires on DAY; type new-token to replace it`. The client line is `claude mcp add --transport http ksproxy-shop http://192.168.1.20:7443/p/shop/mcp --header "Authorization: Bearer ksp_…"`. The token is printed only in these lines, once, when it is made, and only when the real stdout is a terminal (`terminal`, its `isTTY` is true): a stdout that is a file or a pipe never gets a token. The one other place is the page of the key `c` of `--interactive`, on a terminal too.
-
-With `host.screen` the listener is told to the screen as `{ servers, token, renew }` (`connectable`): `serversOf` gives the name and URL of each project in `opened`, `renew` is `makeToken` and prints nothing, and `token` gives the text of a token that this start made, or null:
+With `host.screen` the listener is told to the screen as `{ servers, token, renew }` (`connectable`): `serversOf` of `terminalLines` gives the name and URL of each project in `opened`, `renew` is `makeToken` and prints nothing, and `token` gives the text of a token that this start made, or null:
 
 ```mermaid
 flowchart TD
@@ -12933,7 +12875,7 @@ flowchart TD
     C3 -->|"yes"| C6["its text: the page shows the whole claude mcp add line"]
 ```
 
-### LineStream, wrapProcess and projectUrl
+### LineStream and wrapProcess
 
 ```mermaid
 flowchart TD
@@ -12952,11 +12894,6 @@ flowchart TD
     E2 -->|"yes"| E3["emit error to it"]
     E2 -->|"no"| F4
     P1["wrapProcess of the real process and a prefix"] --> P2["an EventEmitter for the events startMany emits, stdout and stderr as LineStreams, the real stdin, pid and execPath"]
-    U1["projectUrl of the scheme, the bound list and a project"] --> U2{"a bound HOST:PORT without a percent sign, that is, not link-local?"}
-    U2 -->|"yes"| U3["the first such one"]
-    U2 -->|"no, every one is link-local"| U4["the first, its percent sign written %25"]
-    U3 --> U5["SCHEME://HOST:PORT then /mcp for the default, /p/NAME/mcp for a project"]
-    U4 --> U5
 ```
 
 ```mermaid
@@ -12967,6 +12904,97 @@ flowchart TD
 ```
 
 Only a link-local IPv6 address has a zone after `%`, as `parseListen` requires, so the terminal prints a URL on another address when there is one. The listener serves each project with the env from `servedEnvs`: no credential variable of any project whose inventory this start loaded reaches it, and each session holds its own.
+
+## src/listener-lines.js
+
+What stands around the network listener of `src/listen.js`: the checks before it listens, and the lines of the terminal that runs it. `parseAddresses` (check 3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7) are each a function, so that `ksproxy doctor` reports each one, and `checkListen` calls them in order. `terminalLines` gives what one terminal says about its listener, and `projectUrl` the URL that it prints. `LISTEN` is the prefix of those lines, and `WARN_MS` the default time between two expiry warnings.
+
+### checkListen: the checks before it listens
+
+```mermaid
+flowchart TD
+    L1["checkListen of plan, env, now, terminal"] --> L2{"3, parseAddresses: each --listen value, parseListen with the interfaces of this machine, throws?"}
+    L2 -->|"yes"| X1["ERROR: its message, such as --listen: HOST is not a loopback or private address of this machine"]
+    L2 -->|"no"| L3{"4, readTls of the two file names: TLS files given?"}
+    L3 -->|"no"| L6["tls null"]
+    L3 -->|"yes"| L4{"the cert file, then the key file: readLimitedFile with pipes, see src/trust.js,<br/>so a process substitution such as a pass command works: can it be read?"}
+    L4 -->|"no, a FileProblem: a folder, a named pipe or a device, at once, or over 4 MiB"| X6["ERROR: --tls-cert: cannot read FILE: is not a regular file, or: is larger than 4 MiB, --tls-key the same"]
+    L4 -->|"no, another error"| X2["ERROR: --tls-cert: cannot read FILE, or --tls-key: cannot read FILE"]
+    L4 -->|"yes"| L5["tls: both files as buffers, read once here and kept in memory"]
+    L5 --> L10{"createSecureContext of the cert and the key throws?"}
+    L10 -->|"yes: not PEM, or a key of another certificate"| X5["ERROR: --tls-cert and --tls-key cannot be used together: MESSAGE"]
+    L10 -->|"no"| L7{"5, listenerProblem: liveListener of env, a live pid in listen.json?"}
+    L6 --> L7
+    L7 -->|"yes"| X3["ERROR: another ksproxy start is listening, pid N"]
+    L7 -->|"no"| L11["tokenProblem: tokenState of env at now"]
+    L11 --> L8{"6: no --new-token, and the state is unreadable?"}
+    L8 -->|"yes"| X4["ERROR: cannot read FILE: start with --new-token to replace it"]
+    L8 -->|"no"| L12{"7: a new token would be made, --new-token or a state that is not ok,<br/>and terminal is false: stdout is a file or a pipe?"}
+    L12 -->|"yes"| X6["ERROR: a new token is shown only on a terminal: run this start once with its output on a terminal"]
+    L12 -->|"no"| L9["OK: the addresses and tls"]
+```
+
+The exact text of check 5: `another ksproxy start is listening (pid N)`. Check 5 refuses before anything opens, also with `--new-token`, so the token of the running listener is never replaced from here. Check 4 makes the TLS context the servers will use, so a pair that cannot work together stops the start before any session opens. Check 7 keeps a new token out of a file: with `start ... --listen ... | tee start.log`, the token would be written into `start.log`, so such a start is refused before anything opens, whether the token is missing, revoked or expired, or `--new-token` asks for one.
+
+### token of terminalLines: the token of a listener that runs
+
+```mermaid
+flowchart TD
+    K1["token of bound and wantsNew"] --> K2["tokenState of the root env, read only now that the listener runs"]
+    K2 --> K3{"wantsNew, or the state is not ok: none, revoked, expired or unreadable?"}
+    K3 -->|"yes"| K4{"terminal? Else the token changed since check 7"}
+    K4 -->|"no"| K5["false: none is made"]
+    K4 -->|"yes"| K6["showNewToken, true"]
+    K3 -->|"no"| K7["print LISTEN token from DAY, expires DAY, then for each of projects LISTEN NAME: its projectUrl, true"]
+```
+
+### terminalLines: the token lines, the typed lines, the warning and the events
+
+```mermaid
+flowchart TD
+    T1["a typed line"] --> T2["trimmed"]
+    T2 --> T3{"empty?"}
+    T3 -->|"yes"| T4["ignored"]
+    T3 -->|"no"| T5{"new-token?"}
+    T5 -->|"no"| T6["print LISTEN type new-token to replace the token"]
+    T5 -->|"yes"| T8{"stdout is a terminal?"}
+    T8 -->|"no"| T9["LISTEN a new token is shown only on a terminal, on the real stderr: nothing changes"]
+    T8 -->|"yes"| N1["showNewToken with the bound addresses"]
+    N1 --> N2["make: newToken of the root env at now, the old token stops at once, only its digest is kept.<br/>start with host.screen keeps its text in memory, in made"]
+    N2 -->|"it threw, before anything is printed"| T7["from a typed line: LISTEN cannot make a new token: MESSAGE on the real stderr, the old token stays.<br/>From token: the throw goes on to the caller"]
+    N2 --> N3["print LISTEN a new token was made, it is shown only now"]
+    N3 --> N4["for each of projects, without any prefix so it can be copied: claude mcp add --transport http ksproxy-NAME URL<br/>--header Authorization: Bearer TOKEN, the URL from projectUrl, ksproxy-default for the default"]
+    W1["watchExpiry: warn now, then every ms, a timer that does not keep the process alive"] --> W2["tokenState of the root env at now"]
+    W2 --> W3{"a record, and expiryWarning of it gives a text: not revoked, at most 30 days left?"}
+    W3 -->|"yes"| W4["print LISTEN the token expires on DAY, how, or type new-token, to replace it"]
+    W3 -->|"no"| W5["nothing"]
+```
+
+The exact texts with a semicolon: `[listen] a new token was made; it is shown only now` and `[listen] the token expires on DAY; type new-token to replace it`. The client line is `claude mcp add --transport http ksproxy-shop http://192.168.1.20:7443/p/shop/mcp --header "Authorization: Bearer ksp_…"`. The token is printed only in these lines, once, when it is made, and only when the real stdout is a terminal (`terminal`, its `isTTY` is true): a stdout that is a file or a pipe never gets a token. The one other place is the page of the key `c` of `--interactive`, on a terminal too.
+
+### onEvent and listening
+
+`listening` prints `LISTEN listening on` the bound addresses, joined by a comma and a space, then `(http)` or `(https)`.
+
+```mermaid
+flowchart TD
+    V1["onEvent of the listener"] --> V2{"connected?"}
+    V2 -->|"yes"| V3["print LISTEN ADDRESS CLIENT connected"]
+    V2 -->|"no, refused"| V4["print LISTEN refused N wrong token (for 1) or wrong tokens (for more) from ADDRESS"]
+```
+
+LISTEN is `[listen] `. In `startMany` every line of the listener, the token and the warning goes to the real stdout with no project prefix, one line each. Its errors go to the real stderr through `complain`: `[listen] cannot listen: MESSAGE`, `[listen] cannot make a new token: MESSAGE` and `[listen] a new token is shown only on a terminal`; so does an error that stops the start before any session opens. The listener closes first at every stop: `stopAll` and `relay` close it before any session is told to stop. When no listener was opened, both tell every session at once, with nothing awaited before: a session calls `stopAll` only after a step of its own run, never while `startMany` starts it, so every `host.stop` is there to settle. A new token is made only once `startListener` has resolved, so a start whose listener is refused never replaces the token of the one that runs.
+
+### projectUrl
+
+```mermaid
+flowchart TD
+    U1["projectUrl of the scheme, the bound list and a project"] --> U2{"a bound HOST:PORT without a percent sign, that is, not link-local?"}
+    U2 -->|"yes"| U3["the first such one"]
+    U2 -->|"no, every one is link-local"| U4["the first, its percent sign written %25"]
+    U3 --> U5["SCHEME://HOST:PORT then /mcp for the default, /p/NAME/mcp for a project"]
+    U4 --> U5
+```
 
 ## src/terminal.js
 

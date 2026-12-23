@@ -35,7 +35,7 @@ export function jsonText(options = {}) {
   return JSON.stringify({ mcpServers: { ksproxy: { command, args } } }, null, 2);
 }
 
-// The address of the MCP server of a project on the listener, as projectUrl of src/start-many.js: /mcp for the default
+// The address of the MCP server of a project on the listener, as projectUrl of src/listener-lines.js: /mcp for the default
 // project, /p/NAME/mcp for another, on the first address that has no zone.
 export function projectUrl(tls, addresses, project) {
   const address = addresses.find((text) => !text.includes('%')) ?? addresses[0].replace('%', '%25');

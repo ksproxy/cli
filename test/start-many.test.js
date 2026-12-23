@@ -21,8 +21,9 @@ import {
 } from '../src/paths.js';
 import { writeSession } from '../src/session.js';
 import {
-  LineStream, projectUrl, servedEnvs, startMany, wrapProcess,
+  LineStream, servedEnvs, startMany, wrapProcess,
 } from '../src/start-many.js';
+import { projectUrl } from '../src/listener-lines.js';
 import {
   newToken, revokeToken, tokenPath, tokenState,
 } from '../src/token.js';
@@ -782,7 +783,7 @@ test('the expiry warning at start and on each tick, with an injected clock, and 
 // A script for inBash that reads its two arguments as --tls-cert and --tls-key with readTls and prints the error, or ok
 // with the size of each file read.
 const READ_TLS = [
-  importOf(['readTls'], 'start-many.js'),
+  importOf(['readTls'], 'listener-lines.js'),
   'const read = readTls({ cert: process.argv[1], key: process.argv[2] });',
   'console.log(read.error ?? `ok ${read.tls.cert.length} ${read.tls.key.length}`);',
 ].join('\n');
