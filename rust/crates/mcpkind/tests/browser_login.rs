@@ -1500,6 +1500,6 @@ async fn the_opener_is_not_in_our_process_group() {
     assert!(open_browser("https://auth.example.com/x", &env, "darwin"));
     wait_until("the program", || std::path::Path::new(&out).exists()).await;
     let written = std::fs::read_to_string(&out).unwrap();
-    let (group, pid) = written.trim().split_once(' ').unwrap();
+    let (group, pid) = ksp_base::js::trim(&written).split_once(' ').unwrap();
     assert_eq!(group, pid, "a group of its own");
 }
