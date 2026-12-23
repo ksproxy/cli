@@ -82,6 +82,7 @@ The check of what a word reaches reads a `file:` URL without the package `url`: 
 - A list of rules that is a text and not `"any"` allows nothing: `allow must be "any" or an array of rule strings`. Node takes each character of the text for a rule. Example: `"allow": "w"` allows the command `w` in Node.
 - A target whose name is no text starts nothing: `a target without a name`. Node hands the name to the start of the program, which fails.
 - Where Node fails with an error of its own, the call is refused with a text. Example: a block rule that is a number (`a block rule must be a string`), or a rule of `allow` that is a number, when no rule before it allows the call.
+A Mac takes the other case of a name for the same file. There the check of what a word reaches takes no notice of the case of the state folder and of the system folders. Example: with the state folder `/Users/user/.local/state/ksproxy`, the word `/users/USER/.local/state/KSPROXY/x` is refused.
 
 ## The log after a write that stopped half way
 
