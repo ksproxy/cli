@@ -494,12 +494,12 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 
 | Case | Test |
 | --- | --- |
-| 1. two projects run side by side, each with its files in its own folder, marked with its project, the folders on the way private | with start |
-| 2. each project lists and reaches only its own targets, sockets, secrets, reviewer, working folder and log | with start |
-| 3. the default start, and the calls of the default, leave every project folder exactly as it was | with start |
-| 4. a second start of a running project, or of the running default, is refused and changes nothing | with start |
-| 5. stopping one project leaves the other project and the default running and untouched | with start |
-| 6. with no live session of a project, every answer and the instructions name that project; the default keeps its texts | with start |
-| 7. the stale-proxy cleanup of a project start only looks at its own folder, never at the proxy of another running project | with start |
-| 8. a project whose cluster names the port of another project's running proxy opens its other targets and is told which project uses it | with start |
-| 9. a start given a project value that breaks the rule rejects, removes its handlers and makes no folder | with start |
+| 1. two projects run side by side, each with its files in its own folder, marked with its project, the folders on the way private | rows_projects `projects_side_by_side_each_keep_to_their_own_folders_targets_and_log` |
+| 2. each project lists and reaches only its own targets, sockets, secrets, reviewer, working folder and log | rows_projects `projects_side_by_side_each_keep_to_their_own_folders_targets_and_log` |
+| 3. the default start, and the calls of the default, leave every project folder exactly as it was | rows_projects `projects_side_by_side_each_keep_to_their_own_folders_targets_and_log` |
+| 4. a second start of a running project, or of the running default, is refused and changes nothing | rows_projects `projects_side_by_side_each_keep_to_their_own_folders_targets_and_log` |
+| 5. stopping one project leaves the other project and the default running and untouched | rows_projects `projects_side_by_side_each_keep_to_their_own_folders_targets_and_log` |
+| 6. with no live session of a project, every answer and the instructions name that project; the default keeps its texts | rows_projects `with_no_session_of_a_project_each_answer_names_it`; the instructions, the tool list, `mcp.json` and `AGENT.md` texts have no start in them: part agent |
+| 7. the stale-proxy cleanup of a project start only looks at its own folder, never at the proxy of another running project | rows_projects `the_cleanup_of_old_proxies_of_a_project_only_looks_at_its_own_folder` |
+| 8. a project whose cluster names the port of another project's running proxy opens its other targets and is told which project uses it | rows_projects `a_cluster_on_the_port_of_the_proxy_of_another_project_is_skipped_and_says_which` |
+| 9. a start given a project value that breaks the rule rejects, removes its handlers and makes no folder | rows_projects `a_start_given_a_project_that_breaks_the_rule_rejects_and_makes_no_folder` |
