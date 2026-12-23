@@ -17,7 +17,7 @@ What a session that writes one part needs. It may change only its own crate and 
 
 **Processes and the terminal:**
 
-- Run a program with `exec::run`. Where a part must spawn by itself: build it with `exec::command` (the whole environment, nothing inherited), take `started::starting()` before the spawn and give it the program (`Starting::noted`); `None` means ksproxy is ending, so start nothing. A program that runs on its own gets a session of its own (`setsid`), never only a group.
+- Run a program with `exec::run`. Where a part must spawn by itself: build it with `exec::command` (the whole environment, nothing inherited; on macOS also no descriptor but 0, 1 and 2, so a start that must hand one over has to say so to the trunk), take `started::starting()` before the spawn and give it the program (`Starting::noted`); `None` means ksproxy is ending, so start nothing. A program that runs on its own gets a session of its own (`setsid`), never only a group.
 - `exec::run_sync`, `exec::programs_below` and `exec::end_programs` block: from async code call them in `tokio::task::spawn_blocking`.
 - `allowlist::decide`, `block::block_refusal`, `Kind::decide` and the like never wait and can take up to 400 ms for each `regex(...)` rule: async code calls them in `tokio::task::spawn_blocking` (in `block_in_place` where the values are borrowed, in a runtime of several threads). Node blocks on them.
 - Raw mode is set with `started::RawMode` only.
