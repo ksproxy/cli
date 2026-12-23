@@ -83,17 +83,15 @@ fn scan_body(root: Value) -> (Vec<String>, bool) {
         if depth > MAX_BODY_DEPTH {
             return (keys, true);
         }
-        match value {
-            Value::Array(items) => pending.extend(items.into_iter().map(|item| (item, depth + 1))),
-            Value::Object(object) => {
-                for (name, item) in js::object_order(object) {
-                    if is_refused_key(&name) {
-                        keys.push(name);
-                    }
-                    pending.push((item, depth + 1));
+        if let Value::Object(object) = value {
+            for (name, item) in js::object_order(object) {
+                if is_refused_key(&name) {
+                    keys.push(name);
                 }
+                pending.push((item, depth + 1));
             }
-            _ => {}
+        } else if let Value::Array(items) = value {
+            pending.extend(items.into_iter().map(|item| (item, depth + 1)));
         }
     }
     (keys, false)

@@ -3,10 +3,11 @@
 mod common;
 
 use common::object;
+use ksp_base::http::request::Request;
 use ksp_base::stand_ins::{StandInFiles, StandInSsh};
 use ksp_base::traits::{Kind, OpenCtx, TunnelWay};
 use ksp_base::{Env, js};
-use ksp_http::elasticsearch::ELASTICSEARCH;
+use ksp_http::elasticsearch::{ELASTICSEARCH, fixed_refusals};
 use ksp_http::http::Http;
 use ksp_http::rabbitmq::RABBITMQ;
 use std::sync::Arc;
@@ -90,4 +91,19 @@ async fn open_of_a_service_kind_checks_its_auth() {
         open(&ELASTICSEARCH, target, secrets("abc")).await.as_deref(),
         Ok(target)
     );
+}
+
+#[test]
+fn a_service_kind_places_words_and_compares_a_segment_decoded() {
+    let input = js::parse(r#"{"method":"GET","path":"/_cat/indices"}"#).expect("JSON");
+    assert_eq!(ELASTICSEARCH.word_places(&input).expect("places").words.len(), 3);
+    // A "%" that no reader lets through stays as it is written.
+    let request = Request {
+        method: "GET".into(),
+        segments: vec!["%zz%5Fbulk".into(), "_%62ulk".into()],
+        query: Vec::new(),
+        body: None,
+    };
+    let refused: Vec<String> = fixed_refusals(&request).into_iter().map(|item| item.what).collect();
+    assert_eq!(refused, ["_bulk"]);
 }

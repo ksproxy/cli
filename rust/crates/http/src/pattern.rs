@@ -284,11 +284,7 @@ fn first_place<'a>(
 }
 
 fn literals(items: &[Item]) -> String {
-    let characters = items.iter().filter_map(|item| match item.kind {
-        Kind::Literal(ch) => Some(ch),
-        _ => None,
-    });
-    characters.collect()
+    items.iter().filter_map(|item| literal(Some(item), |_| true)).collect()
 }
 
 /// The piece of a required run that writes a "/" right after a character of a segment, as written.
@@ -414,4 +410,17 @@ pub(crate) fn pattern_warnings(source: &str, i: usize, options: RequestOptions) 
         });
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pattern_that_nests_past_any_rule_is_read_no_further() {
+        let deep = "(?:".repeat(100_000);
+        assert_eq!(parse(&deep).len(), 1);
+        // No valid pattern has flags without ":"; such an opener is read as a plain group.
+        assert_eq!(parse("(?i)x").len(), 1);
+    }
 }

@@ -409,22 +409,22 @@ impl Kind for Service {
             let headers = headers_of(target, &values);
             let address = shown(target, "baseUrl");
             let by_owner = ctx.stop.clone();
-            let sent = match read_request(&input, self.options()) {
-                Ok(request) => {
-                    let call = Call {
-                        base_url: &address,
-                        headers: &headers,
-                        request: &request,
-                        timeout: ctx.time_limit,
-                        max_bytes: DOCTOR_MAX_BYTES,
-                        stop: Some(ctx.stop),
-                        tunnel: ctx.opened.tunnel.as_deref(),
-                    };
-                    send(call).await.unwrap_or_default()
-                }
-                // The paths of the kinds are fixed and read.
-                Err(_) => Sent::default(),
+            let (time_limit, stop, tunnel) = (ctx.time_limit, ctx.stop, ctx.opened.tunnel.as_deref());
+            // The paths of the kinds are fixed, so the reader takes them.
+            let sent = async {
+                let request = read_request(&input, self.options()).ok()?;
+                let call = Call {
+                    base_url: &address,
+                    headers: &headers,
+                    request: &request,
+                    timeout: time_limit,
+                    max_bytes: DOCTOR_MAX_BYTES,
+                    stop: Some(stop),
+                    tunnel,
+                };
+                send(call).await.ok()
             };
+            let sent: Sent = sent.await.unwrap_or_default();
             let mut forms = encoded_forms(engine_auth(target).as_ref(), &values, &[]);
             forms.extend(address_hidden(&address));
             let hidden = hidden_of(values.iter().map(|(_, value)| *value), &forms);

@@ -301,3 +301,13 @@ targets, broken ones too, through `validate`, `record` and the other functions (
 | http doctor: https passes when the handshake works | waits: TLS (part engines) |
 | http doctor: the TLS handshake fails for an untrusted certificate, a wrong name and a plain-text server | waits: TLS (part engines) |
 | codeOf shows a code of capital letters, digits and _, and else says error | reach::a_code_is_shown_only_in_its_plain_form (recorded calls) |
+
+## Lines without a test
+
+Line coverage of `cargo test -p ksp-http` is 1,836 of 1,840 lines. The four others:
+
+| Line | Why |
+| --- | --- |
+| reach.rs, the two `Ok(_) => answers()` after `tls::connect` | waits: TLS (part engines) |
+| pattern.rs, a group opener with flags and no ":" | no valid regular expression has it |
+| elasticsearch.rs, the end of the walk over a body | a value that is no array and no object was passed over above |

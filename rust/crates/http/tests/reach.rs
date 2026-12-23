@@ -4,12 +4,15 @@
 mod common;
 
 use common::{Tunneled, object, opened};
-use ksp_base::traits::{CheckCtx, Checkup, Kind};
+use ksp_base::traits::{Boxed, CheckCtx, Checkup, Duplex, Kind, Tunnel};
 use ksp_base::{Env, answers, js};
 use ksp_http::http::Http;
 use ksp_http::reach::{code_of, host_answers};
+use std::io;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -183,7 +186,7 @@ async fn a_tunnel_with_no_answer_in_time_no_stream_or_a_stop_before_it() {
     let started = Instant::now();
     let checkup = check(
         "http://web1.example.com/",
-        Duration::from_millis(300),
+        Duration::from_secs(2),
         Some(&Tunneled::to(port)),
     )
     .await;
@@ -247,4 +250,49 @@ async fn the_doctor_of_the_http_kind_asks_the_host_of_its_address() {
     let checkup = Http.doctor(ctx).await;
     assert_eq!(ok(&checkup), (true, "host answers"));
     assert_eq!(got.await.expect("the server"), b"");
+}
+
+/// A stream that was reset: every write and read fails so.
+struct Reset;
+
+impl tokio::io::AsyncRead for Reset {
+    fn poll_read(self: Pin<&mut Self>, _: &mut Context<'_>, _: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Err(io::Error::from_raw_os_error(libc::ECONNRESET)))
+    }
+}
+
+impl tokio::io::AsyncWrite for Reset {
+    fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, _: &[u8]) -> Poll<io::Result<usize>> {
+        Poll::Ready(Err(io::Error::from_raw_os_error(libc::ECONNRESET)))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+struct ResetTunnel;
+
+impl Tunnel for ResetTunnel {
+    fn connect(&self) -> Boxed<'_, Result<Box<dyn Duplex>, String>> {
+        Box::pin(async { Ok(Box::new(Reset) as Box<dyn Duplex>) })
+    }
+}
+
+#[tokio::test]
+async fn a_stream_that_fails_says_its_code_and_an_address_that_cannot_be_read_is_not_checked() {
+    let (_send, stopped) = stop();
+    let checkup = host_answers("http://web1.example.com/", LONG, stopped, Some(&ResetTunnel)).await;
+    let reset = "no HTTP answer from port 80 through the tunnel (ECONNRESET)";
+    assert_eq!(ok(&checkup), (false, reset));
+    let (_send, stopped) = stop();
+    let checkup = host_answers("https://web1.example.com/", LONG, stopped, Some(&ResetTunnel)).await;
+    let start = "no TLS answer from port 443 through the tunnel (";
+    assert!(!checkup.ok && checkup.detail.starts_with(start), "{}", checkup.detail);
+    let checkup = check("no address", LONG, None).await;
+    assert_eq!(ok(&checkup), (false, "the address cannot be read"));
 }

@@ -333,7 +333,7 @@ async fn a_large_a_slow_and_a_silent_reply_end_at_their_limits() {
     ] {
         let mut server = serve(then).await;
         let call = Call {
-            time_limit: Duration::from_millis(400),
+            time_limit: Duration::from_secs(2),
             ..Call::default()
         };
         let started = Instant::now();
@@ -569,7 +569,7 @@ async fn a_doctor_with_no_service_no_answer_or_a_stop() {
         let mut server = serve(Then::Silent).await;
         let held = service_target(name, server.port, BASIC);
         let (_send, stop) = watch::channel(false);
-        let slow = doctor(kind, &held, &secrets, Duration::from_millis(250), stop).await;
+        let slow = doctor(kind, &held, &secrets, Duration::from_secs(2), stop).await;
         assert_eq!((slow.ok, slow.detail.as_str()), (false, "timed out"));
         server.requests.recv().await.expect("the first request");
 

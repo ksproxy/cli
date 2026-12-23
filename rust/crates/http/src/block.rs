@@ -53,13 +53,9 @@ fn index_of(text: &str) -> usize {
 
 /// The index of the rule of a refusal of `block_refusal_with`.
 fn block_index(refusal: &Decision) -> usize {
-    match refusal {
-        Decision::Refused(refused) => {
-            let at = refused.reason.find("block[").map_or("", |at| &refused.reason[at..]);
-            index_of(at)
-        }
-        Decision::Allowed { .. } => usize::MAX,
-    }
+    let json = refusal.to_json();
+    let reason = json["reason"].as_str().unwrap_or_default();
+    index_of(reason.find("block[").map_or("", |at| &reason[at..]))
 }
 
 /// None, or the refusal of the first rule of `block` that matches the request: of the words with the body word, and, when

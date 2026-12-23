@@ -6,6 +6,7 @@
 // Every line is {"f": the function, "a": [argument texts], "r": the answer as text} or "x", the message of a throw.
 // "b" marks a target that was edited by hand after validate.
 import fs from 'node:fs';
+import { validateRule } from '../../../../../src/allowlist.js';
 
 const [kindName, out, seedText = 'seed', countText = '4000'] = process.argv.slice(2);
 const { default: kind } = await import(`../../../../../src/kinds/${kindName}/index.js`);
@@ -155,6 +156,26 @@ function broken(target) {
     else made_[field] = junk();
   }
   return made_;
+}
+
+// Block rules of random patterns, for the warnings of a pattern that never matches where it writes something.
+const TOKENS = ['(', ')', '(?:', '(?=', '(?!', '(?<=', '(?<n>', '(?i:', '(?-i:', '(?i-i:', '|', '^', '$', '.', '[a-z]', '[^/]', '[\\]]',
+  '\\x41', '\\u0041', '\\cA', '\\k<n>', '\\d', '\\/', '\\+', '\\ ', '\\b', '{2}', '{0,}', '{00}', '{,2}', '{}', '{x', '*', '+', '?', '*?', 'a', 'b', 'body',
+  'key:', 'query:', 'GET', 'get', 'Get', ' ', '  ', '/', '%2f', '%2F', '%', '2', 'f', 'F', '-', '_', '\ud83d\ude00', 'x/y'];
+const START = ['', '', 'GET ', 'GET /api', 'POST /x', ' ', 'get /', '^', '(GET|PUT) ', 'DELETE /%', '(?:GET )', 'G'];
+function pattern() {
+  return `${pick(START)}${some(() => pick(TOKENS), 8).join('')}`;
+}
+let patterns = 0;
+while (patterns < Number(countText) / 4) {
+  const source = pattern();
+  try {
+    validateRule(`regex(${source})`);
+  } catch {
+    continue;
+  }
+  write('ruleWarnings', [{ kind: kindName, name: 'p', allow: [], block: [`regex(${source})`], baseUrl: 'https://web1.example.com/', auth: null }], (a) => kind.ruleWarnings(a));
+  patterns += 1;
 }
 
 while (made < count) {

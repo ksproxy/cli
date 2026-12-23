@@ -79,10 +79,11 @@ async fn asked(mut stream: Box<dyn Duplex>, place: &Place) -> Checkup {
         place.named
     );
     // A server that answered and closed may refuse the rest of the request: what it sent is still read.
-    let sent = match stream.write_all(ask.as_bytes()).await {
-        Ok(()) => stream.flush().await,
-        error => error,
-    };
+    let sent = async {
+        stream.write_all(ask.as_bytes()).await?;
+        stream.flush().await
+    }
+    .await;
     let mut head = Vec::new();
     let mut piece = [0; 512];
     while head.len() < STATUS_LINE.len() {
