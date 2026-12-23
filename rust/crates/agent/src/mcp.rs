@@ -54,7 +54,8 @@ pub fn inventory_for_tools(env: &Env, load: &LoadInventory) -> Result<Option<Obj
     if !std::path::Path::new(&file).exists() {
         return Ok(Some(Object::new()));
     }
-    Ok(load(&file).ok())
+    // The load asks the kinds about every target: a panic there is an inventory that cannot be read, as a throw in Node.
+    Ok(tools::contain(|| load(&file).ok()).flatten())
 }
 
 /// Whether the inventory may give the agent tools of a live session.

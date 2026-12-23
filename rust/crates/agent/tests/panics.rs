@@ -2,11 +2,11 @@
 //! runs the panics, as the panic hook is that of the process.
 
 use ksp_agent::all_projects::AllProjects;
-use ksp_agent::mcp::{Backend, How, ListWatch, OneList, OneProject, handle_message};
+use ksp_agent::mcp::{Backend, How, LIST_POLL, ListWatch, OneList, OneProject, handle_message, serve};
 use ksp_agent::session_tools::SessionStamp;
 use ksp_agent::tools::{BrokerContext, CallContext, OpenState, OpenTarget, Review, answer_call, call_tool};
 use ksp_base::checks::InventoryError;
-use ksp_base::traits::Opened;
+use ksp_base::traits::{Kinds, Opened};
 use ksp_base::{Env, Object};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -118,9 +118,60 @@ async fn reach(method: &str, on: On, number: usize) -> (String, Vec<(String, Str
                 .unwrap_or_default()
                 .to_owned()
         }
+        On::Load => loaded(&world, &link, &kinds, method).await,
     };
     *BOOM.lock().unwrap() = "";
     (got, entries(&world))
+}
+
+const AS_UNREADABLE: &str = "as with an inventory that cannot be read";
+
+// Both servers, with a loader in which the method panics: they answer as with a loader that gives an error.
+async fn loaded(world: &World, link: &Link, kinds: &Kinds, method: &str) -> String {
+    let load = |_: &str| -> Result<Object, InventoryError> {
+        let hit = *BOOM.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert!(hit.is_empty(), "panic-with-S3cr3t in {hit}");
+        Err(InventoryError(String::new()))
+    };
+    world.dir.write("cfg/inventory.json", "{}");
+    world.dir.write("cfg/projects/shop.json", "{}");
+    let say = |_: &str| {};
+    let backend = OneProject {
+        kinds,
+        link,
+        env: &world.env,
+        load_inventory: &load,
+        stderr: &say,
+    };
+    let all = AllProjects::new(kinds, link, &world.env, &load, &say);
+    let mut answers = Vec::new();
+    for boom in ["", method] {
+        *BOOM.lock().unwrap() = kept(boom);
+        let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+        let one = handle_message(&list, &backend, How::default(), false).await;
+        // `serve` looks at `initialize` whether the list has to be watched.
+        let watch = ListWatch::new(OneList {
+            kinds,
+            env: &world.env,
+            load_inventory: &load,
+            session: SessionStamp::default(),
+        });
+        let line = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n";
+        let mut served = Vec::new();
+        let (_send, mut signals) = tokio::sync::mpsc::unbounded_channel();
+        let code = serve(&line[..], &mut served, &backend, watch, LIST_POLL, &mut signals).await;
+        let served = String::from_utf8(served).unwrap();
+        let every = all.tools();
+        // A tool that is not a fixed one is looked for among the projects.
+        let direct = all.call("jira__get", &json!({}), How::default()).await.text;
+        answers.push(format!("{one:?} {code} {served} {every:?} {direct}"));
+    }
+    *BOOM.lock().unwrap() = "";
+    if answers[0] == answers[1] {
+        AS_UNREADABLE.to_owned()
+    } else {
+        answers.join("\n")
+    }
 }
 
 fn kept(text: &str) -> &'static str {
@@ -158,6 +209,7 @@ async fn a_panic_of_a_kind_ends_no_server_and_its_text_is_written_nowhere() {
                 assert_eq!(!log.is_empty(), logged, "{what}: {log:?}");
             }
             On::Tools => assert_eq!(got, "Internal error: the tool list could not be made", "{what}"),
+            On::Load => assert_eq!(got, AS_UNREADABLE, "{what}"),
         }
     }
     // The server of every project lists the targets on a way of its own.
@@ -221,6 +273,13 @@ async fn a_panic_of_a_kind_ends_no_server_and_its_text_is_written_nowhere() {
     assert_eq!(got.text, NOT_SHOWN);
     assert_eq!(entries(&world).len(), 2);
 
+    // A panic after `perform` has waited: a failed call, and its text is not shown either.
+    let extras = json!({"wait": 1, "fails": "panic later"});
+    let open = open_of(json!({"allow": "any"}), extras);
+    let request = json!({"kind": "fakeb", "name": "db1", "input": "ls", "timeoutSeconds": 30});
+    let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
+    assert_eq!(got.text, FAILED);
+
     // What a panic said is written nowhere, and a panic that no kind made is still shown.
     let shown = SHOWN.lock().unwrap().join("\n");
     assert!(!shown.contains("S3cr3t"), "{shown}");
@@ -237,11 +296,10 @@ const NOT_SHOWN: &str = "exit code: 0\nthe output could not be shown";
 
 // The methods that no call reaches: they run in `start`, `doctor`, `check`, `init` and the readers of the log. The
 // names, the tool and `brokered` are constants of a kind.
-const NOT_REACHED: &str = "names tool brokered tool_bullet detail_text sample free_sample ports validate secret_files \
+const NOT_REACHED: &str = "names tool brokered tool_bullet detail_text sample free_sample ports secret_files \
     reap_stale prepare opening_message password_way ssh_may_ask count open close_limit close on_close_timeout record \
     session_files state_of down_message back_message doctor review_server_check for_check check_extra check_input \
-    rule_warnings has_word_places word_places agent_section secrets probe user_forms value_problem tunnel_way tunnel_to \
-    tunnel_problem tunnel_checks_certificate";
+    rule_warnings has_word_places word_places agent_section probe user_forms value_problem tunnel_to tunnel_checks_certificate";
 
 #[derive(Clone, Copy)]
 enum On {
@@ -257,10 +315,12 @@ enum On {
     BrokerObject(&'static str, bool),
     /// `tools/list`.
     Tools,
+    /// The load of the inventory for a tool list, which asks the kinds about every target.
+    Load,
 }
 
 fn places() -> Vec<(&'static str, On)> {
-    use On::{Broker, BrokerObject, List, Object, Run, Tools};
+    use On::{Broker, BrokerObject, List, Load, Object, Run, Tools};
     let unwritten = "invalid arguments: the call could not be written to the log";
     let undecided = "internal error: the call could not be decided";
     vec![
@@ -291,6 +351,10 @@ fn places() -> Vec<(&'static str, On)> {
         ("refused_reason", Broker(UNCAUGHT, false)),
         ("definition", Tools),
         ("listed", Tools),
+        ("validate", Load),
+        ("tunnel_problem", Load),
+        ("tunnel_way", Load),
+        ("secrets", Load),
     ]
 }
 

@@ -272,6 +272,7 @@ impl Kind for Fake {
             }
             match fails.as_deref() {
                 Some("panic") => panic!("the fake kind fails"),
+                Some("panic later") => panic!("panic-with-S3cr3t after a wait"),
                 Some(text) => Err(text.to_owned()),
                 None => Ok(performed),
             }
