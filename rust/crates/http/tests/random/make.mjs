@@ -46,7 +46,19 @@ const segment = () => {
   return pick(COMMON);
 };
 
+// A path of the management API: api, an area, names and an end.
+function apiPath() {
+  const first = chance(0.9) ? 'api' : pick(['API', '%61pi', 'ap%69', 'apis', 'x', '%2F']);
+  const area = chance(0.85) ? pick(['users', 'permissions', 'topic-permissions', 'user-limits', 'vhost-limits', 'parameters', 'global-parameters',
+    'policies', 'operator-policies', 'vhosts', 'auth', 'reset', 'queues', 'exchanges', 'definitions', 'overview', 'nodes', 'Queues',
+    'qu%65ues', 'DEFINITIONS']) : segment();
+  const names = some(() => pick(['%2F', '%2f', 'vh', 'orders', '*', 'get', 'publish', 'contents', segment()]), 3);
+  if (chance(0.4)) names.push(pick(['get', 'publish', 'contents', 'GET', 'g%65t']));
+  return `/${[first, area, ...names].join('/')}`;
+}
+
 function path() {
+  if (kindName === 'rabbitmq' && chance(0.75)) return apiPath();
   const r = random();
   if (r < 0.04) return pick(['', '/', '//', 'api', 'http://web1.example.com/x', '//web1.example.com/x', '/'.repeat(5), `/${'a'.repeat(2047)}`,
     `/${'a'.repeat(2048)}`, `/${'é'.repeat(1023)}`, '/x/', 5, null, ['/x'], {}]);
@@ -129,6 +141,8 @@ const RULE_SEGMENTS = ['api', 'v1', 'users', 'logs', 'logs-*', '_search', '_coun
   '_settings', '_mapping', '_doc', '_bulk', '_all', '_data_stream', '_nodes', 'shutdown', 'pipeline', 'queues', 'exchanges', 'get', 'publish',
   'contents', 'definitions', 'vhosts', 'policies', '%2F', '%5Fbulk', 'API', 'x', '1', 'indices', 'overview'];
 const ruleSegment = () => (chance(0.3) ? pick(['*', '*', '...']) : pick(RULE_SEGMENTS));
+const AREA_RULES = ['users', 'permissions', 'parameters', 'policies', 'vhosts', 'auth', 'reset', 'queues', 'exchanges', 'definitions'];
+const apiRule = () => ['api', pick(AREA_RULES), ...some(() => pick(['%2F', '*', '...', 'vh', 'orders', 'get', 'publish', 'contents']), 3)];
 const ENDINGS = ['+body', '+body', '+key:script', '+key:Script', '+key:runtime', '+key:wrapper', '+key:remove_index', '+key:search_pipeline',
   '+query:source', '+query:_method', '+query:_METHOD', '+query:source_content_type', '+query:x-http-method', '+key:x', '+nothing'];
 const PATTERNS = ['GET .*', '.*', '(GET|POST) /logs.*', 'GET /api( /[a-z_]+)*', 'POST /[^ ]+ /_search \\+body', '[A-Z]+ /api /queues /%2F.*',
@@ -141,7 +155,7 @@ function rule() {
   if (r < 0.2) return `regex(${pick(PATTERNS)})`;
   if (r < 0.22) return pick(['', 'GET', '* /...', 'CONNECT /x', 'get /x', 'GET x', 'GET /a//b', 'GET /.../x', 'regex(', 'regex()', 'GET /x +body +body']);
   const method = chance(0.1) ? pick(['*', 'PROPFIND', 'OPTIONS']) : pick(METHODS);
-  const parts = some(ruleSegment, 4);
+  const parts = kindName === 'rabbitmq' && chance(0.6) ? apiRule() : some(ruleSegment, 4);
   const endings = chance(0.35) ? [pick(ENDINGS), ...some(() => pick(ENDINGS), 2)] : [];
   return [method, `/${parts.join('/')}`, ...endings].join(' ');
 }

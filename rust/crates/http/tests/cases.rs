@@ -6,7 +6,9 @@ use common::object;
 use ksp_base::stand_ins::{StandInFiles, StandInSsh};
 use ksp_base::traits::{Kind, OpenCtx, TunnelWay};
 use ksp_base::{Env, js};
+use ksp_http::elasticsearch::ELASTICSEARCH;
 use ksp_http::http::Http;
+use ksp_http::rabbitmq::RABBITMQ;
 use std::sync::Arc;
 
 fn the_contract(kind: &dyn Kind) {
@@ -66,4 +68,26 @@ async fn open_refuses_a_secret_that_cannot_be_sent_and_keeps_the_target_else() {
     let refused = open(&Http, target, secrets("a\r\nb")).await;
     assert_eq!(refused, Err("T holds a character that is not allowed".to_owned()));
     assert_eq!(open(&Http, target, secrets("abc")).await.as_deref(), Ok(target));
+}
+
+#[test]
+fn the_elasticsearch_kind_keeps_the_contract() {
+    the_contract(&ELASTICSEARCH);
+}
+
+#[test]
+fn the_rabbitmq_kind_keeps_the_contract() {
+    the_contract(&RABBITMQ);
+}
+
+#[tokio::test]
+async fn open_of_a_service_kind_checks_its_auth() {
+    let target = r#"{"name":"e","auth":{"apiKeyEnv":"K"}}"#;
+    let secrets = |value: &str| Env::from_iter([("K".to_owned(), value.to_owned())]);
+    let refused = open(&ELASTICSEARCH, target, secrets("a\nb")).await;
+    assert_eq!(refused, Err("K holds a character that is not allowed".to_owned()));
+    assert_eq!(
+        open(&ELASTICSEARCH, target, secrets("abc")).await.as_deref(),
+        Ok(target)
+    );
 }

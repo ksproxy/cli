@@ -5,6 +5,7 @@
 use ksp_base::allowlist::marked;
 use ksp_base::answers;
 use ksp_base::checks::Checked;
+use ksp_base::http::request::Request;
 use ksp_base::traits::{Kind, Opened, RecordCtx, ValidateCtx};
 use ksp_base::{Env, Object, js};
 use serde_json::{Value, json};
@@ -22,6 +23,20 @@ pub fn env(value: &Value) -> Env {
         .iter()
         .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
         .collect()
+}
+
+/// A recorded request of the reader, as `read_request` gives it.
+pub fn request(value: &Value) -> Request {
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    Request {
+        method: text(&value["method"]),
+        segments: texts(&value["segments"]),
+        query: value["query"]
+            .as_array()
+            .map(|pairs| pairs.iter().map(|p| (text(&p[0]), text(&p[1]))).collect())
+            .unwrap_or_default(),
+        body: value.get("body").and_then(Value::as_str).map(str::to_owned),
+    }
 }
 
 pub fn texts(value: &Value) -> Vec<String> {
@@ -198,12 +213,12 @@ fn without_undefined(value: &Value) -> Value {
 }
 
 /// The rest of `validate` of a kind, after the address: the entry, the address, the place and the reviewers.
-pub type Rest = dyn Fn(&Object, String, &str, &mut ValidateCtx<'_>) -> Checked<Object>;
+pub type Rest<'a> = dyn Fn(&Object, String, &str, &mut ValidateCtx<'_>) -> Checked<Object> + 'a;
 
 /// `validate` against the recorded answers. The address of a target waits for the URL reader of `ksp-base`; until then
 /// `rest` is called with the address that Node made of it, and the calls that Node refuses for the address wait. Returns
 /// how many were compared and how many wait.
-pub fn check_validate(kind: &dyn Kind, module: &str, rest: &Rest) -> (usize, usize) {
+pub fn check_validate(kind: &dyn Kind, module: &str, rest: &Rest<'_>) -> (usize, usize) {
     let (mut compared, mut waits) = (0, 0);
     for pair in recorded(module, "default.validate") {
         let a = &pair["a"];

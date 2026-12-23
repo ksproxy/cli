@@ -1,40 +1,40 @@
 # The cases of the JavaScript tests of this part
 
-`http_answers` and `block_answers` compare the recorded answers of `rust/answers/`, `random` random calls of `decide`
-from raw JSON texts with Node (400,000 for http, no difference), `cases` what the recorded answers do not reach.
-The address is hidden or refused until `ksp-base` has its functions (src/address.rs); 5 recorded `validate` calls wait.
+`http_answers`, `service_answers` and `block_answers` compare the recorded answers of `rust/answers/`, `random` random calls of `decide`
+from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch and rabbitmq, no difference), `cases` what the recorded answers do not reach.
+The address is hidden or refused until `ksp-base` has its functions (src/address.rs); 11 recorded `validate` calls wait.
 
 ## test/http-block.test.js
 
 | Case | Covered by |
 | --- | --- |
-| block is a key of every http kind: a missing list and [] give [], a list is copied, anything else is an error | http_answers; elasticsearch and rabbitmq: not yet ported |
-| a block word rule with an ending is an inventory error, in any letter case and after any white space | http_answers; elasticsearch and rabbitmq: not yet ported |
-| a block word rule that the allow check would refuse for its form is an inventory error, never a rule that matches nothing | http_answers; elasticsearch and rabbitmq: not yet ported |
-| block wins over a matching rule, a rule that names a closed word, "any" and review: blocked, with no unmatched | http_answers; elasticsearch and rabbitmq: not yet ported |
-| a block word rule blocks the request with a body and without one; the method is matched in capitals, as the reader gives it | http_answers; elasticsearch and rabbitmq: not yet ported |
-| a regex block rule sees +body as a word: \+body blocks only a request with a body, and a pattern without it blocks both | http_answers; elasticsearch and rabbitmq: not yet ported |
-| the refusal names the first rule of the list that matches, with the body word or without it | http_answers; elasticsearch and rabbitmq: not yet ported |
-| block is tried after the reader and before every check, fixed refusal and rule | http_answers; elasticsearch and rabbitmq: not yet ported |
-| a slow regex block rule counts as matching, and a request longer than 1000 characters is refused by every regex block rule | http_answers; elasticsearch and rabbitmq: not yet ported |
-| ruleWarnings: the slow block rules, the dead allow rules, and every block rule that can never match | block_answers; http_answers; elasticsearch and rabbitmq: not yet ported |
+| block is a key of every http kind: a missing list and [] give [], a list is copied, anything else is an error | http_answers, service_answers (recorded calls of the three kinds) |
+| a block word rule with an ending is an inventory error, in any letter case and after any white space | http_answers, service_answers (recorded calls of the three kinds) |
+| a block word rule that the allow check would refuse for its form is an inventory error, never a rule that matches nothing | http_answers, service_answers (recorded calls of the three kinds) |
+| block wins over a matching rule, a rule that names a closed word, "any" and review: blocked, with no unmatched | http_answers, service_answers (recorded calls of the three kinds) |
+| a block word rule blocks the request with a body and without one; the method is matched in capitals, as the reader gives it | http_answers, service_answers (recorded calls of the three kinds) |
+| a regex block rule sees +body as a word: \+body blocks only a request with a body, and a pattern without it blocks both | http_answers, service_answers (recorded calls of the three kinds) |
+| the refusal names the first rule of the list that matches, with the body word or without it | http_answers, service_answers (recorded calls of the three kinds) |
+| block is tried after the reader and before every check, fixed refusal and rule | http_answers, service_answers (recorded calls of the three kinds) |
+| a slow regex block rule counts as matching, and a request longer than 1000 characters is refused by every regex block rule | http_answers, service_answers (recorded calls of the three kinds) |
+| ruleWarnings: the slow block rules, the dead allow rules, and every block rule that can never match | block_answers; http_answers, service_answers (recorded calls of the three kinds) |
 | a regex block rule that looks for +key: or +query: is accepted and warned about: those are never words of a request | block_answers |
 | a regex block rule that starts with a method in small letters, or a path word without its slash, is warned about only when that is sure | block_answers |
 | a block word rule whose path the reader always refuses is warned about; the rest of its form is an error | block_answers |
-| the agent is told the block list, and list_targets and the record give it only when it is not empty | http_answers; elasticsearch and rabbitmq: not yet ported |
-| only narrower (a): without block, with [] and with undefined, every decision, warning, note and record is as on the base | http_answers; elasticsearch and rabbitmq: not yet ported |
-| only narrower (b): with a block list, a request is refused with the block text when a rule matches, else decided as without it | http_answers; elasticsearch and rabbitmq: not yet ported |
-| forms on every http kind: the query, letter case of the path and of a percent code, a percent form, and * on every segment | http_answers; elasticsearch and rabbitmq: not yet ported |
+| the agent is told the block list, and list_targets and the record give it only when it is not empty | http_answers, service_answers (recorded calls of the three kinds) |
+| only narrower (a): without block, with [] and with undefined, every decision, warning, note and record is as on the base | http_answers, service_answers (recorded calls of the three kinds) |
+| only narrower (b): with a block list, a request is refused with the block text when a rule matches, else decided as without it | http_answers, service_answers (recorded calls of the three kinds) |
+| forms on every http kind: the query, letter case of the path and of a percent code, a percent form, and * on every segment | http_answers, service_answers (recorded calls of the three kinds) |
 | forms on http: the body of a request is never in the words | http_answers (recorded calls) |
-| forms on elasticsearch: actions in a body, index patterns, aliases, _all, comma lists and percent forms of an index | waits: elasticsearch and rabbitmq |
-| forms on rabbitmq: the default virtual host in either letter case is one word; other virtual hosts, a body and the query are not seen | waits: elasticsearch and rabbitmq |
+| forms on elasticsearch: actions in a body, index patterns, aliases, _all, comma lists and percent forms of an index | service_answers (recorded calls), random |
+| forms on rabbitmq: the default virtual host in either letter case is one word; other virtual hosts, a body and the query are not seen | service_answers (recorded calls), random |
 | perform reads the same request as decide, so the block list needs no second check there | waits: perform and doctor |
 | a regex block rule that writes a "/" inside a segment, two spaces, or an encoded "/" the reader never gives, is warned about | block_answers |
-| no warned pattern blocks any request of the table, and the warned regex start patterns neither | block_answers; http_answers; elasticsearch and rabbitmq: not yet ported |
-| rabbitmq: a word rule reads %2f as %2F, a regex rule must write %2F in capitals | waits: elasticsearch and rabbitmq |
-| forms: a dot at the end of a segment and a format suffix are other words | http_answers; elasticsearch and rabbitmq: not yet ported |
+| no warned pattern blocks any request of the table, and the warned regex start patterns neither | block_answers; http_answers, service_answers (recorded calls of the three kinds) |
+| rabbitmq: a word rule reads %2f as %2F, a regex rule must write %2F in capitals | service_answers (recorded calls), random |
+| forms: a dot at the end of a segment and a format suffix are other words | http_answers, service_answers (recorded calls of the three kinds) |
 | a regex block rule with a space before a letter, a digit, "_" or "-" is warned about: after the method, every word starts with "/" or is +body | block_answers |
-| regex(DELETE /api/*) blocks only DELETE /api: /* is any number of slashes; write regex(DELETE /api\|DELETE /api /.*) or DELETE /api/... | http_answers; elasticsearch and rabbitmq: not yet ported |
+| regex(DELETE /api/*) blocks only DELETE /api: /* is any number of slashes; write regex(DELETE /api\|DELETE /api /.*) or DELETE /api/... | http_answers, service_answers (recorded calls of the three kinds) |
 
 ## test/http-kind.test.js
 
@@ -59,21 +59,21 @@ The address is hidden or refused until `ksp-base` has its functions (src/address
 
 | Case | Covered by |
 | --- | --- |
-| never wider: every built-in refusal stays under every rule form that names nothing, with no reviewer | http_answers (recorded calls), random; es, mq: not yet |
+| never wider: every built-in refusal stays under every rule form that names nothing, with no reviewer | http_answers (recorded calls), service_answers, random |
 | never wider: a regex that writes a word elsewhere, a wildcard next to a literal, or a near name names nothing | http_answers (recorded calls), random |
-| elasticsearch: a rule that names every word a fixed refusal tests passes it, and only that refusal | waits: elasticsearch and rabbitmq |
-| elasticsearch: the words each fixed refusal tests | waits: elasticsearch and rabbitmq |
-| rabbitmq: publish, get, purge, a write on users and a path outside /api pass when the rule names their words | waits: elasticsearch and rabbitmq |
+| elasticsearch: a rule that names every word a fixed refusal tests passes it, and only that refusal | service_answers (recorded calls), random |
+| elasticsearch: the words each fixed refusal tests | service_answers (recorded calls), random |
+| rabbitmq: publish, get, purge, a write on users and a path outside /api pass when the rule names their words | service_answers (recorded calls), random |
 | http: a method, a body on GET and a method override pass when the rule names them | http_answers (recorded calls), random |
 | the reader keeps every form check; a method is 1 to 20 letters and never CONNECT | http_answers (recorded calls), random |
-| rules: the endings +body, +key:NAME and +query:NAME in any order, and every wrong form an inventory error | http_answers (recorded calls); es: not yet |
+| rules: the endings +body, +key:NAME and +query:NAME in any order, and every wrong form an inventory error | http_answers (recorded calls), service_answers |
 | matchRequestNamed: the literal words and +body of a word rule, the written words of a regex rule | ksp-base, part engines |
-| firstRefusal: a refusal that tests nothing is never passed | waits: elasticsearch and rabbitmq |
+| firstRefusal: a refusal that tests nothing is never passed | service_answers (recorded calls), random |
 | a method a rule names is sent as it is, and the reply comes back | waits: perform and doctor |
 | a rule that names everything but has the other body form: the refusal says the body keeps the request out | http_answers (recorded calls), random |
-| an ending that names nothing a kind refuses is an inventory error that says what can be named | http_answers; elasticsearch and rabbitmq: not yet ported |
-| a real script_score search holds a script key too, so its rule names both | waits: elasticsearch and rabbitmq |
-| +query:source lets a whole body through the query, unchecked for the keys of the body | waits: elasticsearch and rabbitmq |
+| an ending that names nothing a kind refuses is an inventory error that says what can be named | http_answers, service_answers (recorded calls of the three kinds) |
+| a real script_score search holds a script key too, so its rule names both | service_answers (recorded calls), random |
+| +query:source lets a whole body through the query, unchecked for the keys of the body | service_answers (recorded calls), random |
 | a regex rule names two words only when one way of matching writes both | http_answers (recorded calls), random |
 | the body reason comes whenever no rule allowed the request, and only when it is true | http_answers (recorded calls), random |
 | a refusal names the rule that matched the request and does not name what it tests | http_answers (recorded calls), random |
@@ -186,61 +186,15 @@ The address is hidden or refused until `ksp-base` has its functions (src/address
 
 | Case | Covered by |
 | --- | --- |
-| the reader with the option off refuses a whole %2F segment in both letter cases, wherever it is | ksp-base, part engines; rabbitmq: not yet |
-| the reader with the option on accepts a whole %2F or %2f segment, kept as written | ksp-base, part engines; rabbitmq: not yet |
-| every other encoded form stays refused with the option on and off, in both letter cases, at every place | ksp-base, part engines; rabbitmq: not yet |
-| the option changes nothing else the reader refuses | ksp-base, part engines; rabbitmq: not yet |
-| requestWords gives a whole %2F segment as the word /%2F, whichever case was written | ksp-base, part engines; rabbitmq: not yet |
-| splitRule accepts a whole %2F segment only with the option, as the word /%2F | ksp-base, part engines; rabbitmq: not yet |
-| a rule names %2F literally, a star matches it as one segment, and three dots cover it | ksp-base, part engines; rabbitmq: not yet |
-| buildUrl keeps a whole %2F segment as written, not decoded and not encoded twice, under the base path | ksp-base, part engines; rabbitmq: not yet |
-| the request line on the wire carries the segment exactly as the agent wrote it | ksp-base, part engines; rabbitmq: not yet |
-
-## test/elasticsearch-kind.test.js
-
-| Case | Covered by |
-| --- | --- |
-| elasticsearch is a brokered kind after http and meets the contract | waits: elasticsearch |
-| an elasticsearch entry is validated into a target, and every mistake is an inventory error that names the field | waits: elasticsearch |
-| every fixed refusal is refused under rules that do not name it, with its own text | waits: elasticsearch |
-| a double slash, an encoded slash or a slash at the end never reaches an OpenSearch admin path | waits: elasticsearch |
-| an OpenSearch admin path opens only under a rule that names its segments, as its neighbours do | waits: elasticsearch |
-| a wrapper query and a search template hold a whole search as text that the scan of the body cannot read, and open only under a rule that names them | waits: elasticsearch |
-| a body sent in the query as source is refused, and so is a method override in the query | waits: elasticsearch |
-| what is near a fixed refusal but is not one is decided by the rules | waits: elasticsearch |
-| decide: one allowed read for each rule of the example, a body that needs +body, and a body that is never reviewed | waits: elasticsearch |
-| the session pieces: opening line, secrets, open, record, messages and the agent notes | waits: elasticsearch |
-| the agent notes say how a rule is written, that the query is not matched and what is refused | waits: elasticsearch |
-| tools/list names the tool only when the inventory holds an elasticsearch target | waits: elasticsearch |
-| ksproxy check elasticsearch runs the fixed refusals before the rules | waits: elasticsearch |
-| a session: every fixed refusal stays away from the service, every audit once, both auth forms on the wire, no secret anywhere | waits: elasticsearch |
-| a key that could split a header skips the target at open | waits: elasticsearch |
-
-## test/rabbitmq-kind.test.js
-
-| Case | Covered by |
-| --- | --- |
-| rabbitmq is a brokered kind after elasticsearch and meets the contract | waits: rabbitmq |
-| a rabbitmq entry is validated into a target, and every mistake is an inventory error that names the field | waits: rabbitmq |
-| every fixed refusal is refused under rules that do not name it, with its own text | waits: rabbitmq |
-| what is near a fixed refusal but is not one is decided by the rules | waits: rabbitmq |
-| decide: one allowed read for each rule of the example, and the rest is refused | waits: rabbitmq |
-| the session pieces and the agent notes | waits: rabbitmq |
-| ksproxy check rabbitmq runs the fixed refusals before the rules | waits: rabbitmq |
-| a session: every fixed refusal stays away from the service, basic auth and none on the wire, no secret anywhere | waits: rabbitmq |
-| a user name with a colon skips the target at open | waits: rabbitmq |
-
-## test/rabbitmq-vhost.test.js
-
-| Case | Covered by |
-| --- | --- |
-| the fixed refusals of rabbitmq see through a %2F segment, and are not set off by one | waits: rabbitmq |
-| decide with the rule GET /api/queues/%2F/* allows the default virtual host and nothing else | waits: rabbitmq |
-| a rabbitmq rule may name %2F; an http or elasticsearch rule that names it is an inventory error, as is any rule they cannot match | waits: rabbitmq |
-| elasticsearch and http refuse a %2F segment in the reader, as before | waits: rabbitmq |
-| the agent notes of rabbitmq say how the default virtual host is written, and elasticsearch says nothing of it | waits: rabbitmq |
-| ksproxy check rabbitmq allows the default virtual host by its rule and keeps the fixed refusals | waits: rabbitmq |
-| a session reads the default virtual host, the fixed refusals never reach the service, and the reviewer sees /%2F | waits: rabbitmq |
+| the reader with the option off refuses a whole %2F segment in both letter cases, wherever it is | ksp-base, part engines; rabbitmq: service_answers, random |
+| the reader with the option on accepts a whole %2F or %2f segment, kept as written | ksp-base, part engines; rabbitmq: service_answers, random |
+| every other encoded form stays refused with the option on and off, in both letter cases, at every place | ksp-base, part engines; rabbitmq: service_answers, random |
+| the option changes nothing else the reader refuses | ksp-base, part engines; rabbitmq: service_answers, random |
+| requestWords gives a whole %2F segment as the word /%2F, whichever case was written | ksp-base, part engines; rabbitmq: service_answers, random |
+| splitRule accepts a whole %2F segment only with the option, as the word /%2F | ksp-base, part engines; rabbitmq: service_answers, random |
+| a rule names %2F literally, a star matches it as one segment, and three dots cover it | ksp-base, part engines; rabbitmq: service_answers, random |
+| buildUrl keeps a whole %2F segment as written, not decoded and not encoded twice, under the base path | ksp-base, part engines; rabbitmq: service_answers, random |
+| the request line on the wire carries the segment exactly as the agent wrote it | ksp-base, part engines; rabbitmq: service_answers, random |
 
 ## test/extra-ca.test.js
 
@@ -288,3 +242,49 @@ The address is hidden or refused until `ksp-base` has its functions (src/address
 | shown: every hidden text replaced, longest first, control characters and runs of spaces made one space, cut at 160 | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
 | every service kind has the doctor hook | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
 | the http check: a service not reached says the fixed reason that send found, or could not connect without one | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
+
+## test/elasticsearch-kind.test.js
+
+| Case | Covered by |
+| --- | --- |
+| elasticsearch is a brokered kind after http and meets the contract | cases::the_elasticsearch_kind_keeps_the_contract; the list of kinds is the program's |
+| an elasticsearch entry is validated into a target, and every mistake is an inventory error that names the field | service_answers (recorded calls) (validate); 3 calls about the address wait |
+| every fixed refusal is refused under rules that do not name it, with its own text | service_answers (recorded calls), random |
+| a double slash, an encoded slash or a slash at the end never reaches an OpenSearch admin path | service_answers (recorded calls), random |
+| an OpenSearch admin path opens only under a rule that names its segments, as its neighbours do | service_answers (recorded calls), random |
+| a wrapper query and a search template hold a whole search as text that the scan of the body cannot read, and open only under a rule that names them | service_answers (recorded calls), random |
+| a body sent in the query as source is refused, and so is a method override in the query | service_answers (recorded calls), random |
+| what is near a fixed refusal but is not one is decided by the rules | service_answers (recorded calls), random |
+| decide: one allowed read for each rule of the example, a body that needs +body, and a body that is never reviewed | service_answers (recorded calls), random |
+| the session pieces: opening line, secrets, open, record, messages and the agent notes | service_answers (recorded calls); the address waits; open: cases |
+| the agent notes say how a rule is written, that the query is not matched and what is refused | service_answers (recorded calls) |
+| tools/list names the tool only when the inventory holds an elasticsearch target | the program's parts (start, commands, agent), not this crate |
+| ksproxy check elasticsearch runs the fixed refusals before the rules | service_answers (recorded calls) (decide, checkInput); the command is the program's |
+| a session: every fixed refusal stays away from the service, every audit once, both auth forms on the wire, no secret anywhere | waits: perform and doctor |
+| a key that could split a header skips the target at open | cases::open_refuses_a_secret_that_cannot_be_sent_and_keeps_the_target_else; service_answers (recorded calls) |
+
+## test/rabbitmq-kind.test.js
+
+| Case | Covered by |
+| --- | --- |
+| rabbitmq is a brokered kind after elasticsearch and meets the contract | cases::the_rabbitmq_kind_keeps_the_contract; the list of kinds is the program's |
+| a rabbitmq entry is validated into a target, and every mistake is an inventory error that names the field | service_answers (recorded calls) (validate); 3 calls about the address wait |
+| every fixed refusal is refused under rules that do not name it, with its own text | service_answers (recorded calls), random |
+| what is near a fixed refusal but is not one is decided by the rules | service_answers (recorded calls), random |
+| decide: one allowed read for each rule of the example, and the rest is refused | service_answers (recorded calls), random |
+| the session pieces and the agent notes | service_answers (recorded calls); the address waits |
+| ksproxy check rabbitmq runs the fixed refusals before the rules | service_answers (recorded calls) (decide, checkInput); the command is the program's |
+| a session: every fixed refusal stays away from the service, basic auth and none on the wire, no secret anywhere | waits: perform and doctor |
+| a user name with a colon skips the target at open | service_answers (recorded calls) (valueProblem through open) |
+
+## test/rabbitmq-vhost.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the fixed refusals of rabbitmq see through a %2F segment, and are not set off by one | service_answers (recorded calls) (fixedRefusals), random |
+| decide with the rule GET /api/queues/%2F/* allows the default virtual host and nothing else | service_answers (recorded calls), random |
+| a rabbitmq rule may name %2F; an http or elasticsearch rule that names it is an inventory error, as is any rule they cannot match | http_answers, service_answers (validate) |
+| elasticsearch and http refuse a %2F segment in the reader, as before | http_answers, service_answers, random |
+| the agent notes of rabbitmq say how the default virtual host is written, and elasticsearch says nothing of it | service_answers (recorded calls) (agentSection) |
+| ksproxy check rabbitmq allows the default virtual host by its rule and keeps the fixed refusals | service_answers (recorded calls) (decide); the command is the program's |
+| a session reads the default virtual host, the fixed refusals never reach the service, and the reviewer sees /%2F | waits: perform and doctor |

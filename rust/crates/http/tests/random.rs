@@ -13,7 +13,9 @@ use common::{object, trace_first};
 use ksp_base::allowlist::marked;
 use ksp_base::traits::Kind;
 use ksp_base::{Env, Object, answers, js};
+use ksp_http::elasticsearch::ELASTICSEARCH;
 use ksp_http::http::Http;
+use ksp_http::rabbitmq::RABBITMQ;
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
 
@@ -102,4 +104,14 @@ fn check(kind: &dyn Kind, name: &str) {
 #[test]
 fn http_decides_as_node() {
     check(&Http, "http");
+}
+
+#[test]
+fn elasticsearch_decides_as_node() {
+    check(&ELASTICSEARCH, "elasticsearch");
+}
+
+#[test]
+fn rabbitmq_decides_as_node() {
+    check(&RABBITMQ, "rabbitmq");
 }

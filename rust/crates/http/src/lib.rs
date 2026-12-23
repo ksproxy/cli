@@ -2,5 +2,8 @@
 
 mod address;
 pub mod block;
+pub mod elasticsearch;
 pub mod http;
 mod pattern;
+pub mod rabbitmq;
+pub mod service;
