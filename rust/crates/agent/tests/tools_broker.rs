@@ -568,3 +568,54 @@ async fn a_plain_user_name_of_credentials_is_not_hidden() {
         "exit code: 0\n--- stdout ---\nalice-admin [hidden]"
     );
 }
+
+// The look at the cut is stopped, by holding the lock of its channel, and the count is read while it waits: the call
+// is counted already. A reconnect that cuts after this moment waits for it; one that cut before is seen by the look.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_is_counted_before_the_look_at_the_cut() {
+    let mut call = Call::new("count-then-look");
+    call.target["allow"] = json!([]);
+    call.target["review"] = true.into();
+    let counted = Arc::new(AtomicUsize::new(usize::MAX));
+    let (running, cut, seen) = (call.running.clone(), call.cut.clone(), counted.clone());
+    // The reviewer's answer is what comes before the look: from there the lock is held for a while.
+    let review: Box<Review> = Box::new(move |_| {
+        let (running, cut, seen) = (running.clone(), cut.clone(), seen.clone());
+        let (held, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            cut.send_modify(|_| {
+                held.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(300));
+                seen.store(running.count(), Ordering::SeqCst);
+            });
+        });
+        wait.recv().unwrap();
+        Box::pin(async { approved() })
+    });
+    let target = call.target.as_object().unwrap().clone();
+    let open = Arc::new(OpenTarget {
+        target: target.clone(),
+        secrets: Env::default(),
+        opened: Arc::new(Opened {
+            target,
+            extras: call.extras.as_object().unwrap().clone(),
+            ..Opened::default()
+        }),
+        running: Some(call.running.clone()),
+        cut: Some(call.cut.subscribe()),
+    });
+    let session = json!({"targets": []});
+    let ctx = BrokerContext {
+        kinds: &call.kinds,
+        session: &session,
+        env: &call.world.env,
+        signal: call.stop.subscribe(),
+        review: &*review,
+        stderr: &|_| {},
+        platform: ksp_base::paths::PLATFORM,
+    };
+    let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 1});
+    let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
+    assert!(!got.is_error, "{}", got.text);
+    assert_eq!(counted.load(Ordering::SeqCst), 1);
+}

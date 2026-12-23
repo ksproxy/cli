@@ -12,6 +12,9 @@ mod contain;
 mod output;
 mod scrub;
 
+pub(crate) use call::UNCARRIED;
+pub(crate) use contain::{contain, contain_future};
+
 pub use brokered::{
     BrokerContext, OpenState, OpenTarget, Review, Running, TunnelControl, answer_call, hold_tunnel, keep_tunnel,
     tunnel_control,

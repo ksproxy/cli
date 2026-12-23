@@ -285,9 +285,9 @@ impl<'a> AllProjects<'a> {
     pub async fn run(&self, route: Route, how: How) -> Answer {
         match route {
             Route::Answer(answer) => answer,
-            Route::List(only) => self
-                .list(only, how)
+            Route::List(only) => tools::contain_future(self.list(only, how))
                 .await
+                .unwrap_or_else(|| Err(tools::UNCARRIED.to_owned()))
                 .unwrap_or_else(|problem| failed(format!("internal error: {problem}"))),
             Route::Call(call) => self.run_call(*call, how).await,
         }

@@ -1,7 +1,7 @@
 //! `callTool` of src/tools.js: `list_targets`, and a call from the side of `ksproxy mcp`. The kinds that are not
 //! brokered run their program here; a brokered call goes to `ksproxy start`.
 
-use super::contain::contain;
+use super::contain::{contain, contain_future};
 use super::output::{self, Ended, Fit, Given};
 use super::{
     CONNECTING_WHY, LIST_TARGETS, ROUTED_TOOL, ReviewRoute, Stderr, js_string, review_route, scrub, session_of,
@@ -285,6 +285,9 @@ pub(super) fn detail_problem(kind: &dyn Kind, detail: Option<&Value>) -> Option<
     }
 }
 
+/// What an internal error says in place of the text of a panic.
+pub(crate) const UNCARRIED: &str = "the call could not be carried out";
+
 const NULL_TARGET: &str = "Cannot read properties of null (reading 'kind')";
 
 fn field<'a>(target: &'a Value, key: &str) -> Option<&'a Value> {
@@ -557,7 +560,10 @@ async fn exec_tool(
     entry.insert("tool".into(), tool.into());
     entry.insert("kind".into(), names.label.into());
     entry.insert("target".into(), audited.into());
-    entry.insert(detail_key.into(), audited_detail(kind, detail.as_ref()));
+    // The call as the log records it is made apart, so that an attempt is logged even when that fails.
+    let recorded = contain(|| audited_detail(kind, detail.as_ref()));
+    let unwritten = recorded.is_none();
+    entry.insert(detail_key.into(), recorded.unwrap_or_default());
     entry.extend(origin_fields(ctx.origin.as_ref()));
     let mut call = CallEntry {
         entry,
@@ -565,6 +571,10 @@ async fn exec_tool(
         stderr: ctx.stderr,
     };
 
+    if unwritten {
+        let text = "invalid arguments: the call could not be written to the log";
+        return Ok(call.refuse(text, "invalid arguments", None));
+    }
     let Some(name) = name.and_then(Value::as_str) else {
         let text = format!("invalid arguments: {name_key} must be a string");
         return Ok(call.refuse(text, "invalid arguments", None));
@@ -798,7 +808,8 @@ async fn call(name: &str, args: &Value, ctx: &CallContext<'_>) -> Result<Answer,
 
 /// One call of a tool: the answer for the agent. It never fails.
 pub async fn call_tool(name: &str, args: &Value, ctx: &CallContext<'_>) -> Answer {
-    call(name, args, ctx)
-        .await
+    // Where a kind of the JavaScript throws, the answer says so and the server goes on.
+    let done = contain_future(call(name, args, ctx)).await;
+    done.unwrap_or_else(|| Err(UNCARRIED.to_owned()))
         .unwrap_or_else(|problem| answer(format!("internal error: {problem}"), true))
 }

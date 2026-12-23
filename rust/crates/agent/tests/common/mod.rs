@@ -19,6 +19,6 @@ pub use world::Scratch;
 mod recorded_kinds;
 pub use recorded_kinds::recorded_kinds;
 mod diff_kinds;
-pub use diff_kinds::{Counted, Learned, diff_kinds, named_kinds, routed_kinds};
+pub use diff_kinds::{BOOM, Counted, Learned, diff_kinds, named_kinds, routed_kinds};
 mod call_world;
 pub use call_world::{Link, World, approved, refused};

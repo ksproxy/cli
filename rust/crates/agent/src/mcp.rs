@@ -15,6 +15,9 @@ use tokio::io::{AsyncRead, AsyncWrite};
 /// The version that `initialize` names.
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+// What an internal error says in place of the text of a panic of a kind.
+const UNLISTED: &str = "the tool list could not be made";
+
 const PROTOCOL_VERSIONS: [&str; 3] = ["2024-11-05", "2025-03-26", "2025-06-18"];
 const LATEST: &str = "2025-06-18";
 
@@ -205,7 +208,7 @@ pub async fn handle_message(message: &Value, backend: &dyn Backend, how: How, li
             }
         }
         "ping" => success(id, json!({})),
-        "tools/list" => match backend.tools() {
+        "tools/list" => match tools::contain(|| backend.tools()).unwrap_or_else(|| Err(UNLISTED.to_owned())) {
             Ok(tools) => success(id, json!({"tools": tools})),
             Err(problem) => internal(id, problem),
         },
@@ -334,7 +337,8 @@ impl<S: ListSource> ListWatch<S> {
             return None;
         }
         self.stamp = Some(stamp);
-        let now = js::stringify(&Value::Array(self.source.tools().ok()?));
+        let listed = tools::contain(|| self.source.tools())?.ok()?;
+        let now = js::stringify(&Value::Array(listed));
         if self.given.as_ref().is_none_or(|given| *given == now) {
             return None;
         }

@@ -4,7 +4,7 @@ use super::call::{
     CallEntry, STOPPED_DURING, allowed_fields, audited_detail, decide_marked, detail_problem, origin_fields,
     output_failed, review_step, stop_of,
 };
-use super::contain::contain;
+use super::contain::{contain, contain_future};
 use super::output::{self, Ended, Fit, Given};
 use super::{CONNECTING_WHY, Stderr, js_string, scrub};
 use ksp_base::broker::{Answer, answer_bytes, call_failed, call_refusal};
@@ -202,7 +202,7 @@ async fn perform_within(run: Run, signal: Stop) -> Outcome {
             opened: &open.opened,
         };
         // The record, not the inventory target, which is only in `opened`.
-        kind.perform(&open.target, &decided, ctx).await
+        contain_future(async { kind.perform(&open.target, &decided, ctx).await }).await
     });
     let limit = async {
         tokio::time::sleep(time_limit).await;
@@ -214,7 +214,7 @@ async fn perform_within(run: Run, signal: Stop) -> Outcome {
         () = stop_of(Some(signal)) => { abort.send_replace(true); Outcome::Stopped }
         () = stop_of(cut) => { abort.send_replace(true); Outcome::Stopped }
         done = &mut work => match done {
-            Ok(Ok(performed)) => Outcome::Done(performed),
+            Ok(Some(Ok(performed))) => Outcome::Done(performed),
             // The error of a kind is never shown, and a panic is one.
             _ => Outcome::Failed,
         },
@@ -222,10 +222,7 @@ async fn perform_within(run: Run, signal: Stop) -> Outcome {
     }
 }
 
-/// One brokered call, as the call server hands it over: `{ kind, name, input, timeoutSeconds, origin? }`. The target
-/// comes from start's own list (`open`, of the key `kind:name`), never from `session.json`. Every refusal is audited
-/// here; an error is a refusal with a fixed text.
-pub async fn answer_call(
+async fn brokered_call(
     request: &Value,
     open: impl FnOnce(&str) -> Option<OpenState>,
     ctx: &BrokerContext<'_>,
@@ -247,7 +244,9 @@ pub async fn answer_call(
     entry.insert("tool".into(), tool.name.into());
     entry.insert("kind".into(), names.label.into());
     entry.insert("target".into(), ksp_base::text::clip(name, 64).into());
-    entry.insert(tool.detail_key.into(), audited_detail(kind, input));
+    let recorded = contain(|| audited_detail(kind, input));
+    let unwritten = recorded.is_none();
+    entry.insert(tool.detail_key.into(), recorded.unwrap_or_default());
     entry.extend(checked_origin(request.get("origin")));
     let mut call = CallEntry {
         entry,
@@ -259,6 +258,9 @@ pub async fn answer_call(
         |call: &mut CallEntry<'_>, why: &str, short: &str| call.refuse(call_refusal(why, whose).text, short, Some(why));
     let failed = |call: &mut CallEntry<'_>| refuse(call, call_failed::FAILED, "call failed");
 
+    if unwritten {
+        return failed(&mut call);
+    }
     let open = match open(&format!("{key}:{name}")) {
         None => return refuse(&mut call, call_failed::NOT_OPEN, "target not open"),
         Some(OpenState::Connecting) => return refuse(&mut call, CONNECTING_WHY, "target reconnecting"),
@@ -423,4 +425,16 @@ pub async fn answer_call(
     contain(answered)
         .flatten()
         .unwrap_or_else(|| output_failed(&ran, seconds))
+}
+/// One brokered call, as the call server hands it over: `{ kind, name, input, timeoutSeconds, origin? }`. The target
+/// comes from start's own list (`open`, of the key `kind:name`), never from `session.json`. Every refusal is audited
+/// here; an error is a refusal with a fixed text.
+pub async fn answer_call(
+    request: &Value,
+    open: impl FnOnce(&str) -> Option<OpenState>,
+    ctx: &BrokerContext<'_>,
+) -> Answer {
+    // What the JavaScript does not catch in `answerCall`, the call server does: it answers so and logs nothing.
+    let done = contain_future(brokered_call(request, open, ctx)).await;
+    done.unwrap_or_else(|| call_refusal(call_failed::FAILED, None))
 }

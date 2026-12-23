@@ -25,6 +25,14 @@ fn list(value: Option<&Value>) -> Vec<String> {
 }
 
 impl Kind for Fake {
+    fn listed(&self) -> bool {
+        boom("listed");
+        true
+    }
+    fn scrub_text(&self, text: String, _targets: &[Object]) -> String {
+        boom("scrub_text");
+        text
+    }
     fn names(&self) -> &'static Names {
         const fn names(key: &'static str, label: &'static str, noun: &'static str) -> Names {
             Names {
@@ -71,21 +79,26 @@ impl Kind for Fake {
         if self.brokered { &SENT } else { &RUN }
     }
     fn audited_detail(&self, call: &Value) -> Option<Value> {
+        boom("audited_detail");
         self.routed.then(|| call.clone())
     }
     fn brokered(&self) -> bool {
         self.brokered
     }
     fn cut_hint(&self) -> Option<&'static str> {
+        boom("cut_hint");
         (!self.brokered).then_some("read less")
     }
     fn words_not_for_review(&self, argv: &[String]) -> Option<String> {
+        boom("words_not_for_review");
         (argv.first().is_some_and(|w| w == "private")).then(|| "the fake words".to_owned())
     }
     fn not_for_review(&self, argv: &[String]) -> Option<String> {
+        boom("not_for_review");
         (argv.first().is_some_and(|w| w == "hidden")).then(|| "the fake kind".to_owned())
     }
     fn scrub_dirs(&self, targets: &[Object]) -> Vec<(String, String)> {
+        boom("scrub_dirs");
         let dirs = targets.iter().flat_map(|t| list(t.get("dirs")));
         assert!(
             !targets.iter().any(|t| t.contains_key("panics_scrub")),
@@ -94,6 +107,7 @@ impl Kind for Fake {
         dirs.map(|dir| (dir, "<d>".to_owned())).collect()
     }
     fn list_fields(&self, target: &Object) -> Object {
+        boom("list_fields");
         let extra = self.brokered.then(|| target.get("extra")).flatten();
         // As mcp: the tools of the record under `tools`.
         let tools = self.routed.then(|| target.get("tools")).flatten();
@@ -104,9 +118,11 @@ impl Kind for Fake {
             .collect()
     }
     fn hidden_forms(&self, target: &Object, _secrets: &Env) -> Vec<String> {
+        boom("hidden_forms");
         list(target.get("forms"))
     }
     fn hidden_now(&self, opened: &Opened) -> Vec<String> {
+        boom("hidden_now");
         if let Some(counted) = opened.held.as_ref().and_then(|h| h.downcast_ref::<Counted>()) {
             counted.1.lock().expect("the lock").push(counted.0.count());
         }
@@ -126,12 +142,15 @@ impl Kind for Fake {
         now
     }
     fn shown_secrets(&self, target: &Object) -> Vec<String> {
+        boom("shown_secrets");
         list(target.get("shown"))
     }
     fn refused_reason(&self, opened: &Opened) -> Option<&'static str> {
+        boom("refused_reason");
         opened.extras.get("refused").map(|_| "the server refused the token")
     }
     fn decide(&self, target: &Object, input: &Value, _env: &Env) -> Decided {
+        boom("decide");
         assert!(!target.contains_key("panics_decide"), "panic-with-S3cr3t in decide");
         let words = match tokenize_ssh_command(&js::to_text(input)) {
             Ok(words) => words,
@@ -151,6 +170,7 @@ impl Kind for Fake {
         }
     }
     fn command(&self, target: &Object, _decided: &Decided, ctx: &CommandCtx<'_>) -> Result<Spawn, String> {
+        boom("command");
         if target.contains_key("nocommand") {
             return Err("no command for this target".to_owned());
         }
@@ -183,6 +203,7 @@ impl Kind for Fake {
         })
     }
     fn state<'a>(&'a self, target: &'a Object, _env: &'a Env) -> Boxed<'a, String> {
+        boom("state");
         let state = if target.get("gone") == Some(&Value::Bool(true)) {
             "down"
         } else {
@@ -202,6 +223,7 @@ impl Kind for Fake {
         _decided: &'a Decided,
         ctx: CallCtx<'a>,
     ) -> Boxed<'a, Result<Performed, String>> {
+        boom("perform");
         let extras = &ctx.opened.extras;
         let wait = extras.get("wait").and_then(Value::as_u64);
         let stubborn = extras.contains_key("stubborn");
@@ -256,6 +278,7 @@ impl Kind for Fake {
         })
     }
     fn definition(&self) -> Value {
+        boom("definition");
         serde_json::json!({"name": self.tool().name,
             "inputSchema": {"type": "object", "properties": {"target": {"type": "string"}}}})
     }
@@ -291,6 +314,14 @@ impl Kind for Fake {
     fn back_message(&self) -> &'static str {
         ""
     }
+}
+
+/// The method that panics, for tests/panics.rs; no other test binary sets it.
+pub static BOOM: Mutex<&str> = Mutex::new("");
+
+fn boom(method: &str) {
+    let hit = *BOOM.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == method;
+    assert!(!hit, "panic-with-S3cr3t in {method}");
 }
 
 /// What `perform` of the brokered kind learned during a call (`Opened::held`).

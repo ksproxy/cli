@@ -559,9 +559,9 @@ Line coverage is measured as `INTERFACES.md` says, read per line from `llvm-cov 
 | Case | Covered by |
 | --- | --- |
 | a brokered call: `perform` gets the record (`open.target`), not the inventory target of `opened`; so do the rules, the reviewer, the limits and the hidden forms | `tools_broker`: perform_gets_the_record_and_not_the_inventory_target; `tools_diff`, whose two targets differ |
-| a call is counted as running before the cut of a reconnect is looked at | `tools_broker`: a_call_is_counted_as_running_from_before_it_looks_for_a_reconnect |
+| a call is counted as running before the cut of a reconnect is looked at | `tools_broker`: a_call_is_counted_before_the_look_at_the_cut, a_call_is_counted_as_running_from_before_it_looks_for_a_reconnect |
 | a client that goes during a call with an answer unread ends the server and the call | `mcp_serve`: a_client_that_goes_during_a_call_with_an_answer_unread |
-| a panic of a kind is answered and logged, and its text written nowhere | `panics` |
+| a panic in any method of `Kind` that a call, `list_targets` or `tools/list` reaches ends no server; answer and log line as where Node throws there; its text written nowhere, and later panics are still shown | `panics`; a new method of the trait fails every_method_of_a_kind_has_its_place_in_this_test |
 | a character cut at the end of the input is dropped, as by Node | `mcp_serve`: a_character_cut_at_the_end_of_the_input_is_dropped |
 | one callId for the start and the refusal of a call | `tools_calls`: a_program_ends_with_its_session; `tools_broker`: a_perform_that_fails_or_panics |
 | a stopped or cut-off program did not end on its own: a cut folder is dropped, from both parts | `tools_calls`: a_program_that_was_stopped, a_program_whose_output_was_cut_off |
