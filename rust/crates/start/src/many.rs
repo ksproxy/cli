@@ -272,7 +272,8 @@ struct Checked {
 // Pre-checks 1 and 2 of a list: every inventory loads, then no project has a live session.
 fn check_projects(host: &Host, projects: &[Option<String>], env: &Env, says: &Says) -> Result<Checked, Refused> {
     let label = |project: Option<&str>| says.label(project);
-    let entries = load_projects(host, projects, env, &label)?;
+    // In a list an inventory that does not load is said with no project.
+    let entries = load_projects(host, projects, env, &|_| String::new())?;
     for project in projects {
         if let Some(live) = running_session(project.as_deref(), env) {
             let pid = live.get("pid").map(js::to_text).unwrap_or_default();
@@ -457,8 +458,12 @@ impl Running {
         let mut heard = lock(&self.heard);
         loop {
             match heard.try_recv() {
+                // As the handler of Node, which runs inside the write that the signal comes in: the table ends here.
                 Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => {
                     self.stopping.store(true, Ordering::SeqCst);
+                    if let Some(table) = &self.table {
+                        table.close();
+                    }
                 }
                 Ok(_) | Err(TryRecvError::Lagged(_)) => {}
                 Err(TryRecvError::Empty | TryRecvError::Closed) => break,
@@ -535,6 +540,8 @@ async fn session(
     let _ = err.flush();
     if part.leaving() {
         run.announce(&run.says.err, &left_out_line(&run.says, project.as_deref()));
+        // A signal that came in that line ends the table before the part of this project finishes it.
+        run.stopping();
         if let Some(table) = &table {
             table.release();
         }
@@ -664,7 +671,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         web = Some(SharedPage { send, router });
     }
 
-    let picker = match hooks.picker {
+    let picker = match hooks.picker.or_else(|| host.hooks.picker.clone()) {
         Some(given) => Some(given),
         None => host.input.is_tty().then(|| picker(&host.input, &io, &host.signals)),
     };
@@ -717,6 +724,16 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     let mut signals = JoinSet::new();
     let mut settled = run.settled.subscribe();
     let mut parts = Vec::new();
+    // Before any session is spawned too: a write of one that fails is the error of the stream for all.
+    let (mut broken, to_stop) = (rows.broken(), Arc::downgrade(&run));
+    signals.spawn(async move {
+        if broken.wait_for(|broken| *broken).await.is_ok()
+            && let Some(run) = to_stop.upgrade()
+        {
+            lock(&run.progress).failed = true;
+            run.stop_all(OUTPUT_CLOSED);
+        }
+    });
     for (one, stop) in chosen.into_iter().zip(&run.stops) {
         let project = one.project.clone();
         let label = says.label(project.as_deref());
@@ -739,7 +756,8 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         let ended = {
             let (run, part) = (Arc::downgrade(&run), part.clone());
             Arc::new(move |any_open: bool| {
-                if every && !any_open {
+                // After a stop no project is left out: it did not end on its own.
+                if every && !any_open && !run.upgrade().is_some_and(|run| run.stopping()) {
                     // It stops nobody: it was never ready, and it is left out once it is over.
                     part.leave();
                 } else if let Some(run) = run.upgrade() {
