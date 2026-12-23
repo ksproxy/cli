@@ -160,8 +160,6 @@ impl OwnerTerminal for Terminal {
         work
     }
 
-    fn lend_input(&self, _: Arc<dyn Fn() + Send + Sync>, _: Arc<dyn Fn() + Send + Sync>) {}
-
     fn stop(&self) {}
 
     fn stopped(&self) -> bool {
