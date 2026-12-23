@@ -257,6 +257,15 @@ impl Run {
     }
 }
 
+// What a lookup gave, once a stop that ended its question counts: the terminal of the projects of start_many only
+// sends the signal, and the open that asked looks at the stop right after.
+fn heard<T>(run: &Weak<Run>, got: T) -> T {
+    if let Some(run) = run.upgrade() {
+        run.is_stopping();
+    }
+    got
+}
+
 /// The browser opener of a login: it gets no credential variable.
 pub(super) fn opener(bare: Env) -> Hook {
     Arc::new(move |address: &str| {
@@ -569,10 +578,11 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
     // The saved passwords of the connections that start opens without a target of their own.
     let logins = Logins {
         lookup: Some({
-            let sources = sources.clone();
+            let (sources, run) = (sources.clone(), Arc::downgrade(run));
             Arc::new(move |name: &str, label: &str| {
-                let (sources, name, label) = (sources.clone(), name.to_owned(), label.to_owned());
-                Box::pin(async move { sources.lookup(&name, &label).await }) as Boxed<'static, _>
+                let (sources, run) = (sources.clone(), run.clone());
+                let (name, label) = (name.to_owned(), label.to_owned());
+                Box::pin(async move { heard(&run, sources.lookup(&name, &label).await) }) as Boxed<'static, _>
             })
         }),
         remember: Some(sources.clone()),
@@ -886,10 +896,11 @@ async fn opened(
         }
         let name = name_of(&target).to_owned();
         let lookup: crate::open::Lookup = {
-            let (sources, about) = (sources.clone(), name.clone());
+            let (sources, about, run) = (sources.clone(), name.clone(), Arc::downgrade(run));
             Arc::new(move |wanted: &str| {
-                let (sources, wanted, about) = (sources.clone(), wanted.to_owned(), about.clone());
-                Box::pin(async move { sources.lookup(&wanted, &about).await }) as Boxed<'static, _>
+                let (sources, run) = (sources.clone(), run.clone());
+                let (wanted, about) = (wanted.to_owned(), about.clone());
+                Box::pin(async move { heard(&run, sources.lookup(&wanted, &about).await) }) as Boxed<'static, _>
             })
         };
         let login = run.login_ctx(
