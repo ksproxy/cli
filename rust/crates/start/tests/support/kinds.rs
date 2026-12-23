@@ -73,11 +73,8 @@ exit "$(cat "$d/$which.code" 2>/dev/null || echo 0)"
 
     /// The pid of the run that holds.
     pub fn held(&self) -> Option<i32> {
-        std::fs::read_to_string(format!("{}/pid", self.dir))
-            .ok()?
-            .trim()
-            .parse()
-            .ok()
+        let text = std::fs::read_to_string(format!("{}/pid", self.dir)).ok()?;
+        js::trim(&text).parse().ok()
     }
 }
 
@@ -142,11 +139,7 @@ pub fn logged(world: &World, event: &str) -> Vec<String> {
         .log()
         .iter()
         .filter(|entry| of(entry, "event") == event)
-        .map(|entry| {
-            format!("{} {}", of(entry, "target"), of(entry, "message"))
-                .trim()
-                .to_owned()
-        })
+        .map(|entry| js::trim(&format!("{} {}", of(entry, "target"), of(entry, "message"))).to_owned())
         .collect()
 }
 
@@ -195,9 +188,9 @@ impl Provider {
                             continue;
                         };
                         let length: usize = head
-                            .to_lowercase()
+                            .to_ascii_lowercase()
                             .split_once("content-length:")
-                            .and_then(|(_, rest)| rest.split("\r\n").next()?.trim().parse().ok())
+                            .and_then(|(_, rest)| rest.split("\r\n").next().map(js::trim)?.parse().ok())
                             .unwrap_or(0);
                         if body.len() >= length {
                             break body.to_owned();

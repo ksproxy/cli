@@ -264,7 +264,7 @@ async fn a_session_bounds_each_call_refuses_before_any_run_and_shows_no_secret()
     slow["timeout_seconds"] = 1.into();
     assert_eq!(ask(slow).await.1, "timed out after 1s");
     for (home, cwd) in m.ran("home").iter().zip(m.ran("cwd")) {
-        assert_eq!(home, cwd.trim_end());
+        assert_eq!(home, ksp_base::js::trim_end(&cwd));
         assert!(
             !std::path::Path::new(home).exists(),
             "gone after an error and a timeout too"

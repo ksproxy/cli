@@ -53,9 +53,9 @@ async fn service() -> (String, Arc<Mutex<Seen>>) {
                         continue;
                     };
                     let length: usize = head
-                        .to_lowercase()
+                        .to_ascii_lowercase()
                         .split_once("content-length:")
-                        .and_then(|(_, rest)| rest.split("\r\n").next()?.trim().parse().ok())
+                        .and_then(|(_, rest)| rest.split("\r\n").next().map(js::trim)?.parse().ok())
                         .unwrap_or(0);
                     if body.len() >= length {
                         break (head.to_owned(), body.to_owned());
@@ -66,7 +66,7 @@ async fn service() -> (String, Arc<Mutex<Seen>>) {
                 let (method, path) = (first.next().unwrap_or_default(), first.next().unwrap_or_default());
                 let mut headers = serde_json::Map::new();
                 for (name, value) in lines.filter_map(|line| line.split_once(": ")) {
-                    headers.insert(name.to_lowercase(), value.into());
+                    headers.insert(name.to_ascii_lowercase(), value.into());
                 }
                 let authorization = headers.get("authorization").and_then(Value::as_str).map(str::to_owned);
                 into.lock()
