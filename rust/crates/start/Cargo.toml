@@ -28,3 +28,8 @@ tokio.workspace = true
 flate2.workspace = true
 ksp-base = { workspace = true, features = ["answers"] }
 ksp-kinds.workspace = true
+
+# Its `main` is the askpass helper of the ssh it starts: tests/support/askpass_ssh.rs.
+[[test]]
+name = "kinds_ssh_password"
+harness = false
