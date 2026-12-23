@@ -12,10 +12,10 @@ use crate::traits::{
     Boxed, CommandCtx, Decided, Detail, Kind, Kinds, Master, MasterOpen, Names, OpenCtx, OpenFailed, Opened, PlaceFile,
     RecordCtx, SecretFiles, SessionLink, Spawn, SshConnections, Tool, ValidateCtx,
 };
-use crate::traits::{CallOptions, OwnerTerminal, Reviewed, Stop, Turn, Typed};
+use crate::traits::{CallOptions, OwnerTerminal, Reviewed, Stop, Store, StoreRead, Turn, Typed};
 use crate::{Env, Object};
 use serde_json::{Value, json};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -452,6 +452,37 @@ impl SshConnections for StandInSsh {
     fn check_master<'a>(&'a self, _socket: &'a str, host: &'a str, _env: &'a Env) -> Boxed<'a, bool> {
         self.note(format!("check {host}"));
         Box::pin(async { true })
+    }
+}
+
+/// A store that is kept in memory: every thing was written at the same time, and an item is at
+/// `/private/store/KIND.NAME`.
+#[derive(Default)]
+pub struct StandInStore {
+    items: Mutex<BTreeMap<(String, String), Value>>,
+}
+
+impl Store for StandInStore {
+    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead> {
+        let items = self.items.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = items
+            .get(&(kind.to_owned(), name.to_owned()))
+            .map_or(StoreRead::Missing, |value| StoreRead::Value {
+                value: value.clone(),
+                written: "2026-01-01T00:00:00.000Z".to_owned(),
+            });
+        Box::pin(async { found })
+    }
+
+    fn write<'a>(&'a self, kind: &'a str, name: &'a str, value: &'a Value) -> Boxed<'a, Result<(), String>> {
+        let mut items = self.items.lock().unwrap_or_else(PoisonError::into_inner);
+        items.insert((kind.to_owned(), name.to_owned()), value.clone());
+        Box::pin(async { Ok(()) })
+    }
+
+    fn item_path<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>> {
+        let path = format!("/private/store/{kind}.{name}");
+        Box::pin(async { Ok(path) })
     }
 }
 
@@ -1094,5 +1125,26 @@ mod tests {
         );
         turn.note("not written");
         assert_eq!(terminal.said(), ["one: ", "said", "two: ", "three: ", "outside"]);
+    }
+    #[tokio::test]
+    async fn the_stand_in_store_keeps_what_is_written() {
+        let store: std::sync::Arc<dyn Store> = std::sync::Arc::new(StandInStore::default());
+        assert_eq!(store.read("login", "web1").await, StoreRead::Missing);
+        store
+            .write("login", "web1", &json!({"token": "made-up"}))
+            .await
+            .unwrap();
+        let StoreRead::Value { value, written } = store.read("login", "web1").await else {
+            panic!("nothing kept");
+        };
+        assert_eq!(
+            (value, written.as_str()),
+            (json!({"token": "made-up"}), "2026-01-01T00:00:00.000Z")
+        );
+        assert_eq!(store.read("secret", "web1").await, StoreRead::Missing);
+        assert_eq!(
+            store.item_path("login", "web1").await,
+            Ok("/private/store/login.web1".into())
+        );
     }
 }

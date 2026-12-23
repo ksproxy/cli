@@ -300,6 +300,10 @@ pub struct LoginCtx {
     pub open_browser: Option<Hook>,
     /// At a reconnect: gives the address to `ksproxy reconnect`; false when it could not be sent.
     pub show_address: Option<ShowAddress>,
+    /// The store of the run, where the login keeps its tokens. At a reconnect `start` gives one of its own around it, as
+    /// `storeOfReconnect` of src/start.js: it is told before each use that may unlock the store (so that the command is
+    /// told to wait for the passphrase), and the text of a store with no terminal to ask at says what to do.
+    pub store: Arc<dyn Store>,
 }
 
 /// The context of `open`, in `start`, `reconnect` and `doctor`.

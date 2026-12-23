@@ -88,6 +88,7 @@ A run ends with `kill EPERM` when its program refuses a signal, as one that beca
 
 - `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`.
 - `file:/a.b/%2e%2E/a:/..`: a drive that comes first only after `..` is left by the next `..` in Rust and kept by Node.
+- Host names beyond ASCII are read as Node 26 reads them (the program files of the Node version are built with it). Node 24 differs both ways: it refuses `http://xn--0x7f.1ß/`, which Node 26 and Rust take, and takes `http://1.ل/`, which they refuse.
 - A path that holds all of `x0--`, `x1--` to `x9--` is read by the package `url` alone: `a:/..` then keeps `a:`.
 
 ## The CA bundle of psql and mysql with `extraCaFiles`
