@@ -1155,3 +1155,272 @@ async fn the_health_check_drops_the_result_of_a_probe_of_the_old_entry() {
     control.get().probe_down = false;
     assert_eq!(run.stop().await.0, Ok(0));
 }
+
+// What a stop must leave: every entry opened was closed, no file in the socket folder, and nothing written after the end
+// of the session.
+struct Left {
+    control: Arc<Control>,
+    world: World,
+}
+
+impl Left {
+    fn nothing(&self, err: &str) {
+        let closed = sorted(&self.control.get().closed);
+        let opened = sorted(&self.control.get().opened);
+        assert_eq!(closed, opened, "every entry opened was closed");
+        let sockets: Vec<_> = std::fs::read_dir(self.world.state("s")).expect("the folder").collect();
+        assert!(sockets.is_empty(), "{sockets:?}");
+        assert_eq!(self.world.log().last().expect("entries")["event"], "session_end");
+        assert!(err.lines().last().expect("lines").contains(" CLOSED "), "{err}");
+    }
+
+    // The lines of the terminal and the entries about the target since the stop began.
+    fn after_closing(&self, err: &str, name: &str) -> (Vec<String>, Vec<Value>) {
+        let since = &err[err.find("CLOSING").expect("CLOSING")..];
+        let lines = since
+            .lines()
+            .filter(|l| l.split(' ').any(|w| w == name))
+            .map(str::to_owned)
+            .collect();
+        let log = self.world.log();
+        let at = log
+            .iter()
+            .position(|e| e["event"] == "session_closing")
+            .expect("closing");
+        (
+            lines,
+            log[at..].iter().filter(|e| e["target"] == name).cloned().collect(),
+        )
+    }
+}
+
+// Ctrl-C, and the end of the run, with its folders kept.
+async fn stopped(run: Run) -> (Left, i32, String) {
+    let Run { world, control, term } = run;
+    let (code, _, err) = term.stop().await;
+    (Left { control, world }, code.expect("no error"), err)
+}
+
+fn closed_without_an_answer() -> (Vec<Message>, Asked) {
+    (Vec::new(), Asked::Closed)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "with start: the run has to say that it is stopping (Run::stopping)"]
+async fn a_stop_during_the_open_of_a_reconnect_ends_it_and_leaves_nothing_open() {
+    let run = ready_with(vec![target("a1"), target("a2")], limits).await;
+    run.control.get().slow.insert("a1".into());
+    let pending = run.reconnecting("a1");
+    open_waits(&run, "a1").await;
+    let from = Instant::now();
+    let (left, code, err) = stopped(run).await;
+    assert_eq!(code, 0);
+    assert!(from.elapsed() < Duration::from_secs(4), "{:?}", from.elapsed());
+    assert_eq!(left.control.get().aborted, ["a1"]);
+    assert_eq!(pending.await.expect("no panic"), closed_without_an_answer());
+    assert_eq!(left.control.nonces("a1").len(), 1, "the reconnect opened nothing");
+    // The open that the stop ended counts as late: no line and no entry after CLOSING.
+    assert_eq!(left.after_closing(&err, "a1"), (Vec::new(), Vec::new()));
+    left.nothing(&err);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn at_the_begin_an_open_that_a_stop_ends_is_skipped_stopped() {
+    let (world, env) = world(vec![target("a1"), target("a2")], &[]);
+    let control: Arc<Control> = Arc::default();
+    control.get().slow.insert("a1".into());
+    let run = begin_with(world, env, control, None, |_| {});
+    open_waits(&run, "a1").await;
+    let (left, code, err) = stopped(run).await;
+    assert_eq!(code, 0);
+    assert_eq!(left.control.get().aborted, ["a1"]);
+    let skipped = |l: &&str| l.contains(" a1 ") && l.contains("SKIPPED") && l.ends_with(" stopped");
+    assert_eq!(err.lines().filter(skipped).count(), 1, "{err}");
+    let of_a1: Vec<String> = left
+        .world
+        .log()
+        .iter()
+        .filter(|e| e["target"] == "a1")
+        .map(|e| format!("{} {}", js::to_text(&e["event"]), js::to_text(&e["message"])))
+        .collect();
+    assert_eq!(of_a1, ["target_opening a live object", "target_skipped stopped"]);
+    assert!(
+        !left.world.log().iter().any(|e| e["target"] == "a2"),
+        "nothing is opened after the stop"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_during_the_close_of_the_old_entry_waits_for_it_and_nothing_listens_any_more() {
+    let run = ready_with(vec![target("a1"), target("a2")], limits).await;
+    let control = run.control.clone();
+    control.get().faults.insert("slowClose");
+    let pending = run.reconnecting("a1");
+    run.wait("the close of a1 to wait", || control.close.receiver_count() > 0)
+        .await;
+    let socket = run.world.state("s/ctl-sock");
+    let (call_socket, session) = (run.world.state("s/call-sock"), run.world.state("session/session.json"));
+    let other = run.world.state("s/ctl-sock");
+    let Run { world, term, .. } = run;
+    term.signals.send(ksp_start::signals::Signal::Interrupt);
+    term.until("the control socket to go", |_| !exists(&socket)).await;
+    let refused = ask_control(&other, "a2", |_| true).await;
+    assert_eq!(refused, Asked::Refused);
+    assert_eq!(pending.await.expect("no panic"), closed_without_an_answer());
+    // Nothing can be waited on for a step that must not come: give the clean-up a moment, then see that it still waits.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        !term.err.text().contains(" CLOSED "),
+        "start waits for the close of the reconnect"
+    );
+    assert!(
+        !exists(&call_socket),
+        "the call service is closed before the wait for the reconnect"
+    );
+    assert!(exists(&session));
+    control.close.send_modify(|n| *n += 1);
+    let (code, _, err) = term.ended().await;
+    assert_eq!(code, Ok(0));
+    let left = Left { control, world };
+    assert_eq!(
+        left.control.nonces("a1").len(),
+        1,
+        "nothing is opened once the stop began"
+    );
+    assert_eq!(left.after_closing(&err, "a1").1, Vec::<Value>::new());
+    left.nothing(&err);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_during_the_wait_for_a_running_call_ends_the_wait_at_once() {
+    let run = ready_with(vec![target("a1")], |host| {
+        host.limits.call_wait = Duration::from_secs(20)
+    })
+    .await;
+    let call = held_call(&run, "a1").await;
+    let pending = run.reconnecting("a1");
+    run.wait("connecting", || run.record("a1")["state"] == "connecting")
+        .await;
+    let from = Instant::now();
+    let (left, code, err) = stopped(run).await;
+    assert_eq!(code, 0);
+    assert!(from.elapsed() < Duration::from_secs(5), "{:?}", from.elapsed());
+    assert!(call.await.expect("no panic").is_error);
+    assert_eq!(pending.await.expect("no panic"), closed_without_an_answer());
+    assert_eq!(left.control.get().cut_calls, ["a1"]);
+    assert_eq!(left.control.get().events, ["call a1", "close a1"]);
+    assert_eq!(left.control.nonces("a1").len(), 1);
+    left.nothing(&err);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_that_still_ends_well_during_the_stop_is_closed() {
+    let run = ready_with(vec![target("a1")], limits).await;
+    let control = run.control.clone();
+    control.get().faults.insert("deaf");
+    let pending = run.reconnecting("a1");
+    run.wait("the open of a1 to wait", || control.deaf.receiver_count() > 0)
+        .await;
+    let socket = run.world.state("s/ctl-sock");
+    let Run { world, term, .. } = run;
+    term.signals.send(ksp_start::signals::Signal::Interrupt);
+    term.until("the control socket to go", |_| !exists(&socket)).await;
+    control.deaf.send_replace(Some(true));
+    let (code, _, err) = term.ended().await;
+    assert_eq!(code, Ok(0));
+    assert_eq!(pending.await.expect("no panic"), closed_without_an_answer());
+    let left = Left { control, world };
+    assert_eq!(left.control.nonces("a1").len(), 2, "the late open gave an entry");
+    // The one UP of a1 is its row of the table; the late entry has no UP log line.
+    let up: Vec<&str> = err
+        .lines()
+        .filter(|l| l.contains(" a1 ") && l.contains(" UP "))
+        .collect();
+    assert!(up.len() == 1 && up[0].starts_with("agn   UP "), "{err}");
+    left.nothing(&err);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_waits_at_most_its_limit_for_a_reconnect_which_then_writes_nothing() {
+    let run = ready_with(vec![target("a1")], |host| {
+        host.limits.reconnect_stop = Duration::from_millis(300)
+    })
+    .await;
+    let control = run.control.clone();
+    control.get().faults.insert("deaf");
+    let pending = run.reconnecting("a1");
+    run.wait("the open of a1 to wait", || control.deaf.receiver_count() > 0)
+        .await;
+    let from = Instant::now();
+    let Run { world, term, .. } = run;
+    term.signals.send(ksp_start::signals::Signal::Interrupt);
+    let screen = term.err.clone();
+    let (code, _, err) = term.ended().await;
+    assert_eq!(code, Ok(0));
+    let took = from.elapsed();
+    assert!(
+        took >= Duration::from_millis(300) && took < Duration::from_secs(5),
+        "{took:?}"
+    );
+    assert_eq!(pending.await.expect("no panic"), closed_without_an_answer());
+    let audit = world.log();
+    // The open ends, failed, after start returned: its SKIPPED line is written nowhere.
+    control.deaf.send_replace(Some(false));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(screen.text(), err);
+    assert_eq!(world.log(), audit);
+    Left { control, world }.nothing(&err);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_during_the_own_open_of_a_reconnect_fails_it() {
+    let run = ready_with(vec![target("a1"), target("a2")], limits).await;
+    run.control.get().faults.insert("refuse");
+    let said = run.term.err.text().len();
+    assert_eq!(run.reconnect("a1").await, skipped("a1", REFUSED));
+    assert_eq!(run.control.closed_of("a1"), run.control.nonces("a1"));
+    assert_eq!(run.control.nonces("a1").len(), 2);
+    let since = run.term.err.text()[said..].to_owned();
+    assert!(
+        since.ends_with(&format!("{REFUSED}\n")) && since.contains("SKIPPED"),
+        "{since}"
+    );
+    assert!(!since.contains("DOWN"), "{since}");
+    assert!(!run.audit().iter().any(|e| e["event"] == "target_down"));
+    assert_eq!(run.names("targets"), ["web1", "a2"]);
+    assert_eq!(run.ask("a1").await, not_open("a1"));
+    // The refusal of the closed entry stays without effect.
+    let session = run.inode("session.json");
+    let told = run.control.get().told["a1"].clone();
+    told(REFUSED);
+    assert_eq!(run.inode("session.json"), session);
+    assert_eq!(run.reconnect("a1").await, up("a1"));
+    let (left, code, err) = stopped(run).await;
+    assert_eq!(code, 0);
+    left.nothing(&err);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reconnect_whose_command_left_before_the_end_still_completes() {
+    use std::io::Write;
+    let run = ready_with(vec![target("a1")], limits).await;
+    run.control.get().slow.insert("a1".into());
+    let mut connection = std::os::unix::net::UnixStream::connect(run.world.state("s/ctl-sock")).expect("the socket");
+    connection.write_all(b"{\"reconnect\":\"a1\"}\n").expect("written");
+    open_waits(&run, "a1").await;
+    drop(connection);
+    run.control.let_open();
+    run.wait("the record to be up again", || run.record("a1")["state"] == "up")
+        .await;
+    let second = run.control.nonces("a1")[1].clone();
+    run.term
+        .until("the UP line", |term| {
+            term.err
+                .text()
+                .lines()
+                .any(|l| l.contains("  agn ") && l.ends_with("the a1 box, 1 rule"))
+        })
+        .await;
+    assert_eq!(run.ask("a1").await, reached("a1", &second));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
