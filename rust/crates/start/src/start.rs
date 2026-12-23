@@ -471,6 +471,9 @@ pub(crate) async fn start_in(
     if let Some(sources) = run.sources.get() {
         sources.clear();
     }
-    run.cleanup().await;
+    // A panic of a step of the clean-up leaves no session file and no socket behind, and gives 1.
+    if state::caught(Box::pin(run.cleanup())).await.is_err() {
+        return Ok(1);
+    }
     result
 }

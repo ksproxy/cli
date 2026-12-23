@@ -338,8 +338,8 @@ impl Run {
             return;
         }
         // The full screen gives the terminal back first: CLOSING and the rows after it are lines on the screen.
-        if !ended && let Some(screen) = &self.screen {
-            screen.close();
+        if !ended {
+            self.close_screen();
         }
         // A stop ends the table without a summary: every line after it is a log line.
         if !ended && let Some(table) = self.out.table() {
@@ -353,6 +353,13 @@ impl Run {
             self.terminal.stop();
         }
         self.stop.send_replace(true);
+    }
+
+    /// `screen.close()`. A panic of it keeps nothing from the run: the stop and the clean-up go on.
+    pub fn close_screen(&self) {
+        if let Some(screen) = &self.screen {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| screen.close())).ok();
+        }
     }
 
     /// The `ctx.onRefused` of the entry whose refusal this is.
@@ -551,19 +558,15 @@ impl Run {
     }
 }
 
-/// What `work` gives, or the text of the panic that ended it at any step; after that it is not looked at again. What
-/// `work` held is dropped with it.
+/// What `work` gives, or what is said of a panic that ended it at any step; after that it is not looked at again. What
+/// `work` held is dropped with it. **The text of a panic can hold a value: it goes nowhere.**
 pub(super) async fn caught<F: std::future::Future>(work: F) -> Result<F::Output, String> {
     let mut work = std::pin::pin!(work);
     std::future::poll_fn(
         |cx| match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work.as_mut().poll(cx))) {
             Ok(Poll::Ready(done)) => Poll::Ready(Ok(done)),
             Ok(Poll::Pending) => Poll::Pending,
-            Err(panic) => {
-                let text = panic.downcast_ref::<&str>().map(|text| (*text).to_owned());
-                let text = text.or_else(|| panic.downcast_ref::<String>().cloned());
-                Poll::Ready(Err(text.unwrap_or_else(|| "internal error".to_owned())))
-            }
+            Err(_) => Poll::Ready(Err("internal error".to_owned())),
         },
     )
     .await

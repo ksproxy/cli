@@ -1385,7 +1385,6 @@ mod passphrase {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    #[ignore = "a find for rust-start: a Ctrl-C at the passphrase of a start of several projects gives SKIPPED rows"]
     async fn ctrl_c_typed_at_a_question_opens_nothing_more_in_any_project() {
         let made = made(&[("SHOP_VAR_TOKEN", "good-var")]);
         made.project(
