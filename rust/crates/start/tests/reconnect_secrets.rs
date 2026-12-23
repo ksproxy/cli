@@ -411,12 +411,9 @@ async fn a_stop_ends_a_passphrase_question_of_a_reconnect_at_once() {
     // Well within the wait of the stop for the reconnects, which is 20 s here.
     assert!(from.elapsed() < Duration::from_secs(15), "{:?}", from.elapsed());
     let (said, ended) = going.await.expect("the request");
-    // Node sends the command nothing more. Here the answer of the reconnect can still get out before the control socket
-    // is closed, about once in six runs: told to the session of start, which this allows until it is mended.
-    assert_eq!(said.first(), Some(&waited()), "{said:?}");
-    let raced = |more: &Said| matches!(more, Said::Line(line) if line.starts_with("agn a1 SKIPPED "));
-    assert!(said.len() == 1 || (said.len() == 2 && raced(&said[1])), "{said:?}");
-    assert!(matches!(ended, Asked::Closed | Asked::End(false)), "{ended:?}");
+    // The command gets the wait and nothing more: the reconnect that the stop cut reaches no command.
+    assert_eq!(said, [waited()]);
+    assert_eq!(ended, Asked::Closed);
     raw_off(&tty);
     assert!(rows(&err).last().is_some_and(|row| row.contains("CLOSED")), "{err}");
     let sorted = |list: &std::sync::Mutex<Vec<(String, String)>>| {

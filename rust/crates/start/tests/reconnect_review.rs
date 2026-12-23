@@ -388,7 +388,6 @@ async fn the_entry_of_review_is_out_while_a_reconnect_runs_and_after_it_failed()
 
 // The step of the same case in which a kind fails after the review was given back.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "a find for rust-start: a panic of a kind in a reconnect is not caught in start/again.rs"]
 async fn a_step_that_fails_after_the_review_was_given_back_takes_the_entry_out_again() {
     let set = set(json!([reviewed("a1", "r1", true)]), &[("AGN_TWO_VALUE", "good-value")]);
     let run = set.begin(|_| {}).await;
