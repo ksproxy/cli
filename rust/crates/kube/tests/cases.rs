@@ -511,3 +511,49 @@ fn an_empty_manifest_root_is_no_folder() {
     // A file of the folder that the test runs in.
     assert_eq!(at.said("", "Cargo.toml"), "-f: outside manifestRoots");
 }
+
+// test/private-files-protect.test.js: a kubernetes target refuses the private files of a session in --from-file and -f,
+// whatever its fileRoots and manifestRoots.
+#[test]
+fn the_private_files_of_a_session_are_refused_in_from_file_and_f_whatever_the_roots() {
+    let dir = std::env::temp_dir().join(format!("ksp-kube-private-{}", std::process::id()));
+    fs::remove_dir_all(&dir).ok();
+    fs::create_dir_all(dir.join("state/session/private")).unwrap();
+    fs::create_dir_all(dir.join("proj")).unwrap();
+    let base = fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned();
+    let (state, proj) = (format!("{base}/state"), format!("{base}/proj"));
+    let folder = format!("{state}/session/private");
+    let key = format!("{folder}/web1.identityFile");
+    fs::write(&key, "made-up\n").unwrap();
+    fs::write(format!("{proj}/plain.txt"), "a\n").unwrap();
+    std::os::unix::fs::symlink(&key, format!("{proj}/link")).unwrap();
+    std::os::unix::fs::symlink(&folder, format!("{proj}/dirlink")).unwrap();
+    let env = Env::from([
+        ("KSPROXY_STATE_DIR".to_owned(), state.clone()),
+        ("KSPROXY_CONFIG_DIR".to_owned(), format!("{base}/cfg")),
+    ]);
+    let protected = ksp_base::local_folder::session_protected(&[], &env).unwrap();
+    let decide = |target: &Object, words: &[&str]| KubeKind.decide(target, &json!(words), &env).is_allowed();
+    let spellings = [
+        key.clone(),
+        format!("{proj}/link"),
+        format!("{proj}/dirlink/web1.identityFile"),
+    ];
+    for root in [&proj, &base, &state, "/"] {
+        let target = object(
+            json!({"kind": "kubernetes", "name": "k", "kubeconfig": "/k", "proxyPort": 18001,
+            "fileRoots": [root], "manifestRoots": [root], "allow": ["create ...", "apply ..."],
+            "protected": protected}),
+        );
+        for file in &spellings {
+            let from = format!("--from-file={file}");
+            assert!(!decide(&target, &["create", "configmap", "x", &from]), "{root} {from}");
+            assert!(!decide(&target, &["apply", "-f", file]), "{root} -f {file}");
+            let long = format!("--filename={file}");
+            assert!(!decide(&target, &["apply", &long]), "{root} {long}");
+        }
+    }
+    let target = validate(json!({"manifestRoots": [base], "allow": ["apply ..."]})).unwrap();
+    assert!(decide(&target, &["apply", "-f", &format!("{proj}/plain.txt")]));
+    fs::remove_dir_all(&dir).ok();
+}
