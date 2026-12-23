@@ -1,6 +1,7 @@
 use super::*;
 use crate::answers::{self, Thrown};
 use crate::http::request::{RequestOptions, read_request};
+use crate::js;
 use crate::traits::{Boxed, Duplex};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -494,4 +495,37 @@ fn a_base_url_is_validated_as_node_does() {
             .map(Value::from)
             .map_err(|error| error.0.into())
     });
+}
+
+#[tokio::test]
+async fn an_https_target_whose_certificate_is_not_trusted_gets_no_request_and_the_reason_is_said() {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    let all = js::parse(include_str!("../../../tests/data/tls-cases.json")).unwrap();
+    let part = |part: &str| all["certificates"]["own-leaf"][part].as_str().unwrap().to_owned();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_slice(part("pem").as_bytes()).unwrap()],
+            PrivateKeyDer::from_pem_slice(part("key").as_bytes()).unwrap(),
+        )
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut to = options(0);
+    to.base = format!("https://127.0.0.1:{}/", listener.local_addr().unwrap().port());
+    let serve = async {
+        let (socket, _) = listener.accept().await.unwrap();
+        let tls = tokio_rustls::TlsAcceptor::from(Arc::new(config)).accept(socket).await;
+        assert!(tls.is_err(), "the client ended the handshake");
+    };
+    let (sent, ()) = tokio::join!(run(&to, get()), serve);
+    assert_eq!(answer(&sent), NO_REPLY);
+    assert!(
+        sent.reason
+            .unwrap()
+            .starts_with("the server's certificate is not trusted")
+    );
 }

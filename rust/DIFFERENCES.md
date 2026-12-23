@@ -86,3 +86,18 @@ Where `decide` of a kind throws, as on a session file that was edited, Node give
 ## A program that became another user, after its run
 
 A run ends with `kill EPERM` when its program refuses a signal, as one that became another user does (`sudo`). Where another process of its group took the signal, the program has 1 s after a kill to end with its own code, and `kill EPERM` comes only then; Node waits for such a program without end, but for the output limit: there it signals again at the next output, and gives `kill EPERM` then if the group has no other member left. Rust then closes what it read from the program, so one that still writes ends at its next write (a broken pipe); Node keeps reading it while ksproxy runs. Example: `sudo tail -f log` ends with the next line of the log in Rust, and stays in Node.
+
+## TLS connections of the engines (http, redis)
+
+The TLS library is rustls, with checks beside it for what Node asks and it does not. Rust refuses these, which Node takes:
+
+- A certificate that names the host only in its common name (CN), and one of version 1.
+- A part of a label as wildcard, such as `w*.example.com` for `web1.example.com`.
+- An RSA key of fewer than 2048 bits.
+- A certificate that says it is a CA and is shown as the server's own, under another CA.
+- TLS 1.2 with only CBC ciphers, RSA key exchange or DHE; key exchange with P-521, X448 or ffdhe only; a certificate with an RSA-PSS or Ed448 key, or signed with SHA-224 or RSA-PSS (rust/trials/lock/RESULT.md on the branch rust-lock).
+- Six CAs that Node trusts are not in the built-in list: DigiCert Trusted Root G4, QuoVadis Root CA 1 G3 and 3 G3, Buypass Class 2 and Class 3, Certigna Root CA. `extraCaFiles` helps.
+- `NODE_TLS_REJECT_UNAUTHORIZED=0` turns no check off, and `NODE_OPTIONS` such as `--tls-min-v1.0` change nothing.
+
+A server that offers only old ciphers gives a handshake failure with no code, where Node connects.
+

@@ -222,7 +222,7 @@ async fn connect(url: &Url, tunnel: Option<&dyn Tunnel>) -> Result<Box<dyn Duple
         }
     };
     if url.scheme() == "https" {
-        return tls::connect(stream, host).await.map_err(|e| io_failure(&e));
+        return tls::connect_http(stream, host).await.map_err(|e| io_failure(&e));
     }
     Ok(stream)
 }
