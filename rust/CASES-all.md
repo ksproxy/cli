@@ -350,7 +350,7 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | web-page-pretty | 18 | - | left out: the JavaScript of the page goes into the program unchanged |
 | web-page-process | 10 | web |  |
 | web-page-rules | 8 | - | left out: the JavaScript of the page goes into the program unchanged |
-| web-page-run | 41 | - | left out: the JavaScript of the page goes into the program unchanged |
+| web-page-run | 41 | web |  |
 | web-page-safety | 18 | ksproxy, web |  |
 | web-page-store | 21 | - | left out: the JavaScript of the page goes into the program unchanged |
 | web-page-test-parts | 11 | - | left out: the JavaScript of the page goes into the program unchanged |
