@@ -621,6 +621,8 @@ struct Closing {
     on: Mutex<Option<&'static str>>,
     // Sends the signal when a line with this text is written.
     signals_on: Mutex<Option<(&'static str, ProcessSignals, Signal)>>,
+    // Makes this file when a line with this text is written.
+    makes_on: Mutex<Option<(&'static str, String)>>,
 }
 
 impl Stream for Closing {
@@ -632,6 +634,11 @@ impl Stream for Closing {
             return Err(std::io::ErrorKind::BrokenPipe.into());
         }
         lock(&self.text).push_str(text);
+        if let Some((on, file)) = &*lock(&self.makes_on)
+            && text.contains(on)
+        {
+            std::fs::write(file, "")?;
+        }
         if let Some((on, signals, signal)) = &*lock(&self.signals_on)
             && text.contains(on)
         {
@@ -1651,18 +1658,22 @@ async fn doctor_never_logs_in_through_a_browser() {
 async fn doctor_ends_only_once_the_connection_of_a_first_server_is_closed() {
     let mut w = Bench::with(&[]);
     let wait = w.at("exit-wait");
-    w.put("exit-wait", "");
     w.world.env.insert("KSPROXY_FAKE_EXITWAIT".into(), wait.clone());
     // A port forward through a new server: no target holds its connection.
     w.project(
         "shop",
         json!({"portforwards": {"ssh": [{"name": "db", "host": "bastion1.example.com", "to": "db1.example.com:5432", "localPort": 15432}]}}),
     );
-    let run = Running::new(&w, &["--project", "shop"]);
+    // Every close from the OK line of the port forward on waits.
+    let out = Arc::new(Closing::default());
+    *lock(&out.makes_on) = Some(("connected", wait.clone()));
+    let run = Running::on(&w, &["--project", "shop"], out);
     until("the close", || {
-        w.ssh_calls()
-            .iter()
-            .any(|words| words.iter().any(|word| word == "exit"))
+        std::path::Path::new(&wait).exists()
+            && w.ssh_calls()
+                .iter()
+                .rev()
+                .any(|words| words.iter().any(|word| word == "exit"))
     })
     .await;
     tokio::time::sleep(Duration::from_millis(300)).await;
