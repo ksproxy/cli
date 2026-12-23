@@ -62,6 +62,11 @@ impl Input {
         is_tty(self.0.fd)
     }
 
+    /// Raw mode of the terminal of the input, which the guard takes back.
+    pub(crate) fn raw(&self) -> io::Result<Box<dyn Any + Send>> {
+        Ok(Box::new(RawMode::enter(self.0.fd)?))
+    }
+
     /// The console of this input, for `Terminal::with`; its prompts go to `io.stderr`.
     pub fn console(&self, io: &Io, interrupt: Interrupt) -> Arc<dyn Console> {
         Arc::new(OfInput {
@@ -276,7 +281,7 @@ impl Console for OfInput {
     }
 
     fn raw(&self) -> io::Result<Box<dyn Any + Send>> {
-        Ok(Box::new(RawMode::enter(self.input.0.fd)?))
+        self.input.raw()
     }
 
     fn keys(&self) -> io::Result<Box<dyn Keys>> {
