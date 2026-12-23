@@ -17,6 +17,8 @@ import {
 const BIN = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const SSH_ENV_LOG_KEY = ['KSPROXY', 'FAKE', 'SSH', 'ENV', 'LOG'].join('_');
 const REVIEW_VAR = 'SHOP_REVIEW_KEY';
+// A credential of the project ops, which no list here names.
+const OTHER_VAR = 'OPS_REVIEW_KEY';
 
 const children = new Set();
 after(() => {
@@ -44,6 +46,9 @@ async function world() {
   // A reviewer that no target uses: its key variable is a credential of the inventory.
   inventory.reviewers = { r1: { baseUrl: 'https://review.example.com/v1', model: 'test-model', keyEnv: REVIEW_VAR } };
   fs.writeFileSync(file, JSON.stringify(inventory));
+  const projects = path.join(w.env.KSPROXY_CONFIG_DIR, 'projects');
+  fs.mkdirSync(projects, { mode: 0o700 });
+  fs.writeFileSync(path.join(projects, 'ops.json'), JSON.stringify({ reviewers: { r1: { ...inventory.reviewers.r1, keyEnv: OTHER_VAR } } }));
   delete w.env.KSPROXY_PROJECT;
   w.env.NO_COLOR = '1';
   [w.port] = await freePorts(1);
@@ -157,14 +162,16 @@ test('two of three targets: start ends and begins again while expose stays, a ru
   const envLog = path.join(w.base, 'ssh-env.log');
   let session = await startOf(w);
   // The variables of expose alone: what its own ssh sees, and a credential that no call of the network may get.
-  const served = await exposeOf(w, 'default/local/work,default/ssh/web1', { [SSH_ENV_LOG_KEY]: envLog, [REVIEW_VAR]: 'a-made-up-review-key' });
+  const served = await exposeOf(w, 'default/local/work,default/ssh/web1', {
+    [SSH_ENV_LOG_KEY]: envLog, [REVIEW_VAR]: 'a-made-up-review-key', [OTHER_VAR]: 'another-made-up-key',
+  });
   const network = { ask: (method, params) => ask(w, method, params) };
   const local = agent(w);
   const [both, all] = await Promise.all([listed(network), listed(local)]);
   assert.deepEqual(both, ['web1', 'work']);
   assert.deepEqual(all, ['web1', 'work', 'notes']);
   const seen = fs.readFileSync(envLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line).env);
-  assert.ok(seen.length > 0 && seen.every((env) => env[SSH_ENV_LOG_KEY] === envLog && !Object.hasOwn(env, REVIEW_VAR)));
+  assert.ok(seen.length > 0 && seen.every((env) => env[SSH_ENV_LOG_KEY] === envLog && !Object.hasOwn(env, REVIEW_VAR) && !Object.hasOwn(env, OTHER_VAR)));
 
   // The call runs a program in expose; the end of start ends it, long before its ten seconds.
   const from = Date.now();

@@ -631,7 +631,7 @@ DENIED: not on the allowlist for this target. Allowed: cat *; ls .... It was not
 ### check local bad ls
 code: 1
 --- stdout
-DENIED: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)
+DENIED: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)
 --- stderr
 
 ### check local broad ls

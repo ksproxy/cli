@@ -7240,7 +7240,7 @@ flowchart TD
     F4 -->|"no"| F5{"ownDirs, the root state folder, every project included, and the config folder:<br/>one of them, as written or real, inside the real path, or the real path inside one?"}
     F5 -->|"yes"| R4["REFUSE: folder overlaps ksproxy's own files"]
     F5 -->|"no"| F6{"a non-empty string in protectedList, as written or real, inside the real path?"}
-    F6 -->|"yes"| R5["REFUSE: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)"]
+    F6 -->|"yes"| R5["REFUSE: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)"]
     F6 -->|"no"| A1["ALLOW: null"]
     I1["isInside of child and parent"] --> I2{"case insensitive?"}
     I2 -->|"yes"| I3["compare both in lower case"]
