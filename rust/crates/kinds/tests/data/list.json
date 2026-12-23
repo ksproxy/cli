@@ -1,0 +1,1469 @@
+[
+ {
+  "names": {
+   "key": "ssh",
+   "flag": "ssh",
+   "label": "ssh",
+   "word": "ssh",
+   "noun": "ssh server",
+   "countNoun": "server(s)"
+  },
+  "cliName": "ssh",
+  "texts": {
+   "toolBullet": "- `ssh_exec { server, command, timeout_seconds? }` - run one command on an ssh server.",
+   "backMessage": "connection is back",
+   "cutHint": "tail -n 200, head -n 200, grep -m 50 PATTERN, or wc -l first",
+   "closeLimit": "sshCloseMs",
+   "closeMs": 15000
+  },
+  "tool": {
+   "name": "ssh_exec",
+   "nameKey": "server",
+   "detailKey": "command",
+   "detailIsArray": false,
+   "definition": {
+    "name": "ssh_exec",
+    "description": "Run one command on an open ssh server. The command is checked against that server's allowlist.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "server",
+      "command"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "server": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "command": {
+       "type": "string",
+       "description": "Command to run on the server"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "checkExtra",
+   "close",
+   "command",
+   "decide",
+   "doctor",
+   "downMessage",
+   "open",
+   "openingMessage",
+   "passwordWay",
+   "prepare",
+   "reapStale",
+   "record",
+   "ruleWarnings",
+   "secretFiles",
+   "secrets",
+   "sessionFiles",
+   "sshMayAsk",
+   "state",
+   "validate",
+   "wordPlaces",
+   "wordsNotForReview"
+  ],
+  "sample": [
+   {
+    "name": "web1",
+    "host": "web1.example.com",
+    "description": "production web box",
+    "allow": [
+     "systemctl status *",
+     "journalctl -u myapp ...",
+     "df -h"
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "kubernetes",
+   "flag": "kube",
+   "label": "kube",
+   "word": "kube",
+   "noun": "cluster",
+   "countNoun": "cluster(s)"
+  },
+  "cliName": "kube",
+  "texts": {
+   "toolBullet": "- `kubectl { cluster, args, timeout_seconds? }` - run kubectl against a cluster.",
+   "backMessage": "connection is back",
+   "cutHint": "logs --tail=200 or --since=10m, -l to select, -o name",
+   "closeLimit": "kubeCloseMs",
+   "closeMs": 20000
+  },
+  "tool": {
+   "name": "kubectl",
+   "nameKey": "cluster",
+   "detailKey": "args",
+   "detailIsArray": true,
+   "definition": {
+    "name": "kubectl",
+    "description": "Run kubectl against an open Kubernetes cluster. The arguments are checked against that cluster's allowlist.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "cluster",
+      "args"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "cluster": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "args": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "minItems": 1,
+       "description": "kubectl arguments, verb first, one array element per argument, e.g. [\"get\",\"pods\",\"-n\",\"web\"]"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "close",
+   "command",
+   "decide",
+   "doctor",
+   "downMessage",
+   "forCheck",
+   "freeSample",
+   "notForReview",
+   "onCloseTimeout",
+   "open",
+   "openingMessage",
+   "passwordWay",
+   "ports",
+   "prepare",
+   "reapStale",
+   "record",
+   "ruleWarnings",
+   "scrubText",
+   "secretFiles",
+   "secrets",
+   "sessionFiles",
+   "sshMayAsk",
+   "state",
+   "validate",
+   "wordPlaces"
+  ],
+  "sample": [
+   {
+    "name": "lab",
+    "kubeconfig": "~/.kube/lab-agent.yaml",
+    "proxyPort": 8001,
+    "tunnel": {
+     "host": "bastion.example.com",
+     "localPort": 16443,
+     "remote": "127.0.0.1:6443"
+    },
+    "manifestRoots": [
+     "~/projects/lab/manifests"
+    ],
+    "description": "lab cluster",
+    "allow": [
+     "get ...",
+     "describe ...",
+     "logs ...",
+     "rollout status ...",
+     "apply -f *"
+    ]
+   }
+  ],
+  "freeSample": [
+   [
+    [],
+    [
+     {
+      "name": "lab",
+      "kubeconfig": "~/.kube/lab-agent.yaml",
+      "proxyPort": 8001,
+      "tunnel": {
+       "host": "bastion.example.com",
+       "localPort": 16443,
+       "remote": "127.0.0.1:6443"
+      },
+      "manifestRoots": [
+       "~/projects/lab/manifests"
+      ],
+      "description": "lab cluster",
+      "allow": [
+       "get ...",
+       "describe ...",
+       "logs ...",
+       "rollout status ...",
+       "apply -f *"
+      ]
+     }
+    ]
+   ],
+   [
+    [
+     8001,
+     8002
+    ],
+    [
+     {
+      "name": "lab",
+      "kubeconfig": "~/.kube/lab-agent.yaml",
+      "proxyPort": 8003,
+      "tunnel": {
+       "host": "bastion.example.com",
+       "localPort": 16443,
+       "remote": "127.0.0.1:6443"
+      },
+      "manifestRoots": [
+       "~/projects/lab/manifests"
+      ],
+      "description": "lab cluster",
+      "allow": [
+       "get ...",
+       "describe ...",
+       "logs ...",
+       "rollout status ...",
+       "apply -f *"
+      ]
+     }
+    ]
+   ],
+   [
+    [
+     8001,
+     8002,
+     8003,
+     8004,
+     8005
+    ],
+    [
+     {
+      "name": "lab",
+      "kubeconfig": "~/.kube/lab-agent.yaml",
+      "proxyPort": 8006,
+      "tunnel": {
+       "host": "bastion.example.com",
+       "localPort": 16443,
+       "remote": "127.0.0.1:6443"
+      },
+      "manifestRoots": [
+       "~/projects/lab/manifests"
+      ],
+      "description": "lab cluster",
+      "allow": [
+       "get ...",
+       "describe ...",
+       "logs ...",
+       "rollout status ...",
+       "apply -f *"
+      ]
+     }
+    ]
+   ]
+  ],
+  "ports": [
+   8001,
+   16443
+  ],
+  "secretFiles": [
+   "~/.kube/lab-agent.yaml"
+  ]
+ },
+ {
+  "names": {
+   "key": "local",
+   "flag": "local",
+   "label": "loc",
+   "word": "local",
+   "noun": "local target",
+   "countNoun": "folder(s)"
+  },
+  "cliName": "local",
+  "texts": {
+   "toolBullet": "- `local_exec { target, command, timeout_seconds? }` - run one command on this machine in a target's folder.",
+   "backMessage": "folder is back",
+   "cutHint": "tail -n 200, head -n 200, grep -m 50 PATTERN, or wc -l first"
+  },
+  "tool": {
+   "name": "local_exec",
+   "nameKey": "target",
+   "detailKey": "command",
+   "detailIsArray": false,
+   "definition": {
+    "name": "local_exec",
+    "description": "Run one command on this machine in an open local target's folder. The command is checked against that target's allowlist; shell syntax is not accepted.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "command"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "command": {
+       "type": "string",
+       "description": "Command and arguments, separated by spaces"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "command",
+   "count",
+   "decide",
+   "doctor",
+   "downMessage",
+   "forCheck",
+   "open",
+   "openingMessage",
+   "record",
+   "reviewServerCheck",
+   "ruleWarnings",
+   "scrubDirs",
+   "state",
+   "validate",
+   "wordPlaces"
+  ],
+  "sample": [
+   {
+    "name": "infra",
+    "cwd": "~/projects/infra",
+    "description": "terraform repo",
+    "allow": [
+     "git status",
+     "git log --oneline -n * ...",
+     "terraform plan",
+     "ls -l ..."
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "http",
+   "flag": "http",
+   "label": "http",
+   "word": "http",
+   "noun": "http target",
+   "countNoun": "http target(s)"
+  },
+  "cliName": "http",
+  "texts": {
+   "toolBullet": "- `http_request { target, method, path, query?, body?, timeout_seconds? }` - send one HTTP request to an http target.",
+   "backMessage": "the call service is back",
+   "cutHint": "the API's own paging and filters (size, from, filter_path)",
+   "brokered": true
+  },
+  "tool": {
+   "name": "http_request",
+   "nameKey": "target",
+   "detailKey": "request",
+   "detailIsArray": false,
+   "detailShape": "object",
+   "definition": {
+    "name": "http_request",
+    "description": "Send one HTTP request to an http target the user opened. The user fixed the host and the credential; give the method and the path, and optionally a query and a JSON body. Each request is checked against the target's allowlist and logged.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "method",
+      "path"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "method": {
+       "type": "string",
+       "pattern": "^[A-Za-z]{1,20}$",
+       "description": "GET, HEAD, POST, PUT, DELETE or PATCH, or another method that a rule names"
+      },
+      "path": {
+       "type": "string",
+       "description": "The path under the target's base URL, starting with \"/\", without a query or fragment"
+      },
+      "query": {
+       "type": "object",
+       "description": "Query parameters, each a string, a number or true or false",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "body": {
+       "type": [
+        "object",
+        "array"
+       ],
+       "description": "A JSON body, only for a request that a rule ending in +body allows"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [
+   "auditedDetail",
+   "detailText"
+  ],
+  "hooks": [
+   "agentSection",
+   "checkInput",
+   "decide",
+   "doctor",
+   "downMessage",
+   "hiddenForms",
+   "hiddenNow",
+   "open",
+   "openingMessage",
+   "perform",
+   "record",
+   "ruleWarnings",
+   "secrets",
+   "tunnelChecksCertificate",
+   "tunnelTo",
+   "validate",
+   "valueProblem",
+   "wordPlaces"
+  ],
+  "sample": [
+   {
+    "name": "grafana",
+    "baseUrl": "https://grafana.example.com",
+    "auth": {
+     "bearerEnv": "GRAFANA_TOKEN"
+    },
+    "description": "dashboards, read only",
+    "allow": [
+     "GET /api/search",
+     "GET /api/dashboards/uid/*"
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "command",
+   "flag": "command",
+   "label": "cmd",
+   "word": "command",
+   "noun": "command target",
+   "countNoun": "command target(s)"
+  },
+  "cliName": "command",
+  "texts": {
+   "toolBullet": "- `command_exec { target, command, timeout_seconds? }` - run one allowlisted command of a command target.",
+   "backMessage": "the call service is back",
+   "cutHint": "a narrower command or option",
+   "brokered": true
+  },
+  "tool": {
+   "name": "command_exec",
+   "nameKey": "target",
+   "detailKey": "command",
+   "detailIsArray": false,
+   "definition": {
+    "name": "command_exec",
+    "description": "Run one command of a command target the user opened. The user fixed the program and its first arguments; give the words that follow, separated by spaces. Each command is checked against the target's allowlist and logged; shell syntax is not accepted.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "command"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "command": {
+       "type": "string",
+       "description": "The words after the fixed program and arguments, separated by spaces"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "decide",
+   "doctor",
+   "downMessage",
+   "forCheck",
+   "hiddenForms",
+   "open",
+   "openingMessage",
+   "perform",
+   "reapStale",
+   "record",
+   "ruleWarnings",
+   "secrets",
+   "validate",
+   "wordPlaces"
+  ],
+  "sample": [
+   {
+    "name": "disk-report",
+    "program": "/usr/local/bin/report",
+    "args": [
+     "--format",
+     "text"
+    ],
+    "env": {
+     "REPORT_TOKEN": {
+      "fromEnv": "REPORT_TOKEN"
+     }
+    },
+    "description": "disk usage report",
+    "allow": [
+     "usage *",
+     "summary"
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "elasticsearch",
+   "flag": "es",
+   "label": "es",
+   "word": "elasticsearch",
+   "noun": "elasticsearch target",
+   "countNoun": "elasticsearch target(s)"
+  },
+  "cliName": "es",
+  "texts": {
+   "toolBullet": "- `elasticsearch_request { target, method, path, query?, body?, timeout_seconds? }` - send one request to an Elasticsearch target.",
+   "backMessage": "the call service is back",
+   "cutHint": "the API's own paging and filters (size, from, filter_path)",
+   "brokered": true
+  },
+  "tool": {
+   "name": "elasticsearch_request",
+   "nameKey": "target",
+   "detailKey": "request",
+   "detailIsArray": false,
+   "detailShape": "object",
+   "definition": {
+    "name": "elasticsearch_request",
+    "description": "Send one request to an Elasticsearch target the user opened. The user fixed the host and the credential; give the method and the path, and optionally a query and a JSON body. Each request is checked against the target's allowlist and logged.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "method",
+      "path"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "method": {
+       "type": "string",
+       "pattern": "^[A-Za-z]{1,20}$",
+       "description": "GET, HEAD, POST, PUT, DELETE or PATCH, or another method that a rule names"
+      },
+      "path": {
+       "type": "string",
+       "description": "The path under the target's base URL, starting with \"/\", without a query or fragment"
+      },
+      "query": {
+       "type": "object",
+       "description": "Query parameters, each a string, a number or true or false",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "body": {
+       "type": [
+        "object",
+        "array"
+       ],
+       "description": "A JSON body, only for a request that a rule ending in +body allows"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [
+   "auditedDetail",
+   "detailText"
+  ],
+  "hooks": [
+   "agentSection",
+   "checkInput",
+   "decide",
+   "doctor",
+   "downMessage",
+   "hiddenForms",
+   "hiddenNow",
+   "open",
+   "openingMessage",
+   "perform",
+   "record",
+   "ruleWarnings",
+   "secrets",
+   "tunnelChecksCertificate",
+   "tunnelTo",
+   "validate",
+   "valueProblem"
+  ],
+  "sample": [
+   {
+    "name": "es-logs",
+    "url": "https://es.internal.example.com:9200",
+    "userEnv": "ES_USER",
+    "passwordEnv": "ES_PASSWORD",
+    "description": "logs, read only",
+    "allow": [
+     "GET /_cluster/health",
+     "GET /_cat/...",
+     "GET /logs-*/_search",
+     "POST /*/_search +body",
+     "GET /*/_mapping"
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "rabbitmq",
+   "flag": "mq",
+   "label": "mq",
+   "word": "rabbitmq",
+   "noun": "rabbitmq target",
+   "countNoun": "rabbitmq target(s)"
+  },
+  "cliName": "mq",
+  "texts": {
+   "toolBullet": "- `rabbitmq_request { target, method, path, query?, body?, timeout_seconds? }` - send one request to the management API of a RabbitMQ target.",
+   "backMessage": "the call service is back",
+   "cutHint": "the API's own paging and filters (size, from, filter_path)",
+   "brokered": true
+  },
+  "tool": {
+   "name": "rabbitmq_request",
+   "nameKey": "target",
+   "detailKey": "request",
+   "detailIsArray": false,
+   "detailShape": "object",
+   "definition": {
+    "name": "rabbitmq_request",
+    "description": "Send one request to the management HTTP API of a RabbitMQ target the user opened. The user fixed the host and the credential; give the method and the path, and optionally a query and a JSON body. Each request is checked against the target's allowlist and logged.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "method",
+      "path"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "method": {
+       "type": "string",
+       "pattern": "^[A-Za-z]{1,20}$",
+       "description": "GET, HEAD, POST, PUT, DELETE or PATCH, or another method that a rule names"
+      },
+      "path": {
+       "type": "string",
+       "description": "The path under the target's base URL, starting with \"/\", without a query or fragment"
+      },
+      "query": {
+       "type": "object",
+       "description": "Query parameters, each a string, a number or true or false",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "body": {
+       "type": [
+        "object",
+        "array"
+       ],
+       "description": "A JSON body, only for a request that a rule ending in +body allows"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [
+   "auditedDetail",
+   "detailText"
+  ],
+  "hooks": [
+   "agentSection",
+   "checkInput",
+   "decide",
+   "doctor",
+   "downMessage",
+   "hiddenForms",
+   "hiddenNow",
+   "open",
+   "openingMessage",
+   "perform",
+   "record",
+   "ruleWarnings",
+   "secrets",
+   "tunnelChecksCertificate",
+   "tunnelTo",
+   "validate",
+   "valueProblem"
+  ],
+  "sample": [
+   {
+    "name": "mq-prod",
+    "url": "https://mq.internal.example.com:15671",
+    "userEnv": "MQ_USER",
+    "passwordEnv": "MQ_PASSWORD",
+    "description": "management API, read only",
+    "allow": [
+     "GET /api/overview",
+     "GET /api/queues/...",
+     "GET /api/exchanges/...",
+     "GET /api/nodes"
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "redis",
+   "flag": "redis",
+   "label": "rds",
+   "word": "redis",
+   "noun": "redis target",
+   "countNoun": "redis target(s)"
+  },
+  "cliName": "redis",
+  "texts": {
+   "toolBullet": "- `redis_command { target, command, timeout_seconds? }` - run one Redis command on a redis target.",
+   "backMessage": "the call service is back",
+   "cutHint": "SCAN with COUNT, or a narrower key pattern",
+   "brokered": true
+  },
+  "tool": {
+   "name": "redis_command",
+   "nameKey": "target",
+   "detailKey": "command",
+   "detailIsArray": false,
+   "definition": {
+    "name": "redis_command",
+    "description": "Run one Redis command on a redis target the user opened. The user fixed the server and the credential; give the command as plain words, for example \"GET user:42\". Each command is checked against the target's allowlist and logged.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "command"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "command": {
+       "type": "string",
+       "description": "One Redis command as plain words separated by spaces, at most 4096 bytes and 64 words; a quote or a backslash only in a word that a rule names"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "decide",
+   "doctor",
+   "downMessage",
+   "hiddenForms",
+   "open",
+   "openingMessage",
+   "perform",
+   "record",
+   "ruleWarnings",
+   "secrets",
+   "tunnelChecksCertificate",
+   "tunnelTo",
+   "userForms",
+   "validate",
+   "valueProblem"
+  ],
+  "sample": [
+   {
+    "name": "cache",
+    "host": "cache.internal",
+    "port": 6379,
+    "passwordEnv": "REDIS_PASSWORD",
+    "description": "cache, read only",
+    "allow": [
+     "GET *",
+     "TTL *",
+     "HGETALL *",
+     "KEYS user:*",
+     "INFO ..."
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "postgres",
+   "flag": "pg",
+   "label": "pg",
+   "word": "postgres",
+   "noun": "postgres target",
+   "countNoun": "postgres target(s)"
+  },
+  "cliName": "pg",
+  "texts": {
+   "toolBullet": "- `postgres_query { target, query, timeout_seconds? }` - run one allowlisted SQL statement on a PostgreSQL target.",
+   "backMessage": "the call service is back",
+   "cutHint": "fewer columns, a WHERE and a LIMIT, or count(*) first",
+   "brokered": true,
+   "tunnelListener": true
+  },
+  "tool": {
+   "name": "postgres_query",
+   "nameKey": "target",
+   "detailKey": "query",
+   "detailIsArray": false,
+   "definition": {
+    "name": "postgres_query",
+    "description": "Run one SQL statement on a PostgreSQL target the user opened. The statement is checked against the target's allowlist and logged; one statement only, without comments.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "query"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "query": {
+       "type": "string",
+       "description": "One SQL statement"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "decide",
+   "doctor",
+   "downMessage",
+   "hiddenForms",
+   "open",
+   "openingMessage",
+   "perform",
+   "record",
+   "ruleWarnings",
+   "secretFiles",
+   "secrets",
+   "shownSecrets",
+   "tunnelChecksCertificate",
+   "tunnelTo",
+   "validate",
+   "valueProblem",
+   "wordPlaces"
+  ],
+  "sample": [
+   {
+    "name": "shop-db",
+    "host": "db.internal",
+    "port": 5432,
+    "database": "shop",
+    "user": "agent_ro",
+    "passwordEnv": "SHOP_DB_PASSWORD",
+    "description": "shop database, read-only",
+    "allow": [
+     "select \\* from orders where id = *",
+     "select count(\\*) from orders"
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "mysql",
+   "flag": "mysql",
+   "label": "my",
+   "word": "mysql",
+   "noun": "mysql target",
+   "countNoun": "mysql target(s)"
+  },
+  "cliName": "mysql",
+  "texts": {
+   "toolBullet": "- `mysql_query { target, query, timeout_seconds? }` - run one allowlisted SQL statement on a MySQL target.",
+   "backMessage": "the call service is back",
+   "cutHint": "fewer columns, a WHERE and a LIMIT, or count(*) first",
+   "brokered": true,
+   "tunnelListener": true
+  },
+  "tool": {
+   "name": "mysql_query",
+   "nameKey": "target",
+   "detailKey": "query",
+   "detailIsArray": false,
+   "definition": {
+    "name": "mysql_query",
+    "description": "Run one SQL statement on a MySQL target the user opened. The statement is checked against the target's allowlist and logged; one statement only, without comments.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "query"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "query": {
+       "type": "string",
+       "description": "One SQL statement"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "decide",
+   "doctor",
+   "downMessage",
+   "hiddenForms",
+   "open",
+   "openingMessage",
+   "perform",
+   "record",
+   "ruleWarnings",
+   "secretFiles",
+   "secrets",
+   "shownSecrets",
+   "tunnelChecksCertificate",
+   "tunnelProblem",
+   "tunnelTo",
+   "validate",
+   "valueProblem",
+   "wordPlaces"
+  ],
+  "sample": [
+   {
+    "name": "crm-db",
+    "host": "crm-db.internal",
+    "port": 3306,
+    "database": "crm",
+    "user": "agent_ro",
+    "passwordEnv": "CRM_DB_PASSWORD",
+    "client": "mysql",
+    "description": "crm database, read-only",
+    "allow": [
+     "show tables",
+     "describe customers",
+     "select \\* from customers where id = *"
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "sqlite",
+   "label": "sqlt",
+   "word": "sqlite",
+   "noun": "sqlite target",
+   "countNoun": "sqlite target(s)"
+  },
+  "cliName": "sqlite",
+  "texts": {
+   "toolBullet": "- `sqlite_query { target, query, timeout_seconds? }` - run one allowlisted SQL statement on a SQLite target.",
+   "backMessage": "select 1 answers again",
+   "cutHint": "fewer columns, a WHERE and a LIMIT, or count(*) first",
+   "brokered": true,
+   "tunnelRuns": true
+  },
+  "tool": {
+   "name": "sqlite_query",
+   "nameKey": "target",
+   "detailKey": "query",
+   "detailIsArray": false,
+   "definition": {
+    "name": "sqlite_query",
+    "description": "Run one SQL statement on a SQLite database file the user opened. The statement is checked against the target's allowlist and logged; one statement only, without comments.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "query"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "query": {
+       "type": "string",
+       "description": "One SQL statement"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "decide",
+   "doctor",
+   "downMessage",
+   "forCheck",
+   "open",
+   "openingMessage",
+   "perform",
+   "probe",
+   "record",
+   "ruleWarnings",
+   "tunnelProblem",
+   "validate",
+   "wordPlaces"
+  ],
+  "sample": [],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "mongodb",
+   "flag": "mongo",
+   "label": "mgo",
+   "word": "mongodb",
+   "noun": "mongodb target",
+   "countNoun": "mongodb target(s)"
+  },
+  "cliName": "mongo",
+  "texts": {
+   "toolBullet": "- `mongodb_command { target, command, timeout_seconds? }` - run one allowlisted command document on a mongodb target.",
+   "backMessage": "the call service is back",
+   "cutHint": "a filter, a projection and a limit; page with _id greater than the last one",
+   "brokered": true,
+   "tunnelListener": true
+  },
+  "tool": {
+   "name": "mongodb_command",
+   "nameKey": "target",
+   "detailKey": "request",
+   "detailIsArray": false,
+   "detailShape": "object",
+   "definition": {
+    "name": "mongodb_command",
+    "description": "Run one command on a mongodb target the user opened. The user fixed the server, the credential and the database; give one JSON document in MongoDB's command format, the command name first, for example {\"find\": \"orders\", \"filter\": {\"status\": \"open\"}}. Each command is checked against the target's allowlist and logged; results are bounded.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "command"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "command": {
+       "type": "object",
+       "description": "One command document, the command name as its first key, for example {\"count\": \"orders\", \"query\": {\"status\": \"open\"}}"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [
+   "auditedDetail",
+   "detailText"
+  ],
+  "hooks": [
+   "agentSection",
+   "checkInput",
+   "decide",
+   "doctor",
+   "downMessage",
+   "hiddenForms",
+   "open",
+   "openingMessage",
+   "perform",
+   "record",
+   "ruleWarnings",
+   "secrets",
+   "tunnelTo",
+   "validate",
+   "valueProblem"
+  ],
+  "sample": [
+   {
+    "name": "orders-db",
+    "uriEnv": "ORDERS_MONGO_URI",
+    "database": "shop",
+    "description": "orders, read only",
+    "joins": false,
+    "allow": [
+     "find orders",
+     "count *",
+     "aggregate orders",
+     "listCollections"
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "kafka",
+   "flag": "kafka",
+   "label": "kfk",
+   "word": "kafka",
+   "noun": "kafka target",
+   "countNoun": "kafka target(s)"
+  },
+  "cliName": "kafka",
+  "texts": {
+   "toolBullet": "- `kafka_exec { target, command, timeout_seconds? }` - run one allowlisted Kafka client command on a kafka target.",
+   "backMessage": "the call service is back",
+   "cutHint": "a narrower command or option",
+   "brokered": true
+  },
+  "tool": {
+   "name": "kafka_exec",
+   "nameKey": "target",
+   "detailKey": "command",
+   "detailIsArray": false,
+   "definition": {
+    "name": "kafka_exec",
+    "description": "Run one Kafka command-line client command on a kafka target the user opened. The first word picks the client (topics, groups, configs, acls, log-dirs or broker-api-versions, or another that a rule names); the user fixed the server and the client configuration; give the words that follow, separated by spaces. Each command is checked against the target's allowlist and logged; shell syntax is not accepted.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "command"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "command": {
+       "type": "string",
+       "description": "The first word (topics, groups, configs, acls, log-dirs or broker-api-versions, or another that a rule names) and the words after it, separated by spaces"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "decide",
+   "doctor",
+   "downMessage",
+   "forCheck",
+   "hiddenNow",
+   "open",
+   "openingMessage",
+   "perform",
+   "record",
+   "ruleWarnings",
+   "secretFiles",
+   "secrets",
+   "validate"
+  ],
+  "sample": [
+   {
+    "name": "kafka-prod",
+    "bootstrap": "kafka.internal:9093",
+    "clientConfig": "~/secrets/kafka-client.properties",
+    "binDir": "/opt/kafka/bin",
+    "writes": false,
+    "description": "production cluster, read only",
+    "allow": [
+     "topics --list",
+     "topics --describe --topic *",
+     "groups --list",
+     "groups --describe --group *"
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": [
+   "~/secrets/kafka-client.properties"
+  ]
+ },
+ {
+  "names": {
+   "key": "mcp",
+   "label": "mcp",
+   "word": "mcp",
+   "noun": "MCP server",
+   "countNoun": "MCP server(s)"
+  },
+  "cliName": "mcp",
+  "texts": {
+   "toolBullet": "- `TARGET__TOOL` - the allowed tools of each MCP server the user opened, in your tool list under the target name; `mcp_call { target, tool, arguments }` reaches the same tools.",
+   "backMessage": "the MCP server answers again",
+   "cutHint": "the tool's own filter or paging arguments",
+   "closeLimit": "mcpCloseMs",
+   "closeMs": 10000,
+   "brokered": true
+  },
+  "tool": {
+   "name": "mcp_call",
+   "nameKey": "target",
+   "detailKey": "request",
+   "detailIsArray": false,
+   "detailShape": "object",
+   "listed": false,
+   "definition": {
+    "name": "mcp_call",
+    "description": "Call one tool of an MCP server the user opened. Each call is checked against the target's allowlist and logged.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "tool"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "tool": {
+       "type": "string",
+       "description": "The name of the tool on the MCP server"
+      },
+      "arguments": {
+       "type": "object",
+       "description": "The arguments of the tool"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [
+   "auditedDetail",
+   "detailText"
+  ],
+  "hooks": [
+   "agentSection",
+   "checkInput",
+   "close",
+   "count",
+   "decide",
+   "doctor",
+   "downMessage",
+   "hiddenForms",
+   "hiddenNow",
+   "listFields",
+   "open",
+   "openingMessage",
+   "perform",
+   "probe",
+   "record",
+   "refusedReason",
+   "ruleWarnings",
+   "secrets",
+   "sessionFiles",
+   "validate",
+   "valueProblem"
+  ],
+  "sample": [
+   {
+    "name": "jira",
+    "command": [
+     "uvx",
+     "mcp-atlassian@0.24.8"
+    ],
+    "env": {
+     "JIRA_URL": "https://jira.example.com",
+     "JIRA_USERNAME": "someone@example.com",
+     "JIRA_API_TOKEN": {
+      "fromEnv": "JIRA_TOKEN"
+     }
+    },
+    "description": "Jira of jira.example.com",
+    "allow": [
+     "jira_get_issue",
+     "jira_search",
+     {
+      "tool": "jira_add_comment",
+      "arguments": {
+       "issue_key": "regex(SHOP-[0-9]+)"
+      }
+     }
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ }
+]
