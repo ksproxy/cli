@@ -57,6 +57,7 @@ What a session that writes one part needs. It may change only its own crate and 
 - `OpenCtx::ssh` and `OpenCtx::files` are `Arc<dyn ...>` (were borrowed): keep a clone in `held` for `close`, or for a `hide` that lives on.
 - `MasterOpen::hide` is a `traits::Hide` (an `Arc`): `Arc::new(move |text: &str| files.hide(text))` with a clone of `ctx.files`.
 - `login_texts::end_text` and `after_it_got_text` take the exit code as `Option<i32>`; None is written "null", a program that a signal ended.
+- `ksp_kube::routes::Again` has `name: Option<String>`, as `ksp_ssh::shared::Again`: what builds it fills the name of what is opened again (`firstServerLabel(key)` of start.js), else the lines and the login of an ssh route say "a tunnel".
 
 ## Where the shared functions go
 
