@@ -1,0 +1,33 @@
+# The cases of the JavaScript tests of the part mcpkind
+
+`answers` means the recorded answers of the Node version (`src/rules/tests.rs` and the like, by module). `random` is `tests/random.rs`: random targets and calls from raw JSON text, decided by Node (`tests/random/decide.mjs`).
+
+## test/mcp-rules.test.js (rules)
+
+| Case | Covered by |
+| --- | --- |
+| rules: a tool name or an object with tool and arguments; every refusal of the inventory | answers: `the_inventory_checks_answer_as_node` |
+| allow: a regex value with a group that turns on the flag i is refused where validateRule refuses it | answers: `the_inventory_checks_answer_as_node`; the engine takes the group (rust/DIFFERENCES.md) |
+| pinned arguments: names as in rules, values a string, a number or a boolean | answers: `the_inventory_checks_answer_as_node` |
+| readCall: the call is an object of tool and arguments, nothing else | answers: `the_calls_answer_as_node`; `read_call_refuses_what_is_too_deep_or_too_large` |
+| decideCall: every rule form and value form, pinned arguments and prototype keys | answers: `the_calls_answer_as_node`, `the_matching_of_rules_answers_as_node`; random |
+| sortedJson, describeRule, describeRules and regexWarnings | answers: `the_texts_of_rules_answer_as_node`; `sorted_json_is_cut` |
+
+## test/mcp-block.test.js (rules)
+
+| Case | Covered by |
+| --- | --- |
+| checkMcpBlock: the forms of an allow rule, and every refusal of the inventory | answers: `the_inventory_checks_answer_as_node` |
+| decideCall: a block rule wins over a rule that allows the call and over an empty list; the form checks come first | answers: `the_calls_answer_as_node`; random |
+| decideCall: a block rule wins over a pinned argument given another value, judged on the arguments that would be sent | answers: `the_calls_answer_as_node`; random |
+| decideCall: the block list sees the pinned arguments added | answers: `the_calls_answer_as_node`; random |
+| a block rule matches every call that the same rule matches as an allow rule | random; `a_dead_rule_warning_is_only_given_for_a_rule_that_no_call_passes` |
+| which side a block rule takes for each form of an argument | answers: `the_matching_of_rules_answers_as_node`; `a_block_value_is_read_as_a_server_may_read_it` |
+| a slow pattern, a value longer than 1000 characters and a pattern that cannot be tried count as matching | `a_block_rule_that_is_too_long_or_cannot_be_tried_counts_as_matching`; answers |
+| only narrower (a): without block, or with [], every decision is as before | `a_block_list_only_narrows_what_is_allowed` |
+| only narrower (b): with block, a call is refused with the block text or decided as without it | `a_block_list_only_narrows_what_is_allowed` |
+| mcpBlockWarnings: the slow values of block rules, then the allow rules a block rule makes dead, only when sure | answers: `the_texts_of_rules_answer_as_node` |
+| a dead-rule warning is never given for an allow rule that a call can pass | `a_dead_rule_warning_is_only_given_for_a_rule_that_no_call_passes` |
+| blocksTool, exportTools and the kind: a tool that a bare rule blocks is not exported, and the agent is told | answers: `the_matching_of_rules_answers_as_node`; the export and the kind follow |
+| forms a block rule does not see | `forms_a_block_rule_does_not_see` |
+| list_targets gives block for an mcp target only when its list is not empty | waits for the kind (`record`); `list_targets` is of the part agent |
