@@ -96,14 +96,15 @@ impl Node {
     pub fn start(world: &World, script: &str, args: &[&str]) -> Node {
         let node = std::env::var("KSPROXY_NODE").expect("KSPROXY_NODE names a Node");
         let file = format!("{}/tests/node/{script}", env!("CARGO_MANIFEST_DIR"));
-        let mut child = exec::command(&node, &world.env)
+        let mut command = exec::command(&node, &world.env);
+        command
             .arg(file)
             .args(args)
             .current_dir(&world.root)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("Node starts");
+            .stdout(Stdio::piped());
+        // One at a time with the others: a child holds the pipes of its neighbours until it runs its own file.
+        let mut child = ksp_base::started::spawn_alone(|| command.spawn()).expect("Node starts");
         let input = child.stdin.take();
         let output = BufReader::new(child.stdout.take().expect("its output"));
         Node { child, input, output }
