@@ -84,10 +84,10 @@ Whole starts against the stand-in ssh; the part that `Rows` does alone is tested
 | Case | Test |
 | --- | --- |
 | ownerForwards gives the entries with localPort | `owner_forwards_are_the_entries_with_a_local_port_and_their_route` |
-| the selection: --all, the flags, startMany, the picker | with start (`choose_targets`, `routes_of`, of the other half); `without_local_port`: `a_name_without_a_local_port_is_refused_and_an_unknown_one_left` |
-| --portforward names ports of the owner | with start |
-| --portforward refuses a wrong name | `a_name_without_a_local_port_is_refused_and_an_unknown_one_left`; the whole refusal: with start |
-| without a terminal the text names --portforward | with start |
+| the selection: --all, the flags, startMany, the picker | rows_ports `all_takes_the_ports_the_flags_none_and_the_picker_has_a_group_of_them` |
+| --portforward names ports of the owner | rows_ports `named_ports_open_alone_or_beside_the_flags_and_all_takes_every_one` |
+| --portforward refuses a wrong name | `a_name_without_a_local_port_is_refused_and_an_unknown_one_left`; rows_ports `a_wrong_name_is_refused_and_a_start_without_a_terminal_names_the_flag` |
+| without a terminal the text names --portforward | rows_ports `a_wrong_name_is_refused_and_a_start_without_a_terminal_names_the_flag` |
 | listenOwner: at most max, a connect that throws, each end told | `a_port_takes_at_most_max_connections_and_tells_each_end` |
 | portAnswers: a try that met itself is no answer | `ksp_kube::cluster::port_listening` and its tests (ksp-kube) |
 | listenOwner first binds the port for a moment | `a_port_that_another_holds_is_taken_and_no_connection_reaches_it` |
@@ -119,17 +119,17 @@ Whole starts against the stand-in ssh; the part that `Rows` does alone is tested
 
 | Case | Test |
 | --- | --- |
-| --all opens the ports of the owner below the targets, with no word on the open port; the port works without a call; the agent never sees it | with start |
-| a project with only ports of the owner starts; a port that is taken is skipped, and then nothing could be opened | with start |
-| ksproxy start --portforward NAME opens only that port, with no picker and no target; with a kind flag both open | with start |
+| --all opens the ports of the owner below the targets, with no word on the open port; the port works without a call; the agent never sees it | rows_ports `all_opens_the_ports_below_the_targets_and_the_agent_never_sees_them` |
+| a project with only ports of the owner starts; a port that is taken is skipped, and then nothing could be opened | rows_ports `a_project_with_only_ports_starts_and_one_taken_is_skipped` |
+| ksproxy start --portforward NAME opens only that port, with no picker and no target; with a kind flag both open | rows_ports `a_named_port_opens_alone_with_no_target_and_beside_the_flag_of_a_kind` |
 
 ### test/portforward-flag.test.js
 
 | Case | Test |
 | --- | --- |
-| --portforward without a value, with several projects, or on doctor is a usage error before anything is read | with start |
-| --portforward lists are joined, trimmed and checked against the section: a wrong name or one without localPort stops start | with start |
-| the usage names --portforward on the start lines | with start |
+| --portforward without a value, with several projects, or on doctor is a usage error before anything is read | commands |
+| --portforward lists are joined, trimmed and checked against the section: a wrong name or one without localPort stops start | rows_ports `a_wrong_port_name_or_one_without_a_local_port_stops_start_before_a_session`; joining and trimming the flag: commands |
+| the usage names --portforward on the start lines | commands |
 
 ### test/portforwards-start.test.js
 
