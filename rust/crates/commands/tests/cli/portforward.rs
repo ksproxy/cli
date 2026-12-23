@@ -688,3 +688,19 @@ async fn a_stop_ends_a_question_of_the_terminal_too() {
     assert_eq!(done.await.unwrap(), 0);
     assert!(terminal.stopped());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn portforward_ends_only_once_each_shared_connection_is_closed() {
+    let mut w = Bench::new();
+    let wait = w.at("exit-wait");
+    w.put("exit-wait", "");
+    w.world.env.insert("KSPROXY_FAKE_EXITWAIT".into(), wait.clone());
+    let run = w.start(&["orders"]);
+    run.opened().await;
+    run.signals.send(Signal::Interrupt);
+    until("the close", || w.read("ssh.log").contains("|-O|exit|")).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!run.done.is_finished(), "{}", run.err());
+    std::fs::remove_file(&wait).unwrap();
+    assert_eq!(run.end().await.0, 0);
+}

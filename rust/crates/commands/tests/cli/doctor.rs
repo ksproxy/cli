@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ksp_base::stand_ins::{EchoKind, StandInStore};
+use ksp_base::stand_ins::{EchoKind, StandInStore, StandInTerminal};
 use ksp_base::traits::Kinds;
 use ksp_base::{Env, js};
 use ksp_commands::{Host, run_with};
@@ -1573,4 +1573,101 @@ async fn a_line_that_a_target_says_is_a_line_of_doctor_without_its_secrets() {
     assert_eq!(r.code, 0, "{}", r.out);
     assert!(r.out.contains("opening with [hidden]\n"), "{}", r.out);
     assert!(!r.out.contains(VAULT_VALUE), "{}", r.out);
+}
+
+// A server of a browser login, as far as the discovery asks it: 401, the two documents, and 404 for the rest.
+fn login_server() -> u16 {
+    use std::io::{BufRead, BufReader, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in server.incoming().flatten() {
+            let mut lines = BufReader::new(stream.try_clone().unwrap())
+                .lines()
+                .map_while(Result::ok);
+            let first = lines.next().unwrap_or_default();
+            lines.take_while(|line| !line.is_empty()).count();
+            let path = first.split(' ').nth(1).unwrap_or_default();
+            let at = format!("http://127.0.0.1:{port}");
+            let (status, challenge, body) = match path {
+                "/mcp" => (
+                    "401 Unauthorized",
+                    format!("WWW-Authenticate: Bearer resource_metadata=\"{at}/meta\"\r\n"),
+                    json!({}),
+                ),
+                "/meta" => (
+                    "200 OK",
+                    String::new(),
+                    json!({"resource": format!("{at}/mcp"), "authorization_servers": [at]}),
+                ),
+                "/.well-known/oauth-authorization-server" => (
+                    "200 OK",
+                    String::new(),
+                    json!({
+                        "issuer": at,
+                        "authorization_endpoint": format!("{at}/authorize"),
+                        "token_endpoint": format!("{at}/token"),
+                        "registration_endpoint": format!("{at}/register"),
+                        "code_challenge_methods_supported": ["S256"],
+                    }),
+                ),
+                _ => ("404 Not Found", String::new(), json!({})),
+            };
+            let body = ksp_base::js::stringify(&body);
+            let mut stream = stream;
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\n{challenge}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .ok();
+        }
+    });
+    port
+}
+
+// doctor uses a remembered login and never makes a new one: it asks no address of a browser, at a terminal too.
+#[tokio::test(flavor = "multi_thread")]
+async fn doctor_never_logs_in_through_a_browser() {
+    let w = Bench::with(&[]);
+    let url = format!("http://127.0.0.1:{}/mcp", login_server());
+    w.project(
+        "shop",
+        json!({"mcp": [{"name": "jira", "url": url, "login": "oauth", "allow": ["search"]}]}),
+    );
+    let out = Arc::new(Closing::default());
+    let mut made = doctor_host(&w.drill, out.clone(), Arc::default());
+    made.terminal = Some(Arc::new(StandInTerminal::default()));
+    let words = ["doctor", "--project", "shop"].map(str::to_owned).to_vec();
+    assert_eq!(run_with(words, w.env.clone(), made).await, 1);
+    let said = lock(&out.text).clone();
+    let line = "mcp jira FAIL not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs";
+    assert!(brief(&said).contains(&line.to_owned()), "{said}");
+    assert!(!said.contains("open this address"), "{said}");
+}
+
+// No program stays behind: the run ends only once the shared connection of a first server is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn doctor_ends_only_once_the_connection_of_a_first_server_is_closed() {
+    let mut w = Bench::with(&[]);
+    let wait = w.at("exit-wait");
+    w.put("exit-wait", "");
+    w.world.env.insert("KSPROXY_FAKE_EXITWAIT".into(), wait.clone());
+    w.world.env.insert("KSPROXY_FAKE_STREAM".into(), "exit 1".into());
+    w.project(
+        "shop",
+        json!({"targets": {"http": [{"name": "api", "baseUrl": "http://api.example.com/", "allow": ["GET /x"],
+            "tunnel": {"host": "deploy@bastion1.example.com"}}]}}),
+    );
+    let run = Running::new(&w, &["--project", "shop"]);
+    until("the close", || {
+        w.ssh_calls()
+            .iter()
+            .any(|words| words.iter().any(|word| word == "exit"))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!run.done.is_finished(), "{}", run.text());
+    std::fs::remove_file(&wait).unwrap();
+    until("the run to end", || run.done.is_finished()).await;
 }
