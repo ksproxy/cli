@@ -107,6 +107,17 @@ This test has no harness: its `main` is the askpass helper of the ssh that it st
 | the text of the server is cleaned, at start and at a reconnect (the `reconnect` command is elsewhere) | `the_text_of_the_server_in_a_failed_check_is_cleaned_at_the_start_and_at_a_reconnect` |
 | a stop while the check waits | `a_stop_while_the_check_of_init_waits_ends_start_at_once_and_closes_the_connection` |
 
+## tests/kinds_tunnel_run.rs
+
+The made-up runs kind of the JavaScript is sqlite behind a tunnel here.
+
+| JavaScript (tunnel-run-start; doctor and the inventory cases are elsewhere) | Test |
+| --- | --- |
+| opens runs targets, a call runs on the server, Ctrl-C closes | `runs_targets_open_through_their_routes_a_call_runs_on_the_server_and_a_ctrl_c_closes_all` |
+| nothing of the route reaches the agent | `nothing_of_the_route_reaches_the_agent_also_when_the_ssh_of_a_run_fails` |
+| a trial that fails | `a_trial_that_fails_skips_the_target_the_first_server_the_route_the_client` |
+| a dead shared connection | `a_dead_shared_connection_makes_a_runs_target_down_and_a_call_on_it_is_refused` |
+
 ## tests/kinds_local.rs
 
 | JavaScript (local-start) | Test |
