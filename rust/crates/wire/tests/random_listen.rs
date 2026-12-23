@@ -9,6 +9,7 @@ use ksp_wire::token::new_token;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
+use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -69,8 +70,9 @@ fn is_same(text: &str, wanted: &str, got: &str) -> bool {
     got == wanted || after_417() || after_upgrade() || both()
 }
 
-// Sends the pieces as the generator did; None when the connection was reset.
-async fn ask(port: u16, pieces: Vec<Vec<u8>>, wanted: usize) -> Option<Vec<u8>> {
+// Sends the pieces as the generator did. Gives what came, and whether the connection was reset after it: a piece that is
+// sent after the server has closed is answered so.
+async fn ask(port: u16, pieces: Vec<Vec<u8>>, wanted: usize) -> (Vec<u8>, bool) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     stream.set_nodelay(true).unwrap();
     for (i, piece) in pieces.iter().enumerate() {
@@ -85,15 +87,15 @@ async fn ask(port: u16, pieces: Vec<Vec<u8>>, wanted: usize) -> Option<Vec<u8>> 
     // Its side ends once all came that should, or nothing for a while.
     while got.len() < wanted {
         match timeout(Duration::from_millis(1500), stream.read_buf(&mut got)).await {
-            Ok(Ok(0)) => return Some(got),
-            Ok(Err(_)) => return None,
+            Ok(Ok(0)) => return (got, false),
+            Ok(Err(_)) => return (got, true),
             Ok(Ok(_)) => {}
             Err(_) => break,
         }
     }
     stream.shutdown().await.ok();
-    stream.read_to_end(&mut got).await.ok()?;
-    Some(got)
+    let reset = stream.read_to_end(&mut got).await.is_err();
+    (got, reset)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -129,12 +131,17 @@ async fn random_requests_are_answered_as_node_answers_them() {
     let port = listener.bound()[0].rsplit_once(':').unwrap().1.to_owned();
     assert_eq!(port.len(), 5);
     let mut asked = JoinSet::new();
-    let (mut same, mut lost, mut other) = (0, 0, Vec::new());
-    let mut count = |done: Option<(String, String, Option<String>)>| match done {
-        Some((text, wanted, Some(got))) if is_same(&text, &wanted, &got) => same += 1,
-        Some((_, _, None)) => lost += 1,
-        Some(difference) => other.push(difference),
-        None => {}
+    let (mut same, mut resets, mut lost, mut other) = (0, 0, 0, Vec::new());
+    let mut count = |(text, late, wanted, got, reset): (String, bool, String, String, bool)| {
+        resets += usize::from(reset);
+        if is_same(&text, &wanted, &got) {
+            same += 1;
+        } else if reset && late && wanted.starts_with(&got) {
+            // macOS can throw away what was not read yet when the reset comes.
+            lost += 1;
+        } else {
+            other.push((text, wanted, got));
+        }
     };
     let signs = "T".repeat(token.as_str().len());
     for line in common::random_lines("listen") {
@@ -159,6 +166,8 @@ async fn random_requests_are_answered_as_node_answers_them() {
         }
         pieces.retain(|piece| !piece.is_empty());
         let port = port.parse().unwrap();
+        // Pieces that may come after an answer that closes.
+        let late = pieces.len() > 1 && wanted.contains("\r\nConnection: close\r\n");
         // With the dates, which the file leaves out: an answer has one unless it is a status alone.
         let alone = "\r\nConnection: close\r\n\r\n";
         let answers = wanted.split("HTTP/1.1 ").skip(1);
@@ -167,15 +176,15 @@ async fn random_requests_are_answered_as_node_answers_them() {
         });
         let dates = dates.count() * "Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n".len();
         asked.spawn(async move {
-            let got = ask(port, pieces, wanted.len() + dates).await;
-            (text, wanted, got.map(|got| without_dates(&latin1(&got))))
+            let (got, reset) = ask(port, pieces, wanted.len() + dates).await;
+            (text, late, wanted, without_dates(&latin1(&got)), reset)
         });
         if asked.len() >= 100 {
-            count(asked.join_next().await.map(Result::unwrap));
+            count(asked.join_next().await.unwrap().unwrap());
         }
     }
     while let Some(done) = asked.join_next().await {
-        count(Some(done.unwrap()));
+        count(done.unwrap());
     }
     listener.close().await;
     fs::remove_dir_all(dir).unwrap();
@@ -186,13 +195,15 @@ async fn random_requests_are_answered_as_node_answers_them() {
                 .collect::<String>()
                 .replace(token.as_str(), "TOKEN")
         };
-        println!(
-            "--- {:?}\nnode {:?}\nrust {:?}",
-            short(text),
-            short(wanted),
-            short(got.as_deref().unwrap())
-        );
+        println!("--- {:?}\nnode {:?}\nrust {:?}", short(text), short(wanted), short(got));
     }
-    assert!(other.is_empty(), "{} others, {same} equal, {lost} reset", other.len());
-    assert!(same > 10_000 && lost < 100, "{same} equal, {lost} reset");
+    let counts = format!(
+        "{same} equal, {resets} resets, {lost} answers lost, {} others",
+        other.len()
+    );
+    // Past the capture of the test, so that the log of a run on macOS says how many were lost.
+    writeln!(std::io::stderr(), "random_listen: {counts}").unwrap();
+    assert!(other.is_empty(), "{counts}");
+    let most = if cfg!(target_os = "macos") { 1500 } else { 0 };
+    assert!(same > 10_000 && lost <= most, "{counts}");
 }

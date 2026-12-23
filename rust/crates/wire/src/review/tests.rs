@@ -768,7 +768,12 @@ async fn a_request_that_is_broken_too_long_or_too_slow_gets_no_approval() {
     let line = |bytes: usize| "x".repeat(bytes - 1) + "\n";
     assert_eq!(raw(&world.socket, line(16_384).as_bytes()).await, refused);
     assert_eq!(raw(&world.socket, line(16_385).as_bytes()).await, "");
-    assert_eq!(raw(&world.socket, (line(10) + &line(16_384)).as_bytes()).await, "");
+    // On macOS a read gives 8 KiB at most, so the first line, which is no request, is refused before the rest is there.
+    let both = raw(&world.socket, (line(10) + &line(16_384)).as_bytes()).await;
+    assert!(
+        both.is_empty() || (cfg!(target_os = "macos") && both == refused),
+        "{both}"
+    );
     assert_eq!(raw(&world.socket, &vec![0xff; 6_000]).await, "");
     // Slow but never silent: each piece starts the time anew. And what follows the line is not read as a request.
     let mut stream = UnixStream::connect(&world.socket).await.unwrap();
