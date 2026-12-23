@@ -2,7 +2,6 @@
 
 use crate::repeat::{self, Repeats};
 use ksp_base::js::{self, error_code};
-use ksp_base::session::signal_group;
 use ksp_base::started::{self, Noted, Program};
 use ksp_base::{Env, exec, paths};
 use std::io;
@@ -101,7 +100,7 @@ impl Shared {
     fn kill_group(&self, state: &mut State) -> Option<i32> {
         let group = state.pid.filter(|_| !state.gone)?;
         state.killed = true;
-        signal_group(group, libc::SIGKILL).ok()?;
+        self.repeats.map_or(repeat::kill_group as _, |repeats| repeats.first)(group).ok()?;
         self.repeats?;
         state.repeating += 1;
         Some(group)
@@ -173,30 +172,48 @@ struct Watched {
 
 impl Drop for Watched {
     fn drop(&mut self) {
-        let group = self.shared.kill_group(&mut self.shared.state());
-        if let Some((group, repeats)) = group.zip(self.shared.repeats) {
-            // The runtime is going, and with it the ssh that nobody waits for: before that, and here.
-            let shared = self.shared.clone();
-            repeats.here(group, move || shared.repeated());
+        let shared = &self.shared;
+        let group = {
+            let mut state = shared.state();
+            if state.gone {
+                // The usual end: `watch_over` told it.
+                return;
+            }
+            shared.kill_group(&mut state)
+        };
+        // The runtime is going, and with it the ssh that nobody waits for: the repeats come before that, and here. An
+        // earlier signal can still wait for its own, also when this one found nothing: macOS refuses it for a group of
+        // which only the dead ssh is left.
+        if let Some((group, repeats)) = group.zip(shared.repeats) {
+            let shared = shared.clone();
+            repeats.wait(group, move || shared.repeated());
         }
-        // A call that another thread has begun, which ends soon: the ssh is let go right after this, and its number.
-        while self.shared.state().repeating > 0 {
+        loop {
+            if let Some(repeats) = shared.repeats {
+                repeats.here();
+            }
+            let mut state = shared.state();
+            if state.repeating == 0 {
+                // Under the same lock: from now on nothing is sent to the number, which is free after this.
+                state.gone = true;
+                break;
+            }
+            drop(state);
+            // Another thread has begun with it, and ends soon.
             std::thread::sleep(Duration::from_millis(1));
         }
         if let Some(listed) = self.listed.take() {
             listed.forget();
         }
-        let mut state = self.shared.state();
-        if !std::mem::replace(&mut state.gone, true) {
-            // Whoever still reads or writes is told, and never takes what came so far for a whole answer.
-            state.destroyed = true;
-            state.stdin = None;
-            if let Some(writer) = state.writer.take() {
-                writer.wake();
-            }
-            self.shared.gone.send_replace(true);
-            self.shared.settle(&mut state);
+        let mut state = shared.state();
+        // Whoever still reads or writes is told, and never takes what came so far for a whole answer.
+        state.destroyed = true;
+        state.stdin = None;
+        if let Some(writer) = state.writer.take() {
+            writer.wake();
         }
+        shared.gone.send_replace(true);
+        shared.settle(&mut state);
     }
 }
 
@@ -502,7 +519,16 @@ mod tests {
     static MOST: AtomicUsize = AtomicUsize::new(0);
     /// The milliseconds that a call takes, as they are when it begins.
     static TAKES: AtomicUsize = AtomicUsize::new(40);
-    static SLOW: Repeats = Repeats::new(slow);
+    static SLOW: Repeats = Repeats::new(first, slow);
+    /// The first signal answers as on macOS, where a group of which only the dead leader is left refuses it.
+    static REFUSES: AtomicBool = AtomicBool::new(false);
+
+    fn first(leader: i32) -> io::Result<()> {
+        if REFUSES.load(Ordering::SeqCst) && has_ended(leader) {
+            return Err(io::Error::from_raw_os_error(libc::EPERM));
+        }
+        repeat::kill_group(leader)
+    }
 
     fn slow(groups: &[i32]) {
         let takes = Duration::from_millis(TAKES.load(Ordering::SeqCst) as u64);
@@ -755,6 +781,107 @@ mod tests {
         // The thread would take the queue now.
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(calls(), done, "a signal went to a number that is free");
+        assert!(!EARLY.load(Ordering::SeqCst));
+    }
+
+    // A stream that ends by itself leaves the repeats of the others to their thread.
+    #[test]
+    fn a_stream_that_ends_does_no_repeat_of_another() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        runtime.block_on(async {
+            tokio::task::spawn_blocking(move || held.recv().ok());
+            let (one, other) = (sh("exec sleep 60"), sh("exit 0"));
+            let (dropped, handle) = (one.handle(), other.handle());
+            drop(one);
+            assert_eq!(handle.exited().await, None);
+            // The watch over it is over by then.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(calls().len(), 0, "the worker did it");
+            release.send(()).unwrap();
+            dropped.closed().await;
+            assert_eq!(calls().len(), 1);
+        });
+    }
+
+    // A drop in another thread while the end does its repeats: it signals once more, and that repeat waits in the queue
+    // for a thread that never comes.
+    #[test]
+    fn a_stream_that_is_dropped_while_its_runtime_ends_leaves_no_repeat() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let stream = runtime.block_on(async {
+            tokio::task::spawn_blocking(move || held.recv().ok());
+            sh("exec sleep 60")
+        });
+        let (group, runs) = (pid(&stream), runtime.handle().clone());
+        let (ended, end) = std::sync::mpsc::channel();
+        HELD.store(true, Ordering::SeqCst);
+        std::thread::spawn(move || {
+            // It drops its tasks first, and then waits for the one thread of the pool.
+            drop(runtime);
+            ended.send(()).unwrap();
+        });
+        while AT_ONCE.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        {
+            let _runs = runs.enter();
+            drop(stream);
+        }
+        HELD.store(false, Ordering::SeqCst);
+        let limit = Instant::now() + Duration::from_secs(5);
+        while calls().len() < 2 && Instant::now() < limit {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let done = calls();
+        release.send(()).unwrap();
+        end.recv().unwrap();
+        assert_eq!(done, [[group], [group]], "the end waits for a repeat that nobody does");
+        assert_eq!(calls(), done);
+        assert!(!EARLY.load(Ordering::SeqCst));
+    }
+
+    // The same when the streams were dropped before and their ssh are dead: then the end itself has nothing to signal,
+    // but the queue still holds their repeats.
+    #[test]
+    fn a_runtime_that_ends_does_the_repeats_of_a_dead_ssh() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let pids: Vec<i32> = runtime.block_on(async {
+            tokio::task::spawn_blocking(move || held.recv().ok());
+            let streams: Vec<_> = (0..3).map(|_| sh("exec sleep 60")).collect();
+            streams.iter().map(pid).collect()
+        });
+        while !pids.iter().all(|pid| has_ended(*pid)) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        REFUSES.store(true, Ordering::SeqCst);
+        let (ended, end) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            runtime.shutdown_background();
+            ended.send(()).unwrap();
+        });
+        let hangs = end.recv_timeout(Duration::from_secs(5)).is_err();
+        REFUSES.store(false, Ordering::SeqCst);
+        release.send(()).unwrap();
+        assert!(!hangs, "the runtime hangs in its end");
+        assert_eq!(calls(), [pids], "one call, by the end itself");
         assert!(!EARLY.load(Ordering::SeqCst));
     }
 

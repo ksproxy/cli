@@ -618,16 +618,22 @@ async fn at_most_sixteen_connections_are_open() {
     assert_eq!(pids(&fake).len(), 16);
     drop(clients.remove(0));
     until("one less", || service.open() == 15).await;
-    // The place is free only once the ssh of the one that left is gone.
-    for _ in 0..200 {
-        clients.push(client(&listener).soon().await);
-        sleep(Duration::from_millis(50)).await;
-        if service.open() == 16 {
+    // The place is free only once the ssh of the one that left is gone: a client that is refused is tried again, one
+    // that is not is waited for, as the start of its ssh takes its time.
+    let limit = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < limit, "the place was not given back");
+        let mut next = client(&listener).soon().await;
+        let taken = tokio::select! {
+            () = is_closed(&mut next) => false,
+            () = until("sixteen again", || service.open() == 16) => true,
+        };
+        if taken {
+            clients.push(next);
             break;
         }
-        clients.pop();
+        sleep(Duration::from_millis(10)).await;
     }
-    assert_eq!(service.open(), 16);
     drop(clients);
     until("no connection", || service.open() == 0).await;
     drop(hold);
