@@ -169,7 +169,7 @@ pub fn end_group(leader: i32) -> io::Result<()> {
 // lives, EPERM when only a dead leader is left and ESRCH when it is empty; the number of a group is given to no other
 // program while it has a member. Linux misses none, and answers 0 for a dead leader: nothing to repeat there.
 pub fn kill_again(leaders: &[i32]) {
-    if !cfg!(target_os = "macos") {
+    if !cfg!(target_os = "macos") || std::env::var_os("KSP_TRIAL_ONCE").is_some() {
         return;
     }
     let mut left = leaders.to_vec();
