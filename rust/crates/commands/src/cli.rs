@@ -510,6 +510,7 @@ async fn start_command(host: &Host, taken: &Taken, env: &Env) -> Result<i32, Str
             label,
             several,
             serves: expose_all_flags(taken),
+            kinds: host.kinds.clone(),
         }))
     });
     let mut made = StartHost::new(host.kinds.clone(), host.io.clone(), input, signals);

@@ -430,6 +430,8 @@ async fn a_list_gives_the_preview_the_counts_and_the_log_rows_and_ends_at_ctrl_c
         ])
     );
     let exposed = |count: &str| vec![("session_exposed".to_owned(), format!("{count} on 127.0.0.1:{port}"))];
+    // The rows come after the token lines.
+    until("the rows", || !w.exposure("p/staging/").is_empty()).await;
     assert_eq!(w.exposure(""), exposed("2 of 3 targets"));
     assert_eq!(w.exposure("p/staging/"), exposed("all 1 target"));
     let answered = call(
