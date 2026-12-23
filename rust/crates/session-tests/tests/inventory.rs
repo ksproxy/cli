@@ -28,7 +28,7 @@ fn node(world: &World, project: &str) -> Value {
 }
 
 fn run(world: &World, args: &[&str]) {
-    let (said, code) = Node::start(world, "cli.mjs", args).end();
+    let (said, code) = Node::start(world, "plain.mjs", args).end();
     assert_eq!(code, Some(0), "{said}");
 }
 
