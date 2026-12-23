@@ -7,6 +7,7 @@
 mod data;
 pub mod fields;
 mod lines;
+mod lock;
 pub mod page;
 pub mod process;
 mod project_lines;

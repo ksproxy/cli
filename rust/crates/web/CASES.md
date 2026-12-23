@@ -205,3 +205,57 @@ Tests in `src/project_lines_tests.rs`.
 | the web page: a missing secret of each new text, and a variable of env has nothing to set in the store | a_missing_secret_of_each_new_text_and_a_variable_of_env |
 | the JSON view names secret and env sources, and never the path of a file or the args of bash | the_json_view_names_secret_and_env_sources_and_never_a_path_or_a_line_of_bash |
 | the web page lists the files of the tunnels, port forwards and new clusters that come from the store | the_files_of_tunnels_port_forwards_and_new_clusters_that_come_from_the_store |
+
+## test/web-process.test.js
+
+Tests in `src/process_tests.rs`, where a shell script stands for the page, and `src/lock_tests.rs`.
+
+| Test | Rust |
+| --- | --- |
+| the defaults: five seconds, 64 KiB, five names | the_defaults |
+| ready, then the address; the program, its flags and its options | ready_then_the_address_in_a_group_of_its_own_with_the_five_variables_and_the_part (Rust gives the program no flags: the lock is inside it) |
+| a Node that lists --allow-net: it is added | Node only: the lock has no flag; the network is that of the lock |
+| a spawn that throws, or that emits error, gives a failure and no signal | a_program_that_cannot_start_and_one_that_ends_before_its_address |
+| a process that ends before its address | a_program_that_cannot_start_and_one_that_ends_before_its_address |
+| no address within the time: the page is killed | no_address_within_the_time_the_page_is_killed |
+| an abort of the wait: no more waiting, the timer cleared, the page killed, a later abort or a late line changes nothing | a_stop_ends_the_wait_and_so_does_a_dropped_wait |
+| without readyMs the default limit applies | the_defaults |
+| setPriority that throws, and a kill that throws, are no failure | Node only: setpriority and kill cannot throw here |
+| only a well-formed ready line counts; other lines before it are ignored | only_a_well_formed_ready_line_counts_and_later_lines_go_to_the_events |
+| lines after the address go to onLine, until close; a close inside onLine drops the rest | only_a_well_formed_ready_line_counts_and_later_lines_go_to_the_events, send_writes_one_line_and_what_is_too_long_is_dropped_and_nothing_after_the_end |
+| the page ends by itself: onEnd once; after close() no onEnd | only_a_well_formed_ready_line_counts_and_later_lines_go_to_the_events, send_writes_one_line_and_what_is_too_long_is_dropped_and_nothing_after_the_end, a_page_that_ends_is_told_although_another_process_holds_its_output |
+| send writes one JSON line and never waits; what is not JSON or too long is dropped | send_writes_one_line_and_what_is_too_long_is_dropped_and_nothing_after_the_end |
+| more than 64 KiB waiting on standard input: the page is closed | a_page_that_takes_nothing_is_ended_once_64_kib_wait |
+| a code folder that cannot be read, or a permission that fails, gives a failure before any spawn | the_reasons_before_any_process |
+| nodeFlags: the flags this Node lists, --allow-net only when it lists it, whatever its version | Node only: the flags of Node |
+| pageEnv and spawnOptions keep only the five names that are set | answers_as_node (pageEnv), ready_then_the_address_in_a_group_of_its_own_with_the_five_variables_and_the_part |
+| permissionFlags: each folder as DIR/*, the two files alone, --allow-net only when allowed | lock_tests: the_folders_of_the_wish_are_those_of_the_permission_flags_of_node |
+| permissionFlags: a comma or a star in any folder name refuses the page | lock_tests: the_folders_of_the_wish_are_those_of_the_permission_flags_of_node, the_reasons_before_any_process |
+| permissionFlags: the store never lies inside a folder the page reads, nor such a folder in the store | lock_tests: the_folders_of_the_wish_are_those_of_the_permission_flags_of_node |
+| permissionFlags: a linked folder that leads into the store is refused too | lock_tests: a_store_that_would_be_readable_through_a_link_is_refused |
+| lineSplitter: whole lines across chunks; a line longer than the limit is dropped whole | whole_lines_across_chunks_and_a_line_that_is_too_long_is_dropped_whole |
+| parseLine: a plain object or null | a_line_is_a_plain_object_or_none, answers_as_node |
+| lines in the same chunk as the address wait until the promise is resolved, so onLine can use the page | only_a_well_formed_ready_line_counts_and_later_lines_go_to_the_events (the events wait in their channel) |
+| an end right after the address waits for the lines before it; a close right after the await drops both | a_page_that_ends_is_told_although_another_process_holds_its_output |
+| a throw after the spawn: the child is killed, a failure, no rejection | a_stop_ends_the_wait_and_so_does_a_dropped_wait (what ends a start half way is a dropped future) |
+| the timer of the wait is cleared at the address, so start can end at once | Node only: a timer that would keep the process |
+| send after close() writes nothing | send_writes_one_line_and_what_is_too_long_is_dropped_and_nothing_after_the_end |
+| nodeOptions: each flag in double quotes, so that Node reads back every sign of a folder name | Node only: NODE_OPTIONS |
+| inside a program file: the program starts itself without words, the part and the flags of Node in its environment | ready_then_the_address_in_a_group_of_its_own_with_the_five_variables_and_the_part |
+| permissionFlags without a code folder: only the folders of ksproxy | lock_tests: the_folders_of_the_wish_are_those_of_the_permission_flags_of_node |
+
+## test/web-tester-route.test.js
+
+Tests in `src/tester_route_tests.rs`.
+
+| Test | Rust |
+| --- | --- |
+| the limits and the codes | the_limits_and_the_codes |
+| the message of each mode: exact fields, the label of the page made the kind key, the input checked | the_message_of_each_mode |
+| the asker: one test with start at a time, the answer of its id only, then the next in the queue | one_test_with_start_at_a_time_and_then_the_next_in_the_queue |
+| the asker: a full queue and more than five a second are busy; a test with no answer in 2 s times out | a_full_queue_and_more_than_five_a_second_are_busy_and_a_test_without_an_answer_times_out |
+| the asker: a send that throws gives timeout, with the real timers | a_send_that_fails_gives_timeout_with_the_real_clock |
+| POST /api/test: its checks and limits, each with a fixed answer; then ask\'s answer | server step |
+| POST /api/test: a body sent in pieces past the limit is cut after the answer | server step |
+| runPage: a test goes to start on standard output, and start\'s answer, {tested}, goes back to the request | page step |
+| state.testLine: the call of a line of the log, with what it says; null for anything that is not a call | the_call_of_a_line_of_the_log_for_a_line_test |
