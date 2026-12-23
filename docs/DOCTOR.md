@@ -100,7 +100,7 @@ The options of the network are those of [`ksproxy expose`](NETWORK-ACCESS.md) no
 
 ```text
 $ ksproxy doctor --listen 127.0.0.1:7443
-doctor has no --listen any more: run "ksproxy expose --all --listen HOST:PORT" beside ksproxy start
+doctor has no --listen any more: run "ksproxy expose default --listen HOST:PORT" beside ksproxy start
 ```
 
 A name that is not in the inventory:

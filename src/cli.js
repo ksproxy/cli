@@ -232,15 +232,19 @@ const VALUE_FLAG = /^(--extra-ca-file|--log-format)(?:=(.*))?$/;
 const LOG_FORMAT_FLAG = /^--log-format(?:=(.*))?$/;
 const VALUE_NEEDS = { '--extra-ca-file': 'a path', '--log-format': 'a pattern or json' };
 
-// The options that start and doctor had for the listener, each with what to write after ksproxy expose instead.
+// The options that start and doctor had for the listener.
 const LISTENER_FLAG = /^(--listen|--new-token|--tls-cert|--tls-key)(?:=|$)/;
-const TLS_WAY = ' --tls-cert FILE --tls-key FILE';
-const EXPOSE_WAY = {
-  '--listen': '', '--new-token': ' --new-token', '--tls-cert': TLS_WAY, '--tls-key': TLS_WAY,
-};
 
-// Why start or doctor does not take flag, an option of the listener, and what to run for it.
-const movedText = (command, flag) => `${command} has no ${flag} any more: run "ksproxy expose --all --listen HOST:PORT${EXPOSE_WAY[flag]}" beside ${command === 'start' ? 'it' : 'ksproxy start'}`;
+// Why start or doctor does not take the options of the listener in given, in the order of the line, and what to run for
+// them. It names the first, and the line to run has every one, so that who copies it does not go from https to http. It
+// serves the projects that start served and no other: those of taken, as takeProject gave them.
+function movedText(command, given, taken) {
+  const which = taken.allProjects ? '--all' : taken.projects.map((project) => project ?? PROJECT_DEFAULT).join(',');
+  const tls = given.includes('--tls-cert') || given.includes('--tls-key') ? ' --tls-cert FILE --tls-key FILE' : '';
+  const token = given.includes('--new-token') ? ' --new-token' : '';
+  const beside = command === 'start' ? 'it' : 'ksproxy start';
+  return `${command} has no ${given[0]} any more: run "ksproxy expose ${which} --listen HOST:PORT${tls}${token}" beside ${beside}`;
+}
 
 // One value of --extra-ca-file as checkExtraCaFiles of the inventory gives an entry: { written, path }, written the
 // value as given, path absolute and normalised; or { error } when it is neither absolute nor after ~/.
@@ -263,7 +267,8 @@ function setLogFormat(options, value) {
 }
 
 // The arguments of start: options, the object start takes as before. count is the number of projects: a kind flag names
-// targets of one. An option that start had for the listener gives { moved }, the text that says what to run instead.
+// targets of one. An option that start had for the listener gives { moved }, every such option from there on, for
+// movedText.
 // command is start or doctor: doctor takes the same arguments, and a word that does not start with a dash is a target
 // name for it, kept in names; start refuses such a word as before. Only the kinds that have a flag give an option, and
 // --portforward, which names ports of the owner, read as their flags are; doctor checks no port of the owner, so it
@@ -296,8 +301,8 @@ function parseStartArgs(args, count, command = 'start') {
       options.interactive = true;
       continue;
     }
-    const gone = LISTENER_FLAG.exec(arg);
-    if (gone) return { moved: movedText(command, gone[1]) };
+    // Nothing more of the line is read but its other options of the listener.
+    if (LISTENER_FLAG.test(arg)) return { moved: args.slice(i).flatMap((word) => LISTENER_FLAG.exec(word)?.[1] ?? []) };
     const valued = VALUE_FLAG.exec(arg);
     if (valued) {
       const [, flag] = valued;
@@ -741,7 +746,7 @@ export async function main(argv, env = process.env, host = {}) {
     case 'start': {
       const parsed = parseStartArgs(taken.rest, projectCount(taken));
       if (parsed.moved) {
-        ctx.err(parsed.moved);
+        ctx.err(movedText(command, parsed.moved, taken));
         return 1;
       }
       if (parsed.error) return usageError(ctx, parsed.error);
@@ -781,7 +786,7 @@ export async function main(argv, env = process.env, host = {}) {
     case 'doctor': {
       const parsed = parseStartArgs(taken.rest, projectCount(taken), command);
       if (parsed.moved) {
-        ctx.err(parsed.moved);
+        ctx.err(movedText(command, parsed.moved, taken));
         return 1;
       }
       if (parsed.error) return usageError(ctx, parsed.error);
