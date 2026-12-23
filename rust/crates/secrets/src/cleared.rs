@@ -13,6 +13,18 @@ impl Cleared {
     pub fn new(bytes: Vec<u8>) -> Self {
         Cleared(bytes)
     }
+
+    /// Takes one line feed off the end.
+    pub fn drop_line_end(&mut self) {
+        if self.0.last() == Some(&b'\n') {
+            self.0.pop();
+        }
+    }
+
+    /// The bytes as text, what is not UTF-8 replaced.
+    pub fn text(&self) -> std::borrow::Cow<'_, str> {
+        String::from_utf8_lossy(&self.0)
+    }
 }
 
 impl From<String> for Cleared {
@@ -53,9 +65,11 @@ mod tests {
 
     #[test]
     fn the_bytes_are_hidden_and_cleared() {
-        let secret = Cleared::from("s3cret-value-1".to_owned());
+        let mut secret = Cleared::from("s3cret-value-1".to_owned());
         assert_eq!(&*secret, b"s3cret-value-1");
         assert_eq!(format!("{secret:?}"), "Cleared(14 bytes)");
+        secret.drop_line_end();
+        assert_eq!(secret.text(), "s3cret-value-1");
         let mut bytes = *b"s3cret";
         clear(&mut bytes);
         assert_eq!(bytes, [0; 6]);

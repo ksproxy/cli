@@ -4,6 +4,12 @@ A test is named by its module and function, `vault::a_round_trip` being `src/vau
 
 **Against Node, by random input:** `tests/cases/vault.mjs` writes entries with src/vault.js, and changed, cut, swapped and handmade files, from raw text, with what Node answers; `vault::random_files_open_and_are_refused_as_in_node` reads them, and seals each again with the nonce of Node, which must give Node's text byte for byte: so each side opens what the other wrote. A second argument of the script makes a larger file that is not kept (`KSPROXY_VAULT_CASES`).
 
+`tests/cases/vault_access.mjs` does the same for key.json: stores that Node made with a passphrase, and 4,000 changed records from raw text (`vault_access::a_key_file_is_taken_or_refused_as_in_node`).
+
+**Node and Rust as two processes on one store,** in turn and at the same moment, with a new key in the middle: `tests/both.rs`. It needs Node and runs only when asked (`KSPROXY_NODE=... cargo test -p ksp-secrets --test both -- --ignored`).
+
+The keychain programs of the tests are `tests/cases/fake-*.sh`, as those of test/fixtures/; no test reaches a real keychain.
+
 ## test/vault.test.js
 
 The recorded answers of src/vault.js: `vault::the_recorded_answers`.
@@ -30,3 +36,86 @@ The recorded answers of src/vault.js: `vault::the_recorded_answers`.
 | a named pipe at the file name of an item: write and remove give a VaultError at once and leave it as it was | `vault::a_folder_or_a_pipe_at_the_place_of_an_entry_is_left_as_it_was` |
 | a name that is not a text is refused with a VaultError, never a TypeError, and nothing is written | `vault::the_recorded_answers`; Rust has no such name |
 | listItems sorts two entries whatever order their file names give: by name, and by type first | `vault::two_entries_are_sorted_whatever_their_file_names` |
+
+## test/keychain.test.js
+
+| Case | Covered by |
+| --- | --- |
+| securityBin and secretToolBin: the override for tests, else the program name | `paths` of ksp-base |
+| the service is ksproxy and the time limit is 10 seconds | `keychain::the_program_of_a_machine` |
+| keychainProgram: security on macOS, secret-tool on Linux with a session bus, else none | `keychain::the_program_of_a_machine` |
+| security, secret-tool: a saved key is loaded back, a missing one is missing | `keychain::a_saved_key_is_loaded_back` |
+| security, secret-tool: a keychain that cannot be reached is unreachable, and a save there does not throw | `keychain::a_keychain_that_does_not_answer_is_unreachable` |
+| security, secret-tool: a program that is not there is unreachable | `keychain::a_keychain_that_does_not_answer_is_unreachable` |
+| security: the exact arguments and standard input, the key on standard input only | `keychain::the_key_is_on_standard_input_only` |
+| secret-tool: the exact arguments and standard input, the key on standard input only | `keychain::the_key_is_on_standard_input_only` |
+| every call has the time limit and the env given, and the program of the env | `keychain::a_program_that_hangs_is_ended_at_the_limit`, `keychain::the_key_is_on_standard_input_only` |
+| the answers of the programs: one line end taken off, exit codes, empty text | `keychain::the_answers_of_the_programs` |
+
+## test/vault-access.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the texts and the scrypt numbers | each text in the test of its case, `vault_access::the_defaults` |
+| keychain on darwin, linux: the first write makes key.json, and a second object reads it back | `vault_access::the_first_write_makes_a_store_with_the_keychain` |
+| keychain on darwin, linux: the key reaches the keychain on stdin only | `vault_access::the_first_write_makes_a_store_with_the_keychain` |
+| keychain on darwin, linux: unreachable, missing item, and a wrong key are locked | `vault_access::a_keychain_that_fails_is_locked` |
+| keychain: a key.json of security read on linux, or with no session bus, cannot be reached here | `vault_access::a_keychain_of_another_machine_cannot_be_reached` |
+| keychain: a key.json whose check is a sealed file of another kind cannot be read | `vault_access::a_key_file_is_taken_or_refused_as_in_node` |
+| a keychain that does not answer while the store is made gives a passphrase store | `vault_access::a_keychain_that_does_not_keep_the_key_gives_a_passphrase_store` |
+| a keychain that gives back another text than the one saved gives a passphrase store | `vault_access::a_keychain_that_does_not_keep_the_key_gives_a_passphrase_store` |
+| passphrase: making asks twice, an empty answer is refused once, and key.json holds no passphrase and no key | `vault_access::making_asks_twice_and_keeps_no_passphrase` |
+| passphrase: two different answers three times lock the store and make no key.json | `vault_access::a_new_passphrase_that_is_not_given_locks` |
+| passphrase: three empty answers, or a cancel at either prompt, lock the store | `vault_access::a_new_passphrase_that_is_not_given_locks` |
+| passphrase: making without a terminal is locked without a question | `vault_access::a_new_passphrase_that_is_not_given_locks` |
+| passphrase: unlocking with the right passphrase, after two wrong ones, and three wrong ones | `vault_access::unlocking_takes_three_tries` |
+| passphrase: a cancelled question locks, and no terminal locks without a question | `vault_access::unlocking_takes_three_tries` |
+| passphrase: two reads at once ask once, inside one exclusive | `vault_access::two_reads_at_once_ask_once` |
+| passphrase: a key wrapped with the right passphrase that is not 32 bytes cannot be read | `vault_access::a_wrapped_key_of_another_length_cannot_be_read` |
+| a key.json that cannot be read is locked with its own text | `vault_access::a_key_file_is_taken_or_refused_as_in_node` |
+| a key.json whose sealed key does not open with the right passphrase is a wrong passphrase | `vault_access::a_wrapped_key_of_another_length_cannot_be_read` |
+| only when needed: without key.json nothing runs and nothing is asked | `vault_access::without_a_store_nothing_runs_and_nothing_is_asked` |
+| write, read, remove, list and itemPath on a store | `vault_access::the_functions_on_a_store` |
+| itemPath without a store makes it, as a write does | `vault_access::the_file_of_an_entry_makes_the_store` |
+| a damaged item: the fixed text of a secret, and of a login, and the place in list | `vault_access::the_functions_on_a_store` |
+| a folder at the place of an item: write and remove give the fixed text of the store | `vault_access::the_functions_on_a_store` |
+| an error of the store is its fixed text, and any other error of a file is a fixed text too | `vault_access::the_functions_on_a_store`, `vault_access::an_error_of_the_file_system_is_a_fixed_text` |
+| two makers at once: one key.json, and both values readable through either object | `vault_access::two_makers_at_once_make_one_key`, `tests/both.rs` |
+| a key.json made by another maker first is unlocked, and this key is dropped | `vault_access::the_store_of_another_maker_is_unlocked` |
+| a hard link that fails for another reason than an existing key.json: the store is not made, no temporary file | `vault_access::a_key_file_that_cannot_be_linked`, `vault_access::a_store_that_cannot_be_made` |
+| a store whose folder cannot be made is not made, with a text that holds no path | `vault_access::a_store_that_cannot_be_made` (not as root) |
+| a file that appears at the place of the vault, state folder while the passphrase is typed: the store is not made | `vault_access::a_store_that_cannot_be_made` |
+| remove in a store folder that cannot be changed gives a fixed text | `vault_access::an_error_of_the_file_system_is_a_fixed_text` (not as root) |
+| an error of ksproxy in a write is thrown on, not hidden as the store cannot be written | Rust has no such value: a value is JSON |
+| the texts of a store that cannot be written or read | the tests of their cases |
+| a keychain that took the key but did not give it back: the passphrase store has a new key | `vault_access::a_keychain_that_does_not_keep_the_key_gives_a_passphrase_store` |
+| the scrypt numbers at the upper borders are accepted by the check | `vault_access::a_key_file_is_taken_or_refused_as_in_node` |
+| a terminal whose note throws: unlocking and making give the store is locked | a terminal of Rust gives a cancel and no error: `vault_access::unlocking_takes_three_tries` |
+| an error of ksproxy inside the questions is thrown on, not hidden as the store is locked | Rust has no such answer: it is text |
+| a terminal whose ask, exclusive, exclusive-async fails: the store is locked, and nothing more is asked | as for note |
+| the defaults: process.platform, run, the time of now and SCRYPT | `vault_access::the_defaults` |
+| a stop after the save, the load of the keychain program makes no store and writes nothing | `vault_access::after_a_stop_nothing_is_made` |
+| a stop before the publish of a passphrase store makes no store | `vault_access::after_a_stop_nothing_is_made` |
+| a stop after the store was unlocked writes no item, and a terminal without stopped counts as not stopped | `vault_access::after_a_stop_nothing_is_made` |
+| read gives the store cannot be read, not the damaged-value text, when the file system does not let it read | `vault_access::an_error_of_the_file_system_is_a_fixed_text` (not as root) |
+| an error of the file system while an item is read, ERR_FS_ codes included, is the fixed text; any other is thrown on | `vault_access::an_error_of_the_file_system_is_a_fixed_text`; Rust has no other error there |
+| fileSystemError gives the fixed text for a code that starts with ERR_FS_, and throws any other ERR_ code on | as the case before |
+| needsPassphrase: true for a passphrase store not unlocked yet, false once the key or a failure is kept | `vault_access::whether_a_read_would_ask` |
+| needsPassphrase: true while the question of an unlock waits | `vault_access::while_the_question_waits` |
+| needsPassphrase: false without key.json, for a keychain store, and for a key.json that cannot be read; it runs nothing | `vault_access::whether_a_read_would_ask`, `vault_access::a_key_file_is_taken_or_refused_as_in_node` |
+| forgetLock: after three wrong passphrases or a cancel, the next read asks again | `vault_access::a_forgotten_lock_is_asked_again` |
+| without forgetLock a failure stays kept, as before | `vault_access::unlocking_takes_three_tries` |
+| forgetLock never forgets the other failures: no terminal, the keychain, its key, key.json | `vault_access::the_other_failures_are_never_forgotten` |
+| forgetLock never drops an unlock that is still running, nor an error of ksproxy | `vault_access::while_the_question_waits` |
+| forgetLock after a cancelled new passphrase: the store is not made, and the next write asks again | `vault_access::a_forgotten_lock_is_asked_again` |
+| forgetLock on an object never used does nothing, and needsPassphrase reads no item and no secret | `vault_access::without_a_store_nothing_runs_and_nothing_is_asked`, `vault_access::whether_a_read_would_ask` |
+| a passphrase question inside ctrlCCancels: Ctrl-C gives the store is locked without SIGINT, and forgetLock asks again | waits for terminal.js |
+| a passphrase question inside ctrlCCancels ends at once when its stop fires | waits for terminal.js |
+| a passphrase question outside ctrlCCancels: Ctrl-C stops the process as before | waits for terminal.js |
+| unlock: wrong then right keeps raw mode on between the tries, and the lender is told once | waits for terminal.js |
+| unlock: text typed between two tries is the next try, never echoed, and a Ctrl-C there (2 cases) | waits for terminal.js |
+| making a store: its questions are one block, raw mode on once | waits for terminal.js |
+| namesIfOpen: no store gives [], and it never asks, calls a program or makes the store | `vault_access::without_a_store_nothing_runs_and_nothing_is_asked` |
+| namesIfOpen: a locked store, one not opened yet and a key that failed give null, and ask nothing | `vault_access::unlocking_takes_three_tries`, `vault_access::the_functions_on_a_store` |
+| namesIfOpen: once the key is held, only the secrets, as name and written, sorted, with no value or other type | `vault_access::the_functions_on_a_store` |
+| namesIfOpen: an unreadable folder gives null | `vault_access::an_error_of_the_file_system_is_a_fixed_text` |

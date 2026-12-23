@@ -14,7 +14,7 @@ use ksp_base::time::iso_string;
 use serde_json::{Value, json};
 use sha2::Sha256;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 
 #[cfg(test)]
 mod tests;
@@ -192,7 +192,7 @@ fn open_item(key: &[u8], file_name: &str, bytes: &[u8], want: Option<(&str, &str
         return Err(NOT_SEALED);
     }
     let plain = unseal(key, &sealed)?;
-    let Ok(Value::Object(mut entry)) = js::parse(&String::from_utf8_lossy(&plain)) else {
+    let Ok(Value::Object(mut entry)) = js::parse(&plain.text()) else {
         return Err(NOT_ENTRY);
     };
     let (Some(Value::String(kind)), Some(Value::String(name)), Some(value), Some(Value::String(written))) = (
@@ -257,18 +257,23 @@ pub fn read_item(dir: &str, key: &[u8], kind: &str, name: &str) -> Result<Option
         .transpose()
 }
 
+// A file that went meanwhile is removed too.
+fn unlinked(removed: io::Result<()>, file: &str) -> Result<bool, StoreError> {
+    match removed {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            Err(StoreError::System(js::system_error(&error, "unlink", &[file])))
+        }
+        _ => Ok(true),
+    }
+}
+
 /// Removes the file of this type and name. True when there was one.
 pub fn remove_item(dir: &str, key: &[u8], kind: &str, name: &str) -> Result<bool, StoreError> {
     let file = path::join(&[dir, &item_file(key, kind, name)?]);
     if !check_place(&file)? {
         return Ok(false);
     }
-    // Gone meanwhile is removed too.
-    let removed = fs::remove_file(&file).or_else(|error| match error.kind() {
-        ErrorKind::NotFound => Ok(()),
-        _ => Err(StoreError::System(js::system_error(&error, "unlink", &[&file]))),
-    });
-    removed.map(|()| true)
+    unlinked(fs::remove_file(&file), &file)
 }
 
 /// Every remembered thing. Only the names of item files are read; a missing folder is an empty store.

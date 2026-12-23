@@ -607,6 +607,14 @@ fn a_folder_that_cannot_be_changed() {
     }
 }
 
+#[test]
+fn what_an_unlink_gave() {
+    let failed = |number| Err(io::Error::from_raw_os_error(number));
+    assert_eq!(unlinked(failed(libc::ENOENT), "f"), Ok(true));
+    let told = "EPERM: operation not permitted, unlink 'f'".to_owned();
+    assert_eq!(unlinked(failed(libc::EPERM), "f"), Err(StoreError::System(told)));
+}
+
 // A type and a name that join into the same text as another pair.
 #[test]
 fn a_file_is_bound_to_exactly_its_type_and_name() {
