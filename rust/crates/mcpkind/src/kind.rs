@@ -93,7 +93,10 @@ impl Folder {
             return Err(std::io::Error::last_os_error());
         }
         name.pop();
-        Ok(Folder(OsString::from_vec(name).to_string_lossy().into_owned()))
+        // Removed also when its mode cannot be set. The mode of mkdtemp is what the umask leaves of 0700.
+        let folder = Folder(OsString::from_vec(name).to_string_lossy().into_owned());
+        std::fs::set_permissions(&folder.0, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+        Ok(folder)
     }
 }
 
