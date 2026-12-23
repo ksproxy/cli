@@ -2,6 +2,7 @@
 //! CA, trusted by every TLS connection on top of the usual CAs, and the bundle of them for psql and mysql.
 
 use super::{FileProblem, MAX_FILE_BYTES, ReadError, read_limited_file};
+use crate::http::tls::add_extra_cas;
 use crate::js::{base64_decode, base64_encode};
 use crate::paths::write_file_atomic;
 use crate::time::{iso_string, now_ms};
@@ -370,14 +371,9 @@ fn default_cas(env: &Env) -> Vec<String> {
 }
 
 /// The one place that changes what the process trusts, for start, startMany and doctor: reads the files, says a line for
-/// each certificate, hands their PEM texts to `trust` (`http::tls::add_extra_cas`, which takes them once), then reads
-/// the CAs of the system. With no file nothing is read, said or set, and it gives None.
-pub fn apply_extra_cas(
-    files: &[CaFile],
-    env: &Env,
-    say: &dyn Fn(&str),
-    trust: impl FnOnce(&[&str]) -> Result<(), String>,
-) -> Result<Option<Trusted>, TrustError> {
+/// each certificate, adds them to every later TLS connection of the process (once only), then reads the CAs of the
+/// system. With no file nothing is read, said or set, and it gives None.
+pub fn apply_extra_cas(files: &[CaFile], env: &Env, say: &dyn Fn(&str)) -> Result<Option<Trusted>, TrustError> {
     if files.is_empty() {
         return Ok(None);
     }
@@ -387,7 +383,7 @@ pub fn apply_extra_cas(
     }
     let pems: Vec<&str> = certificates.iter().map(|one| one.pem.as_str()).collect();
     let before = default_cas(env);
-    trust(&pems).map_err(refused)?;
+    add_extra_cas(&pems).map_err(refused)?;
     Ok(Some(Trusted {
         before,
         system: system_cas()?,
