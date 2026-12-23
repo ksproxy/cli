@@ -49,6 +49,22 @@
 | exportTools: at most MAX_EXPORTED tools a target, in the order the rules name them | `a_target_exports_at_most_200_tools_in_the_order_of_the_rules` |
 | toolsFileText: the pid and start time, each tool with its target, and the budget of a session | `the_tools_file_holds_what_fits_the_budget_of_a_session`; `an_entry_that_keeps_its_list_is_counted_first_and_never_cut` |
 
+## test/mcp-kind.test.js
+
+The cases of `open`, `perform`, `probe`, `close` and `sessionFiles` follow with the client engine.
+
+| Case | Covered by |
+| --- | --- |
+| validate: a local and a remote target, with their defaults | answers: `validate_answers_as_node`; `a_target_of_a_url_and_of_a_command_is_made_with_its_defaults` |
+| validate: every inventory error | answers: `validate_answers_as_node`; `a_url_is_read_as_node_reads_it` |
+| the names, the secrets, their hidden forms, the warnings and the agent notes of a target | answers: `what_a_local_target_needs_and_says_answers_as_node`, `the_notes_of_a_target_answer_as_node`, `the_lines_of_a_local_target_answer_as_node`; the part of a url target waits for `checks` |
+| checkInput, auditedDetail and detailText: the call of ksproxy check, and what the audit keeps | answers: `the_notes_of_a_target_answer_as_node` |
+| ruleWarnings: a url query name or a command word that seems to hold a secret, named by field and index, never the value | answers: `the_lines_of_a_local_target_answer_as_node`; the url part waits for `checks::address_findings` |
+| a url with a secret in its path or its query: warnings by place, the record and the opening line without it, answers hide it | waits for `checks::shown_address`, `address_hidden`, `address_findings` |
+| a plain env value of a local server that looks like a secret gets a warning by its name, never the value | answers: `the_lines_of_a_local_target_answer_as_node` |
+| a local server hides the percent and form forms of a secret, and the token after a scheme word | answers: `what_a_local_target_needs_and_says_answers_as_node` |
+| tailLines: secrets hidden again and each line clipped; the engine already dropped a cut secret from the whole text | answers: `the_notes_of_a_target_answer_as_node` |
+
 ## Recorded calls where Node's 100 ms ran out
 
 `the_matching_of_rules_answers_as_node` (function `as_node_gives_up`). Node gives up on the slow pattern and counts it as matching, so the call is blocked. The engine of Rust finishes within its 400 ms and finds that the pattern does not match, so `blocked_call` gives no refusal: the allow list then decides (rust/DIFFERENCES.md, `regex(...)` rules). On a machine too slow for that, Rust answers as Node, with "400 ms" in the text. S is `.*.*.*.*.*.*.*.*.*.*.*.*`, `a*N` is N letters `a`.
