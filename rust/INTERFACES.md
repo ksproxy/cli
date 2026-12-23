@@ -2758,7 +2758,7 @@ impl OwnerPorts {
 
 Inside `start` and for no other part: the health loop, the reconnects, the control server, the call server, the review server, the follower of the log, the session files, `rule_tester`, the page of `--view`, `startMany`'s line streams with the prefix of a project.
 
-**The one reader of standard input.** It is read only while a `Chunks` or a `Keys` lives, else it takes the keys of an ssh or of a credential command that asks on the same terminal. `chunks()` is a `Chunks` that pulls one piece at a time from the `Input` (`Chunks::from_source` of `ksp-inventory`, which is being added), and what a reader leaves goes back to the `Input`. What is still unread is taken from the terminal at the end of a reader only: what is typed while none lives is the shell's, as with Node.
+**The one reader of standard input.** It is read only while a `Chunks` or a `Keys` lives, else it takes the keys of an ssh or of a credential command that asks on the same terminal. `chunks()` is a `Chunks` that pulls one piece at a time from the `Input` (`Chunks::from_source` of `ksp-inventory`, with a `select::Source`), and what a reader leaves goes back to the `Input`. What is still unread is taken from the terminal at the end of a reader only: what is typed while none lives is the shell's, as with Node.
 
 **The seams** that compile now are in `crates/start/tests/seams.rs` and `crates/screen/tests/seams.rs`.
 
@@ -2869,19 +2869,6 @@ A test of `rust-start-rows` that starts a session passes once `rust-start` is in
 ### The test files that stand in no table above
 
 Every other file of `test/` is named by a `CASES.md` of wave 1, or here.
-
-**Of wave 1, and named by no `CASES.md`:** the part named here reads each case, sees whether the crate already has its test, and writes what is missing.
-
-| Test | Of | Read by |
-| --- | --- | --- |
-| hidden-forms | the hiding of a secret in an answer (`ksp-agent`, `ksp-http`, `ksp-data`) | `rust-start` |
-| secret-wiring | header names and hidden forms of the http, data and mcp kinds (secrets' CASES.md gives it to them) | `rust-start` |
-| review-hook-order | the order of the word checks before a review (`ksp-agent`; wire's CASES.md gives it to other parts) | `rust-start` |
-| rules-at-kinds | `ruleAt` of every kind (base's CASES-rules.md names it in a list) | `rust-start-rows` |
-| target-count | the count of the UP line (`ksp_base::traits::count_of`) | `rust-start` |
-| local-exec | `cwd` and `minimal_env` of `ksp_base::exec` | `rust-start` |
-| local | `ksp_base::local_folder` (its functions are in CASES-engines.md of base) | `commands` |
-| projects-paths | `ksp_base::paths` | `commands` |
 
 **Checked by the recorded answers:** local-audit, review-audit (the fields of a log line: `rust/answers/audit.jsonl.gz`, `log-format.jsonl.gz`).
 
