@@ -32,6 +32,8 @@ impl Reach {
 // Folders whose files are those of one process or of the machine, not of this user's folders: a path through them
 // names another file in each program that opens it.
 const SYSTEM_ROOTS: [&str; 3] = ["/proc", "/dev/fd", "/sys"];
+// Names that macOS takes off the start of a path before it looks, so the walk stops at them.
+const DARWIN_ROOTS: [&str; 3] = ["/.nofollow", "/.resolve", "/.vol"];
 // The most links followed in one path.
 const MAX_HOPS: usize = 40;
 // The most names that are walked for the words of one command.
@@ -42,10 +44,6 @@ const SEPARATORS: [char; 4] = ['=', '@', ':', ','];
 fn under(file: &str, dir: &str) -> bool {
     file.strip_prefix(dir)
         .is_some_and(|rest| rest.is_empty() || dir == "/" || rest.starts_with('/'))
-}
-
-fn in_system(file: &str) -> bool {
-    SYSTEM_ROOTS.iter().any(|root| under(file, root))
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -139,7 +137,7 @@ impl LimitsChecker {
             state.extend(behind);
         }
         let mut known = HashMap::new();
-        let named = state.iter().map(String::as_str).chain(SYSTEM_ROOTS);
+        let named = state.iter().map(String::as_str).chain(SYSTEM_ROOTS).chain(DARWIN_ROOTS);
         for path in named.filter(|_| platform == "darwin") {
             let mut folder = path.to_owned();
             while folder != "/" {
@@ -166,9 +164,17 @@ impl LimitsChecker {
         Ok(checker)
     }
 
-    // The name under which a folder is compared.
+    // The name under which a folder is compared: the known one, else the one without /System/Volumes/Data when that is
+    // the same folder, so that ".." leaves it as the system does, else the name as it is.
     fn known_name(&self, path: String, found: &Found) -> String {
-        self.known.get(&found.id).cloned().unwrap_or(path)
+        if let Some(known) = self.known.get(&found.id) {
+            return known.clone();
+        }
+        let plain = paths::drop_data_volume(&path, self.platform);
+        if plain != path && (self.look)(&plain).is_some_and(|other| other.id == found.id) {
+            return plain;
+        }
+        path
     }
 
     // The same for each folder along a path without "..", no link followed by hand.
@@ -197,6 +203,11 @@ impl LimitsChecker {
             }
         }
         url_paths(word).iter().find_map(|file| self.scan(file, false))
+    }
+
+    fn in_system(&self, file: &str) -> bool {
+        let darwin: &[&str] = if self.platform == "darwin" { &DARWIN_ROOTS } else { &[] };
+        SYSTEM_ROOTS.iter().chain(darwin).any(|root| under(file, root))
     }
 
     fn in_state(&self, file: &str) -> bool {
@@ -246,7 +257,7 @@ impl LimitsChecker {
                     }
                 }
             }
-            if in_system(&next) {
+            if self.in_system(&next) {
                 return (next, Some(Reach::System));
             }
             if self.in_state(&next) && !self.in_state(&current) {
@@ -316,7 +327,7 @@ impl LimitsChecker {
                     }
                     let top = as_text.last().map_or("/", |top| top.text.as_str());
                     if let Some(other) = &other {
-                        if other.found == Some(Reach::System) || in_system(&other.text) {
+                        if other.found == Some(Reach::System) || self.in_system(&other.text) {
                             return Some(Reach::System);
                         }
                         if other.found == Some(Reach::State) || (self.in_state(&other.text) && !self.in_state(top)) {
@@ -584,7 +595,7 @@ mod tests {
     }
 
     // Stands in for the volume of a Mac: finds a name in other letters, with an accent in one or two parts, and a file
-    // behind /System/Volumes/Data too. The three folders of that path stand in `above`.
+    // behind /System/Volumes/Data too where the disk holds it there. The rest behind that path stands in `above`.
     fn as_a_mac_finds(above: &str, path: &str) -> Option<Found> {
         let mut names: Vec<&str> = path.split('/').filter(|name| !name.is_empty()).collect();
         let volume = ["system", "volumes", "data"];
@@ -595,10 +606,19 @@ mod tests {
                 ["System", "Volumes", "Data"][..shared].join("/")
             ));
         }
-        if shared == volume.len() {
-            names.drain(..shared);
-        }
         let mut found = "/".to_owned();
+        if shared == volume.len() {
+            let temporary = std::fs::canonicalize(std::env::temp_dir()).ok()?;
+            let temporary = temporary.iter().nth(1)?.to_str()?.to_owned();
+            let rest: Vec<String> = names[shared..].iter().map(|name| fold(name)).collect();
+            let both = [temporary.as_str(), "users", "private"].contains(&rest[0].as_str())
+                || rest.starts_with(&["usr".to_owned(), "local".to_owned()]);
+            if both {
+                names.drain(..shared);
+            } else {
+                found = above.to_owned();
+            }
+        }
         for name in names {
             let entry = std::fs::read_dir(&found)
                 .ok()?
@@ -612,7 +632,9 @@ mod tests {
     // How a Mac finds names: the volume itself there, its stand-in elsewhere.
     fn mac_look(w: &World) -> Look {
         let above = format!("{}/above", w.base);
-        std::fs::create_dir_all(format!("{above}/System/Volumes/Data")).unwrap();
+        for folder in ["usr", "home"] {
+            std::fs::create_dir_all(format!("{above}/System/Volumes/Data/{folder}")).unwrap();
+        }
         if cfg!(target_os = "macos") {
             Box::new(look_at)
         } else {
@@ -813,6 +835,42 @@ mod tests {
             let found = on_a_mac(&w, &from, &w.env, true, false).check("../out/../x");
             assert_eq!(found, Some(Reach::State), "{from}");
         }
+    }
+
+    #[test]
+    fn a_folder_of_the_system_and_the_disk_goes_on_under_its_first_name() {
+        let w = world("first", "st");
+        let proj = format!("{}/proj", w.base);
+        let on = |word: &str| on_a_mac(&w, &proj, &w.env, false, false).check(word);
+        // /usr/local is one folder under both names: ".." leaves it by the first, up to "/".
+        let word = "/System/Volumes/Data/usr/local/../../proc/meminfo";
+        assert_eq!(on(word), Some(Reach::System));
+        // /home is another folder behind the data volume: ".." leads back there.
+        assert_eq!(on("/System/Volumes/Data/home/../proc/meminfo"), None);
+    }
+
+    #[test]
+    fn names_taken_off_the_start_of_a_path_count_as_the_system() {
+        let w = world("off", "st");
+        let proj = format!("{}/proj", w.base);
+        symlink("/.vol/1/2", format!("{proj}/v")).unwrap();
+        let link = format!("{proj}/v");
+        for word in [
+            "/.nofollow/etc/hostname",
+            "/.resolve/1/etc/hostname",
+            "/.vol/16777220/2",
+            "k=/.vol",
+            "file:///.nofollow/etc/hostname",
+            "../../../../../../.nofollow/etc",
+            &link,
+        ] {
+            let found = on_a_mac(&w, &proj, &w.env, false, false).check(word);
+            assert_eq!(found, Some(Reach::System), "{word}");
+            if !cfg!(target_os = "macos") {
+                assert_eq!(reach(&proj, &w.env, false, word), None, "{word}");
+            }
+        }
+        assert_eq!(on_a_mac(&w, &proj, &w.env, false, false).check("/.volumes/x"), None);
     }
 
     #[test]
