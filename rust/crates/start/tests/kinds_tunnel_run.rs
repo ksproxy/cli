@@ -112,11 +112,9 @@ async fn runs_targets_open_through_their_routes_a_call_runs_on_the_server_and_a_
     assert_eq!(server.ran().pop().expect("a run").stdin, "select k1");
     let lines = run_lines(&world);
     assert_eq!(lines.len(), tried + 1);
-    let last = format!(
-        "|ssh -T -e none -o BatchMode=yes -o LogLevel=ERROR -i .ssh/app_key -o ConnectTimeout=10 opsuser@192.0.2.10 -- \
-         sqlite3 -init /dev/null -safe -bail -batch -readonly /srv/shop/shop.db|"
-    );
-    assert!(lines.last().expect("a run").ends_with(&last), "{lines:?}");
+    let last = "|ssh -T -e none -o BatchMode=yes -o LogLevel=ERROR -i .ssh/app_key -o ConnectTimeout=10 opsuser@192.0.2.10 -- \
+         sqlite3 -init /dev/null -safe -bail -batch -readonly /srv/shop/shop.db|";
+    assert!(lines.last().expect("a run").ends_with(last), "{lines:?}");
     // The statement goes on standard input, never on a command line.
     for line in &lines {
         assert!(
@@ -157,7 +155,9 @@ async fn nothing_of_the_route_reaches_the_agent_also_when_the_ssh_of_a_run_fails
         .map(|e| ksp_base::js::stringify(&e))
         .collect();
     assert_eq!(calls.len(), 5);
-    let files = session_files(&world);
+    // `mcp.json` names this program, whose own name holds "tunnel".
+    let own = std::env::current_exe().expect("this program");
+    let files = session_files(&world).replace(own.to_str().expect("UTF-8"), "ksproxy");
     for text in answers.iter().chain(&calls).chain([&files]) {
         for part in ROUTE_PARTS.iter().chain(&["tunnel"]) {
             assert!(!text.contains(part), "{part} in {text}");
