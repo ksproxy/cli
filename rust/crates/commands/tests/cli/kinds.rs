@@ -1,19 +1,23 @@
 //! The halves of `doctor`, `check`, `log`, `status` and of the listener in the JavaScript tests whose `start` cases are
 //! in ksp-start. CASES.md says which test covers what.
 
+use std::collections::BTreeSet;
 use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ksp_agent::mcp::{How, OneProject, handle_message};
 use ksp_base::local_folder::FOLDER_HOLDS_PROTECTED as HOLDS;
-use ksp_base::stand_ins::StandInTerminal;
+use ksp_base::stand_ins::{EchoKind, StandInTerminal};
 use ksp_base::traits::{Kinds, Typed};
 use ksp_base::{Env, js};
 use ksp_commands::run_with;
+use ksp_inventory::inventory::{load_inventory, sample_inventory};
 use ksp_mcpkind::kind::McpKind;
 use ksp_start::io::Io;
 use ksp_start::signals::{ProcessSignals, Signal};
 use ksp_start::start::{Host as StartHost, StartOptions};
+use ksp_wire::broker::Link;
 use serde_json::{Value, json};
 
 use crate::auth::AuthServer;
@@ -1312,4 +1316,107 @@ async fn each_project_lists_and_routes_only_its_own_tools_through_the_listener()
     for session in sessions {
         session.stop().await;
     }
+}
+
+// --- test/kinds-echo.test.js: the cases of the echo kind beside `start` ---
+
+fn with_echo() -> Arc<Kinds> {
+    let mut kinds = ksp_kinds::all();
+    kinds.0.push(Arc::new(EchoKind));
+    Arc::new(kinds)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn check_of_echo_says_whether_a_command_would_be_allowed() {
+    let world = World::new();
+    world.inventory(json!({"echo": [{"name": "x", "description": "prints words", "allow": ["say *", "hello ..."]}]}));
+    let checked = |words: &'static [&'static str]| cli(words, &world.env, with_echo(), &[]);
+    let ran = checked(&["check", "echo", "x", "say", "hi"]).await;
+    assert_eq!((ran.code, ran.out.as_str()), (0, "ALLOWED by rule: say *\n"), "{}", ran.err);
+    let ran = checked(&["check", "echo", "x", "other"]).await;
+    assert_eq!(ran.code, 1);
+    assert!(
+        ran.out.starts_with("DENIED: not on the allowlist for this target"),
+        "{}",
+        ran.out
+    );
+    let ran = checked(&["check", "echo", "nope", "say", "hi"]).await;
+    assert_eq!(
+        (ran.code, ran.err.as_str()),
+        (2, "unknown echo target \"nope\"; known: x\n")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bad_entry_of_echo_is_refused_with_a_message_that_names_it() {
+    let world = World::new();
+    for (echo, want) in [
+        (json!([{"name": "x", "allow": "nope"}]), "echo \"x\": allow: "),
+        (json!([{"name": "x", "host": "h"}]), "echo \"x\": unknown key \"host\""),
+        (
+            json!([{"name": "x"}, {"name": "x"}]),
+            "echo \"x\": name: duplicate name",
+        ),
+        (json!("x"), "inventory: echo: must be an array"),
+    ] {
+        world.inventory(json!({ "echo": echo }));
+        let ran = cli(&["check", "echo", "x", "say", "hi"], &world.env, with_echo(), &[]).await;
+        assert!(ran.code != 0 && ran.out.is_empty(), "{want}: {} {}", ran.code, ran.out);
+        assert!(ran.err.contains(want), "{want}: {}", ran.err);
+    }
+}
+
+#[test]
+fn the_sample_has_a_list_for_echo_after_the_others_and_none_for_sqlite() {
+    let sample = sample_inventory(&with_echo(), &BTreeSet::new());
+    let keys: Vec<&String> = sample["targets"].as_object().expect("targets").keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "ssh",
+            "kubernetes",
+            "local",
+            "http",
+            "command",
+            "elasticsearch",
+            "rabbitmq",
+            "redis",
+            "postgres",
+            "mysql",
+            "mongodb",
+            "kafka",
+            "mcp",
+            "echo"
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_list_of_tools_ends_with_that_of_echo() {
+    let world = World::new();
+    let kinds = with_echo();
+    let loaded = kinds.clone();
+    let load = move |file: &str| {
+        load_inventory(file, "ksproxy init", &loaded).map(|inventory| inventory.targets().clone())
+    };
+    let project = OneProject {
+        kinds: &kinds,
+        link: &Link,
+        env: &world.env,
+        load_inventory: &load,
+        stderr: &|_| {},
+        key_file: &|_| None,
+        only: None,
+    };
+    let asked = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let reply = handle_message(&asked, &project, How::default(), false)
+        .await
+        .expect("a reply");
+    let names: Vec<&str> = reply["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert_eq!(names, ["list_targets", "ssh_exec", "kubectl", "local_exec", "echo_exec"]);
 }
