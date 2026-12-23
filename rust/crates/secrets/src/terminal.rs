@@ -11,7 +11,7 @@ use std::any::Any;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use tokio::sync::watch;
+use tokio::sync::{OwnedMutexGuard, watch};
 
 const ESC: char = '\u{1b}';
 const CTRL_C: char = '\u{3}';
@@ -244,11 +244,11 @@ struct Lender {
 /// first by the next question, and a Ctrl-C in it acts as one typed there. At the end of the block, a Ctrl-C typed after
 /// the last question stops the process as one in a question does, and the rest is dropped.
 ///
-/// A turn that is dropped, also in the middle of a question, gives the terminal back as its end does. A stop gives it back
-/// at once, while the work may go on to its end.
+/// A turn that is dropped, also in the middle of a question, gives the terminal back as its end does. A stop ends a block
+/// at once: the terminal is given back and the turn is free, while the work of the block may go on to its end.
 pub struct Terminal {
     console: Arc<dyn Console>,
-    turn: tokio::sync::Mutex<()>,
+    turn: Arc<tokio::sync::Mutex<()>>,
     stop: watch::Sender<bool>,
     lender: Mutex<Option<Lender>>,
 }
@@ -265,7 +265,7 @@ impl Terminal {
     pub fn with(console: Arc<dyn Console>) -> Self {
         Terminal {
             console,
-            turn: tokio::sync::Mutex::default(),
+            turn: Arc::default(),
             stop: watch::Sender::new(false),
             lender: Mutex::default(),
         }
@@ -391,28 +391,41 @@ impl Drop for Line<'_> {
     }
 }
 
-// What a block took at its first question. It lies in the slot while no question is open.
-struct Block {
-    slot: Arc<Mutex<Option<Taken>>>,
-    // Gives it back at a stop, while the work goes on without a question.
-    watcher: tokio::task::JoinHandle<()>,
+// The turn, and what a hidden block took at its first question.
+#[derive(Default)]
+struct Held {
+    // It lies here while no question is open.
+    taken: Option<Taken>,
+    asking: bool,
+    turn: Option<OwnedMutexGuard<()>>,
+    // A stop ended the block.
+    done: bool,
 }
 
-// The block during one question: it goes back into the slot, also when the question is dropped. After a stop it is given
-// back to the terminal at once.
+impl Held {
+    // Gives the terminal back and then the turn, so that the next one finds it free.
+    fn give_up(&mut self) {
+        self.done = true;
+        drop(self.taken.take());
+        drop(self.turn.take());
+    }
+}
+
+// A block during one question: what it took goes back, also when the question is dropped. After a stop it is given
+// back to the terminal at once, and the turn with it.
 struct Open<'a> {
-    turn: (&'a Terminal, Option<&'a Arc<Scope>>),
-    slot: &'a Mutex<Option<Taken>>,
+    stop: (&'a Terminal, Option<&'a Arc<Scope>>),
+    held: &'a Mutex<Held>,
     taken: Option<Taken>,
 }
 
 impl Drop for Open<'_> {
     fn drop(&mut self) {
-        let mut slot = lock(self.slot);
-        *slot = self.taken.take();
-        // The watcher may have looked while the slot was empty.
-        if self.turn.0.is_ended(self.turn.1) {
-            drop(slot.take());
+        let mut held = lock(self.held);
+        held.asking = false;
+        held.taken = self.taken.take();
+        if held.done || self.stop.0.is_ended(self.stop.1) {
+            held.give_up();
         }
     }
 }
@@ -421,9 +434,11 @@ struct TerminalTurn<'a> {
     terminal: &'a Terminal,
     hidden: bool,
     scope: Option<Arc<Scope>>,
-    block: Option<Block>,
-    // The last to go: the next turn begins once the terminal was given back.
-    _held: tokio::sync::MutexGuard<'a, ()>,
+    // A block took the input.
+    started: bool,
+    held: Arc<Mutex<Held>>,
+    // Of a hidden block: ends it at a stop, while the work goes on without a question.
+    watcher: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Turn for TerminalTurn<'_> {
@@ -445,27 +460,27 @@ impl Turn for TerminalTurn<'_> {
                 taken.interrupt = end == End::CtrlC && !quiet(scope.as_ref());
                 return answer;
             }
-            let block = self.block.get_or_insert_with(|| {
+            {
+                let mut held = lock(&self.held);
+                if held.done {
+                    return Typed::Cancelled;
+                }
+                held.asking = true;
+            }
+            let mut open = Open {
+                stop: (terminal, self.scope.as_ref()),
+                held: &self.held,
+                taken: None,
+            };
+            if self.started {
+                open.taken = lock(&self.held).taken.take();
+            } else {
                 if let Some(before) = scope.as_ref().and_then(|scope| scope.before_block.as_ref()) {
                     before();
                 }
-                let slot = Arc::new(Mutex::new(Some(terminal.take(false))));
-                let (stop, own, watched) = (terminal.stop.subscribe(), self.scope.clone(), slot.clone());
-                let watcher = tokio::spawn(async move {
-                    tokio::select! {
-                        () = stopped(stop) => {}
-                        () = scope_stopped(own.as_ref()) => {}
-                    }
-                    // Under the lock, for which the end of the turn waits.
-                    drop(lock(&watched).take());
-                });
-                Block { slot, watcher }
-            });
-            let mut open = Open {
-                turn: (terminal, self.scope.as_ref()),
-                slot: &block.slot,
-                taken: lock(&block.slot).take(),
-            };
+                open.taken = Some(terminal.take(false));
+                self.started = true;
+            }
             // None after a stop, or where raw mode could not be set.
             let Some(keys) = open.taken.as_mut().and_then(|taken| taken.keys.as_mut()) else {
                 return Typed::Cancelled;
@@ -487,7 +502,7 @@ impl Turn for TerminalTurn<'_> {
     }
 
     fn ended(&self) -> bool {
-        self.terminal.is_ended(self.scope.as_ref())
+        lock(&self.held).done || self.terminal.is_ended(self.scope.as_ref())
     }
 }
 
@@ -495,13 +510,15 @@ impl Drop for TerminalTurn<'_> {
     fn drop(&mut self) {
         // A stop wins over a Ctrl-C that no question read; inside a scope that one cancels nothing, as no question is open.
         let heard = !self.ended() && !quiet(self.scope.as_ref());
-        let Some(block) = self.block.take() else {
-            return;
-        };
-        block.watcher.abort();
-        if let Some(mut taken) = lock(&block.slot).take() {
+        if let Some(watcher) = &self.watcher {
+            watcher.abort();
+        }
+        let mut held = lock(&self.held);
+        if let Some(mut taken) = held.taken.take() {
             taken.interrupt |= taken.release() && heard;
         }
+        // Now, not when the watcher is gone.
+        held.turn = None;
     }
 }
 
@@ -524,13 +541,33 @@ impl OwnerTerminal for Terminal {
 
     fn exclusive(&self, hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>> {
         Box::pin(async move {
-            let held = self.turn.lock().await;
+            let held = Arc::new(Mutex::new(Held {
+                turn: Some(self.turn.clone().lock_owned().await),
+                ..Held::default()
+            }));
+            let scope = live_scope();
+            let watcher = hidden.then(|| {
+                let (stop, own, watched) = (self.stop.subscribe(), scope.clone(), held.clone());
+                tokio::spawn(async move {
+                    tokio::select! {
+                        () = stopped(stop) => {}
+                        () = scope_stopped(own.as_ref()) => {}
+                    }
+                    // A question that is open ends on the same stop, and gives all back when it does.
+                    let mut held = lock(&watched);
+                    held.done = true;
+                    if !held.asking {
+                        held.give_up();
+                    }
+                })
+            });
             Box::new(TerminalTurn {
                 terminal: self,
                 hidden,
-                scope: live_scope(),
-                block: None,
-                _held: held,
+                scope,
+                started: false,
+                held,
+                watcher,
             }) as Box<dyn Turn + '_>
         })
     }

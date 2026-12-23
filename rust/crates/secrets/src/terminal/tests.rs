@@ -579,6 +579,68 @@ async fn a_stop_does_not_wait_for_the_work() {
     }
 }
 
+// A stop also gives the turn free, as `exclusive` of Node does: the next question is asked while the work of the
+// stopped block goes on, also a block that never asked anything. That block gets nothing afterwards.
+#[tokio::test]
+async fn a_stop_gives_the_turn_to_the_next_one() {
+    for (how, asks) in [
+        ("terminal", 0),
+        ("terminal", 1),
+        ("terminal", 2),
+        ("scope", 0),
+        ("scope", 1),
+        ("scope", 2),
+    ] {
+        let fake = Fake::new();
+        let (send, stop) = watch::channel(false);
+        let next_done = tokio::sync::Notify::new();
+        let work = async {
+            let mut turn = fake.terminal.exclusive(true).await;
+            if asks > 0 {
+                fake.put("wrong\r");
+                assert_eq!(turn.ask(PROMPT, None).await, text("wrong"));
+            }
+            let stops = async {
+                if asks == 2 {
+                    fake.seen(&prompt(), 2).await;
+                }
+                if how == "scope" {
+                    send.send_replace(true);
+                } else {
+                    fake.terminal.stop();
+                }
+            };
+            if asks == 2 {
+                assert_eq!(tokio::join!(turn.ask(PROMPT, None), stops).0, Typed::Cancelled);
+            } else {
+                stops.await;
+            }
+            // The work goes on: it ends only after the next one had its turn.
+            next_done.notified().await;
+            let events = fake.events().len();
+            assert_eq!(turn.ask(PROMPT, None).await, Typed::Cancelled);
+            turn.note("too late");
+            assert!(turn.ended());
+            assert_eq!(fake.events().len(), events);
+        };
+        let next = async {
+            let mut turn = fake.terminal.exclusive(true).await;
+            // The terminal was given back before the turn: raw mode of the first block is off.
+            assert_eq!(fake.count("raw true"), fake.count("raw false"));
+            if how == "scope" {
+                fake.put("next\r");
+                assert_eq!(turn.ask(PROMPT, None).await, text("next"));
+            }
+            drop(turn);
+            next_done.notify_one();
+        };
+        let both = async { tokio::join!(in_scope(&fake.terminal, Some(stop), None, work), next) };
+        let ran = tokio::time::timeout(Duration::from_secs(5), both).await;
+        assert!(ran.is_ok(), "{how}, {asks} questions: the turn was kept");
+        assert_eq!(fake.count("raw true"), fake.count("raw false"), "{how}, {asks}");
+    }
+}
+
 // A question of a block that is dropped leaves the block as it was: raw mode stays for the next one.
 #[tokio::test]
 async fn a_dropped_question_of_a_block() {
