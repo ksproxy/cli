@@ -10,7 +10,8 @@ import { marked, validateRule } from '../../../../../src/allowlist.js';
 import { random as seeded, write } from './seeded.mjs';
 import { build } from './world.mjs';
 
-const [file, seed = 'seed', count = '6000'] = process.argv.slice(2);
+// The committed calls.jsonl.gz is made with the seed and count given here: node make-calls.mjs calls.jsonl.gz
+const [file, seed = '0.28.0-12', count = '15000'] = process.argv.slice(2);
 const out = path.resolve(file);
 const { next, chance, pick, some } = seeded(seed);
 

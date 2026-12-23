@@ -4,7 +4,7 @@
 - `answers` is `tests/answers.rs`: the recorded answers of `rust/answers/`, which hold the calls of these tests to the functions of `cluster.js`, `index.js` and `routes.js`.
 - `cluster` is `tests/cluster.rs`, with a stand-in kubectl (`tests/common/fake-kubectl.sh`); `cases` is `tests/cases.rs`.
 - `forward` is `tests/forward.rs`, with a stand-in kubectl that serves a fake API server (`tests/common/api.rs`).
-- `routes` is `tests/routes.rs`, `contract` is `tests/contract.rs`, `random` is `tests/random.rs` (random calls against Node; `KSPROXY_RANDOM` names a folder with more of them).
+- `routes` is `tests/routes.rs`, `contract` is `tests/contract.rs`, `random` is `tests/random.rs` (random calls against Node; `KSPROXY_RANDOM` names a folder with more of them). `tests/random/calls.jsonl.gz` is made by `node tests/random/make-calls.mjs tests/random/calls.jsonl.gz`, from Node 0.28.0 with the seed `0.28.0-12` and the count 15000.
 - What a case asserts beyond the part (the program that then runs, the text of a tool answer, the log, the screen) is covered by the part that does it.
 
 test/kind-contract.js: `contract`.

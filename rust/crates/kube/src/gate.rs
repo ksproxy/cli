@@ -478,9 +478,9 @@ fn named(real: &str, platform: &str) -> Option<String> {
     (platform != "darwin" || !paths::MAC_STARTS.iter().any(under)).then_some(real)
 }
 
+/// The path is taken as it is written: ".." after a link goes where the link leads, and an empty text is no path.
 fn real_path(path: &str) -> Option<String> {
-    let resolved = js::path::resolve(&[path]).ok()?;
-    let real = fs::canonicalize(resolved).ok()?;
+    let real = fs::canonicalize(path).ok()?;
     named(&real.to_string_lossy(), paths::PLATFORM)
 }
 
@@ -508,7 +508,10 @@ fn manifest_refusal(flag: &str, value: Option<&str>, options: &Options<'_>) -> O
             .needs("set \"manifestRoots\" on the target"),
         );
     }
-    let Some(real) = real_path(value) else {
+    let Some(real) = js::path::resolve(&[value])
+        .ok()
+        .and_then(|resolved| real_path(&resolved))
+    else {
         return Some(Gate::new(
             format!("{flag} path does not exist: {value}"),
             format!("{flag}: file not found"),
@@ -804,7 +807,7 @@ pub(crate) fn reads(verb: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::named;
+    use super::{named, real_path};
 
     // src/kinds/kubernetes/cluster.js, realpathOrNull
     #[test]
@@ -821,5 +824,24 @@ mod tests {
             assert!(kept(&format!("{start}/w/a"), "linux").is_some());
         }
         assert_eq!(kept("/.volume/a", "darwin").as_deref(), Some("/.volume/a"));
+    }
+
+    // realpathOrNull takes a path as it is written, as `fs.realpathSync.native` does: nothing tidies it first
+    #[test]
+    fn a_path_is_taken_as_it_is_written() {
+        let dir = std::env::temp_dir().join(format!("ksp-kube-real-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("far/inner")).expect("folders");
+        std::os::unix::fs::symlink(dir.join("far/inner"), dir.join("link")).expect("a link");
+        std::fs::write(dir.join("far/file"), "x").expect("a file");
+        let dir = std::fs::canonicalize(&dir).expect("its real path");
+        let at = |rest: &str| format!("{}/{rest}", dir.display());
+        // ".." after a link is the folder above where the link leads.
+        assert_eq!(real_path(&at("link/..")), Some(at("far")));
+        assert_eq!(real_path(""), None);
+        // As realpath(3) of Linux says of a file with a slash behind it.
+        if cfg!(target_os = "linux") {
+            assert_eq!(real_path(&at("far/file/")), None);
+        }
+        std::fs::remove_dir_all(&dir).expect("removed");
     }
 }
