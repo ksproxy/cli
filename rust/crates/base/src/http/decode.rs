@@ -487,6 +487,10 @@ impl Stage for Checked<'_> {
 
 const KNOWN: [&str; 5] = ["gzip", "x-gzip", "deflate", "br", "zstd"];
 
+/// The most that one call of `piece` may give and make: the largest window of a zstd frame that is taken.
+const PIECE_MOST: usize = 1 << 27;
+const PIECE_WORK: u64 = 4 * PIECE_MOST as u64;
+
 pub struct BodyReader {
     first: Box<dyn Stage>,
     kept: Kept,
@@ -499,6 +503,16 @@ impl BodyReader {
     /// `codings` are those of Content-Encoding in lower case, in the order they were applied. When one is not known, the
     /// body is given as it came.
     pub fn new(codings: &[&str], max_bytes: usize) -> Self {
+        Self::reading(codings, max_bytes, Some(max_bytes))
+    }
+
+    /// For `piece`: a body with no limit of its own.
+    pub(crate) fn streaming(codings: &[&str]) -> Self {
+        Self::reading(codings, PIECE_MOST, None)
+    }
+
+    /// `text_limit`: where the text of the reply is cut, for a decoder that holds some back.
+    fn reading(codings: &[&str], max_bytes: usize, text_limit: Option<usize>) -> Self {
         let kept = Kept(Arc::new(Mutex::new(Sink {
             max: max_bytes,
             ..Sink::default()
@@ -507,7 +521,9 @@ impl BodyReader {
         let mut first: Box<dyn Stage> = Box::new(kept.clone());
         if names.iter().all(|name| KNOWN.contains(name)) {
             // The last coding is decoded first, so the chain is built from the first coding outwards.
-            for name in names {
+            for (at, name) in names.into_iter().enumerate() {
+                // The first coding is decoded last: what it gives is the text, which the limit counts.
+                let limit = text_limit.filter(|_| at == 0);
                 first = match name {
                     "gzip" | "x-gzip" => Box::new(Gunzip {
                         state: Gzip::Header(Header::new()),
@@ -520,7 +536,7 @@ impl BodyReader {
                         next: first,
                     }),
                     "br" => Box::new(packed::Brotli::new(first)),
-                    _ => Box::new(packed::Zstd::new(first)),
+                    _ => Box::new(packed::Zstd::new(first, limit)),
                 };
             }
         }
@@ -553,6 +569,35 @@ impl BodyReader {
             return false;
         }
         true
+    }
+
+    /// For a body that is read piece by piece and may have no end (a stream of events): decodes `data`, a part of one
+    /// piece, and gives what it decoded to. Each call has a limit of its own, not the reply; `None` when it does not
+    /// decode or unpacks past that.
+    pub(crate) fn piece(&mut self, data: &[u8]) -> Option<Vec<u8>> {
+        self.work = PIECE_WORK;
+        let done = self.first.write(
+            data,
+            &mut Meter {
+                left: &mut self.work,
+                halt: &|| false,
+            },
+        );
+        let mut sink = self.kept.sink();
+        (done.is_ok() && !sink.over).then(|| std::mem::take(&mut sink.bytes))
+    }
+
+    /// The last of such a body: what a decoder still held, which is at most the window of a zstd frame, and whether the
+    /// body was whole.
+    pub(crate) fn last_piece(&mut self) -> (Vec<u8>, bool) {
+        self.work = PIECE_WORK;
+        let done = self.first.end(&mut Meter {
+            left: &mut self.work,
+            halt: &|| false,
+        });
+        let mut sink = self.kept.sink();
+        let whole = done.is_ok() && !sink.over;
+        (std::mem::take(&mut sink.bytes), whole)
     }
 
     /// The stream of the reply broke: what was read stays.

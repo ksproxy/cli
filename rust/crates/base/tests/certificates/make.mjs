@@ -22,7 +22,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ksp-certs-'));
 const key = path.join(dir, 'key.pem');
 execFileSync('openssl', ['genpkey', '-algorithm', 'ed25519', '-out', key]);
 
-const NAMES = ['CN', 'CN', 'CN', 'O', 'OU', 'C', 'L', 'ST', 'street', 'SN', 'GN', 'title', 'serialNumber', 'emailAddress', 'DC', 'UID', 'name', 'initials', 'generationQualifier', 'dnQualifier', 'pseudonym', 'description', 'businessCategory', 'postalCode', 'postalAddress', 'postOfficeBox', 'telephoneNumber', 'organizationIdentifier', 'unstructuredName', 'unstructuredAddress', 'jurisdictionC', 'jurisdictionST', 'jurisdictionL', '1.2.3.4', '2.5.4.45'];
+const NAMES = ['CN', 'CN', 'CN', 'O', 'OU', 'C', 'L', 'ST', 'street', 'SN', 'GN', 'title', 'serialNumber', 'emailAddress', 'DC', 'UID', 'name', 'initials', 'generationQualifier', 'dnQualifier', 'pseudonym', 'description', 'businessCategory', 'postalCode', 'postalAddress', 'postOfficeBox', 'telephoneNumber', 'organizationIdentifier', 'unstructuredName', 'unstructuredAddress', 'jurisdictionC', 'jurisdictionST', 'jurisdictionL', '1.2.3.4', '2.5.4.45', '2.5.4.51', '2.5.4.51', '2.5.4.51'];
 const PIECES = ['a', 'Root', 'CA', ' ', ',', '+', '"', '\\', '<', '>', ';', '#', '=', '/', '\t', '\u0001', '\u007f', 'é', '中', '😀', '\u00a0', '\u2028', 'x y', '.', '-', '0', '*', '(', ')', "'"];
 const value = () => {
   const text = Array.from({ length: 1 + below(6) }, () => one(PIECES)).join('');
@@ -82,6 +82,10 @@ function mutated(pem, other) {
     () => `${lines[0]}\n${body.slice(0, -4)}\n${lines.at(-1)}\n`,
     () => pem.replace('-----END CERTIFICATE-----', '-----END TRUSTED CERTIFICATE-----'),
     () => `-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n${pem}`,
+    () => `${lines[0]}\n${body.slice(0, 40)}\n\n${body.slice(40)}\n${lines.at(-1)}\n`,
+    () => `${lines[0]}\n${body}\n\n${lines.at(-1)}\n`,
+    () => `${lines[0]}\n${body}\n \t\n${lines.at(-1)}\n`,
+    () => `${lines[0]}\n\n\n${body}\n${lines.at(-1)}\n`,
     () => 'no certificate\n',
     () => '',
   ])();
