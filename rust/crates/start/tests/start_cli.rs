@@ -7,134 +7,18 @@ mod kubectl;
 #[path = "support/session.rs"]
 mod session;
 mod support;
+#[path = "support/two.rs"]
+mod two;
 
-use std::net::{TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
-use std::time::Duration;
-
-use ksp_agent::tools::{CallContext, call_tool};
 use ksp_base::{js, paths};
 use ksp_start::signals::Signal;
-use ksp_start::start::StartOptions;
-use serde_json::{Value, json};
-use session::{Running, World, run};
+use serde_json::json;
+use session::{World, run};
+use two::{all, call, listening, mode, only, row, rows, sockets, two, two_with, until};
 
 #[test]
 fn fake_kubectl() {
     kubectl::proxy();
-}
-
-/// A port that nothing listens on now.
-fn free_port() -> u16 {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
-    listener.local_addr().expect("a port").port()
-}
-
-fn listening(port: u16) -> bool {
-    TcpStream::connect(("127.0.0.1", port)).is_ok()
-}
-
-struct Two {
-    world: World,
-    port: u16,
-}
-
-fn two() -> Two {
-    two_with(&["uptime"])
-}
-
-// A server `web1` and a cluster `lab` behind a tunnel.
-fn two_with(allow: &[&str]) -> Two {
-    let (port, local) = (free_port(), free_port());
-    let mut world = World::new(&json!({ "targets": {} }));
-    let kubeconfig = world.folder.at("kube.yaml");
-    std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("a kubeconfig");
-    let inventory = json!({ "targets": {
-        "ssh": [{ "name": "web1", "host": "web1.example.com", "description": "web box", "allow": allow }],
-        "kubernetes": [{
-            "name": "lab", "kubeconfig": kubeconfig, "proxyPort": port,
-            "tunnel": { "host": "tunhost", "localPort": local, "remote": "127.0.0.1:6443" },
-            "description": "lab cluster", "allow": ["get ..."],
-        }],
-    } });
-    std::fs::write(world.folder.at("c/inventory.json"), js::stringify(&inventory)).expect("written");
-    let script = world.folder.script("kubectl", kubectl::SCRIPT);
-    let own = std::env::current_exe().expect("this program");
-    let settings = [
-        ("KSPROXY_KUBECTL", script.as_str()),
-        ("KSP_EXE", own.to_str().expect("UTF-8")),
-        ("KSPROXY_FAKE_SHELL", "1"),
-    ];
-    for (name, value) in settings {
-        world.env.insert(name.to_owned(), value.to_owned());
-    }
-    Two { world, port }
-}
-
-fn all() -> StartOptions {
-    StartOptions {
-        all: true,
-        ..StartOptions::default()
-    }
-}
-
-fn only(kind: &str, name: &str) -> StartOptions {
-    let mut options = StartOptions::default();
-    options.named.kinds.insert(kind.into(), vec![name.into()]);
-    options
-}
-
-// One call of a tool as `ksproxy mcp` makes it.
-async fn call(world: &World, tool: &str, args: Value) -> (bool, String) {
-    let kinds = ksp_kinds::all();
-    let link = ksp_wire::broker::Link;
-    let stderr = |_: &str| {};
-    let key_file = |_: &ksp_base::Env| None;
-    let ctx = CallContext::new(&kinds, &link, &world.env, &stderr, &key_file);
-    let answer = call_tool(tool, &args, &ctx).await;
-    (answer.is_error, answer.text)
-}
-
-// A line of the screen without its time and with one space between its words.
-fn rows(text: &str) -> Vec<String> {
-    text.lines()
-        .map(|line| {
-            let words: Vec<&str> = js::split_space(line)
-                .into_iter()
-                .filter(|word| !word.is_empty())
-                .collect();
-            let timed = words.first().is_some_and(|word| word.matches(':').count() == 2);
-            words.get(usize::from(timed)..).unwrap_or_default().join(" ")
-        })
-        .collect()
-}
-
-fn mode(path: &str) -> u32 {
-    std::fs::metadata(path).expect("there").permissions().mode() & 0o777
-}
-
-fn sockets(world: &World) -> Vec<String> {
-    let found = std::fs::read_dir(world.state("s")).into_iter().flatten().flatten();
-    found
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect()
-}
-
-async fn until(what: &str, done: impl Fn() -> bool) {
-    let started = std::time::Instant::now();
-    while !done() {
-        assert!(started.elapsed() < Duration::from_secs(60), "waited for {what}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-async fn row(running: &Running, wanted: &str) {
-    until(wanted, || {
-        let mut all = rows(&running.out.text());
-        all.extend(rows(&running.err.text()));
-        all.iter().any(|line| line.starts_with(wanted))
-    })
-    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -310,8 +194,10 @@ async fn one_session_prints_its_lines_reports_down_and_up_and_closes_with_counts
     let world = &two.world;
     let running = run(&world.env, all(), |_| {});
     running.ready().await;
-    let (out, err) = (running.out.text(), running.err.text());
     let ready = format!("-- session READY 2 targets, pid {}", std::process::id());
+    // It comes after the last lines.
+    row(&running, &ready).await;
+    let (out, err) = (running.out.text(), running.err.text());
     assert!(out.starts_with("Session folder: "), "{out}");
     let at = |text: &str, wanted: &str| rows(text).iter().position(|line| line == wanted);
     assert!(at(&out, &ready).is_some(), "{out}");

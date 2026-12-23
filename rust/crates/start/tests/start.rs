@@ -345,3 +345,19 @@ async fn a_session_folder_that_is_a_file_is_reported_at_the_file_that_cannot_be_
     let file = world.state("session/session.json");
     assert_eq!(code, Err(format!("ENOTDIR: not a directory, lstat '{file}'")));
 }
+
+// The summary of the table is written when the session is ready, before what comes after it. On one thread, where no
+// other task runs in between.
+#[tokio::test(flavor = "current_thread")]
+async fn the_summary_comes_before_the_line_of_a_control_socket_that_cannot_open() {
+    let world = World::new(&two_servers());
+    let running = run(&world.env, all(), |host| {
+        host.hooks.control = Some(Err("no socket".to_owned()));
+    });
+    running.ready().await;
+    let (code, _, err) = running.stop().await;
+    assert_eq!(code, Ok(0), "{err}");
+    let summary = err.find("2 targets: 2 up").expect("the summary");
+    let off = err.find("reconnect is off").expect("the line");
+    assert!(summary < off, "{err}");
+}

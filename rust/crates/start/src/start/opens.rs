@@ -220,6 +220,17 @@ impl Run {
         }
     }
 
+    // The run ended by an error of its own: it is the reason, also after a stop, while CLOSING is not said yet.
+    pub(super) async fn ended_by_error(self: &Arc<Self>, error: &str) -> i32 {
+        if !self.closing_shown.load(Ordering::SeqCst) {
+            *lock(&self.reason) = Some(format!("error: {error}"));
+        }
+        self.announce_closing();
+        self.cleanup().await;
+        self.announce_closed();
+        1
+    }
+
     // The run ended by its own stop: the lines of the end, the clean-up, and the exit code.
     async fn ended_by_stop(self: &Arc<Self>) -> i32 {
         self.announce_closing();
@@ -622,13 +633,7 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
 
     match opened(run, &mut begin, held, forward_ports, &audit_file).await {
         Ok(code) => Ok(code),
-        Err(error) => {
-            lock(&run.reason).get_or_insert_with(|| format!("error: {error}"));
-            run.announce_closing();
-            run.cleanup().await;
-            run.announce_closed();
-            Ok(1)
-        }
+        Err(error) => Ok(run.ended_by_error(&error).await),
     }
 }
 
@@ -1268,7 +1273,17 @@ async fn session_part(
     run.out.done_with_table();
     // The summary of the table comes before the last lines. Only these lines wait: the session works meanwhile.
     let (release, released) = watch::channel(None::<(Object, Vec<Object>)>);
+    // The wait for the table begins here, not when the task does: the table writes its summary at that call, before
+    // any line that follows.
+    let holder = run.clone();
+    let mut finished: Boxed<'static, ()> = Box::pin(async move { holder.finish_table().await });
+    let waits = {
+        let mut at_once = std::task::Context::from_waker(std::task::Waker::noop());
+        finished.as_mut().poll(&mut at_once).is_pending()
+    };
+    let finished = waits.then_some(finished);
     let last_lines = tokio::spawn(last_lines(
+        finished,
         Arc::downgrade(run),
         run.stopped(),
         released,
@@ -1294,25 +1309,24 @@ async fn session_part(
     };
     *lock(&run.follower) = Some(Arc::new(follower));
     run.start_health(health_every(&facts.env), facts.env.clone());
-    run.session_live.store(true, Ordering::SeqCst);
+    // The session is live and the refusals kept from the open are taken in one step: a later one shows its own line.
+    let kept: Vec<(&'static str, String, String)> = {
+        let slots = lock(&run.slots);
+        run.session_live.store(true, Ordering::SeqCst);
+        open.iter()
+            .filter_map(|at| slots.get(*at)?.refusal.as_ref())
+            .filter_map(|r| Some((r.label, r.name.clone(), r.reason()?)))
+            .collect()
+    };
     // A record made down after the first write is written now.
     if run.stale.load(Ordering::SeqCst) {
         run.write_session_files(&[])?;
     }
-    // The refusals kept from the open, written to the log now; their DOWN lines are shown after the last lines.
-    let kept_downs: Vec<Object> = {
-        let refused: Vec<(&'static str, String, String)> = {
-            let slots = lock(&run.slots);
-            open.iter()
-                .filter_map(|at| slots.get(*at)?.refusal.as_ref())
-                .filter_map(|r| Some((r.label, r.name.clone(), r.reason()?)))
-                .collect()
-        };
-        refused
-            .into_iter()
-            .map(|(label, name, reason)| run.out.record(down_entry(label, &name, &reason)))
-            .collect()
-    };
+    // Written to the log now; their DOWN lines are shown after the last lines.
+    let kept_downs: Vec<Object> = kept
+        .into_iter()
+        .map(|(label, name, reason)| run.out.record(down_entry(label, &name, &reason)))
+        .collect();
     release.send_replace(Some((ready, kept_downs)));
 
     // The control socket of the owner's reconnect requests, once the session is ready, and the screen.
@@ -1331,11 +1345,28 @@ async fn session_part(
         ready();
     }
     let mut stopped = run.stopped();
-    stopped.wait_for(|stopped| *stopped).await.ok();
-    Ok(run.ended_by_stop().await)
+    let failed = async {
+        match &run.screen {
+            // A project of start_many: that one watches the screen it opened.
+            Some(screen) if begin.every_ready.is_none() => screen.failed().await,
+            _ => std::future::pending().await,
+        }
+    };
+    let stop = async {
+        stopped.wait_for(|stopped| *stopped).await.ok();
+    };
+    let words = tokio::select! {
+        () = stop => None,
+        words = failed => Some(words),
+    };
+    Ok(match words {
+        None => run.ended_by_stop().await,
+        Some(words) => run.ended_by_error(&words).await,
+    })
 }
 
 async fn last_lines(
+    finished: Option<Boxed<'static, ()>>,
     run: Weak<Run>,
     mut stopped: Stop,
     mut released: watch::Receiver<Option<(Object, Vec<Object>)>>,
@@ -1343,14 +1374,13 @@ async fn last_lines(
     project: Option<String>,
     several: bool,
 ) {
-    let Some(holder) = run.upgrade() else {
-        return;
-    };
-    tokio::select! {
-        () = holder.finish_table() => {}
-        _ = stopped.wait_for(|stopped| *stopped) => {}
+    if let Some(finished) = finished {
+        // It holds the run, and goes with this block.
+        tokio::select! {
+            () = finished => {}
+            _ = stopped.wait_for(|stopped| *stopped) => {}
+        }
     }
-    drop(holder);
     let Ok(said) = released.wait_for(Option::is_some).await.map(|said| said.clone()) else {
         return;
     };
