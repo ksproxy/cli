@@ -468,3 +468,9 @@ Lines that no test runs:
 | kind.rs 93 | `mkdtemp` fails where the work folder was just made |
 | kind.rs 418 | a command without a program, which `validate` refuses |
 | kind.rs 590 | a stop between the 401 of the connect and this check |
+
+## test/rules-at-kinds.test.js (mcpkind)
+
+| Case | Covered by |
+| --- | --- |
+| mcp: reader, block[N], check for a fixed argument, none for an empty list or no rule, allow[N] | `rules_at::reader_block_check_none_and_allow` |

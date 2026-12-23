@@ -347,3 +347,9 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 - `engines/sql_service/kind.rs`, `sqlite.rs`: the closing braces after a refusal of the reader, which is always a refusal.
 - `mysql.rs`, `postgres.rs`: the other arm of a sample that is written as an object.
 - `sqlite.rs`: the guard when the folders of ksproxy cannot be worked out: it needs a user without a home folder.
+
+## test/rules-at-kinds.test.js (sql)
+
+| Case | Covered by |
+| --- | --- |
+| the readers of kafka, mongodb, redis, kubernetes, http and the services on http: reader (its postgres line: allow[0]) | `rules_at::a_statement_that_a_rule_names_has_the_place_of_the_rule` |

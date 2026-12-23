@@ -309,3 +309,26 @@ Line coverage of `cargo test -p ksp-http` is 1,839 of 1,841 lines. The two other
 | --- | --- |
 | elasticsearch.rs, the end of the walk over a body | a value that is no array and no object was passed over above |
 | pattern.rs, one line that the summary of llvm-cov counts | its line listing (`show`, lcov) names no line of this file that did not run |
+
+## test/hidden-forms.test.js (http, elasticsearch, rabbitmq)
+
+| Case | Covered by |
+| --- | --- |
+| http: the base64 credential that the read limit cuts is never shown in part | `brokered::the_base64_credential_that_a_limit_cuts_is_never_shown_in_part` |
+| http: the base64 credential that crosses the visible limit is hidden whole before the cut | the same test |
+| http kinds: a credential with spaces at its ends is hidden in the form the server shows back | `brokered::a_credential_with_spaces_at_its_ends_is_hidden_in_the_form_the_server_shows_back` |
+| http kinds: a basic user name and password with spaces at their ends are hidden when a server trims them | `brokered::a_basic_user_and_password_with_spaces_are_hidden_when_a_server_trims_them` |
+
+## test/secret-wiring.test.js (http, elasticsearch, rabbitmq)
+
+| Case | Covered by |
+| --- | --- |
+| a secret in the path of the address is [hidden] in the opening line and the record, sent as written, hidden in answers (each of the three kinds) | `brokered::a_secret_in_the_path_of_an_address_is_hidden_in_what_is_said_sent_as_written_and_hidden_in_answers`; the lines, the record and hiddenNow also in `http_answers`, `service_answers` (recorded calls) |
+| http: a name of auth.headerName that changes the method, the path or the host is refused; names read for another purpose get a warning | `brokered::a_header_name_that_changes_the_request_is_refused_and_one_read_for_another_purpose_warns` |
+| http kinds: the token after a scheme word, the decoded id and key and the percent forms of a secret are hidden | `http_answers`, `service_answers` (recorded calls of hiddenForms) |
+
+## test/rules-at-kinds.test.js (the services on http)
+
+| Case | Covered by |
+| --- | --- |
+| the readers of kafka, mongodb, redis, kubernetes, http and the services on http: reader | `rules_at::a_path_that_is_none_is_refused_by_the_reader` |
