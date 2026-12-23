@@ -32,7 +32,7 @@ fn the_extra_cas_of_the_inventory_are_said_and_added_once() {
         .chain(&trusted.system)
         .chain(&trusted.certificates)
     {
-        assert!(bundle.contains(ca.trim_end()), "{ca}");
+        assert!(bundle.contains(ksp_base::js::trim_end(ca)), "{ca}");
     }
     assert!(
         said.borrow()[0].starts_with("extra CA: ") && said.borrow()[0].contains(" (from ca.pem)"),
