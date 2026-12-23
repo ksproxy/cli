@@ -664,6 +664,10 @@ pub(super) struct Adapter {
 }
 
 impl Reconnects for Adapter {
+    fn stopping(&self) -> bool {
+        self.run.upgrade().is_none_or(|run| run.is_stopping())
+    }
+
     fn ready(&self) -> Boxed<'_, bool> {
         Box::pin(async move {
             let Some(run) = self.run.upgrade() else {

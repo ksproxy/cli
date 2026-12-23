@@ -225,7 +225,6 @@ impl Run {
         if !self.closing_shown.load(Ordering::SeqCst) {
             *lock(&self.reason) = Some(format!("error: {error}"));
         }
-        self.request_stop(None, false);
         self.announce_closing();
         self.cleanup().await;
         self.announce_closed();
