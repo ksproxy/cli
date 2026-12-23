@@ -106,7 +106,7 @@ const CALL = {
   http: () => ({ method: pick(['GET', 'POST', 'DELETE', 'get', 'HEAD']), path: pick(['/api/search', '/api/dashboards/uid/a', '/api/x', '/a/b', '/x', '//x', '/api/../admin', '/%2e%2e', 'x']), ...(chance(0.3) ? { body: pick(['{}', { a: 1 }, 'x']) } : {}), ...(chance(0.2) ? { query: { a: '1' } } : {}) }),
   elasticsearch: () => ({ method: pick(['GET', 'POST', 'PUT', 'DELETE']), path: pick(['/_cluster/health', '/_cat/indices', '/logs-1/_search', '/x/_search', '/x/_mapping', '/x/_delete_by_query', '/_security/user', '/_bulk']), ...(chance(0.4) ? { body: { size: 1 } } : {}) }),
   rabbitmq: () => ({ method: pick(['GET', 'POST', 'PUT', 'DELETE']), path: pick(['/api/overview', '/api/queues/%2F/q', '/api/queues/%2F/q/get', '/api/users', '/api/definitions', '/api/exchanges/%2F/e/publish', '/x']) }),
-  mongodb: () => ({ command: pick([{ find: 'orders' }, { count: 'orders' }, { aggregate: 'orders', pipeline: [], cursor: {} }, { listCollections: 1 }, { drop: 'orders' }, { find: 'orders', filter: { $where: 'x' } }, { aggregate: 'orders', pipeline: [{ $out: 'x' }], cursor: {} }]), ...(chance(0.2) ? { database: pick(['shop', 'admin']) } : {}) }),
+  mongodb: () => ({ command: pick([{ find: { $oid: 'a' } }, { getMore: { $numberLong: '1' }, collection: 'orders' }, { find: 'orders' }, { count: 'orders' }, { aggregate: 'orders', pipeline: [], cursor: {} }, { listCollections: 1 }, { drop: 'orders' }, { find: 'orders', filter: { $where: 'x' } }, { aggregate: 'orders', pipeline: [{ $out: 'x' }], cursor: {} }]), ...(chance(0.2) ? { database: pick(['shop', 'admin']) } : {}) }),
 };
 function call(key) {
   // The call of another kind reaches a tool too: an agent can send anything.

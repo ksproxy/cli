@@ -62,6 +62,11 @@ An entry of every kind of the list, one set of names and ports, through `check_c
 random entries and calls, against Node (`tests/data/make-inventory.mjs`). Nothing may be allowed here and refused
 there; every other answer is the same, but for one: a mongodb call that is null (`without_short`, open).
 
+## What main refuses since 0.26.0 (`tests/refused_by_node.rs`)
+
+The four cases of 1fa4d19 and f84fb88; those of postgres and mysql are ignored until the part sql has them. Then add
+their statements to `tests/data/make-inventory.mjs` too.
+
 ## Tasks that a kind starts by itself (`tests/tasks.rs`)
 
 Only the part ssh starts tasks. A panic in one is caught by tokio: the program lives, and the standard hook of Rust
