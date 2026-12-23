@@ -360,7 +360,7 @@ Random typing against Node (`tests/cases/terminal.mjs`): one question with rando
 | a block: a stop in a question ends the question first, then raw mode goes off | `terminal::what_cancels_a_question_quietly` |
 | a block: a stop that fired before takes no input, and a block that asks nothing takes none either | `terminal::a_stop_from_before_asks_nothing` |
 | a block: the end of input between two tries cancels the next question quietly | `terminal::random_typing_is_read_as_in_node` |
-| a block: a throw while the key is computed, or a raw mode that cannot be set, ends with raw mode off | `terminal::without_raw_mode_nothing_is_read`; a turn that is dropped: `terminal::what_cancels_a_question_quietly` |
+| a block: a throw while the key is computed, or a raw mode that cannot be set, ends with raw mode off | `terminal::without_raw_mode_nothing_is_read`; a panic of the work, and a turn that is dropped: `terminal::on_a_real_terminal`, `terminal::what_cancels_a_question_quietly` |
 | a block: a lender whose stop throws: no input is taken and nothing is given back | a lender of Rust does not throw |
 | a block: the lender is told once per block, before raw mode goes on and after it went off | `terminal::a_block_keeps_raw_mode_to_its_end` |
 | a single question keeps the events of before, and its lender is told around it | `terminal::a_question_shows_nothing_and_gives_the_terminal_back` |
