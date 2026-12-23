@@ -687,3 +687,20 @@ async fn a_panic_of_the_screen_at_its_close_ends_the_session_all_the_same() {
     until("the session file gone", || !left.exists()).await;
     assert_eq!(session.ended().await, Ok(0));
 }
+
+// A panic in the clean-up: everything is said all the same, and the exit code is 1.
+#[tokio::test(flavor = "current_thread")]
+async fn a_panic_in_the_clean_up_of_one_project_gives_1_after_closed() {
+    let session = Session::begin("broken", &["say1"], None);
+    session.ready().await;
+    let run = session.looks.run.get().and_then(Weak::upgrade).expect("the run");
+    run.fail_clean_up.store(true, Ordering::SeqCst);
+    drop(run);
+    let (err, file) = (session.err.clone(), session.at("s/session/session.json"));
+    session.signals.send(crate::signals::Signal::Interrupt);
+    let left = std::path::PathBuf::from(&file);
+    assert_eq!(session.ended().await, Ok(1));
+    let text = lock(&err.text).clone();
+    assert!(text.contains("CLOSED"), "{text}");
+    assert!(!left.exists());
+}
