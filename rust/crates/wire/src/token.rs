@@ -17,7 +17,7 @@ mod tests;
 pub const TOKEN_PREFIX: &str = "ksp_";
 /// How long a token is good for.
 pub const TOKEN_DAYS: i64 = 365;
-/// How long before its end the start terminal warns.
+/// How long before its end the terminal of expose warns.
 pub const WARN_DAYS: i64 = 30;
 /// The last use is written at most once in this time.
 pub const USE_WRITE_MS: i64 = 60_000;
@@ -334,7 +334,7 @@ pub fn note_use(env: &Env, address: Option<&str>, now: i64) -> bool {
 }
 
 /// Revokes the token. Just before its rename it reads the file again: when the digest there is not the one it read
-/// first, such as after a new token from the start terminal, it starts over, so it never puts back an old record over a
+/// first, such as after a new token from the terminal of expose, it starts over, so it never puts back an old record over a
 /// new one. The third try revokes the record it read without that check. A new token made in the short time between the
 /// last read and the rename is lost: the file then holds a revoked record, so it fails closed.
 pub fn revoke_token(env: &Env, now: i64) -> Result<Revoke, String> {
@@ -382,7 +382,7 @@ pub fn token_lines(record: &Record, now: i64) -> Vec<String> {
     ]
 }
 
-/// The warning of the start terminal in the last `WARN_DAYS` days before the token expires.
+/// The warning of the terminal of expose in the last `WARN_DAYS` days before the token expires.
 pub fn expiry_warning(record: &Record, now: i64) -> Option<String> {
     let left = ms_of(&record.expires) - now;
     let soon = record.revoked.is_none() && left > 0 && left <= WARN_DAYS * DAY_MS;

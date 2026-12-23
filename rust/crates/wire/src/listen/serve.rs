@@ -120,7 +120,7 @@ fn date_text(ms: i64) -> String {
 }
 
 // The project that a path names, with the environment to serve it: /mcp and /p/default/mcp are the default, /p/NAME/mcp
-// is NAME, only when this start runs it. A query is passed over.
+// is NAME, only when this listener serves it. A query is passed over.
 fn served_project<'a>(url: &str, shared: &'a Shared) -> Option<(String, &'a Served)> {
     let path = url.split('?').next().unwrap_or_default();
     let name = match path {

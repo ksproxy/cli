@@ -279,6 +279,9 @@ A client of the call socket or the control socket that ends its own side right a
 - A line of a head that is both too long and broken gets 431 in Rust, 400 from Node.
 - A first line with `RTSP/1.0` or `ICE/1.0` gets 400 in Rust, 405 from Node.
 - A certificate or a key that rustls does not take makes no server: an RSA key under 2048 bits, an Ed448 key, a certificate that is no X.509 v3. The text is that of Node for one that cannot be read. A client without TLS 1.2, ECDHE and an AEAD cipher cannot connect.
+- A certificate and a key of different kinds: Node takes the pair, Rust refuses it with `key values mismatch`. Example: an RSA certificate with an EC key.
+- An encrypted key: both refuse it, with other texts. Example: Node `bad decrypt`, Rust `DECODER routines::unsupported`.
+- A PEM file that begins with a byte order mark: Node takes it, Rust refuses it (`no start line` for the certificate, `DECODER routines::unsupported` for the key).
 ## fetch (the MCP transport, the logins, the reviewer)
 
 Rust follows `fetch` of Node 24.24 (undici 7), and of Node 26 where the two differ: a plain request goes to a proxy whole, not through a tunnel.

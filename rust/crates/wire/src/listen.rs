@@ -1,4 +1,4 @@
-//! The network listener of `ksproxy start` (src/listen.js): MCP over HTTP, on loopback or private addresses of this
+//! The network listener of `ksproxy expose` (src/listen.js): MCP over HTTP, on loopback or private addresses of this
 //! machine, behind the global token. Each request is checked in a fixed order before its body is read, then its one
 //! message goes to the handler, with the environment of the project that its path names. Nothing here writes the token,
 //! the Authorization header or a body to a log, a file, an event or an error.
