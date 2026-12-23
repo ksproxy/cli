@@ -3,7 +3,7 @@
 use crate::Env;
 use crate::js::{error_code, system_error};
 use crate::session::{self, end_group, signal as send, signal_group};
-use crate::started::{Noted, Program, starting, take_signals_back};
+use crate::started::{Noted, Program, spawn_beside_looks, starting, take_signals_back};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
@@ -137,13 +137,13 @@ fn mark(descriptor: libc::c_int) {
 /// code and standard output. The code is None when it was ended by a signal or by the time limit; None alone when it
 /// could not start.
 pub fn run_sync(program: &str, args: &[&str], env: &Env, timeout: Duration) -> Option<(Option<i32>, Vec<u8>)> {
-    let mut child = command(program, env)
+    let mut command = command(program, env);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    let mut child = spawn_beside_looks(|| command.spawn()).ok()?;
     let deadline = Instant::now() + timeout;
     let (send, receive) = mpsc::channel();
     if let Some(mut stdout) = child.stdout.take() {
