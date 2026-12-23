@@ -279,10 +279,9 @@ fn program(name: &str) -> Command {
 }
 
 // A program that is started while a test has a listener of a look at a port, such as that of `port_held`, holds it
-// until its exec, and the port seems taken. So each start of a program of these tests holds `started::starting()`.
+// until its exec, and the port seems taken. So each start of a program of these tests is made alone.
 fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
-    let _starting = started::starting();
-    command.spawn()
+    started::spawn_alone(|| command.spawn())
 }
 
 /// `Command::output`, which holds the lock of the starts for the start alone.

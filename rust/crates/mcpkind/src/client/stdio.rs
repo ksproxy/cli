@@ -128,7 +128,7 @@ fn spawn(argv: &[String], env: &Env, cwd: &str) -> Result<(Child, started::Noted
     let Some(starting) = started::starting() else {
         return Err(STOPPED.to_owned());
     };
-    let child = Command::from(command).spawn().map_err(|error| {
+    let child = started::spawn_alone(|| Command::from(command).spawn()).map_err(|error| {
         let why = js::error_code(&error).map_or_else(|| error.to_string(), |code| format!("spawn {program} {code}"));
         format!("could not start the MCP server: {why}")
     })?;
@@ -270,5 +270,37 @@ impl Server {
     pub async fn kill(&self) {
         self.group.kill();
         self.done().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How long `start` took while another program was being started for half a second.
+    fn beside_a_slow_start(start: impl FnOnce()) -> std::time::Duration {
+        let (begun, wait) = std::sync::mpsc::channel();
+        std::thread::scope(|threads| {
+            threads.spawn(move || {
+                ksp_base::started::spawn_alone(|| {
+                    begun.send(()).expect("the test waits");
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                });
+            });
+            wait.recv().expect("the slow start");
+            let from = std::time::Instant::now();
+            start();
+            from.elapsed()
+        })
+    }
+
+    #[tokio::test]
+    async fn a_server_is_not_started_while_another_program_is() {
+        let env = Env::from_iter([("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
+        let took = beside_a_slow_start(|| {
+            let (_child, listed) = spawn(&["true".to_owned()], &env, "/").expect("a server");
+            listed.forget();
+        });
+        assert!(took >= Duration::from_millis(400), "{took:?}");
     }
 }

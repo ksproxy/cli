@@ -4,6 +4,7 @@
 mod common {
     pub mod auth;
     pub mod http;
+    pub mod ports;
 }
 
 use common::auth::AuthServer;
@@ -266,8 +267,23 @@ fn port_of(address: &str) -> u16 {
     js::url::parse(&redirect).unwrap().port().parse().unwrap()
 }
 
-async fn port_free(port: u16) -> bool {
-    tokio::net::TcpListener::bind(("127.0.0.1", port)).await.is_ok()
+/// A port for a login of these tests. The system never gives it by itself, so that no other test takes it between the
+/// end of a login and the look whether the port is free.
+fn free_port() -> u16 {
+    common::ports::free_port(9_000)
+}
+
+/// Looks while no program is starting: one that another test forks holds every socket of this process until its exec,
+/// and may let go of them a moment after the start returned. The wait lets no task of the test run, so a listener that
+/// the login did not close stays.
+fn port_free(port: u16) -> bool {
+    (0..100).any(|_| {
+        let free = !ksp_base::started::port_is_held(port);
+        if !free {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        free
+    })
 }
 
 fn state_env() -> (Env, StateDir) {
@@ -387,7 +403,7 @@ impl Run {
             wait: WAIT_MS,
             label: "",
             hidden: Vec::new(),
-            port: None,
+            port: Some(free_port()),
             scopes: None,
         }
     }
@@ -601,7 +617,7 @@ async fn pkce_with_s256_and_the_exact_redirect_address() {
     assert_eq!(browser.page().await, (200, DONE_PAGE.to_owned()));
     let opened = browser.opened.lock().unwrap().clone();
     assert_eq!(opened.len(), 1);
-    assert!(port_free(port_of(&opened[0])).await);
+    assert!(port_free(port_of(&opened[0])));
     let events: Vec<String> = run
         .terminal
         .events()
@@ -668,15 +684,17 @@ async fn the_listener_is_on_127_0_0_1_only_on_a_free_port_or_the_one_given() {
         tokio::net::TcpStream::connect(("127.0.0.2", port)).await.is_err(),
         "no other address"
     );
-    assert!(!port_free(port).await);
+    assert!(!port_free(port));
     listener.close().await;
-    assert!(port_free(port).await);
+
+    let given = free_port();
+    let listener = listen_for_answer(given).await.unwrap();
+    assert!(!port_free(given));
+    listener.close().await;
+    assert!(port_free(given));
 
     let (server, at) = auth(json!({})).await;
-    let fixed = {
-        let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        probe.local_addr().unwrap().port()
-    };
+    let fixed = free_port();
     let mut run = Run::opener(Browser::default().player(same));
     run.port = Some(fixed);
     tokens(run.login(&at).await);
@@ -756,7 +774,7 @@ async fn an_error_or_another_issuer_in_the_answer_ends_the_login() {
         error_of(run.login(&at).await),
         "the browser answered with the error access_denied"
     );
-    assert!(port_free(port_of(&browser.address().await)).await);
+    assert!(port_free(port_of(&browser.address().await)));
     assert_eq!(count(&server, "/token"), 0);
 
     // Only [A-Za-z0-9_.-] of an error is shown, at most 64 characters.
@@ -852,7 +870,7 @@ async fn the_pasted_address_gives_the_code_and_any_other_is_said_and_asked_again
         wrong_count
     );
     assert_eq!(events.last().unwrap(), "say logged in");
-    assert!(port_free(port_of(&browser.address().await)).await);
+    assert!(port_free(port_of(&browser.address().await)));
     assert_eq!(run.terminal.stopped_asks.load(Ordering::SeqCst), 0);
 }
 
@@ -945,7 +963,7 @@ async fn the_time_limit_and_the_stop_end_the_wait_close_the_listener_and_end_the
     let mut run = Run::opener(browser.keeper());
     run.wait = Duration::from_millis(200);
     assert_eq!(error_of(run.login(&at).await), NO_ANSWER);
-    assert!(port_free(port_of(&browser.address().await)).await);
+    assert!(port_free(port_of(&browser.address().await)));
     assert_eq!(run.terminal.stopped_asks.load(Ordering::SeqCst), 1);
     assert_eq!(run.turns(), (1, 1));
 
@@ -956,7 +974,7 @@ async fn the_time_limit_and_the_stop_end_the_wait_close_the_listener_and_end_the
         run.stop.send_replace(true);
     });
     assert_eq!(error_of(done), STOPPED);
-    assert!(port_free(port_of(&browser.address().await)).await);
+    assert!(port_free(port_of(&browser.address().await)));
     assert_eq!(run.terminal.stopped_asks.load(Ordering::SeqCst), 1);
     assert_eq!(run.turns(), (1, 1));
     assert!(!run.terminal.events().contains(&"say logged in".to_owned()));
@@ -984,7 +1002,7 @@ async fn a_login_that_is_dropped_frees_its_port_and_its_turn() {
         } => port,
     };
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while !port_free(port).await {
+    while !port_free(port) {
         assert!(std::time::Instant::now() < deadline, "the port stays taken");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -1165,14 +1183,14 @@ async fn show_address_that_cannot_give_the_address_ends_the_login_and_frees_the_
     assert_eq!(run.terminal.asked.load(Ordering::SeqCst), 0);
     assert!(!run.terminal.events().contains(&format!("say {SAY_WAIT}")));
     let port = *port.lock().unwrap();
-    assert!(port_free(port).await);
+    assert!(port_free(port));
     assert_eq!(count(&server, "/token"), 0);
 }
 
 #[tokio::test]
 async fn close_ends_a_connection_that_sent_half_a_request() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listener: Listener = listen_for_answer(0).await.unwrap();
+    let listener: Listener = listen_for_answer(free_port()).await.unwrap();
     let port: u16 = js::url::parse(listener.redirect_uri()).unwrap().port().parse().unwrap();
     let mut socket = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     socket
@@ -1184,7 +1202,7 @@ async fn close_ends_a_connection_that_sent_half_a_request() {
     let mut rest = Vec::new();
     let ended = tokio::time::timeout(Duration::from_secs(10), socket.read_to_end(&mut rest)).await;
     assert!(ended.is_ok(), "the connection stays open");
-    assert!(port_free(port).await);
+    assert!(port_free(port));
 }
 
 #[test]
@@ -1515,4 +1533,28 @@ async fn the_opener_is_not_in_our_process_group() {
     let written = std::fs::read_to_string(&out).unwrap();
     let (group, pid) = ksp_base::js::trim(&written).split_once(' ').unwrap();
     assert_eq!(group, pid, "a group of its own");
+}
+
+/// How long `start` took while another program was being started for half a second.
+fn beside_a_slow_start(start: impl FnOnce()) -> std::time::Duration {
+    let (begun, wait) = std::sync::mpsc::channel();
+    std::thread::scope(|threads| {
+        threads.spawn(move || {
+            ksp_base::started::spawn_alone(|| {
+                begun.send(()).expect("the test waits");
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            });
+        });
+        wait.recv().expect("the slow start");
+        let from = std::time::Instant::now();
+        start();
+        from.elapsed()
+    })
+}
+
+#[tokio::test]
+async fn the_browser_is_not_started_while_another_program_is() {
+    let (_folder, env) = programs();
+    let took = beside_a_slow_start(|| assert!(open_browser("https://auth.example.com/x", &env, "darwin")));
+    assert!(took >= Duration::from_millis(400), "{took:?}");
 }

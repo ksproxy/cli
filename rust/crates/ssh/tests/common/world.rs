@@ -64,11 +64,25 @@ pub fn script(file: &str, text: &str) {
     let mut env = Env::from_process();
     env.insert("TEXT".into(), text.into());
     env.insert("FILE".into(), file.into());
-    let made = exec::command("/bin/sh", &env)
-        .args(["-c", "printf %s \"$TEXT\" > \"$FILE\" && chmod 755 \"$FILE\""])
-        .status()
-        .expect("a script");
+    let mut shell = exec::command("/bin/sh", &env);
+    shell.args(["-c", "printf %s \"$TEXT\" > \"$FILE\" && chmod 755 \"$FILE\""]);
+    let made = started(&mut shell).wait().expect("a script");
     assert!(made.success());
+}
+
+/// Starts a program of a test as the node starts one: alone, so that it holds no pipe of another one.
+pub fn started(command: &mut std::process::Command) -> std::process::Child {
+    ksp_base::started::spawn_alone(|| command.spawn()).expect("a program")
+}
+
+/// `Command::output`, with the start made alone.
+pub fn output(command: &mut std::process::Command) -> std::process::Output {
+    use std::process::Stdio;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    started(command).wait_with_output().expect("the end")
 }
 
 pub fn read(file: &str) -> String {
@@ -113,7 +127,7 @@ pub async fn run(file: &str, args: &[&str], env: &Env, on_pid: impl FnOnce(u32))
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    let child = command.spawn().unwrap_or_else(|e| panic!("{file}: {e}"));
+    let child = ksp_base::started::spawn_alone(|| command.spawn()).unwrap_or_else(|e| panic!("{file}: {e}"));
     on_pid(child.id().expect("a pid"));
     let output = child.wait_with_output().await.expect("the end");
     Gave {

@@ -467,7 +467,9 @@ fn main() {
     }
     if server.options["child"] == true {
         #[allow(clippy::disallowed_methods)]
-        let child = std::process::Command::new("sleep").arg("60").spawn().expect("sleep");
+        let mut sleep = std::process::Command::new("sleep");
+        sleep.arg("60");
+        let child = ksp_base::started::spawn_alone(|| sleep.spawn()).expect("sleep");
         server.record(&json!({ "event": "child", "pid": child.id() }));
     }
     if server.options["deaf"] == true {

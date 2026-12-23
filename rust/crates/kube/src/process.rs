@@ -68,7 +68,7 @@ impl Proxy {
             own_session(&mut command);
         }
         let starting = started::starting().ok_or_else(|| io::Error::other("ksproxy is ending"))?;
-        let child = command.spawn()?;
+        let child = started::spawn_alone(|| command.spawn())?;
         let noted = starting.noted(
             Some(child.id()),
             &started::Program {
@@ -260,10 +260,8 @@ mod tests {
         command
             .args(["-o", "stat=", "-p", &left.to_string()])
             .stdout(Stdio::piped());
-        // With the lock of the starts, as each start of this program: another test looks at a port meanwhile.
-        let starting = started::starting();
-        let child = command.spawn().expect("ps");
-        drop(starting);
+        // No other start and no look at a port beside it: another test looks at a port meanwhile.
+        let child = started::spawn_alone(|| command.spawn()).expect("ps");
         let ps = child.wait_with_output().expect("ps");
         let state = String::from_utf8_lossy(&ps.stdout);
         let state = ksp_base::js::trim(&state);
@@ -302,5 +300,40 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         let _ = std::fs::remove_dir_all(state);
+    }
+
+    /// How long `start` took while another program was being started for half a second.
+    fn beside_a_slow_start(start: impl FnOnce()) -> std::time::Duration {
+        let (begun, wait) = std::sync::mpsc::channel();
+        std::thread::scope(|threads| {
+            threads.spawn(move || {
+                ksp_base::started::spawn_alone(|| {
+                    begun.send(()).expect("the test waits");
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                });
+            });
+            wait.recv().expect("the slow start");
+            let from = std::time::Instant::now();
+            start();
+            from.elapsed()
+        })
+    }
+
+    #[test]
+    fn a_proxy_is_not_started_while_another_program_is() {
+        let env = Env::from_iter([("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
+        let took = beside_a_slow_start(|| {
+            Proxy::start(Start {
+                program: "true",
+                args: &[],
+                env: &env,
+                log: File::create("/dev/null").expect("null"),
+                group: false,
+                listed_group: false,
+                started_at: None,
+            })
+            .expect("a proxy");
+        });
+        assert!(took >= Duration::from_millis(400), "{took:?}");
     }
 }

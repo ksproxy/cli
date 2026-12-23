@@ -185,7 +185,7 @@ pub fn open_browser(address: &str, env: &Env, platform: &str) -> bool {
     let Some(starting) = started::starting() else {
         return false;
     };
-    let Ok(mut child) = command.spawn() else {
+    let Ok(mut child) = started::spawn_alone(|| command.spawn()) else {
         return false;
     };
     let noted = started::Program {

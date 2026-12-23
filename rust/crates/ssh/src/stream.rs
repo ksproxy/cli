@@ -235,7 +235,7 @@ fn started_ssh(args: &[String], env: &Env) -> Result<(Child, Noted), String> {
         });
     }
     let starting = started::starting().ok_or_else(|| format!("spawn {program}: ksproxy is ending"))?;
-    let child = tokio::process::Command::from(command).spawn().map_err(|error| {
+    let child = started::spawn_alone(|| tokio::process::Command::from(command).spawn()).map_err(|error| {
         let why = error_code(&error).map_or_else(|| error.to_string(), Into::into);
         format!("spawn {program} {why}")
     })?;

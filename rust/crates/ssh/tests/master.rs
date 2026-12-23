@@ -30,8 +30,8 @@ mod common;
 mod world;
 use common::object;
 use world::{
-    Fake, Helper, NAME, Scratch, Soon, VALUE, always, asked, env_of, helper_program, other, read, until, why,
-    without_shell,
+    Fake, Helper, NAME, Scratch, Soon, VALUE, always, asked, env_of, helper_program, other, output, read, started,
+    until, why, without_shell,
 };
 
 /// The process that stays as the shared connection, until it is killed.
@@ -229,7 +229,7 @@ async fn a_key_file_that_is_none_starts_nothing() {
     let at = |name: &str| fake.dir.at(name);
     fs::write(at("file"), "").expect("a file");
     let mut pipe = exec::command("mkfifo", &Env::from_process());
-    assert!(pipe.arg(at("pipe")).status().expect("mkfifo").success());
+    assert!(started(pipe.arg(at("pipe"))).wait().expect("mkfifo").success());
     for (file, text) in [
         (at("none"), "identity file not found: [dir]/none"),
         (at("file/key"), "identity file not found: [dir]/file/key"),
@@ -295,12 +295,12 @@ struct Holder(Child);
 
 impl Holder {
     fn new(script: &str, word: &str) -> Self {
-        let mut child = exec::command("/bin/sh", &Env::from_process())
+        let mut shell = exec::command("/bin/sh", &Env::from_process());
+        shell
             .args(["-c", &format!("{script}; echo ready; {STAYS}"), word])
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("a process");
+            .stdout(Stdio::piped());
+        let mut child = started(&mut shell);
         let mut ready = String::new();
         let out = child.stdout.take().expect("its output");
         BufReader::new(out).read_line(&mut ready).expect("a line");
@@ -805,10 +805,8 @@ async fn a_stop_without_a_password_ends_the_ssh_and_a_connection_it_made() {
     let failed = stopped_when(&fake, fake.dir.at("checking")).soon().await;
     assert_eq!(failed, Err("stopped".to_owned().into()));
     assert!(fs::metadata(&socket).is_err());
-    let asked = exec::command("pgrep", &Env::from_process())
-        .args(["-f", &format!("ControlPath={socket}$")])
-        .output()
-        .expect("pgrep");
+    let mut pgrep = exec::command("pgrep", &Env::from_process());
+    let asked = output(pgrep.args(["-f", &format!("ControlPath={socket}$")]));
     assert_eq!(String::from_utf8_lossy(&asked.stdout), "");
     // A stop whose sender is gone is none.
     let (send, stop) = watch::channel(false);
@@ -1164,17 +1162,16 @@ async fn a_check_that_never_answers_ends_the_connection_too() {
     let mut fake = Fake::new(&[("PROCESS", "while :; do sleep 0.05; done # -M -N -f "), ("MUTE", "1")]);
     fake.set("DEAF", "1");
     // Another program, started before, whose line names -M and the socket too, as `less -M SOCKET` does.
-    let mut foreign = exec::command("/bin/sh", &fake.env)
-        .args([
-            "-c",
-            STAYS,
-            "less",
-            "-M",
-            &fake.socket,
-            &format!("ControlPath={}", fake.socket),
-        ])
-        .spawn()
-        .expect("a program");
+    let mut shell = exec::command("/bin/sh", &fake.env);
+    shell.args([
+        "-c",
+        STAYS,
+        "less",
+        "-M",
+        &fake.socket,
+        &format!("ControlPath={}", fake.socket),
+    ]);
+    let mut foreign = started(&mut shell);
     let pid = async {
         until("the connection", || {
             fs::metadata(&fake.socket).is_ok_and(|stat| stat.len() > 0)
