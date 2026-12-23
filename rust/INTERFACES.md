@@ -44,6 +44,7 @@ What a session that writes one part needs. It may change only its own crate and 
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`.
 - `./mac-check.sh`: clippy for both Mac targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`; no Mac is needed). A plain `cargo check --target ...-apple-darwin` stops in the C code of `aws-lc-sys`.
+- `./tools/node-tests.sh PROGRAM [REF]`: the test files of Node that start ksproxy, against a built program; the root runs it at every merge.
 - Author and committer are those of the last commit of `origin/main`, for merges too (`git config user.name` and `user.email` from `git log -1 origin/main`). No attribution line, no real host, login or name.
 - Recorded files hold no home folder, no path and no user name of your machine; the tests also run with another `HOME` and not as root.
 - **The Mac.** What differs there: `stat -c` and other GNU options are missing (`ls -ld`); there is no `/proc` (`/dev/fd`); `/tmp` is a link to `/private/tmp`, so compare real paths, and replay recorded `/tmp` folders with `answers::check_in_real_tmp` (`check_marked_in_real_tmp` for calls with a mark), which keeps the length of the recorded paths; `./mac-tmp.sh cargo test --workspace --no-fail-fast` shows on Linux what such a link breaks, so no Mac run is needed for it; a terminal sets `PENDIN` in its flags by itself; `ps` and the machine are slow, so wait for the whole of what you expect, not for its first sign, and test how a time grows, not how many seconds it takes.

@@ -319,6 +319,10 @@ On purpose, and no difference for `send`: with a `socks://` proxy variable the `
 
 A server of the older era answers `initialize` with status 200 and its headers, then never sends a body. At the time limit Node writes `answer cut off` in the line of `start -v`, and Rust `no answer within N s`. Only that line differs.
 
+## An output that nobody reads any more
+
+`ksproxy list | head -1`: Node prints `Error: write EPIPE` with its stack and ends with 1. The Rust program says nothing and ends with the code of the command.
+
 ## A fault of the program itself
 
 Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value.
