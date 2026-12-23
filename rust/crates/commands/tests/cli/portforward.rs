@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use ksp_base::answers::{self, Thrown};
 use ksp_base::stand_ins::StandInStore;
-use ksp_base::traits::Boxed;
+use ksp_base::traits::{Boxed, OwnerTerminal as _};
 use ksp_commands::portforward_cli::{
     ALL_OR_NAMES, LEAVE_RUNNING, NAMES_OF_ONE, NEEDS_TERMINAL, NONE_HERE, NOTHING_ANYWHERE, NOTHING_OPENED, PORT_GONE,
     not_here, parse_portforward_args, port_in_use,
@@ -64,6 +64,8 @@ fn free_ports(count: usize) -> Vec<u16> {
 struct Bench {
     world: World,
     ports: Vec<u16>,
+    // The ports are held until a run takes over, so that no other test of the machine gets them meanwhile.
+    held: Mutex<Vec<Option<TcpListener>>>,
 }
 
 impl std::ops::Deref for Bench {
@@ -82,8 +84,10 @@ impl Bench {
         env.insert("KSPROXY_SSH".into(), SSH.into());
         env.insert("KSPROXY_FAKE_LOG".into(), format!("{}/ssh.log", world.base));
         env.insert("NO_COLOR".into(), "1".into());
-        let ports = free_ports(3);
-        let bench = Bench { world, ports };
+        let held: Vec<TcpListener> = (0..3).map(|_| TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+        let ports = held.iter().map(|one| one.local_addr().unwrap().port()).collect();
+        let held = Mutex::new(held.into_iter().map(Some).collect());
+        let bench = Bench { world, ports, held };
         bench.inventory(bench.forwards());
         bench
     }
@@ -134,7 +138,13 @@ impl Bench {
         self.start_with(args, Set::default())
     }
 
+    // The listener of a port of `ports`, for a test that keeps the port busy.
+    fn hold(&self, at: usize) -> TcpListener {
+        lock(&self.held)[at].take().expect("the port is still held")
+    }
+
     fn start_with(&self, args: &[&str], set: Set) -> Run {
+        lock(&self.held).clear();
         let out = Arc::new(Keep::default());
         let err = Arc::new(Keep::default());
         let signals = ProcessSignals::listen().unwrap();
@@ -438,7 +448,7 @@ async fn several_projects_name_the_rows_and_one_without_ports_is_left_out_or_sto
 #[tokio::test(flavor = "multi_thread")]
 async fn a_port_that_something_holds_or_another_project_names_is_skipped() {
     let w = Bench::new();
-    let held = TcpListener::bind(("127.0.0.1", w.ports[1])).unwrap();
+    let held = w.hold(1);
     // Alone: nothing could be opened.
     let (code, out, err) = w.whole(&["orders"], Set::default()).await;
     assert_eq!((code, out.as_str()), (1, ""), "{err}");
@@ -447,6 +457,8 @@ async fn a_port_that_something_holds_or_another_project_names_is_skipped() {
         "{err}"
     );
     assert!(err.ends_with(&format!("{NOTHING_OPENED}\n")), "{err}");
+    // A port that is busy is skipped before its route opens: no ssh connects for it.
+    assert_eq!(w.masters_log(), "", "{err}");
     let first = w.start(&["orders", "cache-route"]);
     first.opened().await;
     assert!(has_row(
@@ -497,6 +509,8 @@ async fn a_route_that_stops_answering_is_down_and_up_again_once_it_answers() {
     );
     until("the UP line", || run.err().contains("its route answers again\n")).await;
     TcpStream::connect(("127.0.0.1", w.ports[1])).unwrap();
+    // One open row in the log, however often the port is up.
+    assert_eq!(w.entries(), ["portforward_open orders"]);
     assert_eq!(run.stop(Signal::Interrupt).await.0, 0);
     assert_eq!(w.folders(), Vec::<String>::new());
 }
@@ -533,6 +547,7 @@ async fn ctrl_c_while_a_route_opens_ends_at_once_with_0_and_opens_no_other_proje
 #[tokio::test(flavor = "multi_thread")]
 async fn an_output_that_is_closed_stops_the_run_with_0() {
     let w = Bench::new();
+    lock(&w.held).clear();
     let out = Arc::new(Closed);
     let mut made = host(Arc::default(), Arc::default());
     made.io.stdout = out;
@@ -646,4 +661,119 @@ async fn what_a_killed_run_left_is_cleaned_before_the_ports_open() {
     run.opened().await;
     assert!(!w.exists("st/f-gone01"), "{}", run.err());
     assert_eq!(run.stop(Signal::Interrupt).await.0, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn at_the_end_each_shared_connection_is_closed_and_no_program_gets_a_credential_variable() {
+    let mut w = Bench::new();
+    w.world
+        .env
+        .insert("CACHE_PASSWORD".into(), "Qcache-S3CR3T-value".into());
+    let env_file = w.at("ssh-env");
+    w.world.env.insert("KSPROXY_FAKE_ENV".into(), env_file);
+    let mut inventory = w.forwards();
+    inventory["targets"]["redis"] =
+        json!([{"name": "cache", "host": "192.0.2.31", "passwordEnv": "CACHE_PASSWORD", "allow": ["PING"]}]);
+    w.inventory(inventory);
+    let run = w.start(&["orders"]);
+    run.opened().await;
+    let given = w.read("ssh-env");
+    assert!(given.contains("PATH=") && !given.contains("Qcache"), "{given}");
+    assert_eq!(run.stop(Signal::Interrupt).await.0, 0);
+    let log = w.read("ssh.log");
+    assert!(log.lines().any(|line| line.contains("|-O|exit|")), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_a_question_of_the_terminal_too() {
+    let w = Bench::new();
+    lock(&w.held).clear();
+    let terminal = crate::common::no_terminal();
+    let signals = ProcessSignals::listen().unwrap();
+    let out = Arc::new(Keep::default());
+    let mut made = host(out.clone(), Arc::default());
+    made.terminal = Some(terminal.clone());
+    made.signals = Some(signals.clone());
+    made.read_store = Some(Arc::new(StandInStore::default()));
+    made.input_tty = Some(true);
+    let words = ["portforward", "orders"].map(str::to_owned).to_vec();
+    let done = tokio::spawn(run_with(words, w.env.clone(), made));
+    until("the ports to be open", || lock(&out.text).contains(LEAVE_RUNNING)).await;
+    assert!(!terminal.stopped());
+    signals.send(Signal::Interrupt);
+    assert_eq!(done.await.unwrap(), 0);
+    assert!(terminal.stopped());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn portforward_ends_only_once_each_shared_connection_is_closed() {
+    let mut w = Bench::new();
+    let wait = w.at("exit-wait");
+    w.put("exit-wait", "");
+    w.world.env.insert("KSPROXY_FAKE_EXITWAIT".into(), wait.clone());
+    let run = w.start(&["orders"]);
+    run.opened().await;
+    run.signals.send(Signal::Interrupt);
+    until("the close", || w.read("ssh.log").contains("|-O|exit|")).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!run.done.is_finished(), "{}", run.err());
+    std::fs::remove_file(&wait).unwrap();
+    assert_eq!(run.end().await.0, 0);
+}
+
+// Every program of a run, the clean-up of what a killed run left too, gets no credential variable of any file.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_programs_and_the_clean_up_get_no_credential_variable() {
+    let mut w = Bench::new();
+    let names = w.at("names");
+    w.world.env.insert("KSPROXY_FAKE_NAMES".into(), names);
+    w.world.env.insert("CACHE_PASSWORD".into(), "Qcache-S3CR3T".into());
+    w.world.env.insert("OTHER_PASSWORD".into(), "Qother-S3CR3T".into());
+    let mut inventory = w.forwards();
+    inventory["targets"]["redis"] =
+        json!([{"name": "cache", "host": "192.0.2.31", "passwordEnv": "CACHE_PASSWORD", "allow": ["PING"]}]);
+    w.inventory(inventory);
+    w.project("ops", json!({"ssh": [{"name": "web9", "host": "web9.example.com", "allow": ["uptime"], "passwordEnv": "OTHER_PASSWORD"}]}));
+    w.put(
+        "st/f-gone01/owner.json",
+        "{\"pid\": 1073741824, \"processStartedAt\": null}",
+    );
+    w.put("st/f-gone01/s/ssh-web1", "");
+    let run = w.start(&["orders"]);
+    run.opened().await;
+    assert_eq!(run.stop(Signal::Interrupt).await.0, 0);
+    let given = w.read("names");
+    assert!(
+        given
+            .lines()
+            .any(|line| line.starts_with("-- ") && line.contains("f-gone01")),
+        "the clean-up ran no ssh: {given}"
+    );
+    for credential in ["CACHE_PASSWORD", "OTHER_PASSWORD"] {
+        assert!(
+            !given.lines().any(|line| line == credential),
+            "a program got {credential}: {given}"
+        );
+    }
+}
+
+// Ctrl-C ends a wait for a program of the run at once: the kubectl of a cluster that does not start.
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_c_ends_a_cluster_that_does_not_start() {
+    let mut w = Bench::new();
+    let started = w.at("started");
+    w.put("kube.yaml", "apiVersion: v1\n");
+    let ports = free_ports(1);
+    let kubectl = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/slow-kubectl.sh");
+    w.world.env.insert("KSPROXY_KUBECTL".into(), kubectl.into());
+    w.world.env.insert("KSPROXY_FAKE_STARTED".into(), started.clone());
+    w.inventory(json!({"portforwards": {"kubernetes": [
+        {"name": "svc", "kubeconfig": w.at("kube.yaml"), "to": "db.shop.svc:5432", "localPort": ports[0]},
+    ]}}));
+    let run = w.start(&["--all"]);
+    until("the program", || std::path::Path::new(&started).exists()).await;
+    run.signals.send(Signal::Interrupt);
+    let (code, _, err) = run.end().await;
+    assert_eq!(code, 0, "{err}");
+    assert!(err.ends_with("0 ports closed\n"), "{err}");
 }

@@ -7,8 +7,8 @@ use std::time::Duration;
 use ksp_base::allowlist::{Allow, decide};
 use ksp_base::checks::{Checked, check_allow, check_keys, check_secret_variable};
 use ksp_base::traits::{
-    Boxed, CheckCtx, Checkup, CloseLimit, Decided, Detail, Kind, Names, OpenCtx, OpenFailed, Opened, RecordCtx,
-    Secrets, Tool, ValidateCtx,
+    Boxed, CheckCtx, Checkup, CloseLimit, Decided, Detail, Kind, Names, OpenCtx, OpenFailed, Opened, PlaceFile,
+    RecordCtx, Secrets, Tool, ValidateCtx,
 };
 use ksp_base::{Env, Object, js, paths};
 use serde_json::{Value, json};
@@ -38,6 +38,8 @@ pub struct Drill {
     pub hanging: Mutex<Vec<String>>,
     /// The checks that were given up while they hung.
     pub aborted: Mutex<Vec<String>>,
+    /// The path of the private file of the target `placer`.
+    pub placed: Mutex<String>,
 }
 
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -135,6 +137,21 @@ impl Kind for Vault {
                 let token = ctx.secrets.get(&text(target, "tokenEnv")).cloned().unwrap_or_default();
                 (ctx.say)(&format!("opening with {token}"), false);
             }
+            if name == "parrot" {
+                (ctx.say)("the value of the command is Qfound-by-a-command", false);
+            }
+            if name == "placer" {
+                let variable = text(target, "tokenEnv");
+                let file = PlaceFile {
+                    target: &name,
+                    key: "identityFile",
+                    value: &variable,
+                    secrets: ctx.secrets,
+                    stop: None,
+                };
+                let placed = ctx.files.place(file).await?;
+                *lock(&self.0.placed) = placed;
+            }
             lock(&self.0.opened).push(name.clone());
             let notes = if name == "noted" {
                 vec!["a note from open".to_owned()]
@@ -218,6 +235,7 @@ impl Kind for Vault {
             match name.as_str() {
                 "leaky" => answer(false, format!("refused {token} as b64-{token}")),
                 "boom" => panic!("the check of the test breaks"),
+                "placer" => answer(true, format!("the key is at {}", lock(&self.0.placed))),
                 "long" => answer(true, "y".repeat(300)),
                 "hang" => {
                     lock(&self.0.hanging).push(name.clone());
