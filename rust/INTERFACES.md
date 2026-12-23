@@ -1530,7 +1530,7 @@ src/started.js: the programs that this ksproxy started, so that none stays when 
 - `struct Starting`: The right to start one program: taken before the spawn and given to the list with it, so that no program is started that `end_listed` would not see.
 - `fn starting() -> Option<Starting>`: None once ksproxy is ending: then nothing is started.
 - `fn Starting::noted(self, pid: Option<u32>, program: &Program) -> Noted`: Notes the program that was just spawned, and lets others start.
-- `fn spawn_alone<T>(spawn: impl FnOnce() -> T) -> T`: Starts one program while no other one is being started. Every spawn goes through it, under `starting()` or not: a child holds the pipes of its neighbours until it runs its own file.
+- `fn spawn_alone<T>(spawn: impl FnOnce() -> T) -> T`: Starts one program while no other one is being started. Every spawn goes through it, under `starting()` or not: a child holds the pipes of its neighbours until it runs its own file. A child that hangs before that (a program or folder on a dead network share) holds up every other start and `port_is_held`, and no time limit runs until its own spawn has returned.
 - `fn port_is_held(port: u16) -> bool`: Whether a bind of 127.0.0.1 at the port fails because something holds it. It makes no connection. The calling thread must hold no `Starting`: it would wait for itself.
 - `fn end_listed()`: Ends what is in the list of this process, closes the list and takes back the raw mode of the terminal.
 - `struct RawMode`: The terminal in raw mode, as `setRawMode(true)` of Node sets it.
