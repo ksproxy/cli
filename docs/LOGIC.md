@@ -42,6 +42,7 @@ How to read the diagrams:
 - [src/doctor-folder.js](#srcdoctor-folderjs)
 - [src/doctor.js](#srcdoctorjs)
 - [src/exec.js](#srcexecjs)
+- [src/expose.js](#srcexposejs)
 - [src/inventory-access.js](#srcinventory-accessjs)
 - [src/inventory.js](#srcinventoryjs)
 - [src/json-place.js](#srcjson-placejs)
@@ -4575,6 +4576,62 @@ flowchart TD
     R5 -->|"no"| R7["OK: the buffer from at to its end, then from its start up to at: the last size bytes in order"]
 ```
 
+## src/expose.js
+
+The list of `ksproxy expose`: the targets that it serves to the network. Each word of the command line is `ENTRY[,ENTRY...]`. An entry is `PROJECT`, `PROJECT/KIND` or `PROJECT/KIND/NAME`, with `default` for the default project. `KIND` is the key of a kind (`postgres`) or its flag of `start` (`pg`). A `*` stands for the last part only, and says what leaving that part out says. The list opens nothing and allows nothing.
+
+### parseExpose and parseEntry
+
+```mermaid
+flowchart TD
+    P1["parseExpose of the words"] --> P2["each word split at each comma, parseEntry of each text"]
+    P2 --> E1{"parseEntry: a last part that is a single star, after the project?"}
+    E1 -->|"yes"| E2["that part is left out"]
+    E1 -->|"no"| E3
+    E2 --> E3{"at most three parts, the project matches PROJECT_RE, the others NAME_RE?"}
+    E3 -->|"no, also an empty part or another star"| E4["error: TEXT: write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME"]
+    E3 -->|"yes"| E5{"a second part that is no key and no flag of a kind?"}
+    E5 -->|"yes"| E6["error: TEXT: WORD is no kind of target"]
+    E5 -->|"no"| E7["entry: text, project, null for default, kind as its key or null, name or null"]
+    E4 --> P3["the first error is the answer"]
+    E6 --> P3
+    E7 --> P4["kept unless an entry with the same project, kind and name is there"]
+    P4 --> P5{"any entry?"}
+    P5 -->|"no"| P6["error: nothing is named"]
+    P5 -->|"yes"| P7["OK: entries, in the order given"]
+```
+
+### exposeProblem
+
+```mermaid
+flowchart TD
+    X1["exposeProblem of the entries and the inventories, a Map from project to inventory"] --> X2{"next entry?"}
+    X2 -->|"no more"| X3["null"]
+    X2 -->|"yes"| X4{"its project in the Map?"}
+    X4 -->|"no"| X5["TEXT: there is no project PROJECT"]
+    X4 -->|"yes"| X6{"names: one of targetsOf the inventory is of its kind and has its name?"}
+    X6 -->|"yes"| X2
+    X6 -->|"no"| X7["TEXT: the project PROJECT has no KIND target NAME, less the parts that the entry does not have"]
+```
+
+`targetsOf` gives the targets of an inventory, each with the key of its kind and its name, in the order of the kinds. `names` says whether an entry names a target: an entry with no kind names every kind, one with no name every name.
+
+### exposedOf and countText
+
+```mermaid
+flowchart TD
+    O1["exposedOf of the entries and a project, null for default"] --> O2{"entries null, as for --all?"}
+    O2 -->|"yes"| O3["a function that is always true"]
+    O2 -->|"no"| O4{"any entry of this project?"}
+    O4 -->|"no"| O5["null: nothing of the project is exposed"]
+    O4 -->|"yes"| O6["only, a function of kind and name: true when names holds for one of those entries"]
+    C1["countText of only and an inventory"] --> C2{"only gives every one of targetsOf the inventory?"}
+    C2 -->|"yes"| C3["all N targets"]
+    C2 -->|"no"| C4["N of M targets, then each one that is given as KEY/name, sorted, when there is one"]
+```
+
+What a caller with `only` gets is in the `src/tools.js` section.
+
 ## src/inventory-access.js
 
 Who can change the inventory files, checked before ksproxy opens anything, as `ssh` checks its key files with `StrictModes`. The file system and the user and group ids come in as arguments (`fsModule`, `uid`, `gid`), so that a test can give stand-ins and test the owner of a file, which a test cannot change. `inspectFiles` checks a list of files and gives `{ problems, warn }`. For each file it walks a list of paths, starting with the path as given (`path.resolve`) and its real path (`realpathSync`); each path is walked up from itself to `/`: `lstatSync` of each node, a node seen before skipped (the key is its device and inode, so the same folder under two names is told once, under the first name). A link is a node too: only its owner counts (the user or root; its mode counts for nothing), and its target, `readlinkSync` resolved against its folder, is added to the list, so the folder of each link in a chain of links is checked. A file that is not there (`ENOENT`, `ENOTDIR`) is left out, so that `loadInventory` says its usual `inventory not found`. With `missing`, which `checkNamed` gives, such a file is replaced by the nearest folder above it that is there (`nearestFolder`), held to the rule with no sticky exemption. Any other error of `realpathSync`, `lstatSync` or `readlinkSync` is a problem of its own, `cannot be checked: CODE`, with no fix. `reasonsOf` gives the reasons for a node: not owned by the user or by root; writable by its group, by others, or both. A folder of root with the sticky bit set (not the file itself) has no write reasons: in it no other user can rename or replace what is not theirs. The group bit does not count for a node that the user owns whose group is the user's own group and a private one (`isPrivateGroup`: `/etc/group` has that gid on one line only, with the name of the user and no other member, `/etc/passwd` has the user and no other user with that gid as primary group, ids are plain numbers, no line starts with `+` or `-`, and `/etc/nsswitch.conf` (`localOnly`) names only files, compat or systemd for both; a file that cannot be read, or a group that is not there, is not private; on macOS `staff` lists root, so it is never private; it is asked only for a group-writable node). With `missing`, the folder that stands in has no fix, only the advice to name another file. A reason comes with its fix: `sudo chown $(id -un) PATH` (not as root) and `chmod g-w`, `chmod o-w` or `chmod go-w PATH`, with `sudo` when someone else owns the node. `warn` is true when the user owns any node that was checked: once the other rules hold, nobody else can write, so the owner is the only one who can change the file or replace it. With no user id (Windows) nothing is checked. `refusalLines` gives the lines of a refusal, `refusalText` the same as one line for `doctor`, each file or folder once, cleaned for the terminal, with `what` the thing that is refused (the inventory, or a file that the inventory names); `CAN_CHANGE` is the text of the one `WARN` line. `filesOf` gives the file of each project of an env, `checkAccess` the check for them, `{ refusal, problems, warn }`, with `refusal` a list of lines or null; a refusal has no warn. `namedFiles` gives the files that inventories name and that ksproxy trusts: the extra CA files and the known hosts files of the options of ssh targets, of the tunnels of kubernetes targets and of the routes (`routeKnownHosts` of `src/inventory.js`); `checkNamed` checks them with `inspectFiles` and gives `{ refusal, problems }`, with no warn. `ownUid` and `ownGid` are the ids of the process, or null. `unwritableText` is what `ksproxy init` says when it cannot write: for a folder of root, that it needs sudo to change and that `sudo ksproxy` is no way, since its home folder would be root's; for another refusal, the folder and the code; null for any other error. The helpers: `prefixes` gives a path and every folder above it, `shellWord` quotes a path for a shell command, `describe` is one file or folder of a refusal, `blockingFolder` finds the nearest folder that is there above a file, `colonLines` reads `/etc/passwd` or `/etc/group`, `idOf` reads an id that is a plain number, `localOnly` reads `/etc/nsswitch.conf`, `nearestFolder` gives the nearest folder that is there above a path.
@@ -8765,7 +8822,7 @@ flowchart TD
 
 ## src/mcp.js
 
-The stdio MCP server: `serve` reads JSON-RPC lines and writes answers, `handleMessage` answers one message, `inventoryForTools` reads the inventory for the tool listing, `listedTools` gives the list of `tools/list` (the fixed tools, then the tools of the live session when `mayHaveMcp` says the inventory may have them: it holds an `mcp` target or cannot be read), `instructionsFor` gives the instructions of `initialize`, `oneProject` is the backend of one project, which puts these and `callTool` together, and `SERVER_INFO` gives the name ksproxy and the package version. On stdio only, `serve` declares `tools.listChanged` when `watchesTools` says so and keeps a `listWatch`, which checks every `LIST_POLL_MS` (2000 ms) whether the tool list changed and then writes `notifications/tools/list_changed` (diagram 6.4); `answerOnStdio` connects the two. `listWatch` asks about the list through a source, `oneList` for the project of the env. `handleMessage` takes an origin, `{ from, client }`, and a signal, the AbortSignal of the listener, for a message that came through the network listener of `src/listen.js`, and passes both on to `callTool`: the origin goes into the audit entries of the call, and an abort of the signal, at the close of the listener, kills the program the call runs. `serve`, and `serveAll` of `src/mcp-all.js`, the loop of `ksproxy mcp --all-projects`, give a signal too, and no origin: that of `stopSwitch`, which holds what stops both before their input ends, a signal or a client that is gone. `stdioCall` gives the options of a call of both, and `loopPass` says when a failed write is known. The env of `ksproxy mcp --project NAME` carries the project, so `inventoryForTools`, `instructionsFor` and `callTool` all use that project's files and texts.
+The stdio MCP server: `serve` reads JSON-RPC lines and writes answers, `handleMessage` answers one message, `inventoryForTools` reads the inventory for the tool listing, `listedTools` gives the list of `tools/list` (the fixed tools, then the tools of the live session when `mayHaveMcp` says the inventory may have them: it holds an `mcp` target or cannot be read), `instructionsFor` gives the instructions of `initialize`, `oneProject` is the backend of one project, which puts these and `callTool` together (with `only`, the list and the calls keep to the targets that it gives, see `exposes` in the `src/tools.js` section), and `SERVER_INFO` gives the name ksproxy and the package version. On stdio only, `serve` declares `tools.listChanged` when `watchesTools` says so and keeps a `listWatch`, which checks every `LIST_POLL_MS` (2000 ms) whether the tool list changed and then writes `notifications/tools/list_changed` (diagram 6.4); `answerOnStdio` connects the two. `listWatch` asks about the list through a source, `oneList` for the project of the env. `handleMessage` takes an origin, `{ from, client }`, and a signal, the AbortSignal of the listener, for a message that came through the network listener of `src/listen.js`, and passes both on to `callTool`: the origin goes into the audit entries of the call, and an abort of the signal, at the close of the listener, kills the program the call runs. `serve`, and `serveAll` of `src/mcp-all.js`, the loop of `ksproxy mcp --all-projects`, give a signal too, and no origin: that of `stopSwitch`, which holds what stops both before their input ends, a signal or a client that is gone. `stdioCall` gives the options of a call of both, and `loopPass` says when a failed write is known. The env of `ksproxy mcp --project NAME` carries the project, so `inventoryForTools`, `instructionsFor` and `callTool` all use that project's files and texts.
 
 ### serve
 
@@ -8869,9 +8926,9 @@ This diagram shows the backend of one project, the one of the env. `allProjects`
 
 ```mermaid
 flowchart TD
-    B1["oneProject of env: nothing is read until one of the three is called"] --> B2["instructions: instructionsFor of env, below"]
-    B1 --> B3["tools: listedTools of env, below"]
-    B1 --> B4["call of a name, arguments and options: callTool with env, in the src/tools.js section"]
+    B1["oneProject of env and only, undefined for every target: nothing is read until one of the three is called"] --> B2["instructions: instructionsFor of env, below"]
+    B1 --> B3["tools: listedTools of env and only, below"]
+    B1 --> B4["call of a name, arguments and options: callTool with env, and only in the place of one in the options,<br/>in the src/tools.js section"]
 ```
 
 ### answerOnStdio, watchesTools and listedTools
@@ -8895,9 +8952,9 @@ flowchart TD
     W1["watchesTools of env"] --> W2{"mayHaveMcp: inventoryForTools is null, or holds an mcp target?"}
     W2 -->|"yes"| W3["true"]
     W2 -->|"no, or it throws"| W4["false: initialize answers as before, and no poll runs"]
-    T1["listedTools of env"] --> T5{"mayHaveMcp of inventoryForTools?"}
-    T5 -->|"yes"| T2["toolDefinitions of the inventory, with directTools of env, in the src/tools.js section"]
-    T5 -->|"no"| T3["toolDefinitions of the inventory alone: the session is never read, so no ps runs"]
+    T1["listedTools of env and only"] --> T5{"mayHaveMcp of inventoryForTools?"}
+    T5 -->|"yes"| T2["toolDefinitions of the inventory and only, with directTools of env and only, in the src/tools.js section"]
+    T5 -->|"no"| T3["toolDefinitions of the inventory and only alone: the session is never read, so no ps runs"]
 ```
 
 ### listWatch
@@ -13511,6 +13568,8 @@ The real warning has a semicolon after the day: `the token expires on DAY; type 
 
 The MCP tools: `toolDefinitions` (`list_targets` first, then the tool of each kind in list order that is listed, built when called, then the tools of the live session that `directTools` gives), `callTool` and its exec path, `callDirect` (a tool of the session routed to `mcp_call`, `ROUTED_TOOL`) with `sessionTools`, `listedTargets` (the targets of one session as `list_targets` shows them, and the log entry of that call), `listFieldsOf` (what the kind of a target adds there), `detailOf` (the call among the arguments), `reviewRoute` and `reviewWordsProblem` for what may go to the reviewer, `targetState`, `scrubOutput` with `scrubFolders` and `dropCutFolder`, and `noSessionText`, the answer while no session is live. `callTool` takes a `view`, `{ target, noSession }`, which says how the agent is shown the name of a target in the answer for an unknown target, and the answer while no session is live; `plainView` is the view when none is given. The exec path shares five helpers with `answerCall`, the handler of a brokered call inside `ksproxy start`: `detailProblem` (the type of the call), `auditedDetailOf` (the call as the audit entry records it), `reviewStep` (the review route, the reviewer and the refusal texts), `auditStart` (the `call_start` entry and the `callId` of an allowed call, just before it runs), `newCallId` (a new `callId`, also for a refusal) and `allowedFields` (the fields of an allowed call in its `call_start` and its end entry). `answerCall` uses `performWithin` and `validResult` for the run; both paths shape each stream with the visible limit of the target from `visibleLimit` and the read limit from `readLimit` (the visible limit, the fixed `OUTPUT_MARGIN`, and more for a long hidden text), and write the answer with `streamsText`: `fitOf` gives the fit of a call (with `dropCutFolder`, which uses `dropCutStart`, for a stream of ssh, kubernetes or local that did not end on its own), `fitStreams` finds a stdout that its reader stopped, `fittedStream` fits a stream of ssh, kubernetes or local with `fitCounted` (with `dropLast` and `capBytes`) and one of a brokered call with `fitBrokered` (with `hideSecrets`, `cutRoom`, `firstBytes` and `capBytes`), `fitEnd` and `lastLines` make the end part of ssh, kubernetes and local from the last `END_RING` bytes that `run` keeps, `shownStream`, `showingOf` and `sizeOf` write each stream and its cut line, and `formatResult` puts the first line, the cut lines, the hint of the kind and the streams together (`outputFailed` when the hiding or the scrub throws); `CONNECTING_WHY` is the fixed reason, `this target is being connected again by the owner; try again in a moment`, of the refusal of a call to a target whose record says `connecting` (`execTool` and `answerCall`); `answerLimit` gives the longest answer line of a brokered call; `callSocketOrNull` and `brokeredState` serve the mcp side of a brokered kind.
 
+A caller of `ksproxy expose` gives `only`, a function of `exposedOf` in `src/expose.js`, and `exposes` asks it about one target. A target that `only` does not give does not exist for that caller. It is in no tool list and not in `list_targets`, and a call to it gets the answer of an unknown name. The log says `refused`, short `not exposed`, with the target and `from`. `only` is asked in four places: `sessionTools`, `listedTargets`, `listOpen` and the lookup of `execTool`. The session is never copied with fewer targets, because `scrubOutput` hides the hosts, users, ports and paths of all of them, and a local target takes the folders of all local targets out of `PATH`. The rules and the review are the same with and without `only`.
+
 The decisions, the commands, the state checks and the output rewrites of each kind live in the kind objects (`src/kinds/ssh/index.js`, `src/kinds/kubernetes/index.js`, `src/kinds/local/index.js`). This file finds the kind with `kindByTool` or `kindByKey` and calls it. It imports nothing under `src/kinds/` except the list.
 
 `reviewRoute` of kind, decision and whether review is on gives null when review does not apply (review off, allowed, or refused for a reason other than no rule matching), a note `It was not sent to the reviewer: WHY.` when a mechanical check stops it (the local `notReviewed` reason from `reviewProblem`, `reviewWordsProblem`, or the kind's `notForReview`, today a cluster verb outside `READ_VERBS`), else the argument list to send. `ksproxy check` uses the same function. `reviewWordsProblem` refuses more than 64 words, a word over 200 characters, and any whitespace, control character or double quote, then asks the kind's `wordsNotForReview` when it has one (today only ssh: the three equals rules).
@@ -13521,16 +13580,20 @@ This diagram shows which tools `tools/list` gives. Listing a tool grants nothing
 
 ```mermaid
 flowchart TD
-    D1["toolDefinitions of an inventory, an empty one by default, and direct, none by default"] --> D2["list_targets first"]
+    D1["toolDefinitions of an inventory, an empty one by default, direct, none by default, and only"] --> D2["list_targets first"]
     D2 --> D0{"for each kind in list order: its tool has listed false?"}
     D0 -->|"yes"| D7b["never listed, today mcp_call, whatever the inventory"]
-    D0 -->|"no"| D3{"not brokered?"}
+    D0 -->|"no"| E1{"only given?"}
+    E1 -->|"yes"| E2{"only gives a target of that kind in the inventory?"}
+    E2 -->|"yes"| D4b
+    E2 -->|"no, also an inventory that is null"| D7
+    E1 -->|"no"| D3{"not brokered?"}
     D3 -->|"yes"| D4["its tool is listed: today ssh_exec, kubectl and local_exec, always"]
     D3 -->|"no"| D5{"the inventory is null, it could not be read?"}
     D5 -->|"yes"| D4b["its tool is listed"]
     D5 -->|"no"| D6{"the inventory holds a target of that kind?"}
     D6 -->|"yes"| D4b
-    D6 -->|"no"| D7["left out, today http_request without an http target"]
+    D6 -->|"no"| D7["left out, such as http_request without an http target"]
     D1 --> D8["then each tool of direct, from directTools, in its order: none by default, so the list of before"]
 ```
 
@@ -13538,17 +13601,17 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of ksproxy mcp, watchSession: true for ksproxy mcp, leave: undefined, or the AbortSignal<br/>that ends the waits for start, and view: plainView of env unless one is given"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
+    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of ksproxy mcp, watchSession: true for ksproxy mcp, leave: undefined, or the AbortSignal<br/>that ends the waits for start, view: plainView of env unless one is given, and only: see exposes"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
     C2 -->|"no"| C3["callDirect with the view, below: a tool of the live session, else unknown tool: NAME, isError"]
     C2 -->|"yes"| C4["liveSession of the session folder"]
     C4 --> C5{"none, or targets not a list?"}
     C5 -->|"yes"| C6["noSession of the view, by default noSessionText of env, see below, isError unless the tool is list_targets"]
     C5 -->|"no"| C7{"list_targets?"}
-    C7 -->|"yes"| C8["listTargets, through listedTargets: audit an entry with event list, and from and client when there is an origin,<br/>a failed write is reported on stderr"]
-    C8 --> C9["OK: JSON with startedAt and each target's kind, name, description, state from targetState, allow, block when<br/>it is a list that is not empty, review true for a reviewed target, outputLimit N KiB per stream when outputKiB of the target is not 256,<br/>and listFieldsOf: what listFields of its kind adds, when the kind has it, today tools of an mcp target. isError false"]
+    C7 -->|"yes"| C8["listTargets, through listedTargets with only: audit an entry with event list, and from and client when there is an origin,<br/>a failed write is reported on stderr"]
+    C8 --> C9["OK: JSON with startedAt and, for each target that exposes gives, its kind, name, description, state from targetState, allow, block when<br/>it is a list that is not empty, review true for a reviewed target, outputLimit N KiB per stream when outputKiB of the target is not 256,<br/>and listFieldsOf: what listFields of its kind adds, when the kind has it, today tools of an mcp target. isError false"]
     C7 -->|"no"| C10{"isPlainObject: args an object, not null and not an array?"}
     C10 -->|"no"| C11["invalid arguments: expected an object, isError"]
-    C10 -->|"yes"| C12["execTool with the origin, the signal, leave, watchSession and the view, next diagrams"]
+    C10 -->|"yes"| C12["execTool with the origin, the signal, leave, watchSession, the view and only, next diagrams"]
     C1 -->|"anything throws"| C13["internal error: MESSAGE, isError"]
 ```
 
@@ -13581,18 +13644,20 @@ flowchart TD
     G2 -->|"yes"| G4["sessionTools of env"]
     G4 --> G5{"a tool of its list has that name?"}
     G5 -->|"no: stale, not exported, of another project, or no session"| G6["unknown tool: NAME, isError, as for any unknown tool"]
-    G5 -->|"yes"| G7{"isPlainObject of args?"}
+    G5 -->|"yes"| E1{"exposes gives its mcp target?"}
+    E1 -->|"no"| E2["execTool all the same: it refuses the call and logs it as not exposed.<br/>The answer is unknown tool: NAME, isError"]
+    E1 -->|"yes"| G7{"isPlainObject of args?"}
     G7 -->|"no"| G8["invalid arguments: expected an object, isError"]
     G7 -->|"yes"| G9["execTool of ROUTED_TOOL, mcp_call, with the session read and the view: target and tool of the entry,<br/>arguments the args whole, timeout_seconds the timeoutSeconds of the target"]
     G9 --> G10["the refusals, the audit entry and the answer are those of mcp_call, diagram 8.1"]
-    S1["sessionTools of env"] --> S2["sessionDirOf env, then liveSession of it"]
+    S1["sessionTools of env and only"] --> S2["sessionDirOf env, then liveSession of it"]
     S2 --> S3{"live, with a list of targets?"}
     S3 -->|"no"| S4["no tools"]
     S3 -->|"yes"| S5["readSessionTools of the folder and the session, in the src/session-tools.js section"]
-    S5 --> S6["less each tool named as a fixed tool, list_targets or the tool of any kind, listed or not,<br/>and each name that comes more than once: no copy of it"]
+    S5 --> S6["less each tool named as a fixed tool, list_targets or the tool of any kind, listed or not,<br/>and each name that comes more than once: no copy of it,<br/>and each tool of an mcp target that exposes does not give"]
     S6 --> S7["the session, the folder and the tools, in the order of the file"]
     S1 -->|"anything throws"| S4
-    T1["directTools of env"] --> T2["the tools of sessionTools, for toolDefinitions"]
+    T1["directTools of env and only"] --> T2["the tools of sessionTools, for toolDefinitions"]
 ```
 
 ### plainView and listOpen
@@ -13609,7 +13674,7 @@ flowchart TD
     V4 -->|"unknown target"| V6["the text for the agent: unknown KIND, target of the view for the name, cut to 64 characters,<br/>and listOpen with the view"]
     V4 -->|"any other"| V7["the view is not used"]
     V6 --> V8["the reason in the audit entry: the same text with plainView, so with the short names"]
-    L1["listOpen of the session, a kind and a view"] --> L2{"an open target of that kind?"}
+    L1["listOpen of the session, a kind, a view and only"] --> L2{"an open target of that kind that exposes gives?"}
     L2 -->|"yes"| L3["target of the view for each of them, in the order of the session, with commas"]
     L2 -->|"no"| L4["none"]
 ```
@@ -13680,8 +13745,10 @@ flowchart TD
     X6 -->|"yes"| X7["timeout is timeout_seconds or 60"]
     X7 --> X8{"an open target of this kind with this name?"}
     X8 -->|"no"| R2["REFUSE: unknown target, see plainView and listOpen"]
-    X8 -->|"yes"| Z0["continues in: execTool, a connecting target and a brokered kind"]
-    R1 & R2 & R6 --> Z2["continues in: execTool, the audit of a refusal"]
+    X8 -->|"yes"| X9{"exposes gives it?"}
+    X9 -->|"no"| R3["REFUSE: not exposed, with the answer of an unknown target"]
+    X9 -->|"yes"| Z0["continues in: execTool, a connecting target and a brokered kind"]
+    R1 & R2 & R3 & R6 --> Z2["continues in: execTool, the audit of a refusal"]
 ```
 
 #### execTool, a connecting target and a brokered kind
@@ -14113,6 +14180,7 @@ flowchart TD
 
 | Short reason | Where |
 | --- | --- |
+| `not exposed` | `execTool`: `only` does not give the open target that the call names; the agent gets the answer of an unknown target, and `reason` is `this target is not exposed`: before the check for a connecting target, the review, the call socket and any program |
 | `target not open` | `answerCall`: the brokered target is not in the list of targets `start` opened, with the text `this target is not open in the session` |
 | `target down` | `answerCall`: the last check of the shared connection of the target's tunnel failed, with the text `the connection to this target is down`; or the server of the target refused its credential, with the text `the target TARGET is not available: its login must be renewed by the owner` and the reason of the refusal (`the server refused the token` or `the login ended: log in again`) as `reason`; `perform` is not called and no `call_start` is written |
 | `call failed` | `answerCall`: `auditedDetailOf`, `decide`, `hiddenForms`, the read limit or `perform` threw, or `perform` gave a result of the wrong shape, with the text `the call failed inside the session` |
