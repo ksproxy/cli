@@ -120,6 +120,8 @@ const WRITES_NEEDED: &str = "set \"writes\": true on the target";
 const JOINS_NEEDED: &str = "set \"joins\": true on the target";
 const NOT_NAMED: &str = "no rule of this target names it";
 const RESERVED_NAMES: [&str; 2] = ["constructor", "prototype"];
+// The keys of a number in Extended JSON: getMore takes the id of a cursor as { $numberLong }.
+const NUMBER_KEYS: [&str; 4] = ["$numberLong", "$numberInt", "$numberDouble", "$numberDecimal"];
 
 fn refuse(message: impl Into<String>, short: &str) -> AllowError {
     AllowError::new(message, short)
@@ -195,9 +197,24 @@ fn is_collection(value: &str) -> bool {
     (1..=255).contains(&value.chars().count()) && !value.chars().any(|c| js::is_space(c) || c.is_control())
 }
 
-/// The words of one command: its name, and the collection when the name's value is a string.
+/// A key that makes an object a value of its own type: one of Extended JSON other than those of a number, or _bsontype,
+/// by which older drivers know such a value.
+fn is_type_key(key: &str) -> bool {
+    key == "_bsontype" || (key.starts_with('$') && !NUMBER_KEYS.contains(&key))
+}
+
+/// The words of one command: its name, and the collection when the name's value is a string. A value in Extended JSON
+/// other than a number is refused.
 fn words_of(document: &Value, name: &str) -> Result<Vec<String>, AllowError> {
-    let Some(value) = document.get(name).and_then(Value::as_str) else {
+    let value = document.get(name);
+    let typed = value
+        .and_then(Value::as_object)
+        .is_some_and(|object| object.keys().any(|key| is_type_key(key)));
+    if typed {
+        let message = format!("the value of {name} must be the name of the collection as a text, or a number");
+        return Err(refuse(message, "bad collection name"));
+    }
+    let Some(value) = value.and_then(Value::as_str) else {
         return Ok(vec![name.to_owned()]);
     };
     if !is_collection(value) {

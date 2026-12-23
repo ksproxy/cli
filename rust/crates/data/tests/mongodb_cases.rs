@@ -795,3 +795,80 @@ async fn a_client_that_cannot_start_shows_no_part_of_the_string() {
         }
     }
 }
+
+/// test/mongodb-kind.test.js of main: a command whose value is an Extended JSON value other than a number is refused
+/// for every rule, since the words hold a name.
+#[test]
+fn a_value_in_extended_json_other_than_a_number_is_no_name() {
+    let world = world("mongo-typed", "");
+    let target = target(
+        &world,
+        json!({ "allow": ["...", "regex(.*)"], "writes": true, "joins": true }),
+    );
+    let uuid = json!({ "$uuid": "6aa7dc52-3d7c-4f36-9527-485347ba9d13" });
+    let values = [
+        uuid.clone(),
+        json!({ "$binary": { "base64": "aqfcUj18TzaVJ0hTR7qdEw==", "subType": "04" } }),
+        json!({ "$binary": "aqfcUj18TzaVJ0hTR7qdEw==", "$type": "04" }),
+        json!({ "$symbol": "x" }),
+        json!({ "a": 1, "$uuid": "6aa7dc52-3d7c-4f36-9527-485347ba9d13" }),
+        json!({ "$numberLong": "1", "$symbol": "x" }),
+        json!({ "$oid": "6aa7dc523d7c4f3695274853" }),
+        json!({ "$other": 1 }),
+        json!({ "_bsontype": "Symbol", "value": "x" }),
+        json!({ "$numberLong": "1", "_bsontype": "Symbol", "value": "x" }),
+    ];
+    let names = [
+        "find",
+        "count",
+        "distinct",
+        "listIndexes",
+        "collStats",
+        "insert",
+        "update",
+        "delete",
+        "drop",
+        "ping",
+        "validate",
+    ];
+    let refused = |command: Value, name: &str| {
+        let call = json!({ "command": command });
+        let Decision::Refused(got) = decide(&target, &call).ruled else {
+            panic!("allowed: {call}");
+        };
+        let message = format!("the value of {name} must be the name of the collection as a text, or a number");
+        assert_eq!(
+            (got.short.as_str(), got.reason, got.unmatched),
+            ("bad collection name", message, false),
+            "{call}"
+        );
+    };
+    for value in &values {
+        for name in names {
+            refused(json!({ (name): value }), name);
+            refused(json!({ "explain": { (name): value } }), name);
+        }
+        refused(json!({ "aggregate": value, "pipeline": [] }), "aggregate");
+    }
+    // A number in its Extended JSON form is no name, and an object without such a key is one that the server refuses,
+    // or the user of usersInfo.
+    let words = |command: Value| {
+        let call = json!({ "command": command });
+        decide(&target, &call).argv.unwrap_or_else(|| panic!("refused: {call}"))
+    };
+    assert_eq!(
+        words(json!({ "getMore": { "$numberLong": "7532148291346" }, "collection": "orders" })),
+        ["getMore"]
+    );
+    for key in ["$numberInt", "$numberDouble", "$numberDecimal"] {
+        assert_eq!(words(json!({ "ping": { (key): "1" } })), ["ping"]);
+    }
+    assert_eq!(
+        words(json!({ "usersInfo": { "user": "reader", "db": "app" } })),
+        ["usersInfo"]
+    );
+    assert_eq!(
+        words(json!({ "find": "orders", "filter": { "id": uuid } })),
+        ["find", "orders"]
+    );
+}

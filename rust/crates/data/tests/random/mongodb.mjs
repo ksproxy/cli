@@ -55,17 +55,29 @@ function value(depth) {
 }
 const deep = (n) => `${'{"a":'.repeat(n)}1${'}'.repeat(n)}`;
 
+// Values with the keys of Extended JSON, which make no name of a collection: nested, in lists and twice.
+const TYPE_KEYS = ['$numberLong', '$numberInt', '$numberDouble', '$numberDecimal', '$uuid', '$oid', '$symbol', '$binary', '$type',
+  '$date', '$code', '$other', '$', '_bsontype', '_bsonType', '_BSONTYPE', ' $uuid', 'a$', '\uff04uuid', '$numberlong', '$numberLong ',
+  '$NumberInt', 'a', 'user', '__proto__', '1'];
+function typed(depth = 0) {
+  if (depth < 2 && chance(0.12)) return list(some(0, 2, () => typed(depth + 1)));
+  const pairs = some(chance(0.05) ? 0 : 1, chance(0.7) ? 1 : 3, () => [pick(TYPE_KEYS),
+    depth < 2 && chance(0.2) ? typed(depth + 1) : value(2)]);
+  if (chance(0.15) && pairs.length > 0) pairs.push([pick([pairs[0][0], pick(TYPE_KEYS)]), value(2)]);
+  return object(pairs);
+}
+
 const stage = () => (chance(0.9) ? object([[pick(KEYS), value(1)]]) : pick([object([]), object([['a', '1'], ['b', '2']]), '1', '[]']));
 
 function document(level = 0) {
   const name = pick(COMMANDS);
   const pairs = [];
   if (name === 'explain' && level < 2) pairs.push([name, chance(0.9) ? document(level + 1) : value(1)]);
-  else pairs.push([name, chance(0.75) ? string(pick(COLLECTIONS)) : value(1)]);
+  else pairs.push([name, chance(0.3) ? typed() : chance(0.75) ? string(pick(COLLECTIONS)) : value(1)]);
   if (name === 'aggregate' && chance(0.85)) pairs.push(['pipeline', chance(0.95) ? list(some(0, 3, stage)) : value(1)]);
   pairs.push(...some(0, chance(0.2) ? 4 : 1, () => [pick(KEYS), chance(0.1) ? deep(pick([17, 18, 19, 20, 21, 40])) : value(1)]));
   // A key of digits comes first in JavaScript, also written last; a second equal key replaces the value.
-  if (chance(0.04)) pairs.push([pick(['1', '0', name]), value(1)]);
+  if (chance(0.04)) pairs.push([pick(['1', '0', name]), chance(0.5) ? typed() : value(1)]);
   if (chance(0.05)) pairs.reverse();
   return object(pairs);
 }
