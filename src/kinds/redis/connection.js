@@ -42,9 +42,8 @@ function stringChecks(checkHost) {
 // uriEnv), for the secrets of the inner kind. The entry wins for each part it names (db, userEnv and passwordEnv);
 // the string's own part is checked all the same. An entry that does not name tls has none, so a string that asks for
 // TLS (rediss:// or an option) is refused; an entry that names tls wins, and the TLS options are then not used. A
-// user without a password is refused; a password without a user is sent alone; no login at all gives a note, since a
-// string that was cut at a raw "#" looks the same. A target without uriEnv is the same object. checkHost is the host
-// check of the kind.
+// user without a password is refused; a password without a user is sent alone; no login at all is a server without one.
+// A target without uriEnv is the same object. checkHost is the host check of the kind.
 export function redisConnection(target, secrets, checkHost) {
   if (target.uriEnv === undefined) return { target, values: {}, notes: [] };
   const name = target.uriEnv;
