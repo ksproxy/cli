@@ -88,9 +88,9 @@ export function checkListen(plan, env, now, terminal) {
 }
 
 // The lines of one terminal for its listener. projects are the names, null for the default, in the order shown; show
-// writes a line and complain a line of an error; how is what the owner does there to replace a token.
+// writes a line and complain a line of an error.
 export function terminalLines({
-  env, now, terminal, scheme, projects, show, complain, how,
+  env, now, terminal, scheme, projects, show, complain,
 }) {
   const serversOf = (bound) => projects.map((project) => ({ name: project ?? PROJECT_DEFAULT, url: projectUrl(scheme, bound, project) }));
   const showNewToken = (bound) => {
@@ -101,7 +101,7 @@ export function terminalLines({
   const warn = () => {
     const at = now();
     const { record } = tokenState(env, at);
-    const text = record === null ? null : expiryWarning(record, at, how);
+    const text = record === null ? null : expiryWarning(record, at);
     if (text !== null) show(`${LISTEN}${text}`);
   };
   return {

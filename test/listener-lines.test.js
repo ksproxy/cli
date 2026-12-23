@@ -110,7 +110,7 @@ test('the events of the listener', () => {
   ]);
 });
 
-test('the expiry warning: at the start and on each tick, with the words of how, none without a token', async () => {
+test('the expiry warning: at the start and on each tick, none without a token', async () => {
   assert.equal(WARN_MS, 24 * 60 * 60 * 1000);
   const env = world();
   const none = lines(env);
@@ -125,7 +125,7 @@ test('the expiry warning: at the start and on each tick, with the words of how, 
   assert.ok(shown.length >= 2);
   assert.equal(shown[0], '[listen] the token expires on 2026-11-24; type new-token to replace it');
 
-  const other = lines(env, { how: 'press c, then n,' });
+});
   clearInterval(other.made.watchExpiry(10000));
   assert.equal(other.shown[0], '[listen] the token expires on 2026-11-24; press c, then n, to replace it');
 });

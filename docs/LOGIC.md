@@ -12914,7 +12914,7 @@ flowchart TD
     N3 --> N4["for each of projects, without any prefix so it can be copied: claude mcp add --transport http ksproxy-NAME URL<br/>--header Authorization: Bearer TOKEN, the URL from projectUrl, ksproxy-default for the default"]
     W1["watchExpiry: warn now, then every ms, a timer that does not keep the process alive"] --> W2["tokenState of the root env at now"]
     W2 --> W3{"a record, and expiryWarning of it gives a text: not revoked, at most 30 days left?"}
-    W3 -->|"yes"| W4["print LISTEN the token expires on DAY, how, or type new-token, to replace it"]
+    W3 -->|"yes"| W4["print LISTEN the token expires on DAY, type new-token to replace it"]
     W3 -->|"no"| W5["nothing"]
 ```
 
