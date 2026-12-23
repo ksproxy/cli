@@ -3,7 +3,7 @@
 mod common;
 mod contract_check;
 
-use common::{OPEN, full};
+use common::full;
 use contract_check::{Facts, check, facts};
 
 use std::collections::BTreeSet;
@@ -55,7 +55,6 @@ fn only_sqlite_has_no_sample() {
         .map(|kind| kind.names().key)
         .collect();
     assert_eq!(empty, ["sqlite"]);
-    assert!(!OPEN.contains(&"sqlite"));
 }
 
 // the contract check refuses each kind of mistake
@@ -177,8 +176,7 @@ fn every_kind_writes_the_hooks_that_the_kind_of_node_has() {
     for kind in node.as_array().expect("a list") {
         let key = kind["names"]["key"].as_str().expect("a key");
         let Some(rust) = contract_check::hooks(key) else {
-            assert!(OPEN.contains(&key), "{key}: no source to read");
-            continue;
+            panic!("{key}: no source to read");
         };
         let found = real.by_key(key).expect("a kind with a source is in the list");
         assert_eq!(
@@ -195,9 +193,18 @@ fn every_kind_writes_the_hooks_that_the_kind_of_node_has() {
         differences.extend(node.difference(&rust).map(|hook| format!("{key}: Node only: {hook}")));
         differences.extend(rust.difference(&node).map(|hook| format!("{key}: Rust only: {hook}")));
     }
-    // postgres and mysql share one `impl`, which asks each of the two; postgres has no
-    // tunnelProblem of its own and answers as a kind without the hook does.
-    assert_eq!(differences, ["postgres: Rust only: tunnelProblem",]);
+    // kubernetes writes checkInput, and answers as the default does (below). postgres and mysql share one `impl`, which
+    // asks each of the two; postgres has no tunnelProblem of its own and answers as a kind without the hook does.
+    assert_eq!(
+        differences,
+        [
+            "kubernetes: Rust only: checkInput",
+            "postgres: Rust only: tunnelProblem",
+        ]
+    );
+    let words = ["get".to_owned(), "pods".to_owned()];
+    let kube = real.by_key("kubernetes").expect("kubernetes");
+    assert_eq!(kube.check_input(&words), json!(words));
     let postgres = real.by_key("postgres").expect("postgres");
     for entry in postgres.sample() {
         assert_eq!(postgres.tunnel_problem(&entry), None);

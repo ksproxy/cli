@@ -37,9 +37,11 @@ pub struct Facts {
 }
 
 /// Where each kind implements the trait: the file under rust/crates and the name after `Kind for `.
-const SOURCES: [(&str, &str, &str); 13] = [
+const SOURCES: [(&str, &str, &str); 15] = [
     ("ssh", "ssh/src/kind.rs", "SshKind"),
+    ("kubernetes", "kube/src/kind.rs", "KubeKind"),
     ("local", "local/src/kind.rs", "LocalKind"),
+    ("mcp", "mcpkind/src/kind.rs", "McpKind"),
     ("http", "http/src/http.rs", "Http"),
     ("command", "data/src/command.rs", "CommandKind"),
     ("elasticsearch", "http/src/service.rs", "Service"),

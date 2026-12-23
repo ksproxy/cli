@@ -1,7 +1,6 @@
 # The list of all kinds: what is checked, and by what
 
-`ksp_kinds::all()` is `KINDS` of src/kinds/index.js. It holds the kinds that are ported. Open: `kubernetes` and `mcp`
-(`tests/common`, `OPEN`; `the_list_holds_all_fourteen_kinds` is ignored until then).
+`ksp_kinds::all()` is `KINDS` of src/kinds/index.js: all 14 kinds.
 The other functions of index.js are methods of `ksp_base::traits::Kinds` (`by_key`, `by_flag`, `by_tool`, `flagged`,
 `by_cli_name`, `secret_files_of`, `cli_name`, `count_of`).
 

@@ -9,6 +9,7 @@ use ksp_base::traits::{Kind, Kinds};
 pub fn all() -> Kinds {
     let list: Vec<Arc<dyn Kind>> = vec![
         Arc::new(ksp_ssh::SshKind),
+        Arc::new(ksp_kube::KubeKind),
         Arc::new(ksp_local::LocalKind),
         Arc::new(ksp_http::http::Http),
         Arc::new(ksp_data::command::CommandKind),
@@ -20,6 +21,7 @@ pub fn all() -> Kinds {
         Arc::new(ksp_sql::sqlite::Sqlite),
         Arc::new(ksp_data::mongodb::MongodbKind),
         Arc::new(ksp_data::kafka::KafkaKind::default()),
+        Arc::new(ksp_mcpkind::kind::McpKind::default()),
     ];
     Kinds(list)
 }

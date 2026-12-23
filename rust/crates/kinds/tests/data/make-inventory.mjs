@@ -7,7 +7,7 @@
 // A target goes through forCheck of its kind before decide, as ksproxy check does it: that gives local the protected
 // files and kafka the client programs.
 //
-// The kinds are those of tests/common (the ones that all() holds); "@B" stands for a folder that the test makes.
+// "@B" stands for a folder that the test makes.
 import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -33,7 +33,7 @@ const some = (min, max, make) => Array.from({ length: min + Math.floor(random() 
 
 const FOLDER = {
   dirs: ['work/sub', 'st/run', 'cfg', 'bin', 'data'],
-  files: ['work/a.txt', 'work/sub/b.txt', 'data/secret.txt', 'st/key', 'data/shop.db', 'data/client.properties'],
+  files: ['work/a.txt', 'work/sub/b.txt', 'data/secret.txt', 'data/kube.yaml', 'st/key', 'data/shop.db', 'data/client.properties'],
   programs: ['bin/report', 'bin/usage', 'bin/cat', 'bin/ls', 'bin/df', 'bin/psql', 'bin/mysql', 'bin/sqlite3', 'bin/mongosh', 'bin/kafka-topics.sh',
     'bin/kafka-consumer-groups.sh', 'bin/kafka-configs.sh', 'bin/kafka-acls.sh', 'bin/kafka-console-consumer.sh'],
   links: [['work/to-st', '@B/st'], ['work/to-secret', '@B/data/secret.txt'], ['data/link.db', '@B/data/shop.db']],
@@ -52,13 +52,13 @@ const SECRET_FILES = ['@B/data/secret.txt'];
 const list = JSON.parse(fs.readFileSync(new URL('list.json', import.meta.url), 'utf8'));
 // The samples of the list, with the folders of this test in place of those under `~/` and /opt.
 const GOOD = {
+  kubernetes: { kubeconfig: '@B/data/kube.yaml', manifestRoots: ['@B/work'] },
   local: { cwd: '@B/work' },
   command: { program: '@B/bin/report' },
   kafka: { binDir: '@B/bin', clientConfig: '@B/data/client.properties' },
   sqlite: { name: 'shop', file: '@B/data/shop.db', description: 'shop data', allow: ['select * from orders', 'select \\* from orders'] },
 };
-const OPEN = ['kubernetes', 'mcp'];
-const kinds = KINDS.filter((kind) => !OPEN.includes(kind.key));
+const kinds = KINDS;
 const good = Object.fromEntries(kinds.map((kind) => {
   const sample = list.find((item) => item.names.key === kind.key).sample[0] ?? {};
   return [kind.key, { ...sample, ...GOOD[kind.key] }];
@@ -83,6 +83,18 @@ const OWN = {
     calls: ['topics --list', 'topics --delete --topic x', 'topics --create --topic x', 'groups --describe --group g1', 'topics --bootstrap-server x --list'],
   },
   redis: { rules: ['GET *', 'KEYS user:*', 'INFO ...'], calls: ['GET k', 'KEYS user:1', 'INFO', 'DEL k'] },
+};
+OWN.kubernetes = {
+  rules: ['get ...', 'describe ...', 'logs ...', 'rollout status ...', 'apply -f *'],
+  calls: [['get', 'pods'], ['describe', 'pod', 'x'], ['logs', 'x'], ['rollout', 'status', 'deploy/x'], ['apply', '-f', 'a.txt'],
+    ['apply', '-f', '@B/work/a.txt'], ['apply', '-f', '@B/data/secret.txt'], ['get', 'secrets'], ['delete', 'pod', 'x'],
+    ['-n', 'x', 'get', 'pods'], ['get', 'pods', '--kubeconfig=x'], ['exec', 'x', '--', 'sh']],
+};
+OWN.mcp = {
+  rules: ['jira_get_issue', 'jira_search', { tool: 'jira_add_comment', arguments: { issue_key: 'regex(SHOP-[0-9]+)' } }],
+  calls: [{ tool: 'jira_get_issue', arguments: { issue_key: 'SHOP-1' } }, { tool: 'jira_search', arguments: {} },
+    { tool: 'jira_add_comment', arguments: { issue_key: 'SHOP-1' } }, { tool: 'jira_add_comment', arguments: { issue_key: 'X-1' } },
+    { tool: 'delete_issue', arguments: {} }, { tool: 'jira_get_issue' }],
 };
 const own = (key) => (OWN[key] !== undefined && chance(0.5) ? OWN[key] : undefined);
 
@@ -115,6 +127,8 @@ const sql = () => pick(['select nextval (s)', 'select a.nextval', 'select 1\ndel
 const words = () => some(1, 4, () => pick(['df', '-h', 'ls', '-l', 'a.txt', 'cat', 'rm', '-rf', 'x', 'usage', 'summary', '..',
   '@B/st/key', 'to-st/key', 'status', '*', ';', '|', '$(id)', '--list', 'topics', 'groups', '--describe', '--group', 'g1', 'GET', 'KEYS', 'user:1'])).join(' ');
 const CALL = {
+  kubernetes: () => words().split(' '),
+  mcp: () => ({ tool: pick(['jira_get_issue', 'jira_search', 'x', '*', '']), arguments: pick([{}, { a: 1 }, 'x']) }),
   ssh: words,
   local: words,
   command: words,
@@ -139,6 +153,8 @@ function call(key) {
 const SQL = ['postgres', 'mysql', 'sqlite'];
 const callOf = (key) => {
   const input = call(key);
+  // kubectl names an unknown verb cut short, and a cut folder cannot be written back either.
+  if (Array.isArray(input) && String(input[0]).includes('@B')) return ['get', ...input];
   return SQL.includes(key) && JSON.stringify(input ?? null).includes('@B') ? sql() : input;
 };
 

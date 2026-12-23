@@ -2,7 +2,7 @@
 //! tests/data/make-list.mjs records from src/kinds/index.js.
 
 mod common;
-use common::{KEYS, OPEN, full};
+use common::{KEYS, full};
 
 use std::collections::BTreeSet;
 
@@ -102,8 +102,7 @@ fn the_texts_schemas_and_samples_of_every_kind_are_those_of_node() {
     for node in recorded() {
         let key = node["names"]["key"].as_str().expect("a key");
         let Some(kind) = real.by_key(key) else {
-            assert!(OPEN.contains(&key), "{key} is missing");
-            continue;
+            panic!("{key} is missing");
         };
         same(texts(kind), &node["texts"], key);
         let mut tool = tool_names(kind);

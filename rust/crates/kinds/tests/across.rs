@@ -2,7 +2,7 @@
 //! files with credentials, the session files and the programs.
 
 mod common;
-use common::{OPEN, full};
+use common::full;
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -31,6 +31,7 @@ fn validate(kind: &dyn Kind, entry: &Value) -> Result<Object, String> {
 fn call_of(key: &str) -> Value {
     match key {
         "ssh" => json!("rm -rf x"),
+        "kubernetes" => json!(["delete", "pod", "web1"]),
         "local" => json!("rm x"),
         "http" => json!({ "method": "DELETE", "path": "/api/x" }),
         "command" => json!("usage x"),
@@ -40,6 +41,7 @@ fn call_of(key: &str) -> Value {
         "postgres" | "mysql" | "sqlite" => json!("delete from orders"),
         "mongodb" => json!({ "command": { "delete": "orders", "deletes": [{ "q": {}, "limit": 0 }] } }),
         "kafka" => json!("topics --delete --topic logs-old"),
+        "mcp" => json!({ "tool": "delete_issue", "arguments": {} }),
         _ => panic!("no call for {key}: write the one of test/kinds-contract.test.js"),
     }
 }
@@ -59,11 +61,13 @@ fn every_kind_takes_block_refuses_any_there_and_refuses_a_blocked_call() {
         };
         let said = with(json!("any")).expect_err(key);
         assert!(said.contains(": block: must be "), "{key}: {said}");
-        let target = with(json!(["regex(.*)"])).expect(key);
+        // A rule of mcp names a tool.
+        let rule = if key == "mcp" { "delete_issue" } else { "regex(.*)" };
+        let target = with(json!([rule])).expect(key);
         let decision = kind.decide(&target, &call_of(key), &Env::default()).to_json();
         let expected = json!({
             "allowed": false, "blocked": true,
-            "reason": "blocked for this target by the rule block[0]: regex(.*)", "short": "blocked",
+            "reason": format!("blocked for this target by the rule block[0]: {rule}"), "short": "blocked",
         });
         assert_eq!(decision, expected, "{key}");
         // Without the list the same call is not blocked.
@@ -93,34 +97,28 @@ fn the_lookups_find_a_kind_by_each_of_its_names() {
 // secretFilesOf collects the credential files of every kind that names them, in list order
 #[test]
 fn the_credential_files_of_every_kind_in_the_order_of_the_list() {
-    assert!(
-        OPEN.contains(&"kubernetes"),
-        "kube is in: add its kubeconfig entries, as the JavaScript test has them"
-    );
     let inventory = object(json!({
         "ssh": [{ "name": "web1" }],
+        "kubernetes": [{ "name": "lab", "kubeconfig": "/k/lab.yaml" }, { "name": "prod", "kubeconfig": "/k/prod.yaml" }],
         "local": [{ "name": "infra" }],
         "postgres": [{ "name": "shop", "caFile": "/k/db-ca.pem" }, { "name": "local-db", "caFile": null }],
         "mysql": [],
         "kafka": [{ "name": "k", "clientConfig": null }],
     }));
-    assert_eq!(ksp_kinds::all().secret_files_of(&inventory), ["/k/db-ca.pem"]);
+    let files = ksp_kinds::all().secret_files_of(&inventory);
+    assert_eq!(files, ["/k/lab.yaml", "/k/prod.yaml", "/k/db-ca.pem"]);
     assert!(ksp_kinds::all().secret_files_of(&Object::new()).is_empty());
 }
 
 // the kinds that write session files name ssh_config and kubeconfig, also with nothing open
 #[test]
 fn the_session_files_with_nothing_open() {
-    assert!(
-        OPEN.contains(&"kubernetes"),
-        "kube is in: its kubeconfig follows ssh_config"
-    );
     let files: Vec<String> = ksp_kinds::all()
         .iter()
         .flat_map(|kind| kind.session_files(&[], &Env::default()))
         .map(|file| file.name)
         .collect();
-    assert_eq!(files, ["ssh_config"]);
+    assert_eq!(files, ["ssh_config", "kubeconfig"]);
 }
 
 // command gives a program, its arguments and the run options
@@ -133,6 +131,11 @@ fn command_gives_a_program_and_its_arguments() {
             "ssh",
             json!({ "kind": "ssh", "name": "web1", "host": "web1.example.com" }),
             "df -h",
+        ),
+        (
+            "kubernetes",
+            json!({ "kind": "kubernetes", "name": "lab", "proxyPort": 8001 }),
+            "get pods",
         ),
         (
             "local",
