@@ -1387,3 +1387,39 @@ mod rounds {
         }
     }
 }
+
+// `spawn_within` is what the AsyncLocalStorage of Node does: the task counts for the scope while its work runs.
+#[tokio::test]
+async fn a_task_that_is_spawned_within_a_scope_counts_for_it_until_its_work_ends() {
+    let fake = Fake::new();
+    let (send, stop) = watch::channel(false);
+    fake.put("\u{3}");
+    let terminal = fake.terminal.clone();
+    let work = async move { spawn_within(async move { ask(&terminal, None).await }).await.unwrap() };
+    let got = in_scope(&fake.terminal, Some(stop.clone()), None, work).await;
+    assert_eq!((got, fake.count("SIGINT")), (Typed::Cancelled, 0));
+    // A task that lives longer than the work of the scope: neither its stop nor its rule for Ctrl-C holds any more.
+    let terminal = fake.terminal.clone();
+    let (ask_now, asked) = tokio::sync::oneshot::channel::<()>();
+    let mut spawned = None;
+    let work = async {
+        spawned = Some(spawn_within(async move {
+            asked.await.unwrap();
+            ask(&terminal, None).await
+        }));
+    };
+    in_scope(&fake.terminal, Some(stop), None, work).await;
+    send.send_replace(true);
+    ask_now.send(()).unwrap();
+    fake.seen(&prompt(), 2).await;
+    fake.put("\u{3}");
+    assert_eq!(
+        (spawned.unwrap().await.unwrap(), fake.count("SIGINT")),
+        (Typed::Cancelled, 1)
+    );
+    // Without a scope it is a plain spawn.
+    let terminal = fake.terminal.clone();
+    fake.put("v\r");
+    let got = spawn_within(async move { ask(&terminal, None).await }).await.unwrap();
+    assert_eq!(got, text("v"));
+}

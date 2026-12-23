@@ -17,6 +17,7 @@ use ksp_base::http::hide::hide_secrets;
 use ksp_base::http::{Fetch, FetchRequest, Reply};
 use ksp_base::traits::{Boxed, stopped};
 use ksp_base::{Object, js};
+use ksp_secrets::terminal::spawn_within;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -511,7 +512,7 @@ impl Session {
             }),
             authorization,
         };
-        let asked = tokio::spawn((self.settings.headers)());
+        let asked = spawn_within((self.settings.headers)());
         let Some(mut headers) = asked.await.ok().and_then(Result::ok).and_then(headers_of) else {
             return unmade(None);
         };
@@ -682,7 +683,7 @@ impl Session {
             return first;
         };
         // A task of its own: a renewal under way is not ended with this request.
-        let renewed = tokio::spawn(on_unauthorized(first.authorization.clone())).await;
+        let renewed = spawn_within(on_unauthorized(first.authorization.clone())).await;
         if !renewed.unwrap_or(false) {
             return first;
         }

@@ -648,7 +648,6 @@ async fn a_stop_while_a_login_waits_for_the_browser_without_a_terminal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "with start: the login is written in a task without the scope of the reconnect (mcpkind remember)"]
 async fn a_store_that_must_be_made_waits_once_asks_twice_and_remembers_the_login() {
     let w = world(false).await;
     let started = w.no_store_yet(true).await;
@@ -686,7 +685,6 @@ async fn a_store_that_the_keychain_makes_needs_no_wait_and_no_question() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "with start: the login is written in a task without the scope of the reconnect (mcpkind remember)"]
 async fn a_ctrl_c_at_the_new_passphrase_leaves_the_target_up_and_the_login_not_remembered() {
     let w = world(false).await;
     let started = w.no_store_yet(true).await;
