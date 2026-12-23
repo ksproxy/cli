@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ksp_agent::expose::{Entry, count_text, expose_problem, exposed_of, parse_expose};
 use ksp_agent::mcp::{How, LoadInventory, OneProject, handle_message};
@@ -26,6 +27,7 @@ use tokio::task::JoinSet;
 
 use crate::cli::args::{names_flag, valued_flag};
 use crate::cli::{Host, named_of};
+use crate::outer::caught;
 
 pub const NEEDS_LISTEN: &str = "expose needs --listen HOST:PORT";
 pub const NEEDS_WHAT: &str = "expose needs --all, a flag such as --ssh dev, or a list such as default/ssh/dev";
@@ -460,30 +462,6 @@ pub(crate) async fn expose(host: &Host, choice: Choice, plan: ExposeArgs, env: &
         Err(error) => return refuse(&format!("{LISTEN}cannot listen: {error}")),
     };
     let bound = listener.bound().to_vec();
-    said.listening(&bound);
-    let show = |text: String| (said.show)(&text);
-    for (project, targets) in &counted {
-        show(format!("{LISTEN}{}: {targets}", shown(project.as_deref())));
-    }
-    for (project, _) in &counted {
-        if running_session(project.as_deref(), env).is_none() {
-            let name = shown(project.as_deref());
-            show(format!(
-                "{LISTEN}{name} is not running: its calls are refused until you start it"
-            ));
-        }
-    }
-    // The token is read, and a new one made, only once this listener runs: an expose whose listener is refused never
-    // touches the token of the one that runs.
-    let refused = match said.token(&bound, plan.new_token) {
-        Ok(true) => None,
-        Ok(false) => Some(format!("{LISTEN}{NO_TERMINAL}")),
-        Err(error) => Some(format!("{LISTEN}cannot listen: {error}")),
-    };
-    if let Some(refused) = refused {
-        listener.close().await;
-        return refuse(&refused);
-    }
     // A row in the log of each project that is exposed.
     let at = bound.join(", ");
     let rows = |event: &str, message: &dyn Fn(&str) -> String| {
@@ -502,38 +480,75 @@ pub(crate) async fn expose(host: &Host, choice: Choice, plan: ExposeArgs, env: &
             }
         }
     };
-    rows("session_exposed", &|count| format!("{count} on {at}"));
-    let watch = said.watch_expiry(host.warn_every);
-    let mut over = end.0.subscribe();
-    let signalled = async {
-        loop {
-            match heard.recv().await {
-                Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => break,
-                Ok(Signal::Resize | Signal::Continue) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => std::future::pending().await,
+    // After a panic the listener is closed and unexposed as at a stop, with 1.
+    let exposed = AtomicBool::new(false);
+    let ran = caught(async {
+        said.listening(&bound);
+        let show = |text: String| (said.show)(&text);
+        for (project, targets) in &counted {
+            show(format!("{LISTEN}{}: {targets}", shown(project.as_deref())));
+        }
+        for (project, _) in &counted {
+            if running_session(project.as_deref(), env).is_none() {
+                let name = shown(project.as_deref());
+                show(format!(
+                    "{LISTEN}{name} is not running: its calls are refused until you start it"
+                ));
             }
         }
-    };
-    let typed = async {
-        if host
-            .input_tty
-            .unwrap_or_else(|| ksp_start::input::Input::own().is_tty())
-        {
-            typed_lines(host, &said, &bound).await;
+        // The token is read, and a new one made, only once this listener runs: an expose whose listener is refused never
+        // touches the token of the one that runs.
+        let refused = match said.token(&bound, plan.new_token) {
+            Ok(true) => None,
+            Ok(false) => Some(format!("{LISTEN}{NO_TERMINAL}")),
+            Err(error) => Some(format!("{LISTEN}cannot listen: {error}")),
+        };
+        if let Some(refused) = refused {
+            return Err(refused);
         }
-        std::future::pending::<()>().await;
-    };
-    let code = tokio::select! {
-        biased;
-        code = over.wait_for(Option::is_some) => code.ok().and_then(|code| *code).unwrap_or(1),
-        () = signalled => 0,
-        () = typed => 0,
-    };
-    drop(watch);
+        rows("session_exposed", &|count| format!("{count} on {at}"));
+        exposed.store(true, Ordering::SeqCst);
+        let _watch = said.watch_expiry(host.warn_every);
+        let mut over = end.0.subscribe();
+        let signalled = async {
+            loop {
+                match heard.recv().await {
+                    Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => break,
+                    Ok(Signal::Resize | Signal::Continue) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => std::future::pending().await,
+                }
+            }
+        };
+        let typed = async {
+            if host
+                .input_tty
+                .unwrap_or_else(|| ksp_start::input::Input::own().is_tty())
+            {
+                typed_lines(host, &said, &bound).await;
+            }
+            std::future::pending::<()>().await;
+        };
+        Ok(tokio::select! {
+            biased;
+            code = over.wait_for(Option::is_some) => code.ok().and_then(|code| *code).unwrap_or(1),
+            () = signalled => 0,
+            () = typed => 0,
+        })
+    })
+    .await;
     listener.close().await;
-    rows("session_unexposed", &|_| format!("no longer exposed on {at}"));
-    Ok(code)
+    if exposed.load(Ordering::SeqCst) {
+        rows("session_unexposed", &|_| format!("no longer exposed on {at}"));
+    }
+    match ran {
+        Some(Ok(code)) => Ok(code),
+        Some(Err(refused)) => refuse(&refused),
+        None => {
+            host.err(&format!("{LISTEN}error: internal error"));
+            Ok(1)
+        }
+    }
 }
 
 #[cfg(test)]

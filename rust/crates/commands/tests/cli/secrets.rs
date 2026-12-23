@@ -74,7 +74,7 @@ fn vault(env: &Env, answers: &[&str]) -> Arc<VaultAccess> {
 
 // A store that notes what it was asked, and answers what the test gave it.
 #[derive(Default)]
-struct Fake {
+pub(crate) struct Fake {
     calls: Mutex<Vec<&'static str>>,
     exists: bool,
     items: Vec<(&'static str, &'static str, Value)>,

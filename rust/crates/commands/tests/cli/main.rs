@@ -14,6 +14,7 @@ mod other;
 mod portforward;
 mod project;
 mod random;
+mod review;
 mod secrets;
 mod show;
 mod start;
