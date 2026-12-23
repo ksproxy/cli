@@ -473,7 +473,7 @@ pub(crate) async fn start_in(
     }
     run.cleanup().await;
     // A panic of a step of the clean-up leaves no session file and no socket behind, and gives 1.
-    if run.broke.load(Ordering::SeqCst) {
+    if run.broke.load(std::sync::atomic::Ordering::SeqCst) {
         return Ok(1);
     }
     result
