@@ -1087,7 +1087,13 @@ impl Kind for McpKind {
     }
 
     fn hidden_forms(&self, target: &Object, secrets: &Env) -> Vec<String> {
-        index::hidden_forms(target, &pairs(target, secrets))
+        // Every value that is given, as Node takes them: during a call the target is the session record, which names the
+        // headers but not the variables that hold their values.
+        let all: Vec<(String, String)> = secrets
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        index::hidden_forms(target, &all)
     }
 
     fn value_problem(&self, target: &Object, secrets: &Env, _: bool) -> Option<String> {
