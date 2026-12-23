@@ -47,8 +47,14 @@ fn under(file: &str, dir: &str, insensitive: bool) -> bool {
     local_folder::is_inside(start, dir, insensitive)
 }
 
-fn in_system(file: &str, insensitive: bool) -> bool {
-    SYSTEM_ROOTS.iter().any(|root| under(file, root, insensitive))
+// A Mac also names a file under /System/Volumes/Data, in any case of letters: the name without it, as
+// `paths::drop_data_volume` gives it for the usual case.
+fn without_data_volume<'a>(file: &'a str, platform: &str) -> &'a str {
+    if platform != "darwin" || !under(file, "/System/Volumes/Data", true) {
+        return file;
+    }
+    let rest = file.match_indices('/').nth(3).and_then(|(at, _)| file.get(at..));
+    rest.unwrap_or("/")
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -107,6 +113,9 @@ impl LimitsChecker {
         let root = paths::root_state_dir(env)?;
         let mut state = vec![resolve(&root)?];
         state.extend(local_folder::realish(&root, platform));
+        for dir in &mut state {
+            *dir = without_data_volume(dir, platform).to_owned();
+        }
         let written = resolve(from)?;
         Ok(LimitsChecker {
             state,
@@ -137,11 +146,22 @@ impl LimitsChecker {
         paths::is_case_insensitive(self.platform)
     }
 
+    fn in_system(&self, file: &str) -> bool {
+        let file = without_data_volume(file, self.platform);
+        SYSTEM_ROOTS.iter().any(|root| under(file, root, self.insensitive()))
+    }
+
     fn in_state(&self, file: &str) -> bool {
+        let file = without_data_volume(file, self.platform);
         self.state.iter().any(|dir| under(file, dir, self.insensitive()))
     }
 
     fn holds(&self, file: &str) -> bool {
+        let mut file = without_data_volume(file, self.platform);
+        // The data volume of a Mac lies under /System/Volumes: what holds it holds all that "/" holds there.
+        if self.platform == "darwin" && under("/System/Volumes/Data", file, true) {
+            file = "/";
+        }
         self.parents && self.state.iter().any(|dir| under(dir, file, self.insensitive()))
     }
 
@@ -164,7 +184,7 @@ impl LimitsChecker {
             } else {
                 join(&current, &part)
             };
-            if in_system(&next, self.insensitive()) {
+            if self.in_system(&next) {
                 return (next, Some(Reach::System));
             }
             if self.in_state(&next) && !self.in_state(&current) {
@@ -254,7 +274,7 @@ impl LimitsChecker {
                     }
                     let top = as_text.last().map_or("/", |top| top.text.as_str());
                     if let Some(other) = &other {
-                        if other.found == Some(Reach::System) || in_system(&other.text, self.insensitive()) {
+                        if other.found == Some(Reach::System) || self.in_system(&other.text) {
                             return Some(Reach::System);
                         }
                         if other.found == Some(Reach::State) || (self.in_state(&other.text) && !self.in_state(top)) {
@@ -541,6 +561,68 @@ mod tests {
         for word in ["/PROC/meminfo", "/Sys/kernel", "/dev/FD/0"] {
             assert_eq!(on("darwin", false, word), Some(Reach::System), "{word}");
             assert_eq!(on("linux", false, word), None, "{word}");
+        }
+    }
+
+    // A Mac also names a file under /System/Volumes/Data.
+    #[test]
+    fn the_data_volume_of_a_mac_names_the_same_folder() {
+        let w = world("volume", "st");
+        let proj = format!("{}/proj", w.base);
+        let on = |platform: &'static str, env: &Env, parents: bool, word: &str| {
+            LimitsChecker::on_platform(platform, &proj, env, false, parents)
+                .unwrap()
+                .check(word)
+        };
+        let under = format!("/System/Volumes/Data{}", w.key);
+        symlink(
+            format!("/System/Volumes/Data{}/st/session", w.base),
+            format!("{proj}/link"),
+        )
+        .unwrap();
+        let words = [
+            under.clone(),
+            under.replace("/System/Volumes/Data", "/system/volumes/DATA"),
+            format!("k={under}"),
+            format!("file:{under}"),
+            format!("{proj}/link/private/web1.identityFile"),
+            "link/private/../private/web1.identityFile".to_owned(),
+        ];
+        for word in &words {
+            assert_eq!(on("darwin", &w.env, false, word), Some(Reach::State), "{word}");
+            assert_eq!(on("linux", &w.env, false, word), None, "{word}");
+        }
+        // A folder that holds the state folder, and the data volume itself.
+        for word in [
+            format!("/System/Volumes/Data{}", w.base),
+            "/System/Volumes/Data".to_owned(),
+        ] {
+            assert_eq!(on("darwin", &w.env, true, &word), Some(Reach::State), "{word}");
+            assert_eq!(on("linux", &w.env, true, &word), None, "{word}");
+        }
+        // The folders above the data volume hold all of it, as "/" does.
+        for word in ["/", "/System", "/system/volumes", "/System/Volumes", "k=/System"] {
+            assert_eq!(on("darwin", &w.env, true, word), Some(Reach::State), "{word}");
+            assert_eq!(on("darwin", &w.env, false, word), None, "{word}");
+        }
+        for word in ["/System", "/System/Volumes"] {
+            assert_eq!(on("linux", &w.env, true, word), None, "{word}");
+        }
+        assert_eq!(on("darwin", &w.env, true, "/System/Library"), None);
+        // The state folder written in this way.
+        let mut env = w.env.clone();
+        env.insert("KSPROXY_STATE_DIR".into(), format!("/System/Volumes/Data{}/st", w.base));
+        assert_eq!(on("darwin", &env, false, &w.key), Some(Reach::State));
+        assert_eq!(
+            on("darwin", &w.env, false, "/System/Volumes/Data/dev/fd/0"),
+            Some(Reach::System)
+        );
+        // Another volume, and another folder of this one.
+        for word in [
+            format!("/System/Volumes/Other{}", w.key),
+            format!("/System/Volumes/Data{}/other", w.base),
+        ] {
+            assert_eq!(on("darwin", &w.env, false, &word), None, "{word}");
         }
     }
 
