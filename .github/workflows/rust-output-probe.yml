@@ -1,0 +1,37 @@
+name: rust mac probe
+
+on:
+  push:
+    branches:
+      - rust-output-probe
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-output-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: output that does not end
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: rust/crates/secrets
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Build
+        run: cargo test -p ksp-secrets --lib --locked --no-run
+      - name: Probe
+        run: |
+          which -a printf
+          bin=$(cargo test -p ksp-secrets --lib --locked --no-run --message-format=json 2>/dev/null | grep '"executable":"' | sed -E 's/.*"executable":"([^"]*)".*/\1/' | tail -1)
+          echo "$bin"
+          bash ../../probe/run.sh "$bin" "$RUNNER_TEMP/probe"
