@@ -15,7 +15,9 @@ use ksp_start::io::Stream;
 use ksp_start::signals::{ProcessSignals, Signal};
 use tokio::sync::mpsc;
 
-use super::again::lock;
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 type Typed = Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<Vec<u8>>>>;
 
