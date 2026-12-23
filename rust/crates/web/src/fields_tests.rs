@@ -718,3 +718,49 @@ fn a_portforward_of_a_target_without_one_and_a_written_entry_that_is_no_object()
     assert!(rows(&item).is_empty());
     assert_eq!(json_of(&item, Some(&Value::Null))["name"], "web1");
 }
+
+// /^[A-Z_][A-Z0-9_]{0,63}$/ of a source's key.
+#[test]
+fn a_key_of_a_source_shows_only_when_it_is_the_name_of_a_variable() {
+    let item = first(json!({"ssh": minimal("ssh")}));
+    let long = "A".repeat(64);
+    let cases = [
+        ("", false),
+        ("1A", false),
+        ("Aa", false),
+        ("A-b", false),
+        ("_1", true),
+        (long.as_str(), true),
+        (&"A".repeat(65), false),
+    ];
+    for (key, shows) in cases {
+        let credentials = json!({"a": {"from": "secret", "key": key}});
+        let tree = json_of(&item, Some(&json!({"name": "web1", "credentials": credentials})));
+        let expected = if shows { key } else { HIDDEN };
+        assert_eq!(tree["credentials"]["a"]["key"], expected, "{key:?}");
+    }
+}
+
+#[test]
+fn a_hidden_value_beside_from_env_or_in_auth_is_cut_at_the_same_depth() {
+    let command = item("command", json!({"name": "report", "allow": []}), Value::Null);
+    let env = json!({"A": {"fromEnv": "X", "more": {"a": {"b": "s"}}}});
+    let tree = json_of(&command, Some(&json!({"name": "report", "env": env})));
+    assert_eq!(tree["env"]["A"], json!({"fromEnv": "X", "more": {"a": HIDDEN}}));
+    let mcp = item("mcp", json!({"name": "jira", "allow": []}), Value::Null);
+    let auth = json!({"token": {"a": {"b": {"c": "s"}}}});
+    let tree = json_of(&mcp, Some(&json!({"name": "jira", "auth": auth})));
+    assert_eq!(tree["auth"]["token"], json!({"a": {"b": HIDDEN}}));
+}
+
+#[test]
+fn a_variable_that_is_an_empty_object_has_no_row() {
+    let command = item(
+        "command",
+        json!({"name": "report", "env": {"A": {}, "B": "x"}, "allow": []}),
+        Value::Null,
+    );
+    let rows = rows(&command);
+    assert!(rows.iter().any(|row| row.contains("env.B")), "{rows:?}");
+    assert!(!rows.iter().any(|row| row.contains("env.A")), "{rows:?}");
+}
