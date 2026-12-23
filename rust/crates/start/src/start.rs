@@ -3,6 +3,8 @@
 mod again;
 mod finish;
 mod health;
+#[cfg(test)]
+mod locks;
 mod opens;
 mod output;
 mod page;
@@ -64,6 +66,10 @@ impl Default for Limits {
     }
 }
 
+// What a test of this crate that looks at the run takes it with.
+#[cfg(test)]
+type Made = Arc<dyn Fn(&Arc<Run>) + Send + Sync>;
+
 /// What a test puts in place of a part of `host` of the JavaScript.
 #[derive(Default)]
 pub struct Hooks {
@@ -79,6 +85,8 @@ pub struct Hooks {
     pub control: Option<Result<(), String>>,
     /// What the review service sends its requests with.
     pub review_client: Option<Arc<dyn Fetch>>,
+    #[cfg(test)]
+    made: Option<Made>,
 }
 
 /// `host` of `start` and `startMany`, as the command line gives it. The part adds what its own tests replace.
@@ -183,12 +191,12 @@ pub(crate) fn targets_of_kind(selection: &Selection, key: &str) -> Vec<Object> {
 
 /// The record of the entry of a slot, with the `maxOutputKiB` of its inventory entry when it has one: the same for every
 /// kind.
-fn record_of(facts: &Facts, slot: &Slot, reviewed: bool) -> Option<Object> {
-    let (opened, _) = slot.entry.as_ref()?;
-    let key = slot.kind.names().key;
+// The kind is asked, so no lock of the run is held by who calls.
+fn record_of(facts: &Facts, of: &Recorded, reviewed: bool) -> Object {
+    let key = of.kind.names().key;
     let selected = targets_of_kind(&facts.selection, key);
-    let mut record = slot.kind.record(
-        opened,
+    let mut record = of.kind.record(
+        &of.opened,
         &RecordCtx {
             env: &facts.env,
             selected: &selected,
@@ -196,10 +204,28 @@ fn record_of(facts: &Facts, slot: &Slot, reviewed: bool) -> Option<Object> {
             reviewed,
         },
     );
-    if let Some(limit) = slot.target.get("maxOutputKiB") {
+    if let Some(limit) = of.target.get("maxOutputKiB") {
         record.insert("maxOutputKiB".into(), limit.clone());
     }
-    Some(record)
+    record
+}
+
+/// What the record of an open slot is made from.
+struct Recorded {
+    kind: Arc<dyn ksp_base::traits::Kind>,
+    target: Object,
+    opened: Arc<ksp_base::traits::Opened>,
+}
+
+impl Recorded {
+    fn of(slot: &Slot) -> Option<Recorded> {
+        let (opened, _) = slot.entry.as_ref()?;
+        Some(Recorded {
+            kind: slot.kind.clone(),
+            target: slot.target.clone(),
+            opened: opened.clone(),
+        })
+    }
 }
 
 // The control socket of the owner's reconnect requests, once the session is ready, and the handle that the screen takes.
@@ -377,6 +403,10 @@ pub(crate) async fn start_in(
     ));
     *lock(&run.pending) = Some(pending);
     let _ = link.set(Arc::downgrade(&run));
+    #[cfg(test)]
+    if let Some(made) = &hooks.made {
+        made(&run);
+    }
     let _signals = heed(Arc::downgrade(&run), heard);
     // start_many stops a session with a close reason of its own, such as another project stopped.
     let _stop = session.as_ref().map(|session| {
