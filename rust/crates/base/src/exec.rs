@@ -30,7 +30,7 @@ pub fn command(program: &str, env: &Env) -> Command {
     // macOS marks a new pipe or socket close-on-exec only a moment after it is made (no pipe2, no SOCK_CLOEXEC), and a
     // program that another thread starts in that moment would keep it: the input of a client would never end, a socket
     // would stay open. Node starts programs there with POSIX_SPAWN_CLOEXEC_DEFAULT, which std cannot ask for.
-    if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") && std::env::var_os("KSP_TRIAL_MARK").is_some() {
         standard_only(&mut command);
     }
     command
