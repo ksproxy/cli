@@ -113,6 +113,17 @@ Until the SHA-256 package is there, a tool whose name `PROJECT__TARGET__TOOL` is
 
 Where the JavaScript of a kind throws in `decide`, `ksproxy mcp` answers `internal error: ` and the message of the error. A kind of Rust that panics there gets `internal error: the call could not be decided`, with no text of the panic, which could hold a value; and the refusal is in the log, where Node writes no line. A panic of the scrub after the call ran answers `the output could not be shown`. Any other panic in `ksproxy mcp` answers `internal error: the call could not be carried out`, and one in `tools/list` `Internal error: the tool list could not be made`, each in place of Node's message. Inside `ksproxy start` the answers and the lines of the log are Node's.
 
+## A remembered value with more levels than can be read again
+
+An entry of the secret store whose value holds more than 126 levels of arrays and objects is not written: `the file is not an entry of the store`. Node writes it. Rust could write it too, but `js::parse` would then refuse it. No secret and no browser login has such a value.
+
+## A key.json with numbers that scrypt of Node refuses
+
+With r = 1 and N of 65536 or more in vault/key.json, the unlock fails in Node with an error of its scrypt after the passphrase was typed. Rust asks nothing and says `the store is locked: vault/key.json cannot be read`. ksproxy never writes such numbers, and the store opens in neither.
+
+## A terminal that fails at a question
+
+When the input fails in the middle of a hidden question, or raw mode cannot be set, Node ends the command with the error of the system. Rust takes the question as cancelled, and reads nothing without raw mode. Example: the terminal window is closed while the passphrase is asked.
 ## A few addresses of odd shapes
 
 `js::url` reads an address as `new URL` of Node does, checked on millions made at random. Where they differ:
