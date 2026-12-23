@@ -16,17 +16,12 @@ round() {
   done
   printf '%-34s runs %2d  failed %2d  did not end %2d\n' "$name" "$n" "$bad" "$cut" | tee -a "$out/table.txt"
 }
-round first 1 no
-round all-same-program 8 no
-round all-new-copy 8 yes
-round new-copy-without-a_question 8 yes --skip a_question_claims_the_signals
-round new-copy-without-real_terminal 8 yes --skip on_a_real_terminal
-round new-copy-without-both 6 yes --skip a_question_claims_the_signals --skip on_a_real_terminal
-round only-random_projects 6 yes random_projects_do_as_in_node
+round all 12 no
+round only-the-two 12 no --exact terminal::tests::a_question_claims_the_signals secret_sources::tests::random_projects_do_as_in_node
 echo; cat "$out/table.txt"
 for log in $(grep -l "did not end" "$out"/*.txt); do
   echo "== $(basename "$log")"
-  grep -E "of the program .* did not end" "$log"
+  sed -n '/of the program .* did not end/,/since the start of the program/p' "$log"
   grep -oE '"commandsOnTerminal":[a-z]*|"commands":\{[^}]*\}|left: .*' "$log" | cut -c1-160 | head -4
   grep -E "^test .*(a_question_claims|random_projects|on_a_real|nothing_typed)" "$log"
 done
