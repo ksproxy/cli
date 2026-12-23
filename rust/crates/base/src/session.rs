@@ -7,7 +7,7 @@ use crate::paths::{self, ensure_dir, write_file_atomic};
 use crate::time::days_since_1970;
 use serde_json::Value;
 use std::io;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The file of the session.
 pub const SESSION_FILE: &str = "session.json";
@@ -151,6 +151,33 @@ pub fn signal_group(leader: i32, signal: i32) -> io::Result<()> {
     kill(-leader, signal)
 }
 
+/// SIGKILL to the group that `leader` leads, for good; gives what the first one answered. On macOS a child that is
+/// being forked while the signal goes through the group is missed, so the signal is sent until nothing of the group
+/// lives, at most 100 ms. It blocks for that time, a few ms as a rule and none for a group that is gone, and needs no
+/// runtime. Hold no lock while it waits.
+pub fn end_group(leader: i32) -> io::Result<()> {
+    let first = signal_group(leader, libc::SIGKILL);
+    if first.is_ok() {
+        kill_again(&[leader]);
+    }
+    first
+}
+
+// The repeats of `end_group` for groups that have had their first SIGKILL. macOS answers 0 while anything of a group
+// lives, EPERM when only a dead leader is left and ESRCH when it is empty; the number of a group is given to no other
+// program while it has a member. Linux misses none, and answers 0 for a dead leader: nothing to repeat there.
+pub(crate) fn kill_again(leaders: &[i32]) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let mut left = leaders.to_vec();
+    let until = Instant::now() + Duration::from_millis(100);
+    while !left.is_empty() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(1));
+        left.retain(|&leader| signal_group(leader, libc::SIGKILL).is_ok());
+    }
+}
+
 /// Whether the process is gone: signal 0 fails with ESRCH.
 pub fn pid_gone(pid: i32) -> bool {
     kill(pid, 0).is_err_and(|err| err.raw_os_error() == Some(libc::ESRCH))
@@ -205,8 +232,11 @@ mod tests {
     use super::*;
     use crate::answers;
     use serde_json::json;
+    use std::os::fd::AsRawFd;
     use std::os::unix::fs::PermissionsExt;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     // The answers were recorded with the pid of a process that had ended. This one is above every limit of Linux.
     const DEAD: i32 = 4_248_625;
@@ -429,5 +459,40 @@ mod tests {
             );
         }
         assert!(signal_group(DEAD, 0).is_err());
+    }
+    // A shell that forks a chain of shells, ended at a moment of its forking: nothing of it may hold the pipe.
+    #[test]
+    fn an_ended_group_leaves_no_program_that_was_being_forked() {
+        const CHAIN: &str = "f() { ( if [ $1 -gt 0 ]; then f $(($1-1)); else cat; fi; : ); }; f 6; :";
+        let env = crate::Env::new();
+        let mut left = Vec::new();
+        for n in 0..200u64 {
+            let mut shell = crate::exec::command("/bin/sh", &env);
+            shell.args(["-c", CHAIN]).process_group(0);
+            shell.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+            let mut child = shell.spawn().unwrap();
+            let group = i32::try_from(child.id()).unwrap();
+            let until = Instant::now() + Duration::from_micros(500 + (n * 37) % 12_000);
+            while Instant::now() < until {
+                std::hint::spin_loop();
+            }
+            end_group(group).unwrap();
+            // Held open while the output is looked at, else `cat` ends by itself.
+            let input = child.stdin.take();
+            let output = child.stdout.take().unwrap();
+            child.wait().unwrap();
+            let mut poll = libc::pollfd {
+                fd: output.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: poll reads and writes the one struct that it is given.
+            if unsafe { libc::poll(&raw mut poll, 1, 200) } != 1 {
+                left.push(n);
+                signal_group(group, libc::SIGKILL).ok();
+            }
+            drop(input);
+        }
+        assert!(left.is_empty(), "a program was left of the groups {left:?}");
     }
 }
