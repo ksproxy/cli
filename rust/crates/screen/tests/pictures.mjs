@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { sanitizeForTerminal } from '../../../../src/audit.js';
 import { makeState } from '../../../../src/start-screen/state.js';
 import { boxOver, screenLines, wrapText } from '../../../../src/start-screen/view.js';
+import { fitRow } from '../../../../src/start-screen/term.js';
 
 let seed = 20261;
 const random = (n) => {
@@ -98,6 +99,10 @@ for (let one = 0; one < 1500; one += 1) {
     made.box = box;
     made.over = boxOver(lines, { title: box.title, lines: wrapped, scroll }, size);
   }
+  // As term writes each row, and rows that no one cleaned.
+  const dirty = many(4, () => many(20, () => pick([...PIECES, '\u001b[7m', '\u001b[1;36m', '\u001b[1;3', '\u001b', '[', 'm', '\u001b[2J', '\u001b[ !m', '\u001b[32m'])).join(''));
+  made.dirty = dirty.map((line) => { const other = pick([1, 2, 7, 1000]); return [line, fitRow(line, size.columns), other, fitRow(line, other)]; });
+  made.written = lines.map((line) => fitRow(line, size.columns));
   cases.push(made);
 }
 writeFileSync(new URL('pictures.jsonl.gz', import.meta.url), gzipSync(cases.map((one) => JSON.stringify(one)).join('\n'), { level: 9 }));

@@ -4,6 +4,7 @@ use std::io::Read;
 
 use ksp_base::js;
 use ksp_screen::state::{Focus, Mode, Paint, Row, State};
+use ksp_screen::term::fit_row;
 use ksp_screen::view::{Size, box_over, screen_lines, wrap_text};
 use ksp_start::table::ChosenName;
 use serde_json::Value;
@@ -142,6 +143,21 @@ fn random_states_are_drawn_as_node_draws_them() {
             let over = box_over(&drawn, &text(&boxed["title"]), &wrapped, scroll, size);
             assert_eq!(over, texts(&case["over"]), "the box of picture {count}: {line}");
         }
+        let columns = size(&case["size"]).columns;
+        for one in list(&case["dirty"]) {
+            assert_eq!(
+                fit_row(&text(&one[0]), columns),
+                text(&one[1]),
+                "picture {count}: {one}"
+            );
+            assert_eq!(
+                fit_row(&text(&one[0]), number(&one[2]) as usize),
+                text(&one[3]),
+                "picture {count}: {one}"
+            );
+        }
+        let written: Vec<String> = drawn.iter().map(|line| fit_row(line, columns)).collect();
+        assert_eq!(written, texts(&case["written"]), "as written, picture {count}: {line}");
         count += 1;
     }
     assert_eq!(count, 1500);

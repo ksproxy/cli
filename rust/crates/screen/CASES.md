@@ -85,3 +85,31 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text | view::tests::every_key_of_a_bar_is_painted |
 | screenLines: a cut bar is the cut plain text, and a key that the cut touched stays plain | view::tests::a_cut_bar_keeps_a_cut_key_plain |
 | screenLines: a question, a note, a search and an id input on the bottom line stay plain, also with a box open | view::tests::a_question_a_note_and_an_input_stay_plain |
+
+## start-screen-term.test.js (`src/term/tests.rs`, with the grid of `src/testing.rs`; recorded: `fitRow`; random rows against Node: `tests/pictures.rs`)
+
+| Case | Rust test |
+| --- | --- |
+| fitRow: cut at the columns, only reverse and reset kept, other codes dropped and signs written out | term::tests::fit_row_cuts_at_the_columns_and_keeps_only_known_codes |
+| open and close: the full screen and raw input come back, also when closed twice | term::tests::open_and_close_give_the_full_screen_and_raw_input_back |
+| open: once only; a failed open puts everything back and throws | term::tests::open_once_only_and_a_failed_open_puts_everything_back |
+| size: the size of the output, 80 by 24 when it has none | term::tests::the_size_is_that_of_the_output |
+| draw: rows are placed by number, only changed rows are written, the pace is kept | term::tests::rows_are_placed_by_number_and_the_pace_is_kept |
+| draw: a write that throws ends the screen, the paced one too | term::tests::a_write_that_fails_ends_the_screen_the_paced_one_too |
+| keys: given to onKey; a lone esc waits and is given after its time; more input cancels the wait | term::tests::a_lone_esc_waits_and_more_input_cancels_the_wait |
+| keys: a handler that throws ends the screen; later keys of the chunk are not given | a handler of Rust cannot throw; that no key follows the end: term::tests::the_end_of_the_input_and_errors_of_the_streams_end_the_screen, lib (controller) |
+| end of the input and errors of the streams end the screen | term::tests::the_end_of_the_input_and_errors_of_the_streams_end_the_screen |
+| signals: SIGINT goes to onSignal, SIGTERM and SIGHUP end the screen | term::tests::sigterm_and_sighup_end_the_screen_and_sigint_is_the_callers |
+| the exit of the process and a crash close the screen without a call to onEnd | term::tests::a_dropped_screen_gives_the_terminal_back (Drop; no end is told) |
+| resize: the caller is told the size and every row is drawn again | term::tests::a_resize_draws_every_row_again |
+| SIGCONT: raw mode and the modes are set again and every row is painted again | term::tests::after_a_stop_raw_mode_and_the_modes_are_set_again |
+| close: each step is tried, a terminal that is gone does not stop the rest | term::tests::a_terminal_that_is_gone_does_not_stop_the_close |
+| the real clock is the default: a held draw is written after the pace, a lone esc after its time | `Term` has no clock of its own; the controller, which has, is tested in `lib` |
+| fitRow: box drawing and block signs take one place each, as the full screen draws them | term::tests::box_signs_take_one_place_each |
+| page: the normal screen for plain lines, whole however long they are; back paints the full screen again | term::tests::a_page_shows_plain_lines_whole_and_back_paints_again |
+| page: a close during it leaves the lines alone, and before or after the full screen it is nothing | term::tests::a_page_is_nothing_before_and_after_the_full_screen |
+| page: a write that throws ends the screen, on the way to it and on the way back | term::tests::a_write_that_fails_ends_the_screen_on_the_way_to_a_page_and_back |
+| page: a paste on the page comes as a paste, not as keys | term::tests::a_paste_on_the_page_comes_as_a_paste |
+| page: back paints every row again, with no resize and no SIGCONT in between | term::tests::back_paints_every_row_again |
+| page: after back, a SIGCONT writes the modes of the full screen and a close leaves it | term::tests::after_back_a_stop_writes_the_modes_and_a_close_leaves |
+| page: a close whose write throws, with the page shown, still turns raw mode off | term::tests::a_close_with_the_page_shown_whose_write_fails_turns_raw_mode_off |
