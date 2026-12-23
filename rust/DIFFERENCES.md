@@ -92,3 +92,8 @@ Half a surrogate pair in a server's line, which a server in JavaScript writes wh
 ## The date of `Retry-After` of an MCP server
 
 A date in `Retry-After` is read in the three forms of an HTTP date, all as GMT. Node uses `Date.parse`, which reads the form `Sun Nov  6 08:49:37 1994` as local time and reads much that is no HTTP date: `-1` is a date of 2001 there, so it says `retry after 0 seconds`, and Rust names no time. Nothing is allowed or refused by it.
+
+## A request to the listener of a browser login that holds `<` or `>`
+
+The listener reads the request line as `hyper` does, which takes no `<` or `>` in an address: such a request gets 400 and the wait goes on. Node reads it. A browser writes these signs as `%3C` and `%3E`, which both read. Example: `GET /callback?state=S&code=<x>`.
+

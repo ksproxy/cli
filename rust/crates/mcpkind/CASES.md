@@ -283,6 +283,39 @@ The requests and discovery: `tests/discover.rs`, against the stand-ins of `tests
 | the constants | `after_101_registrations_the_file_holds_the_newest_100` |
 | a client id that holds a hidden text is not used | `a_client_id_that_holds_a_hidden_text_is_not_used` |
 
+## test/browser-login.test.js
+
+`tests/browser_login.rs`. `tests/browser_random.rs`: random pasted addresses, request lines, token answers and authorization addresses, read by Node (`tests/random/browser.mjs`).
+
+| Case | Covered by |
+| --- | --- |
+| challengeOf is the S256 of RFC 7636, and pkcePair and newState are new random texts | `challenge_is_s256_and_the_pair_and_the_state_are_new_random_texts`; answers: `the_pure_functions_answer_as_node` |
+| PKCE with S256 and the exact redirect address | `pkce_with_s256_and_the_exact_redirect_address` |
+| the scope is left out when there is none, and the resource is the one discover gave | `the_scope_is_left_out_when_there_is_none_and_the_resource_is_as_written` |
+| the listener is on 127.0.0.1 only, on a free port or on callbackPort; a taken port is said | `the_listener_is_on_127_0_0_1_only_on_a_free_port_or_the_one_given` |
+| the answer of the browser is checked: a wrong state, path or method gets 400 | `a_wrong_state_path_or_method_gets_400_and_the_wait_goes_on`; random |
+| the answer of the browser is checked: error, iss | `an_error_or_another_issuer_in_the_answer_ends_the_login`; random |
+| the paste: the address the browser ended on gives the code; any other address is said and asked again | `the_pasted_address_gives_the_code_and_any_other_is_said_and_asked_again`; random |
+| a question that fails leaves the callback, and a terminal that cannot ask opens nothing | `a_question_that_ends_leaves_the_callback_and_a_terminal_that_cannot_ask_opens_nothing`; a Rust question cannot fail, it ends as cancelled; an opener returns nothing and cannot throw |
+| a callback that comes before wait is kept, and one after the answer gets 400 | `a_callback_that_comes_before_wait_is_held_and_one_after_the_answer_gets_400` |
+| Ctrl-C at the paste question emits SIGINT once; the stop signal then ends the login | the question ended once and not asked again: `a_question_that_ends_leaves_the_callback_and_a_terminal_that_cannot_ask_opens_nothing`; SIGINT and raw mode are of the terminal (part secrets) |
+| the wait: the time limit and the stop signal end it, close the listener and end the question | `the_time_limit_and_the_stop_end_the_wait_close_the_listener_and_end_the_question` |
+| a stop during the registration or the trade ends the login with the stopped text | `a_stop_during_the_registration_or_the_trade_gives_the_stopped_text` |
+| the client id: a refused registration ends the login and closes the listener | `a_refused_registration_ends_the_login_before_anything_is_shown` |
+| the token answer: refused, unreachable, or one that cannot be used | `a_token_answer_that_is_refused_redirects_or_cannot_be_used` |
+| without an opener nothing is opened, and the login still ends through the callback or the paste | `without_an_opener_the_login_ends_through_the_callback_or_the_paste` |
+| showAddress gets the address in place of the opener | `show_address_gets_the_address_in_place_of_the_opener` |
+| showAddress that cannot give the address ends the login at once, and frees the port | `show_address_that_cannot_give_the_address_ends_the_login_and_frees_the_port` |
+| close ends a connection that sent half a request head | `close_ends_a_connection_that_sent_half_a_request` |
+| readTokens: what a token answer must hold | `what_a_token_answer_must_hold`; random |
+| authorizeAddress: every parameter through searchParams, and the href of the address of the server | answers: `the_pure_functions_answer_as_node`; random |
+| the address shown and opened is the href of the server address, given whole and without a shell | `the_address_shown_and_opened_is_the_href_of_the_server_address`; no shell: `open_browser_runs_open_on_macos_and_xdg_open_on_a_linux_desktop_else_nothing` |
+| openBrowser: open on macOS, xdg-open on a Linux desktop, else nothing | `open_browser_runs_open_on_macos_and_xdg_open_on_a_linux_desktop_else_nothing` |
+| hidden: every note hides it, also the address shown, and a token that holds it is not used | `every_note_hides_the_hidden_texts_also_the_address_shown`, `what_a_token_answer_must_hold` |
+| readTokens: an access or a refresh token that holds a hidden text cannot be used | `what_a_token_answer_must_hold` |
+
+Also: `a_login_that_is_dropped_frees_its_port_and_its_turn` has no case in the JavaScript.
+
 ## Recorded calls where Node's 100 ms ran out
 
 `the_matching_of_rules_answers_as_node` (function `as_node_gives_up`). Node gives up on the slow pattern and counts it as matching, so the call is blocked. The engine of Rust finishes within its 400 ms and finds that the pattern does not match, so `blocked_call` gives no refusal: the allow list then decides (rust/DIFFERENCES.md, `regex(...)` rules). On a machine too slow for that, Rust answers as Node, with "400 ms" in the text. S is `.*.*.*.*.*.*.*.*.*.*.*.*`, `a*N` is N letters `a`.

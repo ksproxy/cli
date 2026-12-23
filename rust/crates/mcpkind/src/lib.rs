@@ -2,6 +2,7 @@
 
 pub mod activity;
 pub mod answer;
+pub mod browser_login;
 pub mod client;
 pub mod discover;
 pub mod export;
