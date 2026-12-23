@@ -19,9 +19,20 @@ ksp-secrets.workspace = true
 ksp-inventory.workspace = true
 ksp-wire.workspace = true
 ksp-agent.workspace = true
+getrandom.workspace = true
+http-body-util.workspace = true
+hyper-util.workspace = true
+hyper.workspace = true
+jiff.workspace = true
 libc.workspace = true
 serde_json.workspace = true
+subtle.workspace = true
 tokio.workspace = true
+
+# The locks of the process of the web page.
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock.workspace = true
+seccompiler.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true

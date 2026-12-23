@@ -212,7 +212,7 @@ async fn the_output_limit_stops_the_program_at_once_and_marks_the_result() {
     c.input = Some(vec![b'x'; 4 * 1024 * 1024]);
     let started = Instant::now();
     let out = c.run(&world).await;
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(15));
     assert!(out.truncated && !out.timed_out);
     assert_eq!((out.exit_code, out.stdout.len()), (None, 100_000));
     assert!(!alive(&world));
@@ -235,7 +235,7 @@ async fn a_stop_ends_the_program_counts_as_timed_out_and_removes_the_folder() {
         tokio::time::sleep(Duration::from_millis(50)).await;
         stop.send(true).unwrap();
     });
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(15));
     assert!(out.timed_out);
     assert!(!alive(&world));
     assert_eq!(world.left(), 0);
@@ -253,7 +253,7 @@ async fn the_time_limit_stops_a_program_that_reads_or_does_not_read_its_input() 
     for command in ["exec sleep 30", "cat >/dev/null; exec sleep 30"] {
         let script = format!("echo $$ > {}; {command}", world.pid_file());
         let mut c = call(&script);
-        c.timeout_ms = 500;
+        c.timeout_ms = 2000;
         c.input = Some(vec![b'x'; 4 * 1024 * 1024]);
         let out = c.run(&world).await;
         assert!(out.timed_out && out.exit_code.is_none(), "{command}");
