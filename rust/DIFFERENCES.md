@@ -329,3 +329,6 @@ Where the Node program ends on an error that nothing caught, it prints the messa
 ## A terminal that refuses raw mode when `start -i` opens its screen
 
 It does not happen to a terminal that works. Node gets this as an error of the input stream, so the screen ends as at a terminal that hangs up. Rust says `error:` with the words of the system and `start` ends with exit code 1.
+## The web page and a file nested 128 levels deep
+
+The page of `start --view` reads `session.json` and the audit log with `js::parse`, so it takes a session file with 128 levels of arrays and objects, or more, as no session, and passes over such a line of the log; it shows less, never more. Node reads both. Example: a `session.json` whose `startedAt` is a list nested 200 deep: Node shows the session with no start time, Rust `stopped`.
