@@ -13,7 +13,7 @@ import {
 import { isLive, processStartTime } from './session.js';
 import { checkToken, noteUse } from './token.js';
 
-// The network listener of ksproxy start: MCP over HTTP, on loopback or private addresses of this machine, behind the
+// The network listener of ksproxy expose: MCP over HTTP, on loopback or private addresses of this machine, behind the
 // global token. Each request is checked in a fixed order before its body is read, then its one JSON-RPC message goes to
 // the same handleMessage as ksproxy mcp, with the env of the project its path names. Nothing here writes the token, the
 // Authorization header or a body to a log, a file, an event or an error text.

@@ -175,7 +175,7 @@ test('a record that is up is untouched: the call runs as it does today', { timeo
   assert.notEqual(w.sshRuns(), '');
 });
 
-test('the listener of --listen gives the same refusal', { timeout: 20000 }, async () => {
+test('the listener of expose gives the same refusal', { timeout: 20000 }, async () => {
   const folder = fs.realpathSync(tempDir('ks-ragent-listen-'));
   const w = await world({ targets: [local(folder, 'connecting')] });
   const token = newToken(w.env);

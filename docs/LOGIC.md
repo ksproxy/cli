@@ -13491,7 +13491,7 @@ flowchart TD
     V12 --> V8
 ```
 
-The check stops a revoke from putting back an old record over a new token that the start terminal made at the same moment: the revoke starts over and revokes the new one. A tiny window remains between the last read and the rename, on every try. A new token made in it is replaced by the revoked record, so that token is refused as wrong: it fails closed, and no token that should be refused is let in.
+The check stops a revoke from putting back an old record over a new token that the terminal of `expose` made at the same moment: the revoke starts over and revokes the new one. A tiny window remains between the last read and the rename, on every try. A new token made in it is replaced by the revoked record, so that token is refused as wrong: it fails closed, and no token that should be refused is let in.
 
 ### tokenLines and expiryWarning
 
@@ -13508,7 +13508,7 @@ flowchart TD
     E2 -->|"yes"| E3["null"]
     E2 -->|"no"| E4{"more than WARN_DAYS, 30 days, left?"}
     E4 -->|"yes"| E3
-    E4 -->|"no"| E5["the token expires on DAY, how, type new-token when not given, to replace it"]
+    E4 -->|"no"| E5["the token expires on DAY, type new-token to replace it"]
 ```
 
 The real warning has a semicolon after the day: `the token expires on DAY; type new-token to replace it`. With exactly 30 days left it is given; at the moment the token expires it is not.

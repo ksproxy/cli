@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { notSetName } from '../secret-sources.js';
 import { sanitizeForTerminal } from '../audit.js';
-import { ID_WIDTH, idOf } from '../log-format.js';
+import { ID_WIDTH } from '../log-format.js';
 import { makeRows } from '../start-live.js';
 import { rowBox, targetBox } from './boxes.js';
 import { connectLines } from './connect.js';

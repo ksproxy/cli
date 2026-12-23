@@ -28,7 +28,7 @@ export function projectUrl(scheme, bound, project) {
 }
 
 // Pre-check 3: each --listen value parses. Gives { addresses } or { error } for the first that does not.
-export function parseAddresses(listen) {
+function parseAddresses(listen) {
   const addresses = [];
   for (const text of listen) {
     try {
@@ -63,14 +63,14 @@ export function readTls(files) {
 }
 
 // Pre-check 5: the text when another listener is live, else null.
-export function listenerProblem(env) {
+function listenerProblem(env) {
   const pid = liveListener(env);
   return pid === null ? null : `another ksproxy expose is listening (pid ${pid})`;
 }
 
 // Pre-checks 6 and 7: the token file can be read unless --new-token replaces it, and a new token is made only when
 // stdout is a terminal. The text of the first that fails, else null.
-export function tokenProblem(plan, env, now, terminal) {
+function tokenProblem(plan, env, now, terminal) {
   const { state } = tokenState(env, now());
   if (!plan.newToken && state === 'unreadable') return `cannot read ${tokenPath(env)}: run expose with --new-token to replace it`;
   if ((plan.newToken || state !== 'ok') && !terminal) return NO_TERMINAL_START;

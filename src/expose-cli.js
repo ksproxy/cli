@@ -2,7 +2,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { appendAudit } from './audit.js';
 import {
-  countText, exposeProblem, exposedOf, parseExpose,
+  countText, exposeProblem, exposedOf,
 } from './expose.js';
 import { KINDS } from './kinds/index.js';
 import {
@@ -10,7 +10,7 @@ import {
 } from './listener-lines.js';
 import { startListener } from './listen.js';
 import {
-  PROJECT_DEFAULT, auditLogPath, ensureDir, inventoryPath, logDir, withProject,
+  PROJECT_DEFAULT, auditLogPath, ensureDir, logDir, withProject,
 } from './paths.js';
 import { everyCredential, projectNames } from './projects.js';
 import { loadProject, runningSession, servedEnvs } from './start-many.js';
