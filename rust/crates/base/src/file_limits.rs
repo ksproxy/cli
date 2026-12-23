@@ -137,7 +137,7 @@ impl LimitsChecker {
             state.extend(behind);
         }
         let mut known = HashMap::new();
-        let named = state.iter().map(String::as_str).chain(SYSTEM_ROOTS).chain(DARWIN_ROOTS);
+        let named = state.iter().map(String::as_str).chain(SYSTEM_ROOTS);
         for path in named.filter(|_| platform == "darwin") {
             let mut folder = path.to_owned();
             while folder != "/" {
@@ -502,6 +502,11 @@ mod tests {
         World { base, env, key }
     }
 
+    // As many ".." as lead from `dir` to "/": the folder for temporary files of a Mac is deep.
+    fn up_from(dir: &str) -> String {
+        "../".repeat(dir.matches('/').count())
+    }
+
     fn reach(from: &str, env: &Env, relative: bool, word: &str) -> Option<Reach> {
         LimitsChecker::new(from, env, relative, false).unwrap().check(word)
     }
@@ -546,12 +551,8 @@ mod tests {
             reach(&proj, &w.env, false, &format!("file:{}", w.key.replace('/', "\\"))),
             Some(Reach::State)
         );
-        for word in [
-            "/proc/meminfo",
-            "k=/sys/kernel",
-            "a:/dev/fd/0",
-            "../../../../../../../../proc/meminfo",
-        ] {
+        let above = format!("{}proc/meminfo", up_from(&proj));
+        for word in ["/proc/meminfo", "k=/sys/kernel", "a:/dev/fd/0", above.as_str()] {
             assert_eq!(reach(&proj, &w.env, false, word), Some(Reach::System), "{word}");
         }
         // A relative word counts with `relative`, or when it holds "..".
@@ -824,6 +825,24 @@ mod tests {
         }
     }
 
+    // The names taken off the start of a path count as they are written: nothing else is known as one of them by what
+    // the system says it is.
+    #[test]
+    fn a_name_taken_off_a_path_is_not_looked_up_by_identity() {
+        let w = world("start-names", "st");
+        let proj = format!("{}/proj", w.base);
+        let thing = format!("{}/thing", w.base);
+        std::fs::create_dir(&thing).unwrap();
+        let other = thing.clone();
+        let vol = but_for(&w, "/.vol".to_owned(), move |look| look(&thing));
+        let twin = format!("{proj}/twin");
+        let named = twin.clone();
+        let look: Look = Box::new(move |path: &str| if path == named { vol(&other) } else { vol(path) });
+        let mut checker = LimitsChecker::on_platform("darwin", look, &proj, &w.env, false, false).unwrap();
+        assert_eq!(checker.check(&format!("{twin}/x")), None);
+        assert_eq!(checker.check("/.vol/1/2"), Some(Reach::System));
+    }
+
     // The folder to read from stands inside the state folder, written in other letters; ".." leaves it, and a link
     // there is taken as text too.
     #[test]
@@ -855,13 +874,14 @@ mod tests {
         let proj = format!("{}/proj", w.base);
         symlink("/.vol/1/2", format!("{proj}/v")).unwrap();
         let link = format!("{proj}/v");
+        let above = format!("{}.nofollow/etc", up_from(&proj));
         for word in [
             "/.nofollow/etc/hostname",
             "/.resolve/1/etc/hostname",
             "/.vol/16777220/2",
             "k=/.vol",
             "file:///.nofollow/etc/hostname",
-            "../../../../../../.nofollow/etc",
+            &above,
             &link,
         ] {
             let found = on_a_mac(&w, &proj, &w.env, false, false).check(word);

@@ -25,6 +25,8 @@ An argument or a path that holds the byte 0 cannot be handed to a program. Node 
 
 - A number that no f64 holds. Example: `{"n":1e400}` is `Infinity` to Node; ksproxy in Rust says the text is not valid JSON. So is such a number that a second equal key replaces: a request with `{"a":1e400,"a":1}` in its body is refused, where Node takes it and keeps only the 1.
 - 128 levels of arrays and objects, or more. Node reads far deeper and then refuses a call of more than 64 levels as too deep; a call of 128 levels or more is refused here as not valid JSON. The limit keeps any input from running ksproxy out of stack.
+- So an inventory file that holds 128 levels, or such a number, is refused as `inventory FILE is not valid JSON`, with no line and column. Node reads it and then accepts the file, or refuses it with another text. Example: an entry with a field nested 200 deep, where Node says `unknown key "x"`.
+- The same file of another project counts as one that cannot be read: no local target opens and no port of a kind or port forward, until it is put right. A file that holds half a surrogate pair does so too, which Node accepts; its credential variables are still kept from a credential command. Where such a file, this project's too, holds 128 levels or such a number, ksproxy cannot name its credential variables and says so instead of running a credential command. A `session.json` of another project with 128 levels or such a number counts as a file that cannot be read for the ports. Example: `"description": "\ud800"` in `projects/ops.json`.
 
 ## The marks of Unicode
 
@@ -59,7 +61,7 @@ While the rule tester marks, Node throws where a refusal of a SQL target stands 
 
 ## A `ts` of the log that is not in ISO form
 
-`Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.
+`Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. In listen.json such a time makes the whole file one of a wrong shape, so status shows no listener. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.
 
 ## A `file:` URL in a word of a command
 
@@ -91,6 +93,14 @@ On a machine without time zone files a `TZ` such as `Europe/Paris` shows UTC in 
 
 For a refused request, ksproxy also matches the rules with the request's body the other way, to say what keeps it out ("a JSON body is needed"). In Rust these passes start no new match once 400 ms have gone by since the decision began; the first refusal then stays. Node has no such limit. The request is refused in both. Example: 20 slow `regex(...)` rules before `POST /api +body`, and the request `POST /api` with no body.
 
+## A tool of an MCP server with a very deep input schema
+
+`mcp-tools.json` with 128 or more levels of objects and arrays gives the agent no direct tool at all; Node lists them. Example: one tool whose `inputSchema` holds `{"a":{"a":...}}` 200 levels deep. `mcp_call` reaches the tools as before.
+
+## Half of a surrogate pair in a name that is cut
+
+A target name over 64 UTF-16 units is cut for the answer and the log. When the cut falls between the two units of a character outside the basic plane, Node writes the half that is left as `\ud83d` in the JSON line, Rust writes U+FFFD. Example: the unknown server `"` + 40 times 😀 + `"` in a call of `ssh_exec`. The call is refused in both.
+
 ## A redis target of a session file that was edited
 
 A target that no inventory gives is refused here where Node goes on with what it holds:
@@ -106,6 +116,7 @@ Where `decide` of a kind throws, as on a session file that was edited, Node give
 ## A program that became another user, after its run
 
 A run ends with `kill EPERM` when its program refuses a signal, as one that became another user does (`sudo`). Where another process of its group took the signal, the program has 1 s after a kill to end with its own code, and `kill EPERM` comes only then; Node waits for such a program without end, but for the output limit: there it signals again at the next output, and gives `kill EPERM` then if the group has no other member left. Rust then closes what it read from the program, so one that still writes ends at its next write (a broken pipe); Node keeps reading it while ksproxy runs. Example: `sudo tail -f log` ends with the next line of the log in Rust, and stays in Node.
+## A request line that Node reads and Rust does not
 ## A command target of a session file that was edited
 
 As for redis, a target that no inventory gives is refused here where Node goes on with what it holds: an `allow` that is not `"any"` and not a list of texts, or a `block` with a rule that is no text, refuses every call. Example: `"allow": ["list ...", 5]` lets Node run `list a`.
@@ -151,6 +162,30 @@ Node answers them in the order in which they came. Here their order is that of t
 
 The port is looked at again right before `kubectl proxy` is started (the login of a tunnel can take long), and then `port 8001 is already in use`. A proxy that has ended when the first answer is there `did not start`, whatever answered on its port.
 
+Rust answers `-32700 Parse error` and carries out nothing, Node carries the message out:
+
+- half of a surrogate pair, such as the command `"\ud800"` in a `tools/call`. The error carries the id of the request, so the client gets its answer. A notification and a response are passed over, as by Node.
+- 128 or more levels of objects and arrays, and a number that no f64 holds, such as `"id":1e400`. The id of the error is null.
+
+No entry goes to the log, where Node would log the refusal of such a call.
+
+## A kind that panics
+
+Where the JavaScript of a kind throws in `decide`, `ksproxy mcp` answers `internal error: ` and the message of the error. A kind of Rust that panics there gets `internal error: the call could not be decided`, with no text of the panic, which could hold a value; and the refusal is in the log, where Node writes no line. A panic of the scrub after the call ran answers `the output could not be shown`. Any other panic in `ksproxy mcp` answers `internal error: the call could not be carried out`, and one in `tools/list` `Internal error: the tool list could not be made`, each in place of Node's message. Inside `ksproxy start` the answers and the lines of the log are Node's.
+
+## A program that became another user, after its run
+
+## A remembered value with more levels than can be read again
+
+An entry of the secret store whose value holds more than 126 levels of arrays and objects is not written: `the file is not an entry of the store`. Node writes it. Rust could write it too, but `js::parse` would then refuse it. No secret and no browser login has such a value.
+
+## A key.json with numbers that scrypt of Node refuses
+
+With r = 1 and N of 65536 or more in vault/key.json, the unlock fails in Node with an error of its scrypt after the passphrase was typed. Rust asks nothing and says `the store is locked: vault/key.json cannot be read`. ksproxy never writes such numbers, and the store opens in neither.
+
+## A terminal that fails at a question
+
+When the input fails in the middle of a hidden question, or raw mode cannot be set, Node ends the command with the error of the system. Rust takes the question as cancelled, and reads nothing without raw mode. Example: the terminal window is closed while the passphrase is asked.
 ## A few addresses of odd shapes
 
 `js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
@@ -221,6 +256,29 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 - A zstd reply that stops inside a frame is `the reply was cut off`, as for Node 24 and 26.
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node). Past the output limit ksproxy stops at once, where the blocks say their size or are whole blocks of 128 KiB; a reply of small compressed blocks waits until the frame ends or the time is over, and its memory can reach the window.
 
+## A call that nobody ran, in the log
+
+`ksproxy mcp` sends GO only after the session acknowledged its call, and without GO the session runs nothing. When the acknowledgement is cut (the session ends in the middle of the line), or the write of GO fails, Node answers the agent and nobody writes the call in the log. Rust gives the agent the same text and writes the call in the log as not sent. Example: the session sends `{"received"` and ends.
+
+A wait of less than 1 ms counts as over: the call is not sent. Node would ask with a wait of 0, which a session takes for a call that needs no GO. ksproxy itself never waits so short.
+
+## The close of the call socket at a stop
+
+At a stop, the close of the call socket waits for the calls that it stopped to end, 1 s at most, so that their end is in the log before `start` counts them; Node needs no wait. Example: a call whose reviewer does not answer when the session stops: the stop takes 1 s longer.
+
+## A client that ends its side with its request
+
+A client of the call socket or the control socket that ends its own side right after its request, without waiting, gets what the handler answers without any wait from Node (a refusal, as a rule), and in Rust nothing. Both give it nothing when the call takes longer. ksproxy itself never does so. Example: `printf '...\n' | nc -N -U call-sock`. A client that sends a whole request and closes at once has its call run by Rust, and by Node not always.
+
+## The network listener
+
+- The requests of one connection are handled one after the other, and nothing is read after an answer that closes. Example: of two requests that are sent at once, the second is read once the first has its answer. The clients of MCP send one request and wait.
+- A client that ends its side together with its request can get an answer from Node where Rust closes without one, as on the call socket.
+- After a request with `Connection: upgrade` and `Upgrade`, Rust reads the bytes behind it as the next request.
+- After the answer 417 (another `Expect` than `100-continue`), a broken body gets 400 in Rust, where Node may close without it.
+- A line of a head that is both too long and broken gets 431 in Rust, 400 from Node.
+- A first line with `RTSP/1.0` or `ICE/1.0` gets 400 in Rust, 405 from Node.
+- A certificate or a key that rustls does not take makes no server: an RSA key under 2048 bits, an Ed448 key, a certificate that is no X.509 v3. The text is that of Node for one that cannot be read. A client without TLS 1.2, ECDHE and an AEAD cipher cannot connect.
 ## fetch (the MCP transport, the logins, the reviewer)
 
 Rust follows `fetch` of Node 24.24 (undici 7), and of Node 26 where the two differ: a plain request goes to a proxy whole, not through a tunnel.

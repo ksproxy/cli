@@ -883,6 +883,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ksp-session-tests"
+version = "0.26.0"
+dependencies = [
+ "ksp-agent",
+ "ksp-base",
+ "ksp-inventory",
+ "ksp-secrets",
+ "ksp-wire",
+ "libc",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "ksp-sql"
 version = "0.26.0"
 dependencies = [
@@ -965,9 +979,6 @@ version = "0.26.0"
 dependencies = [
  "flate2",
  "getrandom 0.4.4",
- "http-body-util",
- "hyper",
- "hyper-util",
  "jiff",
  "ksp-base",
  "libc",
