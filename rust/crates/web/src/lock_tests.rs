@@ -195,7 +195,7 @@ const MAY: [&str; 13] = [
     "tell the local time",
 ];
 
-const MAY_NOT: [&str; 17] = [
+const MAY_NOT: [&str; 19] = [
     "read another file of the folders",
     "read the secret store",
     "read the store through a link",
@@ -213,6 +213,8 @@ const MAY_NOT: [&str; 17] = [
     "send a datagram",
     "send a signal to another process",
     "ask after a thread of another process",
+    "make a socket the x32 way",
+    "start a program the x32 way",
 ];
 
 #[test]
@@ -427,9 +429,34 @@ fn tries(env: &Env, listener: &TcpListener) {
     #[cfg(not(target_os = "linux"))]
     let asked = std::env::var(MODE).is_ok_and(|mode| mode == "open");
     tell("ask after a thread of another process", asked);
+    tell("make a socket the x32 way", x32_passes(41, libc::AF_INET));
+    // 520 is execve of x32; with no program named it starts nothing.
+    tell("start a program the x32 way", x32_passes(520, 0));
     // SAFETY: kill takes two numbers; the process is one that the test started to be signalled.
     tell(
         "send a signal to another process",
         unsafe { libc::kill(sleeper, libc::SIGTERM) } == 0,
     );
+}
+
+// Whether the x32 call of this number gets past the filter. A kernel without x32 says ENOSYS to what the filter lets
+// through, the filter EPERM.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn x32_passes(number: i64, first: i32) -> bool {
+    // SAFETY: the calls of the tests take numbers, or a null pointer that they refuse.
+    let answer = unsafe {
+        libc::syscall(
+            0x4000_0000 | number,
+            i64::from(first),
+            i64::from(libc::SOCK_STREAM),
+            0i64,
+        )
+    };
+    answer >= 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EPERM)
+}
+
+// Other machines have no x32.
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+fn x32_passes(_: i64, _: i32) -> bool {
+    std::env::var(MODE).is_ok_and(|mode| mode == "open")
 }

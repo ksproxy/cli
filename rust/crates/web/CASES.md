@@ -321,3 +321,44 @@ Tests in `src/tester_route_tests.rs`.
 | main.js runs the page: the ready line, the page, and the end with its standard input | whole::the_locked_page_serves_its_files_and_the_log_and_ends_with_its_input |
 | assetFiles: the page files of a program file, the same names and types as pageFiles | the_program_holds_the_files_of_the_folder_and_nothing_else |
 | ownPageFiles: the folder from npm, the assets inside a program file | the_types_are_those_of_node (one way only: include_bytes) |
+
+## test/web-process-real.test.js
+
+| Test | Rust |
+| --- | --- |
+| the real page: its address, its page over HTTP, and close ends it | Root: crates/ksproxy/tests/web_process.rs, the_real_page_gives_its_address_its_page_and_ends_with_its_input |
+| a linked code folder works: the code is given by its real path | no code folder: the page is the program itself |
+| lines that are no address, or too long, are ignored; after the address they go to onLine | process_tests.rs, with a stand-in program (see web-process) |
+| a page that ends at once gives its reason; one that says nothing is killed after the time | process_tests.rs, with a stand-in program |
+| the pipe is full: more than 64 KiB wait, the page is ended and no onEnd comes | process_tests.rs, with a stand-in program |
+| the page ends by itself after its address: onEnd once | process_tests.rs, with a stand-in program |
+| a comma or a star in a folder name: no page, its reason, nothing started | process_tests.rs (see web-process) |
+| why a star is refused: Node takes it as a wildcard anywhere in the path | stays JavaScript (the permission flags of Node) |
+| inside the page: folders made later are read, the store, other files, writes and programs are refused | the_locked_process_can_do_what_the_page_does_and_nothing_else |
+| start killed with kill -9: the real page is gone within a second | Root: crates/ksproxy/tests/web_process.rs, start_killed_takes_the_real_page_with_it |
+| Ctrl-C to the whole group of start: the page still runs then, close ends it, no onEnd | process_tests.rs (the page is in a session of its own) |
+| Ctrl-C during the wait for the address: start ends, and so does the page | process_tests.rs (the wait ends at a stop and the process with it) |
+| a page under SIGSTOP: close returns at once, and start ends in its usual time | process_tests.rs (a drop kills and does not wait) |
+| the page dies while start writes 1,000 lines, 50 times: start lives, no uncaught EPIPE | process_tests.rs (a write that fails is no fault) |
+
+## test/web-page-run.test.js
+
+Stays JavaScript: it runs the files of the page, which the program holds unchanged.
+
+### What the lock needs of a Linux kernel
+
+Landlock versions are asked for up to 9; what a kernel does not know is left out without a word.
+
+| Feature | Since | Without it |
+| --- | --- | --- |
+| Landlock, files (version 1) | 5.13, and switched on | no page |
+| seccomp filters | 3.17 (`CONFIG_SECCOMP_FILTER`) | no page |
+| `TSYNC` or threads | not needed | the lock is set while the process has one thread |
+| Landlock, moving files between folders (2) | 5.19 | nothing: seccomp refuses rename and link |
+| Landlock, truncate (3) | 6.2 | nothing: seccomp refuses truncate and ftruncate, and opening to write |
+| Landlock, TCP (4) | 6.7 | nothing: seccomp allows no socket but `AF_UNIX`, and no bind or listen |
+| Landlock, ioctl on devices (5) | 6.10 | an ioctl on a device that the page can open; it can open the files of its folders only |
+| Landlock, abstract unix sockets (6) | 6.12 | the page can connect to an abstract unix socket of another program |
+| Landlock, unix sockets by path (9) | 7.1 | the page can connect to any unix socket file that the owner's user can, not only to the control sockets |
+
+The last two rows are what an older kernel leaves open. The permission flags of Node 24 do not limit sockets either.
