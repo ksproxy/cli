@@ -68,26 +68,26 @@ fn the_functions_of_a_word_answer_as_node() {
 
 #[test]
 fn the_functions_of_a_folder_answer_as_node() {
-    answers::check(MODULE, "crossesPseudoFs", |a| Ok(crosses_pseudo_fs(text(&a[0])).into()));
-    answers::check(MODULE, "isPath", |a| Ok(is_path(text(&a[0]), text(&a[1])).into()));
-    answers::check(MODULE, "realish", |a| {
+    answers::check_in_real_tmp(MODULE, "crossesPseudoFs", |a| Ok(crosses_pseudo_fs(text(&a[0])).into()));
+    answers::check_in_real_tmp(MODULE, "isPath", |a| Ok(is_path(text(&a[0]), text(&a[1])).into()));
+    answers::check_in_real_tmp(MODULE, "realish", |a| {
         let platform = platform_of(a.get(2));
         Ok(realish(text(&a[0]), platform).map_or(Value::Null, Value::from))
     });
-    answers::check(MODULE, "cleanPath", |a| {
+    answers::check_in_real_tmp(MODULE, "cleanPath", |a| {
         let value = a[0].as_str().unwrap_or_default();
         Ok(clean_path(value, &strings(&a[1]), platform_of(a.get(2))).into())
     });
-    answers::check(MODULE, "guardedPaths", |a| {
+    answers::check_in_real_tmp(MODULE, "guardedPaths", |a| {
         Ok(guarded_paths(&object(&a[0]), text(&a[1]), platform_of(a.get(2))).into())
     });
-    answers::check(MODULE, "protectedPaths", |a| {
+    answers::check_in_real_tmp(MODULE, "protectedPaths", |a| {
         Ok(protected_paths(&object(&a[0]), &env_of(a.get(1)), platform_of(a.get(2)))?.into())
     });
-    answers::check(MODULE, "sessionProtected", |a| {
+    answers::check_in_real_tmp(MODULE, "sessionProtected", |a| {
         Ok(session_protected(&strings(&a[0]), &env_of(a.get(1)))?.into())
     });
-    answers::check(MODULE, "localFolderProblem", |a| {
+    answers::check_in_real_tmp(MODULE, "localFolderProblem", |a| {
         let env = env_of(a.get(1));
         let protected = a.get(2).map(strings).unwrap_or_default();
         let home = home_of(&env);
@@ -98,7 +98,7 @@ fn the_functions_of_a_folder_answer_as_node() {
 
 #[test]
 fn the_checks_of_a_value_answer_as_node() {
-    answers::check(MODULE, "localScope", |a| {
+    answers::check_in_real_tmp(MODULE, "localScope", |a| {
         let scope = local_scope(&object(&a[0]), &env_of(a.get(1)), platform_of(a.get(2))).unwrap();
         Ok(json!({
             "platform": scope.platform,
@@ -108,20 +108,35 @@ fn the_checks_of_a_value_answer_as_node() {
             "checked": collection("map", Vec::new()),
         }))
     });
-    answers::check(MODULE, "valueProblem", |a| {
+    // A file system that takes "/TMP" for "/tmp", as that of a Mac does, has another right answer for such a path: it
+    // reaches the files of ksproxy. Node compares without the case of letters there too.
+    let folds = paths::is_case_insensitive(paths::PLATFORM) && fs::metadata("/TMP").is_ok();
+    answers::check_in_real_tmp(MODULE, "valueProblem", |a| {
         let (target, env) = (object(&a[1]), env_of(a.get(2)));
         let scope = local_scope(&target, &env, "linux").unwrap();
         let names = a.get(4).and_then(Value::as_bool).unwrap_or(true);
-        Ok(problem_json(value_problem(text(&a[0]), &target, &scope, names)))
+        let value = text(&a[0]);
+        let got = problem_json(value_problem(value, &target, &scope, names));
+        if folds && value.starts_with("/TMP/") {
+            assert_eq!(
+                got,
+                json!({"reason": "ksproxy's own files are off limits", "short": "ksproxy files"}),
+                "{value}"
+            );
+            // Checked here; the recording is that of a file system that tells the two apart.
+            let reason = format!("the argument {value} points outside this target's folder");
+            return Ok(json!({"reason": reason, "short": "outside the folder"}));
+        }
+        Ok(got)
     });
-    answers::check(MODULE, "wildcardProblem", |a| {
+    answers::check_in_real_tmp(MODULE, "wildcardProblem", |a| {
         let (target, env) = (object(&a[1]), env_of(a.get(2)));
         let mut scope = local_scope(&target, &env, "linux").unwrap();
         let (star, rest) = (strings(&a[0]["star"]), strings(&a[0]["rest"]));
         let words = star.iter().chain(&rest).map(String::as_str);
         Ok(problem_json(wildcard_problem(words, &target, &mut scope)))
     });
-    answers::check(MODULE, "reviewProblem", |a| {
+    answers::check_in_real_tmp(MODULE, "reviewProblem", |a| {
         let (target, env) = (object(&a[1]), env_of(a.get(2)));
         let mut scope = local_scope(&target, &env, "linux").unwrap();
         Ok(problem_json(review_problem(&strings(&a[0]), &target, &mut scope)))
@@ -786,8 +801,9 @@ fn a_written_word_that_is_too_long_is_refused_before_its_parts_are_made() {
     let started = std::time::Instant::now();
     let got = written_problem(std::slice::from_ref(&word), &t, &scope).unwrap();
     assert_eq!(got.short, "argument too long");
+    // At once here; with the parts made first it takes minutes.
     assert!(
-        started.elapsed() < std::time::Duration::from_millis(100),
+        started.elapsed() < std::time::Duration::from_secs(10),
         "{:?}",
         started.elapsed()
     );
@@ -869,5 +885,18 @@ fn an_argument_is_checked_once_in_a_decision_and_a_folder_that_cannot_be_resolve
     assert_eq!(
         short(&base.at("work/a.txt"), &dangling, &env).as_deref(),
         Some("outside the folder")
+    );
+}
+
+// A kind asks with "" for a target that names no folder: Node refuses a missing `cwd`, and "" must not stand for the
+// folder that ksproxy runs in.
+#[test]
+fn a_target_without_a_folder_has_a_folder_problem() {
+    let env: Env = [("KSPROXY_STATE_DIR".to_owned(), "/nonexistent/state".to_owned())]
+        .into_iter()
+        .collect();
+    assert_eq!(
+        local_folder_problem("", &env, &[], paths::PLATFORM).as_deref(),
+        Some("folder cannot be resolved")
     );
 }

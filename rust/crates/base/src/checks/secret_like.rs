@@ -4,6 +4,7 @@ use crate::Object;
 use crate::allowlist::{Allow, allow_warnings};
 use crate::js;
 use serde_json::Value;
+use std::collections::HashSet;
 
 /// Whether a name (of a header, a variable or a query) says that its value is a secret.
 pub fn name_looks_secret(name: &str) -> bool {
@@ -55,13 +56,13 @@ pub fn text_pieces(text: &str) -> Vec<String> {
     let slashed = words
         .iter()
         .flat_map(|word| word.split('/').filter(|piece| !piece.is_empty()));
-    let mut pieces: Vec<String> = Vec::new();
-    for piece in std::iter::once(text).chain(words.iter().copied()).chain(slashed) {
-        if !pieces.iter().any(|known| known == piece) {
-            pieces.push(piece.into());
-        }
-    }
-    pieces
+    let mut known = HashSet::new();
+    std::iter::once(text)
+        .chain(words.iter().copied())
+        .chain(slashed)
+        .filter(|piece| known.insert(*piece))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Whether a text holds a secret by its form.
@@ -233,15 +234,22 @@ fn split_at<'a>(text: &'a str, signs: &'a str) -> impl Iterator<Item = &'a str> 
         .filter(|piece| !piece.is_empty())
 }
 
-// The names of a query in a text, ?name=value or &name=value.
+// The names of a query in a text, ?name=value or &name=value, as `/[?&]([^=&#\s]+)=/g` finds them: a "?" stays in a
+// name.
 fn query_has_secret_name(text: &str) -> bool {
-    text.split(['?', '&']).skip(1).any(|piece| {
-        let end = piece.find(|c: char| matches!(c, '=' | '#') || js::is_space(c));
-        let named = end
-            .map(|at| piece.split_at(at))
-            .filter(|(name, rest)| !name.is_empty() && rest.starts_with('='));
-        named.is_some_and(|(name, _)| name_looks_secret(name))
-    })
+    let mut rest = text;
+    while let Some(at) = rest.find(['?', '&']) {
+        let after = rest.split_at(at + 1).1;
+        let Some(end) = after.find(|c: char| matches!(c, '=' | '&' | '#') || js::is_space(c)) else {
+            break;
+        };
+        let (name, next) = after.split_at(end);
+        if !name.is_empty() && next.starts_with('=') && name_looks_secret(name) {
+            return true;
+        }
+        rest = next;
+    }
+    false
 }
 
 // An address with a user part, or with a query name that looks like a secret. Read without the package `url`: of what
@@ -254,6 +262,13 @@ fn address_holds_secret(text: &str) -> bool {
     if !lead || !scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b)) {
         return false;
     }
+    // `new URL` drops tabs and newlines everywhere, and control characters and spaces at both ends.
+    let rest: String = rest
+        .trim_end_matches(|c| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    let rest = rest.as_str();
     let special = ["http", "https", "ws", "wss", "ftp"]
         .iter()
         .any(|s| scheme.eq_ignore_ascii_case(s));
@@ -421,5 +436,44 @@ mod tests {
         assert!(text_holds_secret("Authorization: Bearer abcdefghijkl"));
         assert!(text_holds_secret("x password=abcdefghijkl y"));
         assert!(!text_holds_secret("password=short"));
+    }
+
+    // The answers of Node's `new URL` and of its QUERY_NAME.
+    #[test]
+    fn an_address_is_read_as_node_reads_it() {
+        for value in [
+            "https://web1/?api?key=abc",
+            "https://web1/?a=1&x?token=abc",
+            "postgres://u:p@db\t1/x",
+            "postgres://u:p@db1\n/x",
+            "https://u:p@web1\u{1}",
+            "https://u\t:\r\n@web1",
+            "https://u:p@web1 \u{0}",
+        ] {
+            assert_eq!(secret_like("", value), Some("value"), "{value:?}");
+        }
+        for value in [
+            "https://web1/?page?x=1",
+            "https://web1/?=token",
+            "https://web1/?token#=1",
+            "\u{1} https://u:p@web1",
+            "ht\ttps://u:p@web1",
+        ] {
+            assert_eq!(secret_like("", value), None, "{value:?}");
+        }
+    }
+
+    // A rule or a description can hold very many words.
+    #[test]
+    fn many_different_words_are_cut_quickly() {
+        let text = (0..40_000).map(|n| format!("w{n}")).collect::<Vec<_>>().join(" ");
+        let start = std::time::Instant::now();
+        assert_eq!(text_pieces(&text).len(), 40_001);
+        // 0.2 s here; comparing each piece with every other takes 27 s.
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            start.elapsed()
+        );
     }
 }

@@ -238,4 +238,9 @@ mod tests {
             .unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
     }
+
+    #[test]
+    fn nothing_resolved_in_no_folder_is_a_dot() {
+        assert_eq!(resolve_in("", &[]), ".");
+    }
 }

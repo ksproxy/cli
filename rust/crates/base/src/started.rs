@@ -10,8 +10,8 @@
 use crate::js::{self, path};
 use crate::paths::{ensure_dir, random_hex, root_state_dir, write_file_atomic};
 use crate::session::{
-    self, born_of, command_line, holds_socket, is_live, is_proxy_command, machine_mark, pid_alive, pid_gone, pid_of,
-    process_start_time, signal, signal_group,
+    self, born_of, command_line, end_group, holds_socket, is_live, is_proxy_command, kill_again, machine_mark,
+    pid_alive, pid_gone, pid_of, process_start_time, signal, signal_group,
 };
 use crate::text::sanitize_for_terminal;
 use crate::{Env, Object};
@@ -117,6 +117,7 @@ impl List {
     /// is signalled only while its command line holds its socket path.
     pub fn end(&self) {
         let mut held = lock(&self.held);
+        let mut groups = Vec::new();
         for (_, program) in held.programs.drain(..).collect::<Vec<_>>() {
             let Some(pid) = program.get("pid").and_then(pid_of) else {
                 continue;
@@ -125,10 +126,19 @@ impl List {
             if socket.is_some_and(|socket| !holds_socket(command_line(pid).as_deref(), socket)) {
                 continue;
             }
-            // One that ended meanwhile is passed over.
-            send(pid, &program, libc::SIGKILL).ok();
+            // One that ended meanwhile is passed over. A group gets its first kill here and the repeats below.
+            if program.get("group") == Some(&Value::Bool(true)) {
+                if signal_group(pid, libc::SIGKILL).is_ok() {
+                    groups.push(pid);
+                }
+            } else {
+                signal(pid, libc::SIGKILL).ok();
+            }
         }
         held.save();
+        drop(held);
+        // All of them together, so that the end of the process waits once.
+        kill_again(&groups);
     }
 }
 
@@ -230,6 +240,7 @@ impl Starting {
 /// Ends what is in the list of this process, closes the list and takes back the raw mode of the terminal. From then on
 /// `starting` gives None.
 pub fn end_listed() {
+    // Held until all are ended: a second call waits for the first, and a start that waits gets None.
     let mut closing = lock(&STARTING);
     let list = lock(&LIST).take();
     if let Some(list) = list {
@@ -349,7 +360,10 @@ fn list_name(dir: &str, pid: i32) -> String {
 // Signals a program: its process group when it leads one, else the program alone.
 fn send(pid: i32, record: &Value, number: i32) -> io::Result<()> {
     if record.get("group") == Some(&Value::Bool(true)) {
-        signal_group(pid, number)
+        match number {
+            libc::SIGKILL => end_group(pid),
+            _ => signal_group(pid, number),
+        }
     } else {
         signal(pid, number)
     }
@@ -685,7 +699,9 @@ fn set_handler(signal: i32, handler: libc::sighandler_t) {
     }
 }
 
+// The tests start their own helper programs, with the environment that they need.
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -1152,15 +1168,18 @@ mod tests {
             let env = env.clone();
             async move { look(&env, 1500).await }
         });
+        // The lists are taken over one after the other, each with a `ps` or two, which takes long on macOS: wait for
+        // both, not for the first alone.
+        let prefix = format!("{}-", me());
+        let mut own = Vec::new();
         let taken = (0..100).any(|_| {
             std::thread::sleep(Duration::from_millis(10));
-            !std::path::Path::new(&old).exists()
+            own = files(&env);
+            !own.is_empty() && own.iter().all(|name| name.starts_with(&prefix))
         });
-        assert!(taken, "the old list is gone before the programs end");
-        let own = files(&env);
         assert!(
-            !own.is_empty() && own.iter().all(|name| name.starts_with(&format!("{}-", me()))),
-            "{own:?}"
+            taken && !std::path::Path::new(&old).exists(),
+            "the old lists are gone before the programs end: {own:?}"
         );
         assert_eq!(read(&env, &own[0])["programs"][0]["pid"], pid);
         let second = look(&env, 300).await;
@@ -1552,7 +1571,8 @@ mod tests {
         assert_eq!(now.c_cc[libc::VMIN], 1);
         assert_eq!(now.c_cc[libc::VTIME], 0);
         drop(raw);
-        assert_eq!(settings(&slave).c_lflag, before.c_lflag);
+        // macOS sets PENDIN itself when a terminal goes back to lines: it is no setting of ksproxy.
+        assert_eq!(settings(&slave).c_lflag & !libc::PENDIN, before.c_lflag & !libc::PENDIN);
         assert_eq!(settings(&slave).c_iflag, before.c_iflag);
         assert!(RawMode::enter(-1).is_err());
     }

@@ -16,6 +16,7 @@ JavaScript text can hold half of a pair (`"\ud800"`); Rust text cannot, and `ser
 ## A local target without a folder
 
 A target whose `cwd` is missing or empty allows no word: `the argument a.txt points outside this target's folder`. Node takes the folder that ksproxy runs in for an empty `cwd`. The inventory never gives such a target.
+A target whose `cwd` is missing or empty is refused, by the folder rule (`folder cannot be resolved`) and for each word. Node refuses a missing `cwd` too, but judges the folder that ksproxy runs in for an empty one. The inventory never gives such a target.
 
 ## The words for a program that cannot be run with such an argument
 
@@ -37,19 +38,51 @@ An argument or a path that holds the byte 0 cannot be handed to a program. Node 
 ## A home folder that is set but empty
 
 With `HOME=` (set, empty) Node takes it, so that `~/.ksproxy` is a folder under the working one. Rust takes the home folder of the user's entry in the system instead.
+
 ## `regex(...)` rules
 
 The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vendor/regress/KSPROXY.md).
 
 - **Groups at most 250 deep.** A rule with more is refused when the inventory is read: `regex does not compile: Invalid regular expression: /.../: more than 250 groups inside each other`. Node takes thousands. Two rules of the recorded tests are deeper; both are made by a test.
 - **More than 65,535 repeats in one rule** are refused in the same way. Node takes such a rule, and then it never matches.
-- **A match may take 400 ms,** in Node 100 ms, since this engine needs more time for a heavy pattern. The texts `took longer than 400 ms` say so. A pattern that is too slow in one of the two and not in the other is decided otherwise: an allow rule that is too slow matches nothing, a block rule that is too slow blocks. Example: 28 times `(?:-w1|[^a]+)` in a row on a command that it does not match.
-- **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26.
+- **A rule too big for the engine of Node** is taken there, and then every match fails at once: such an allow rule matches nothing, and such a block rule stops every call. Rust runs the rule as it is written. Example: `regex(rm ` + 4,500 times `.{3}` + `|b)`. Node's edge is at about 16,600 characters of `.{3}`, or 32,800 of plain text.
+- **A match may take 400 ms,** in Node 100 ms. The texts `took longer than 400 ms` say so. A rule that is too slow matches nothing in an allow list and blocks in a block list. So the two decide otherwise in both directions:
+  - A match that is too slow in Node and not here gets the answer that the rule really gives. So a block rule can let a call through here that Node stops, and an allow rule can allow one that Node refuses. Example: block `regex((?:\S+ ?)+ zz)` on `get pods -n web --all secrets abc -x`, which it does not match.
+  - A match that is too slow here and not in Node is refused or blocked here.
+  - Counted on 39 million pairs of a pattern and a text: 27 too slow in Rust only, 257 in Node only. 25 of the 27 are random patterns; the other 2 take Node over 100 ms too when nothing else runs. Example: `(?:(^(?:|\1)){7}){7}` on `bb`.
+- **A pattern with 1,000 or more groups or spaces in a row that may be left out** names no word beside them. Node follows them further, so it can name one there and allow what Rust refuses. Example: 1,100 times `(?:a )?` and then `--force`.
+- **A name written twice** as in `(?<a>(?<a>x)|y)`: Node 26 and Rust refuse the rule, Node 24 takes it.
+- **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26. The engine here misses none: 0 wrong answers against Node.js 26 in 12 million pairs with single characters, classes and escapes, half of them in such a group, and in 1.6 million pairs with random patterns; and each UTF-16 unit against each other one. So `caseGroupProblem` and `withCaseGroups` are not ported, and the 40 recorded answers of `caseGroupProblem` are not checked.
 
 ## An address that Node cannot read, in the check for secrets
 
+A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text that `new URL` refuses for another reason counts as a secret in Rust and not in Node when it has a user part, or a query name that looks like a secret (`https://we%b1/?api_key=1`): a plain header with such a value is refused, or a description gets a warning.
+
+## A `ts` of the log that is not in ISO form
+
+`Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.
+
+## A `file:` URL in a word of a command
+
+The check of what a word reaches reads a `file:` URL without the package `url`: as it is written, and as a URL parser makes its path: tabs and newlines dropped, `\` taken as `/`, "." and ".." taken out. A host in the URL that Node refuses is skipped here, so its path is checked where Node checks only what is written. After a drive letter of Windows (`file:c:...`) the parser does more than Rust: it matters only for a state folder under `/c:`.
+
+## The log after a write that stopped half way
+
+A full disk or a kill in the middle of a write leaves a line without its end. Node writes the next line behind it, and both are lost to a reader. Rust starts the next line on a line of its own, so only the half one is lost.
+
+## Time zones without their data, and a change of the clock
+
+On a machine without time zone files a `TZ` such as `Europe/Paris` shows UTC in the times of a log line, Node the right hour. A `ts` without a zone in the hour before a change of the clock is read one hour off; ksproxy writes none.
 A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text with a user part that `new URL` refuses for another reason counts as a secret in Rust and not in Node: a plain header with such a value is refused, or a description gets a warning.
 
 ## The words of a refusal of the http engine, after a slow rule
 
 For a refused request, ksproxy also matches the rules with the request's body the other way, to say what keeps it out ("a JSON body is needed"). In Rust these passes start no new match once 400 ms have gone by since the decision began; the first refusal then stays. Node has no such limit. The request is refused in both. Example: 20 slow `regex(...)` rules before `POST /api +body`, and the request `POST /api` with no body.
+
+## A `decide` that throws
+
+Where `decide` of a kind throws, as on a session file that was edited, Node gives the agent `internal error: ...` for a kind that is not brokered and writes no line in the log. Rust refuses the call, with a line in the log. This holds for every kind.
+
+## A program that became another user, after its run
+
+A run ends with `kill EPERM` when its program refuses a signal, as one that became another user does (`sudo`). Where another process of its group took the signal, the program has 1 s after a kill to end with its own code, and `kill EPERM` comes only then; Node waits for such a program without end, but for the output limit: there it signals again at the next output, and gives `kill EPERM` then if the group has no other member left. Rust then closes what it read from the program, so one that still writes ends at its next write (a broken pipe); Node keeps reading it while ksproxy runs. Example: `sudo tail -f log` ends with the next line of the log in Rust, and stays in Node.

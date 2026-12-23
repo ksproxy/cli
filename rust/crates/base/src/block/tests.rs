@@ -1,7 +1,8 @@
 //! The recorded answers of src/block.js, and the cases of its tests that no answer holds (CASES-rules.md).
 
 use super::*;
-use crate::allowlist::{decide, decide_with, marked};
+use crate::allowlist::tests::as_node_gives_up;
+use crate::allowlist::{decide, decide_with, marked, with_a_faulty_engine};
 use crate::answers::{Thrown, check, check_marked, is_undefined};
 use serde_json::json;
 
@@ -30,7 +31,7 @@ fn as_node_says(decision: &Decision) -> Value {
 }
 
 /// A pattern that no engine finishes in time on the arguments below.
-const SLOW: &str = "regex(get .*.*.*.*.*.*.*.*.*.*.*.*x)";
+const SLOW: &str = "regex(get .*.*.*.*.*.*.*.*.*.*.*.*[xy])";
 
 fn slow_args() -> Vec<String> {
     vec!["get".to_owned(), "a".repeat(995)]
@@ -65,7 +66,7 @@ fn a_slow_rule_counts_as_matching_and_the_text_says_why() {
              matching"
         )
     );
-    let long = format!("regex(get {}x)", ".*".repeat(30));
+    let long = format!("regex(get {}[xy])", ".*".repeat(30));
     assert_eq!(
         refusal_text(&slow_args(), &[&long]).unwrap(),
         format!(
@@ -78,6 +79,32 @@ fn a_slow_rule_counts_as_matching_and_the_text_says_why() {
     assert_eq!(refusal_text(&words("get a"), &[SLOW]), None);
     // Never tried after a rule that matches.
     assert_eq!(refusal_text(&slow_args(), &["get *", SLOW]), by_rule(0, "get *"));
+}
+
+/// A panic of the engine is caught, and what is not known never opens anything: no allow rule matches, and every block
+/// rule blocks.
+#[test]
+fn a_fault_of_the_engine_refuses_and_blocks() {
+    let rule = "regex(get pods)";
+    let args = words("get pods");
+    let allow = Allow::Rules(list(&[rule]));
+    assert!(decide(&args, &allow).is_allowed());
+    assert_eq!(refusal_text(&words("get x"), &[rule]), None);
+    with_a_faulty_engine(|| {
+        assert!(!decide(&args, &allow).is_allowed());
+        assert_eq!(match_named(&args, rule, 0), None);
+        assert!(
+            refusal_text(&args, &[rule])
+                .unwrap()
+                .ends_with("so it counts as matching")
+        );
+        assert!(
+            refusal_text(&words("get x"), &[rule])
+                .unwrap()
+                .ends_with("so it counts as matching")
+        );
+    });
+    assert!(decide(&args, &allow).is_allowed());
 }
 
 #[test]
@@ -352,14 +379,12 @@ fn answers_as_node() {
     check_marked(NODE, "blockRefusal", |a, is_marked| {
         let block = read_block(Some(&a[1])).map_err(Thrown::from)?;
         let args = texts(&a[0]);
-        let work = || block_refusal(&args, &block);
-        let refusal = if is_marked { marked(work) } else { work() };
-        // Node runs out of its 100 ms on this pair and blocks. Here the answer is known in time, and it is no match.
-        if refusal.is_none() && args == list(&["get", "secrets", "-n", "shop"]) && block == list(&["delete ...", SLOW])
-        {
-            return Ok(as_node_says(&block_refusal(&slow_args(), &block).expect("a refusal")));
-        }
-        Ok(refusal.as_ref().map_or(Value::Null, as_node_says))
+        let answer = |args: &[String], block: &[String]| {
+            let work = || block_refusal(args, block);
+            let refusal = if is_marked { marked(work) } else { work() };
+            refusal.as_ref().map(as_node_says)
+        };
+        Ok(as_node_gives_up(&args, &block, answer).unwrap_or_default())
     });
     check(NODE, "blockWarnings", |a| {
         // A list of mcp rules, which are objects: that kind has its own reader of a rule.

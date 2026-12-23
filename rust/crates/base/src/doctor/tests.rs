@@ -187,3 +187,16 @@ fn a_redis_check_wants_pong() {
     };
     assert_eq!(of(&late), no("timed out"));
 }
+
+#[test]
+fn the_debug_text_of_what_was_checked_holds_no_output() {
+    let checked = Checked {
+        exit_code: Some(1),
+        stdout: "hunter2",
+        stderr: "hunter2",
+        timed_out: false,
+        reason: None,
+    };
+    let text = format!("{checked:?}");
+    assert!(!text.contains("hunter2") && text.contains("*** 7 bytes"), "{text}");
+}

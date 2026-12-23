@@ -288,6 +288,33 @@ pub fn is_enclosing_mark(c: char) -> bool {
     in_ranges(marks::ENCLOSING, c)
 }
 
+/// `String(value)`.
+pub fn to_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.as_f64().map_or_else(|| "NaN".into(), number_text),
+        // In a list, null is written as nothing.
+        Value::Array(items) => {
+            let one = |item: &Value| if item.is_null() { String::new() } else { to_text(item) };
+            items.iter().map(one).collect::<Vec<_>>().join(",")
+        }
+        Value::Object(_) => "[object Object]".into(),
+        Value::Null => "null".into(),
+        Value::Bool(flag) => flag.to_string(),
+    }
+}
+
+/// Whether JavaScript takes the value as true.
+pub fn is_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64().is_some_and(|n| n != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
 // What padStart and padEnd add: `fill` over and over, cut to the units that are missing.
 fn padding(text: &str, width: usize, fill: &str) -> String {
     let missing = width.saturating_sub(len(text));
@@ -752,5 +779,23 @@ mod tests {
             "[\"😀\",\"\\\\ud800\",\"\u{fffd}𐀀\"]"
         );
         assert_eq!(read("{"), Err(NotJson));
+    }
+
+    #[test]
+    fn a_value_as_text_and_as_a_condition() {
+        for (json, text, truthy) in [
+            ("null", "null", false),
+            ("true", "true", true),
+            ("false", "false", false),
+            ("0", "0", false),
+            ("1.5", "1.5", true),
+            ("\"\"", "", false),
+            ("\"a\"", "a", true),
+            ("[1,null,[2,3],{}]", "1,,2,3,[object Object]", true),
+            ("{}", "[object Object]", true),
+        ] {
+            let value = parse(json).unwrap();
+            assert_eq!((to_text(&value).as_str(), is_truthy(&value)), (text, truthy), "{json}");
+        }
     }
 }

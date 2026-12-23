@@ -77,7 +77,7 @@ pub(crate) struct MatchAttempter<'a, Input: InputIndexer> {
     pub(crate) limits: Limits,
 }
 
-/// The most ways to go back to that one search keeps, about 100 MB. A text of 1,000 characters comes near it only in a
+/// The most ways to go back to that one search keeps, about 100 MB, with those of the look-arounds around it. A text of 1,000 characters comes near it only in a
 /// loop that must go round very often and takes no character, such as `(?:a?){2147483647}`.
 const MOST_WAYS_BACK: usize = 1 << 21;
 
@@ -90,6 +90,8 @@ pub struct OverLimit;
 pub(crate) struct Limits {
     steps: u32,
     until: Option<std::time::Instant>,
+    /// The ways back that wait while a look-around runs: it starts with none of its own.
+    aside: usize,
     reached: bool,
 }
 
@@ -97,6 +99,7 @@ impl Limits {
     const NONE: Limits = Limits {
         steps: 0,
         until: None,
+        aside: 0,
         reached: false,
     };
 
@@ -121,7 +124,8 @@ impl Limits {
     #[cold]
     fn look(&mut self, ways_back: usize) -> bool {
         if let Some(at) = self.until {
-            self.reached |= ways_back > MOST_WAYS_BACK || std::time::Instant::now() >= at;
+            self.reached |=
+                ways_back + self.aside > MOST_WAYS_BACK || std::time::Instant::now() >= at;
         }
         !self.reached
     }
@@ -521,7 +525,10 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
         core::mem::swap(&mut self.bts, &mut saved_bts);
 
         // Enter into the lookaround's instruction stream.
+        let aside = saved_bts.len();
+        self.limits.aside += aside;
         let matched = self.try_at_pos(*input, ip, pos, Dir::new()).is_some();
+        self.limits.aside -= aside;
 
         // Put back our bts.
         core::mem::swap(&mut self.bts, &mut saved_bts);
@@ -986,6 +993,9 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
                     }
 
                     Insn::EnterLoop(fields) => {
+                        if input.try_move_right(pos, fields.rest).is_none() {
+                            break 'backtrack;
+                        }
                         // Entering a loop, not re-entering it.
                         // Backtracking may go back into an earlier entry of the same loop.
                         let loop_data = self.s.loops.mat(fields.loop_id as usize);
@@ -1007,7 +1017,12 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
 
                     &Insn::LoopAgain { begin } => {
                         let act = match re.insns.iat(begin as IP) {
-                            Insn::EnterLoop(fields) => self.run_loop(fields, pos, begin as IP),
+                            Insn::EnterLoop(fields) => {
+                                if input.try_move_right(pos, fields.rest).is_none() {
+                                    break 'backtrack;
+                                }
+                                self.run_loop(fields, pos, begin as IP)
+                            }
                             _ => rs_unreachable!("EnterLoop should always refer to loop field"),
                         };
                         match act {
@@ -1023,7 +1038,18 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
                         min_iters,
                         max_iters,
                         greedy,
+                        rest,
                     } => {
+                        // What the rest of the pattern needs, the loop need not try to take.
+                        let mut max_iters = max_iters;
+                        if Dir::FORWARD && Input::UNIT_IS_CHAR {
+                            let left =
+                                input.pos_to_offset(input.right_end()) - input.pos_to_offset(pos);
+                            match left.checked_sub(rest) {
+                                Some(room) if room >= min_iters => max_iters = max_iters.min(room),
+                                _ => break 'backtrack,
+                            }
+                        }
                         if let Some(next_ip) = self
                             .run_scm_loop(input, dir, &mut pos, min_iters, max_iters, ip, greedy)
                         {
@@ -1082,6 +1108,8 @@ impl<'r, Input: InputIndexer> BacktrackExecutor<'r, Input> {
     /// The first match, or Err when the search reached a limit first.
     pub(crate) fn first(mut self, limits: Limits) -> Result<Option<Match>, OverLimit> {
         self.matcher.limits = limits;
+        // A short search ends before the first look at the clock, and many of them may run under one end.
+        self.matcher.limits.look(0);
         let start = self.input.left_end();
         let found = exec::MatchProducer::next_match(&mut self, start, &mut None);
         if self.matcher.limits.reached {

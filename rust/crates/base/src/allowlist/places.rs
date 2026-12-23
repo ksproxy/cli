@@ -1,8 +1,9 @@
 //! Where a pattern writes a word: as itself or with its signs escaped, standing alone.
 
+use super::kept::Kept;
 use super::pattern::{Spans, ascii, find, holds, is, units};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Signs that do not match themselves, so a word holds one only where the pattern escapes it.
@@ -314,47 +315,28 @@ pub(super) fn alternatives_of(source: &[u16], spans: &Spans) -> Vec<Vec<u16>> {
 /// Each alternative with its spans; None for a pattern in which nothing is ever named.
 type Reading = Option<Vec<(Vec<u16>, Spans)>>;
 
-#[derive(Default)]
-struct Kept {
-    readings: HashMap<String, Rc<Reading>>,
-    order: VecDeque<(String, usize)>,
-    units: usize,
-}
-
 thread_local! {
-    static KEPT: RefCell<Kept> = RefCell::default();
+    static READINGS: RefCell<Kept<String, Rc<Reading>>> = RefCell::new(Kept::new(MAX_KEPT_SOURCES, MAX_KEPT_UNITS));
     static MADE: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The reading of a pattern for `named_in_pattern`, which is asked for many words of one source: the last ones are kept,
-/// the oldest let go first, and the one read last always.
+/// The reading of a pattern for `named_in_pattern`, which is asked for many words of one source.
 fn reading_of(source: &str) -> Rc<Reading> {
-    KEPT.with_borrow_mut(|kept| {
-        if let Some(reading) = kept.readings.get(source) {
-            return reading.clone();
-        }
-        MADE.set(MADE.get() + 1);
-        let source_units = units(source);
-        let spans = Spans::of(&source_units);
-        let reading = Rc::new((!spans.contextual).then(|| {
-            let alternatives = alternatives_of(&source_units, &spans).into_iter();
-            alternatives
-                .map(|one| (Spans::of(&one), one))
-                .map(|(spans, one)| (one, spans))
-                .collect()
-        }));
-        while kept.order.len() >= MAX_KEPT_SOURCES || kept.units + source_units.len() > MAX_KEPT_UNITS {
-            let Some((oldest, length)) = kept.order.pop_front() else {
-                break;
-            };
-            kept.readings.remove(&oldest);
-            kept.units -= length;
-        }
-        kept.readings.insert(source.to_owned(), reading.clone());
-        kept.order.push_back((source.to_owned(), source_units.len()));
-        kept.units += source_units.len();
-        reading
-    })
+    if let Some(reading) = READINGS.with_borrow(|kept| kept.get(source)) {
+        return reading;
+    }
+    MADE.set(MADE.get() + 1);
+    let source_units = units(source);
+    let spans = Spans::of(&source_units);
+    let reading = Rc::new((!spans.contextual).then(|| {
+        let alternatives = alternatives_of(&source_units, &spans).into_iter();
+        alternatives
+            .map(|one| (Spans::of(&one), one))
+            .map(|(spans, one)| (one, spans))
+            .collect()
+    }));
+    READINGS.with_borrow_mut(|kept| kept.keep(source.to_owned(), source_units.len(), reading.clone()));
+    reading
 }
 
 /// How many readings this thread has made: for the tests, which count them.

@@ -41,7 +41,7 @@ fn answers_as_node() {
             Some("SELECT 'A b' FROM t;") => &[(0, 6), (7, 5), (13, 4), (18, 1)],
             Some(_) => &[],
         };
-        Ok(places(&statement_places(a[0].as_str().unwrap(), words)))
+        Ok(places(&statement_places(a[0].as_str().unwrap(), words)?))
     });
 }
 
@@ -82,6 +82,9 @@ fn marks_become_spans_of_the_logged_text() {
     let marks = vec![group(0, 5, 1), group(3, 4, 2), mark(2, 3, "wild")];
     let expected = [(0, 6, "group", Some(1)), (2, 4, "wild", None), (4, 5, "group", Some(2))];
     assert_eq!(on("ls  -l", marks), expected);
+    let marks = vec![group(0, 2, 1), group(3, 5, 1)];
+    let expected = [(0, 2, "group", Some(1)), (4, 6, "group", Some(1))];
+    assert_eq!(on("ls  -l", marks), expected);
     // Past the joined words: dropped.
     assert_eq!(on("ls  -l", vec![mark(5, 6, "wild")]), []);
     let many = (0..40).map(|i| mark(2 * i, 2 * i + 1, if i % 2 == 0 { "match" } else { "wild" }));
@@ -101,7 +104,7 @@ fn a_place_that_the_log_does_not_keep_is_dropped() {
     assert_eq!(spans(Some(args_places(&["get".to_owned()])), character(0)), []);
     let marks = vec![character(7).remove(0), mark(0, 6, "match")];
     assert_eq!(
-        spans(Some(statement_places("select $1", &[])), marks),
+        spans(statement_places("select $1", &[]).ok(), marks),
         [(7, 8, "refuse", None)]
     );
 }
@@ -132,4 +135,32 @@ fn a_request_and_its_clips() {
     };
     assert_eq!(span.to_json(), json!({"from": 1, "to": 2, "role": "group", "g": 3}));
     assert!(SPAN_ROLES.contains(&span.role));
+}
+
+#[test]
+fn a_list_of_words_that_is_not_of_the_text_is_an_error() {
+    let text = "say \u{1f600} x";
+    assert!(statement_places(text, &[(0, 3), (4, 2), (7, 1)]).is_ok());
+    assert!(statement_places("", &[]).is_ok());
+    for wrong in [
+        &[(8, 1)][..],
+        &[(100, 1)],
+        &[(usize::MAX, usize::MAX)],
+        &[(5, 1)],
+        &[(4, 2), (0, 3)],
+        &[(0, 3), (0, 3)],
+        &[(0, 0)],
+        &[(0, usize::MAX)],
+        &[(7, 3)],
+    ] {
+        assert!(statement_places(text, wrong).is_err(), "{wrong:?}");
+    }
+    assert!(statement_places("", &[(0, 1)]).is_err());
+    // In lower case, U+0130 is two units. The words are those of the reader, and no span panics past the end.
+    let places = statement_places("\u{130}=\u{130}", &[(0, 2), (1, 1), (2, 2)]).ok();
+    let marks = vec![mark(0, 2, "match"), mark(3, 4, "match"), mark(5, 7, "wild")];
+    assert_eq!(
+        spans(places, marks),
+        [(0, 2, "match", None), (1, 2, "match", None), (2, 4, "wild", None)]
+    );
 }

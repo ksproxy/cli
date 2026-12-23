@@ -88,6 +88,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 name = "ksp-agent"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-base",
  "libc",
  "serde_json",
@@ -109,6 +110,7 @@ dependencies = [
 name = "ksp-commands"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-agent",
  "ksp-base",
  "ksp-data",
@@ -130,6 +132,7 @@ dependencies = [
 name = "ksp-data"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-base",
  "libc",
  "serde_json",
@@ -140,6 +143,7 @@ dependencies = [
 name = "ksp-http"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-base",
  "libc",
  "serde_json",
@@ -150,6 +154,7 @@ dependencies = [
 name = "ksp-inventory"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-base",
  "libc",
  "serde_json",
@@ -160,6 +165,7 @@ dependencies = [
 name = "ksp-kube"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-base",
  "libc",
  "serde_json",
@@ -170,6 +176,7 @@ dependencies = [
 name = "ksp-local"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-base",
  "libc",
  "serde_json",
@@ -180,6 +187,7 @@ dependencies = [
 name = "ksp-mcpkind"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-base",
  "libc",
  "serde_json",
@@ -190,6 +198,7 @@ dependencies = [
 name = "ksp-screen"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-agent",
  "ksp-base",
  "ksp-data",
@@ -211,6 +220,7 @@ dependencies = [
 name = "ksp-secrets"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-base",
  "libc",
  "serde_json",
@@ -221,6 +231,7 @@ dependencies = [
 name = "ksp-sql"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-base",
  "libc",
  "serde_json",
@@ -231,6 +242,7 @@ dependencies = [
 name = "ksp-ssh"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-base",
  "libc",
  "serde_json",
@@ -241,6 +253,7 @@ dependencies = [
 name = "ksp-start"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-agent",
  "ksp-base",
  "ksp-data",
@@ -262,6 +275,7 @@ dependencies = [
 name = "ksp-web"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-agent",
  "ksp-base",
  "ksp-data",
@@ -283,6 +297,7 @@ dependencies = [
 name = "ksp-wire"
 version = "0.26.0"
 dependencies = [
+ "flate2",
  "ksp-base",
  "libc",
  "serde_json",

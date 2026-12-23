@@ -2,8 +2,8 @@
 
 use crate::Env;
 use crate::js::{path, system_error};
-use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
-use std::io::{self, Read, Write};
+use std::fs::{self, DirBuilder, OpenOptions, Permissions};
+use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
 /// The variable that names the project of a command.
@@ -45,7 +45,7 @@ pub fn drop_data_volume(p: &str, platform: &str) -> String {
     }
 }
 
-/// `os.homedir()`: HOME of this process, also when it is empty, else the folder of the user in the system's list; an
+/// `os.homedir()`: HOME of this process when it is set and not empty, else the folder of the user in the system's list; an
 /// error when there is neither, as in Node.
 pub fn home_dir() -> Result<String, String> {
     let home = std::env::home_dir().filter(|dir| !dir.as_os_str().is_empty());
@@ -279,23 +279,32 @@ pub fn ensure_dir(dir: &str) -> Result<(), String> {
         .mode(0o700)
         .create(dir)
         .map_err(|error| {
-            // A link that leads nowhere: Node says that there is no such folder, Rust that the name is taken.
-            let nowhere = error.kind() == io::ErrorKind::AlreadyExists && fs::metadata(dir).is_err();
-            let error = if nowhere {
-                io::Error::from_raw_os_error(libc::ENOENT)
-            } else {
-                error
+            // A link that leads nowhere or to itself: Rust says that the name is taken, Node why it cannot be followed.
+            let error = match fs::metadata(dir) {
+                Err(follow) if error.kind() == io::ErrorKind::AlreadyExists => follow,
+                _ => error,
             };
             system_error(&error, "mkdir", &[dir])
         })?;
     fs::set_permissions(dir, Permissions::from_mode(0o700)).map_err(|error| system_error(&error, "chmod", &[dir]))
 }
 
+/// `bytes` bytes of the random source of the system: for a key, a token or a name.
+pub fn random_bytes(bytes: usize) -> io::Result<Vec<u8>> {
+    let mut random = vec![0u8; bytes];
+    // At most 256 bytes in one call.
+    for piece in random.chunks_mut(256) {
+        // SAFETY: the pointer and the length are those of the piece, which lives until the call returns.
+        if unsafe { libc::getentropy(piece.as_mut_ptr().cast(), piece.len()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(random)
+}
+
 /// `bytes` random bytes of the system as hex, for the name of a file; not for a key or a token.
 pub fn random_hex(bytes: usize) -> io::Result<String> {
-    let mut random = vec![0u8; bytes];
-    File::open("/dev/urandom")?.read_exact(&mut random)?;
-    Ok(random.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(random_bytes(bytes)?.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Writes through a temporary file and a rename, mode 0600, so that a reader sees the old text or the new one. `keep`
@@ -519,6 +528,17 @@ mod tests {
         assert_eq!(mode(&dir), 0o700);
     }
 
+    #[test]
+    fn ensure_dir_on_a_link_to_itself_says_eloop() {
+        let dir = folder("loop");
+        let link = format!("{dir}/self");
+        std::os::unix::fs::symlink(&link, &link).unwrap();
+        assert!(ensure_dir(&link).unwrap_err().starts_with("ELOOP: "));
+        let gone = format!("{dir}/gone");
+        std::os::unix::fs::symlink(format!("{dir}/none"), &gone).unwrap();
+        assert!(ensure_dir(&gone).unwrap_err().starts_with("ENOENT: "));
+    }
+
     // test/paths.test.js and test/paths-extra.test.js: writeFileAtomic
     #[test]
     fn write_file_atomic_replaces_and_leaves_no_temporary_file() {
@@ -579,5 +599,13 @@ mod tests {
             renamed.contains(", rename '") && renamed.ends_with(&format!("' -> '{dir}/folder'")),
             "{renamed}"
         );
+    }
+
+    #[test]
+    fn random_bytes_are_of_the_asked_length_and_differ() {
+        for length in [0, 1, 32, 256, 257, 1000] {
+            assert_eq!(random_bytes(length).unwrap().len(), length);
+        }
+        assert_ne!(random_bytes(32).unwrap(), random_bytes(32).unwrap());
     }
 }

@@ -26,6 +26,8 @@ pub struct LoopFields {
     pub max_iters: usize,
     pub greedy: bool,
     pub exit: JumpTarget,
+    /// The least that what follows the loop takes of the text, see `emit::set_rests`.
+    pub rest: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -68,6 +70,8 @@ pub enum Insn {
         min_iters: usize,
         max_iters: usize,
         greedy: bool,
+        /// The least that what follows the loop takes of the text, see `emit::set_rests`.
+        rest: usize,
     },
 
     /// Set the IP to a new value.
@@ -196,6 +200,9 @@ pub struct CompiledRegex {
 
     // Predicate to rapidly find the first potential match.
     pub start_pred: StartPredicate,
+
+    // The characters that each match holds, in ascending order: a text without one of them is no match.
+    pub required: Vec<u32>,
 
     // Number of loops, used to populate loop data.
     pub loops: u32,

@@ -1,10 +1,12 @@
 //! src/kinds/engines/string-target.js: what the kinds that take a connection string from a variable (`uriEnv`) share,
 //! whatever they connect to: the rules of the entry, the stand-in host, the hidden texts as secrets, and the fixed error
-//! of a call. The copy of an opened entry with the filled target waits for that type of the interfaces.
+//! of a call.
 
 use crate::Object;
 use crate::checks::{InventoryError, check_secret_variable};
+use crate::traits::Opened;
 use serde_json::Value;
+use std::borrow::Cow;
 
 /// The host that a kind checks an entry with `uriEnv` with, which names none; the target gets null there at once.
 pub const STAND_IN_HOST: &str = "host";
@@ -77,6 +79,18 @@ pub fn hidden_entries(uri_env: &str, texts: &[String]) -> Vec<(String, String)> 
         .enumerate()
         .map(|(i, text)| (format!("{uri_env} hidden {i}"), text.clone()))
         .collect()
+}
+
+/// The opened entry with the filled target (`withTarget`): the entry itself when the target is the same, else a copy
+/// with it that keeps everything else, the tunnel and the live things too.
+pub fn with_target<'a>(opened: &'a Opened, target: &Object) -> Cow<'a, Opened> {
+    if *target == opened.target {
+        return Cow::Borrowed(opened);
+    }
+    Cow::Owned(Opened {
+        target: target.clone(),
+        ..opened.clone()
+    })
 }
 
 #[cfg(test)]

@@ -19,17 +19,23 @@ pub fn refused_text(name: &str) -> String {
     format!("the server refused {name}")
 }
 
+// The exit code as the JavaScript writes it: a program that a signal ended has none.
+fn code_word(code: Option<i32>) -> String {
+    code.map_or_else(|| "null".to_owned(), |code| code.to_string())
+}
+
 /// For openMaster: ssh failed after this login gave it the value.
-pub fn after_it_got_text(code: i32, name: &str) -> String {
+pub fn after_it_got_text(code: Option<i32>, name: &str) -> String {
+    let code = code_word(code);
     format!("ssh exited with code {code} after it got {name}; if the server refused it, replace it")
 }
 
 /// The text of a login whose ssh exited with `code`: the login's own error first, then the value it gave, then the code.
-pub fn end_text(error: Option<&str>, given: bool, name: &str, code: i32) -> String {
+pub fn end_text(error: Option<&str>, given: bool, name: &str, code: Option<i32>) -> String {
     match error {
         Some(error) => error.into(),
         None if given => after_it_got_text(code, name),
-        None => format!("ssh exited with code {code}"),
+        None => format!("ssh exited with code {}", code_word(code)),
     }
 }
 
@@ -100,13 +106,24 @@ mod tests {
 
     #[test]
     fn a_login_ends_with_its_own_error_then_the_value_then_the_code() {
-        assert_eq!(end_text(Some("own"), true, "P", 1), "own");
+        assert_eq!(end_text(Some("own"), true, "P", Some(1)), "own");
         assert_eq!(
-            end_text(None, true, "P", 5),
+            end_text(None, true, "P", Some(5)),
             "ssh exited with code 5 after it got P; if the server refused it, replace it"
         );
-        assert_eq!(end_text(None, false, "P", 255), "ssh exited with code 255");
-        assert!(refused_by_server(&after_it_got_text(5, "P"), "P"));
+        assert_eq!(end_text(None, false, "P", Some(255)), "ssh exited with code 255");
+        assert!(refused_by_server(&after_it_got_text(Some(5), "P"), "P"));
         assert_eq!(key_alone_text("e", "m"), "e; the key alone was tried: m");
+        // A program that a signal ended has no code.
+        assert_eq!(end_text(None, false, "P", None), "ssh exited with code null");
+        assert!(refused_by_server(&end_text(None, true, "P", None), "P"));
+    }
+
+    #[test]
+    fn a_value_from_a_command_names_the_command() {
+        assert_eq!(
+            way_out_of("secret KEY", "command"),
+            "KEY came from its command in \"secrets\": change what the command gives and start again"
+        );
     }
 }

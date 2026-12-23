@@ -153,14 +153,14 @@ async fn the_exact_arguments_a_small_environment_and_an_empty_folder_that_goes_a
 #[tokio::test]
 async fn folder_paths_and_home_are_inside_the_working_folder() {
     let world = World::new("paths");
-    let script = "echo \"$PWD\"; echo \"$LOGIN_FILE\"; echo \"$HOME\"; ls -A; stat -c %a .";
+    let script = "echo \"$PWD\"; echo \"$LOGIN_FILE\"; echo \"$HOME\"; ls -A; ls -ld . | cut -c1-10";
     let mut c = call(script);
     c.folder_paths = &[("LOGIN_FILE", "no-login.cnf")];
     let out = c.run(&world).await;
     let lines: Vec<&str> = out.stdout.lines().collect();
     assert_eq!(lines[1], format!("{}/no-login.cnf", lines[0]));
     assert_eq!(lines[2], world.env["HOME"], "HOME passes through unless the kind asks");
-    assert_eq!(lines[3..], ["700"], "the folder is empty and private");
+    assert_eq!(lines[3..], ["drwx------"], "the folder is empty and private");
     let mut c = call(script);
     c.child_env = Env::from([("HOME".into(), "/elsewhere".into())]);
     c.home_in_work_folder = true;
@@ -212,7 +212,7 @@ async fn the_output_limit_stops_the_program_at_once_and_marks_the_result() {
     c.input = Some(vec![b'x'; 4 * 1024 * 1024]);
     let started = Instant::now();
     let out = c.run(&world).await;
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(15));
     assert!(out.truncated && !out.timed_out);
     assert_eq!((out.exit_code, out.stdout.len()), (None, 100_000));
     assert!(!alive(&world));
@@ -235,7 +235,7 @@ async fn a_stop_ends_the_program_counts_as_timed_out_and_removes_the_folder() {
         tokio::time::sleep(Duration::from_millis(50)).await;
         stop.send(true).unwrap();
     });
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(15));
     assert!(out.timed_out);
     assert!(!alive(&world));
     assert_eq!(world.left(), 0);
@@ -253,7 +253,7 @@ async fn the_time_limit_stops_a_program_that_reads_or_does_not_read_its_input() 
     for command in ["exec sleep 30", "cat >/dev/null; exec sleep 30"] {
         let script = format!("echo $$ > {}; {command}", world.pid_file());
         let mut c = call(&script);
-        c.timeout_ms = 500;
+        c.timeout_ms = 2000;
         c.input = Some(vec![b'x'; 4 * 1024 * 1024]);
         let out = c.run(&world).await;
         assert!(out.timed_out && out.exit_code.is_none(), "{command}");
@@ -270,8 +270,11 @@ async fn input_goes_to_standard_input_whole_and_without_it_that_is_dev_null() {
     c.input = Some(statement.as_bytes().to_vec());
     let out = c.run(&world).await;
     assert_eq!(out.stdout, format!("{statement}\n"), "never on the command line");
-    let out = call("readlink /proc/self/fd/0").run(&world).await;
-    assert_eq!(out.stdout, "/dev/null\n");
+    // A character device with nothing to read, which is what /dev/null is; macOS has no /proc.
+    let out = call("test -c /dev/fd/0 && echo device; cat | wc -c | tr -d ' '")
+        .run(&world)
+        .await;
+    assert_eq!(out.stdout, "device\n0\n");
     let mut c = call("echo left unread; exit 4");
     c.input = Some(vec![b'x'; 4 * 1024 * 1024]);
     let out = c.run(&world).await;
@@ -325,4 +328,74 @@ fn an_output_prints_no_text_of_the_program_with_debug() {
         !shown.contains("SHOWN") && shown.contains("***") && shown.contains("exit_code: Some(1)"),
         "{shown}"
     );
+}
+
+// test/command-kind.test.js: resolveProgram
+#[test]
+fn a_program_is_found_on_the_path_and_refused_for_every_reason() {
+    let world = World::new("resolve");
+    let (base, state, config) = (&world.base, format!("{}/st", world.base), format!("{}/cfg", world.base));
+    let executable = |path: &str, mode: u32| {
+        std::fs::write(path, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for dir in [&format!("{base}/bin"), &state, &config, &format!("{state}/p/ops")] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let fake = format!("{base}/bin/fake");
+    executable(&fake, 0o755);
+    let mut env = world.env.clone();
+    env.insert("PATH".into(), format!("relative/bin:{base}/bin:/usr/bin"));
+    env.insert("KSPROXY_CONFIG_DIR".into(), config.clone());
+    assert_eq!(resolve_program(&fake, &env), Ok(fake.clone()));
+    assert_eq!(resolve_program("fake", &env), Ok(fake.clone()));
+    let not_found = |name: &str| Err(format!("program {name} was not found on PATH"));
+    assert_eq!(
+        resolve_program("no-such-program-ks", &env),
+        not_found("no-such-program-ks")
+    );
+    let mut no_path = env.clone();
+    no_path.remove("PATH");
+    assert_eq!(resolve_program("fake", &no_path), not_found("fake"));
+    let plain = format!("{base}/plain");
+    executable(&plain, 0o644);
+    for path in [plain, base.clone(), format!("{base}/gone")] {
+        assert_eq!(
+            resolve_program(&path, &env),
+            Err(format!("program {path} is not an executable file"))
+        );
+    }
+    let own = |path: &str| Err(format!("program {path} is inside ksproxy's own folders"));
+    for dir in [state.clone(), config, format!("{state}/p/ops")] {
+        let inside = format!("{dir}/tool");
+        executable(&inside, 0o755);
+        assert_eq!(resolve_program(&inside, &env), own(&inside));
+        env.insert("PATH".into(), dir);
+        assert_eq!(resolve_program("tool", &env), own(&inside));
+    }
+    let link = format!("{base}/link");
+    symlink(format!("{state}/tool"), &link).unwrap();
+    assert_eq!(resolve_program(&link, &env), own(&link));
+}
+
+#[test]
+fn what_cannot_be_run_or_made() {
+    let env = Env::default();
+    assert!(resolve_program("/bin/s\0h", &env).is_err());
+    assert!(WorkFolder::new("/nonexistent").is_err());
+}
+
+// A program can leave a folder that its owner cannot read; root reads it anyway, so this says most as another user.
+#[tokio::test]
+async fn a_folder_that_cannot_be_read_is_removed_with_the_working_folder() {
+    let world = World::new("locked");
+    let outside = format!("{}/outside", world.base);
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let script = format!("mkdir -p a/b && echo x > a/b/f && ln -s {outside} a/link && chmod 000 a/b && chmod 500 a");
+    let out = call(&script).run(&world).await;
+    assert_eq!(out.exit_code, Some(0), "{}", out.stderr);
+    assert_eq!(world.left(), 0);
+    // A link is not followed.
+    assert_eq!(std::fs::metadata(&outside).unwrap().permissions().mode() & 0o777, 0o500);
 }

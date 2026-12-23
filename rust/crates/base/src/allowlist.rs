@@ -5,6 +5,7 @@
 
 mod decide;
 mod engine;
+mod kept;
 mod marks;
 mod naming;
 mod pattern;
@@ -14,13 +15,15 @@ mod ways;
 mod words;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use decide::decide_by;
 pub use decide::{
     Allow, Decision, Refused, RuleDetail, count_rules, decide, decide_named, decide_named_with, decide_with,
     describe_allow, match_rule, match_rule_detail,
 };
+#[cfg(test)]
+pub(crate) use engine::faults::with_a_faulty_engine;
 pub(crate) use engine::{can_be_tried, compiles};
 pub(crate) use marks::block_marks;
 pub use marks::{Mark, Trace, marked, reader_trace, refusal_trace, trace_when_marking, with_at, word_marks};
