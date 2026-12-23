@@ -53,6 +53,15 @@ function address() {
     const at = below(text.length + 1);
     text = text.slice(0, at) + one(BITS) + text.slice(at + below(2));
   }
+  // The marks of js::url spelled by the address itself, with escapes and wide letters, in any part, beside paths that
+  // are rewritten.
+  if (below(10) === 0) {
+    const sign = (c) => one([c, c, `%${c.charCodeAt(0).toString(16)}`, String.fromCharCode(c.charCodeAt(0) + 0xfee0), c.toUpperCase()]);
+    const mark = () => [...`x0--${one(['l', 'e', 'c', 'b', ''])}`].map(sign).join('');
+    const host = () => one([`${mark()}.example.com`, `xn--a.${mark()}`, `${mark()}1`, `${mark()}.xn--nxasmq6b`, 'web1', 'xn--a']);
+    text = one(['http', 'https', 'file', 'ws', 'git']) + one(['://', '://', ':/', ':']) + one(['', '', 'u@', `${mark()}@`]) + host()
+      + one(['/a:/x', '/a:/..', '//a', '/C|/..', `/${mark()}/a:`, '/x', '////b:', '']) + one(['', `?${mark()}`, `#${mark()}`]);
+  }
   // A text of Rust holds no half of a pair.
   return text.toWellFormed();
 }
