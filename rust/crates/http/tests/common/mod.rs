@@ -120,9 +120,6 @@ pub fn check_address(kind: &dyn Kind, module: &str) {
     answers::check(module, "default.tunnelTo", |a| {
         Ok(kind.tunnel_to(&object(&a[0]), &Env::default()).map(Value::from)?)
     });
-    answers::check(module, "default.tunnelChecksCertificate", |a| {
-        Ok(kind.tunnel_checks_certificate(&object(&a[0])).into())
-    });
 }
 
 /// Every function of the kind object that needs no address, against the recorded answers.

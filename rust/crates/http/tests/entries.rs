@@ -70,7 +70,6 @@ fn answer(kind: &dyn Kind, function: &str, a: &[Value]) -> Value {
         "openingMessage" => kind.opening_message(&target, None).into(),
         "record" => kind.record(&opened(target), &record_ctx(&none, a[1] == true)).into(),
         "tunnelTo" => kind.tunnel_to(&target, &none).unwrap_or_else(|e| e).into(),
-        "tunnelChecksCertificate" => kind.tunnel_checks_certificate(&target).into(),
         "hiddenNow" => kind.hidden_now(&opened(target)).into(),
         "valueProblem" => kind.value_problem(&target, &env(&a[1]), false).into(),
         "hiddenForms" => kind.hidden_forms(&target, &env(&a[1])).into(),

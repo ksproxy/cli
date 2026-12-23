@@ -8,8 +8,8 @@ use ksp_base::allowlist::{
 };
 use ksp_base::block::read_block;
 use ksp_base::checks::{
-    Checked, InventoryError, address_hidden, address_warnings, check_allow, check_header_fields, check_keys,
-    check_review, check_secret_variable, header_warnings, plain_http_warnings, shown_address,
+    Checked, InventoryError, address_hidden, check_allow, check_header_fields, check_keys, check_review,
+    check_secret_variable, shown_address,
 };
 use ksp_base::http::auth::{
     Auth, auth_header, auth_problem, encoded_forms, extra_headers, secret_headers_problem, trimmed_forms,
@@ -46,8 +46,6 @@ const AUTH_FORMS: [&[&str]; 4] = [
     &["scheme", "tokenEnv"],
 ];
 const MAX_SCHEME: usize = 32;
-/// What a warning for a secret in the address says is done with it.
-pub(crate) const ADDRESS_WHY: &str = "the log, session.json and the answers show it as [hidden], but the inventory file holds it as written; a secret that must stay private belongs in a variable that the auth fields name";
 pub(crate) const NOT_FOR_REVIEW: &str = "a request with a body is not sent to the reviewer, who cannot see the body";
 const MAX_AUDITED_QUERY: usize = 1024;
 /// The note on the query for the agent, shared with the kinds of the http engine.
@@ -90,11 +88,6 @@ pub(crate) fn shown(target: &Object, key: &str) -> String {
 /// The address of a target as it is shown; an address that cannot be read is not shown at all.
 pub(crate) fn address_of(target: &Object) -> String {
     shown_address(&shown(target, "baseUrl")).unwrap_or_else(|| "[hidden]".to_owned())
-}
-
-/// Whether the certificate is checked through a tunnel. For an address that cannot be read it is.
-pub(crate) fn is_https(target: &Object) -> bool {
-    js::url::parse(&shown(target, "baseUrl")).is_none_or(|url| url.protocol() == "https:")
 }
 
 /// The `auth` of a validated target or of a record; None without auth.
@@ -597,16 +590,9 @@ impl Kind for Http {
 
     fn rule_warnings(&self, target: &Object) -> Option<Vec<String>> {
         let mut warnings = http_rule_warnings(target, RequestOptions::default());
-        let address = shown(target, "baseUrl");
-        warnings.extend(plain_http_warnings(&address, "baseUrl"));
         if let Some(Auth::Header { name, .. }) = auth_of(target) {
             warnings.extend(header_name_warnings(&name, "auth.headerName"));
         }
-        warnings.extend(address_warnings(&address, "baseUrl", ADDRESS_WHY));
-        warnings.extend(header_warnings(
-            target.get("headers").and_then(Value::as_object),
-            "headers",
-        ));
         Some(warnings)
     }
 
@@ -620,10 +606,6 @@ impl Kind for Http {
 
     fn tunnel_to(&self, target: &Object, _secrets: &Env) -> Result<String, String> {
         Ok(url_address(&shown(target, "baseUrl")))
-    }
-
-    fn tunnel_checks_certificate(&self, target: &Object) -> bool {
-        is_https(target)
     }
 
     fn value_problem(&self, target: &Object, secrets: &Env, _tunnelled: bool) -> Option<String> {
