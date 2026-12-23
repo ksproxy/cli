@@ -52,7 +52,11 @@ impl Drop for Folder {
 impl Folder {
     fn new(layout: &Value) -> Folder {
         use std::os::unix::fs::{PermissionsExt, symlink};
-        let dir = std::env::temp_dir().join(format!("ksp-kinds-{}", std::process::id()));
+        // As short as the folder of the recording or shorter, so that a text that is cut keeps what "@B" stands for
+        // whole; the temporary folder of a Mac is too long for that.
+        let dir = std::fs::canonicalize("/tmp")
+            .expect("the real place of /tmp")
+            .join(format!("ksp-k{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a scratch folder");
         let real = std::fs::canonicalize(&dir).expect("its real path");

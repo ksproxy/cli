@@ -222,7 +222,35 @@ fn written(hook: &str, value: &Value) -> String {
     js::stringify(&value)
 }
 
+/// Where the values that differ are, each with what stands there; the rest is left out.
+fn differences(at: &str, node: &Value, rust: &Value, out: &mut Vec<String>) {
+    match (node, rust) {
+        (Value::Object(n), Value::Object(r)) if n.keys().eq(r.keys()) => {
+            for (key, value) in n {
+                differences(&format!("{at}.{key}"), value, &r[key], out);
+            }
+        }
+        (Value::Array(n), Value::Array(r)) if n.len() == r.len() => {
+            for (i, (value, other)) in n.iter().zip(r).enumerate() {
+                differences(&format!("{at}[{i}]"), value, other, out);
+            }
+        }
+        _ if js::stringify(node) != js::stringify(rust) => out.push(format!(
+            "  at {at}: node {} | rust {}",
+            js::stringify(node),
+            js::stringify(rust)
+        )),
+        _ => {}
+    }
+}
+
+/// The recordings were made in folders under /tmp, which a Mac has as a link: the hooks that ask for real places add
+/// them there, as Node does. Both sides get the same folders by the real name of /tmp, which holds no link.
+const RECORDED_UNDER: &str = "/tmp/ks-";
+
 fn lines(key: &str) -> impl Iterator<Item = Value> {
+    let tmp = std::fs::canonicalize("/tmp").expect("the real place of /tmp");
+    let under = format!("{}/ks-", tmp.to_str().expect("UTF-8"));
     let path = format!(
         "{}/../../answers/kinds.{key}.index.jsonl.gz",
         env!("CARGO_MANIFEST_DIR")
@@ -230,7 +258,7 @@ fn lines(key: &str) -> impl Iterator<Item = Value> {
     let file = std::fs::File::open(path).expect("the recorded answers of the kind");
     BufReader::new(flate2::read::MultiGzDecoder::new(file))
         .lines()
-        .map(|line| js::parse_lossy(&line.expect("a line")).expect("JSON"))
+        .map(move |line| js::parse_lossy(&line.expect("a line").replace(RECORDED_UNDER, &under)).expect("JSON"))
 }
 
 #[test]
@@ -268,12 +296,9 @@ fn every_hook_of_every_kind_answers_as_node() {
             if written(hook, &got) != written(hook, &node) {
                 count.2 += 1;
                 if count.2 <= 2 {
-                    wrong.push(format!(
-                        "{key} {hook} {}\n  node {}\n  rust {}",
-                        js::stringify(&line["a"]),
-                        js::stringify(&node),
-                        js::stringify(&got)
-                    ));
+                    let mut at = Vec::new();
+                    differences("", &node, &got, &mut at);
+                    wrong.push(format!("{key} {hook}\n{}", at.join("\n")));
                 }
             }
         }
@@ -292,11 +317,7 @@ fn every_hook_of_every_kind_answers_as_node() {
         wrong.is_empty(),
         "{} differ:\n{}",
         wrong.len(),
-        shown
-            .iter()
-            .map(|w| w.chars().take(900).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n")
+        shown.iter().map(|w| w.as_str()).collect::<Vec<_>>().join("\n")
     );
     // Of what `open` holds live: the record of kubernetes is held by ksp-kube `answers`, the record and the count of
     // mcp by ksp-mcpkind `kind`.
