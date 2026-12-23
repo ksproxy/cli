@@ -141,6 +141,21 @@ async fn a_running_ksproxy_keeps_running_at_sigusr1_and_has_the_hard_limit_of_fi
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    // A soft limit below the hard one, so that the raise shows also where the two are the same for the test (CI).
+    // SAFETY: getrlimit and setrlimit alone, which may be called between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            let mut limit: libc::rlimit = std::mem::zeroed();
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            limit.rlim_cur = limit.rlim_max.min(200);
+            if libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
     let mut child = command.spawn().unwrap();
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap());
@@ -163,6 +178,7 @@ async fn a_running_ksproxy_keeps_running_at_sigusr1_and_has_the_hard_limit_of_fi
         let open = limits.lines().find(|line| line.starts_with("Max open files")).unwrap();
         let numbers: Vec<&str> = open.split(' ').filter(|word| word.parse::<u64>().is_ok()).collect();
         assert_eq!(numbers.first(), numbers.last(), "{open}");
+        assert_ne!(numbers.first(), Some(&"200"), "{open}");
     }
     drop(input);
     let status = tokio::time::timeout(LIMIT, child.wait()).await.unwrap().unwrap();
