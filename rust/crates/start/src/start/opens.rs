@@ -30,6 +30,7 @@ use tokio::sync::watch;
 
 use super::finish::empty_directory;
 use super::output::{lock, now};
+use super::page::open_web_page;
 use super::state::{Facts, Record, Refusal, Run, Slot, SlotState, down_entry, entry, kept_values, name_of};
 use super::{Begin, targets_of_kind};
 use crate::askpass::{AskpassWanted, open_askpass};
@@ -41,6 +42,8 @@ use crate::owner_ports::{OwnerPorts, PortsSetup};
 use crate::routes::{
     Logins, RoutesSetup, check_route_sockets, clusters_of, open_first_servers, route_masters, routes_of,
 };
+use crate::rule_tester::{TargetOf, TestRouter, Tested};
+use crate::screen_host::Connect;
 use crate::table::StartTable;
 use crate::targets::{Selection, choose_targets, chosen_names, picker, without_variables};
 
@@ -365,6 +368,25 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
     }
     empty_directory(&socket_dir);
 
+    // The page of --view: after the arguments and the inventory are accepted, before the picker and the first question.
+    let tester = match &begin.shared_page {
+        Some(shared) => shared.as_ref().map(|shared| {
+            let send = shared.send.clone();
+            let _ = run.page.set(Arc::new(move |line: &Value| send(line.clone())));
+            shared.router.clone()
+        }),
+        None if begin.web => {
+            let router = own_page(run, &env).await;
+            // A stop during the wait ends the run as a stop at the picker does, with no question asked.
+            if run.is_stopping() {
+                run.out.say("nothing selected");
+                return Ok(1);
+            }
+            Some(router)
+        }
+        None => None,
+    };
+
     let chosen = {
         let picker = begin.picker.clone().or_else(|| {
             begin
@@ -430,6 +452,18 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
     if selection.targets.is_empty() && selection.ports.is_empty() {
         run.out.say("nothing selected");
         return Ok(1);
+    }
+
+    // This project starts: the page hears of it before its first target, and its tests go to this start.
+    run.tell_page(&json!({ "project": project }));
+    if let Some(router) = tester.filter(|_| run.page.get().is_some()) {
+        let registration = router.register(
+            project.as_deref().unwrap_or(paths::PROJECT_DEFAULT),
+            kinds.clone(),
+            env.clone(),
+            target_of(Arc::downgrade(run)),
+        );
+        let _ = run.tester.set(registration);
     }
 
     ensure_state_dir(&env, project.as_deref())?;
@@ -586,6 +620,67 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
             Ok(1)
         }
     }
+}
+
+// The page of a start of its own: its lines go to the rule tester of this run. A stop ends the wait for it.
+async fn own_page(run: &Arc<Run>, env: &Env) -> TestRouter {
+    let sent: Arc<std::sync::OnceLock<Arc<ksp_web::process::Page>>> = Arc::default();
+    let router = {
+        let sent = Arc::downgrade(&sent);
+        TestRouter::new(Arc::new(move |line: Value| {
+            if let Some(page) = sent.upgrade().and_then(|sent| sent.get().cloned()) {
+                page.send(&line);
+            }
+        }))
+    };
+    let say = {
+        let out = run.out.clone();
+        Arc::new(move |line: &str| out.say(line))
+    };
+    let stopped = {
+        let run = Arc::downgrade(run);
+        Arc::new(move || run.upgrade().is_none_or(|run| run.is_stopping()))
+    };
+    let on_line = {
+        let router = router.clone();
+        // It decides, and a regex rule can take long.
+        Arc::new(move |line: &Object| tokio::task::block_in_place(|| router.on_line(line)))
+    };
+    let on_address = {
+        let screen = run.screen.clone();
+        Arc::new(move |address: Option<&str>| {
+            if let Some(screen) = &screen {
+                screen.connect(match address {
+                    Some(address) => Connect::Web(address.to_owned()),
+                    None => Connect::WebEnded,
+                });
+            }
+        })
+    };
+    if let Some(page) = open_web_page(env, say, stopped, Some(run.stopped()), on_line, on_address).await {
+        let _ = sent.set(page.clone());
+        // The run holds the page, and with it what sends to it: its end closes the page.
+        let _ = run.page.set(Arc::new(move |line: &Value| {
+            let _held = &sent;
+            page.send(line);
+        }));
+    }
+    router
+}
+
+// The record of an open target, as a call is decided on; else the state of the slot.
+fn target_of(run: Weak<Run>) -> TargetOf {
+    Arc::new(move |kind: &str, name: &str| {
+        let run = run.upgrade()?;
+        let slots = lock(&run.slots);
+        let slot = slots.iter().find(|slot| slot.key == format!("{kind}:{name}"))?;
+        Some(match (&slot.state, &slot.record) {
+            (SlotState::Open, Some(record)) => Tested::Open(record.clone()),
+            (SlotState::Open, None) => Tested::NotOpen("open".to_owned()),
+            (SlotState::Connecting, _) => Tested::NotOpen("connecting".to_owned()),
+            (SlotState::Skipped, _) => Tested::NotOpen("skipped".to_owned()),
+        })
+    })
 }
 
 fn cluster_of(run: Weak<Run>) -> ClusterOf {
@@ -936,6 +1031,16 @@ async fn reviews_and_session(
         }
         let names: Vec<String> = lock(&run.user_names).iter().cloned().collect();
         run.tell_secrets(sources.origins(&names));
+        // The names of the store once, after the last project: start_many does that for its sessions.
+        if begin.shared_page.is_none() {
+            let remembered = facts.vault.names_if_open().map(|names| {
+                names
+                    .into_iter()
+                    .map(|one| json!({ "name": one.name, "since": one.since }))
+                    .collect::<Vec<_>>()
+            });
+            run.tell_page(&json!({ "remembered": remembered }));
+        }
     }
     // Only the secrets of the opened targets and the keys of their reviewers are kept, and for a reconnect the value
     // that a variable gave for a secret of each selected target: nothing that a command, the store or a question gave.
@@ -1206,10 +1311,7 @@ async fn session_part(
     // A start of its own opens the screen now; start_many opens it once every project is ready.
     if let Some(screen) = &run.screen {
         if !begin.several {
-            screen.connect(crate::screen_host::Connect::Local(connect_command(
-                project.as_deref(),
-                false,
-            )));
+            screen.connect(Connect::Local(connect_command(project.as_deref(), false)));
         }
         if begin.every_ready.is_none() {
             screen.open()?;
