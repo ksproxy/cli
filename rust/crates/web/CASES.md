@@ -259,3 +259,12 @@ Tests in `src/tester_route_tests.rs`.
 | POST /api/test: a body sent in pieces past the limit is cut after the answer | server step |
 | runPage: a test goes to start on standard output, and start\'s answer, {tested}, goes back to the request | page step |
 | state.testLine: the call of a line of the log, with what it says; null for anything that is not a call | the_call_of_a_line_of_the_log_for_a_line_test |
+
+## The lock of the page (no test of Node: Node has no lock)
+
+| Case | Rust |
+| --- | --- |
+| the locked process reads what the page shows, takes a connection, asks a control socket and whether a process lives; it cannot read another file, write, start a program, connect, listen or signal | the_locked_process_can_do_what_the_page_does_and_nothing_else |
+| a kernel without Landlock: the lock says why and there is no page | a_system_that_cannot_lock_says_so |
+| the heap of the page has a limit | more_heap_than_the_limit_ends_the_process |
+| folders that are missing are made before the page starts, only in folders of ksproxy | the_folders_that_are_missing_are_made_before_the_page_starts |

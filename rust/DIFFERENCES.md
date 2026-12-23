@@ -326,3 +326,12 @@ Where the Node program ends on an error that nothing caught, it prints the messa
 ## The web page and a file nested 128 levels deep
 
 The page of `start --view` reads `session.json` and the audit log with `js::parse`, so it takes a session file with 128 levels of arrays and objects, or more, as no session, and passes over such a line of the log; it shows less, never more. Node reads both. Example: a `session.json` whose `startedAt` is a list nested 200 deep: Node shows the session with no start time, Rust `stopped`.
+
+## The web page is locked into itself
+
+The process of `start --view` that answers the browser locks itself before it reads the first request: it reads the files and folders that the page shows, and nothing else, writes nothing, starts no program and connects nowhere. Node does not. From that:
+
+- On Linux without Landlock (before 5.13, or switched off) there is no page: `start` says `the page process ended` and works as usual. Node shows the page.
+- On Linux the lock holds files, not names. An `inventory.json` that is replaced by another file (an editor that saves by renaming) is no longer read by the page until the next `start`.
+- On Linux a folder of the page that does not exist is made (mode 700) when the page starts: `projects`, `session`, `logs`, `p`, `listen` and `s`.
+- A link that leads out of the folders of the page is not read. Example: `projects` as a link to a folder elsewhere works; a file in it that is a link to another place shows as not there.
