@@ -181,3 +181,7 @@ Rust follows `fetch` of Node 24.24 (undici 7), and of Node 26 where the two diff
 
 On purpose, and no difference for `send`: with a `socks://` proxy variable the `http` engines go direct, as `http` of Node does. `fetch` refuses such a request and says why, where Node speaks SOCKS with the proxy.
 
+
+## The `-v` line of an `initialize` whose answer has no body
+
+A server of the older era answers `initialize` with status 200 and its headers, then never sends a body. At the time limit Node writes `answer cut off` in the line of `start -v`, and Rust `no answer within N s`. Only that line differs.

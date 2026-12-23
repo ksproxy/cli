@@ -2006,3 +2006,17 @@ async fn an_answer_whose_connection_breaks_has_ended_early() {
     let client = connected(with).await;
     assert_eq!(call(&client, json!({})).await, Outcome::CutOff);
 }
+
+#[tokio::test]
+async fn the_cancel_of_a_call_out_of_time_is_sent_before_the_answer_also_when_the_client_closes_at_once() {
+    let (server, client) = open(json!({ "era": "legacy", "slowCallMs": 60000 })).await;
+    let from = server.requests().len();
+    assert_eq!(
+        client.call_tool("tool_1", &Map::new(), within(200)).await,
+        Outcome::TimedOut
+    );
+    client.close().await;
+    assert_eq!(server.cancels().len(), 1);
+    let sent: Vec<String> = server.requests()[from..].iter().map(|r| r.method.clone()).collect();
+    assert_eq!(sent, ["POST", "POST", "DELETE"]);
+}

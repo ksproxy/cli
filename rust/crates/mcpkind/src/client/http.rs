@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::{OnceCell, watch};
+use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 const ACCEPT: &str = "application/json, text/event-stream";
@@ -258,6 +259,9 @@ fn call_headers(
     Ok(out)
 }
 
+/// The most that the answer of a call that was given up waits for its cancel to be sent.
+const CANCEL_GRACE: Duration = Duration::from_millis(500);
+
 /// The wait that the closing of the session ends.
 async fn closed(mut closing: watch::Receiver<bool>) {
     closing.wait_for(|closing| *closing).await.ok();
@@ -293,7 +297,8 @@ struct Left<'a> {
 impl Drop for Left<'_> {
     fn drop(&mut self) {
         if let Some(entry) = self.entry {
-            self.session.leave(entry, &Outcome::TimedOut, false, self.call);
+            // The task sends on its own: a drop waits for nothing.
+            drop(self.session.leave(entry, &Outcome::TimedOut, false, self.call));
         }
     }
 }
@@ -547,11 +552,11 @@ impl Session {
         }
     }
 
-    fn cancel(self: &Arc<Self>, id: u64) {
+    fn cancel(self: &Arc<Self>, id: u64) -> JoinHandle<()> {
         let params = json!({ "requestId": id, "reason": CANCEL_REASON });
         let cancel = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": params });
         let session = self.clone();
-        tokio::spawn(async move { session.note(&cancel, Some(NOTE_LIMIT)).await });
+        tokio::spawn(async move { session.note(&cancel, Some(NOTE_LIMIT)).await })
     }
 
     /// A request from the server inside a stream gets its answer, at most `MAX_ANSWERS` on their way at once.
@@ -820,20 +825,30 @@ impl Session {
             }
         };
         left.entry = None;
-        self.leave(&entry, &outcome, by_timeout, options.call);
+        if let Some(cancel) = self.leave(&entry, &outcome, by_timeout, options.call) {
+            // Sent before the answer is given, as Node sends it: a close that follows at once would end it. A server that
+            // does not answer it holds the answer no longer than this.
+            tokio::time::timeout(CANCEL_GRACE, cancel).await.ok();
+        }
         outcome
     }
 
-    /// The end of a wait that got no answer that counts.
-    fn leave(self: &Arc<Self>, entry: &Entry, outcome: &Outcome, by_timeout: bool, call: bool) {
+    /// The end of a wait that got no answer that counts: its line, and the cancel of a call, given back as the task
+    /// that sends it.
+    fn leave(
+        self: &Arc<Self>,
+        entry: &Entry,
+        outcome: &Outcome,
+        by_timeout: bool,
+        call: bool,
+    ) -> Option<JoinHandle<()>> {
         let record = lock(&entry.record).take();
         self.report(record, outcome, by_timeout);
         // The answer will not be read: a call of the older era is cancelled, as closing its stream does not cancel it.
         let older = lock(&self.state).era != MODERN_VERSION;
         // A drop can come as the runtime ends: then nothing is sent.
-        if call && older && !*self.closing.borrow() && tokio::runtime::Handle::try_current().is_ok() {
-            self.cancel(entry.id);
-        }
+        let told = call && older && !*self.closing.borrow() && tokio::runtime::Handle::try_current().is_ok();
+        told.then(|| self.cancel(entry.id))
     }
 
     /// The version that initialize answered.

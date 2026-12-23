@@ -9,7 +9,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::time::{Duration, SystemTime};
 use tokio::time::Instant;
 
-use super::LOCK_NOT_TAKEN;
+use super::{LOCK_NOT_TAKEN, RENEWAL_FAILED};
 
 const POLL: Duration = Duration::from_millis(100);
 /// The most of a lock file that is read: its pid and time take about 40 bytes.
@@ -70,10 +70,16 @@ fn is_stale(held: &Seen, stale: Duration) -> bool {
 }
 
 /// Removes a stale lock when it is still the one that was seen. A risk is left, as in Node: another process may take
-/// over the same stale lock between this read and the removal, so that two renewals may overlap once.
-fn remove_same(path: &str, seen: &Seen) {
-    if read_lock(path).is_some_and(|again| again == *seen) {
-        std::fs::remove_file(path).ok();
+/// over the same stale lock between this read and the removal, so that two renewals may overlap once. True when the
+/// lock that was seen is gone; false when another is there now, or none can be read; an error when it cannot be
+/// removed.
+fn remove_same(path: &str, seen: &Seen) -> std::io::Result<bool> {
+    if read_lock(path).is_none_or(|again| again != *seen) {
+        return Ok(false);
+    }
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(true),
     }
 }
 
@@ -134,9 +140,12 @@ where
             Err(_) => {}
         }
         if let Some(held) = read_lock(path).filter(|held| is_stale(held, options.stale)) {
-            remove_same(path, &held);
-            tokio::task::yield_now().await;
-            continue;
+            // A lock that cannot be removed ends the wait, as the error that Node throws does.
+            let removed = remove_same(path, &held).map_err(|_| refused(RENEWAL_FAILED, false))?;
+            if removed {
+                tokio::task::yield_now().await;
+                continue;
+            }
         }
         let left = options.wait.saturating_sub(started.elapsed());
         if left.is_zero() {
@@ -168,12 +177,12 @@ mod tests {
         let seen = read_lock(&path).unwrap();
         assert!(is_stale(&seen, Duration::from_secs(120)));
         std::fs::write(&path, "1 the lock of another process\n").unwrap();
-        remove_same(&path, &seen);
+        assert!(!remove_same(&path, &seen).unwrap());
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "1 the lock of another process\n"
         );
-        remove_same(&path, &read_lock(&path).unwrap());
+        assert!(remove_same(&path, &read_lock(&path).unwrap()).unwrap());
         assert!(!std::path::Path::new(&path).exists());
     }
 
@@ -193,5 +202,44 @@ mod tests {
         ] {
             assert_eq!(pid_of(text), None, "{text:?}");
         }
+    }
+
+    /// The path of a stale lock that cannot be removed: in a folder that nobody may write; for root, which may write
+    /// there all the same, a file of Linux that no one can remove.
+    fn kept_lock() -> (String, Option<std::path::PathBuf>) {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: getuid only reads the user id of this process.
+        if unsafe { libc::getuid() } == 0 {
+            return ("/proc/sys/kernel/ostype".to_owned(), None);
+        }
+        let folder = std::env::temp_dir().join(format!("ksp-lock-kept-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("item.lock").to_string_lossy().into_owned();
+        std::fs::write(&path, "2147483646 then\n").unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        (path, Some(folder))
+    }
+
+    #[tokio::test]
+    async fn a_stale_lock_that_cannot_be_removed_fails_the_work_and_never_spins() {
+        use std::os::unix::fs::PermissionsExt;
+        let (path, folder) = kept_lock();
+        let options = LockOptions {
+            wait: Duration::from_secs(1),
+            stale: Duration::ZERO,
+            stop: None,
+        };
+        let done = tokio::time::timeout(
+            Duration::from_secs(5),
+            with_login_lock(&path, &options, |_| async { panic!("the work ran") }),
+        )
+        .await;
+        if let Some(folder) = folder {
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+        let failed: Result<(), LockFailed> = done.expect("the lock is waited for without end");
+        let failed = failed.expect_err("not taken");
+        assert_eq!((failed.error, failed.gone), ("the renewal failed", false));
     }
 }
