@@ -1,5 +1,7 @@
 //! The one place that makes a TLS connection, so that the package for it is named nowhere else.
 
+pub mod name;
+
 use crate::traits::Duplex;
 use std::io;
 

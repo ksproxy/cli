@@ -195,3 +195,15 @@ The cases through the redis and SQL kinds belong to those parts. `withTarget`: `
 | http-named | a rule that names what is refused; the body reason; the rule that matched | `a_rule_that_names_what_is_refused_passes_it_and_the_refusal_says_what_keeps_a_request_out` |
 | http-named | the trace of a refusal of a check | `a_marked_decision_keeps_the_marks_of_the_check_that_refused` |
 | http-named | the cases of elasticsearch and rabbitmq | belong to their part |
+
+## http::tls
+
+`tls::name` is the check of the server's name that Node makes (`checkServerIdentity`), for use beside that of the TLS library. Test: `http::tls::name::tests`, with 4,000 random cases from Node (tests/data/make-tls-name-cases.mjs).
+
+Open: a host with an `xn--` label that is no valid punycode is taken where Node refuses it (373 of 1,000,000 random cases); the package `url` closes it, before `connect` uses the check.
+
+## http::send
+
+Test: `http::send::tests`: the request on the wire (from test/http-transport.test.js), the forms of a reply, the limits, the time and the stop, a tunnel, and `buildUrl` and `urlAddress` as recorded.
+
+Open: proxies (a request that Node would send through one is not sent), TLS (every https request fails), br and zstd bodies, `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).

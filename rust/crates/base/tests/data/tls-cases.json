@@ -1,0 +1,532 @@
+{
+ "certificates": {
+  "address": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBizCCATGgAwIBAgIBGjAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFowHDEaMBgG\nA1UEAwwRYWRkcmVzcyBmb3IgdGVzdHMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNC\nAARMWUrivKbE03zRNCwN1yzNCLJyr7R3PZyM8qx5WMQh7bda8OI6tHXSOBWDiRL5\nIBZ3phnLHhkUDF50lsGEQZmIo2UwYzAdBgNVHQ4EFgQUDJWsPO/JarbN8RRbDs1W\n5uV48jkwIQYDVR0RBBowGIcEfwAAAYcQAAAAAAAAAAAAAAAAAAAAATAfBgNVHSME\nGDAWgBSm+N+85GFxfouJVtAj06WDsoh6LDAKBggqhkjOPQQDAgNIADBFAiEAmhHg\nvkkTZeeOp4q/GcQLSNlwy2QdBcsXUBrCGmoWUvcCIG2zijQjwceQYYKZ0Vt0bwRC\nQKMkHpWMMRWPuaAgVnMx\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgBxNad5zim35ijB1J\nJ6EPYcAYHMmOLrfD5c9d8GGUBX+hRANCAARMWUrivKbE03zRNCwN1yzNCLJyr7R3\nPZyM8qx5WMQh7bda8OI6tHXSOBWDiRL5IBZ3phnLHhkUDF50lsGEQZmI\n-----END PRIVATE KEY-----\n"
+  },
+  "ca-as-leaf": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBljCCATygAwIBAgIBIjAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFowHzEdMBsG\nA1UEAwwUY2EtYXMtbGVhZiBmb3IgdGVzdHMwWTATBgcqhkjOPQIBBggqhkjOPQMB\nBwNCAASP6Jk+cz2myDtOfJ3A5SSHweJn4xDv1ziJ7ph6HXjdSCJ56tHf3V52Ckbf\n82W+q1eH7ZzK3iqEwK0ClooUjSyRo20wazAdBgNVHQ4EFgQUhfLWhj2uHIeusyyS\n3x++wvN5WYkwDAYDVR0TBAUwAwEB/zAbBgNVHREEFDASghB3ZWIxLmV4YW1wbGUu\nY29tMB8GA1UdIwQYMBaAFKb437zkYXF+i4lW0CPTpYOyiHosMAoGCCqGSM49BAMC\nA0gAMEUCIQDY8uEleF6REcbMLosKSmhqWxs+dsgXN5N4pgJV1o70agIgAt8aO3O2\nwPrVYh7YI7UR5Acy01ywqaUyVOAr+3VAqkM=\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgfLFwa97/VqdnD/2v\nMpFPjWQuy6KdP/Aq0X1HYE/rdzuhRANCAASP6Jk+cz2myDtOfJ3A5SSHweJn4xDv\n1ziJ7ph6HXjdSCJ56tHf3V52Ckbf82W+q1eH7ZzK3iqEwK0ClooUjSyR\n-----END PRIVATE KEY-----\n"
+  },
+  "cn-only": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBczCCARigAwIBAgIBGzAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFowGzEZMBcG\nA1UEAwwQd2ViMS5leGFtcGxlLmNvbTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBIGUDYcg4avMkW55IasRh+qQqoCEiKmmP1IUlxnYRQPjozQWXZFh1zNSJuN7/efA\ne3NpH+DlY7KJ0XtQxiZ6a26jTTBLMB0GA1UdDgQWBBRKRqT7GU3FgiuM+8YKvwZt\nYIe9MDAJBgNVHRMEAjAAMB8GA1UdIwQYMBaAFKb437zkYXF+i4lW0CPTpYOyiHos\nMAoGCCqGSM49BAMCA0kAMEYCIQCVO6GGsFTlTvJkrCH68SXsmc4rhET56SDMmTnS\nqbYZ1wIhAOtH6XBOrpRcLL9gQXUHcrRS7dHMqXTtgaaFbfIeF+as\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXeHnHx5nB9kdkNBt\neqpC4f0AXmOWHhMLTv9Cj1Du/VyhRANCAASBlA2HIOGrzJFueSGrEYfqkKqAhIip\npj9SFJcZ2EUD46M0Fl2RYdczUibje/3nwHtzaR/g5WOyidF7UMYmemtu\n-----END PRIVATE KEY-----\n"
+  },
+  "direct": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBpTCCAUqgAwIBAgIBBTAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFowGzEZMBcG\nA1UEAwwQZGlyZWN0IGZvciB0ZXN0czBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBLIw5u6DQ0jqiY+HmIuFJspmBvAPdQhPG+DT4pt434EkyUVVfPDesEMoHG1y14pc\nqks65+pGcD0YTSSReRILfT6jfzB9MB0GA1UdDgQWBBSLxHFX9V7Fj+aQK09aOjA+\nRwqRyzAJBgNVHRMEAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMBsGA1UdEQQUMBKC\nEHdlYjEuZXhhbXBsZS5jb20wHwYDVR0jBBgwFoAUpvjfvORhcX6LiVbQI9Olg7KI\neiwwCgYIKoZIzj0EAwIDSQAwRgIhAIiKvvAWnsMa0WpByAQAgjg1dRoiGfX5rXYc\nz3i4jsdkAiEA/lxR+XTlw8+5Fy9+3Zy952WE6Xke/7ox+dOwlFz0pTc=\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg9oL3v3DsP+VuEaTH\n9ch+7KeO55jrxE1N8rxH+pEGi1qhRANCAASyMObug0NI6omPh5iLhSbKZgbwD3UI\nTxvg0+KbeN+BJMlFVXzw3rBDKBxtcteKXKpLOufqRnA9GE0kkXkSC30+\n-----END PRIVATE KEY-----\n"
+  },
+  "direct-short": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVagAwIBAgIBFDAKBggqhkjOPQQDAjAfMR0wGwYDVQQDDBRyb290LXNo\nb3J0IGZvciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFow\nITEfMB0GA1UEAwwWZGlyZWN0LXNob3J0IGZvciB0ZXN0czBZMBMGByqGSM49AgEG\nCCqGSM49AwEHA0IABBMv5FukUA5vVqNiIyKDhUaswdqcNn2BFsHEX4R7aIMvjKrF\nYSOtbxu4WSVkU88E23d0Xjv0W2ZDCRwGSPu2uMajfzB9MB0GA1UdDgQWBBT9c07T\nKJOkQ227qOrCupHbXPp01jAJBgNVHRMEAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMB\nMBsGA1UdEQQUMBKCEHdlYjEuZXhhbXBsZS5jb20wHwYDVR0jBBgwFoAUWqYpEk6e\n4YVQR2RE/V+pEOO6l6AwCgYIKoZIzj0EAwIDSAAwRQIhANRMixqJVpNeR5VWxgWw\nEAQ9my3DC5foFpP2exvrbhYnAiBekquB9fqeN+dDxr4V6zCJBIgr1RgNfUcnouVy\n9xF0lw==\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgZ04YoxhPXImRg8DX\nnhruHReH3Zy7rpqom30Osl/ZvE2hRANCAAQTL+RbpFAOb1ajYiMig4VGrMHanDZ9\ngRbBxF+Ee2iDL4yqxWEjrW8buFklZFPPBNt3dF479FtmQwkcBkj7trjG\n-----END PRIVATE KEY-----\n"
+  },
+  "for-clients": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBnTCCAUSgAwIBAgIBGTAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFowIDEeMBwG\nA1UEAwwVZm9yLWNsaWVudHMgZm9yIHRlc3RzMFkwEwYHKoZIzj0CAQYIKoZIzj0D\nAQcDQgAEdBPGrSqcWTm+fOt7se14YCPjAuNV8Mw+2cSpZnap2pLPNXAJNv0OwtBA\n/fclGukQNSv+iP7mB76HNMJqueaYyaN0MHIwHQYDVR0OBBYEFAvZYX/HFA8158M7\nyUxnFY/wLeokMBMGA1UdJQQMMAoGCCsGAQUFBwMCMBsGA1UdEQQUMBKCEHdlYjEu\nZXhhbXBsZS5jb20wHwYDVR0jBBgwFoAUpvjfvORhcX6LiVbQI9Olg7KIeiwwCgYI\nKoZIzj0EAwIDRwAwRAIgbOrkY3KkheY62EAbZMCZe57/pNUyHRZHMqBlGWZIyHQC\nIAmzcSJTkP5CjUQ74Ze2tF0rp2P+kNqIEJSfEJ2RsQCk\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQggKk8niJGMdoVhQ24\nl109Mc5LxAt1porhjEdjOrgTZKihRANCAAR0E8atKpxZOb5863ux7XhgI+MC41Xw\nzD7ZxKlmdqnaks81cAk2/Q7C0ED99yUa6RA1K/6I/uYHvoc0wmq55pjJ\n-----END PRIVATE KEY-----\n"
+  },
+  "later": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBpDCCAUugAwIBAgIBCjAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAiGA8yMTEwMDEwMTAwMDAwMFoYDzIxMjAwMTAxMDAwMDAwWjAaMRgw\nFgYDVQQDDA9sYXRlciBmb3IgdGVzdHMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNC\nAAT01dNwfpLNEOXhtq2IF2ebegirzcftOuDBK2wfdE1mUzWmKl2Oj/I/lHNFn1jQ\ndnNdmaqyugggfceIXPED95jko38wfTAdBgNVHQ4EFgQUOfDUgqXWZLT8XMJZ05YO\nL0Z5OzgwCQYDVR0TBAIwADATBgNVHSUEDDAKBggrBgEFBQcDATAbBgNVHREEFDAS\nghB3ZWIxLmV4YW1wbGUuY29tMB8GA1UdIwQYMBaAFKb437zkYXF+i4lW0CPTpYOy\niHosMAoGCCqGSM49BAMCA0cAMEQCICd7mPvBE/0nSJMWx6JApwC3oO4L+L9etd8f\njHbElAlpAiA87FiHU7C9wnPghHRa9GUGXncc48PH9oU6FEvFrTU0+A==\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgzlpJSZkvooqejupZ\nxH6pNBGYR/Du4jWWryhGcgl8sS6hRANCAAT01dNwfpLNEOXhtq2IF2ebegirzcft\nOuDBK2wfdE1mUzWmKl2Oj/I/lHNFn1jQdnNdmaqyugggfceIXPED95jk\n-----END PRIVATE KEY-----\n"
+  },
+  "leaf": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBpTCCAUqgAwIBAgIBBDAKBggqhkjOPQQDAjAbMRkwFwYDVQQDDBBtaWRkbGUg\nZm9yIHRlc3RzMCAXDTIwMDEwMTAwMDAwMFoYDzIxMjAwMTAxMDAwMDAwWjAZMRcw\nFQYDVQQDDA5sZWFmIGZvciB0ZXN0czBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBM+eupuSMAABfD7HePvNZRyx8gUtVDi2BLmA6b+myf/YjeEygBV+t29ZAfOguJkK\n+EvDQoxQOMJYoL7YbpQKmySjfzB9MB0GA1UdDgQWBBTgBisAD5X5PLV8hF04jPKa\nyXiHGzAJBgNVHRMEAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMBsGA1UdEQQUMBKC\nEHdlYjEuZXhhbXBsZS5jb20wHwYDVR0jBBgwFoAUJr2dy0xEAxCNyJHerS2BW3UI\noLgwCgYIKoZIzj0EAwIDSQAwRgIhALv5/mCn8D0egT43bkAgZKqdMPIolfZ9F6q9\nhdNl1Ao/AiEA3ASwfzSJhJSGcJo/WHbB2FJkM+xkBQ+DS1tpE6VYB2w=\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgFBvwOIcaCRshUfgc\nSVdIxGA/jOUzOOujxoeKC6pzC0GhRANCAATPnrqbkjAAAXw+x3j7zWUcsfIFLVQ4\ntgS5gOm/psn/2I3hMoAVfrdvWQHzoLiZCvhLw0KMUDjCWKC+2G6UCpsk\n-----END PRIVATE KEY-----\n"
+  },
+  "leaf-short": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBrzCCAVagAwIBAgIBEzAKBggqhkjOPQQDAjAhMR8wHQYDVQQDDBZtaWRkbGUt\nc2hvcnQgZm9yIHRlc3RzMCAXDTIwMDEwMTAwMDAwMFoYDzIxMjAwMTAxMDAwMDAw\nWjAfMR0wGwYDVQQDDBRsZWFmLXNob3J0IGZvciB0ZXN0czBZMBMGByqGSM49AgEG\nCCqGSM49AwEHA0IABNUpepzMoXyNjvKFJDabiSc32gFg/BiGmlL8n6gQpaTEPjHO\nfeS/7IyNUYgX36D+VMNkmTOIrH2AhbNaaEhxXJejfzB9MB0GA1UdDgQWBBQ6HI0N\nt0nKreqp3SMkylUuH4An5jAJBgNVHRMEAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMB\nMBsGA1UdEQQUMBKCEHdlYjEuZXhhbXBsZS5jb20wHwYDVR0jBBgwFoAUvVaZUqUv\nDi5k+zTc0xC4mV5R8ckwCgYIKoZIzj0EAwIDRwAwRAIgeP295Ql0Go25g4xtoiH5\nO/uMaRUOTcg4MMQ2zCT0XWwCIA3ybq+ZmXWNu9yMm5miUb79UJut3cFy1y3qWnde\nI3Ai\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgge5DKyRVxFQfH94G\ncpJPfYcp9tlwoi/TjrxAyoQtFkOhRANCAATVKXqczKF8jY7yhSQ2m4knN9oBYPwY\nhppS/J+oEKWkxD4xzn3kv+yMjVGIF9+g/lTDZJkziKx9gIWzWmhIcVyX\n-----END PRIVATE KEY-----\n"
+  },
+  "middle": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBiTCCAS6gAwIBAgIBAzAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFowGzEZMBcG\nA1UEAwwQbWlkZGxlIGZvciB0ZXN0czBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBNcIS/cDBvTfWlZMXzFeJXhn2A/28k6RHLrlrIMylp9fnwy5Qbn/cf0i+hJn9dYW\nNeoG3tGAy8ETFrv0pWZI0LqjYzBhMB0GA1UdDgQWBBQmvZ3LTEQDEI3Ikd6tLYFb\ndQiguDAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAfBgNVHSMEGDAW\ngBSm+N+85GFxfouJVtAj06WDsoh6LDAKBggqhkjOPQQDAgNJADBGAiEA2tZdbK/x\nOAX5lDfwZmwE2snYHLUZMIiCEch/fRaRtMACIQClWh1xQ/KeVPCVBq+TlNwCKI+Z\nWCy9ry+i7WVIOajp7w==\n-----END CERTIFICATE-----\n"
+  },
+  "middle-short": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBlDCCATqgAwIBAgIBEjAKBggqhkjOPQQDAjAfMR0wGwYDVQQDDBRyb290LXNo\nb3J0IGZvciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFow\nITEfMB0GA1UEAwwWbWlkZGxlLXNob3J0IGZvciB0ZXN0czBZMBMGByqGSM49AgEG\nCCqGSM49AwEHA0IABCggSI0dRQhF4nL/4yFNtlhCV1g4dPBc86Wj5WMkUSChDB2w\nHZ8xj2V/4qtumbDPncwH46D8pNHzR7PENnjvulWjYzBhMB0GA1UdDgQWBBS9VplS\npS8OLmT7NNzTELiZXlHxyTAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIB\nBjAfBgNVHSMEGDAWgBRapikSTp7hhVBHZET9X6kQ47qXoDAKBggqhkjOPQQDAgNI\nADBFAiBMLztjDsCqIYMBslNWwnvmP4kSsPRBB3rVVxloY1A95wIhANyEO5VA2mPK\nzxcBj9rcKlvcPc2mE5JlOrp2VEmQ7Vg9\n-----END CERTIFICATE-----\n"
+  },
+  "outside-bound": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVegAwIBAgIBIDAKBggqhkjOPQQDAjAfMR0wGwYDVQQDDBRyb290LWJv\ndW5kIGZvciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFow\nIjEgMB4GA1UEAwwXb3V0c2lkZS1ib3VuZCBmb3IgdGVzdHMwWTATBgcqhkjOPQIB\nBggqhkjOPQMBBwNCAASIR5K3HzvaNigBi/onAXlNaB2+jYpXJr7owUxVSTIneuM+\noT8man1SyAldKaNsD952xkgGj5zi/AUWh3KkvQ+oo38wfTAdBgNVHQ4EFgQUmNdp\n2Miwxu6Ck41iR8nnJszA0RMwCQYDVR0TBAIwADATBgNVHSUEDDAKBggrBgEFBQcD\nATAbBgNVHREEFDASghB3ZWIxLmV4YW1wbGUuY29tMB8GA1UdIwQYMBaAFN2QEeFM\nqCLAxPqjppuriI133QGfMAoGCCqGSM49BAMCA0cAMEQCIAgUpEiRiBIYoAZAICzD\nVHeAUeYxPD6lMc/1kDNdM88KAiAZaFfjTMDWXFw6P+Z3a8iShRw6cgnJ3n0Mn+21\nCkPsKQ==\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg8JPE5AzskYGIm2pU\n7Ez/sIu1yASphnZBYwfamiGA4nuhRANCAASIR5K3HzvaNigBi/onAXlNaB2+jYpX\nJr7owUxVSTIneuM+oT8man1SyAldKaNsD952xkgGj5zi/AUWh3KkvQ+o\n-----END PRIVATE KEY-----\n"
+  },
+  "own-ca": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBczCCARmgAwIBAgIBBjAKBggqhkjOPQQDAjAbMRkwFwYDVQQDDBBvd24tY2Eg\nZm9yIHRlc3RzMCAXDTIwMDEwMTAwMDAwMFoYDzIxMjAwMTAxMDAwMDAwWjAbMRkw\nFwYDVQQDDBBvd24tY2EgZm9yIHRlc3RzMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcD\nQgAEzVEkNlao+QDuKka/VV7Fzg3XqoU1agBrkdqL9m4a/0GkCL0WTZMip/Jwmp8l\nzANgvniS/DtDeAJqScFz0fC1PKNMMEowHQYDVR0OBBYEFDKBXKUZNEBQZTbd4a5B\n5Ydek9sWMAwGA1UdEwQFMAMBAf8wGwYDVR0RBBQwEoIQd2ViMS5leGFtcGxlLmNv\nbTAKBggqhkjOPQQDAgNIADBFAiBQcz1qp66RaJZPSS9PbgvT3OZAneVBUVCM+Fmt\nF93nqgIhAK+u1kycK9v177goWZR66MXcm93sXs61Kv168+cAE9V+\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgZCRxFUzdfoTgOES6\nJep/oQbtjXpi3cbpltslMrh6mPehRANCAATNUSQ2Vqj5AO4qRr9VXsXODdeqhTVq\nAGuR2ov2bhr/QaQIvRZNkyKn8nCanyXMA2C+eJL8O0N4AmpJwXPR8LU8\n-----END PRIVATE KEY-----\n"
+  },
+  "own-ca-past": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBejCCASGgAwIBAgIBCDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDDBVvd24tY2Et\ncGFzdCBmb3IgdGVzdHMwHhcNMjAwMTAxMDAwMDAwWhcNMjEwMTAxMDAwMDAwWjAg\nMR4wHAYDVQQDDBVvd24tY2EtcGFzdCBmb3IgdGVzdHMwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAAQP05Z/BqsrO5Gg10lroEyOaQFCjTsg7MfIFfb9JLJ0zkLlbRCF\no8MG0RKnnA4lUAhdOm2KUaX+yuZrDehfSKQAo0wwSjAdBgNVHQ4EFgQUfBu3yQac\nfSJWF6mR6E3vi/AI4RcwDAYDVR0TBAUwAwEB/zAbBgNVHREEFDASghB3ZWIxLmV4\nYW1wbGUuY29tMAoGCCqGSM49BAMCA0cAMEQCIFBj5uo/W21VEjdLoBdhnkMUfWd7\nWa/mq2iN4wtJroGkAiBNiyUMl81xQuIoV18fQ4v2Hs9ORKpu1Hsv1ldUGPLFug==\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgBYaP+3TrsBvAQYL7\nBEowSS4jtvwHlx6fVxozqAhdvt+hRANCAAQP05Z/BqsrO5Gg10lroEyOaQFCjTsg\n7MfIFfb9JLJ0zkLlbRCFo8MG0RKnnA4lUAhdOm2KUaX+yuZrDehfSKQA\n-----END PRIVATE KEY-----\n"
+  },
+  "own-leaf": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBiTCCAS+gAwIBAgIBBzAKBggqhkjOPQQDAjAdMRswGQYDVQQDDBJvd24tbGVh\nZiBmb3IgdGVzdHMwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMB0x\nGzAZBgNVBAMMEm93bi1sZWFmIGZvciB0ZXN0czBZMBMGByqGSM49AgEGCCqGSM49\nAwEHA0IABCZhy5OXCEMBySACm+Kb1sS5vV00sf+e1ayriqTuoX4RaiBV4hxTxfhn\n2RCspg2Oa9y09iqrFmBeIq2te7m7oU2jXjBcMB0GA1UdDgQWBBTXtT29LwyqHEYZ\nAd1nIz6G49BcwDAJBgNVHRMEAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMBsGA1Ud\nEQQUMBKCEHdlYjEuZXhhbXBsZS5jb20wCgYIKoZIzj0EAwIDSAAwRQIhAN1LI11i\n8YRfxbOZf6ns1cAwPpOJKOP+7rCk8/t2p1brAiAtYUQMEy0t+cc2Xt+bEceHBIs3\nv+ssy+Wg+4ubJ06FTQ==\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgQOrtJQMxOWWUCHJs\n9G4yPuSVs4ZFFce9JvjmApNm2dShRANCAAQmYcuTlwhDAckgApvim9bEub1dNLH/\nntWsq4qk7qF+EWogVeIcU8X4Z9kQrKYNjmvctPYqqxZgXiKtrXu5u6FN\n-----END PRIVATE KEY-----\n"
+  },
+  "part-star": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBhjCCASugAwIBAgIBHjAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFowHjEcMBoG\nA1UEAwwTcGFydC1zdGFyIGZvciB0ZXN0czBZMBMGByqGSM49AgEGCCqGSM49AwEH\nA0IABESpl9K7y0A30O7nCX7p4dlB+LabhrHx2/mDxt8kuVCU0h2THED9bGtjlpAk\n3SbclSFA2wm3ORPOGFgEfr/zTf2jXTBbMB0GA1UdDgQWBBSHnJzJguEc7D2621nI\nAfFrE9dyJzAZBgNVHREEEjAQgg53Ki5leGFtcGxlLmNvbTAfBgNVHSMEGDAWgBSm\n+N+85GFxfouJVtAj06WDsoh6LDAKBggqhkjOPQQDAgNJADBGAiEAx3sNNo1laU/6\nZaR9iu11oJqlqELXoJlIdQgs/hWwmQYCIQDTHWpqqb8XRsvvDJPRo6s6jY/SF9SD\nmQC2Q+NpGSQq5Q==\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQga2VSNmXGTelrn3gg\nmhdkeJ1qpogPP1DH57qAcIMA6I2hRANCAAREqZfSu8tAN9Du5wl+6eHZQfi2m4ax\n8dv5g8bfJLlQlNIdkxxA/WxrY5aQJN0m3JUhQNsJtzkTzhhYBH6/8039\n-----END PRIVATE KEY-----\n"
+  },
+  "past": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBoDCCAUagAwIBAgIBCTAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAeFw0yMDAxMDEwMDAwMDBaFw0yMTAxMDEwMDAwMDBaMBkxFzAVBgNV\nBAMMDnBhc3QgZm9yIHRlc3RzMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEBFXd\naMAKAyLs5Vtfmbs9pU00Pozd7xdF0EvtxZp2E5lQqyvLFYRKHPr9D1fQemhMGHM0\ncqSXvh702g1776IhH6N/MH0wHQYDVR0OBBYEFEuN4FUZ699ZXqXNvdbjjvqR8Dt1\nMAkGA1UdEwQCMAAwEwYDVR0lBAwwCgYIKwYBBQUHAwEwGwYDVR0RBBQwEoIQd2Vi\nMS5leGFtcGxlLmNvbTAfBgNVHSMEGDAWgBSm+N+85GFxfouJVtAj06WDsoh6LDAK\nBggqhkjOPQQDAgNIADBFAiAEQ3cLumkmTsyg1XBP68AIWF8NAfW33ZEbuV1qMC67\nVgIhAJjTHTW29f0zTyJQQUUBwkLDf4iVrXT7ZtvQHkHzdYDW\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgMs0bOkpiQGexFacc\n4g49LEsJP+TJFkNDoyZcSnzgUQShRANCAAQEVd1owAoDIuzlW1+Zuz2lTTQ+jN3v\nF0XQS+3FmnYTmVCrK8sVhEoc+v0PV9B6aEwYczRypJe+HvTaDXvvoiEf\n-----END PRIVATE KEY-----\n"
+  },
+  "root": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBZTCCAQugAwIBAgIBAjAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFowGTEXMBUG\nA1UEAwwOcm9vdCBmb3IgdGVzdHMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT9\nrIB4dZaw6xsepueHS4zNI1iAuErG+IpyH/NSZDwNMraOZpSH/GVuSzOYamzHprQO\neyJJoFrH6lu+1tYIjTujo0IwQDAdBgNVHQ4EFgQUpvjfvORhcX6LiVbQI9Olg7KI\neiwwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZIzj0EAwID\nSAAwRQIgMFUse5v6Dukk7w5ANyfluNsr0fQOfrlQZ+7UTAsATdECIQDziHTbg6MQ\nmxScwp0m4msVB26w8C44Fs29YL6zGwwa7A==\n-----END CERTIFICATE-----\n"
+  },
+  "root-bound": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBkDCCATagAwIBAgIBHzAKBggqhkjOPQQDAjAfMR0wGwYDVQQDDBRyb290LWJv\ndW5kIGZvciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFow\nHzEdMBsGA1UEAwwUcm9vdC1ib3VuZCBmb3IgdGVzdHMwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAAR1dgMJ1t4NEzaVn8YzP2EuLrJl7WIgq0F7/mcOy3xILsw7C1J/\nC8Qq8MwpqBUHsxSDQpjywGvaKfiAgXuQl7uDo2EwXzAdBgNVHQ4EFgQU3ZAR4Uyo\nIsDE+qOmm6uIjXfdAZ8wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYw\nHQYDVR0eAQH/BBMwEaAPMA2CC2V4YW1wbGUub3JnMAoGCCqGSM49BAMCA0gAMEUC\nIQDr8mFTrNrXw/LPK0CMhVqyWK/GHRfjeoyY15z625JOhQIgA+9Kk79ty/K+rEf/\nt5e9MWBYKNDLwf+ybqhBpebHNkY=\n-----END CERTIFICATE-----\n"
+  },
+  "root-client": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBiDCCAS6gAwIBAgIBFzAKBggqhkjOPQQDAjAgMR4wHAYDVQQDDBVyb290LWNs\naWVudCBmb3IgdGVzdHMwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBa\nMCAxHjAcBgNVBAMMFXJvb3QtY2xpZW50IGZvciB0ZXN0czBZMBMGByqGSM49AgEG\nCCqGSM49AwEHA0IABCW9nOOIz6JfZ5nAn+/Mi7kFOuaX+KscngZiHP0fTb8uYoZD\ndk/IaOEpXBJoyFbmh6qi8Zc2FsuIncc1DnDC4kijVzBVMB0GA1UdDgQWBBSuNNjb\n2nYb3wrYWNNIoER9cRbjdDAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIB\nBjATBgNVHSUEDDAKBggrBgEFBQcDAjAKBggqhkjOPQQDAgNIADBFAiAmAVg9nppU\nBbPer78AJYmfPTz/9X8d/OmBtPOdEiudFAIhAKlCsB5oDLK7ENyM3zwiM4kLocyv\nf85F9MZU2ELTqaUx\n-----END CERTIFICATE-----\n"
+  },
+  "root-no-ca": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBXjCCAQOgAwIBAgIBDTAKBggqhkjOPQQDAjAfMR0wGwYDVQQDDBRyb290LW5v\nLWNhIGZvciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFow\nHzEdMBsGA1UEAwwUcm9vdC1uby1jYSBmb3IgdGVzdHMwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAATSsjFL6uYlBh3rRG3/9y0AJaYXb7EUPQ2uQC5e3CkrMnPACaBz\nvmiUsQaY7Ggn+wawm6OBHEMyf5+ZxDwk0r5qoy4wLDAdBgNVHQ4EFgQUUbfUBJQE\naw/YDPnaBQgBqNirFrgwCwYDVR0PBAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCK\nn0+QFnvJw6KG0klXPwzmzXlabiyyxDPdwB3rTgLmUgIhAJaWTnAB4EWzPoxjoJge\nkd69HYuGuONtobmGhLMytTE+\n-----END CERTIFICATE-----\n"
+  },
+  "root-no-sign": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBdTCCARugAwIBAgIBFTAKBggqhkjOPQQDAjAhMR8wHQYDVQQDDBZyb290LW5v\nLXNpZ24gZm9yIHRlc3RzMCAXDTIwMDEwMTAwMDAwMFoYDzIxMjAwMTAxMDAwMDAw\nWjAhMR8wHQYDVQQDDBZyb290LW5vLXNpZ24gZm9yIHRlc3RzMFkwEwYHKoZIzj0C\nAQYIKoZIzj0DAQcDQgAE5U26A/EtgBWAHee1HDSBCeZt7IKNEEQ3ic9MqhIQeoYF\nfgk6x0XtfQPpf+8hwlAbOxYEwv9kBxHTRl+ZXC5aM6NCMEAwHQYDVR0OBBYEFFdv\n8kLW8hJxEl6xjO/lx/kM8FzlMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQD\nAgeAMAoGCCqGSM49BAMCA0gAMEUCIQCXhxNeBUNvGMzt1+F5aFbAvkk2LyisHZVC\nEkaFV1ubVwIgRXXzx9DEGgKSigYnwGGuChwcx2V2+3TkCf+7QQmGQ9c=\n-----END CERTIFICATE-----\n"
+  },
+  "root-not-ca": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBXTCCAQOgAwIBAgIBDzAKBggqhkjOPQQDAjAgMR4wHAYDVQQDDBVyb290LW5v\ndC1jYSBmb3IgdGVzdHMwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBa\nMCAxHjAcBgNVBAMMFXJvb3Qtbm90LWNhIGZvciB0ZXN0czBZMBMGByqGSM49AgEG\nCCqGSM49AwEHA0IABIo6HlCEfuQ+3buR6dcsFOI8Lk0HQungrmkW2fITwsFQrn+2\nH2bn8S83khg//SuLpPOnjm/v2OZT/sUusduv8NKjLDAqMB0GA1UdDgQWBBRbqUOz\nK/ZSO5yZybMLAcuiq/rVPzAJBgNVHRMEAjAAMAoGCCqGSM49BAMCA0gAMEUCIQCp\n119sdRzVbVZ130zClyfjK9NnomQu/d+veiDJxEFRGQIgQyr9ax+lkNrHa/niCodV\npytRCzA6V12p4aeyBAeXFhc=\n-----END CERTIFICATE-----\n"
+  },
+  "root-past": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBbDCCAROgAwIBAgIBCzAKBggqhkjOPQQDAjAeMRwwGgYDVQQDDBNyb290LXBh\nc3QgZm9yIHRlc3RzMB4XDTIwMDEwMTAwMDAwMFoXDTIxMDEwMTAwMDAwMFowHjEc\nMBoGA1UEAwwTcm9vdC1wYXN0IGZvciB0ZXN0czBZMBMGByqGSM49AgEGCCqGSM49\nAwEHA0IABNtmNxOP37sc2D/9VQVWVR9ymhdvjES5WAkMi/WJJBoyBVsAiu+W5sAp\nDctGNRbFvDQOjjyjj3ZSxRJ+bRFKKPSjQjBAMB0GA1UdDgQWBBRqIOev8sBda93W\n4N+lJLWfdfEseTAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAKBggq\nhkjOPQQDAgNHADBEAiAFXlfeLInMYFnehcB/Se2dvzidyi+haHVPpB4bJ0TL/wIg\nObhQTdLBHz2hx8gJFAWx7wr7FOQSUnfxAkBM0VO97vQ=\n-----END CERTIFICATE-----\n"
+  },
+  "root-short": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBcTCCARegAwIBAgIBETAKBggqhkjOPQQDAjAfMR0wGwYDVQQDDBRyb290LXNo\nb3J0IGZvciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFow\nHzEdMBsGA1UEAwwUcm9vdC1zaG9ydCBmb3IgdGVzdHMwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAATCMbyM2WTjG1oRQnnM+icbUdNk2k3wjhspTYkFFhtSN+9+n5jh\nVNJVkiB+7fwfCAByoCbspc2Bh5mppX+lgBCZo0IwQDAdBgNVHQ4EFgQUWqYpEk6e\n4YVQR2RE/V+pEOO6l6AwEgYDVR0TAQH/BAgwBgEB/wIBADALBgNVHQ8EBAMCAgQw\nCgYIKoZIzj0EAwIDSAAwRQIhANRNlPEkcPxTvvfiazVxQr/Mj4Gwc2ThWsYVCOCZ\nOxA6AiAqS4tY/us4IVBbADvMO7hRQZ/S2Fd2c0wjP1DYBWH72A==\n-----END CERTIFICATE-----\n"
+  },
+  "small-key": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIB7jCCAZSgAwIBAgIBITAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFowHjEcMBoG\nA1UEAwwTc21hbGwta2V5IGZvciB0ZXN0czCBnzANBgkqhkiG9w0BAQEFAAOBjQAw\ngYkCgYEA7LcIeeqNzLNYi5HQzxjtBT2bM2SPOT6UQrDku3LKU2uLT2NGyPZY4IkX\nZSjnqdIeT0O6m0HD1zntQZZKXS5+mmfc+H8opOOqkJY5k5XZdx+RL/+qxRf0cML/\nw2NyiQOqCzTqLZt4He/+KPXa9ZiSK8MTy94q2zU3SEigdZffDlUCAwEAAaN/MH0w\nHQYDVR0OBBYEFL/2LC9OqnbxIuQtPdRa6nKzZ8meMAkGA1UdEwQCMAAwEwYDVR0l\nBAwwCgYIKwYBBQUHAwEwGwYDVR0RBBQwEoIQd2ViMS5leGFtcGxlLmNvbTAfBgNV\nHSMEGDAWgBSm+N+85GFxfouJVtAj06WDsoh6LDAKBggqhkjOPQQDAgNIADBFAiAj\ncT0JWmMkMWK80+P6Azqo+pQhRWfyC4k9E+OKdPchuQIhAJOibE02FykfLJAI4bd9\nz1H6MZrcJIhm9eNMN4cjAEhb\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIICdwIBADANBgkqhkiG9w0BAQEFAASCAmEwggJdAgEAAoGBAOy3CHnqjcyzWIuR\n0M8Y7QU9mzNkjzk+lEKw5LtyylNri09jRsj2WOCJF2Uo56nSHk9DuptBw9c57UGW\nSl0ufppn3Ph/KKTjqpCWOZOV2XcfkS//qsUX9HDC/8NjcokDqgs06i2beB3v/ij1\n2vWYkivDE8veKts1N0hIoHWX3w5VAgMBAAECgYAbFCETGULZXNbPOIIDft12UQLV\nETbVHJSHQIcZ7lq4yj+oeDnbuVqXbPdRKim+Inw3Iw9QvWgy0byTWSbum+f9d3dv\noCYoBZQwaSeZqDv2UcI7IENNwHIu+FECGlYit6IyTrfMysNbxmejzACU4+7TI1ft\ncfTboQUAUXKsr86OYQJBAPxxpjAqcHqPS3rlkLuQiAvgQONJieLWKdooYOiZEOfn\nbN3DFiknpBOmtmxBFJlZmEkYMqod1p3fXJ7tEzVUIQkCQQDwDKm0c35qiJMnsGKb\nQzZip4NttAmIO/h9sFchnYFWBJevSEyYHCT6t98jHPBPtxaYXxNrW88nw4GWRXXm\ni/HtAkEA4Hel0DpMXY5BDXxHH6C6d+TljbR8GOlZuZQh53EDaVGMqfuoHtwSty6M\nEuIjkN/r20La+g0iIqrTzrT7WXX/EQJBAKaUswPFjfmR80R8k8EZAFmv03XClUbU\nDxnx0FVEfudZYoXBz11TUpomFRPB1kYLUQPGHqzG1lfKxVeptiqZ/PUCQGpxaSZk\nMpRWJ0DMsVyHZ8BcZ6xbuAGE16lPfphp6d4un7iUJGz4mMbD4eyn2CTqq45z7LZG\n8aX9s4B7Auq3t9g=\n-----END PRIVATE KEY-----\n"
+  },
+  "star": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBfzCCASWgAwIBAgIBHTAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFowGTEXMBUG\nA1UEAwwOc3RhciBmb3IgdGVzdHMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATu\nJ0uNkMQXLPqPmAiU+aNWjaqLYXSjmaPp9ZxmK6ME9XXE1drdcBV5JdDCZd9Y2czz\nWbx6eCZAXUeapmT+kzdXo1wwWjAdBgNVHQ4EFgQU0JlE1Z9oQWLPEGJU/hN659hX\nG2AwGAYDVR0RBBEwD4INKi5leGFtcGxlLmNvbTAfBgNVHSMEGDAWgBSm+N+85GFx\nfouJVtAj06WDsoh6LDAKBggqhkjOPQQDAgNIADBFAiEAnhAEInd28CbDY2FRaJi0\nd2MqhzcrmouS+b0Ky1kuhVYCIDMx+Zue5AdrV8cFXBhohVX+7MFmw5YWNgHAISnJ\nG1bg\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgJDVSJgElqi3p8TC7\nsOqBmbTLB5R1d/q5gDpyXCrOSRyhRANCAATuJ0uNkMQXLPqPmAiU+aNWjaqLYXSj\nmaPp9ZxmK6ME9XXE1drdcBV5JdDCZd9Y2czzWbx6eCZAXUeapmT+kzdX\n-----END PRIVATE KEY-----\n"
+  },
+  "star-com": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBezCCASGgAwIBAgIBHDAKBggqhkjOPQQDAjAZMRcwFQYDVQQDDA5yb290IGZv\nciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFowHTEbMBkG\nA1UEAwwSc3Rhci1jb20gZm9yIHRlc3RzMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcD\nQgAEv0UnkYfjjqpOXOTGvcIRjyzZhZlOJXRGCWXYTIFDxiBuZDxTQ2QLLSABwq6e\n6mxKwf0B08ADzBQpr4/C28N6FaNUMFIwHQYDVR0OBBYEFGHJBEOd88BfZRfMNIIY\njKmnGDvGMBAGA1UdEQQJMAeCBSouY29tMB8GA1UdIwQYMBaAFKb437zkYXF+i4lW\n0CPTpYOyiHosMAoGCCqGSM49BAMCA0gAMEUCIBXvYYZtp0rC/e4jmpFQ2euxsES7\nKJv9FcFZU/+LliRfAiEAohKXfajsCcOlP2jX6mUgvQMGi83LeHeuAeoc86uKS0w=\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgnYAYtDqs6/lEgZud\nzN4Iy7VayjsTGtnRGt0lR30HQyyhRANCAAS/RSeRh+OOqk5c5Ma9whGPLNmFmU4l\ndEYJZdhMgUPGIG5kPFNDZAstIAHCrp7qbErB/QHTwAPMFCmvj8Lbw3oV\n-----END PRIVATE KEY-----\n"
+  },
+  "under-client": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBsjCCAVegAwIBAgIBGDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDDBVyb290LWNs\naWVudCBmb3IgdGVzdHMwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBa\nMCExHzAdBgNVBAMMFnVuZGVyLWNsaWVudCBmb3IgdGVzdHMwWTATBgcqhkjOPQIB\nBggqhkjOPQMBBwNCAARBkfW6n/IukZ40lGEdqD2JDsDiZ7YoXFaz0e5X/LSJ+Ita\nrGF00t0tNmx472KrxdhOh1AHvtxHJZZG17q7bscto38wfTAdBgNVHQ4EFgQUsGHC\nnDQ0hQwF+y0PNgEV0ZlYvtswCQYDVR0TBAIwADATBgNVHSUEDDAKBggrBgEFBQcD\nATAbBgNVHREEFDASghB3ZWIxLmV4YW1wbGUuY29tMB8GA1UdIwQYMBaAFK402Nva\ndhvfCthY00igRH1xFuN0MAoGCCqGSM49BAMCA0kAMEYCIQCg3FTyw4pA2N1G/a33\nz2+mgz0rF4vKxBD+WLMtVg3W6AIhAK7kiKKkhtPAy/PZTt0t/nFeiLHMsBp6u9Ah\n+e5hWxfT\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgCnfxLwZ3J82aPuHC\nvGqzO5/vDKWiHnN6Xmusw5cbd9GhRANCAARBkfW6n/IukZ40lGEdqD2JDsDiZ7Yo\nXFaz0e5X/LSJ+ItarGF00t0tNmx472KrxdhOh1AHvtxHJZZG17q7bsct\n-----END PRIVATE KEY-----\n"
+  },
+  "under-no-ca": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBrzCCAVWgAwIBAgIBDjAKBggqhkjOPQQDAjAfMR0wGwYDVQQDDBRyb290LW5v\nLWNhIGZvciB0ZXN0czAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFow\nIDEeMBwGA1UEAwwVdW5kZXItbm8tY2EgZm9yIHRlc3RzMFkwEwYHKoZIzj0CAQYI\nKoZIzj0DAQcDQgAEbon/jLErxMRfOhwTEzjXPlj24OIZ4G6U5n26mZMAYxiYSKvR\nOn9/IVjojNQjvLzNl5gFqJuCvXQd1IE2StpLaaN/MH0wHQYDVR0OBBYEFJ0GZ2jB\nr1T809zDUq6NUOQe5y3NMAkGA1UdEwQCMAAwEwYDVR0lBAwwCgYIKwYBBQUHAwEw\nGwYDVR0RBBQwEoIQd2ViMS5leGFtcGxlLmNvbTAfBgNVHSMEGDAWgBRRt9QElARr\nD9gM+doFCAGo2KsWuDAKBggqhkjOPQQDAgNIADBFAiEAhzu6ZymSPJ1DKBr01q2J\n0XRaIvMGkrSRQ0ymEf6Eqr0CIFHj4WNQqfqVHK7b48AAjwU5mJvmxMKcJd9KkNXd\npK/i\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgcjOk7psDXvX+MRno\n9/zo/1bLLWxd3dop79hArJzX1p6hRANCAARuif+MsSvExF86HBMTONc+WPbg4hng\nbpTmfbqZkwBjGJhIq9E6f38hWOiM1CO8vM2XmAWom4K9dB3UgTZK2ktp\n-----END PRIVATE KEY-----\n"
+  },
+  "under-no-sign": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIBFjAKBggqhkjOPQQDAjAhMR8wHQYDVQQDDBZyb290LW5v\nLXNpZ24gZm9yIHRlc3RzMCAXDTIwMDEwMTAwMDAwMFoYDzIxMjAwMTAxMDAwMDAw\nWjAiMSAwHgYDVQQDDBd1bmRlci1uby1zaWduIGZvciB0ZXN0czBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABMAUZqvXM2vBHkbsRqn6C8qQn+Xrpl+jDGSn95tL4LE/\n3dkf5QsSNzt1JS9vemrXGukUGsYy0eXv7aXC7lJeLpqjfzB9MB0GA1UdDgQWBBSs\nhf/Jeeo+c4hhLIjL2u3cisW9djAJBgNVHRMEAjAAMBMGA1UdJQQMMAoGCCsGAQUF\nBwMBMBsGA1UdEQQUMBKCEHdlYjEuZXhhbXBsZS5jb20wHwYDVR0jBBgwFoAUV2/y\nQtbyEnESXrGM7+XH+QzwXOUwCgYIKoZIzj0EAwIDSAAwRQIgaXQQZ9GXMC4mZ5iB\nqM6gBueIiwrwyXlJZ0NMM7RXvVMCIQDcJUMUjXmcxgurCdlGQhiR5Vtrg23Dw7Kw\ngfrjD5/wRw==\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgrlUhi8HvMY5qlGuY\nUM++fodut7zxIs/rvEyFIis5HP+hRANCAATAFGar1zNrwR5G7Eap+gvKkJ/l66Zf\nowxkp/ebS+CxP93ZH+ULEjc7dSUvb3pq1xrpFBrGMtHl7+2lwu5SXi6a\n-----END PRIVATE KEY-----\n"
+  },
+  "under-not-ca": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVegAwIBAgIBEDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDDBVyb290LW5v\ndC1jYSBmb3IgdGVzdHMwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBa\nMCExHzAdBgNVBAMMFnVuZGVyLW5vdC1jYSBmb3IgdGVzdHMwWTATBgcqhkjOPQIB\nBggqhkjOPQMBBwNCAASpzxwM/Rgqci1Ho4ORUVqd6bQn21VMJEm47Xtbc6HCRU62\nvfZvG7Tk9RMmj7OnY+yqVCI5oz4KraMCrLW8QOtBo38wfTAdBgNVHQ4EFgQUsWWc\ntVXwOkuzdgqhVwElJKeUoHEwCQYDVR0TBAIwADATBgNVHSUEDDAKBggrBgEFBQcD\nATAbBgNVHREEFDASghB3ZWIxLmV4YW1wbGUuY29tMB8GA1UdIwQYMBaAFFupQ7Mr\n9lI7nJnJswsBy6Kr+tU/MAoGCCqGSM49BAMCA0cAMEQCIFfu6ghPr6qhntGgxYhU\npZTqfc05JHzzDJctBZW4Xih+AiBm5KVyQttRjeWOtf7s2lRUgrhaiakrQGv7H7qv\n5ShZ8A==\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgNZG4lVrXmx7xxZS6\nAjt6lRMDCMricFieLlBFcvHQnJ2hRANCAASpzxwM/Rgqci1Ho4ORUVqd6bQn21VM\nJEm47Xtbc6HCRU62vfZvG7Tk9RMmj7OnY+yqVCI5oz4KraMCrLW8QOtB\n-----END PRIVATE KEY-----\n"
+  },
+  "under-past": {
+   "pem": "-----BEGIN CERTIFICATE-----\nMIIBrDCCAVOgAwIBAgIBDDAKBggqhkjOPQQDAjAeMRwwGgYDVQQDDBNyb290LXBh\nc3QgZm9yIHRlc3RzMCAXDTIwMDEwMTAwMDAwMFoYDzIxMjAwMTAxMDAwMDAwWjAf\nMR0wGwYDVQQDDBR1bmRlci1wYXN0IGZvciB0ZXN0czBZMBMGByqGSM49AgEGCCqG\nSM49AwEHA0IABPaj4/CJJvtpM6tHkxMFx88tMaQ6ZjWVqJv/G8e13gjCBZHbAw91\nRch8Oibp5iWHH52cpasvHcHtNEYGUL2N0rOjfzB9MB0GA1UdDgQWBBS6Fez+7Mse\n0ojAbK8VcOfIKOIH5zAJBgNVHRMEAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMBsG\nA1UdEQQUMBKCEHdlYjEuZXhhbXBsZS5jb20wHwYDVR0jBBgwFoAUaiDnr/LAXWvd\n1uDfpSS1n3XxLHkwCgYIKoZIzj0EAwIDRwAwRAIgZiQ17sWuwOsT0qMxPARyp4VJ\nShQRQE6vl1KNfyhYjA0CIERnQFuW3Dv5NS3X2mFJPRsC7D9y2kWxQqr3pXgNIUR2\n-----END CERTIFICATE-----\n",
+   "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg3AnApkaTF/onXTtE\nS8XOjuaRqD+avJ7GROBYR4oP1wahRANCAAT2o+PwiSb7aTOrR5MTBcfPLTGkOmY1\nlaib/xvHtd4IwgWR2wMPdUXIfDom6eYlhx+dnKWrLx3B7TRGBlC9jdKz\n-----END PRIVATE KEY-----\n"
+  }
+ },
+ "cases": [
+  {
+   "name": "a chain to an extra root",
+   "shown": [
+    "leaf",
+    "middle"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  },
+  {
+   "name": "a leaf under an extra root",
+   "shown": [
+    "direct"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  },
+  {
+   "name": "another name",
+   "shown": [
+    "direct"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "db1.example.com",
+   "node": "ERR_TLS_CERT_ALTNAME_INVALID"
+  },
+  {
+   "name": "no CA, the leaf alone",
+   "shown": [
+    "direct"
+   ],
+   "extra": [],
+   "host": "web1.example.com",
+   "node": "UNABLE_TO_VERIFY_LEAF_SIGNATURE"
+  },
+  {
+   "name": "no CA, the leaf and the middle",
+   "shown": [
+    "leaf",
+    "middle"
+   ],
+   "extra": [],
+   "host": "web1.example.com",
+   "node": "UNABLE_TO_GET_ISSUER_CERT_LOCALLY"
+  },
+  {
+   "name": "no CA, the whole chain",
+   "shown": [
+    "leaf",
+    "middle",
+    "root"
+   ],
+   "extra": [],
+   "host": "web1.example.com",
+   "node": "SELF_SIGNED_CERT_IN_CHAIN"
+  },
+  {
+   "name": "the middle is missing",
+   "shown": [
+    "leaf"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "UNABLE_TO_VERIFY_LEAF_SIGNATURE"
+  },
+  {
+   "name": "the middle is an extra CA beside the root",
+   "shown": [
+    "leaf"
+   ],
+   "extra": [
+    "middle",
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  },
+  {
+   "name": "only the middle is an extra CA",
+   "shown": [
+    "leaf"
+   ],
+   "extra": [
+    "middle"
+   ],
+   "host": "web1.example.com",
+   "node": "UNABLE_TO_GET_ISSUER_CERT"
+  },
+  {
+   "name": "only the middle is an extra CA, sent too",
+   "shown": [
+    "leaf",
+    "middle"
+   ],
+   "extra": [
+    "middle"
+   ],
+   "host": "web1.example.com",
+   "node": "UNABLE_TO_GET_ISSUER_CERT"
+  },
+  {
+   "name": "a certificate that signed itself, no CA",
+   "shown": [
+    "own-leaf"
+   ],
+   "extra": [],
+   "host": "web1.example.com",
+   "node": "DEPTH_ZERO_SELF_SIGNED_CERT"
+  },
+  {
+   "name": "a certificate that signed itself, as extra CA",
+   "shown": [
+    "own-leaf"
+   ],
+   "extra": [
+    "own-leaf"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  },
+  {
+   "name": "a self-signed CA certificate, as extra CA",
+   "shown": [
+    "own-ca"
+   ],
+   "extra": [
+    "own-ca"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  },
+  {
+   "name": "a self-signed CA certificate, no CA",
+   "shown": [
+    "own-ca"
+   ],
+   "extra": [],
+   "host": "web1.example.com",
+   "node": "DEPTH_ZERO_SELF_SIGNED_CERT"
+  },
+  {
+   "name": "a self-signed CA certificate, another name",
+   "shown": [
+    "own-ca"
+   ],
+   "extra": [
+    "own-ca"
+   ],
+   "host": "db1.example.com",
+   "node": "ERR_TLS_CERT_ALTNAME_INVALID"
+  },
+  {
+   "name": "an expired self-signed CA certificate, as extra CA",
+   "shown": [
+    "own-ca-past"
+   ],
+   "extra": [
+    "own-ca-past"
+   ],
+   "host": "web1.example.com",
+   "node": "CERT_HAS_EXPIRED"
+  },
+  {
+   "name": "an expired leaf",
+   "shown": [
+    "past"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "CERT_HAS_EXPIRED"
+  },
+  {
+   "name": "a leaf that is not valid yet",
+   "shown": [
+    "later"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "CERT_NOT_YET_VALID"
+  },
+  {
+   "name": "an expired extra root",
+   "shown": [
+    "under-past"
+   ],
+   "extra": [
+    "root-past"
+   ],
+   "host": "web1.example.com",
+   "node": "CERT_HAS_EXPIRED"
+  },
+  {
+   "name": "a root that does not say it is a CA",
+   "shown": [
+    "under-no-ca"
+   ],
+   "extra": [
+    "root-no-ca"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  },
+  {
+   "name": "a root that says it is none",
+   "shown": [
+    "under-not-ca"
+   ],
+   "extra": [
+    "root-not-ca"
+   ],
+   "host": "web1.example.com",
+   "node": "INVALID_PURPOSE"
+  },
+  {
+   "name": "a root of path length 0, a middle below",
+   "shown": [
+    "leaf-short",
+    "middle-short"
+   ],
+   "extra": [
+    "root-short"
+   ],
+   "host": "web1.example.com",
+   "node": "PATH_LENGTH_EXCEEDED"
+  },
+  {
+   "name": "a root of path length 0, a leaf below",
+   "shown": [
+    "direct-short"
+   ],
+   "extra": [
+    "root-short"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  },
+  {
+   "name": "a root that may not sign certificates",
+   "shown": [
+    "under-no-sign"
+   ],
+   "extra": [
+    "root-no-sign"
+   ],
+   "host": "web1.example.com",
+   "node": "UNSPECIFIED"
+  },
+  {
+   "name": "a root for clients only",
+   "shown": [
+    "under-client"
+   ],
+   "extra": [
+    "root-client"
+   ],
+   "host": "web1.example.com",
+   "node": "INVALID_PURPOSE"
+  },
+  {
+   "name": "a leaf for clients only",
+   "shown": [
+    "for-clients"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "INVALID_PURPOSE"
+  },
+  {
+   "name": "an IPv4 address",
+   "shown": [
+    "address"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "127.0.0.1",
+   "node": "ok"
+  },
+  {
+   "name": "an IPv6 address",
+   "shown": [
+    "address"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "::1",
+   "node": "ok"
+  },
+  {
+   "name": "another address",
+   "shown": [
+    "address"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "192.0.2.7",
+   "node": "ERR_TLS_CERT_ALTNAME_INVALID"
+  },
+  {
+   "name": "an address for a certificate of names",
+   "shown": [
+    "direct"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "127.0.0.1",
+   "node": "ERR_TLS_CERT_ALTNAME_INVALID"
+  },
+  {
+   "name": "only a common name",
+   "shown": [
+    "cn-only"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  },
+  {
+   "name": "a star over a top name",
+   "shown": [
+    "star-com"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "example.com",
+   "node": "ERR_TLS_CERT_ALTNAME_INVALID"
+  },
+  {
+   "name": "a star",
+   "shown": [
+    "star"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  },
+  {
+   "name": "a part of a label as star",
+   "shown": [
+    "part-star"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  },
+  {
+   "name": "a name outside what the root may sign",
+   "shown": [
+    "outside-bound"
+   ],
+   "extra": [
+    "root-bound"
+   ],
+   "host": "web1.example.com",
+   "node": "UNSPECIFIED"
+  },
+  {
+   "name": "an RSA key of 1024 bits",
+   "shown": [
+    "small-key"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  },
+  {
+   "name": "a CA certificate as leaf under a root",
+   "shown": [
+    "ca-as-leaf"
+   ],
+   "extra": [
+    "root"
+   ],
+   "host": "web1.example.com",
+   "node": "ok"
+  }
+ ]
+}
