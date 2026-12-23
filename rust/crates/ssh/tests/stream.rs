@@ -17,7 +17,7 @@ mod tunnels;
 #[path = "common/world.rs"]
 mod world;
 use tunnels::{LINGER, Service, all_gone, last_call, many_bytes, pids, streams, words};
-use world::{Fake, env_of, until, without_shell};
+use world::{Fake, Soon, env_of, until, without_shell};
 
 #[test]
 fn relay_process() {
@@ -26,7 +26,7 @@ fn relay_process() {
 
 async fn rest(stream: &mut TunnelStream) -> Vec<u8> {
     let mut got = Vec::new();
-    stream.read_to_end(&mut got).await.expect("the end");
+    stream.read_to_end(&mut got).soon().await.expect("the end");
     got
 }
 
@@ -42,7 +42,7 @@ async fn pid_of(fake: &Fake) -> i32 {
 
 #[tokio::test]
 async fn a_mebibyte_passes_both_ways_with_jumps() {
-    let service = Service::echo().await;
+    let service = Service::echo().soon().await;
     let fake = streams(Some(&service), &[]);
     let words = words(
         &fake,
@@ -55,24 +55,25 @@ async fn a_mebibyte_passes_both_ways_with_jumps() {
     let mut got = Vec::new();
     let (wrote, read) = tokio::join!(
         async {
-            to.write_all(&data).await?;
-            to.shutdown().await
-        },
-        from.read_to_end(&mut got)
+            to.write_all(&data).soon().await?;
+            to.shutdown().soon().await
+        }
+        .soon(),
+        from.read_to_end(&mut got).soon()
     );
     wrote.unwrap();
     read.unwrap();
     assert!(got == data);
     // Both sides ended: it closes itself.
-    handle.closed().await;
-    assert_eq!(handle.exited().await, None);
+    handle.closed().soon().await;
+    assert_eq!(handle.exited().soon().await, None);
     assert_eq!(last_call(&fake), words);
     assert!(all_gone(&fake));
 }
 
 #[tokio::test]
 async fn a_reader_that_is_slow_holds_the_ssh_back_and_loses_nothing() {
-    let service = Service::echo().await;
+    let service = Service::echo().soon().await;
     let fake = streams(Some(&service), &[]);
     let data = many_bytes().repeat(48);
     let (mut from, mut to) = tokio::io::split(open(&fake));
@@ -80,10 +81,10 @@ async fn a_reader_that_is_slow_holds_the_ssh_back_and_loses_nothing() {
     let (count, whole) = (sent.clone(), data.clone());
     let writing = tokio::spawn(async move {
         for part in whole.chunks(65536) {
-            to.write_all(part).await.unwrap();
+            to.write_all(part).soon().await.unwrap();
             count.fetch_add(part.len(), Ordering::SeqCst);
         }
-        to.shutdown().await.unwrap();
+        to.shutdown().soon().await.unwrap();
     });
     // Nobody reads yet: the pipes and the sockets fill, and no more is taken.
     let mut before = usize::MAX;
@@ -93,35 +94,36 @@ async fn a_reader_that_is_slow_holds_the_ssh_back_and_loses_nothing() {
     }
     assert!(before < data.len(), "{before}");
     let mut got = Vec::new();
-    from.read_to_end(&mut got).await.unwrap();
-    writing.await.unwrap();
+    from.read_to_end(&mut got).soon().await.unwrap();
+    writing.soon().await.unwrap();
     assert!(got == data);
 }
 
 #[tokio::test]
 async fn half_close_passes_both_ways() {
     let service = Service::new(|mut socket| async move {
-        socket.write_all(b"hello ").await.unwrap();
+        socket.write_all(b"hello ").soon().await.unwrap();
         let mut seen = String::new();
-        socket.read_to_string(&mut seen).await.unwrap();
-        socket.write_all(format!("got {seen}").as_bytes()).await.unwrap();
+        socket.read_to_string(&mut seen).soon().await.unwrap();
+        socket.write_all(format!("got {seen}").as_bytes()).soon().await.unwrap();
     })
+    .soon()
     .await;
     let fake = streams(Some(&service), &[]);
     let mut stream = open(&fake);
     let mut first = [0; 6];
-    stream.read_exact(&mut first).await.unwrap();
+    stream.read_exact(&mut first).soon().await.unwrap();
     assert_eq!(&first, b"hello ");
-    stream.write_all(b"ab").await.unwrap();
-    stream.write_all(b"c").await.unwrap();
-    stream.flush().await.unwrap();
-    stream.shutdown().await.unwrap();
-    assert_eq!(rest(&mut stream).await, b"got abc");
+    stream.write_all(b"ab").soon().await.unwrap();
+    stream.write_all(b"c").soon().await.unwrap();
+    stream.flush().soon().await.unwrap();
+    stream.shutdown().soon().await.unwrap();
+    assert_eq!(rest(&mut stream).soon().await, b"got abc");
     assert_eq!(
-        stream.write(b"x").await.unwrap_err().to_string(),
+        stream.write(b"x").soon().await.unwrap_err().to_string(),
         "the stream is closed"
     );
-    stream.handle().closed().await;
+    stream.handle().closed().soon().await;
 }
 
 #[tokio::test]
@@ -131,20 +133,21 @@ async fn what_is_written_after_the_other_side_ended_still_arrives() {
     let service = Service::new(move |mut socket| {
         let keep = keep.clone();
         async move {
-            socket.write_all(b"bye").await.unwrap();
-            socket.shutdown().await.unwrap();
+            socket.write_all(b"bye").soon().await.unwrap();
+            socket.shutdown().soon().await.unwrap();
             let mut seen = String::new();
-            socket.read_to_string(&mut seen).await.unwrap();
+            socket.read_to_string(&mut seen).soon().await.unwrap();
             *keep.lock().unwrap() = seen;
         }
     })
+    .soon()
     .await;
     let fake = streams(Some(&service), &[]);
     let mut stream = open(&fake);
-    assert_eq!(rest(&mut stream).await, b"bye");
-    stream.write_all(b"late words").await.unwrap();
-    stream.shutdown().await.unwrap();
-    stream.handle().closed().await;
+    assert_eq!(rest(&mut stream).soon().await, b"bye");
+    stream.write_all(b"late words").soon().await.unwrap();
+    stream.shutdown().soon().await.unwrap();
+    stream.handle().closed().soon().await;
     until("the late words", || *heard.lock().unwrap() == "late words").await;
 }
 
@@ -154,14 +157,14 @@ async fn an_ssh_that_fails_gives_its_standard_error_which_never_blocks_it() {
     let fake = streams(None, &[("STREAM", fails)]);
     let mut stream = open(&fake);
     let handle = stream.handle();
-    let why = handle.exited().await.unwrap();
+    let why = handle.exited().soon().await.unwrap();
     assert!(why.starts_with("channel 0: open failed: connect failed: Connection refused\nxxx"));
     assert_eq!((STDERR_CAP, why.len()), (4096, 4096));
     // The output ended first, as for Node; then the reason is told.
-    assert_eq!(stream.read(&mut [0; 8]).await.unwrap(), 0);
-    assert_eq!(stream.read(&mut [0; 8]).await.unwrap_err().to_string(), why);
-    assert_eq!(stream.write(b"x").await.unwrap_err().to_string(), why);
-    handle.closed().await;
+    assert_eq!(stream.read(&mut [0; 8]).soon().await.unwrap(), 0);
+    assert_eq!(stream.read(&mut [0; 8]).soon().await.unwrap_err().to_string(), why);
+    assert_eq!(stream.write(b"x").soon().await.unwrap_err().to_string(), why);
+    handle.closed().soon().await;
 }
 
 #[tokio::test]
@@ -169,46 +172,52 @@ async fn what_came_before_a_failure_is_read_first() {
     let fake = streams(None, &[("STREAM", "printf partial; exit 3")]);
     let mut stream = open(&fake);
     assert_eq!(
-        stream.handle().exited().await.as_deref(),
+        stream.handle().exited().soon().await.as_deref(),
         Some("ssh exited with code 3")
     );
-    assert_eq!(rest(&mut stream).await, b"partial");
-    assert!(stream.read(&mut [0; 8]).await.is_err());
+    assert_eq!(rest(&mut stream).soon().await, b"partial");
+    assert!(stream.read(&mut [0; 8]).soon().await.is_err());
 }
 
 #[tokio::test]
 async fn an_ssh_that_fails_without_a_word_by_a_signal_or_that_cannot_start_says_so() {
-    let service = Service::quiet().await;
+    let service = Service::quiet().soon().await;
     let mut fake = streams(Some(&service), &[]);
     let stream = open(&fake);
-    let pid = pid_of(&fake).await;
+    let pid = pid_of(&fake).soon().await;
     session::signal(pid, libc::SIGTERM).unwrap();
     let ended = "ssh ended with signal SIGTERM";
-    assert_eq!(stream.handle().exited().await.as_deref(), Some(ended));
+    assert_eq!(stream.handle().exited().soon().await.as_deref(), Some(ended));
 
     fake.set("STREAM", "exit 255");
     let ended = open(&fake).handle();
     // Dropped at once: the stream killed it, or it was faster. The first is no failure.
-    assert!(ended.exited().await.is_none_or(|why| why == "ssh exited with code 255"));
+    assert!(
+        ended
+            .exited()
+            .soon()
+            .await
+            .is_none_or(|why| why == "ssh exited with code 255")
+    );
     let stream = open(&fake);
     assert_eq!(
-        stream.handle().exited().await.as_deref(),
+        stream.handle().exited().soon().await.as_deref(),
         Some("ssh exited with code 255")
     );
 
     std::fs::remove_file(&fake.socket).unwrap();
     let stream = open(&fake);
-    let why = stream.handle().exited().await.unwrap();
+    let why = stream.handle().exited().soon().await.unwrap();
     assert!(why.starts_with("Control socket connect(") && why.ends_with("): No such file or directory"));
 
     let missing = fake.dir.at("no-such-ssh");
     fake.env.insert("KSPROXY_SSH".into(), missing.clone());
     let mut stream = open(&fake);
     let why = format!("spawn {missing} ENOENT");
-    assert_eq!(stream.handle().exited().await, Some(why.clone()));
-    assert_eq!(stream.read(&mut [0; 8]).await.unwrap_err().to_string(), why);
-    assert_eq!(stream.write(b"x").await.unwrap_err().to_string(), why);
-    stream.handle().closed().await;
+    assert_eq!(stream.handle().exited().soon().await, Some(why.clone()));
+    assert_eq!(stream.read(&mut [0; 8]).soon().await.unwrap_err().to_string(), why);
+    assert_eq!(stream.write(b"x").soon().await.unwrap_err().to_string(), why);
+    stream.handle().closed().soon().await;
 }
 
 #[tokio::test]
@@ -216,24 +225,24 @@ async fn after_an_ssh_that_ended_well_what_is_written_is_dropped() {
     let fake = streams(None, &[("STREAM", "printf 'all done'; exit 0")]);
     let mut stream = open(&fake);
     let handle = stream.handle();
-    assert_eq!(handle.exited().await, None);
-    assert_eq!(rest(&mut stream).await, b"all done");
-    stream.write_all(b"nobody reads this").await.unwrap();
-    assert_eq!(stream.read(&mut [0; 8]).await.unwrap(), 0);
+    assert_eq!(handle.exited().soon().await, None);
+    assert_eq!(rest(&mut stream).soon().await, b"all done");
+    stream.write_all(b"nobody reads this").soon().await.unwrap();
+    assert_eq!(stream.read(&mut [0; 8]).soon().await.unwrap(), 0);
     // It is not closed until its user ends it.
     assert!(timeout(Duration::from_millis(100), handle.closed()).await.is_err());
-    stream.shutdown().await.unwrap();
-    handle.closed().await;
+    stream.shutdown().soon().await.unwrap();
+    handle.closed().soon().await;
 }
 
 #[tokio::test]
 async fn what_an_ssh_reads_no_more_is_dropped() {
     let fake = streams(None, &[("STREAM", "exec <&-; printf x; sleep 0.5; exit 0")]);
     let mut stream = open(&fake);
-    stream.read_exact(&mut [0]).await.unwrap();
+    stream.read_exact(&mut [0]).soon().await.unwrap();
     // More than a pipe holds.
-    stream.write_all(&many_bytes()).await.unwrap();
-    assert_eq!(stream.handle().exited().await, None);
+    stream.write_all(&many_bytes()).soon().await.unwrap();
+    assert_eq!(stream.handle().exited().soon().await, None);
 }
 
 #[tokio::test]
@@ -247,82 +256,83 @@ async fn a_stream_that_is_dropped_kills_its_ssh_at_once_and_what_it_started() {
     until("both programs", || pids(&fake).len() == 2).await;
     let begun = Instant::now();
     drop(stream);
-    handle.closed().await;
+    handle.closed().soon().await;
     assert!(begun.elapsed() < Duration::from_millis(900));
-    assert_eq!(handle.exited().await, None);
+    assert_eq!(handle.exited().soon().await, None);
     until("the end of both", || all_gone(&fake)).await;
 }
 
 #[tokio::test]
 async fn an_ssh_whose_output_ended_is_told_that_its_input_ended() {
     let service = Service::new(|mut socket| async move {
-        socket.write_all(b"bye").await.unwrap();
-        socket.shutdown().await.unwrap();
-        socket.read_to_end(&mut Vec::new()).await.ok();
+        socket.write_all(b"bye").soon().await.unwrap();
+        socket.shutdown().soon().await.unwrap();
+        socket.read_to_end(&mut Vec::new()).soon().await.ok();
     })
+    .soon()
     .await;
     let fake = streams(Some(&service), &[]);
     let mut stream = open(&fake);
     let handle = stream.handle();
-    assert_eq!(rest(&mut stream).await, b"bye");
+    assert_eq!(rest(&mut stream).soon().await, b"bye");
     let begun = Instant::now();
     drop(stream);
-    handle.closed().await;
+    handle.closed().soon().await;
     assert!(
         begun.elapsed() < Duration::from_millis(900),
         "it was not left to the kill"
     );
-    assert_eq!(handle.exited().await, None);
+    assert_eq!(handle.exited().soon().await, None);
 }
 
 #[tokio::test]
 async fn an_ssh_whose_output_ended_is_killed_after_a_moment() {
-    let service = Service::new(|_| async {}).await;
+    let service = Service::new(|_| async {}).soon().await;
     let fake = streams(Some(&service), &[("STREAM", LINGER)]);
     for shut in [false, true] {
         let mut stream = open(&fake);
         let handle = stream.handle();
-        assert_eq!(rest(&mut stream).await, b"");
+        assert_eq!(rest(&mut stream).soon().await, b"");
         assert!(!all_gone(&fake));
         let begun = Instant::now();
         // Without a drop too, once both sides ended.
         if shut {
-            stream.shutdown().await.unwrap();
+            stream.shutdown().soon().await.unwrap();
         } else {
             handle.destroy();
         }
-        handle.closed().await;
+        handle.closed().soon().await;
         // The end was read whole before; a stream that was ended says so.
-        assert_eq!(stream.read(&mut [0; 8]).await.is_ok(), shut);
+        assert_eq!(stream.read(&mut [0; 8]).soon().await.is_ok(), shut);
         assert!(begun.elapsed() >= Duration::from_millis(900));
         assert!(all_gone(&fake));
-        assert_eq!(handle.exited().await, None);
+        assert_eq!(handle.exited().soon().await, None);
     }
 }
 
 // The end of a tunnel ends streams that a kind still has: no reader may take what came so far for a whole answer.
 #[tokio::test]
 async fn a_stream_that_its_owner_ends_fails_for_its_user() {
-    let service = Service::quiet().await;
+    let service = Service::quiet().soon().await;
     let fake = streams(Some(&service), &[("STREAM", "printf part; exec sleep 60")]);
     let mut stream = open(&fake);
     let handle = stream.handle();
-    pid_of(&fake).await;
+    pid_of(&fake).soon().await;
     // Both a read that waits and a write that waits end.
     let (mut from, mut to) = {
-        stream.read_exact(&mut [0; 4]).await.unwrap();
+        stream.read_exact(&mut [0; 4]).soon().await.unwrap();
         tokio::io::split(stream)
     };
-    let reading = tokio::spawn(async move { from.read(&mut [0; 8]).await.map_err(|e| e.to_string()) });
-    let writing = tokio::spawn(async move { to.write_all(&many_bytes()).await.map_err(|e| e.to_string()) });
+    let reading = tokio::spawn(async move { from.read(&mut [0; 8]).soon().await.map_err(|e| e.to_string()) });
+    let writing = tokio::spawn(async move { to.write_all(&many_bytes()).soon().await.map_err(|e| e.to_string()) });
     sleep(Duration::from_millis(100)).await;
     assert!(!reading.is_finished() && !writing.is_finished());
     handle.destroy();
     handle.destroy();
-    assert_eq!(reading.await.unwrap(), Err("the stream is closed".into()));
-    assert_eq!(writing.await.unwrap(), Err("the stream is closed".into()));
-    handle.closed().await;
-    assert_eq!(handle.exited().await, None);
+    assert_eq!(reading.soon().await.unwrap(), Err("the stream is closed".into()));
+    assert_eq!(writing.soon().await.unwrap(), Err("the stream is closed".into()));
+    handle.closed().soon().await;
+    assert_eq!(handle.exited().soon().await, None);
 }
 
 #[tokio::test]
@@ -336,12 +346,12 @@ async fn an_ssh_gets_the_small_environment_and_a_session_of_its_own() {
     fake.env.insert("PGPASSWORD".into(), "hunter2".into());
     fake.env.insert("SSH_AUTH_SOCK".into(), "/agent".into());
     let mut stream = open(&fake);
-    let own = pid_of(&fake).await;
-    stream.read_exact(&mut [0; 6]).await.unwrap();
+    let own = pid_of(&fake).soon().await;
+    stream.read_exact(&mut [0; 6]).soon().await.unwrap();
     // SAFETY: getsid only reads the number of the session of a process, which waits for its input here.
     assert_eq!(unsafe { libc::getsid(own) }, own);
-    stream.shutdown().await.unwrap();
-    assert_eq!(stream.handle().exited().await, None);
+    stream.shutdown().soon().await.unwrap();
+    assert_eq!(stream.handle().exited().soon().await, None);
     let want = exec::minimal_env(&fake.env, &Env::new(), true);
     assert!(env_of(&fake.dir.at("env")) == without_shell(&want));
     assert!(!want.contains_key("PGPASSWORD") && !want.contains_key("SSH_AUTH_SOCK"));
@@ -357,7 +367,7 @@ async fn a_ksproxy_that_ends() {
     let list = started::open_list(&env).unwrap();
     let fake = streams(None, &[("STREAM", "exec sleep 60")]);
     let stream = open(&fake);
-    let pid = pid_of(&fake).await;
+    let pid = pid_of(&fake).soon().await;
     let file = format!("{}/started", env["KSPROXY_STATE_DIR"]);
     let listed = |file: &str| std::fs::read_dir(file).map_or(0, Iterator::count);
     assert_eq!(listed(&file), 1);
@@ -370,15 +380,15 @@ async fn a_ksproxy_that_ends() {
     );
     // One that ended is in the list no more.
     let done = streams(None, &[("STREAM", "exit 0")]);
-    open(&done).handle().exited().await;
+    open(&done).handle().exited().soon().await;
     assert_eq!(listed(&file), 1);
     drop(list);
     assert_eq!(
-        stream.handle().exited().await.as_deref(),
+        stream.handle().exited().soon().await.as_deref(),
         Some("ssh ended with signal SIGKILL")
     );
     assert!(pid_gone(pid) && listed(&file) == 0);
-    let late = open(&fake).handle().exited().await.unwrap();
+    let late = open(&fake).handle().exited().soon().await.unwrap();
     assert!(late.ends_with("ksproxy is ending"), "{late}");
 }
 
@@ -389,7 +399,9 @@ async fn the_end_of_ksproxy_ends_every_stream() {
     env.insert("KSP_TEST_ENDING".into(), "1".into());
     env.insert("KSPROXY_STATE_DIR".into(), folder.path.clone());
     let own = std::env::current_exe().unwrap();
-    let ran = world::run(own.to_str().unwrap(), &["--exact", "a_ksproxy_that_ends"], &env, |_| {}).await;
+    let ran = world::run(own.to_str().unwrap(), &["--exact", "a_ksproxy_that_ends"], &env, |_| {})
+        .soon()
+        .await;
     assert!(ran.code == Some(0) && ran.out.contains("1 passed"), "{}", ran.out);
 }
 
@@ -398,26 +410,29 @@ async fn the_end_of_ksproxy_ends_every_stream() {
 async fn listener(fake: &Fake) -> Listener {
     let (args, env) = (words(fake, &[]), fake.env.clone());
     let connect: Arc<Connect> = Arc::new(move || Ok(TunnelStream::open(&args, &env)));
-    Listener::open(connect).await.expect("a port")
+    Listener::open(connect).soon().await.expect("a port")
 }
 
 async fn client(listener: &Listener) -> TcpStream {
-    TcpStream::connect((HOST, listener.port())).await.expect("a connection")
+    TcpStream::connect((HOST, listener.port()))
+        .soon()
+        .await
+        .expect("a connection")
 }
 
 /// Waits until the other side closed the connection, with an end or a reset.
 async fn is_closed(socket: &mut TcpStream) {
-    let closed = async { while matches!(socket.read(&mut [0; 64]).await, Ok(1..)) {} };
+    let closed = async { while matches!(socket.read(&mut [0; 64]).soon().await, Ok(1..)) {} };
     timeout(Duration::from_secs(10), closed)
         .await
         .expect("the end of the connection");
 }
 
 async fn says(socket: &mut TcpStream, text: &str) {
-    socket.write_all(text.as_bytes()).await.unwrap();
+    socket.write_all(text.as_bytes()).soon().await.unwrap();
     let mut got = vec![0; text.len()];
     let read = timeout(Duration::from_secs(10), socket.read_exact(&mut got));
-    read.await.expect("an answer").unwrap();
+    read.soon().await.expect("an answer").unwrap();
     assert_eq!(got, text.as_bytes());
 }
 
@@ -429,168 +444,170 @@ async fn the_port_is_closed_while_nobody_holds_it() {
         count.fetch_add(1, Ordering::SeqCst);
         Err("no".into())
     }))
+    .soon()
     .await
     .unwrap();
-    is_closed(&mut client(&listener).await).await;
+    is_closed(&mut client(&listener).soon().await).soon().await;
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     // Without a stream the connection is closed too.
     let held = listener.hold();
-    is_closed(&mut client(&listener).await).await;
+    is_closed(&mut client(&listener).soon().await).soon().await;
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    let other = Listener::open(Arc::new(|| Err("no".into()))).await.unwrap();
+    let other = Listener::open(Arc::new(|| Err("no".into()))).soon().await.unwrap();
     assert_ne!(other.port(), listener.port());
     drop(held);
-    listener.close().await;
+    listener.close().soon().await;
 }
 
 #[tokio::test]
 async fn a_mebibyte_passes_through_the_port_and_nothing_is_left_after_the_close() {
-    let service = Service::echo().await;
+    let service = Service::echo().soon().await;
     let fake = streams(Some(&service), &[]);
-    let listener = listener(&fake).await;
+    let listener = listener(&fake).soon().await;
     let hold = listener.hold();
     let data = many_bytes();
-    let (mut from, mut to) = client(&listener).await.into_split();
+    let (mut from, mut to) = client(&listener).soon().await.into_split();
     let mut got = Vec::new();
     let (wrote, read) = tokio::join!(
         async {
-            to.write_all(&data).await?;
-            to.shutdown().await
-        },
-        from.read_to_end(&mut got)
+            to.write_all(&data).soon().await?;
+            to.shutdown().soon().await
+        }
+        .soon(),
+        from.read_to_end(&mut got).soon()
     );
     wrote.unwrap();
     read.unwrap();
     assert!(got == data);
     let mut others = Vec::new();
     for _ in 0..3 {
-        others.push(client(&listener).await);
+        others.push(client(&listener).soon().await);
     }
     until("three connections", || service.open() == 3).await;
     let closing = tokio::spawn(listener.close());
-    says(&mut others[0], "x").await;
+    says(&mut others[0], "x").soon().await;
     assert!(!closing.is_finished(), "it waits for the hold");
     drop(hold);
-    closing.await.unwrap();
+    closing.soon().await.unwrap();
     assert_eq!(pids(&fake).len(), 4);
     assert!(all_gone(&fake));
     for other in &mut others {
-        is_closed(other).await;
+        is_closed(other).soon().await;
     }
-    assert!(TcpStream::connect((HOST, listener.port())).await.is_err());
-    listener.close().await;
+    assert!(TcpStream::connect((HOST, listener.port())).soon().await.is_err());
+    listener.close().soon().await;
 }
 
 #[tokio::test]
 async fn the_gate_ends_with_its_last_hold_and_no_hold_counts_after_the_close() {
-    let service = Service::echo().await;
+    let service = Service::echo().soon().await;
     let fake = streams(Some(&service), &[]);
-    let listener = listener(&fake).await;
+    let listener = listener(&fake).soon().await;
     let one = listener.hold();
     let two = listener.hold();
     drop(one);
-    let mut socket = client(&listener).await;
-    says(&mut socket, "ping").await;
+    let mut socket = client(&listener).soon().await;
+    says(&mut socket, "ping").soon().await;
     drop(two);
-    is_closed(&mut socket).await;
+    is_closed(&mut socket).soon().await;
     until("no connection", || service.open() == 0).await;
-    is_closed(&mut client(&listener).await).await;
+    is_closed(&mut client(&listener).soon().await).soon().await;
     let closing = listener.close();
     let late = listener.hold();
-    if let Ok(mut refused) = TcpStream::connect((HOST, listener.port())).await {
-        is_closed(&mut refused).await;
+    if let Ok(mut refused) = TcpStream::connect((HOST, listener.port())).soon().await {
+        is_closed(&mut refused).soon().await;
     }
-    closing.await;
+    closing.soon().await;
     drop(late);
     assert!(pids(&fake).len() == 1 && all_gone(&fake));
 }
 
 #[tokio::test]
 async fn once_a_close_was_asked_no_connection_is_taken() {
-    let service = Service::echo().await;
+    let service = Service::echo().soon().await;
     let fake = streams(Some(&service), &[]);
-    let listener = listener(&fake).await;
+    let listener = listener(&fake).soon().await;
     let hold = listener.hold();
-    let mut early = client(&listener).await;
-    says(&mut early, "one").await;
+    let mut early = client(&listener).soon().await;
+    says(&mut early, "one").soon().await;
     let closing = listener.close();
-    is_closed(&mut client(&listener).await).await;
+    is_closed(&mut client(&listener).soon().await).soon().await;
     // One that was open goes on until its call ends.
-    says(&mut early, "two").await;
+    says(&mut early, "two").soon().await;
     assert_eq!(pids(&fake).len(), 1);
     drop(hold);
-    closing.await;
+    closing.soon().await;
 }
 
 #[tokio::test]
 async fn connections_that_another_process_keeps_end_with_the_call() {
-    let service = Service::echo().await;
+    let service = Service::echo().soon().await;
     let fake = streams(Some(&service), &[]);
-    let listener = listener(&fake).await;
+    let listener = listener(&fake).soon().await;
     let first = listener.hold();
     let mut kept = Vec::new();
     for _ in 0..MAX_LISTENER_CONNECTIONS {
-        kept.push(client(&listener).await);
+        kept.push(client(&listener).soon().await);
     }
     until("sixteen connections", || service.open() == MAX_LISTENER_CONNECTIONS).await;
     drop(first);
     // The next call has every place at once, although the ssh of the others may still be ending.
     let second = listener.hold();
-    let mut socket = client(&listener).await;
-    says(&mut socket, "ping").await;
+    let mut socket = client(&listener).soon().await;
+    says(&mut socket, "ping").soon().await;
     for socket in &mut kept {
-        is_closed(socket).await;
+        is_closed(socket).soon().await;
     }
     drop((socket, second));
-    listener.close().await;
+    listener.close().soon().await;
     assert!(all_gone(&fake));
     until("no connection", || service.open() == 0).await;
 }
 
 #[tokio::test]
 async fn a_connection_ends_with_the_holds_of_its_time() {
-    let service = Service::echo().await;
+    let service = Service::echo().soon().await;
     let fake = streams(Some(&service), &[]);
-    let listener = listener(&fake).await;
+    let listener = listener(&fake).soon().await;
     let a = listener.hold();
-    let mut early = client(&listener).await;
-    says(&mut early, "one").await;
+    let mut early = client(&listener).soon().await;
+    says(&mut early, "one").soon().await;
     let b = listener.hold();
-    let mut both = client(&listener).await;
-    says(&mut both, "two").await;
+    let mut both = client(&listener).soon().await;
+    says(&mut both, "two").soon().await;
     drop(a);
     // Made under a and b: it goes on while b is held.
-    is_closed(&mut early).await;
-    says(&mut both, "three").await;
+    is_closed(&mut early).soon().await;
+    says(&mut both, "three").soon().await;
     let c = listener.hold();
     drop(b);
-    is_closed(&mut both).await;
-    let mut late = client(&listener).await;
-    says(&mut late, "four").await;
+    is_closed(&mut both).soon().await;
+    let mut late = client(&listener).soon().await;
+    says(&mut late, "four").soon().await;
     drop(c);
-    is_closed(&mut late).await;
-    listener.close().await;
+    is_closed(&mut late).soon().await;
+    listener.close().soon().await;
     assert!(all_gone(&fake));
 }
 
 #[tokio::test]
 async fn at_most_sixteen_connections_are_open() {
-    let service = Service::quiet().await;
+    let service = Service::quiet().soon().await;
     let fake = streams(Some(&service), &[]);
-    let listener = listener(&fake).await;
+    let listener = listener(&fake).soon().await;
     let hold = listener.hold();
     let mut clients = Vec::new();
     for _ in 0..16 {
-        clients.push(client(&listener).await);
+        clients.push(client(&listener).soon().await);
     }
     until("sixteen connections", || service.open() == 16).await;
-    is_closed(&mut client(&listener).await).await;
+    is_closed(&mut client(&listener).soon().await).soon().await;
     assert_eq!(pids(&fake).len(), 16);
     drop(clients.remove(0));
     until("one less", || service.open() == 15).await;
     // The place is free only once the ssh of the one that left is gone.
     for _ in 0..200 {
-        clients.push(client(&listener).await);
+        clients.push(client(&listener).soon().await);
         sleep(Duration::from_millis(50)).await;
         if service.open() == 16 {
             break;
@@ -601,12 +618,12 @@ async fn at_most_sixteen_connections_are_open() {
     drop(clients);
     until("no connection", || service.open() == 0).await;
     drop(hold);
-    listener.close().await;
+    listener.close().soon().await;
 }
 
 #[tokio::test]
 async fn a_client_that_leaves_ends_its_ssh_and_an_ssh_that_fails_closes_its_client() {
-    let service = Service::quiet().await;
+    let service = Service::quiet().soon().await;
     let mut fake = streams(Some(&service), &[]);
     let (args, good) = (words(&fake, &[]), fake.env.clone());
     fake.set("STREAM", "sleep 0.1; exit 255");
@@ -617,36 +634,36 @@ async fn a_client_that_leaves_ends_its_ssh_and_an_ssh_that_fails_closes_its_clie
         let env = if now.load(Ordering::SeqCst) { &bad } else { &good };
         Ok(TunnelStream::open(&args, env))
     };
-    let listener = Listener::open(Arc::new(connect)).await.unwrap();
+    let listener = Listener::open(Arc::new(connect)).soon().await.unwrap();
     let hold = listener.hold();
-    let socket = client(&listener).await;
+    let socket = client(&listener).soon().await;
     until("the connection", || service.open() == 1).await;
-    let pid = pid_of(&fake).await;
+    let pid = pid_of(&fake).soon().await;
     // A reset, not an end.
     socket.set_zero_linger().unwrap();
     drop(socket);
     until("the end of the ssh", || pid_gone(pid)).await;
     failing.store(true, Ordering::SeqCst);
-    is_closed(&mut client(&listener).await).await;
+    is_closed(&mut client(&listener).soon().await).soon().await;
     drop(hold);
-    listener.close().await;
+    listener.close().soon().await;
     assert!(all_gone(&fake));
 }
 
 // Not in the JavaScript, which has no such end: the tests and an error on the way to the close.
 #[tokio::test]
 async fn a_port_that_is_dropped_leaves_nothing() {
-    let service = Service::echo().await;
+    let service = Service::echo().soon().await;
     let fake = streams(Some(&service), &[]);
-    let listener = listener(&fake).await;
+    let listener = listener(&fake).soon().await;
     let port = listener.port();
     let hold = listener.hold();
-    let mut socket = client(&listener).await;
-    says(&mut socket, "ping").await;
+    let mut socket = client(&listener).soon().await;
+    says(&mut socket, "ping").soon().await;
     drop(listener);
-    is_closed(&mut socket).await;
+    is_closed(&mut socket).soon().await;
     until("the end of the ssh", || all_gone(&fake)).await;
-    assert!(TcpStream::connect((HOST, port)).await.is_err());
+    assert!(TcpStream::connect((HOST, port)).soon().await.is_err());
     drop(hold);
 }
 
@@ -654,19 +671,19 @@ async fn a_port_that_is_dropped_leaves_nothing() {
 #[tokio::test]
 async fn an_ssh_that_fails_gives_its_place_back_though_its_client_stays() {
     let fake = streams(None, &[("STREAM", "exit 255")]);
-    let listener = listener(&fake).await;
+    let listener = listener(&fake).soon().await;
     let hold = listener.hold();
     let mut idle = Vec::new();
     for _ in 0..MAX_LISTENER_CONNECTIONS {
-        let mut socket = client(&listener).await;
-        is_closed(&mut socket).await;
+        let mut socket = client(&listener).soon().await;
+        is_closed(&mut socket).soon().await;
         idle.push(socket);
     }
     sleep(Duration::from_millis(100)).await;
-    is_closed(&mut client(&listener).await).await;
+    is_closed(&mut client(&listener).soon().await).soon().await;
     until("one more ssh", || pids(&fake).len() == MAX_LISTENER_CONNECTIONS + 1).await;
     drop(hold);
-    listener.close().await;
+    listener.close().soon().await;
     drop(idle);
 }
 
@@ -676,21 +693,21 @@ async fn a_writer_that_waits_is_told_at_once() {
     let fake = streams(None, &[("STREAM", "exec >&-; exec sleep 60")]);
     let mut stream = open(&fake);
     let handle = stream.handle();
-    assert_eq!(stream.read(&mut [0; 8]).await.unwrap(), 0);
+    assert_eq!(stream.read(&mut [0; 8]).soon().await.unwrap(), 0);
     let writing = tokio::spawn(async move {
-        let wrote = stream.write_all(&many_bytes()).await;
+        let wrote = stream.write_all(&many_bytes()).soon().await;
         (wrote.map_err(|error| error.to_string()), stream)
     });
     sleep(Duration::from_millis(100)).await;
     assert!(!writing.is_finished());
     handle.destroy();
-    let (wrote, _stream) = writing.await.unwrap();
+    let (wrote, _stream) = writing.soon().await.unwrap();
     assert_eq!(wrote, Err("the stream is closed".into()));
     assert!(
         timeout(Duration::ZERO, handle.closed()).await.is_err(),
         "it was the kill"
     );
-    handle.closed().await;
+    handle.closed().soon().await;
 }
 
 // Whoever reaches the port gets to the service: only this machine may. All of 127.0.0.0/8 is this machine, so on Linux
@@ -698,13 +715,13 @@ async fn a_writer_that_waits_is_told_at_once() {
 #[tokio::test]
 async fn the_port_is_open_on_the_loopback_address_only() {
     assert_eq!(HOST, "127.0.0.1");
-    let listener = Listener::open(Arc::new(|| Err("no".into()))).await.unwrap();
-    client(&listener).await;
+    let listener = Listener::open(Arc::new(|| Err("no".into()))).soon().await.unwrap();
+    client(&listener).soon().await;
     for other in ["127.0.0.2", "::1"] {
         let reached = timeout(Duration::from_secs(1), TcpStream::connect((other, listener.port())));
-        assert!(!matches!(reached.await, Ok(Ok(_))), "{other}");
+        assert!(!matches!(reached.soon().await, Ok(Ok(_))), "{other}");
     }
-    listener.close().await;
+    listener.close().soon().await;
 }
 
 // The end of a tunnel ends the streams that its port gave, also for a client that says nothing.
@@ -718,25 +735,25 @@ async fn a_stream_that_its_owner_ends_gives_its_place_back() {
         keep.lock().unwrap().push(stream.handle());
         Ok(stream)
     };
-    let listener = Listener::open(Arc::new(connect)).await.unwrap();
+    let listener = Listener::open(Arc::new(connect)).soon().await.unwrap();
     let hold = listener.hold();
     let mut idle = Vec::new();
     for _ in 0..MAX_LISTENER_CONNECTIONS {
-        let mut socket = client(&listener).await;
-        assert_eq!(socket.read(&mut [0; 8]).await.unwrap(), 0);
+        let mut socket = client(&listener).soon().await;
+        assert_eq!(socket.read(&mut [0; 8]).soon().await.unwrap(), 0);
         idle.push(socket);
     }
     let handles = given.lock().unwrap().clone();
     for handle in &handles {
         handle.destroy();
-        handle.closed().await;
+        handle.closed().soon().await;
     }
     sleep(Duration::from_millis(100)).await;
-    let _late = client(&listener).await;
+    let _late = client(&listener).soon().await;
     until("one more stream", || {
         given.lock().unwrap().len() == MAX_LISTENER_CONNECTIONS + 1
     })
     .await;
     drop(hold);
-    listener.close().await;
+    listener.close().soon().await;
 }

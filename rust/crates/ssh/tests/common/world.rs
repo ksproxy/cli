@@ -8,6 +8,7 @@ use ksp_ssh::askpass::{Answered, AskpassServer, Question, Questions, ServerOptio
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
+use std::panic::Location;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -249,6 +250,21 @@ pub async fn raw(socket: &str, text: &str) -> String {
     stream.read_to_end(&mut got).await.ok();
     String::from_utf8(got).expect("UTF-8")
 }
+
+/// `work.soon().await`: a wait that ends after a minute and names its place, so that no test hangs without a word.
+pub trait Soon: Future + Sized {
+    #[track_caller]
+    fn soon(self) -> impl Future<Output = Self::Output> {
+        let place = Location::caller();
+        async move {
+            let limit = Duration::from_secs(60);
+            let ended = tokio::time::timeout(limit, self).await;
+            ended.unwrap_or_else(|_| panic!("still waiting after a minute at {place}"))
+        }
+    }
+}
+
+impl<F: Future> Soon for F {}
 
 /// Waits until it holds, at most 10 s.
 pub async fn until(what: &str, holds: impl Fn() -> bool) {
