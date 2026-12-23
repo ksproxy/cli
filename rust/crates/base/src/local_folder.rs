@@ -232,7 +232,7 @@ pub fn crosses_pseudo_fs(p: &str) -> bool {
     false
 }
 
-pub const FOLDER_HOLDS_PROTECTED: &str = "folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)";
+pub const FOLDER_HOLDS_PROTECTED: &str = "folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)";
 
 /// Why `cwd` may not be the folder of a local target, or `None`.
 pub fn local_folder_problem(cwd: &str, env: &Env, protected: &[String], platform: &str) -> Option<String> {

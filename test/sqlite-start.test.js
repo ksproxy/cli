@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
-import { NO_CERTIFICATE_WHY } from '../src/start.js';
 import { callTool } from '../src/tools.js';
 import { CAPITALS_WARNING } from '../src/kinds/engines/sql.js';
 import {
@@ -89,7 +88,6 @@ test('start opens a file here and a file on a server; each call gives the statem
     assert.doesNotMatch(lines, /bastion1|\/srv\/shop/);
     assert.match(lines, rowRe('sqlt', 'UP', 'here', '3 rules'));
     assert.match(lines, rowRe('sqlt', 'UP', 'there', 'shop data on web1 +3 rules'));
-    assert.equal(lines.includes(NO_CERTIFICATE_WHY), false);
     // The trial on the server: the version, then select 1, each one run of the fake ssh.
     assert.deepEqual(w.server.calls().map((c) => [c.argv, c.stdin]), [[VERSION_ARGS, ''], [[...FIXED, '-readonly', REMOTE_FILE], 'select 1']]);
     assert.equal(runLines(w).length, 2);

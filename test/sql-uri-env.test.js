@@ -754,7 +754,7 @@ const JDBC_PASSWORD = 'jdbcS3cr3t+7f3a';
 const SHORT = 'q7z';
 const MORE_STATEMENTS = [`select '${NEON_PASSWORD}', '${NEON_SECRET}'`, `select '${JDBC_PASSWORD}', '${encodeURIComponent(JDBC_PASSWORD)}'`, `select '${SHORT}'`];
 
-test('start: the Neon form, a jdbc password option and a short password: hidden in every answer and in no record; the short one is warned of', LIMIT, async () => {
+test('start: the Neon form, a jdbc password option and a short password: hidden in every answer and in no record', LIMIT, async () => {
   const world = await sqlWorld({
     postgres: [
       { name: 'neon', uriEnv: 'NEON_DB_URI', tls: 'require', allow: ['regex(.*)'] },
@@ -771,8 +771,7 @@ test('start: the Neon form, a jdbc password option and a short password: hidden 
   await ready(run);
   const err = run.proc.stderr.text;
   assert.match(err, rowRe('pg', 'WARN', 'neon', 'NEON_DB_URI: not used: sslmode'));
-  assert.match(err, rowRe('pg', 'WARN', 'short', 'SHORT_DB_URI holds a secret with a part shorter than 8 characters: hiding it in output can give it away'));
-  assert.ok(!/pg +WARN +(neon|jdbc) +[A-Z_]+ holds a secret/.test(err), err);
+  assert.doesNotMatch(err, /shorter than 8/);
   const replies = [];
   for (const [target, statement] of [['neon', MORE_STATEMENTS[0]], ['jdbc', MORE_STATEMENTS[1]], ['short', MORE_STATEMENTS[2]]]) {
     const reply = await callTool('postgres_query', { target, query: statement }, world.agentEnv);

@@ -112,3 +112,5 @@ Read in the source, with no test here:
 | kube `pod_stream.rs`, copies both ways after the connect | the stream may end with no reason |
 
 The other tasks: by reading, nothing waits on them and nothing is left that another call needs.
+
+The random files of the crates of the kinds were made with 0.26.0, except those that a script or a CASES.md says were made anew. On 2026-12-23 fresh runs of 0.28.0 were compared too, with no difference: about 100,000 rows of each generator, and of those of ssh as many as their committed files hold.

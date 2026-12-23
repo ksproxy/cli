@@ -146,19 +146,17 @@ pub fn facts(kind: &dyn Kind) -> Facts {
 
 const RESERVED_FLAGS: [&str; 4] = ["all", "verbose", "help", "version"];
 const MAX_LABEL: usize = 4;
-const BROKERED_ONLY: [&str; 12] = [
+const BROKERED_ONLY: [&str; 10] = [
     "perform",
     "probe",
     "hiddenForms",
     "hiddenNow",
     "refusedReason",
     "shownSecrets",
-    "userForms",
     "valueProblem",
     "tunnelTo",
     "tunnelProblem",
     "tunnelListener",
-    "tunnelChecksCertificate",
 ];
 const UNBROKERED_ONLY: [&str; 2] = ["command", "state"];
 
@@ -232,10 +230,6 @@ pub fn check(kind: &Facts, list: &[Facts]) -> Result<(), String> {
             TunnelWay::Runs => hold!(!has("tunnelTo"), "tunnelRuns and tunnelTo exclude each other"),
             TunnelWay::None => hold!(!has("tunnelTo"), "tunnel ways are only for a kind with tunnelTo"),
         }
-        hold!(
-            !has("tunnelChecksCertificate") || has("tunnelTo"),
-            "tunnelChecksCertificate is only for a kind with tunnelTo"
-        );
         hold!(
             !has("tunnelProblem") || kind.tunnel != TunnelWay::None,
             "tunnelProblem is only for a kind with tunnelTo or tunnelRuns"

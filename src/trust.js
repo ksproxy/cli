@@ -23,7 +23,7 @@ const SOON_MS = 30 * 86400000;
 export const BUNDLE_FILE = 'extra-ca-bundle.pem';
 
 // The most bytes that readLimitedFile reads from a file: the inventory, the inventory of another project, the TLS files
-// of --listen and the extra CA files. A bundle of every CA of a system is about 220 KB.
+// of expose and the extra CA files. A bundle of every CA of a system is about 220 KB.
 export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 // The most bytes an extra CA file may hold.
 export const MAX_CA_FILE_BYTES = MAX_FILE_BYTES;

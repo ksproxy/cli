@@ -46,14 +46,14 @@ targets, broken ones too, through `validate`, `record` and the other functions (
 | the opening line, the session record, the secrets and the notes | http_answers (recorded calls) |
 | the audit keeps the method, the path and whether a body was sent, and the log line shows them | http_answers (recorded calls) |
 | ksproxy check http takes the method, the path and +body as words | http_answers (recorded calls) |
-| ksproxy check http says the warning for plain http to another host, after the warnings of the rules | http_answers (recorded calls) (ruleWarnings) |
+| ksproxy check http says the warnings of the rules and nothing about plain http | http_answers (recorded calls) (ruleWarnings) |
 | tools/list: the three original tools always, http_request only when the inventory holds an http target or cannot be read | the program's parts (start, commands, agent), not this crate |
 | AGENT.md lists the original tools, and http_request only when the session holds an http target | the program's parts (start, commands, agent), not this crate |
 | the usage lists the flags from the list of kinds, a brokered kind on a line of its own, wrapped | the program's parts (start, commands, agent), not this crate |
 | without a terminal and without a selection start names --http only when the inventory holds an http target | the program's parts (start, commands, agent), not this crate |
 | a session with an http target: rules on the wire, refusals before the service, every audit once, no secret anywhere | send (the wire), http_answers (rules and refusals); the session, audit and log are the program's |
 | a secret that could split a header skips the target at open, and an unlisted request goes to the reviewer | cases::open_refuses_a_secret_that_cannot_be_sent_and_keeps_the_target_else; the review is the program's |
-| a secret in the path of the base URL, in a rule and in a description: warned, hidden in the log, session.json, AGENT.md and answers; sent as written | http_answers (recorded calls) (record, hiddenNow, ruleWarnings); the session and its log are the program's |
+| a secret in the path of the base URL, in a rule and in a description: not warned of, hidden in the log, session.json, AGENT.md and answers; sent as written | http_answers (recorded calls) (record, hiddenNow); the session and its log are the program's |
 
 ## test/http-named.test.js
 
@@ -89,10 +89,10 @@ targets, broken ones too, through `validate`, `record` and the other functions (
 | every refused name is refused in three letter cases, in headers and in secretHeaders, with the reason of its group | http_answers (validate) |
 | two names that differ only in letter case are refused, also across the two fields and beside auth.headerName | http_answers (validate) |
 | headers: 1 to 16 entries, each 1 to 256 printable ASCII characters without a space at its ends | http_answers (validate) |
-| a plain header that looks like a secret is refused, a weak one is a warning, and the value is never named | http_answers (validate); the warning: http_answers (recorded calls) |
+| a plain header that looks like a secret is refused, a weak one loads with no warning, and the value is never named | http_answers (validate, ruleWarnings) |
 | auth.scheme with tokenEnv: the scheme is letters and a dash, at most 32, with one space and name= at most; Bearer and Basic say the field to use | http_answers (validate) |
 | the engine: the scheme header, the variable that holds the scheme already, the secret headers and the forms to hide | ksp-base, part engines |
-| the kind: opening line, secrets with each variable once, record with names only, open and warnings | http_answers (recorded calls) |
+| the kind: opening line, secrets with each variable once, record with names only, open | http_answers (recorded calls) |
 | on the wire: the scheme, the secret headers and the plain headers are sent; accept takes the place of ksproxy's own; nothing goes to another host after a redirect | send::the_request_the_headers_of_the_target_and_the_reply, send::each_auth_form_is_on_the_wire_as_one_header, send::a_redirect_is_not_followed_and_no_header_goes_there |
 | a variable that already starts with the scheme, or holds a line end, skips the target and names the variable only | http_answers (recorded calls) (open) |
 | no marker secret in the terminal, the log, session.json, AGENT.md, any answer or error: start, calls, errors, refusals, doctor, check, secrets, reconnect, list_targets | send (no secret in a reply about a redirect or in a doctor line); the terminal, log and session files are the program's |
@@ -111,7 +111,6 @@ targets, broken ones too, through `validate`, `record` and the other functions (
 | splitRule splits a rule the way a request is split, and gives null for any other form | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
 | the rules: *, ..., \*, a literal star inside a segment, +body and regex(...) | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
 | validateBaseUrl is the reviewer URL check, and the base always ends in a slash; http and https for any host | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
-| plainHttpWarnings: one warning for plain http to another host, none for https and for the loopback names | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
 | buildUrl keeps the host and the base path; a URL that would leave them is refused | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
 | the auth forms, the variables they name, and the checks on header names and secret values | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
 | encodedForms gives the base64 credential of basic auth and nothing for the other forms | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
@@ -164,7 +163,7 @@ targets, broken ones too, through `validate`, `record` and the other functions (
 
 | Case | Covered by |
 | --- | --- |
-| tunnelTo: the host and port of the URL, the default port of the scheme, an IPv6 host in brackets; the certificate is checked for https only | http_answers, service_answers (tunnelTo, tunnelChecksCertificate) |
+| tunnelTo: the host and port of the URL, the default port of the scheme, an IPv6 host in brackets | http_answers, service_answers (tunnelTo) |
 | connectOf: nothing for an entry without a tunnel, so that a target without one connects as before | ksp-base, part engines (send takes the tunnel of the opened target) |
 | a call through a tunnel sends what a direct call sends but for the Host header, which names the real host | send::a_call_through_a_tunnel_names_the_real_host |
 | the doctor of elasticsearch and rabbitmq works on the entry of the trial, { kind, target } and the tunnel | send::the_doctor_of_elasticsearch, send::the_doctor_of_rabbitmq (the same code with a tunnel: opened.tunnel) |

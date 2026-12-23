@@ -1,13 +1,11 @@
 //! The kind itself (src/kinds/local/index.js).
 
-use crate::scope::{
-    REFUSED_OPTIONS, acting_programs, is_bare_program, listed_paths_problem, programs_of, programs_problem,
-};
+use crate::scope::{REFUSED_OPTIONS, is_bare_program, listed_paths_problem, programs_of, programs_problem};
 use ksp_base::allowlist::{self, Allow, AllowError, Decision, Mark, Refusal, Refused, Trace};
 use ksp_base::checks::{Checked, InventoryError, absolute_path, check_allow, check_block, check_keys, check_review};
 use ksp_base::local_folder::{
-    LocalScope, Problem, clean_path, local_folder_problem, local_scope, looks_secret, paths_of, review_problem,
-    session_protected, wildcard_problem, written_problem, written_values,
+    LocalScope, Problem, clean_path, local_folder_problem, local_scope, paths_of, review_problem, session_protected,
+    wildcard_problem, written_problem, written_values,
 };
 use ksp_base::traits::{
     Boxed, CheckCtx, Checkup, CommandCtx, Decided, Detail, ForCheckCtx, Kind, Names, OpenCtx, OpenFailed, Opened,
@@ -35,7 +33,6 @@ pub struct LocalKind;
 const MAX_PROTECT: usize = 50;
 const MAX_PROGRAMS: usize = 50;
 const MAX_PROTECT_BYTES: usize = 512;
-const MAX_NAMED: usize = 3;
 
 const NAMES: Names = Names {
     key: "local",
@@ -215,32 +212,6 @@ fn folder_problem(cwd: &str, env: &Env, protected: &[String]) -> Option<String> 
         return Some(format!("not a directory: {cwd}"));
     }
     local_folder_problem(cwd, env, protected, paths::PLATFORM)
-}
-
-/// At most `MAX_NAMED` of the names, then "and N more".
-fn named(names: &[String]) -> String {
-    let shown = names.iter().take(MAX_NAMED).cloned().collect::<Vec<_>>().join(", ");
-    match names.len().checked_sub(MAX_NAMED) {
-        Some(more) if more > 0 => format!("{shown} and {more} more"),
-        _ => shown,
-    }
-}
-
-fn loose_secrets(target: &Object) -> Vec<String> {
-    let Ok(folder) = fs::read_dir(text_of(target, "cwd")) else {
-        return Vec::new();
-    };
-    let listed: Vec<String> = strings(target.get("protect"))
-        .iter()
-        .map(|entry| js::lower(entry))
-        .collect();
-    let mut names: Vec<String> = folder
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| looks_secret(name) && !listed.contains(&js::lower(name)))
-        .collect();
-    names.sort_by(|a, b| js::compare_units(a, b));
-    names
 }
 
 /// The options refused for a listed program when no rule names them, and the programs that refuse an argument with ":".
@@ -723,7 +694,7 @@ impl Kind for LocalKind {
         Ok(target)
     }
 
-    /// The warnings of the rules, then one line that names the programs of the list that can act as the owner.
+    /// The warnings of the rules, the slow block rules first.
     fn rule_warnings(&self, target: &Object) -> Option<Vec<String>> {
         let allow = allow_of(target);
         let block = block::read_block(target.get("block")).unwrap_or_default();
@@ -738,13 +709,6 @@ impl Kind for LocalKind {
         rest.extend(dead);
         rest.sort_by_key(index);
         warnings.extend(rest);
-        let acting = acting_programs(&strings(target.get("programs")));
-        if !acting.is_empty() {
-            warnings.push(format!(
-                "programs that can act as you: {}; the agent can use them with your whole account",
-                acting.join(", ")
-            ));
-        }
         Some(warnings)
     }
 
@@ -781,27 +745,12 @@ impl Kind for LocalKind {
             if let Some(problem) = folder_problem(text_of(target, "cwd"), ctx.env, ctx.secret_files) {
                 return Err(failed(problem));
             }
-            let mut notes = Vec::new();
-            if target.contains_key("programs") {
-                notes.push(format!(
-                    "programs {} may run with any arguments inside {}",
-                    items(target.get("programs")).join(", "),
-                    items(target.get("paths")).join(", ")
-                ));
-            }
-            let loose = loose_secrets(target);
-            if !loose.is_empty() {
-                notes.push(format!(
-                    "holds {}: list them in \"protect\" to also refuse commands given the whole folder",
-                    named(&loose)
-                ));
-            }
             Ok(Opened {
                 target: target.clone(),
                 extras: Object::new(),
                 held: None,
                 warn: None,
-                notes,
+                notes: Vec::new(),
                 unused_secrets: Vec::new(),
                 tunnel: None,
             })
@@ -1029,6 +978,3 @@ impl Kind for LocalKind {
         lines.join("\n")
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -132,13 +132,7 @@ fn the_check_refuses_each_kind_of_mistake() {
         &|f| _ = f.hooks.insert("probe"),
         "probe is only for a brokered kind",
     );
-    for name in [
-        "tunnelTo",
-        "tunnelProblem",
-        "tunnelChecksCertificate",
-        "hiddenNow",
-        "refusedReason",
-    ] {
+    for name in ["tunnelTo", "tunnelProblem", "hiddenNow", "refusedReason"] {
         bad("ssh", &|f| _ = f.hooks.insert(name), "is only for a brokered kind");
     }
     bad(

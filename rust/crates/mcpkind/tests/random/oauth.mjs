@@ -5,9 +5,10 @@
 // Each line is [function, arguments, answer].
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { holdsHidden, loginUrlProblem, parseChallenge, plainLoginHosts, resourceOf } from '../../../../../src/kinds/mcp/oauth-http.js';
+import { holdsHidden, loginUrlProblem, parseChallenge, resourceOf } from '../../../../../src/kinds/mcp/oauth-http.js';
 
-const [out, seedText = 'seed', countText = '5000'] = process.argv.slice(2);
+// The committed oauth.jsonl.gz is made with the seed and count given here: node oauth.mjs oauth.jsonl.gz
+const [out, seedText = 'seed', countText = '30000'] = process.argv.slice(2);
 let state = [...seedText].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 const random = () => {
   state = (state + 0x6d2b79f5) >>> 0;
@@ -35,10 +36,8 @@ for (let i = 0; i < Number(countText); i += 1) {
     [name, args, fn] = ['parseChallenge', [(chance(0.6) ? 'Bearer ' : '') + many(14, HEADER)], parseChallenge];
   } else if (roll < 0.75) {
     [name, args, fn] = ['holdsHidden', [address(), Array.from({ length: 1 + Math.floor(random() * 2) }, () => pick(HIDDEN))], holdsHidden];
-  } else if (roll < 0.87) {
-    [name, args, fn] = ['loginUrlProblem', [address()], loginUrlProblem];
   } else if (roll < 0.95) {
-    [name, args, fn] = ['plainLoginHosts', [[address(), address()]], plainLoginHosts];
+    [name, args, fn] = ['loginUrlProblem', [address()], loginUrlProblem];
   } else {
     let url = address();
     while (!URL.canParse(url)) url = address();

@@ -7,7 +7,7 @@ import { fakeSsh } from './start-helpers.js';
 import { main } from '../src/cli.js';
 import { appendAudit } from '../src/audit.js';
 import {
-  cleanupAll, fakeProcess, freePorts, makeWorld, waitFor,
+  cleanupAll, fakeProcess, makeWorld, waitFor,
 } from './start-helpers.js';
 
 after(cleanupAll);
@@ -92,11 +92,10 @@ test('start --interactive: the normal screen first, the full screen once ready, 
   assert.ok(!proc.stderr.text.includes('tail'));
 });
 
-test('start --interactive through startMany: one listener, the screen opens once, q then y stops it', async () => {
+test('start --interactive through startMany: the screen opens once, q then y stops it', async () => {
   const world = await makeWorld();
-  const [port] = await freePorts(1);
   const proc = terminalProcess();
-  const done = main(['start', '--all', '--interactive', '--listen', `127.0.0.1:${port}`], world.env, { process: proc });
+  const done = main(['start', '--all-projects', '--all', '--interactive'], world.env, { process: proc });
   await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
   assert.equal(proc.stderr.text.split(FULL).length, 2);
   proc.stdin.emit('data', Buffer.from('q'));
@@ -117,10 +116,11 @@ test('a terminal that cannot be used makes start end with the reason and exit 1'
 test('what start tells the screen: the validated target of a name it has, nothing for one it has not, and the reconnect handle', async () => {
   const world = await makeWorld();
   const proc = fakeProcess();
-  const seen = { targets: [], registered: null, opened: 0, closed: 0 };
+  const seen = { targets: [], registered: null, opened: 0, closed: 0, connect: {} };
   const screen = {
     targets: (list) => seen.targets.push(list),
     register: (info) => { seen.registered = info; },
+    connect: (part) => Object.assign(seen.connect, part),
     open: () => { seen.opened += 1; },
     close: () => { seen.closed += 1; },
   };
@@ -132,23 +132,112 @@ test('what start tells the screen: the validated target of a name it has, nothin
   assert.equal(typeof seen.registered.reconnect, 'function');
   assert.equal(typeof seen.registered.ruleText, 'function');
   assert.deepEqual(seen.targets.flat().map((item) => item.target), ['web1']);
+  assert.deepEqual(seen.connect, { local: 'ksproxy mcp-template claude' });
   proc.emit('SIGINT');
   assert.equal(await done, 0);
   assert.ok(seen.closed >= 1);
 });
 
-test('--listen with --interactive: no reader of typed lines exists, so Enter, a search and the keys of the screen never reach new-token', async () => {
+const others = (serves) => ` Other machines: ksproxy expose ${serves} --listen HOST:PORT   in a second terminal\n`;
+
+test('start -i --view of a named project: c shows the address of its page, the command for this project and the expose line, and ended once the page has ended', async () => {
   const world = await makeWorld();
-  const [port] = await freePorts(1);
+  const config = world.env.KSPROXY_CONFIG_DIR;
+  fs.mkdirSync(path.join(config, 'projects'), { recursive: true });
+  fs.copyFileSync(path.join(config, 'inventory.json'), path.join(config, 'projects', 'shop.json'));
   const proc = terminalProcess();
-  const done = main(['start', '--all', '--interactive', '--listen', `127.0.0.1:${port}`], world.env, { process: proc });
-  await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
-  for (const key of ['/', 'n', 'e', 'w', '\r', '\u001b', 'g', '1', '\r', '\r', 'new-token\r']) proc.stdin.emit('data', Buffer.from(key));
-  await new Promise((resolve) => { setTimeout(resolve, 300); });
-  const all = `${proc.stdout.text}${proc.stderr.text}`;
-  assert.ok(!all.includes('type new-token to replace the token'));
-  assert.ok(!all.includes('a new token was made', all.indexOf(FULL)));
-  assert.equal(proc.stdin.listenerCount('data'), 1);
-  proc.stdin.emit('data', Buffer.from('\u0003'));
-  assert.equal(await done, 0);
+  let ended = null;
+  const openPage = async ({ onEnd }) => {
+    ended = onEnd;
+    return { address: 'http://127.0.0.1:52144/#k=4fa9', send() {}, close() {} };
+  };
+  const done = main(['start', '--all', '-i', '--view', '--project', 'shop'], world.env, { process: proc, openPage });
+  try {
+    await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+    // What a key gives on the normal screen: the text after the last way out of the full screen.
+    const press = (text) => {
+      for (const key of text) proc.stdin.emit('data', Buffer.from(key));
+      return proc.stderr.text.slice(proc.stderr.text.lastIndexOf(LEAVE) + LEAVE.length);
+    };
+    const page = press('c');
+    assert.ok(page.includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page);
+    assert.ok(page.includes(' This machine:   ksproxy mcp-template claude --project shop\n'), page);
+    assert.ok(page.includes(others('--project shop --all')), page);
+    ended();
+    const later = press('\rc');
+    assert.ok(later.includes(' Web page:       ended\n'), later);
+  } finally {
+    proc.stdin.emit('data', Buffer.from('\u0003'));
+    assert.equal(await done, 0);
+  }
+});
+
+test('start -i --all-projects --view: c shows the page of every project, and no token', async () => {
+  const world = await makeWorld();
+  const proc = terminalProcess();
+  let ended = null;
+  const openPage = async ({ onEnd }) => {
+    ended = onEnd;
+    return { address: 'http://127.0.0.1:52144/#k=4fa9', send() {}, close() {} };
+  };
+  const done = main(['start', '--all-projects', '--all', '-i', '--view'], world.env, { process: proc, openPage });
+  try {
+    await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+    const page = () => proc.stderr.text.slice(proc.stderr.text.lastIndexOf(LEAVE));
+    proc.stdin.emit('data', Buffer.from('c'));
+    assert.ok(page().includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page());
+    assert.ok(page().includes(' This machine:   ksproxy mcp-template claude --all-projects\n'), page());
+    assert.ok(page().includes(others('--all-projects --all')), page());
+    assert.ok(!page().includes('Token') && !page().includes('Bearer'), page());
+    ended();
+    proc.stdin.emit('data', Buffer.from('\r'));
+    proc.stdin.emit('data', Buffer.from('c'));
+    assert.ok(page().includes(' Web page:       ended\n'), page());
+  } finally {
+    proc.stdin.emit('data', Buffer.from('\u0003'));
+    assert.equal(await done, 0);
+  }
+});
+
+test('start --view of one project tells the screen the address of the page, and ended once the page ends by itself', async () => {
+  const world = await makeWorld();
+  const proc = terminalProcess();
+  const told = [];
+  let ended = null;
+  let opened = 0;
+  const screen = {
+    targets() {}, register() {}, connect: (part) => told.push(part), open: () => { opened += 1; }, close() {},
+  };
+  const openPage = async ({ onEnd }) => {
+    ended = onEnd;
+    return { address: 'http://127.0.0.1:52144/#k=4fa9', send() {}, close() {} };
+  };
+  const done = main(['start', '--all', '--view'], world.env, { process: proc, screen, openPage });
+  try {
+    await waitFor(() => opened === 1, 20000, 'the screen to be opened');
+    ended();
+    assert.deepEqual(told.filter((part) => 'web' in part), [{ web: 'http://127.0.0.1:52144/#k=4fa9' }, { web: 'ended' }]);
+  } finally {
+    proc.emit('SIGINT');
+    assert.equal(await done, 0);
+  }
+});
+
+test('start -i of a list of projects and of the default: c shows the expose line for those projects', async () => {
+  for (const [flags, serves] of [[['--project', 'default,shop'], '--project default,shop --all'], [[], '--all']]) {
+    const world = await makeWorld();
+    const config = world.env.KSPROXY_CONFIG_DIR;
+    fs.mkdirSync(path.join(config, 'projects'), { recursive: true });
+    fs.copyFileSync(path.join(config, 'inventory.json'), path.join(config, 'projects', 'shop.json'));
+    const proc = terminalProcess();
+    const done = main(['start', '--all', '-i', ...flags], world.env, { process: proc });
+    try {
+      await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+      proc.stdin.emit('data', Buffer.from('c'));
+      assert.ok(proc.stderr.text.includes(others(serves)), proc.stderr.text);
+    } finally {
+      proc.stdin.emit('data', Buffer.from('\u0003'));
+      assert.equal(await done, 0);
+    }
+  }
 });

@@ -42,9 +42,8 @@ function stringChecks(checkHost) {
 // uriEnv), for the secrets of the inner kind. The entry wins for each part it names (db, userEnv and passwordEnv);
 // the string's own part is checked all the same. An entry that does not name tls has none, so a string that asks for
 // TLS (rediss:// or an option) is refused; an entry that names tls wins, and the TLS options are then not used. A
-// user without a password is refused; a password without a user is sent alone; no login at all gives a note, since a
-// string that was cut at a raw "#" looks the same. A target without uriEnv is the same object. checkHost is the host
-// check of the kind.
+// user without a password is refused; a password without a user is sent alone; no login at all is a server without one.
+// A target without uriEnv is the same object. checkHost is the host check of the kind.
 export function redisConnection(target, secrets, checkHost) {
   if (target.uriEnv === undefined) return { target, values: {}, notes: [] };
   const name = target.uriEnv;
@@ -67,7 +66,7 @@ export function redisConnection(target, secrets, checkHost) {
     values[userEnv] = read.user;
   }
   const note = unusedNote(withRediss(unusedOptions(read, { tls: !target.tlsNamed }), read, target));
-  const notes = [...(note === null ? [] : [describe(name, note)]), ...(passwordEnv === null ? [describe(name, STRING_TEXTS.noLogin)] : [])];
+  const notes = note === null ? [] : [describe(name, note)];
   return {
     target: {
       ...target,
@@ -166,14 +165,6 @@ export function withUri(kind, checkHost) {
     hiddenForms(target, secrets) {
       const own = kind.hiddenForms(target, secrets);
       return target.uriEnv === undefined ? own : [...own, ...stringForms(target, secrets)];
-    },
-    // The forms of hiddenForms that are only the user of the string, which start does not count in its warning on
-    // short secrets: the user default of many providers is hidden, but it is no secret that hiding could give away. A
-    // form that is also a form of a secret (a password equal to the user) is left out of this list, so it is counted.
-    userForms(target, secrets) {
-      if (target.uriEnv === undefined) return [];
-      const secret = [...kind.hiddenForms(target, secrets), ...secretForms(target, secrets)];
-      return userForms(target, secrets).filter((form) => !secret.includes(form));
     },
     // The server of a string comes from the secrets, which start gives here; a string that does not make a connection
     // gives its text, so the target is skipped before any tunnel is made.

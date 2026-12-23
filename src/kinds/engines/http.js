@@ -97,7 +97,7 @@ const NO_PROXY_SEPARATOR = /[,\s]/;
 const STAR_DOT = /^\*?\./;
 const WITH_PORT = /^(.+):(\d+)$/;
 const BRACKETED_V6 = /^\[([^\]]*)\](|:\d+)$/;
-// The shortest password of a proxy login that is hidden on its own, as start warns for a secret shorter than 8.
+// The shortest password of a proxy login that is hidden on its own.
 const SHORT_PASSWORD = 8;
 
 const refuse = (reason, short) => {

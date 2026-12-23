@@ -198,7 +198,6 @@ while (made < count) {
   write('openingMessage', [t], (a) => kind.openingMessage(a), edited);
   write('record', [t, chance(0.5)], (a, reviewed) => kind.record({ kind: kindName, target: a }, { reviewed }), edited);
   write('tunnelTo', [t], (a) => kind.tunnelTo(a), edited);
-  write('tunnelChecksCertificate', [t], (a) => kind.tunnelChecksCertificate(a), edited);
   write('hiddenNow', [t], (a) => kind.hiddenNow({ kind: kindName, target: a }), edited);
   write('valueProblem', [t, secrets], (a, s) => kind.valueProblem(a, s), edited);
   write('hiddenForms', [t, secrets], (a, s) => kind.hiddenForms(a, s), edited);

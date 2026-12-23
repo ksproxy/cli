@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  InventoryError, addressFindings, addressHidden, checkHeaderFields, checkInteger, checkKeys, checkSecretVariable, headerWarnings, isObject,
-  plainHttpWarnings, secretStrength, shownAddress, textHoldsSecret,
+  InventoryError, addressHidden, checkHeaderFields, checkInteger, checkKeys, checkSecretVariable, isObject,
+  shownAddress,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { processStartTime } from '../../session.js';
@@ -42,19 +42,6 @@ const MCP_KEYS = [
 const REMOTE_KEYS = ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'headers', 'secretHeaders', 'pingTimeoutSeconds'];
 const LOGINS = ['none', 'token', 'basic', 'oauth'];
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
-const SECRET_LIKE = /TOKEN|PASSWORD|PASSWD|SECRET|KEY/i;
-// A query name of a url that looks like a secret; a command word that holds a URL with a user and a password; an option
-// of a command that looks like it gives a secret, its name before any =VALUE.
-const SECRET_QUERY = /key|token|secret|password|passwd|auth|sig/i;
-const USER_AND_PASSWORD = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#@\s]*:[^/?#@\s]*@/;
-const SECRET_OPTION = /^-[^=]*(?:token|passw(?:or)?d|secret|api[-_]?key)/i;
-// A word, or the value of an option after its =, that sets a variable to a value (NAME=VALUE, as docker run -e takes it)
-// or is a header line (NAME: VALUE, as --header takes it); each is told when its name looks like a secret.
-const SETTING = /^([A-Za-z_][A-Za-z0-9_]*)=./;
-const HEADER = /^([A-Za-z0-9-]+)\s*:\s*\S/;
-const SECRET_HEADER = /auth|token|secret|key|passw(?:or)?d/i;
-const WHOLE_COMMAND = 'the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }';
-const HOLD_IT = 'write { "from": "secret", "key": NAME } so that start holds it and hides it';
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const MAX_WORDS = 50;
 const MAX_WORD_BYTES = 1024;
@@ -277,35 +264,6 @@ function headerHidden(target, secrets) {
   const echoed = values.flatMap(echoForms);
   const forms = [...echoed, ...jsonBodyForms([...own, ...echoed])].filter((text) => [...text].length >= MIN_HIDDEN);
   return [...new Set([...own, ...forms])];
-}
-
-// What the warnings for a secret in the url say is done with it.
-const PATH_WHY = 'the log and session.json show it as [hidden], but the inventory file holds it as written';
-const QUERY_WHY = 'the log and session.json hold the origin and the path only, and answers hide its value when it has 8 characters or more, but the inventory file holds it as written; give the secret through login "token" or "basic" with credentials.token, which start holds and hides';
-
-// The warnings of a url: each piece of its path and each value of its query that looks like a secret, and each query
-// name that looks like one, by its index, never the name or the value.
-function urlWarnings(url) {
-  const found = new Set(addressFindings(url).map((one) => one.at));
-  const paths = [...found].filter((at) => at.startsWith('path')).map((at) => `url.${at}: looks like a secret; ${PATH_WHY}`);
-  const queries = [...new URL(url).searchParams.keys()].flatMap((name, i) => {
-    if (SECRET_QUERY.test(name)) return [`url.query[${i}]: its name looks like a secret; ${QUERY_WHY}`];
-    return found.has(`query[${i}]`) ? [`url.query[${i}]: its value looks like a secret; ${QUERY_WHY}`] : [];
-  });
-  return [...paths, ...queries];
-}
-
-// The warnings of a command whose words seem to hold a secret: each by its index, never the word.
-function commandWarnings(command) {
-  return command.flatMap((word, i) => {
-    if (USER_AND_PASSWORD.test(word)) return [`command[${i}]: holds a URL with a user name and a password; ${WHOLE_COMMAND}`];
-    if (SECRET_OPTION.test(word)) return [`command[${i}]: looks like an option that gives a secret; ${WHOLE_COMMAND}`];
-    const value = word.startsWith('-') ? word.slice(word.indexOf('=') + 1) : word;
-    if (SECRET_HEADER.test(HEADER.exec(value)?.[1] ?? '')) return [`command[${i}]: looks like a header that gives a secret; ${WHOLE_COMMAND}`];
-    if (SECRET_LIKE.test(SETTING.exec(value)?.[1] ?? '')) return [`command[${i}]: sets a variable whose name looks like a secret; ${WHOLE_COMMAND}`];
-    if (textHoldsSecret(word)) return [`command[${i}]: holds a text that looks like a secret; ${WHOLE_COMMAND}`];
-    return [];
-  });
 }
 
 // The last lines of the server's stderr as the terminal may show them: each line clipped, after every secret is hidden
@@ -702,21 +660,9 @@ export default {
     return { env: [...new Set(Object.values(target.env).filter(isObject).map((value) => value.fromEnv))], files: [] };
   },
   hiddenForms,
-  // The warnings of start and check: a slow regex value; the block warnings of mcpBlockWarnings; a plain env value
-  // whose name looks like a secret; a url query or a command word that seems to hold one, as neither field is hidden;
-  // and a url in plain http to another host.
+  // The warnings of start and check: a slow regex value, and the block warnings of mcpBlockWarnings.
   ruleWarnings(target) {
-    const rules = [...regexWarnings(target.allow), ...mcpBlockWarnings(target.allow, blockOf(target))];
-    if (target.url !== undefined) return [...rules, ...urlWarnings(target.url), ...plainHttpWarnings(target.url, 'url'), ...headerWarnings(target.headers)];
-    const plain = Object.entries(target.env).filter(([, value]) => typeof value === 'string');
-    return [
-      ...rules,
-      ...plain.flatMap(([name, value]) => {
-        if (SECRET_LIKE.test(name)) return [`env.${name}: holds a plain text, but its name looks like a secret; ${HOLD_IT}`];
-        return secretStrength(name, value) === 'strong' ? [`env.${name}: holds a plain text that looks like a secret; ${HOLD_IT}`] : [];
-      }),
-      ...commandWarnings(target.command),
-    ];
+    return [...regexWarnings(target.allow), ...mcpBlockWarnings(target.allow, blockOf(target))];
   },
   // The UP line counts the tools that the agent gets of the tools that the server listed: the exported ones, less those
   // that the cut at 1 MiB of the session takes from this entry, by fitTools of entries, the opened entries of the

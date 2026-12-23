@@ -81,7 +81,7 @@ targets of broken and wrong types. The texts of the kind object are those of Nod
 
 | Case | Covered by |
 | --- | --- |
-| tunnelTo gives the target's own host and port, an IPv6 host in brackets; tls with a certificate check is the only checked case | replay; redis_answers (tunnelTo, tunnelChecksCertificate), redis_cases::the_kind_keeps_the_contract |
+| tunnelTo gives the target's own host and port, an IPv6 host in brackets; tls with a certificate check is the only checked case | replay; redis_answers (tunnelTo), redis_cases::the_kind_keeps_the_contract |
 | a call through a tunnel sends what a direct call sends: AUTH, SELECT, the command; the stream is the socket | redis_cases::a_call_through_a_tunnel_sends_what_a_direct_call_sends |
 | the doctor works on the entry of the trial, only { kind, target } and the tunnel, and on one without a tunnel | redis_cases::the_doctor_pings_with_or_without_a_tunnel |
 | TLS runs over the stream and the certificate is checked against the real host: the right name passes, another is refused | not testable yet: ksp-base makes no TLS connection (INTERFACES.md, the engines) |
@@ -106,7 +106,7 @@ targets of broken and wrong types. The texts of the kind object are those of Nod
 | TLS: rediss:// or an asking option needs "tls": true; an entry that names tls wins, and the options are then not used | redis_cases::each_missing_part_of_a_string_and_the_parts_of_the_entry_that_win; redis_random (valueProblem) |
 | redisConnection: options that are not used give a note that names the known ones and counts the rest | redis_cases::options_that_are_not_used_give_a_note |
 | hiddenForms: the password of the string as written, decoded and escaped, the user, the whole string; never throws | replay |
-| the short check: the user of a string (default) gives no warning, a short password does; the user stays hidden | replay |
+| the user of a string and a short password stay hidden, with no warning | replay |
 | open: a refused string fails before anything; a good one opens with its notes; nothing is sent | replay |
 | perform and doctor: AUTH with the user and password of the string, SELECT of its db; perform throws a fixed error | replay |
 | doctor hides every hidden part of the string in its detail: the password plain, encoded and escaped, and the user | redis_cases::perform_and_doctor_take_the_connection_from_the_string |
@@ -114,7 +114,7 @@ targets of broken and wrong types. The texts of the kind object are those of Nod
 | start: the string from a variable and from a command reaches the server; no part of it in a record, the password in no output | replay |
 | start: each refused string skips its target with its text, and no piece of it is in any text | replay |
 | start: a reconnect reads the string again, and the new server is used from then on | replay |
-| start: "tls": false with rediss:// uses the plain socket and names rediss as not used; the user default gives no short warning | replay |
+| start: "tls": false with rediss:// uses the plain socket and names rediss as not used | replay |
 | ksproxy doctor: a target with a string passes, and nothing of the string is on the screen | replay |
 | start: a redis target with a string behind a tunnel: the tunnel goes to the host and port of the string | replay |
 
@@ -153,7 +153,7 @@ The calls of `command-engine` (the runner is `ksp-base`), `allowlist-named`, `ka
 | a working folder left by a killed run is removed when the next session starts | replay |
 | plain env: a text value beside the secrets, in plainEnv, with the names of the mcp pattern | replay |
 | plain env: every refused name, in three letter cases, and the PAGER exception | replay |
-| plain env: a plain value that looks like a secret is refused, a weak one warns, refused names in fromEnv warn | replay |
+| plain env: a plain value that looks like a secret is refused, a weak one and refused names in fromEnv load with no warning | replay |
 | plain env: the record holds names only, the child gets the values from the opened target | replay |
 | plain env: a session keeps the marker secret of fromEnv out of every place, and the plain names only in the record | replay |
 

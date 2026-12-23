@@ -70,7 +70,7 @@ const LEFT_OUT = Symbol('left out');
 // A secret written as a decimal number, which a server may write in a schema as that number.
 const DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-// The fewest characters of the JSON text of a secret number, as SHORT_SECRET of start: a shorter one, such as 42 of
+// The fewest characters of the JSON text of a secret number: a shorter one, such as 42 of
 // the secret 00000042, would be hidden wherever it is and so tell the value of the secret.
 const SHORT_NUMBER = 8;
 

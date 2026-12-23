@@ -291,7 +291,6 @@ footer li { margin: 0; }
 ssh   UP       web1        production web box  3 rules
 pg    UP       billing-db  Billing, read only  1 rule
 fwd   UP       billing-ui  The billing page    127.0.0.1:18080
-fwd   WARN     billing-ui                      port 18080 is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.
 
 2 targets: 2 up; 1 port: 1 up
 
@@ -355,7 +354,7 @@ ksproxy log --log-format json</code></pre>
     <li><strong>A local command or a local MCP server runs as you,</strong> without a sandbox. Give local targets the shortest allow list of all.</li>
     <li><strong>A port for yourself has no gate.</strong> While <code>start</code> runs, every program on this machine can use a <code>localPort</code>, an agent with a shell too, and so can a web page in your browser.</li>
   </ul>
-  <p>TLS to a service is your choice. On a <code>postgres</code> target, <code>"tls": "verify"</code> checks the certificate of the service. When a target sits behind a server and does not check the certificate, <code>ksproxy start</code> prints a warning, since the servers on the way can read the traffic.</p>
+  <p>TLS to a service is your choice. On a <code>postgres</code> target, <code>"tls": "verify"</code> checks the certificate of the service. When a target sits behind a server and does not check the certificate, the servers on the way can read the traffic.</p>
   <p>The full list is in <a href="https://github.com/ksproxy/cli/blob/main/SECURITY.md">SECURITY.md</a>.</p>
 </section>
 

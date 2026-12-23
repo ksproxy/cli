@@ -9,9 +9,7 @@ import {
   alive, cleanupAll, fakeProcess, fakeSsh, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { rowRe } from './start-rows.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 
-const WARN = `WARN ${CAN_CHANGE}\n`;
 
 const helpers = new Set();
 
@@ -32,7 +30,7 @@ test('a leftover proxy from an earlier run is stopped and reported before the ne
   );
   const run = launch(world, { ssh: ['web1'] });
   await ready(run);
-  assert.ok(run.proc.stderr.text.startsWith(`${WARN}closed 1 proxy process(es) left by an earlier run\n`), run.proc.stderr.text);
+  assert.ok(run.proc.stderr.text.startsWith(`closed 1 proxy process(es) left by an earlier run\n`), run.proc.stderr.text);
   await waitFor(() => !alive(old.pid), 10000, 'the old proxy to be gone');
   assert.equal(fs.existsSync(path.join(world.socketDir, 'kube-old.pid')), false);
   assert.equal(await stopWith(run), 0);

@@ -6,6 +6,8 @@ import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import vault from './fixtures/kind-brokered.js';
 import { selfSigned } from './fixtures/self-signed.js';
@@ -60,7 +62,7 @@ function plainWorld() {
 async function listen(env, options = {}) {
   const events = [];
   const listener = await startListener({
-    addresses: [LOOP], tls: null, projects: new Map([[null, env]]), env, onEvent: (event) => events.push(event), ...options,
+    addresses: [LOOP], tls: null, projects: new Map([[null, { env }]]), env, onEvent: (event) => events.push(event), ...options,
   });
   listeners.push(listener);
   const ports = listener.bound.map((text) => Number(text.slice(text.lastIndexOf(':') + 1)));
@@ -248,7 +250,7 @@ test('clientBook: open connections, wrong tokens, the block, the refused events,
   assert.equal(book.blockedMs(b, t(77000)), 0);
 
   events.length = 0;
-  book.named(b, 'agent 1', t(80000));
+  book.named(b, 'agent 1', 'program 1', t(80000));
   assert.equal(book.called(b, 'shop', t(81000)), 'agent 1');
   assert.equal(book.called(b, 'ops', t(82000)), 'agent 1');
   assert.equal(book.called(b, 'shop', t(83000)), 'agent 1');
@@ -421,6 +423,96 @@ test('a revoked, expired or unreadable token, or none, is refused at the next re
   assert.equal(listener.clients()[0].wrong, 0);
 });
 
+// The first request of a client of the MCP version 2026-07-28, which has no initialize: each request names the client in its _meta.
+const DISCOVER = {
+  jsonrpc: '2.0', id: 'probe-1', method: 'server/discover', params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'new-agent', title: 'New Agent', version: '2.1' } } },
+};
+
+test('a client that asks server/discover before initialize is connected with the name of its _meta', async () => {
+  const { env } = plainWorld();
+  const token = newToken(env);
+  const { port, events, listener } = await listen(env);
+  assert.equal((await rpcResult(port, token, DISCOVER)).error.code, -32601);
+  assert.deepEqual(events, [{
+    type: 'connected', from: '127.0.0.1', client: 'new-agent 2.1', project: 'default',
+  }]);
+  await rpcResult(port, token, INIT);
+  assert.equal(listener.clients()[0].client, 'test-agent 1.0', 'the newest name counts');
+  for (const params of [undefined, null, [], { _meta: null }, { _meta: { 'io.modelcontextprotocol/clientInfo': 'x' } }]) {
+    await rpcResult(port, token, { ...PING, params });
+    assert.equal(listener.clients()[0].client, 'test-agent 1.0', JSON.stringify(params));
+  }
+});
+
+test('a request with the client in its _meta names it, whatever its method', async () => {
+  const { env } = plainWorld();
+  const token = newToken(env);
+  const { port, listener } = await listen(env);
+  await rpcResult(port, token, { ...PING, params: DISCOVER.params });
+  assert.equal(listener.clients()[0].client, 'new-agent 2.1');
+});
+
+test('a client that no message names is shown by its User-Agent, cleaned, until a message names it', async () => {
+  const { env } = plainWorld();
+  const token = newToken(env);
+  const { port, events, listener } = await listen(env);
+  // 0x9b starts a terminal sequence, and Node lets it through in a header.
+  await rpcResult(port, token, PING, { headers: { 'user-agent': `ag\u009b31ment ${'x'.repeat(100)}` } });
+  assert.deepEqual(events, [{
+    type: 'connected', from: '127.0.0.1', client: `ag31ment ${'x'.repeat(55)}`, project: 'default',
+  }]);
+  const agent = { headers: { 'user-agent': 'claude-code/2.1 (cli)' } };
+  await rpcResult(port, token, PING, agent);
+  assert.equal(listener.clients()[0].client, 'claude-code/2.1 (cli)');
+  await rpcResult(port, token, INIT, agent);
+  await rpcResult(port, token, { ...INIT, params: {} }, agent);
+  await rpcResult(port, token, PING, agent);
+  assert.equal(listener.clients()[0].client, 'test-agent 1.0', 'a name that a message gave stays');
+});
+
+test('clientBook: programs behind one address keep their own names, told apart by the User-Agent', () => {
+  const book = clientBook({ limits: LISTEN_LIMITS, onEvent: () => {}, changed: () => {} });
+  const from = '192.0.2.31';
+  const at = new Date(T0);
+  const call = (client, program) => {
+    book.named(from, client, program, at);
+    return book.called(from, 'shop', at);
+  };
+  assert.equal(call('agent-a 1', 'a/1'), 'agent-a 1');
+  assert.equal(call('agent-b 2', 'b/2'), 'agent-b 2');
+  assert.equal(call('unknown', 'a/1'), 'agent-a 1');
+  assert.equal(call('unknown', 'c/3'), 'c/3', 'a program that never gave a name');
+  assert.equal(call('unknown', 'unknown'), 'unknown', 'neither a name nor a User-Agent');
+  assert.equal(call('unknown', 'b/2'), 'agent-b 2');
+  assert.equal(call('agent-b 3', 'b/2'), 'agent-b 3', 'the newest name of a program counts');
+  // 20 programs are remembered for an address: the one that gave its name first is forgotten.
+  for (let i = 0; i < 19; i += 1) call(`more ${i}`, `more/${i}`);
+  assert.equal(call('unknown', 'a/1'), 'a/1');
+  assert.equal(call('unknown', 'b/2'), 'agent-b 3');
+  assert.equal(call('unknown', 'more/18'), 'more 18');
+  // A name given again pushes out no other one: b/2 is the oldest now.
+  call('more 5', 'more/5');
+  assert.equal(call('unknown', 'b/2'), 'agent-b 3');
+  // The names belong to one address.
+  book.named('192.0.2.32', 'unknown', 'b/2', at);
+  assert.equal(book.called('192.0.2.32', 'shop', at), 'b/2');
+});
+
+test('clientName: a short name of a long text does not keep the long text in memory', () => {
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc');
+  const used = () => {
+    gc();
+    return process.memoryUsage().heapUsed;
+  };
+  const before = used();
+  const names = [];
+  for (let i = 0; i < 100; i += 1) names.push(clientName({ name: `${i} ${'x'.repeat(500000)}` }));
+  const grown = used() - before;
+  assert.equal(names[99], `99 ${'x'.repeat(61)}`);
+  assert.ok(grown < 10000000, `${grown} bytes more for 100 names of 64 characters`);
+});
+
 test('the client record, the connected event and listen.json: its contents, its mode, its updates and its removal', async () => {
   const { env, file } = plainWorld();
   const token = newToken(env);
@@ -430,7 +522,7 @@ test('the client record, the connected event and listen.json: its contents, its 
   assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
   assert.equal(listenPath(env), file);
   assert.deepEqual(readJson(file), {
-    version: 1, pid: process.pid, processStartedAt: processStartTime(process.pid), addresses: [`127.0.0.1:${port}`], tls: false, clients: [],
+    version: 1, pid: process.pid, processStartedAt: processStartTime(process.pid), addresses: [`127.0.0.1:${port}`], tls: false, keyFile: null, clients: [],
   });
   assert.deepEqual(listener.bound, [`127.0.0.1:${port}`]);
 
@@ -454,7 +546,7 @@ test('the client record, the connected event and listen.json: its contents, its 
   const kept = fs.readFileSync(file, 'utf8');
   await assert.rejects(startListener({
     addresses: [{ host: '127.0.0.1', port, family: 4 }], tls: null, projects: new Map(), env, onEvent: () => {},
-  }), { message: `another ksproxy start is listening (pid ${process.pid})` });
+  }), { message: `another ksproxy expose is listening (pid ${process.pid})` });
   assert.equal(fs.readFileSync(file, 'utf8'), kept);
 
   await listener.close();
@@ -605,7 +697,7 @@ test('an aborted body or an onEvent that throws cuts only that request', async (
   const listener = await startListener({
     addresses: [LOOP],
     tls: null,
-    projects: new Map([[null, env]]),
+    projects: new Map([[null, { env }]]),
     env,
     onEvent: () => {
       if (throwing) throw new Error('the terminal is gone');
@@ -721,7 +813,7 @@ test('tools/list and tools/call through /p/shop/mcp reach shop\'s ssh and broker
       return env;
     };
     const token = newToken(w.env);
-    const { listener, port, events } = await listen(w.env, { projects: new Map([['shop', served('shop')], ['ops', served('ops')]]) });
+    const { listener, port, events } = await listen(w.env, { projects: new Map([['shop', { env: served('shop') }], ['ops', { env: served('ops') }]]) });
     const call = (project, name, args) => rpcResult(port, token, {
       jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args },
     }, { target: `/p/${project}/mcp` });

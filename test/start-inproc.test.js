@@ -9,13 +9,11 @@ import { callTool } from '../src/tools.js';
 import { readAuditEntries } from '../src/audit.js';
 import { parseLogFormat } from '../src/log-format.js';
 import { writeSession } from '../src/session.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 import {
   alive, cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
 
-const WARN = `WARN ${CAN_CHANGE}\n`;
 
 after(() => cleanupAll());
 
@@ -125,30 +123,30 @@ test('without a selection and without a terminal start asks for a flag', async (
   const world = await makeWorld();
   const run = launch(world, {});
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${WARN}no targets selected: use --ssh, --kube, --local or --all when not running in a terminal\n`);
+  assert.equal(run.proc.stderr.text, `no targets selected: use --ssh, --kube, --local or --all when not running in a terminal\n`);
 });
 
 test('unknown names are reported with the known ones, and an empty kind says none', async () => {
   const world = await makeWorld({ kubernetes: [{}] });
   let run = launch(world, { ssh: ['nope'] });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${WARN}unknown ssh target "nope"; known ssh targets: web1\n`);
+  assert.equal(run.proc.stderr.text, `unknown ssh target "nope"; known ssh targets: web1\n`);
 
   run = launch(world, { kube: ['nope'] });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${WARN}unknown kube target "nope"; known kube targets: lab\n`);
+  assert.equal(run.proc.stderr.text, `unknown kube target "nope"; known kube targets: lab\n`);
 
   const none = await makeWorld({ ssh: [] });
   run = launch(none, { kube: ['x'] });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${WARN}unknown kube target "x"; known kube targets: none\n`);
+  assert.equal(run.proc.stderr.text, `unknown kube target "x"; known kube targets: none\n`);
 });
 
 test('an empty name list selects nothing', async () => {
   const world = await makeWorld();
   const run = launch(world, { ssh: [] });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${WARN}nothing selected\n`);
+  assert.equal(run.proc.stderr.text, `nothing selected\n`);
 });
 
 test('on a terminal the kind and the targets are asked for, and the answers decide what opens', async () => {
@@ -225,7 +223,7 @@ test('cancelling either question, or choosing no kind, ends with nothing selecte
     const checkbox = async () => answers.shift();
     const run = launch(world, {}, { process: proc, checkbox });
     assert.equal(await run.done, 1);
-    assert.equal(proc.stderr.text, `${WARN}nothing selected\n`);
+    assert.equal(proc.stderr.text, `nothing selected\n`);
   }
 });
 
@@ -250,7 +248,7 @@ test('an invalid inventory and a missing inventory are reported', async () => {
   fs.writeFileSync(path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json'), '{broken');
   let run = launch(world, { all: true });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${WARN}inventory ${path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json')} is not valid JSON at line 1, column 2\n`);
+  assert.equal(run.proc.stderr.text, `inventory ${path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json')} is not valid JSON at line 1, column 2\n`);
 
   fs.rmSync(path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json'));
   run = launch(world, { all: true });
@@ -270,7 +268,7 @@ test('a live session blocks a second start', async () => {
   writeSession(world.sessionDir, { version: 1, pid: process.pid, targets: [] });
   const run = launch(world, { all: true });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${WARN}a session is already running (pid ${process.pid}); stop it with Ctrl-C in its terminal\n`);
+  assert.equal(run.proc.stderr.text, `a session is already running (pid ${process.pid}); stop it with Ctrl-C in its terminal\n`);
   assert.ok(fs.existsSync(path.join(world.sessionDir, 'session.json')));
 });
 
@@ -422,7 +420,7 @@ test('a crash while the picker is open prints CLOSING and CLOSED through the pri
     assert.equal(await run.done, 1);
     const lines = run.proc.stderr.text.split('\n').filter(Boolean)
       .map((line) => line.replace(/^\d\d:\d\d:\d\d/, 'TIME').replace(/"ts":"[^"]*"/, '"ts":"TS"'));
-    assert.deepEqual(lines, [`WARN ${CAN_CHANGE}`, closing, closed]);
+    assert.deepEqual(lines, [closing, closed]);
     assert.equal(run.proc.stdout.text, '');
     assert.equal(asked, 1);
     assert.equal(listenerTotal(run.proc), 0);

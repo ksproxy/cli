@@ -14,8 +14,7 @@ use crate::browser_login::{
 use crate::client::{Hidden, STOPPED};
 use crate::discover::{DiscoverOptions, Found, discover};
 use crate::oauth_client::{ClientError, is_client_id};
-use crate::oauth_http::{AskOptions, ask_json, plain_login_hosts};
-use ksp_base::checks::LOCAL_HOSTS;
+use crate::oauth_http::{AskOptions, ask_json};
 use ksp_base::http::Fetch;
 use ksp_base::shared::json_body_forms;
 use ksp_base::traits::{Hook, OwnerTerminal, ShowAddress, Stop, Store, StoreRead};
@@ -32,15 +31,6 @@ const LOCK_NOT_TAKEN: &str = "the lock of the login cannot be taken";
 const RENEWAL_FAILED: &str = "the renewal failed";
 /// The answers of the token address that refuse the long token: the login ended.
 const REFUSALS: [&str; 3] = ["invalid_grant", "invalid_client", "unauthorized_client"];
-/// The names of the addresses of a login, in the order of the list that `plain_login_warning` takes.
-const LOGIN_ADDRESSES: [&str; 5] = [
-    "issuer",
-    "authorization address",
-    "token address",
-    "registration address",
-    "revocation address",
-];
-
 /// The limits of a login: renew so long before the short token ends, wait so long for the lock of a renewal, take over
 /// a lock so old, and wait so long for the answer of the browser.
 #[derive(Debug, Clone, Copy)]
@@ -60,26 +50,6 @@ impl Default for LoginLimits {
             login_wait: Duration::from_secs(300),
         }
     }
-}
-
-/// The one warning of a login whose addresses are on plain http to a host that is not this machine, naming those
-/// addresses, never their host; None when there is none.
-pub fn plain_login_warning(addresses: &[Value], local_hosts: &[String]) -> Option<String> {
-    let plain: Vec<&str> = LOGIN_ADDRESSES
-        .into_iter()
-        .zip(addresses)
-        .filter(|(_, address)| !plain_login_hosts(std::slice::from_ref(address), local_hosts).is_empty())
-        .map(|(name, _)| name)
-        .collect();
-    let (last, before) = plain.split_last()?;
-    let named = if before.is_empty() {
-        (*last).to_owned()
-    } else {
-        format!("{} and {last}", before.join(", "))
-    };
-    Some(format!(
-        "the browser login: plain http at its {named}: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it"
-    ))
 }
 
 /// The name of a login in the store: the project, default for none, and the target's name.
@@ -629,8 +599,6 @@ pub struct OpenLogin<'a> {
     pub say: Line,
     pub clock: Clock,
     pub limits: LoginLimits,
-    /// The hosts of this machine, to which plain http is not said.
-    pub local_hosts: Vec<String>,
     pub ignore_remembered: bool,
     /// The target's own headers, which go with the first request of `discover` only.
     pub server_headers: &'a [(String, String)],
@@ -638,12 +606,6 @@ pub struct OpenLogin<'a> {
     pub hidden: &'a [String],
     /// The list of texts that the caller hides: the login adds each token it holds, with its forms.
     pub shown: Hidden,
-}
-
-impl OpenLogin<'_> {
-    pub fn default_local_hosts() -> Vec<String> {
-        LOCAL_HOSTS.map(str::to_owned).to_vec()
-    }
 }
 
 fn fail(error: impl Into<String>) -> ClientError {
@@ -660,10 +622,9 @@ fn failed(error: &str, reason: Option<&'static str>) -> ClientError {
     }
 }
 
-/// Opens the login of an oauth target. Steps 1 and 2 run first, at every open, and the plain http addresses of the
-/// login off this machine are said in a line. A remembered login of this url, issuer and scopes is used, renewed first
-/// when its short token is about to end; one whose renewal is refused, one that is about to end without a refresh
-/// token, a damaged one, or none needs a login in the browser.
+/// Opens the login of an oauth target. Steps 1 and 2 run first, at every open. A remembered login of this url, issuer
+/// and scopes is used, renewed first when its short token is about to end; one whose renewal is refused, one that is
+/// about to end without a refresh token, a damaged one, or none needs a login in the browser.
 pub async fn open_login(target: &LoginTarget<'_>, with: &OpenLogin<'_>) -> Result<Login, ClientError> {
     let options = DiscoverOptions {
         fetch: with.fetch.as_ref(),
@@ -677,17 +638,6 @@ pub async fn open_login(target: &LoginTarget<'_>, with: &OpenLogin<'_>) -> Resul
         return Err(fail(STOPPED));
     }
     let found = found.map_err(|error| failed(error.error, error.reason))?;
-    let optional = |address: &Option<String>| address.clone().map_or(Value::Null, Value::from);
-    let addresses = [
-        Value::from(found.issuer.clone()),
-        found.authorization.clone().into(),
-        found.token.clone().into(),
-        optional(&found.registration),
-        optional(&found.revocation),
-    ];
-    if let Some(warning) = plain_login_warning(&addresses, &with.local_hosts) {
-        (with.say)(&warning);
-    }
     let name = login_name(with.project, target.name);
     let make = |found: Found, current: Tokens, fresh: bool, got: Option<i64>| {
         let remembered = !fresh;

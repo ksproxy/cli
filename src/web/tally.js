@@ -19,8 +19,6 @@ const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 // The WARN of a reviewer whose key is missing starts with this; the rest is a text of notSetName.
 const REVIEW_OFF = 'review is off: ';
-// The WARN of ownerWarning of src/owner-ports.js: a port of the owner that every program on this machine can reach.
-const OPEN_RE = /^port \d+ is open to every program on this machine/;
 // The events that mark where a start is.
 const MARKERS = new Set(['target_opening', 'session_start', 'session_closing', 'session_end']);
 // The shorts of a refusal of the reviewer (src/review.js).
@@ -35,10 +33,9 @@ const BLOCK_RE = /\bblock\[(\d{1,4})\]/;
 //            (connecting) of each target, the ts of that line, and whether it was a target_reconnect
 //   missing  KIND LABEL:NAME -> NAME of a secret that is not set, "env NAME" for a variable of env, "file NAME" for
 //            a whole file; the key of a reviewer as KIND LABEL:NAME review
-//   open     the keys of the ports with the WARN of ownerWarning
 //   running  callId -> { key, at }: the calls whose call_start came and whose call did not
 export const newTally = () => ({
-  marker: null, states: new Map(), missing: new Map(), open: new Set(), running: new Map(),
+  marker: null, states: new Map(), missing: new Map(), running: new Map(),
 });
 
 // Sets key in map, unless map holds MAX_NAMES keys and not this one: the names of the lines are those of the log.
@@ -50,7 +47,6 @@ function keep(map, key, value) {
 function clearTargets(tally) {
   tally.states.clear();
   tally.missing.clear();
-  tally.open.clear();
 }
 
 // A missing name as tally.missing holds it: a variable of "from": "env" as "env NAME", a whole file as "file NAME".
@@ -68,7 +64,6 @@ function targetLine(tally, entry, key) {
   const state = event === 'target_opening' ? 'connecting' : LINE_STATES.get(event);
   if (state !== undefined) {
     keep(tally.states, key, { state, at: typeof entry.ts === 'string' ? entry.ts : null, reconnect: event === 'target_reconnect' });
-    if (state !== 'up') tally.open.delete(key);
     if (state === 'up' || state === 'connecting') {
       tally.missing.delete(key);
       tally.missing.delete(`${key} review`);
@@ -79,7 +74,6 @@ function targetLine(tally, entry, key) {
   if (event === 'target_warn') {
     const reviewOff = message.startsWith(REVIEW_OFF) ? notSetName(message.slice(REVIEW_OFF.length)) : null;
     if (reviewOff !== null) keep(tally.missing, `${key} review`, missingText(reviewOff));
-    if (OPEN_RE.test(message) && tally.open.size < MAX_NAMES) tally.open.add(key);
   }
 }
 

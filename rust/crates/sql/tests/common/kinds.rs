@@ -165,9 +165,6 @@ pub fn check_kind(kind: &dyn Kind, module: &str) {
     });
     check("secrets", &|a| Ok(secrets(kind, &a[0])));
     check("shownSecrets", &|a| Ok(json!(kind.shown_secrets(&object(&a[0])))));
-    check("tunnelChecksCertificate", &|a| {
-        Ok(kind.tunnel_checks_certificate(&object(&a[0])).into())
-    });
     check("tunnelTo", &|a| {
         let secrets = a.get(1).map_or_else(Env::default, env);
         Ok(match kind.tunnel_to(&object(&a[0]), &secrets) {
@@ -214,7 +211,6 @@ pub fn run(kind: &dyn Kind, function: &str, a: &[Value]) -> Value {
         "shownSecrets" => json!(kind.shown_secrets(&object(&a[0]))),
         "hiddenForms" => json!(kind.hidden_forms(&object(&a[0]), &env(&a[1]))),
         "valueProblem" => json!(kind.value_problem(&object(&a[0]), &env(&a[1]), a[2]["tunnel"] == true)),
-        "tunnelChecksCertificate" => kind.tunnel_checks_certificate(&object(&a[0])).into(),
         "tunnelProblem" => json!(kind.tunnel_problem(&object(&a[0]))),
         "tunnelTo" => match kind.tunnel_to(&object(&a[0]), &a.get(1).map_or_else(Env::default, env)) {
             Ok(to) => to.into(),

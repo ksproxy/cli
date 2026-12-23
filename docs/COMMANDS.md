@@ -15,7 +15,8 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | Command | What it does |
 |---|---|
 | `ksproxy init` | Write a sample inventory. |
-| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)), `-v` (more on each line: [what it shows](#the-log)), `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`, `-i` or `--interactive` (a [full screen](START-INTERACTIVE.md), not with `--log-format`). |
+| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)), `-v` (more on each line: [what it shows](#the-log)), `--log-format`, `--project`, `--all-projects`, `--extra-ca-file`, `-i` or `--interactive` (a [full screen](START-INTERACTIVE.md), not with `--log-format`). |
+| `ksproxy expose (--all \| --ssh a,b ... \| ENTRY[,ENTRY...]) --listen HOST:PORT` | Serve only what you name of the running `start` over HTTP on your local network, from a second terminal: with `--all`, `--project`, `--all-projects` and the kind flags of `start`, or with a list of projects, kinds or targets. Also `--new-token`, `--tls-cert`, `--tls-key` ([NETWORK-ACCESS.md](NETWORK-ACCESS.md)). |
 | `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format` or `--portforward`), without opening a session. |
 | `ksproxy validate [--project NAME \| --all-projects]` | Check that the inventory is well formed and every `secret` and `env` value is provided, without contacting a target ([ksproxy validate](#ksproxy-validate)). |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
@@ -31,7 +32,7 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | `ksproxy mcp-template claude`, `ksproxy mcp-template json` | Print the line that adds ksproxy to Claude Code, or the `mcpServers` JSON for another agent. `--project NAME` or `--all-projects`. |
 
 > [!NOTE]
-> Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor`, `validate`, `portforward`, `mcp` and `mcp-template` also take `--all-projects`, in place of `--project`.
+> Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor`, `validate`, `portforward`, `expose`, `mcp` and `mcp-template` also take `--all-projects`, in place of `--project`.
 
 > [!WARNING]
 > `ksproxy secrets set NAME VALUE` puts the value in your shell history. Leave VALUE out to type it hidden.
@@ -42,7 +43,6 @@ Is every value from `secret` and `env` provided, and is the inventory well forme
 
 ```text
 $ ksproxy validate --project shop
---    inventory   WARN      you can change the inventory, so an agent that runs as you could change the rules before your next start; see Inventory permissions in the README
 --    inventory   OK        loaded, 5 targets
 ssh   web1        WARN      passwordEnv is old; write "credentials": { "password": { "from": "secret", "key": "WEB1_PASSWORD" } }
 ssh   bastion1    OK        identityFile: file, not checked (start and doctor read it)

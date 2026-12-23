@@ -1,5 +1,6 @@
 // The driver of the e2e tests. It runs in the runner container as the user node and plays both sides: the owner, who
-// writes the inventory and runs ksproxy start in a terminal with the credentials, and the agent, which speaks MCP to
+// writes the inventory and runs ksproxy start in a terminal with the credentials and ksproxy expose in a second one, and
+// the agent, which speaks MCP to
 // ksproxy mcp over stdio. The container peer is a second agent over the network. Every check is printed; the exit
 // code is 1 when one failed. What it saw is kept in ~/out, which scripts/e2e.sh copies to e2e/logs on failure.
 // The argument names the group of the run (a compose profile, see e2e/compose.yaml); its servers are the ones running.
@@ -169,7 +170,7 @@ const opened = Object.values(inventory).flat().map((target) => target.name);
 const upRow = (line) => /^[a-z]+ +UP +\S/.test(line);
 const upLines = session.output().split('\n').filter(upRow).length;
 checks.check('the terminal shows every target UP', upLines === opened.length, session.output());
-checks.check('the network token is shown once on the terminal', session.output().split(session.token).length === 2, 'shown more than once');
+checks.check('the network token is shown once on the terminal of expose', session.exposed().split(session.token).length === 2, 'shown more than once');
 
 // The agent: ksproxy mcp as start's mcp.json names it, with no credential in its environment.
 const config = JSON.parse(fs.readFileSync(path.join(SESSION_FOLDER, 'mcp.json'), 'utf8')).mcpServers.ksproxy;
@@ -214,13 +215,14 @@ const sessionWhileRunning = folderText(SESSION_FOLDER);
 checks.begin('stop');
 await agent.close();
 const how = await session.stop();
+checks.check('Ctrl-C on the terminal stops expose', session.exposeEnded().code === 0, `expose ended with ${JSON.stringify(session.exposeEnded())}`);
 checks.check('Ctrl-C on the terminal stops start', how.code === 0, `start ended with ${JSON.stringify(how)}`);
 const tail = session.output().split('\n').slice(-5).join('\n');
-checks.check('the terminal says the session closed', / session +CLOSED /.test(tail), tail);
+checks.check('the terminal says the session closed', / session +CLOSED +\d+ calls: /.test(tail), tail);
 // Nothing that start ran is left: no ssh connection, MCP server, client program, kubectl proxy or start.
 const ofStart = () => processes().filter((cmd) => cmd.includes('ControlPath=') || cmd.includes('server-everything')
   || /^(\S*\/)?(psql|mysql|mariadb|mongosh|sqlite3|kubectl)\b/.test(cmd) || cmd.includes('/opt/kafka/') || cmd.includes('/usr/local/bin/gh')
-  || /\bksproxy(\.js)? (start|doctor)\b/.test(cmd));
+  || /\bksproxy(\.js)? (start|expose|doctor)\b/.test(cmd));
 const leftOver = (what) => waitFor(() => (ofStart().length === 0 ? [] : null), { ms: 10000, what })
   .catch(() => ofStart());
 const left = await leftOver('the processes of start to end');
@@ -239,8 +241,8 @@ if (group.tunnelled.length > 0) {
 const doctorText = await checks.step('doctor: the scenario ran to its end', () => doctorScenario({
   checks, env: ownerEnv, count: opened.length, httpsTargets: group.httpsTargets, tunnelled: group.tunnelled,
 }));
-// The inventory of the runner is its own, so start says the one WARN line; a config folder that others can write is refused.
-checks.check('the terminal of start has the one WARN line that the owner can change the inventory', session.output().split('you can change the inventory').length === 2, session.output());
+// The inventory of the runner is its own, so start says nothing of it; a config folder that others can write is refused.
+checks.check('the terminal of start says nothing of an inventory that the owner can change', !session.output().includes('you can change the inventory'), session.output());
 const permissionsText = await checks.step('inventory permissions: the scenario ran to its end', () => permissionsScenario({ checks, env: ownerEnv }));
 // Targets without caFile, in a project of their own, through doctor and start; then the logs of the SQL servers.
 const tlsText = sqlTls ? await checks.step('sql tls: the scenario ran to its end', () => sqlTlsScenario({ checks, env: ownerEnv })) : [];
@@ -301,6 +303,7 @@ leakChecks(checks, {
   'the session folder after the stop': folderText(SESSION_FOLDER),
   'the listener folder (only a hash of the token)': folderText(path.join(STATE, 'listen')),
   'the terminal output of start': session.output(),
+  'the terminal output of expose': session.exposed(),
   'the output of doctor': (doctorText ?? []).join('\n'),
   'the output of the refused runs and of doctor for the inventory permissions': (permissionsText ?? []).join('\n'),
   ...(group.web === undefined ? {} : { 'the terminal output and the data of the page of start --view': (webText ?? []).join('\n') }),
@@ -320,6 +323,7 @@ if (group.tunnels) {
 }
 
 keep('start-terminal.txt', session.output());
+keep('expose-terminal.txt', session.exposed());
 keep('agent-stdio.txt', agent.seen.join('\n'));
 keep('audit.txt', auditText);
 keep('session-while-running.txt', sessionWhileRunning);

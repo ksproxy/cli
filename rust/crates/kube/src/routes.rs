@@ -6,7 +6,7 @@ use crate::forward::{FORWARD_START_MS, ForwardHandle, ForwardOptions, Forwards, 
 use ksp_base::checks::CLUSTER_HOST;
 use ksp_base::password_login::{Found, NotFound};
 use ksp_base::traits::{Askpass, Boxed, RouteStream, SecretFiles, Stop, stopped};
-use ksp_base::{Env, Object, allowlist, js, login_texts, paths};
+use ksp_base::{Env, Object, js, login_texts, paths};
 use serde_json::Value;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -886,42 +886,4 @@ pub fn route_asks(route: &Object) -> bool {
 /// `route_asks`, or a route through a cluster whose proxy opens its ssh tunnel itself (`RouteMasters::asks`).
 pub fn open_may_ask(route: &Object, asks: Option<&dyn Fn(&str) -> bool>) -> bool {
     route_asks(route) || asks.is_some_and(|asks| asks(text_of(route, "host")))
-}
-
-fn resolved(path: &str) -> String {
-    js::path::resolve(&[path]).unwrap_or_else(|_| path.to_owned())
-}
-
-/// Whether the rules of a target only read: texts that are no regex rules and start with a verb that reads.
-fn reads(target: &Value) -> bool {
-    target.get("allow").and_then(Value::as_array).is_some_and(|allow| {
-        allow.iter().all(|rule| {
-            rule.as_str().is_some_and(|rule| {
-                let verb = js::split_space(js::trim(rule)).first().copied().unwrap_or_default();
-                !allowlist::is_regex_rule(rule) && crate::READ_VERBS.contains(&verb)
-            })
-        })
-    })
-}
-
-/// The warning of a target whose route goes through a cluster on which an agent may do more than read, or None.
-/// `reach`: the kubernetes targets that an agent may use, every one of the file when None.
-pub fn moved_warning(inventory: &Object, route: Option<&Object>, reach: Option<&[Value]>) -> Option<String> {
-    let route = route?;
-    let name = route.get("kubernetes")?.as_str()?;
-    let all = inventory.get("kubernetes").and_then(Value::as_array)?;
-    let cluster = all
-        .iter()
-        .find(|k| k.get("name").and_then(Value::as_str) == Some(name))?;
-    let kubeconfig = |k: &Value| k.get("kubeconfig").and_then(Value::as_str).map(resolved);
-    let file = kubeconfig(cluster)?;
-    let mover = reach
-        .unwrap_or(all)
-        .iter()
-        .find(|k| kubeconfig(k).as_ref() == Some(&file) && (!reads(k) || k.get("review").is_some_and(js::is_truthy)))?;
-    Some(format!(
-        "the rules of {} let an agent move the service of portforward {} to a pod of its own, which then gets the password",
-        mover.get("name").map(js::to_text).unwrap_or_default(),
-        text_of(route, "forward")
-    ))
 }

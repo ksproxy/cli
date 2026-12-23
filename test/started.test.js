@@ -636,13 +636,15 @@ test('with a born, a step of the clock neither ends the programs of a live owner
 test('a born that is another one is another program: the program is left, and an owner with it is gone', async () => {
   const env = newEnv();
   const pid = await sleeper();
+  // The same without a born of the system, as on macOS: what cannot be proven is left.
   leftover(env, [entry(pid, { born: '1' })]);
-  assert.equal((await endLeftovers(env, process.pid)).length, HAS_BORN ? 0 : 1);
+  assert.deepEqual(await endLeftovers(env, process.pid), []);
+  assert.equal(stillRuns(pid), true);
 
   const other = newEnv();
   const left = await sleeper();
   leftover(other, [entry(left)], { owner: process.pid, extra: { born: '1' } });
-  assert.equal((await endLeftovers(other, process.pid)).length, HAS_BORN ? 1 : 0);
+  assert.equal((await endLeftovers(other, process.pid)).length, 1);
 });
 
 test('a list of another computer or container is left alone, and removed without a signal once it is 30 days old', async () => {

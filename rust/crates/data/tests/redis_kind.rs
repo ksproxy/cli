@@ -33,9 +33,7 @@ fn the_other_functions_of_the_kind_answer_as_node() {
         "record",
         "ruleWarnings",
         "secrets",
-        "tunnelChecksCertificate",
         "tunnelTo",
-        "userForms",
         "validate",
         "valueProblem",
     ] {

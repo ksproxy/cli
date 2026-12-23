@@ -7,6 +7,7 @@ One full screen for a running `ksproxy start`: its targets, its log with the id 
 - [The screen](#the-screen)
 - [Keys in the table](#keys-in-the-table)
 - [Keys in the log](#keys-in-the-log)
+- [The page to connect](#the-page-to-connect)
 - [What it never shows](#what-it-never-shows)
 - [Ids and STARTED rows](#ids-and-started-rows)
 
@@ -24,7 +25,7 @@ ksproxy start --all --interactive
 - **Questions later, on the bottom line.** A question after that, such as the passphrase of the store, shows there. You type it hidden.
 - **Every way out gives the terminal back.** That holds for `q`, Ctrl-C, an error and a signal. After the screen closes, the closing rows print as usual.
 - **A resize redraws it.**
-- **Options.** `--all`, the kind flags, `--project`, `--all-projects`, `-v`, `--view`, `--listen`, `--extra-ca-file` and `--portforward` all work. With several projects, the log names a target as `PROJECT/TARGET`.
+- **Options.** `--all`, the kind flags, `--project`, `--all-projects`, `-v`, `--view`, `--extra-ca-file` and `--portforward` all work. With several projects, the log names a target as `PROJECT/TARGET`.
 
 > [!NOTE]
 > An example. Names and numbers here are made up.
@@ -43,22 +44,22 @@ ksproxy start --all --interactive
   9d04e7a2  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/err…
 > c51b8f3e  14:20:10  mcp   github  STARTED           push_files
  ──────────────────────────────────────────────────────────────────── following
- ↑↓ select  v view  / search  g id  f follow  tab switch  t hide table  q quit
+ ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit
 ```
 
 - **Header.** The project (or `all projects`), `running`, and the targets counted by state.
 - **Table.** The columns and texts of the table of `start`. STATUS changes in place.
 - **Log.** One row per line of `start`, newest at the bottom. A row is cut with `…` at the window width, so there is no sideways scroll. The last 5,000 rows are kept.
 - **Divider.** `following`, `paused, N new lines`, or `search "TEXT": N of M lines`.
-- **Typed lines.** With `--listen`, plain `start` reads `new-token` typed in its terminal. With `--interactive` nothing reads typed lines for it: the screen owns the keys.
 - **Colour.** A status is in colour as in plain `start`, in the table and in the log. On the keys bar each key is bold cyan, `q` bold red, and the words stay plain. A question, a note or an input on the bottom line has no colour. The selected row stays in reverse video. With `NO_COLOR` or `TERM=dumb` there is no colour.
 - **Other programs.** What the ssh of a connection says on its standard error is a row of the log (`ssh: ...`), never text on the screen. The ssh keeps writing there for as long as its connection lives; a message that comes late shows as a row too, and the DOWN row of the target gives the reason. At most 50 lines of one connection show, then a row says that more were not shown. Each row has the connection taken out: the host, user and port of the target, of its jumps and of its forwards, as `[host]`, `[user]` and `[port]`, and any IP address as `[address]`.
-- **Keys bar.** It follows the part that holds the selection. `>` and reverse video mark it. While a box is open it shows the keys of the box: `↑↓ scroll  v hide  esc hide`.
+- **Keys bar.** It follows the part that holds the selection. In a narrow window it uses fewer words, so that every key still shows. `>` and reverse video mark it. While a box is open it shows the keys of the box: `↑↓ scroll  v hide  esc hide`.
 
 | Key | What it does |
 |---|---|
 | `tab` | Move the selection between the table and the log. |
 | `t` | Hide or show the table. |
+| `c` | Show the [page to connect](#the-page-to-connect): the address of the web page and the lines for an agent. |
 | `q` | Ask `stop ksproxy and close every target? y/n`. `y` stops, any other key cancels. |
 | Ctrl-C | Stop at once, without asking. |
 
@@ -108,10 +109,39 @@ ksproxy start --all --interactive
 | `reason` | The whole reason of a refusal. |
 | `size` | The output, as `out NB, err NB`. |
 
+## The page to connect
+
+`c` leaves the screen for a page of plain text on the normal screen. So you can select a long line with the mouse and copy it whole.
+
+> [!NOTE]
+> An example. The port and the key here are made up.
+
+```
+ Web page:       http://127.0.0.1:52144/#k=4fa9...
+ This machine:   ksproxy mcp-template claude
+ Other machines: ksproxy expose --all --listen HOST:PORT   in a second terminal
+
+ enter  back to the screen
+```
+
+| Line | What it is for |
+|---|---|
+| `Web page` | The page of [`--view`](WEB-PAGE.md), for a browser on this machine. |
+| `This machine` | The command that prints the line for an agent on this machine. |
+| `Other machines` | The command that serves targets to another machine. Run it in a second terminal: [network access](NETWORK-ACCESS.md). |
+
+- **Other machines** names the projects of this start: `--all`, `--project shop --all` or `--all-projects --all`.
+- **Without `--view`** its line says `none (start with --view)`. Once the web page has ended by itself, it says `ended`.
+- **No token is on this page.** `ksproxy expose` shows the token in its own terminal.
+- **`enter`, `esc` or `c`** goes back. The log goes on meanwhile, and a question brings the screen back by itself.
+
+> [!WARNING]
+> The page stays in the scrollback of your terminal, with the key of the web page. Do not press `c` while you share your screen.
+
 ## What it never shows
 
 > [!IMPORTANT]
-> The screen never shows the answer of a call, because the log does not keep it. It never shows a secret, and no box shows a connection: no host, port, user, database or URL.
+> The screen never shows the answer of a call, because the log does not keep it. It never shows a secret of a target, and no box shows a connection: no host, port, user, database or URL. Only the [page to connect](#the-page-to-connect) shows the address of the web page, and only when you press `c`.
 >
 > The value you type for `s` never appears in a row, a box, an error or any file but the store.
 >

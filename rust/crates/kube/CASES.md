@@ -4,7 +4,7 @@
 - `answers` is `tests/answers.rs`: the recorded answers of `rust/answers/`, which hold the calls of these tests to the functions of `cluster.js`, `index.js` and `routes.js`.
 - `cluster` is `tests/cluster.rs`, with a stand-in kubectl (`tests/common/fake-kubectl.sh`); `cases` is `tests/cases.rs`.
 - `forward` is `tests/forward.rs`, with a stand-in kubectl that serves a fake API server (`tests/common/api.rs`).
-- `routes` is `tests/routes.rs`, `contract` is `tests/contract.rs`, `random` is `tests/random.rs` (random calls against Node; `KSPROXY_RANDOM` names a folder with more of them).
+- `routes` is `tests/routes.rs`, `contract` is `tests/contract.rs`, `random` is `tests/random.rs` (random calls against Node; `KSPROXY_RANDOM` names a folder with more of them). `tests/random/calls.jsonl.gz` is made by `node tests/random/make-calls.mjs tests/random/calls.jsonl.gz`, from Node 0.28.0 with the seed `0.28.0-12` and the count 15000.
 - What a case asserts beyond the part (the program that then runs, the text of a tool answer, the log, the screen) is covered by the part that does it.
 
 test/kind-contract.js: `contract`.
@@ -201,11 +201,11 @@ test/kind-contract.js: `contract`.
 | the stop reaches the start of a proxy: closeAll, or the signal of openAgain, aborts the signal of its open | `routes`: `the_stop_reaches_the_start_of_a_proxy` |
 | closeCluster: ends the proxy and says the cluster is down until openAgain; false for a cluster with none | `routes`: `close_cluster_ends_the_proxy_and_the_cluster_is_down_until_open_again` |
 | closeAll: waits for an open, closes every proxy, and nothing opens or connects after it | `routes`: `close_all_waits_for_an_open_closes_every_proxy_and_nothing_opens_after_it` |
-| routeMasters: a host of a cluster goes to the forwards, every other to the ssh connections; closeAll closes both | `routes`: `an_open_again_that_keeps_a_proxy_wins_over_a_check_that_began_before_it` |
-| the texts of a route through a cluster, its places, and the warning of a cluster on which an agent may move it | `routes`: `one_health_answer_serves_every_check_for_the_reuse_time_of_a_round` |
-| forwardsAgain: the result of a reconnect of a cluster, and a WARN when its forwards did not open again | `routes`: `the_texts_of_a_route_its_places_and_the_warning_of_a_cluster_that_an_agent_may_move` |
-| openAgain that keeps a proxy that answers wins over a check that began before it | `routes`: `a_reconnect_whose_forwards_did_not_open_again_is_a_warning` |
-| one health answer serves every check of a proxy for ASK_REUSE_MS of the same round, also one still waiting | `routes`: `routes_answer_as_node` |
+| routeMasters: a host of a cluster goes to the forwards, every other to the ssh connections; closeAll closes both | `routes`: `route_masters_send_a_cluster_host_to_the_forwards_and_every_other_to_ssh` |
+| the text of a cluster that is down, and the places of the routes through one cluster | `routes`: `the_texts_of_a_route_and_its_places` |
+| forwardsAgain: the result of a reconnect of a cluster, and a WARN when its forwards did not open again | `routes`: `a_reconnect_whose_forwards_did_not_open_again_is_a_warning` |
+| openAgain that keeps a proxy that answers wins over a check that began before it | `routes`: `an_open_again_that_keeps_a_proxy_wins_over_a_check_that_began_before_it` |
+| one health answer serves every check of a proxy for ASK_REUSE_MS of the same round, also one still waiting | `routes`: `one_health_answer_serves_every_check_for_the_reuse_time_of_a_round` |
 
 ## test/kube-forward.test.js
 
@@ -329,3 +329,5 @@ Line coverage of the crate (INTERFACES.md): 44 of 5,056 lines are not run.
 | `pod_stream.rs` (`poll_read`, `Err(_) => session.back`, the end of `drain`) | two threads in one moment: the stream fails between the two looks of one read, its user goes while data is on its way |
 | `process.rs` (`setsid`) | runs in the child between fork and exec, which writes no profile |
 | `routes.rs` (`Err(_) => gone`, `CLOSED` in `begin`, `None => Some(String::new())`) | the runtime goes while a start is waited for; `close_all` between two looks of another thread; a proxy whose places all went |
+
+The paths of `-f` as 0.28.0 takes them, with no case in the JavaScript: `cases::a_state_folder_written_through_a_link_is_off_limits_and_no_rule_lifts_it`, `cases::a_manifest_root_written_through_a_link_is_the_folder_that_the_link_leads_to`, `cases::an_empty_manifest_root_is_no_folder`, `gate::tests::a_path_is_taken_as_it_is_written`.

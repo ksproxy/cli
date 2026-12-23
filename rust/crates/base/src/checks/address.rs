@@ -1,5 +1,5 @@
-//! The addresses of `src/checks.js`: the URL of a service, the warning for plain http, and what of an address looks
-//! like a secret, so that it can be hidden and warned about.
+//! The addresses of `src/checks.js`: the URL of a service, and what of an address looks like a secret, so that it can
+//! be hidden.
 
 use super::{Checked, InventoryError, secret_like};
 use crate::connection_string::try_decoded;
@@ -7,19 +7,16 @@ use crate::js::url;
 use serde_json::Value;
 use std::collections::HashSet;
 
-/// The names of this machine: plain http to one of them gives no warning.
-pub const LOCAL_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
-
 /// A piece of an address that looks like a secret: `at` is `path[N]` or `query[N]`, `hide` its texts as written and
 /// decoded.
-pub struct Finding {
-    pub at: String,
-    pub hide: Vec<String>,
+struct Finding {
+    at: String,
+    hide: Vec<String>,
 }
 
 /// `checkServiceUrl`: the address of a service that ksproxy sends requests to (the `href` of the URL). http or https:
-/// TLS is the owner's choice, never required (`plain_http_warnings` says what plain http means). No user name,
-/// password, query or fragment.
+/// TLS is the owner's choice, never required. No user name, password, query or
+/// fragment.
 pub fn check_service_url(value: &Value, at: &str) -> Checked<String> {
     let refused = |why: &str| Err(InventoryError(format!("{at}: {why}")));
     let Some(url) = value.as_str().and_then(url::parse) else {
@@ -35,20 +32,6 @@ pub fn check_service_url(value: &Value, at: &str) -> Checked<String> {
         return refused("must not contain a user name, a password, a query or a fragment");
     }
     Ok(url.href())
-}
-
-/// The warning of start and check for a URL that a kind has checked, in a list: one when it is plain http to a host
-/// that is not this machine. The host is never named, as start shows no connection. None for what is no URL.
-pub fn plain_http_warnings(value: &str, field: &str) -> Vec<String> {
-    let plain = url::parse(value)
-        .is_some_and(|url| url.protocol() == "http:" && !LOCAL_HOSTS.contains(&url.hostname().as_str()));
-    if !plain {
-        return Vec::new();
-    }
-    vec![format!(
-        "{field}: plain http: any credential, every request and every answer travel without TLS, and anyone on the way \
-         to the server can read them; use https when the server has it"
-    )]
 }
 
 // `decodeURIComponent`, or the text as it is where that throws.
@@ -70,7 +53,7 @@ fn pairs(search: &str) -> impl Iterator<Item = &str> {
 /// The pieces of the path and the values of the query of an address that look like a secret; N counts the non-empty
 /// pieces, and the pairs, in order. A path piece has no name; a query value is checked with its name. Nothing for what
 /// is no URL.
-pub fn address_findings(href: &str) -> Vec<Finding> {
+fn address_findings(href: &str) -> Vec<Finding> {
     let Some(url) = url::parse(href) else {
         return Vec::new();
     };
@@ -140,15 +123,6 @@ pub fn address_hidden(href: &str) -> Vec<String> {
     once(path.chain(query_values(href)))
 }
 
-/// The warnings for an address, one for each piece of the path and each value of the query that looks like a secret, by
-/// field and place, never the text. `why` says what is done with it.
-pub fn address_warnings(href: &str, field: &str, why: &str) -> Vec<String> {
-    address_findings(href)
-        .into_iter()
-        .map(|one| format!("{field}.{}: looks like a secret; {why}", one.at))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,21 +139,32 @@ mod tests {
 
     #[test]
     fn addresses_answer_as_node() {
-        answers::check("checks", "plainHttpWarnings", |a| {
-            Ok(plain_http_warnings(href(a), a[1].as_str().unwrap()).into())
-        });
-        answers::check("checks", "addressFindings", |a| {
-            let found = address_findings(href(a))
-                .into_iter()
-                .map(|one| json!({"at": one.at, "hide": one.hide}));
-            Ok(found.collect::<Vec<_>>().into())
-        });
         answers::check("checks", "shownAddress", |a| Ok(shown_address(href(a)).unwrap().into()));
         answers::check("checks", "queryValues", |a| Ok(query_values(href(a)).into()));
         answers::check("checks", "addressHidden", |a| Ok(address_hidden(href(a)).into()));
-        answers::check("checks", "addressWarnings", |a| {
-            Ok(address_warnings(href(a), a[1].as_str().unwrap(), a[2].as_str().unwrap()).into())
-        });
+    }
+
+    // test/secret-like.test.js
+    #[test]
+    fn a_piece_of_an_address_that_looks_like_a_secret_is_hidden() {
+        let marker = "ghp_MARKERMARKER1234";
+        let href = format!(
+            "https://web1.example.com/hooks/{marker}/v1?tools=all&api_key=short&page=2&x=abcdefghij0123456789&e=%E2%9C%93%E2%9C%93%E2%9C%93&bad=%E0%A4%A&&n"
+        );
+        assert_eq!(
+            address_hidden("https://web1.example.com/a%2Fb0123456789012345678901/x").len(),
+            2
+        );
+        assert_eq!(
+            shown_address(&href).as_deref(),
+            Some("https://web1.example.com/hooks/[hidden]/v1")
+        );
+        assert_eq!(
+            query_values(&href),
+            ["abcdefghij0123456789", "%E2%9C%93%E2%9C%93%E2%9C%93", "%E0%A4%A"]
+        );
+        assert!(address_hidden(&href).iter().any(|one| one == marker));
+        assert!(address_hidden("").is_empty());
     }
 
     // test/inventory.test.js and src/checks.js: what a URL of a service may hold.

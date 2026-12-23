@@ -221,7 +221,6 @@ export default sqlServiceKind({
   startupRefused: (text) => text.includes(PGBOUNCER),
   notHolding: ['cratedb', 'questdb'],
   doctorAdvice: psqlAdvice,
-  checksCertificate: true,
   // psql prints a text value as it is, but the server writes a json, jsonb or array value with a quote and a backslash
   // escaped: the password as JSON writes it covers those.
   printedForms: (password) => jsonForms([password]),

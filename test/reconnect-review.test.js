@@ -427,9 +427,7 @@ test('the audit log has target_reconnect before target_opening for each reconnec
   }
 });
 
-const SHORT_WARN = `${TWO} holds a secret shorter than 8 characters: hiding it in output can give it away`;
-
-test('a short value with review off and calls off: the short warning and review off on stderr in the order written, calls off on stdout', LIMIT, async () => {
+test('a short value with review off and calls off: review off on stderr, calls off on stdout, nothing about the value', LIMIT, async () => {
   const w = await world([target('a1', reviewedBy('r1', needing)), target('a2')], { [TWO]: 'bad-v' });
   const run = begin(w, {
     startReviewServer: async () => { throw new Error('no review socket'); },
@@ -441,38 +439,10 @@ test('a short value with review off and calls off: the short warning and review 
   const proc = fakeProcess();
   assert.equal(await main(['reconnect', 'a1'], w.env, { process: proc }), 0);
   assert.equal(proc.stdout.text, `agn a1 WARN ${CALLS_OFF}\n`);
-  assert.equal(proc.stderr.text, `agn a1 WARN ${SHORT_WARN}\nagn a1 WARN ${C15}\n`);
+  assert.equal(proc.stderr.text, `agn a1 WARN ${C15}\n`);
   // The terminal of start is as before.
-  assert.deepEqual(linesFrom(run, offset), reopened('a1', `agn a1 WARN ${SHORT_WARN}`, `agn a1 WARN ${C15}`, `agn a1 WARN ${CALLS_OFF}`));
+  assert.deepEqual(linesFrom(run, offset), reopened('a1', `agn a1 WARN ${C15}`, `agn a1 WARN ${CALLS_OFF}`));
   assert.ok(!`${proc.stdout.text}${proc.stderr.text}`.includes('bad-v'), 'the value is in no output');
   assert.equal(await stopWith(run), 0);
 });
 
-test('a reconnect that opened with a short value and then failed inside start sends no warning, only its result', LIMIT, async () => {
-  const w = await world([target('a1', needing), target('a2')], { [TWO]: 'bad-v' });
-  const run = begin(w);
-  await readyAll(run, w);
-  againControl.good = 'bad-v';
-  faults.record = true;
-  const offset = run.proc.stderr.text.length;
-  assert.deepEqual(await reconnect(w, 'a1'), {
-    messages: [{ line: 'agn a1 SKIPPED the reconnect failed inside start' }], result: { end: 1 },
-  });
-  assert.ok(linesFrom(run, offset).includes(`agn a1 WARN ${SHORT_WARN}`), 'start wrote the warning');
-  assert.equal(await stopWith(run), 0);
-});
-
-test('a reconnect that opened with a short value and failed at the write of the session files sends no warning, only its result', LIMIT, async () => {
-  const w = await world([target('a1', needing), target('a2')], { [TWO]: 'bad-v' });
-  const run = begin(w);
-  await readyAll(run, w);
-  againControl.good = 'bad-v';
-  faults.files = true;
-  const offset = run.proc.stderr.text.length;
-  assert.deepEqual(await reconnect(w, 'a1'), {
-    messages: [{ line: 'agn a1 SKIPPED the reconnect failed inside start' }], result: { end: 1 },
-  });
-  assert.equal(faults.files, false, 'the write of the session files failed after the open');
-  assert.ok(linesFrom(run, offset).includes(`agn a1 WARN ${SHORT_WARN}`), 'start wrote the warning');
-  assert.equal(await stopWith(run), 0);
-});

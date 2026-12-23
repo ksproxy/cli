@@ -373,7 +373,7 @@ test('each state of a target: from the log while start opens here, then from ses
   }
 });
 
-test('a project of another start: opening elsewhere from the log, stopped after CLOSED, and a port with its warning', async () => {
+test('a project of another start: opening elsewhere from the log, stopped after CLOSED, and a port with a localPort', async () => {
   const env = world({
     shop: {
       targets: { ssh: [web1] },
@@ -392,15 +392,14 @@ test('a project of another start: opening elsewhere from the log, stopped after 
       line('target_up', 'way', undefined, ago(900), 'fwd'),
       line('target_warn', 'way', 'port 18090 is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.', ago(900), 'fwd'),
     ]);
-    await waitFor(() => latest(s, 'forward')?.open === true, 5000, 'the open port');
+    await waitFor(() => latest(s, 'forward')?.state === 'up', 5000, 'the port');
     assert.deepEqual(latest(s, 'forward'), {
-      t: 'forward', project: 'shop', name: 'way', description: 'admin', port: 18090, state: 'up', open: true,
+      t: 'forward', project: 'shop', name: 'way', description: 'admin', port: 18090, state: 'up',
     });
     // READY with session.json: the state of the port is that of the file.
     appendLog(logOf(env), [ready(ago(800))]);
     writeSessionFile(env, 'shop', liveSession([record('web1')], { forwards: [{ name: 'way', description: 'admin', state: 'down' }, { name: 7 }] }));
     await waitFor(() => latest(s, 'forward').state === 'down', 5000, 'the state of the file');
-    assert.equal(latest(s, 'forward').open, false);
     appendLog(logOf(env), [{ ts: ago(10), event: 'session_closing' }, { ts: ago(5), event: 'session_end' }]);
     await waitFor(() => latest(s, 'project').word === 'stopped', 5000, 'stopped');
     assert.deepEqual(statesOf(s), { web1: null });
@@ -592,7 +591,7 @@ test('a target of each kind, a port forward and extraCaFiles with marks: only fi
       }
     }
     assert.deepEqual(latest(s, 'forward'), {
-      t: 'forward', project: 'shop', name: 'shop-way', description: 'shop tunnel', port: 18082, state: 'up', open: false,
+      t: 'forward', project: 'shop', name: 'shop-way', description: 'shop tunnel', port: 18082, state: 'up',
     });
   } finally {
     s.state.close();

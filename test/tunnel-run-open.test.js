@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  NO_CERTIFICATE_WHY, closeTarget, openTunnel,
+  closeTarget, openTunnel,
 } from '../src/start.js';
 import { RUN_FAILED } from '../src/kinds/engines/tunnel.js';
 import { KINDS } from '../src/kinds/index.js';
@@ -229,7 +229,6 @@ test('openTarget of a runs kind: OPENING names the route, no WARN about a certif
     const { run, lines, opened } = openOf(t, s, route);
     const result = await run;
     assert.deepEqual(lines, [`target_opening token from TVS_TOKEN, ${text}`, 'target_up']);
-    assert.ok(!lines.join('\n').includes(NO_CERTIFICATE_WHY));
     const [entry] = opened;
     assert.equal(result.opened, entry);
     assert.deepEqual(Object.keys(entry), ['kind', 'target', 'opener']);

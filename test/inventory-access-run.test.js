@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 import { cleanupAll, fakeProcess, makeWorld } from './start-helpers.js';
 
 after(cleanupAll);
@@ -47,7 +46,7 @@ test('a start that is not refused says the one WARN line, since the owner of the
   while (!proc.stderr.text.includes('READY') && Date.now() < deadline) await new Promise((resolve) => { setTimeout(resolve, 25); });
   proc.emit('SIGINT');
   assert.equal(await run, 0);
-  assert.equal(proc.stderr.text.split(`WARN ${CAN_CHANGE}`).length, 2);
+  assert.ok(!proc.stderr.text.includes('can change the inventory'), proc.stderr.text);
 });
 
 test('--all-projects checks every project file first and refuses the whole start, naming each bad file once', async () => {
@@ -64,10 +63,10 @@ test('--all-projects checks every project file first and refuses the whole start
   assert.equal(stateText(w), '');
 });
 
-test('start with a list of projects and --listen refuse the same way', async () => {
+test('start with a list of projects and with every project refuses the same way', async () => {
   const w = await worldWithBadProject();
   const proc = fakeProcess();
-  assert.equal(await main(['start', '--project', 'shop', '--listen', '127.0.0.1:0'], w.env, { process: proc }), 1);
+  assert.equal(await main(['start', '--all-projects', '--all'], w.env, { process: proc }), 1);
   assert.match(proc.stderr.text, /shop\.json: writable by others/);
   const other = fakeProcess();
   assert.equal(await main(['start', '--project', 'shop,default', '--all'], w.env, { process: other }), 1);
@@ -100,8 +99,7 @@ test('doctor says the one WARN line when the owner can change the files, once fo
   fs.copyFileSync(inventoryOf(w), projectOf(w, 'shop'));
   const proc = fakeProcess();
   const code = await main(['doctor', '--project', 'default,shop', '--all'], w.env, { process: proc });
-  assert.equal(proc.stdout.text.split(CAN_CHANGE).length, 2);
-  assert.match(proc.stdout.text, new RegExp(`WARN +${CAN_CHANGE.slice(0, 20)}`));
+  assert.ok(!proc.stdout.text.includes('can change the inventory'), proc.stdout.text);
   assert.ok([0, 1].includes(code));
 });
 
@@ -182,10 +180,10 @@ test('a known hosts file that others can write refuses start, doctor and a start
   const line = `  ${known}: writable by others; fix: chmod o-w ${known}`;
   const one = fakeProcess();
   assert.equal(await main(['start', '--all'], w.env, { process: one }), 1);
-  assert.deepEqual(one.stderr.text.split('\n').filter(Boolean), [`WARN ${CAN_CHANGE}`, NAMED, line]);
+  assert.deepEqual(one.stderr.text.split('\n').filter(Boolean), [NAMED, line]);
   const many = fakeProcess();
-  assert.equal(await main(['start', '--project', 'default', '--all', '--listen', '127.0.0.1:0'], w.env, { process: many }), 1);
-  assert.deepEqual(many.stderr.text.split('\n').filter(Boolean), [`WARN ${CAN_CHANGE}`, NAMED, line]);
+  assert.equal(await main(['start', '--all-projects', '--all'], w.env, { process: many }), 1);
+  assert.deepEqual(many.stderr.text.split('\n').filter(Boolean), [NAMED, line]);
   const doctor = fakeProcess();
   assert.equal(await main(['doctor'], w.env, { process: doctor }), 1);
   assert.match(doctor.stdout.text, new RegExp(`FAIL +${NAMED.slice(0, -1)}: ${known.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: writable by others`));

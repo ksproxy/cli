@@ -4,14 +4,12 @@
 
 use crate::block::{block_field, block_lines, check_http_block, http_rule_warnings};
 use crate::http::{
-    ADDRESS_WHY, PAGING_HINT, QUERY_NOTE, address_of, allow_of, allow_value, audited, auth_secrets, check_input,
-    decide_call, definition_of, description_of, detail_text, endings_note, is_https, opened_or_failed, pairs,
-    send_call, shown,
+    PAGING_HINT, QUERY_NOTE, address_of, allow_of, allow_value, audited, auth_secrets, check_input, decide_call,
+    definition_of, description_of, detail_text, endings_note, opened_or_failed, pairs, send_call, shown,
 };
 use ksp_base::allowlist::{Allow, Refusal, describe_allow, is_regex_rule};
 use ksp_base::checks::{
-    Checked as Valid, InventoryError, address_hidden, address_warnings, check_allow, check_keys, check_review,
-    check_secret_variable, plain_http_warnings,
+    Checked as Valid, InventoryError, address_hidden, check_allow, check_keys, check_review, check_secret_variable,
 };
 use ksp_base::doctor::{Checked, DOCTOR_MAX_BYTES, hidden_of, http_verdict};
 use ksp_base::http::auth::{Auth, auth_header, auth_problem, encoded_forms};
@@ -314,11 +312,7 @@ impl Kind for Service {
     }
 
     fn rule_warnings(&self, target: &Object) -> Option<Vec<String>> {
-        let mut warnings = http_rule_warnings(target, self.options());
-        let address = shown(target, "baseUrl");
-        warnings.extend(plain_http_warnings(&address, "url"));
-        warnings.extend(address_warnings(&address, "url", ADDRESS_WHY));
-        Some(warnings)
+        Some(http_rule_warnings(target, self.options()))
     }
 
     fn opening_message(&self, target: &Object, _extra_ca_bundle: Option<&str>) -> String {
@@ -331,10 +325,6 @@ impl Kind for Service {
 
     fn tunnel_to(&self, target: &Object, _secrets: &Env) -> Result<String, String> {
         Ok(url_address(&shown(target, "baseUrl")))
-    }
-
-    fn tunnel_checks_certificate(&self, target: &Object) -> bool {
-        is_https(target)
     }
 
     fn value_problem(&self, target: &Object, secrets: &Env, _tunnelled: bool) -> Option<String> {

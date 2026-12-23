@@ -161,10 +161,6 @@ export default withUri({
   tunnelTo(target) {
     return `${target.host.includes(':') ? `[${target.host}]` : target.host}:${target.port}`;
   },
-  // With tls the certificate is always checked, against the real host, with the system's authorities.
-  tunnelChecksCertificate(target) {
-    return target.tls === true;
-  },
   open() {
     return { ok: true, extras: {} };
   },

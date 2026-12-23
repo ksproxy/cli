@@ -2,10 +2,9 @@
 //! refused ones.
 
 use super::{Checked, InventoryError};
-use super::{check_secret_variable, secret_strength};
+use super::{check_secret_variable, is_strong_secret};
 use crate::Object;
 use crate::js;
-use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The most entries of `headers` and of `secretHeaders`.
@@ -127,7 +126,7 @@ pub fn check_header_fields(entry: &Object, place: &str, mcp: bool) -> Checked<Ob
                         "{at}: must be 1 to 256 printable ASCII characters, with no space at its ends"
                     ));
                 };
-                if secret_strength(name, text) == Some("strong") {
+                if is_strong_secret(name, text) {
                     return fail(format!(
                         "{at}: looks like a secret; remember it with ksproxy secrets set NAME and name it in \"credentials\": {{ \"headers\": {{ ... }} }}"
                     ));
@@ -140,24 +139,6 @@ pub fn check_header_fields(entry: &Object, place: &str, mcp: bool) -> Checked<Ob
     Ok(out)
 }
 
-/// The warnings for the plain headers that may hold a secret, by place, never the value.
-pub fn header_warnings(headers: Option<&Object>, field: &str) -> Vec<String> {
-    let weak = |name: &str, value: &Value| secret_strength(name, value.as_str().unwrap_or_default()) == Some("weak");
-    let warnings = headers
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .filter(|(_, (name, value))| weak(name, value));
-    warnings
-        .map(|(n, (name, _))| {
-            format!(
-                "{}: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in \"credentials\": {{ \"headers\": {{ ... }} }}",
-                header_place(field, name, n)
-            )
-        })
-        .collect()
-}
-
 // /^[A-Za-z0-9-]{1,64}$/
 fn is_header_name(name: &str) -> bool {
     (1..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
@@ -167,6 +148,7 @@ fn is_header_name(name: &str) -> bool {
 mod tests {
     use super::*;
     use crate::answers::{self, Thrown};
+    use serde_json::Value;
 
     fn text(value: &Value) -> Result<&str, Thrown> {
         value.as_str().ok_or_else(|| "not text".into())
@@ -184,10 +166,6 @@ mod tests {
         answers::check("checks", "checkHeaderFields", |a| {
             let checked = check_header_fields(a[0].as_object().ok_or("no object")?, text(&a[1])?, a[2]["mcp"] == true);
             Ok(checked.map_err(|e| Thrown::from(e.0))?.into())
-        });
-        answers::check("checks", "headerWarnings", |a| {
-            let field = a.get(1).and_then(Value::as_str).unwrap_or("headers");
-            Ok(header_warnings(a[0].as_object(), field).into())
         });
     }
 

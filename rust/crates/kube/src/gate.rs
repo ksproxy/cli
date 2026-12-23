@@ -470,10 +470,18 @@ fn path_list(value: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The real path as the system names it: on macOS in the letters of the disk. A path with a start of `MAC_STARTS` has
+/// none there.
+fn named(real: &str, platform: &str) -> Option<String> {
+    let real = paths::drop_data_volume(real, platform);
+    let under = |start: &&str| real.strip_prefix(*start).is_some_and(|rest| rest.starts_with('/'));
+    (platform != "darwin" || !paths::MAC_STARTS.iter().any(under)).then_some(real)
+}
+
+/// The path is taken as it is written: ".." after a link goes where the link leads, and an empty text is no path.
 fn real_path(path: &str) -> Option<String> {
-    let resolved = js::path::resolve(&[path]).ok()?;
-    let real = fs::canonicalize(resolved).ok()?;
-    Some(real.to_string_lossy().into_owned())
+    let real = fs::canonicalize(path).ok()?;
+    named(&real.to_string_lossy(), paths::PLATFORM)
 }
 
 fn manifest_refusal(flag: &str, value: Option<&str>, options: &Options<'_>) -> Option<Gate> {
@@ -500,7 +508,10 @@ fn manifest_refusal(flag: &str, value: Option<&str>, options: &Options<'_>) -> O
             .needs("set \"manifestRoots\" on the target"),
         );
     }
-    let Some(real) = real_path(value) else {
+    let Some(real) = js::path::resolve(&[value])
+        .ok()
+        .and_then(|resolved| real_path(&resolved))
+    else {
         return Some(Gate::new(
             format!("{flag} path does not exist: {value}"),
             format!("{flag}: file not found"),
@@ -792,4 +803,45 @@ pub fn hard_refusal(
 /// Whether the verb only reads.
 pub(crate) fn reads(verb: &str) -> bool {
     READ_VERBS.contains(&verb)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{named, real_path};
+
+    // src/kinds/kubernetes/cluster.js, realpathOrNull
+    #[test]
+    fn a_real_path_is_named_as_the_system_names_it() {
+        let kept = |real: &str, platform| named(real, platform);
+        assert_eq!(kept("/System/Volumes/Data/w/a", "darwin").as_deref(), Some("/w/a"));
+        assert_eq!(
+            kept("/System/Volumes/Data/w/a", "linux").as_deref(),
+            Some("/System/Volumes/Data/w/a")
+        );
+        for start in ["/.nofollow", "/.resolve", "/.vol"] {
+            assert_eq!(kept(&format!("{start}/w/a"), "darwin"), None, "{start}");
+            assert_eq!(kept(start, "darwin").as_deref(), Some(start));
+            assert!(kept(&format!("{start}/w/a"), "linux").is_some());
+        }
+        assert_eq!(kept("/.volume/a", "darwin").as_deref(), Some("/.volume/a"));
+    }
+
+    // realpathOrNull takes a path as it is written, as `fs.realpathSync.native` does: nothing tidies it first
+    #[test]
+    fn a_path_is_taken_as_it_is_written() {
+        let dir = std::env::temp_dir().join(format!("ksp-kube-real-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("far/inner")).expect("folders");
+        std::os::unix::fs::symlink(dir.join("far/inner"), dir.join("link")).expect("a link");
+        std::fs::write(dir.join("far/file"), "x").expect("a file");
+        let dir = std::fs::canonicalize(&dir).expect("its real path");
+        let at = |rest: &str| format!("{}/{rest}", dir.display());
+        // ".." after a link is the folder above where the link leads.
+        assert_eq!(real_path(&at("link/..")), Some(at("far")));
+        assert_eq!(real_path(""), None);
+        // As realpath(3) of Linux says of a file with a slash behind it.
+        if cfg!(target_os = "linux") {
+            assert_eq!(real_path(&at("far/file/")), None);
+        }
+        std::fs::remove_dir_all(&dir).expect("removed");
+    }
 }

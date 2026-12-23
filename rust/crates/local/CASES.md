@@ -246,15 +246,12 @@ Lines without a test (`src/kind.rs`): the refusal when `local_scope` fails. It f
 | a reviewed command outside paths is never sent to the reviewer; one inside paths is | `replay`, 2 |
 | with review and programs, a listed program that a check refuses is never reviewed, and an unlisted one may be | `replay`, 3 |
 | programNames: the base name in lower case and its stem without a version, each also without a leading g, gnu or bsd | `answers::scope_answers_as_node` |
-| every program of ACTING_PROGRAMS and ACTING_PREFIXES can act as you, also with a version, in capitals or with a g, gnu or bsd prefix | `scope::tests::every_acting_program_acts_also_in_capitals_with_a_version_or_a_prefix` |
-| the programs the second review named, the archive programs, and a hyphenated name by its part before the first "-" can act as you | `answers::scope_answers_as_node` (actingPrograms), `scope::tests::the_acting_programs_are_those_of_node` |
-| ruleWarnings adds the warning of decision 6 after the warnings of the rules, naming the programs as listed | `replay`, 6 |
-| open names the programs and the paths, before the note on loose secrets | `replay`, 8 |
+| open says nothing about the programs, the paths or files named like secrets | `replay`; `cases::open_says_nothing_about_secret_files_or_programs` |
 | record keeps paths and the programs in the session, and forCheck hands them to decide | `replay`, 8 |
 | the agent notes show the programs, the paths, the flag rule and the options refused | `replay`, 4 |
-| ksproxy check local warns about programs that can act as you, and gives the same answer and reason as a call | `replay`, 15 |
+| ksproxy check local says nothing about programs that can act as you, and gives the same answer and reason as a call | `replay`, 15 |
 | a call of a listed program runs the program found on the session PATH, in the folder, and a refusal is logged | `replay`, 4 |
-| ksproxy start warns about programs that can act as you before UP, names the programs and paths after UP, and records them | `replay`, 9 |
+| ksproxy start says nothing about programs that can act as you, and records the programs and paths | `replay`, 9 |
 | a target with programs and an empty allow list gets no "allowlist is empty" warning | `replay`, 9 |
 | a target with listed rules and no paths or programs behaves and prints as before | `replay`, 4 |
 

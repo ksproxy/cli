@@ -6,7 +6,8 @@ import zlib from 'node:zlib';
 import kind from '../../../../../src/kinds/redis/index.js';
 import { marked } from '../../../../../src/allowlist.js';
 
-const [out, seedText, countText] = process.argv.slice(2);
+// The committed redis-kind.jsonl.gz is made with the seed and count given here: node redis.mjs redis-kind.jsonl.gz
+const [out, seedText = 'seed-1', countText = '5000'] = process.argv.slice(2);
 let state = [...seedText].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261) || 1;
 function random() {
   state ^= state << 13; state >>>= 0;
@@ -143,14 +144,13 @@ for (let i = 0; i < Number(countText); i += 1) {
     if (chance(0.7)) secrets.P = pick(['pw', 'p"w\u0001', '']);
     const raw = [JSON.stringify(t), JSON.stringify(secrets), JSON.stringify(chance(0.5))];
     const [a, b, c] = raw.map((text) => JSON.parse(text));
-    const f = pick(['record', 'openingMessage', 'agentSection', 'secrets', 'tunnelTo', 'userForms', 'valueProblem', 'ruleWarnings']);
+    const f = pick(['record', 'openingMessage', 'agentSection', 'secrets', 'tunnelTo', 'valueProblem', 'ruleWarnings']);
     const calls = {
       record: () => kind.record({ target: a }, { reviewed: c }),
       openingMessage: () => kind.openingMessage(a),
       agentSection: () => kind.agentSection(a),
       secrets: () => kind.secrets(a),
       tunnelTo: () => kind.tunnelTo(a, b),
-      userForms: () => kind.userForms(a, b),
       valueProblem: () => kind.valueProblem(a, b),
       ruleWarnings: () => kind.ruleWarnings(a),
     };

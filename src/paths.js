@@ -7,7 +7,7 @@ export function isCaseInsensitive(platform = process.platform) {
   return platform === 'darwin' || platform === 'win32';
 }
 
-const DATA_VOLUME = '/System/Volumes/Data';
+export const DATA_VOLUME = '/System/Volumes/Data';
 
 // On macOS the same file can be named with or without the leading /System/Volumes/Data component.
 // Only that exact leading component is dropped, and only on darwin.
@@ -17,6 +17,10 @@ export function dropDataVolume(p, platform = process.platform) {
   if (rest === '') return '/';
   return rest.startsWith('/') ? rest : p;
 }
+
+// macOS takes each of these from the start of a path before it looks: /.nofollow/PATH, /.resolve/N/PATH, and
+// /.vol/DEVICE/NUMBER, which names a file by its number. None of them is a folder.
+export const MAC_STARTS = ['/.nofollow', '/.resolve', '/.vol'];
 
 export function expandHome(p) {
   if (p === '~') return os.homedir();

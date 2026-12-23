@@ -58,17 +58,13 @@ function call(kind, target, secrets, input, opened) {
   });
 }
 
-const WHY = 'the log, session.json and the answers show it as [hidden], but the inventory file holds it as written; a secret that must stay private belongs in a variable that the auth fields name';
-
 for (const [key, field, doctorOne] of [['http', 'baseUrl', false], ['elasticsearch', 'url', true], ['rabbitmq', 'url', true]]) {
-  test(`${key}: a secret in the path of the address is warned, [hidden] in the opening line and the record, sent as written, hidden in answers`, async () => {
+  test(`${key}: a secret in the path of the address is [hidden] in the opening line and the record, sent as written, hidden in answers`, async () => {
     const kind = kindByKey(key);
     const entry = { name: 't1', [field]: `${base}/svc/${PIECE}/`, allow: key === 'http' ? ['GET /ping'] : ['GET /ping'] };
     const target = validateInventory({ [key]: [entry] })[key][0];
-    const warnings = kind.ruleWarnings(target);
-    const label = key === 'http' ? 'baseUrl' : 'url';
-    assert.ok(warnings.includes(`${label}.path[1]: looks like a secret; ${WHY}`), warnings.join('\n'));
-    assert.ok(!warnings.join('\n').includes(PIECE));
+    // Nothing is said about the piece: the owner wrote the address.
+    assert.deepEqual(kind.ruleWarnings(target), []);
     assert.ok(!kind.openingMessage(target).includes(PIECE) && kind.openingMessage(target).includes('/svc/[hidden]/'));
     const opened = { kind: key, target };
     const record = kind.record(opened, { reviewed: false });
@@ -128,7 +124,7 @@ test('http kinds: the token after a scheme word, the decoded id and key and the 
   for (const form of ['id01:key0123456789', 'key0123456789']) assert.ok(hidden.includes(form), form);
 });
 
-test('command: the hidden forms of a secret, and a warning for an argument that looks like a secret, by number', () => {
+test('command: the hidden forms of a secret, and no warning for an argument that looks like a secret', () => {
   const command = kindByKey('command');
   const target = validateInventory({
     command: [{
@@ -141,11 +137,7 @@ test('command: the hidden forms of a secret, and a warning for an argument that 
       description: 'a report',
     }],
   }).command[0];
-  const warnings = command.ruleWarnings(target);
-  const args = (i) => `args[${i}]: holds a text that looks like a secret; the arguments are written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }`;
-  assert.deepEqual(warnings.filter((text) => text.startsWith('args')), [args(2), args(4), args(7), args(8)]);
-  assert.ok(!warnings.join('\n').includes(PIECE));
-  assert.deepEqual(command.ruleWarnings({ ...target, args: ['--ok'] }), command.ruleWarnings({ ...target, args: [] }));
+  assert.deepEqual(command.ruleWarnings(target), []);
   const forms = command.hiddenForms(target, { REPORT_TOKEN: ' a"b/c d-e-f\n' });
   for (const form of ['a"b/c d-e-f', ' a\\"b/c d-e-f\\n', 'a%22b%2Fc%20d-e-f', '+a%22b%2Fc+d-e-f%0A']) assert.ok(forms.includes(form), form);
   assert.deepEqual(command.hiddenForms(target, {}), []);

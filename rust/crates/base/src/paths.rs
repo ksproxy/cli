@@ -36,9 +36,16 @@ pub fn is_case_insensitive(platform: &str) -> bool {
     matches!(platform, "darwin" | "win32")
 }
 
+/// The folder under which macOS has the files of the disk a second time.
+pub const DATA_VOLUME: &str = "/System/Volumes/Data";
+
+/// macOS takes each of these from the start of a path before it looks: /.nofollow/PATH, /.resolve/N/PATH, and
+/// /.vol/DEVICE/NUMBER, which names a file by its number. None of them is a folder.
+pub const MAC_STARTS: [&str; 3] = ["/.nofollow", "/.resolve", "/.vol"];
+
 /// On macOS the same file can be named with or without the leading /System/Volumes/Data.
 pub fn drop_data_volume(p: &str, platform: &str) -> String {
-    match p.strip_prefix("/System/Volumes/Data") {
+    match p.strip_prefix(DATA_VOLUME) {
         Some("") if platform == "darwin" => "/".into(),
         Some(rest) if platform == "darwin" && rest.starts_with('/') => rest.into(),
         _ => p.into(),

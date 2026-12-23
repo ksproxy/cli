@@ -251,7 +251,6 @@ test('the names, the secrets, their hidden forms, the warnings and the agent not
     'the MCP server answered with an error: token [hidden] was refused by web1.example.com');
   assert.deepEqual(mcp.ruleWarnings(local), [
     'allow[1].arguments.k: this pattern can be very slow on some inputs',
-    'env.PLAIN_KEY: holds a plain text, but its name looks like a secret; write { "from": "secret", "key": NAME } so that start holds it and hides it',
   ]);
 
   const remote = validated({
@@ -625,50 +624,18 @@ test('open: a server whose pages of tools/list pass maxListBytes in all is skipp
   }
 });
 
-test('ruleWarnings: a url query name or a command word that seems to hold a secret, named by field and index, never the value', () => {
-  const query = (i) => `url.query[${i}]: its name looks like a secret; the log and session.json hold the origin and the path only, and answers hide its value when it has 8 characters or more, but the inventory file holds it as written; give the secret through login "token" or "basic" with credentials.token, which start holds and hides`;
-  const remote = validated({ url: 'https://api.example.com/mcp?tools=all&api_KEY=v1&x=1&Token=v2&sig=v3&author=v4&passwd=v5&my_Secret=v6&password=v7' });
-  assert.deepEqual(mcp.ruleWarnings(remote), [1, 3, 4, 5, 6, 7, 8].map(query));
-  assert.deepEqual(mcp.ruleWarnings(validated({ url: 'https://api.example.com/mcp?tools=all' })), []);
-  // Plain http to a host that is not this machine: one warning, after those of the rules and of the query.
-  const plain = 'url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it';
-  assert.deepEqual(mcp.ruleWarnings(validated({ url: 'http://api.example.com/mcp' })), [plain]);
+test('ruleWarnings says nothing about a url or a command word that seems to hold a secret, or about plain http', () => {
+  const remote = validated({ url: 'https://api.example.com/mcp?tools=all&api_KEY=v1&x=1&Token=v2&sig=v3&passwd=v5&password=v7' });
+  assert.deepEqual(mcp.ruleWarnings(remote), []);
+  assert.deepEqual(mcp.ruleWarnings(validated({ url: 'http://api.example.com/mcp' })), []);
   assert.deepEqual(mcp.ruleWarnings(validated({ url: 'http://192.0.2.1:8080/mcp?api_key=v1', allow: [{ tool: 'add', arguments: { k: 'regex((a+)+)' } }] })), [
-    'allow[0].arguments.k: this pattern can be very slow on some inputs', query(0), plain,
+    'allow[0].arguments.k: this pattern can be very slow on some inputs',
   ]);
-  for (const quiet of ['https://192.0.2.1/mcp', 'http://localhost:8080/mcp', 'http://127.0.0.1:8080/mcp', 'http://[::1]:8080/mcp']) {
-    assert.deepEqual(mcp.ruleWarnings(validated({ url: quiet })), [], quiet);
-  }
-  // A local server has no url, so no such warning.
-  assert.ok(!mcp.ruleWarnings(validated({ command: ['server', 'http://web1.example.com/x'] })).some((w) => w.includes('plain http')));
-  const userinfo = (i) => `command[${i}]: holds a URL with a user name and a password; the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }`;
-  const option = (i) => `command[${i}]: looks like an option that gives a secret; the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }`;
   const command = [
-    'server', '--jira-url', 'https://u:p@jira.example.com', '--Token', 'abc', '--api-key=xyz', '--APIKEY', '--password=pw1', '--secret',
-    'git+https://user:pw2@example.com/r.git', '--jira-token', 'https://jira.example.com:443/x', 'https://user@example.com', '--read-only',
-    '--url=token', 'postgres://db.example.com:5432/x', '-p', 'passwd', '--passwd',
+    'server', '--jira-url', 'https://u:p@jira.example.com', '--Token', 'abc', '--api-key=xyz', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN=ghp_abc',
+    '--header', 'Authorization: Bearer abc3', '--token=abcdefghijklmnop',
   ];
-  const warnings = mcp.ruleWarnings(validated({ command }));
-  const text = (i) => `command[${i}]: holds a text that looks like a secret; the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }`;
-  assert.deepEqual(warnings, [userinfo(2), option(3), option(5), option(6), option(7), option(8), userinfo(9), option(10), text(12), option(18)]);
-  for (const value of ['abc', 'xyz', 'u:p', 'pw1', 'pw2', 'v1']) assert.ok(!warnings.join('\n').includes(value), value);
-  assert.deepEqual(mcp.ruleWarnings(validated({ command: ['server', '--read-only'] })), []);
-  // A variable set to a value, alone or as the value of an option, and a header that gives a secret.
-  const setting = (i) => `command[${i}]: sets a variable whose name looks like a secret; the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }`;
-  const header = (i) => `command[${i}]: looks like a header that gives a secret; the command is written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }`;
-  const words = [
-    'my-server', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN=ghp_abc', '-e', 'GITHUB_TOOLSETS=issues', '--env=API_KEY=abc2', '-e', 'GH_TOKEN',
-    '--header', 'Authorization: Bearer abc3', '-H', 'X-Api-Key: abc4', '--header=Authorization:Basic abc5',
-    'Content-Type: application/json', 'TOKEN=',
-  ];
-  const told = mcp.ruleWarnings(validated({ command: words }));
-  assert.deepEqual(told, [setting(2), setting(5), header(9), header(11), header(12)]);
-  // The likeliest mistake with a pinned runner: docker run -e with the value written in.
-  const docker = ['docker', 'run', '-i', '--rm', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN=ghp_abc', '-e', 'GH_TOKEN', 'img:1'];
-  assert.deepEqual(mcp.ruleWarnings(validated({ command: docker })), [setting(5)]);
-  for (const value of ['ghp_abc', 'abc2', 'abc3', 'abc4', 'abc5']) assert.ok(!told.join('\n').includes(value), value);  // A text for a scheme word and a long token, and an option with its value after "=", in a command word.
-  const long = mcp.ruleWarnings(validated({ command: ['server', '--token=abcdefghijklmnop', '--password=supersecretvalue1', 'Authorization: Bearer abcdefghijklmnop'] }));
-  assert.deepEqual(long.map((w) => w.split(':')[0]), ['command[1]', 'command[2]', 'command[3]']);
+  assert.deepEqual(mcp.ruleWarnings(validated({ command })), []);
 });
 
 test('the sample of ksproxy init names a reserved host, never a site that may be real', () => {
@@ -1070,14 +1037,9 @@ test('a call while another call refuses the target: only a 401 or a header never
 const PIECE = 'ghp_MARKERpath1234';
 const QUERY = 'MARKERquery-value-77';
 
-test('a url with a secret in its path or its query: warnings by place, the record and the opening line without it, answers hide it', async () => {
+test('a url with a secret in its path or its query: no warning, the record and the opening line without it, answers hide it', async () => {
   const target = validated({ url: `https://api.example.com/hook/${PIECE}/mcp?tools=all&code=${QUERY}&id=${QUERY}x&sig=v1`, login: 'none' });
-  const warnings = mcp.ruleWarnings(target);
-  assert.deepEqual(warnings.map((text) => text.split(':')[0]), ['url.path[1]', 'url.query[1]', 'url.query[2]', 'url.query[3]']);
-  assert.match(warnings[0], /^url\.path\[1\]: looks like a secret; the log and session\.json show it as \[hidden\]/);
-  assert.match(warnings[1], /^url\.query\[1\]: its value looks like a secret; /);
-  assert.match(warnings[3], /^url\.query\[3\]: its name looks like a secret; /);
-  assert.ok(!warnings.join('\n').includes(PIECE) && !warnings.join('\n').includes(QUERY));
+  assert.deepEqual(mcp.ruleWarnings(target), []);
   assert.equal(mcp.openingMessage(target), 'https://api.example.com/hook/[hidden]/mcp, no login');
   const fake = fakeHttp();
   connectors.http = fake.connect;
@@ -1097,17 +1059,14 @@ test('a url with a secret in its path or its query: warnings by place, the recor
   assert.equal(hideSecrets(said, mcp.hiddenNow(opened)), 'at /hook/[hidden]/mcp?code=[hidden]');
 });
 
-test('a plain env value of a local server that looks like a secret gets a warning by its name, never the value', () => {
+test('a plain env value of a local server that looks like a secret loads as written, with no warning', () => {
   const local = validated({
     command: ['server'],
     env: {
       A_TOKEN: 'short', B_SETTING: 'ghp_MARKERenv123456', C_NOTE: 'team1', D_ID: 'abcdefghij0123456789', E_PLAIN_PASSWORD: { fromEnv: 'E_VAR' },
     },
   });
-  assert.deepEqual(mcp.ruleWarnings(local), [
-    'env.A_TOKEN: holds a plain text, but its name looks like a secret; write { "from": "secret", "key": NAME } so that start holds it and hides it',
-    'env.B_SETTING: holds a plain text that looks like a secret; write { "from": "secret", "key": NAME } so that start holds it and hides it',
-  ]);
+  assert.deepEqual(mcp.ruleWarnings(local), []);
 });
 
 test('a local server hides the percent and form forms of a secret, and the token after a scheme word', () => {
