@@ -737,6 +737,13 @@ impl Session {
         Ok(())
     }
 
+    /// What the user wrote, as one message of the data channel.
+    fn send(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        let mut data = vec![DATA];
+        data.extend_from_slice(bytes);
+        self.out.frame(2, &data)
+    }
+
     fn take(&mut self, chunk: &[u8]) -> Result<(), &'static str> {
         for message in self.reader.push(chunk)? {
             self.message(message)?;
@@ -845,7 +852,22 @@ async fn pump(wire: Wire, far: DuplexStream, gone: Gone) {
             () = until_destroyed(&mut destroy), if leaving.is_none() => {
                 leaving = Some(Instant::now() + CLOSE_GRACE);
                 session.back = Queue::default();
-                if session.closing.is_none() { session.out.frame(8, &[0x03, 0xe8]) } else { Ok(()) }
+                if session.closing.is_none() {
+                    // What was written before the destroy, and is not read yet, goes ahead of the close: one read
+                    // takes all that the pipe to the user holds.
+                    let last = if user_ended || write_broken {
+                        Ok(())
+                    } else {
+                        let read = tokio::task::unconstrained(from_user.read(&mut user_bytes));
+                        match tokio::time::timeout(Duration::ZERO, read).await {
+                            Ok(Ok(n @ 1..)) => session.send(&user_bytes[..n]),
+                            _ => Ok(()),
+                        }
+                    };
+                    last.and_then(|()| session.out.frame(8, &[0x03, 0xe8]))
+                } else {
+                    Ok(())
+                }
             }
             () = at(leaving.or(session.closing)) => break None,
             written = to_wire.write(session.out.waiting()), if session.out.len() > 0 && !write_broken => {
@@ -881,11 +903,7 @@ async fn pump(wire: Wire, far: DuplexStream, gone: Gone) {
             }
             read = from_user.read(&mut user_bytes), if session.out.len() == 0 && !user_ended && !ending && !write_broken => {
                 match read {
-                    Ok(n @ 1..) => {
-                        let mut data = vec![DATA];
-                        data.extend_from_slice(&user_bytes[..n]);
-                        session.out.frame(2, &data)
-                    }
+                    Ok(n @ 1..) => session.send(&user_bytes[..n]),
                     _ => {
                         user_ended = true;
                         Ok(())

@@ -899,6 +899,8 @@ async fn pod_case(socket: &str, raw: &[Value], want: &Value) -> Result<(), Strin
         let status = u16::try_from(status.as_u64().unwrap_or_default()).expect("a status");
         objects.objects.insert((*path).to_owned(), (status, body.to_owned()));
     }
+    // Served anew for each case.
+    let _ = std::fs::remove_file(socket);
     let api = api::serve(socket, objects, "forward");
     let got = match found(socket, &place).await {
         Ok((pod, port)) => json!({ "found": { "pod": pod, "port": port } }),
@@ -1060,4 +1062,56 @@ async fn after_the_far_end_went_a_write_is_dropped_while_the_data_waits() {
     assert_eq!(error, None);
     assert_eq!(got.len(), data.len() - 2 + 2);
     assert_eq!(exited(&handle).await, None);
+}
+
+/// The bytes of data that the client sent until its close, as the far end of `wire` gets them.
+async fn data_until_close(wire: &mut DuplexStream) -> usize {
+    within(async {
+        let (mut read, mut data) = (Vec::new(), 0);
+        loop {
+            let mut some = vec![0; 65536];
+            let n = wire.read(&mut some).await.unwrap();
+            assert!(n > 0, "no close came");
+            read.extend_from_slice(&some[..n]);
+            let (frames, rest) = client_frames(&read);
+            read = rest;
+            for frame in frames {
+                match frame.op {
+                    2 => data += frame.payload.len() - 1,
+                    8 => return data,
+                    _ => {}
+                }
+            }
+        }
+    })
+    .await
+}
+
+/// A client says its last words and its stream is let go right after: they are sent, then the close.
+#[tokio::test]
+async fn what_was_written_before_a_drop_or_a_destroy_is_sent_before_the_close() {
+    for size in [5, 1_000, 300_000] {
+        for by_drop in [true, false] {
+            let (mut stream, mut wire) = over_wire(1024 * 1024);
+            let handle = stream.handle();
+            assert!(within(handle.connected()).await);
+            within(stream.write_all(&vec![7; size])).await.unwrap();
+            if by_drop {
+                drop(stream);
+            } else {
+                handle.destroy();
+            }
+            assert_eq!(data_until_close(&mut wire).await, size, "drop: {by_drop}");
+        }
+    }
+}
+
+/// A far end that takes nothing holds the writer back: nothing piles up for it.
+#[tokio::test]
+async fn a_wire_that_takes_nothing_holds_the_writer_back() {
+    let (mut stream, wire) = over_wire(4);
+    let data = vec![1; 1024 * 1024];
+    let written = tokio::time::timeout(Duration::from_millis(300), stream.write_all(&data)).await;
+    assert!(written.is_err(), "all of it was taken");
+    drop(wire);
 }

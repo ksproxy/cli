@@ -67,9 +67,8 @@ impl Drop for Api {
     }
 }
 
-/// Serves on the socket file, which it makes anew.
+/// Serves on the socket file, which must not be there.
 pub fn serve(socket: &str, objects: Objects, mode: &str) -> Api {
-    let _ = std::fs::remove_file(socket);
     let listener = UnixListener::bind(socket).expect("the socket");
     let state = Arc::new(Mutex::new(State {
         mode: mode.to_owned(),

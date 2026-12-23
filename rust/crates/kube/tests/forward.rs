@@ -81,7 +81,25 @@ fn fake_kubectl() {
         let mut term = signal(SignalKind::terminate()).expect("a handler");
         let slow = set("KSP_FAKE_SLOW").and_then(|ms| ms.parse().ok()).unwrap_or(0);
         tokio::time::sleep(Duration::from_millis(slow)).await;
-        let _api = api::serve(&socket, objects, "forward");
+        // A proxy that takes a request and never answers it, and says in a file that one came.
+        let _api = match set("KSP_FAKE_SILENT") {
+            Some(asked) => {
+                let listener = tokio::net::UnixListener::bind(&socket).expect("the socket");
+                tokio::spawn(async move {
+                    let mut held = Vec::new();
+                    loop {
+                        let (mut one, _) = listener.accept().await.expect("a connection");
+                        let mut some = [0; 1024];
+                        if matches!(one.read(&mut some).await, Ok(1..)) {
+                            fs::write(&asked, "asked").expect("a note");
+                        }
+                        held.push(one);
+                    }
+                });
+                None
+            }
+            None => Some(api::serve(&socket, objects, "forward")),
+        };
         let ignore = set("KSP_FAKE_IGNORE_TERM").is_some();
         let ended = async {
             loop {
@@ -855,4 +873,59 @@ async fn a_close_that_is_dropped_half_way_or_asked_twice_still_closes_everything
         assert!(ksp_base::session::pid_gone(pid), "the proxy is gone and waited for");
         assert!(world.sockets().is_empty());
     });
+}
+
+#[tokio::test]
+async fn a_stop_that_comes_while_the_first_answer_is_waited_for_is_said_as_a_stop() {
+    let world = World::new();
+    let asked = world.at("asked");
+    let world = world.with("KSP_FAKE_SILENT", &asked);
+    let (send, stop) = watch::channel(false);
+    let mut own = options(&world);
+    own.stop = stop;
+    let target = world.target();
+    let (opened, ()) = tokio::join!(open_with(&world, &target, own, Arc::default()), async {
+        until(|| fs::metadata(&asked).is_ok()).await;
+        send.send_replace(true);
+    });
+    assert!(opened.handle.is_none());
+    assert_eq!(opened.error, "This operation was aborted");
+    assert!(world.sockets().is_empty(), "{:?}", world.sockets());
+}
+
+/// Private files that give the kubeconfig of the test, and keep what was removed.
+struct Recorded(String, Mutex<Vec<String>>);
+
+impl SecretFiles for Recorded {
+    fn place<'a>(&'a self, _: PlaceFile<'a>) -> Boxed<'a, Result<String, String>> {
+        Box::pin(std::future::ready(Ok(self.0.clone())))
+    }
+    fn hide(&self, text: &str) -> String {
+        text.to_owned()
+    }
+    fn remove_target(&self, target: &str) -> bool {
+        self.1.lock().unwrap().push(target.to_owned());
+        true
+    }
+    fn paths(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+#[tokio::test]
+async fn dropping_a_handle_removes_its_private_files() {
+    let world = World::new();
+    let files = Arc::new(Recorded(world.at("kc.yaml"), Mutex::default()));
+    let mut target = world.target();
+    target.insert("kubeconfig".into(), "env LAB".into());
+    let mut own = options(&world);
+    own.keys = Some(Keys {
+        files: files.clone(),
+        access: Some(Arc::new(Values(None))),
+        name: "the tunnel of k8s-dev".into(),
+    });
+    let handle = handle(open_with(&world, &target, own, Arc::default()).await);
+    assert!(files.1.lock().unwrap().is_empty());
+    drop(handle);
+    assert_eq!(*files.1.lock().unwrap(), ["forward k8s-dev"]);
 }
