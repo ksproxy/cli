@@ -1,6 +1,6 @@
 //! The programs list of a local target with paths (src/kinds/local/scope.js): the programs the owner lets run with any
 //! arguments, inside those paths. What that list adds to the checks of folder.js: the options it refuses (a rule of
-//! allow, tried first, can name them), which arguments are paths, and the programs that can act as the owner.
+//! allow, tried first, can name them), and which arguments are paths.
 
 use ksp_base::local_folder::{LocalScope, Problem, is_path, paths_problem, plain_values, value_problem};
 use ksp_base::{Object, js};

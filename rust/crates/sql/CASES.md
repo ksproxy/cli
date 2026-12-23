@@ -214,7 +214,7 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 | validate: userEnv in place of user, never both; one of them is needed; the same variable twice is refused | `replay`, 64 |
 | ksproxy check reports a mistake of userEnv | `replay`, 1 |
 | the kinds still meet the contract with a userEnv entry; secrets, users and shownSecrets name userEnv | `replay`, 17 |
-| a short user name from a variable gets no warning of a short secret | `replay`, 4 |
+| a short user name from a variable is read as a secret like any other | `replay`, 3 |
 | a short user and an equal short password: only the password is named as short | `replay`, 4 |
 | the opening line names the variable, never its value | `replay`, 10 |
 | connectionOf: the user from its variable, checked as a written user; the text never holds the value | `replay`, 24 |

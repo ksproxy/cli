@@ -109,6 +109,10 @@ A target that no inventory gives is refused here where Node goes on with what it
 - A `host` that is no text, a `port` or `db` that is no whole number in range: nothing is sent. Node can send a command all the same, such as `SELECT null` for `"db": null`.
 - A `host` that is the empty text: Node connects to this machine, Rust says the server could not be reached.
 - What is only listed or written differs too: the record of a target with `"block": {"length": 1}` holds no `block`; a missing `userEnv` or `passwordEnv` names no variable where Node lists `null`; and the tunnel address of `"host": ["a"]` is an error where Node gives `a:6379`.
+## A stream over ssh whose ssh failed while its reader had stopped
+
+When ssh exits with a failure or is killed while output waits (up to about 60 kB, what its pipe holds) and nobody reads, Node destroys the stream at once and drops that output. Rust keeps the stream, with its place among the sessions, until the rest is read or the stream is dropped.
+
 ## A `decide` that throws
 
 Where `decide` of a kind throws, as on a session file that was edited, Node gives the agent `internal error: ...` for a kind that is not brokered and writes no line in the log. Rust refuses the call, with a line in the log. This holds for every kind.

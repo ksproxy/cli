@@ -243,7 +243,7 @@ The requests and discovery: `tests/discover.rs`, against the stand-ins of `tests
 | an address with a space, a control character or a character outside ASCII is refused, wherever a server gives it | `an_address_that_is_not_clean_is_refused_wherever_a_server_gives_it`; random |
 | the metadata of an issuer with a path, and without one, is asked at the places of the rules, in order | `the_metadata_of_an_issuer_is_asked_at_the_places_of_the_rules_in_order` |
 | no request of the login follows a redirect | `no_request_of_the_login_follows_a_redirect` |
-| plain http is found, not refused | `plain_http_is_found_and_an_address_is_checked_before_it_is_asked`; answers: `the_texts_of_a_login_answer_as_node` |
+| an address of the login must be an http or https address; plain http is not refused | `plain_http_is_found_and_an_address_is_checked_before_it_is_asked`; answers: `the_texts_of_a_login_answer_as_node` |
 | a registration and a revocation address may be left out; the two others may not | `a_registration_and_a_revocation_address_may_be_left_out` |
 | an address of the metadata is at most 2,048 characters long, required or optional | `an_address_of_the_metadata_is_at_most_2048_characters_long` |
 | the list of authorization servers must be a list of texts that is not empty; the first is the issuer | `the_authorization_servers_are_a_list_of_texts_and_the_first_is_the_issuer` |

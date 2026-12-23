@@ -694,7 +694,7 @@ impl Kind for LocalKind {
         Ok(target)
     }
 
-    /// The warnings of the rules, then one line that names the programs of the list that can act as the owner.
+    /// The warnings of the rules, the slow block rules first.
     fn rule_warnings(&self, target: &Object) -> Option<Vec<String>> {
         let allow = allow_of(target);
         let block = block::read_block(target.get("block")).unwrap_or_default();

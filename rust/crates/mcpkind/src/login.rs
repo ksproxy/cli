@@ -622,9 +622,9 @@ fn failed(error: &str, reason: Option<&'static str>) -> ClientError {
     }
 }
 
-/// Opens the login of an oauth target. Steps 1 and 2 run first, at every open. A remembered login of this url, issuer and scopes is used, renewed first
-/// when its short token is about to end; one whose renewal is refused, one that is about to end without a refresh
-/// token, a damaged one, or none needs a login in the browser.
+/// Opens the login of an oauth target. Steps 1 and 2 run first, at every open. A remembered login of this url, issuer
+/// and scopes is used, renewed first when its short token is about to end; one whose renewal is refused, one that is
+/// about to end without a refresh token, a damaged one, or none needs a login in the browser.
 pub async fn open_login(target: &LoginTarget<'_>, with: &OpenLogin<'_>) -> Result<Login, ClientError> {
     let options = DiscoverOptions {
         fetch: with.fetch.as_ref(),

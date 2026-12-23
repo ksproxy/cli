@@ -415,3 +415,89 @@ fn a_relative_path_into_the_state_folder_is_refused_however_it_is_written() {
         assert_eq!(refused.as_deref(), Some("ksproxy files"), "{relative}");
     }
 }
+
+// src/kinds/kubernetes/cluster.js, manifestRefusal: the state folder and each manifestRoot go to realpathOrNull as they
+// are written, so ".." after a link goes where the link leads, and an empty root is no folder.
+
+/// A folder W where `link` leads to `real/x`, so that `W/link/../st` is `real/st`, beside `st`; and the environment
+/// whose state folder is written that way.
+struct Linked(String, Env);
+
+impl Linked {
+    fn new(name: &str) -> Linked {
+        let base = std::env::temp_dir().join(format!("ksp-kube-{name}-{}", std::process::id()));
+        for folder in ["real/x", "real/st", "st"] {
+            fs::create_dir_all(base.join(folder)).expect("a folder");
+        }
+        std::os::unix::fs::symlink(base.join("real/x"), base.join("link")).expect("a link");
+        for file in ["real/st/key", "st/x"] {
+            fs::write(base.join(file), "x\n").expect("a file");
+        }
+        let base = fs::canonicalize(&base).expect("its real path");
+        let w = base.to_str().expect("UTF-8").to_owned();
+        let env = Env::from([
+            ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+            ("KSPROXY_STATE_DIR".to_owned(), format!("{w}/link/../st")),
+        ]);
+        Linked(w, env)
+    }
+
+    /// The short text of `apply -f FILE` on a target with that one root.
+    fn said(&self, root: &str, file: &str) -> String {
+        let target = json!({ "kind": "kubernetes", "name": "lab", "allow": ["apply -f *"], "manifestRoots": [root] });
+        let target = target.as_object().expect("an object");
+        let got = KubeKind
+            .decide(target, &json!(["apply", "-f", file]), &self.1)
+            .to_json();
+        got["short"].as_str().unwrap_or("allowed").to_owned()
+    }
+}
+
+impl Drop for Linked {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_state_folder_written_through_a_link_is_off_limits_and_no_rule_lifts_it() {
+    let at = Linked::new("state");
+    let (w, env) = (&at.0, &at.1);
+    let key = format!("{w}/real/st/key");
+    let target =
+        json!({ "kind": "kubernetes", "name": "lab", "allow": [format!("apply -f {key}")], "manifestRoots": [w] });
+    let target = target.as_object().expect("an object");
+    let got = KubeKind.decide(target, &json!(["apply", "-f", &key]), env).to_json();
+    assert_eq!(got["short"], "-f: ksproxy files", "{got}");
+    // The warnings of start say of such a rule that it never allows anything, which holds only for a refusal that no
+    // rule lifts.
+    let warnings = KubeKind.rule_warnings(target).expect("warnings");
+    let options = Options {
+        manifest_roots: &json!([w]),
+        file_roots: &json!([]),
+        protected: None,
+        protected_problem: false,
+        env,
+    };
+    let reach = KubeReach::new(env).expect("a reach");
+    let words = ["apply".to_owned(), "-f".to_owned(), key];
+    let found = gate::hard_refusal(&words, &[true; 3], None, &options, &reach).expect("a refusal");
+    assert!(found.never, "{} {warnings:?}", found.refusal.reason);
+}
+
+#[test]
+fn a_manifest_root_written_through_a_link_is_the_folder_that_the_link_leads_to() {
+    let at = Linked::new("root");
+    let w = &at.0;
+    assert_eq!(
+        at.said(&format!("{w}/link/../st"), &format!("{w}/st/x")),
+        "-f: outside manifestRoots"
+    );
+}
+
+#[test]
+fn an_empty_manifest_root_is_no_folder() {
+    let at = Linked::new("empty");
+    // A file of the folder that the test runs in.
+    assert_eq!(at.said("", "Cargo.toml"), "-f: outside manifestRoots");
+}
