@@ -137,6 +137,9 @@ struct Prompt {
     answer: oneshot::Sender<Typed>,
     // The mode that comes back after it.
     previous: Option<Mode>,
+    // Asked in a scope of `ctrl_c_cancels` that has a stop: the end of the screen leaves it to that stop. In Node the
+    // code that asked goes on only after the whole of the stop of start, which fires it.
+    stopped_by_scope: bool,
 }
 
 struct Ui {
@@ -273,11 +276,17 @@ impl Ui {
     }
 
     fn cancel_prompts(&mut self) {
-        while let Some(prompt) = self.prompts.pop() {
-            self.state.mode = prompt.previous;
+        let mut left = Vec::new();
+        while let Some(mut prompt) = self.prompts.pop() {
+            self.state.mode = prompt.previous.take();
+            if prompt.stopped_by_scope {
+                left.push(prompt);
+                continue;
+            }
             // A question that was dropped hears nothing.
             prompt.answer.send(Typed::Cancelled).ok();
         }
+        self.prompts = left;
     }
 }
 
@@ -567,7 +576,7 @@ impl Core {
     }
 
     // Puts a hidden question on the bottom line. It ends the page of the key c.
-    fn push_prompt(self: &Arc<Core>, prompt: &str) -> Option<(u64, oneshot::Receiver<Typed>)> {
+    fn push_prompt(self: &Arc<Core>, prompt: &str, stopped_by_scope: bool) -> Option<(u64, oneshot::Receiver<Typed>)> {
         let now = self.now();
         {
             let mut ui = self.ui()?;
@@ -592,6 +601,7 @@ impl Core {
             value: String::new(),
             answer,
             previous,
+            stopped_by_scope,
         });
         self.redraw(&mut ui);
         Some((number, heard))
@@ -911,7 +921,7 @@ impl Core {
             return self.note("this target cannot be changed now");
         };
         // The question takes the keys from this one on.
-        let Some((_, answer)) = self.push_prompt(&format!("{name} (typed hidden): ")) else {
+        let Some((_, answer)) = self.push_prompt(&format!("{name} (typed hidden): "), false) else {
             return;
         };
         let core = Arc::downgrade(self);
@@ -1123,7 +1133,7 @@ async fn ask_bottom(core: &Arc<Core>, prompt: &str, stop: Option<Stop>) -> Typed
     // owner who asked for a reconnect is then told to look at the terminal).
     let scope = cancel_scope();
     let scoped = scope.as_ref().and_then(|scope| scope.stop());
-    let stops: Vec<Stop> = [stop, scoped].into_iter().flatten().collect();
+    let stops: Vec<Stop> = [stop, scoped.clone()].into_iter().flatten().collect();
     let fired = stops.iter().any(|stop| *stop.borrow());
     if let Some(scope) = scope.filter(|_| !fired) {
         scope.tell_before_block();
@@ -1131,7 +1141,7 @@ async fn ask_bottom(core: &Arc<Core>, prompt: &str, stop: Option<Stop>) -> Typed
     if fired {
         return Typed::Cancelled;
     }
-    let Some((number, answer)) = core.push_prompt(prompt) else {
+    let Some((number, answer)) = core.push_prompt(prompt, scoped.is_some()) else {
         return Typed::Cancelled;
     };
     let _asked = Asked { core, number };
