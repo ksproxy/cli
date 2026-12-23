@@ -76,7 +76,7 @@ Whole starts against the stand-in ssh; the part that `Rows` does alone is tested
 | stdout fails while the STARTED row is written | `a_start_whose_stdout_fails_at_a_started_row_stops_with_output_closed` |
 | an entry without a callId | `a_call_without_a_call_id_is_a_row_with_a_blank_id` |
 | a call_start without a callId | `a_call_start_without_a_call_id_makes_no_started_row` |
-| two projects in one start | with start (waits for `start_in`) |
+| two projects in one start | `two_projects_in_one_start_each_keep_their_own_call_id_in_their_own_row` |
 | the callId in the log, never with the agent | `the_call_id_is_in_the_log_and_never_with_the_agent` (the page and `ksproxy log` of it: Root, with web and commands) |
 
 ## test/owner-ports.test.js (`src/owner_ports_tests.rs`)

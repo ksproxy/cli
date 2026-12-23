@@ -20,7 +20,7 @@ use ksp_start::start::StartOptions;
 use ksp_wire::log_format::parse_log_format;
 use serde_json::{Value, json};
 use session::World;
-use term::{Shape, Term, env_of, feed, launch, plain};
+use term::{Shape, Term, env_of, feed, launch, launch_many, plain, project};
 
 const ESC: &str = "\u{1b}";
 
@@ -691,4 +691,67 @@ async fn the_call_id_is_in_the_log_and_never_with_the_agent() {
     let md = std::fs::read_to_string(run.world.state("session/AGENT.md")).expect("the agent file");
     assert!(!md.contains("STARTED"));
     assert_eq!(run.term.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_projects_in_one_start_each_keep_their_own_call_id_in_their_own_row() {
+    let world = World::new(&web());
+    for who in ["shop", "ops"] {
+        let host = format!("web1.{who}.example.com");
+        project(
+            &world,
+            who,
+            &json!({"ssh": [{"name": "web1", "host": host, "description": "web box",
+            "allow": ["uptime", "cat *"]}]}),
+        );
+    }
+    let env = env_of(&world, &[]);
+    let term = launch_many(
+        &env,
+        &[Some("shop"), Some("ops")],
+        false,
+        all(),
+        Shape::default(),
+        |_, _| {},
+    );
+    term.until("both sessions", |t| {
+        let out = t.out.text();
+        ["shop", "ops"]
+            .iter()
+            .all(|name| out.contains(&format!("[{name}] Leave this running")))
+    })
+    .await;
+    term.until("both READY rows", |t| t.out.text().matches("READY").count() == 2)
+        .await;
+    let log = |who: &str| world.state(&format!("p/{who}/logs/audit.log"));
+    let (s, o) = (id16(), id16());
+    feed(&log("shop"), &[start_of(&s, 1, "cat ss")]);
+    term.shows("cat ss").await;
+    feed(&log("ops"), &[start_of(&o, 2, "cat oo")]);
+    term.shows("cat oo").await;
+    feed(&log("ops"), &[end_of(&o, 3, "cat oo")]);
+    term.shows(&down(1)).await;
+    feed(&log("shop"), &[end_of(&s, 4, "cat ss")]);
+    term.shows(&down(2)).await;
+    let out = term.out.text();
+    let lines: Vec<&str> = out.split(['\n', '\r']).collect();
+    let row = |name: &str, status: &str| {
+        let found = lines
+            .iter()
+            .find(|l| l.contains(&format!("  ssh   {name}/web1")) && l.contains(status));
+        found.map(|l| l.replace(&format!("{ESC}[2K"), "")).expect("the row")
+    };
+    for line in lines.iter().filter(|l| l.contains("READY")) {
+        assert!(line.starts_with("          "), "READY rows have no id: {line:?}");
+    }
+    for (name, call, up_by) in [("shop", &s, 2), ("ops", &o, 1)] {
+        assert!(row(name, "STARTED").starts_with(sid(call)), "{out}");
+        let result = format!("{ESC}[{up_by}A\r{ESC}[2K{}  ", sid(call));
+        let tail = out.split(&result).nth(1).expect("the result in place");
+        assert!(
+            tail.split(ESC).next().expect("a row").contains(&format!("{name}/web1")),
+            "{out}"
+        );
+    }
+    assert_eq!(term.stop().await.0, Ok(0));
 }
