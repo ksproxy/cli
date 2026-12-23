@@ -322,3 +322,7 @@ A server of the older era answers `initialize` with status 200 and its headers, 
 ## A fault of the program itself
 
 Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value.
+
+## A terminal that refuses raw mode when `start -i` opens its screen
+
+It does not happen to a terminal that works. Node gets this as an error of the input stream, so the screen ends as at a terminal that hangs up. Rust says `error:` with the words of the system and `start` ends with exit code 1.

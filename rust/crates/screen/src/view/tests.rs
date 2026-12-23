@@ -530,7 +530,7 @@ fn an_empty_box_and_a_box_taller_than_the_screen() {
 }
 
 #[test]
-fn a_box_in_a_window_too_small_for_it_does_not_panic() {
+fn a_box_in_a_small_window_takes_no_more_than_its_rows() {
     for columns in 1..8 {
         for rows in 1..8 {
             let out = box_over(

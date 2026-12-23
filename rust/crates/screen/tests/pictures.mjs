@@ -90,7 +90,7 @@ for (let one = 0; one < 1500; one += 1) {
   const lines = screenLines(api, size);
   const state = { label, color, chosen, entries, rows, half, set, moves, later, again, canSecret };
   const made = { ...state, first, size, lines, top: api.s.top };
-  // As compose draws a box over the screen. A window of one column stops Node with a box open: left out.
+  // As compose draws a box over the screen: from two columns on.
   if (size.columns >= 2 && chance(40)) {
     const box = { title: text(30), raw: many(chance(20) ? 40 : 6, () => text(80)), scroll: pick([0, 0, 1, 5, 100]) };
     const inner = Math.min(size.columns, 100) - 4;
