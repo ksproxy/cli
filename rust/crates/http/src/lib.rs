@@ -5,4 +5,5 @@ pub mod elasticsearch;
 pub mod http;
 mod pattern;
 pub mod rabbitmq;
+pub mod reach;
 pub mod service;

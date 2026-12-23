@@ -2,6 +2,7 @@
 //! the credential and sends the request through the http engine.
 
 use crate::block::{block_field, block_lines, check_http_block, http_block_refusal, http_rule_warnings};
+use crate::reach::host_answers;
 use ksp_base::allowlist::{
     Allow, AllowError, Decision, Refused, describe_allow, is_regex_rule, reader_trace, trace_when_marking,
 };
@@ -19,7 +20,8 @@ use ksp_base::http::send::{url_address, validate_base_url};
 use ksp_base::shared::REVIEWED;
 use ksp_base::spans::{Places, request_places};
 use ksp_base::traits::{
-    Boxed, Decided, Detail, Kind, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Secrets, Tool, TunnelWay, ValidateCtx,
+    Boxed, CheckCtx, Checkup, Decided, Detail, Kind, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Secrets, Tool,
+    TunnelWay, ValidateCtx,
 };
 use ksp_base::{Env, Object, js, text};
 use serde_json::{Value, json};
@@ -642,6 +644,14 @@ impl Kind for Http {
 
     fn decide(&self, target: &Object, input: &Value, _env: &Env) -> Decided {
         decide_call(target, input, RequestOptions::default(), &|_, _, _| None)
+    }
+
+    /// The check of ksproxy doctor: the host answers on its port, through the tunnel when the target has one.
+    fn doctor<'a>(&'a self, ctx: CheckCtx<'a>) -> Boxed<'a, Checkup> {
+        Box::pin(async move {
+            let address = shown(&ctx.opened.target, "baseUrl");
+            host_answers(&address, ctx.time_limit, ctx.stop, ctx.opened.tunnel.as_deref()).await
+        })
     }
 
     fn has_word_places(&self) -> bool {

@@ -5,11 +5,12 @@
 use ksp_base::allowlist::marked;
 use ksp_base::answers;
 use ksp_base::http::request::Request;
-use ksp_base::traits::{Kind, Opened, RecordCtx, ValidateCtx};
+use ksp_base::traits::{Boxed, Duplex, Kind, Opened, RecordCtx, Tunnel, ValidateCtx};
 use ksp_base::{Env, Object, js};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub fn object(value: &Value) -> Object {
     value.as_object().cloned().unwrap_or_default()
@@ -221,5 +222,45 @@ pub fn record_ctx<'a>(env: &'a Env, reviewed: bool) -> RecordCtx<'a> {
         selected: &[],
         secret_files: &[],
         reviewed,
+    }
+}
+
+/// A tunnel whose streams are plain connections to a port of this machine.
+pub struct Tunneled {
+    port: Option<u16>,
+    made: AtomicUsize,
+}
+
+impl Tunneled {
+    pub fn to(port: u16) -> Tunneled {
+        Tunneled {
+            port: Some(port),
+            made: AtomicUsize::new(0),
+        }
+    }
+
+    /// One that gives no stream.
+    pub fn failing() -> Tunneled {
+        Tunneled {
+            port: None,
+            made: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn made(&self) -> usize {
+        self.made.load(Ordering::SeqCst)
+    }
+}
+
+impl Tunnel for Tunneled {
+    fn connect(&self) -> Boxed<'_, Result<Box<dyn Duplex>, String>> {
+        self.made.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {
+            let port = self.port.ok_or("no stream")?;
+            let stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await;
+            stream
+                .map(|s| Box::new(s) as Box<dyn Duplex>)
+                .map_err(|e| e.to_string())
+        })
     }
 }

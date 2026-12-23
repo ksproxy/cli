@@ -174,7 +174,7 @@ from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch 
 | a stream that ends early or fails ends the call at once with the fixed text, plain and with TLS, and no child is left | waits: perform and doctor |
 | a reply that breaks, a redirect and the read limit destroy the stream and leave no child | waits: perform and doctor |
 | the time limit and the stop signal destroy the stream and leave no child, plain and with TLS | waits: perform and doctor |
-| the http doctor through a tunnel: OPTIONS * over plain http, the handshake over https, and each way it fails | waits: perform and doctor |
+| the http doctor through a tunnel: OPTIONS * over plain http, the handshake over https, and each way it fails | reach::through_a_tunnel_over_plain_http, reach::a_tunnel_with_no_answer_in_time_no_stream_or_a_stop_before_it, reach::a_check_that_is_dropped_closes_its_socket; the https part waits for TLS |
 | a proxy of the environment is never used through a tunnel, even when Node is told to use one | waits: perform and doctor |
 | a real start of a tunnelled target of each kind: the trial, then calls; nothing of the route in a file, a list or an answer | waits: perform and doctor |
 | a trial that fails skips the target with the layer: the route, or the service | waits: perform and doctor |
@@ -287,3 +287,16 @@ from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch 
 | the agent notes of rabbitmq say how the default virtual host is written, and elasticsearch says nothing of it | service_answers (recorded calls) (agentSection) |
 | ksproxy check rabbitmq allows the default virtual host by its rule and keeps the fixed refusals | service_answers (recorded calls) (decide); the command is the program's |
 | a session reads the default virtual host, the fixed refusals never reach the service, and the reviewer sees /%2F | waits: perform and doctor |
+
+## test/doctor-hooks-core.test.js (the cases of reach.js)
+
+| Case | Covered by |
+| --- | --- |
+| http doctor: a host that answers on its port, and no request is sent | reach::a_host_that_answers_on_its_port_and_no_request_is_sent, reach::the_doctor_of_the_http_kind_asks_the_host_of_its_address |
+| http doctor: an IPv6 host | reach::an_ipv6_host (skipped where the machine has no IPv6), reach::tests (brackets) |
+| http doctor: the host is down | reach::a_host_that_is_down_and_a_name_that_does_not_resolve |
+| http doctor: a name that does not resolve has a code in its detail | reach::a_host_that_is_down_and_a_name_that_does_not_resolve |
+| http doctor: no answer in time, and Ctrl-C | reach::no_handshake_in_time_and_a_stop, reach::a_tunnel_with_no_answer_in_time_no_stream_or_a_stop_before_it; a handshake that is never answered waits for TLS |
+| http doctor: https passes when the handshake works | waits: TLS (part engines) |
+| http doctor: the TLS handshake fails for an untrusted certificate, a wrong name and a plain-text server | waits: TLS (part engines) |
+| codeOf shows a code of capital letters, digits and _, and else says error | reach::a_code_is_shown_only_in_its_plain_form (recorded calls) |
