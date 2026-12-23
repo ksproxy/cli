@@ -54,10 +54,6 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
 - **A name written twice** as in `(?<a>(?<a>x)|y)`: Node 26 and Rust refuse the rule, Node 24 takes it.
 - **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26. The engine here misses none: 0 wrong answers against Node.js 26 in 12 million pairs with single characters, classes and escapes, half of them in such a group, and in 1.6 million pairs with random patterns; and each UTF-16 unit against each other one. So `caseGroupProblem` and `withCaseGroups` are not ported, and the 40 recorded answers of `caseGroupProblem` are not checked.
 
-## An address that Node cannot read, in the check for secrets
-
-A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text that `new URL` refuses for another reason counts as a secret in Rust and not in Node when it has a user part, or a query name that looks like a secret (`https://we%b1/?api_key=1`): a plain header with such a value is refused, or a description gets a warning.
-
 ## A `ts` of the log that is not in ISO form
 
 `Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.
@@ -73,7 +69,6 @@ A full disk or a kill in the middle of a write leaves a line without its end. No
 ## Time zones without their data, and a change of the clock
 
 On a machine without time zone files a `TZ` such as `Europe/Paris` shows UTC in the times of a log line, Node the right hour. A `ts` without a zone in the hour before a change of the clock is read one hour off; ksproxy writes none.
-A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text with a user part that `new URL` refuses for another reason counts as a secret in Rust and not in Node: a plain header with such a value is refused, or a description gets a warning.
 
 ## The words of a refusal of the http engine, after a slow rule
 
@@ -90,3 +85,6 @@ A run ends with `kill EPERM` when its program refuses a signal, as one that beca
 ## A target of a session file with a list that is no list of texts
 
 The kinds on the http engine (`http`, `elasticsearch`, `rabbitmq`) refuse every request of a target whose `allow` is neither `"any"` nor a list of texts, or whose `block` list holds something that is no text. Node reads such a list as far as it can. `ksproxy start` never writes one. Example: `"allow": ["GET /x", 5]` and `GET /x`: Node allows it, Rust refuses with `allow must be "any" or an array of rule strings`.
+## A few addresses of odd shapes
+
+`js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
