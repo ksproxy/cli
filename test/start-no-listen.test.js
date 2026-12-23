@@ -24,11 +24,12 @@ const WAYS = [
 ];
 // The projects of the line, and what ksproxy expose is told to serve: those and no other.
 const PROJECTS = [
-  [[], 'default'],
-  [['--project', 'shop'], 'shop'],
-  [['--project=shop,ops'], 'shop,ops'],
-  [['--project', 'default,shop'], 'default,shop'],
-  [['--all-projects'], '--all'],
+  [[], '--all'],
+  [['--project', 'default'], '--all'],
+  [['--project', 'shop'], '--project shop --all'],
+  [['--project=shop,ops'], '--project shop,ops --all'],
+  [['--project', 'default,shop'], '--project default,shop --all'],
+  [['--all-projects'], '--all-projects --all'],
 ];
 const line = (command, flag, which, rest) => `${command} has no ${flag} any more: run "ksproxy expose ${which} --listen HOST:PORT${rest}" beside ${command === 'start' ? 'it' : 'ksproxy start'}\n`;
 
@@ -42,7 +43,7 @@ async function answer(args) {
 for (const command of ['start', 'doctor']) {
   test(`${command} with options of the listener ends with exit code 1 and one line that serves the same projects with every one of them`, async () => {
     for (const [given, flag, rest] of WAYS) {
-      assert.deepEqual(await answer([command, '--all', ...given]), { code: 1, out: '', err: line(command, flag, 'default', rest) }, given.join(' '));
+      assert.deepEqual(await answer([command, '--all', ...given]), { code: 1, out: '', err: line(command, flag, '--all', rest) }, given.join(' '));
     }
   });
 
@@ -75,7 +76,8 @@ test('the usage names the listener for expose only', async () => {
   const { out } = await answer(['--help']);
   const lines = out.split('\n').filter((line) => /--listen|--new-token|--tls-/.test(line));
   assert.deepEqual(lines, [
-    '  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT',
-    '        [--new-token] [--tls-cert FILE --tls-key FILE]',
+    '  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT',
+    '        [--project a,b | --all-projects] [--new-token]',
+    '        [--tls-cert FILE --tls-key FILE]',
   ]);
 });

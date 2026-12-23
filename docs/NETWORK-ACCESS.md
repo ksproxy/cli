@@ -33,7 +33,7 @@ Serve targets you name to an agent on another device of your local network. What
 2. In a second terminal, serve what the other machine may use:
 
    ```
-   ksproxy expose --all --listen 192.0.2.20:7443
+   ksproxy expose --all-projects --all --listen 192.0.2.20:7443
    ```
 
 It prints what it serves and, when it makes a token, the line for the other machine:
@@ -52,10 +52,31 @@ claude mcp add --transport http ksproxy-staging http://192.0.2.20:7443/p/staging
 
 ## What to name
 
-Name everything with `--all`, or name a list:
+Name what `expose` serves with the flags of `start`:
 
 ```
 ksproxy expose --all --listen 192.0.2.20:7443
+ksproxy expose --all-projects --all --listen 192.0.2.20:7443
+ksproxy expose --project shop,ops --all --listen 192.0.2.20:7443
+ksproxy expose --ssh dev,web1 --pg db1 --listen 192.0.2.20:7443
+ksproxy expose --project staging --ssh dev --listen 192.0.2.20:7443
+```
+
+| Flags | What they serve |
+|---|---|
+| `--all` | every target of the default project |
+| `--all-projects --all` | every target of every project that has an inventory |
+| `--project shop,ops --all` | every target of these projects |
+| `--ssh dev,web1 --pg db1` | these targets of the default project |
+| `--project staging --ssh dev` | these targets of one project |
+
+- **As for `start`:** `--ssh dev --all` is everything of the project. The flag of a kind goes with one project only.
+- **No picker:** `--project` or `--all-projects` alone is not enough. Add `--all` or the flag of a kind.
+- **Not taken:** `--portforward`, `--extra-ca-file`, `-i`, `--view`, `-v` and `--log-format`.
+
+Or name a list, in place of these flags:
+
+```
 ksproxy expose default/local,default/ssh/dev,staging --listen 192.0.2.20:7443
 ksproxy expose staging 'default/local/*' --listen 192.0.2.20:7443
 ```
@@ -69,6 +90,7 @@ Every entry starts with a project. `default` is the default project.
 | `default/ssh/dev` | one target |
 
 - **Kind:** its name in the inventory (`postgres`, `kubernetes`) or its flag of `start` (`pg`, `kube`).
+- **One `sqlite` or `mcp` target:** `start` has no flag for these kinds, so name it in a list (`default/sqlite/app`).
 - **Several entries:** separate them with commas or spaces. An entry given twice counts once.
 - **A star:** `'staging/*'` is `staging`, and `'default/local/*'` is `default/local`. A `*` stands only alone and last.
 - **An MCP server target** is served as a whole, with all its allowed tools.
@@ -79,15 +101,24 @@ Every entry starts with a project. `default` is the default project.
 > [!WARNING]
 > **A whole project includes what you add to it later,** and so does a whole kind: a new target is served once `start` opened it. Name single targets when a new target must not be served by itself.
 
-- **`--all`** is every project that has an inventory when `expose` starts. For a project that you make later, start `expose` again.
-- **The list is checked once,** when `expose` starts.
+- **`--all-projects --all`** is every project that has an inventory when `expose` starts. For a project that you make later, start `expose` again.
+- **The names are checked once,** when `expose` starts.
 - **A project that does not run** gets `[listen] staging is not running: its calls are refused until you start it`. It is served once `start` runs it.
 
-An entry that matches no target is an error, and nothing is served:
+A name that matches nothing is an error, and nothing is served:
 
 - `default/ssh/dve: the project default has no ssh target dve`
 - `prod: there is no project prod`
 - `default/shh/dev: shh is no kind of target`
+- With the flags of `start`, the text of `start`: `unknown ssh target "dve"; known ssh targets: dev, web1`
+
+<details>
+<summary>Other messages</summary>
+
+- Nothing named: `expose needs --all, a flag such as --ssh dev, or a list such as default/ssh/dev`.
+- A list beside a flag: `a list and --all cannot be given together`, with the first flag you gave.
+
+</details>
 
 ## Addresses
 
@@ -218,7 +249,7 @@ A target that you did not name does not exist for a caller from the network.
 - **Without a terminal:** make the token first, in a terminal. Then give `expose` no stdin:
 
 ```
-ksproxy expose --all --listen 192.0.2.20:7443 < /dev/null
+ksproxy expose --all-projects --all --listen 192.0.2.20:7443 < /dev/null
 ```
 
 ## Moving from `start --listen`
@@ -227,9 +258,9 @@ ksproxy expose --all --listen 192.0.2.20:7443 < /dev/null
 
 | Before | Now: first terminal | Now: second terminal |
 |---|---|---|
-| `ksproxy start --all --listen 192.0.2.20:7443` | `ksproxy start --all` | `ksproxy expose default --listen 192.0.2.20:7443` |
-| `ksproxy start --project shop,ops --all --listen 192.0.2.20:7443` | `ksproxy start --project shop,ops --all` | `ksproxy expose shop,ops --listen 192.0.2.20:7443` |
-| `ksproxy start --all-projects --all --listen 192.0.2.20:7443` | `ksproxy start --all-projects --all` | `ksproxy expose --all --listen 192.0.2.20:7443` |
+| `ksproxy start --all --listen 192.0.2.20:7443` | `ksproxy start --all` | `ksproxy expose --all --listen 192.0.2.20:7443` |
+| `ksproxy start --project shop,ops --all --listen 192.0.2.20:7443` | `ksproxy start --project shop,ops --all` | `ksproxy expose --project shop,ops --all --listen 192.0.2.20:7443` |
+| `ksproxy start --all-projects --all --listen 192.0.2.20:7443` | `ksproxy start --all-projects --all` | `ksproxy expose --all-projects --all --listen 192.0.2.20:7443` |
 
 The token you have stays valid, and the URLs are the same.
 

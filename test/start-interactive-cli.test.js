@@ -138,7 +138,7 @@ test('what start tells the screen: the validated target of a name it has, nothin
   assert.ok(seen.closed >= 1);
 });
 
-const OTHERS = ' Other machines: ksproxy expose --all --listen HOST:PORT   in a second terminal\n';
+const others = (serves) => ` Other machines: ksproxy expose ${serves} --listen HOST:PORT   in a second terminal\n`;
 
 test('start -i --view of a named project: c shows the address of its page, the command for this project and the expose line, and ended once the page has ended', async () => {
   const world = await makeWorld();
@@ -162,7 +162,7 @@ test('start -i --view of a named project: c shows the address of its page, the c
     const page = press('c');
     assert.ok(page.includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page);
     assert.ok(page.includes(' This machine:   ksproxy mcp-template claude --project shop\n'), page);
-    assert.ok(page.includes(OTHERS), page);
+    assert.ok(page.includes(others('--project shop --all')), page);
     ended();
     const later = press('\rc');
     assert.ok(later.includes(' Web page:       ended\n'), later);
@@ -187,7 +187,7 @@ test('start -i --all-projects --view: c shows the page of every project, and no 
     proc.stdin.emit('data', Buffer.from('c'));
     assert.ok(page().includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page());
     assert.ok(page().includes(' This machine:   ksproxy mcp-template claude --all-projects\n'), page());
-    assert.ok(page().includes(OTHERS), page());
+    assert.ok(page().includes(others('--all-projects --all')), page());
     assert.ok(!page().includes('Token') && !page().includes('Bearer'), page());
     ended();
     proc.stdin.emit('data', Buffer.from('\r'));
@@ -220,5 +220,24 @@ test('start --view of one project tells the screen the address of the page, and 
   } finally {
     proc.emit('SIGINT');
     assert.equal(await done, 0);
+  }
+});
+
+test('start -i of a list of projects and of the default: c shows the expose line for those projects', async () => {
+  for (const [flags, serves] of [[['--project', 'default,shop'], '--project default,shop --all'], [[], '--all']]) {
+    const world = await makeWorld();
+    const config = world.env.KSPROXY_CONFIG_DIR;
+    fs.mkdirSync(path.join(config, 'projects'), { recursive: true });
+    fs.copyFileSync(path.join(config, 'inventory.json'), path.join(config, 'projects', 'shop.json'));
+    const proc = terminalProcess();
+    const done = main(['start', '--all', '-i', ...flags], world.env, { process: proc });
+    try {
+      await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+      proc.stdin.emit('data', Buffer.from('c'));
+      assert.ok(proc.stderr.text.includes(others(serves)), proc.stderr.text);
+    } finally {
+      proc.stdin.emit('data', Buffer.from('\u0003'));
+      assert.equal(await done, 0);
+    }
   }
 });

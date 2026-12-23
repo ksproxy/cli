@@ -18,8 +18,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -69,8 +70,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -119,8 +121,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -169,8 +172,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -219,8 +223,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -269,8 +274,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -319,8 +325,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -369,8 +376,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -419,8 +427,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -656,8 +665,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -706,8 +716,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -756,8 +767,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -904,8 +916,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -954,8 +967,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -1004,8 +1018,9 @@ Commands:
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
-  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-        [--new-token] [--tls-cert FILE --tls-key FILE]
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
                                             serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind

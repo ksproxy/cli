@@ -148,10 +148,13 @@ export const COMMANDS = Object.freeze([
   command('token-revoke', 'Network', 'token revoke', 'token revoke', 'Revokes the network token at once.', {
     examples: ['ksproxy token revoke'],
   }),
-  command('expose', 'Network', 'expose', 'expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]',
+  command('expose', 'Network', 'expose', 'expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT [--project a,b | --all-projects] [--new-token] [--tls-cert FILE --tls-key FILE]',
     'Serves targets of the running starts over HTTP on the local network.', {
       options: [
-        option('--all', 'Every target of every project. In its place, a list of entries such as default/ssh serves only those.'),
+        option('--all', 'Every target of the default project, or of the projects of --project or --all-projects. In its place, a list of entries such as default/ssh serves only those.'),
+        option('--ssh a,b', 'Only these targets of one project. Each kind that has a flag of start takes it here too.'),
+        option('--project a,b', 'These projects, in place of the default. It goes with --all or with the flag of a kind.'),
+        option('--all-projects', 'Every project that has an inventory file. It goes with --all.'),
         option('--listen HOST:PORT', 'The IP address of this machine and the port to listen on, such as 127.0.0.1:8443. A program needs the token to use it.'),
         option('--new-token', 'Make a new token.'),
         option('--tls-cert FILE', 'The certificate file, for an encrypted address. It goes with --tls-key.'),

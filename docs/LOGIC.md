@@ -3448,7 +3448,7 @@ flowchart TD
 
 ## src/cli.js
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project runs `start` of `src/start.js` exactly as before; a list of projects or `--all-projects` runs `startMany` of `src/start-many.js`. `expose` runs `ksproxy expose`: it reads the words with `parseExposeArgs` of `src/expose-cli.js`, asks for `--listen` and then for a list or `--all` (exit 1), refuses both together and a word that `parseExpose` of `src/expose.js` cannot read (a usage error), refuses an old project named `default` when the default is one of them, then runs `exposeCommand` and ends the process with its code. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js`; both get the signals of the process, and `main` ends the process with the code they give. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `--view`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--view=anything`, and `--view` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --view` is (`startFlags` of `src/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--view needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --view: openWebPage" in `src/start.js`. `[--view]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project runs `start` of `src/start.js` exactly as before; a list of projects or `--all-projects` runs `startMany` of `src/start-many.js`. `expose` runs `ksproxy expose`: it reads the words with `parseExposeArgs` of `src/expose-cli.js`, reads `--project` and `--all-projects` with `takeProject` as for `start`, and the other words with `parseExposeArgs`, see main, expose. `exposeAllFlags` gives the flags with which `expose` serves every target of the projects of `start` or `doctor`, for `movedText` and for the page of the key `c`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `expose`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js`; both get the signals of the process, and `main` ends the process with the code they give. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `--view`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--view=anything`, and `--view` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --view` is (`startFlags` of `src/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--view needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --view: openWebPage" in `src/start.js`. `[--view]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
 
 `secrets` and `reconnect` call `unsafeInventories` first: it checks the default inventory and every project file with `checkAccess` of `src/inventory-access.js`, says a refusal on standard error as `start` says it, and the command gives 1 before it asks or runs anything. `list`, `check` and `mcp` do not check.
 
@@ -3482,6 +3482,26 @@ flowchart TD
     M6 -->|"mcp"| M16["continues in: main, mcp"]
     M6 -->|"mcp-template"| M17["continues in: main, mcp-template"]
     M6 -->|"anything else"| U2["usage error: unknown command: NAME, 2"]
+```
+
+### main, expose
+
+`expose` comes before `takeProject` of the other commands: it calls it itself, with a list and `allProjects`.
+
+```mermaid
+flowchart TD
+    E1["takeProject, then parseExposeArgs of the words left and projectCount"] --> E2{"an error of either?"}
+    E2 -->|"yes"| U1["usageError, 2"]
+    E2 -->|"no"| E3{"--listen given?"}
+    E3 -->|"no"| X1["ERROR: expose needs --listen HOST:PORT, 1"]
+    E3 -->|"yes"| E4{"--all, a kind flag or a list?"}
+    E4 -->|"none"| X2["ERROR: expose needs --all, a flag or a list, 1"]
+    E4 -->|"yes"| E5{"a list beside --all, --all-projects, --project or a kind flag?"}
+    E5 -->|"yes"| U2["usageError: a list and the first of them cannot be given together, 2"]
+    E5 -->|"no"| E6["the choice: entries of parseExpose for a list, entries null for --all-projects --all,<br/>else the projects of takeProject"]
+    E6 --> E7{"the list cannot be read, or an old project named default while the default is served?"}
+    E7 -->|"yes"| U1
+    E7 -->|"no"| E8["exposeCommand, then the process exits with its code"]
 ```
 
 ### main, start
@@ -3673,7 +3693,7 @@ flowchart TD
     PN -->|"yes"| PT["moved: this option and every later one that LISTENER_FLAG matches, nothing else is read"]
     PN -->|"no"| V1{"--extra-ca-file or --log-format, VALUE_FLAG, alone or with an equals sign and value?"}
     V1 -->|"yes"| V2["continues in: parseStartArgs, a value"]
-    V1 -->|"no"| P6{"the flag of a kind that has one, flaggedKinds, or for start only --portforward, alone or with an equals sign and value? A kind without a flag gives no option"}
+    V1 -->|"no"| P6{"namesFlag of src/start.js: the flag of a kind that has one, flaggedKinds, or for start only --portforward, alone or with an equals sign and value? A kind without a flag gives no option"}
     P6 -->|"no"| PW{"the command is doctor, and the word does not start with a dash?"}
     PW -->|"yes"| PX["a target name: append it to the names"]
     PW -->|"no"| E1["ERROR: unknown option for COMMAND: ARG, the command being start or doctor"]
@@ -3712,7 +3732,7 @@ The exact text of the refused path ends in `start with "~/"`, as for `caFile` an
 flowchart TD
     Y1["after each argument that gave no error: all, verbose, an extra CA file or a kind list"] --> P11{"more arguments?"}
     P11 -->|"yes"| Y2["the next one, see parseStartArgs, one argument"]
-    P11 -->|"no"| C3{"more than one project, and the flag of a kind given, the first of flaggedKinds in list order, then --portforward? A kind without a flag is never named here"}
+    P11 -->|"no"| C3{"manyProjectsProblem: more than one project, and the flag of a kind given, the first of flaggedKinds in list order, then --portforward? A kind without a flag is never named here"}
     C3 -->|"yes"| E7["ERROR: --FLAG names targets of one project, use it with a single --project"]
     C3 -->|"no"| C4{"more than one project, and a target name given, only doctor takes them?"}
     C4 -->|"yes"| E8["ERROR: NAMES_OF_ONE, target names belong to one project, use them with a single --project"]
@@ -12040,6 +12060,22 @@ flowchart TD
     C19 -->|"no"| C20["OK: the picked targets of each kind"]
 ```
 
+### namesFlag and manyProjectsProblem
+
+`namesFlag` reads one flag of names, such as `--ssh dev,web1`, for `parseStartArgs` of `src/cli.js` and `parseExposeArgs` of `src/expose-cli.js`. `manyProjectsProblem` refuses such a flag with more than one project, for both.
+
+```mermaid
+flowchart TD
+    F1["namesFlag of the arguments, an index and the flags"] --> F2{"the word is one of the flags, alone or with an equals sign and value?"}
+    F2 -->|"no"| F3["null"]
+    F2 -->|"yes"| F4{"a value after the equals sign, even an empty one, else a next argument?"}
+    F4 -->|"no"| F5["error: FLAG needs a comma-separated list of names"]
+    F4 -->|"yes"| F6["the flag, its names split at commas, trimmed, empty ones dropped, and the last index taken"]
+    M1["manyProjectsProblem of the options, the flags and the number of projects"] --> M2{"more than one, and one of the flags given?"}
+    M2 -->|"yes"| M3["the text: --FLAG names targets of one project, the first in the order of the flags"]
+    M2 -->|"no"| M4["null"]
+```
+
 ### namesByKind, stopSignals and sayAbout
 
 `namesByKind` reads the target names of the options by kind key, so that no step after the command line needs a flag: `startMany` hands the picks of each project to its `start`, and `doctor` its target names, as `named`, which reaches a kind without a flag too. `stopSignals` gives each `open` its `ctx.signal`, one signal per target so that no signal gathers the listeners of many targets; `requestStop` fires them. A reconnect drops the signal of the entry it closed, and the signal of an open that failed, so that the list does not grow with each reconnect. `sayAbout` gives each `open` its `ctx.say`.
@@ -12863,19 +12899,43 @@ flowchart TD
 
 ### exposedProjects: what is served
 
+The choice is a list, `--all-projects --all` (entries null), or the projects of the flags of `start`.
+
 ```mermaid
 flowchart TD
-    P1["projectNames of the env"] --> P2{"the folder of the projects cannot be read, or no inventory file at all?"}
+    P1["projectNames of the env"] --> P2{"the folder of the projects cannot be read, or not the flags and no inventory file at all?"}
     P2 -->|"yes"| X1["ERROR: that problem, or no inventory"]
-    P2 -->|"no"| P3["wanted: every project with --all, else those the entries name that have a file"]
+    P2 -->|"no"| P3["wanted: the projects of the flags, every project with entries null, else those the entries name that have a file"]
     P3 --> P4{"loadProject of each: an inventory that does not load?"}
-    P4 -->|"yes"| X2["ERROR: the project in brackets and the message"]
-    P4 -->|"no"| P5{"a list, and exposeProblem gives a text?"}
-    P5 -->|"yes"| X3["ERROR: it, cleaned"]
-    P5 -->|"no"| P6["each project with a target of any kind, with its only, exposedOf"]
-    P6 --> P7{"none?"}
-    P7 -->|"yes"| X4["ERROR: no project has anything to open"]
-    P7 -->|"no"| OK["OK: project, inventory and only of each"]
+    P4 -->|"yes"| X2["ERROR: the message, after the project in brackets unless a project of the flags has no file"]
+    P4 -->|"no"| P5{"the flags?"}
+    P5 -->|"yes"| P6["flagEntries gives the entries, or an error"]
+    P5 -->|"no"| P7
+    P6 --> P7{"entries, and exposeProblem gives a text?"}
+    P7 -->|"yes"| X3["ERROR: it, cleaned"]
+    P7 -->|"no"| P8["each project with a target of any kind, with its only, exposedOf"]
+    P8 --> P9{"none?"}
+    P9 -->|"yes"| X4["ERROR: no project has anything to open"]
+    P9 -->|"no"| OK["OK: the entries, and project, inventory and only of each"]
+```
+
+### flagEntries: the entries that the flags stand for
+
+The names of the kind flags are found as `start` finds them, so the texts for an unknown name are those of `start`.
+
+```mermaid
+flowchart TD
+    F1["flagEntries of the projects, the plan and the inventories"] --> F2{"next project?"}
+    F2 -->|"yes, with --all"| F3["the word PROJECT"]
+    F2 -->|"yes, without --all"| F4["chooseTargets of src/start.js with the names of the kind flags"]
+    F4 --> F5{"error?"}
+    F5 -->|"yes"| F6["ERROR: it, cleaned"]
+    F5 -->|"no"| F7["a word PROJECT/KIND/NAME for each target chosen"]
+    F3 --> F2
+    F7 --> F2
+    F2 -->|"no more"| F8{"any word?"}
+    F8 -->|"no"| F9["ERROR: nothing selected"]
+    F8 -->|"yes"| F10["parseExpose of the words"]
 ```
 
 ### exposeCommand: before and after it listens
@@ -13259,13 +13319,13 @@ flowchart TD
 
 ## src/start-screen/connect.js
 
-The lines of the page to connect, which the key `c` of the screen shows. `connectLines` takes the address of the web page, `ended` once that page has ended by itself or null without `--view`, and the command for an agent on this machine. It gives three lines, and none holds a token: another machine is served by `ksproxy expose` in a second terminal. `addCommand` is the line for an agent on another machine, `claude mcp add` with the URL of a project and the token, which `src/listener-lines.js` prints when a token is made. The private `labelled` puts a label of `LABEL_WIDTH` (16) places before a text.
+The lines of the page to connect, which the key `c` of the screen shows. `connectLines` takes the address of the web page, `ended` once that page has ended by itself or null without `--view`, the command for an agent on this machine, and `serves`, the flags of `expose` for the projects of this start. It gives three lines, and none holds a token: another machine is served by `ksproxy expose` in a second terminal. `addCommand` is the line for an agent on another machine, `claude mcp add` with the URL of a project and the token, which `src/listener-lines.js` prints when a token is made. The private `labelled` puts a label of `LABEL_WIDTH` (16) places before a text.
 
 ```mermaid
 flowchart TD
-    C1["connectLines of web and local"] --> C2["Web page: the address or ended, or none (start with --view)"]
+    C1["connectLines of web, local and serves"] --> C2["Web page: the address or ended, or none (start with --view)"]
     C2 --> C3["This machine: the command of connectCommand"]
-    C3 --> C4["Other machines: ksproxy expose --all --listen HOST:PORT, in a second terminal"]
+    C3 --> C4["Other machines: ksproxy expose FLAGS --listen HOST:PORT, in a second terminal, FLAGS as serves says"]
 ```
 
 ## src/text.js

@@ -2,9 +2,9 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { appendAudit } from './audit.js';
 import {
-  countText, exposeProblem, exposedOf,
+  countText, exposeProblem, exposedOf, parseExpose,
 } from './expose.js';
-import { KINDS } from './kinds/index.js';
+import { KINDS, flaggedKinds } from './kinds/index.js';
 import {
   LISTEN, WARN_MS, checkListen, terminalLines,
 } from './listener-lines.js';
@@ -14,7 +14,9 @@ import {
 } from './paths.js';
 import { everyCredential, projectNames } from './projects.js';
 import { loadProject, runningSession, servedEnvs } from './start-many.js';
-import { withoutVariables } from './start.js';
+import {
+  chooseTargets, manyProjectsProblem, namesFlag, withoutVariables,
+} from './start.js';
 import { sanitizeForTerminal } from './text.js';
 
 // ksproxy expose: it serves targets of the running starts to the network (src/listen.js). It opens no target and asks
@@ -23,8 +25,9 @@ import { sanitizeForTerminal } from './text.js';
 
 export const TEXTS = Object.freeze({
   needsListen: 'expose needs --listen HOST:PORT',
-  needsList: 'expose needs a list, such as default/ssh/dev, or --all',
-  allAndList: '--all and a list cannot be given together',
+  needsWhat: 'expose needs --all, a flag such as --ssh dev, or a list such as default/ssh/dev',
+  listAndFlag: (flag) => `a list and ${flag} cannot be given together`,
+  nothingSelected: 'nothing selected',
   noInventory: 'no inventory \u2014 run: ksproxy init',
   nothing: 'no project has anything to open',
   counts: (name, text) => `${LISTEN}${name}: ${text}`,
@@ -39,9 +42,12 @@ export const TEXTS = Object.freeze({
 const VALUE_FLAG = /^(--listen|--tls-cert|--tls-key)(?:=(.*))?$/;
 const VALUE_NEEDS = { '--listen': 'HOST:PORT', '--tls-cert': 'a file', '--tls-key': 'a file' };
 
-// The words of expose: { plan: { words, all, listen, newToken, tls } } or { error }. A word that does not start with a
-// dash is part of the list.
-export function parseExposeArgs(args) {
+// The words of expose, but for --project and --all-projects, which takeProject of src/cli.js read: { plan: { words, all,
+// named, listen, newToken, tls } } or { error }. A word that does not start with a dash is part of the list. named holds
+// the names of each kind flag of start that was given, by flag, or is null; count is the number of projects.
+export function parseExposeArgs(args, count) {
+  const flags = flaggedKinds().map((kind) => kind.flag);
+  const named = {};
   const words = [];
   const listen = [];
   const files = { '--tls-cert': null, '--tls-key': null };
@@ -50,7 +56,12 @@ export function parseExposeArgs(args) {
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     const valued = VALUE_FLAG.exec(arg);
-    if (arg === '--all') {
+    const read = namesFlag(args, i, flags);
+    if (read !== null) {
+      if (read.error !== undefined) return read;
+      named[read.key] = [...(named[read.key] ?? []), ...read.names];
+      i = read.at;
+    } else if (arg === '--all') {
       all = true;
     } else if (arg === '--new-token') {
       newToken = true;
@@ -71,41 +82,75 @@ export function parseExposeArgs(args) {
       words.push(arg);
     }
   }
+  const many = manyProjectsProblem(named, flags, count);
+  if (many !== null) return { error: many };
   const { '--tls-cert': cert, '--tls-key': key } = files;
   if ((cert === null) !== (key === null)) return { error: '--tls-cert and --tls-key go together' };
   return {
     plan: {
-      words, all, listen, newToken, tls: cert === null ? null : { cert, key },
+      words, all, named: Object.keys(named).length > 0 ? named : null, listen, newToken, tls: cert === null ? null : { cert, key },
     },
   };
 }
 
-// What expose serves: { projects }, one of { project, inventory, only } for each project that has something exposed, or
-// { error }. entries null is --all: every project that has an inventory, but those without any target.
-function exposedProjects(entries, env) {
+// The entries that the flags stand for, those of a list that says the same: each whole project with --all, else the targets
+// that the kind flags name in the one project, found as start finds them. { entries } or { error }.
+async function flagEntries(projects, plan, inventories) {
+  const words = [];
+  for (const project of projects) {
+    const shown = project ?? PROJECT_DEFAULT;
+    if (plan.all) {
+      words.push(shown);
+      continue;
+    }
+    const picked = await chooseTargets(inventories.get(project), plan.named);
+    if (picked.error !== undefined) return { error: sanitizeForTerminal(picked.error) };
+    words.push(...KINDS.flatMap(({ key }) => picked.selection[key].map(({ name }) => `${shown}/${key}/${name}`)));
+  }
+  return words.length === 0 ? { error: TEXTS.nothingSelected } : parseExpose(words);
+}
+
+// What expose serves: { entries, projects }, projects one of { project, inventory, only } for each project that has
+// something exposed, or { error }. choice is { entries } of a list, entries null for --all-projects --all, every project
+// that has an inventory but those without any target; or { projects } of the flags, which plan has.
+async function exposedProjects(choice, plan, env) {
   const found = projectNames(env);
   if (found.problem !== null) return { error: found.problem };
-  if (found.names.length === 0) return { error: TEXTS.noInventory };
-  // A named project that has no inventory file is left to exposeProblem, which says that there is no such project.
-  const wanted = entries === null ? found.names : found.names.filter((name) => entries.some((entry) => entry.project === name));
+  const flags = choice.projects !== undefined;
+  if (!flags && found.names.length === 0) return { error: TEXTS.noInventory };
+  let { entries } = choice;
+  // A project of the flags that has no inventory file is loaded too: the load says so, as start does. One that a list
+  // names is left to exposeProblem, which says that there is no such project.
+  let wanted = choice.projects;
+  if (!flags) {
+    wanted = entries === null ? found.names : found.names.filter((name) => entries.some((entry) => entry.project === name));
+  }
   const inventories = new Map();
   for (const project of wanted) {
     const { inventory, error } = loadProject(project, env);
-    if (error !== undefined) return { error: `[${project ?? PROJECT_DEFAULT}] ${error}` };
+    if (error !== undefined) {
+      const label = flags && !found.names.includes(project) ? '' : `[${project ?? PROJECT_DEFAULT}] `;
+      return { error: `${label}${error}` };
+    }
     inventories.set(project, inventory);
+  }
+  if (flags) {
+    const made = await flagEntries(wanted, plan, inventories);
+    if (made.error !== undefined) return made;
+    entries = made.entries;
   }
   const problem = entries === null ? null : exposeProblem(entries, inventories);
   if (problem !== null) return { error: sanitizeForTerminal(problem) };
   const projects = [...inventories]
     .filter(([, inventory]) => KINDS.some((kind) => inventory[kind.key].length > 0))
     .map(([project, inventory]) => ({ project, inventory, only: exposedOf(entries, project) }));
-  return projects.length === 0 ? { error: TEXTS.nothing } : { projects };
+  return projects.length === 0 ? { error: TEXTS.nothing } : { entries, projects };
 }
 
 // Runs ksproxy expose until a signal or a closed output, and gives the exit code. env is the root env, without a
-// project; entries is what parseExpose gave, null for --all; plan is that of parseExposeArgs. host.process is the real
-// process, host.now the clock of a test, and host.limits may name warnMs.
-export async function exposeCommand(entries, plan, env, host) {
+// project; choice is what exposedProjects takes; plan is that of parseExposeArgs. host.process is the real process,
+// host.now the clock of a test, and host.limits may name warnMs.
+export async function exposeCommand(choice, plan, env, host) {
   const { process: proc } = host;
   const now = host.now ?? (() => new Date());
   const show = (text) => proc.stdout.write(`${text}\n`);
@@ -114,9 +159,9 @@ export async function exposeCommand(entries, plan, env, host) {
     complain(text);
     return 1;
   };
-  const chosen = exposedProjects(entries, env);
+  const chosen = await exposedProjects(choice, plan, env);
   if (chosen.error !== undefined) return refuse(chosen.error);
-  const { projects } = chosen;
+  const { entries, projects } = chosen;
   // Only a stdout that is a terminal shows a new token.
   const terminal = proc.stdout.isTTY === true;
   const listening = checkListen(plan, env, now, terminal);
@@ -139,7 +184,7 @@ export async function exposeCommand(entries, plan, env, host) {
   const counted = projects.map(({ project, inventory, only }) => ({
     project, inventory, targets: countText(only, inventory),
   }));
-  // With --all the listener gets no only at all: its list of tools is then that of ksproxy mcp, whatever the inventory
+  // With --all-projects --all the listener gets no only at all: its list of tools is then that of ksproxy mcp, whatever the inventory
   // file says by now, and a call reaches whatever the session holds.
   const filterOf = (only) => (entries === null ? undefined : only);
 

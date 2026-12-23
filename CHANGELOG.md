@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: `ksproxy expose --all` serves the default project only.** Before, it served every project. For every project, run `ksproxy expose --all-projects --all`.
+- **The line to run has the flags of `start`:** on the page of the key `c` of `start --interactive`, and in the answer of `start` or `doctor` to `--listen`. It names the projects of that start.
+
+### Added
+
+- **`ksproxy expose` takes the flags of `start`:** `--all-projects`, `--project a,b` and the kind flags, such as `--ssh dev,web1 --pg db1`. A list such as `default/ssh/dev` still works, but not beside these flags. See [docs/NETWORK-ACCESS.md](docs/NETWORK-ACCESS.md#what-to-name).
+
 ## [0.27.0] - 2026-12-23
 
 ### Removed

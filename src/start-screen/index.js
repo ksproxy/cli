@@ -53,11 +53,11 @@ export function secretVarOf(target) {
 }
 
 // The controller of the screen. proc is the real process; label what the header says of the projects; several says that
-// the names are PROJECT/TARGET; makeTerminal makes the real terminal of the questions before the screen opens;
+// the names are PROJECT/TARGET; serves the flags with which expose serves those projects; makeTerminal makes the real terminal of the questions before the screen opens;
 // term and clock are given by a test. Gives { rows, terminal, targets, register, connect, open, close }, which start and startMany take as host.rows,
 // host.terminal and host.screen.
 export function makeScreen({
-  process: proc, env, label, several = false, clock = realClock, makeTerminal, term: given,
+  process: proc, env, label, several = false, serves = '--all', clock = realClock, makeTerminal, term: given,
 }) {
   const state = makeState({ label, color: env.NO_COLOR === undefined && env.TERM !== 'dumb' });
   const { s } = state;
@@ -65,7 +65,7 @@ export function makeScreen({
   const calls = new Map();
   const buffers = { stdout: '', stderr: '' };
   // What the page of the key c shows: see connectLines.
-  const connection = { web: null, local: null };
+  const connection = { web: null, local: null, serves };
   let seen = null;
   let opened = false;
   let closed = false;

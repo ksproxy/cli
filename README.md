@@ -185,7 +185,8 @@ The main commands: `init`, `start` (add `--view` for a page in your browser, or 
 ## Projects, network and model review
 
 - **Projects:** a set of targets for one agent, in `~/.config/ksproxy/projects/NAME.json`. `ksproxy init --project shop`, then `ksproxy start --project shop --all`. One entry for every project: `claude mcp add -s user ksproxy -- ksproxy mcp --all-projects` ([docs/PROJECTS.md](docs/PROJECTS.md#one-mcp-entry-for-every-project)). **Not a wall between your own agents:** any process of your user can reach every project.
-- **Network:** `ksproxy start` opens the targets. In a second terminal, `ksproxy expose --all --listen 192.0.2.20:7443` serves them to agents on your local network, on loopback or private addresses only.
+- **Network:** `ksproxy start` opens the targets. In a second terminal, `ksproxy expose --all --listen 192.0.2.20:7443` serves the targets of the default project to agents on your local network, on loopback or private addresses only.
+  - **The flags of `start`:** `--all-projects --all`, `--project shop --all`, or `--ssh web1 --pg db1`.
   - **Name less:** `ksproxy expose default/local,staging --listen 192.0.2.20:7443` serves only those.
   - **One token** for everything that is served, shown once and valid one year: keep it as you keep a password.
   - **Plain HTTP is the default.** On a shared network add `--tls-cert FILE --tls-key FILE` ([docs/NETWORK-ACCESS.md](docs/NETWORK-ACCESS.md)).

@@ -165,6 +165,30 @@ export function namesByKind(options) {
   }));
 }
 
+// The flag of a kind, or another flag of names, at args[i]: --FLAG a,b or --FLAG=a,b, FLAG one of flags. Gives { key, names,
+// at }, at the index of the last word it took; { error } when the list is missing; or null for any other word. start,
+// doctor and expose read their flags of names with it.
+export function namesFlag(args, i, flags) {
+  const match = new RegExp(`^--(${flags.join('|')})(?:=(.*))?$`).exec(args[i]);
+  if (!match) return null;
+  const [, key] = match;
+  let [, , value] = match;
+  let at = i;
+  if (value === undefined) {
+    at += 1;
+    value = args[at];
+    if (value === undefined) return { error: `--${key} needs a comma-separated list of names` };
+  }
+  return { key, names: value.split(',').map((n) => n.trim()).filter(Boolean), at };
+}
+
+// Why a flag of names cannot go with count projects, more than one: it names targets of one. The first of flags, in their
+// order, that options has; else null.
+export function manyProjectsProblem(options, flags, count) {
+  const given = count > 1 ? flags.find((flag) => (options[flag] ?? null) !== null) : undefined;
+  return given === undefined ? null : `--${given} names targets of one project; use it with a single --project`;
+}
+
 export async function chooseTargets(inventory, options, proc, pick) {
   const owners = ownerForwards(inventory);
   if (options.all) {

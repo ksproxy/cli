@@ -130,6 +130,7 @@ ksproxy start --all --interactive
 | `This machine` | The command that prints the line for an agent on this machine. |
 | `Other machines` | The command that serves targets to another machine. Run it in a second terminal: [network access](NETWORK-ACCESS.md). |
 
+- **Other machines** names the projects of this start: `--all`, `--project shop --all` or `--all-projects --all`.
 - **Without `--view`** its line says `none (start with --view)`. Once the web page has ended by itself, it says `ended`.
 - **No token is on this page.** `ksproxy expose` shows the token in its own terminal.
 - **`enter`, `esc` or `c`** goes back. The log goes on meanwhile, and a question brings the screen back by itself.

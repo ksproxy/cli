@@ -35,7 +35,9 @@ import {
 import {
   everyCredential, everySecretFile, liveSessions, otherInventories, projectFileNames, projectNames, usedPorts,
 } from './projects.js';
-import { BIN_PATH, start, withoutVariables } from './start.js';
+import {
+  BIN_PATH, manyProjectsProblem, namesFlag, start, withoutVariables,
+} from './start.js';
 import { startMany } from './start-many.js';
 import { routeMasterStderr } from './kinds/ssh/master.js';
 import { makeScreen } from './start-screen/index.js';
@@ -70,9 +72,10 @@ const VALIDATE_USAGE = `  validate [--project NAME | ${ALL_PROJECTS}]
 ${DESCRIPTION_INDENT}check the inventory, secrets and variables; connect and run nothing`;
 // The commands that take a list of projects and --all-projects, as start does.
 const START_LIKE = ['start', 'doctor', 'portforward'];
-// The expose lines of the usage.
-const EXPOSE_USAGE = `  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
-${START_INDENT}[--new-token] [--tls-cert FILE --tls-key FILE]
+// The expose lines of the usage: --ssh a,b stands for the flag of every kind that start has one for.
+const EXPOSE_USAGE = `  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+${START_INDENT}[--project a,b | ${ALL_PROJECTS}] [--new-token]
+${START_INDENT}[--tls-cert FILE --tls-key FILE]
 ${DESCRIPTION_INDENT}serve targets of the running starts over HTTP on the local network`;
 // The portforward line of the usage: the ports for yourself alone, without a start and without anything for an agent.
 const PORTFORWARD_USAGE = `  portforward [--project a,b | ${ALL_PROJECTS}] [--all | NAME...]
@@ -234,15 +237,22 @@ const VALUE_NEEDS = { '--extra-ca-file': 'a path', '--log-format': 'a pattern or
 // The options that start and doctor had for the listener.
 const LISTENER_FLAG = /^(--listen|--new-token|--tls-cert|--tls-key)(?:=|$)/;
 
+// The flags with which expose serves every target of the projects that start or doctor serve, those of taken, as
+// takeProject gave them.
+function exposeAllFlags(taken) {
+  if (taken.allProjects) return `${ALL_PROJECTS} --all`;
+  if (taken.projects.length === 1 && taken.projects[0] === null) return '--all';
+  return `--project ${taken.projects.map((project) => project ?? PROJECT_DEFAULT).join(',')} --all`;
+}
+
 // Why start or doctor does not take the options of the listener in given, in the order of the line, and what to run for
 // them. It names the first, and the line to run has every one, so that who copies it does not go from https to http. It
 // serves the projects that start served and no other: those of taken, as takeProject gave them.
 function movedText(command, given, taken) {
-  const which = taken.allProjects ? '--all' : taken.projects.map((project) => project ?? PROJECT_DEFAULT).join(',');
   const tls = given.includes('--tls-cert') || given.includes('--tls-key') ? ' --tls-cert FILE --tls-key FILE' : '';
   const token = given.includes('--new-token') ? ' --new-token' : '';
   const beside = command === 'start' ? 'it' : 'ksproxy start';
-  return `${command} has no ${given[0]} any more: run "ksproxy expose ${which} --listen HOST:PORT${tls}${token}" beside ${beside}`;
+  return `${command} has no ${given[0]} any more: run "ksproxy expose ${exposeAllFlags(taken)} --listen HOST:PORT${tls}${token}" beside ${beside}`;
 }
 
 // One value of --extra-ca-file as checkExtraCaFiles of the inventory gives an entry: { written, path }, written the
@@ -281,7 +291,6 @@ function parseStartArgs(args, count, command = 'start') {
   };
   const plain = [];
   const extraCaFiles = [];
-  const flagPattern = new RegExp(`^(--(?:${flags.join('|')}))(?:=(.*))?$`);
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === '--all') {
@@ -322,25 +331,19 @@ function parseStartArgs(args, count, command = 'start') {
       }
       continue;
     }
-    const match = flagPattern.exec(arg);
-    if (!match && command === 'doctor' && !arg.startsWith('-')) {
+    const read = namesFlag(args, i, flags);
+    if (read === null && command === 'doctor' && !arg.startsWith('-')) {
       plain.push(arg);
       continue;
     }
-    if (!match) return { error: `unknown option for ${command}: ${arg}` };
-    let value = match[2];
-    if (value === undefined) {
-      i += 1;
-      value = args[i];
-      if (value === undefined) return { error: `${match[1]} needs a comma-separated list of names` };
-    }
-    const names = value.split(',').map((n) => n.trim()).filter(Boolean);
-    const key = match[1].slice(2);
-    options[key] = [...(options[key] ?? []), ...names];
+    if (read === null) return { error: `unknown option for ${command}: ${arg}` };
+    if (read.error !== undefined) return read;
+    options[read.key] = [...(options[read.key] ?? []), ...read.names];
+    i = read.at;
   }
   if (options.interactive === true && options.logFormat !== undefined) return { error: '--interactive cannot be used with --log-format' };
-  const named = count > 1 ? flags.find((flag) => options[flag] !== null) : undefined;
-  if (named !== undefined) return { error: `--${named} names targets of one project; use it with a single --project` };
+  const many = manyProjectsProblem(options, flags, count);
+  if (many !== null) return { error: many };
   if (count > 1 && plain.length > 0) return { error: NAMES_OF_ONE };
   return { options, names: plain, extraCaFiles };
 }
@@ -676,27 +679,39 @@ function unsafeInventories(env, { err }, host) {
   return true;
 }
 
-// ksproxy expose: the words are read, then what it needs is asked for, before any inventory is.
+// ksproxy expose: the words are read, then what it needs is asked for, before any inventory is. --project and
+// --all-projects are read as for start. What it serves is a list, or the flags of start for the projects they name.
 async function expose(args, env, ctx, host) {
-  const parsed = parseExposeArgs(args);
+  const taken = takeProject(args, {
+    list: true, env, allProjects: true,
+  });
+  if (taken.error) return usageError(ctx, taken.error);
+  const parsed = parseExposeArgs(taken.rest, projectCount(taken));
   if (parsed.error !== undefined) return usageError(ctx, parsed.error);
   const { plan } = parsed;
   if (plan.listen.length === 0) {
     ctx.err(EXPOSE_TEXTS.needsListen);
     return 1;
   }
-  if (!plan.all && plan.words.length === 0) {
-    ctx.err(EXPOSE_TEXTS.needsList);
+  if (!plan.all && plan.named === null && plan.words.length === 0) {
+    ctx.err(EXPOSE_TEXTS.needsWhat);
     return 1;
   }
-  if (plan.all && plan.words.length > 0) return usageError(ctx, EXPOSE_TEXTS.allAndList);
-  const list = plan.all ? { entries: null } : parseExpose(plan.words);
-  if (list.error !== undefined) return usageError(ctx, sanitizeForTerminal(list.error));
+  const flags = ['--all', ALL_PROJECTS, '--project', ...flaggedKinds().map((kind) => `--${kind.flag}`)];
+  const beside = plan.words.length > 0 ? args.map((arg) => arg.split('=')[0]).find((arg) => flags.includes(arg)) : undefined;
+  if (beside !== undefined) return usageError(ctx, EXPOSE_TEXTS.listAndFlag(beside));
+  let choice;
+  if (plan.words.length > 0) choice = parseExpose(plan.words);
+  else choice = taken.allProjects ? { entries: null } : { projects: taken.projects };
+  if (choice.error !== undefined) return usageError(ctx, sanitizeForTerminal(choice.error));
   // The default is inventory.json, as for every command, unless an old project of that name is still there.
-  const hasDefault = list.entries === null ? projectNames(env).names.includes(null) : list.entries.some((entry) => entry.project === null);
+  let hasDefault;
+  if (choice.projects !== undefined) hasDefault = choice.projects.includes(null);
+  else if (choice.entries === null) hasDefault = projectNames(env).names.includes(null);
+  else hasDefault = choice.entries.some((entry) => entry.project === null);
   const old = hasDefault ? oldDefaultRefusal(env) : null;
   if (old !== null) return usageError(ctx, old);
-  const code = await exposeCommand(list.entries, plan, env, { ...host, process: ctx.proc });
+  const code = await exposeCommand(choice, plan, env, { ...host, process: ctx.proc });
   // A program that a call did not leave in time would keep the process alive: what is still listed ends at the exit.
   ctx.proc.exit(code);
   return code;
@@ -760,6 +775,7 @@ export async function main(argv, env = process.env, host = {}) {
           env,
           label: taken.allProjects || taken.projects.length > 1 ? 'all projects' : (taken.projects[0] ?? PROJECT_DEFAULT),
           several: taken.allProjects === true || taken.projects.length > 1,
+          serves: exposeAllFlags(taken),
           makeTerminal: (rows) => rows.guard(makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc })),
         });
       }
