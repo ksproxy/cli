@@ -273,13 +273,14 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 | a reconnect whose command left before the end still completes: the target is up and the record is written | rows_reconnect `a_reconnect_whose_command_left_before_the_end_still_completes` |
 | the catch of a reconnect drops the stop signal of the entry it held: a failed open leaves no signal for the stop | no counterpart: record gives no error, and there is one stop channel |
 | the catch of a reconnect retires the refusal of its new entry: a late refusal after a failed second write prints no DOWN | no counterpart: session_files gives no error |
-| the agent side: a call of ksproxy mcp to a connecting brokered target is refused at once, and a skipped one is unknown | with start |
-| a call that runs on the target when a stop comes during the wait of its reconnect is ended by the stop, not cut | with start |
-| a call that runs on another target when a stop comes during a reconnect is cut by the stop at once | with start |
-| a fatal error during a reconnect whose open never ends: start returns within reconnectStopMs, the open is not awaited | with start |
-| a refusal during the own open of a reconnect drops the stop signal of the new entry | with start |
-| a reconnect outlived by the wait of the stop: a step that throws after that writes no line and no audit entry | with start |
-| a reconnect outlived by the wait of the stop: a say of its kind after that is not printed | with start |
+| the agent side: a call of ksproxy mcp to a connecting brokered target is refused at once, and a skipped one is unknown | rows_reconnect `an_agent_call_to_a_connecting_target_is_refused_at_once_and_a_skipped_one_is_unknown` |
+| a stop by a signal, and by the fatal path, during a reconnect closes the call service before it waits | rows_reconnect `a_stop_during_a_reconnect_closes_the_call_service_before_it_waits`; the fatal path of Rust is a panic |
+| a call that runs on the target when a stop comes during the wait of its reconnect is ended by the stop, not cut | rows_reconnect `a_call_on_the_target_is_ended_by_a_stop_that_comes_during_the_wait_of_its_reconnect` |
+| a call that runs on another target when a stop comes during a reconnect is cut by the stop at once | rows_reconnect `a_call_on_another_target_is_cut_by_a_stop_at_once_while_a_reconnect_still_runs` |
+| a fatal error during a reconnect whose open never ends: start returns within reconnectStopMs, the open is not awaited | no counterpart: a panic is the fatal path of Rust; the limit of the stop is `a_stop_waits_at_most_its_limit_for_a_reconnect_which_then_writes_nothing` |
+| a refusal during the own open of a reconnect drops the stop signal of the new entry | no counterpart: one stop channel for the run |
+| a reconnect outlived by the wait of the stop: a step that throws after that writes no line and no audit entry | no counterpart: an open of a kind of Rust does not throw; a late failed open writes nothing: `a_stop_waits_at_most_its_limit_for_a_reconnect_which_then_writes_nothing` |
+| a reconnect outlived by the wait of the stop: a say of its kind after that is not printed | rows_reconnect `a_stop_waits_at_most_its_limit_for_a_reconnect_which_then_writes_nothing` |
 
 ### test/reconnect-login.test.js
 
@@ -335,9 +336,9 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 | Case | Test |
 | --- | --- |
-| startMany with shop and ops: each has its own control socket, web1 alone is C3 and sends nothing, --project shop touches only shop | with start |
-| --all-projects: a reconnect that waits for every project goes on once the one that cannot open is left out | with start |
-| two start runs, one per project, on one state folder: each has its own control socket, and stopping one leaves the other | with start |
+| startMany with shop and ops: each has its own control socket, web1 alone is C3 and sends nothing, --project shop touches only shop | rows_reconnect `each_project_has_its_own_control_socket_and_a_name_of_both_needs_the_project` |
+| --all-projects: a reconnect that waits for every project goes on once the one that cannot open is left out | rows_reconnect `a_reconnect_that_waits_for_every_project_goes_on_once_the_one_that_cannot_open_is_left_out` |
+| two start runs, one per project, on one state folder: each has its own control socket, and stopping one leaves the other | rows_reconnect `two_starts_on_one_state_folder_have_their_own_control_sockets` |
 
 ### test/reconnect-review.test.js
 
