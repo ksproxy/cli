@@ -27,6 +27,7 @@ fn fake_kubectl() {
 }
 
 const KEY: &str = "made-up-key-line-one\nmade-up-key-line-two";
+const PASSWORD: &str = "made-up-client-password";
 
 fn has(lines: &[String], wanted: &str) {
     assert!(lines.iter().any(|line| line == wanted), "{wanted}: {lines:?}");
@@ -420,6 +421,60 @@ exec '{wrapped}' "$@"
     stop(running).await;
     assert!(!std::path::Path::new(&private).exists());
     not_in(&said, &["made-up-kube-token"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kafka_client_file_from_a_variable_and_the_passwords_of_one_given_as_a_path_are_hidden() {
+    let mut world = World::new(&json!({}));
+    let bin = world.folder.at("bin");
+    std::fs::create_dir_all(&bin).expect("made");
+    // Prints its arguments, then the file of --command-config, as a client that names both in an error would.
+    world.folder.script(
+        "bin/kafka-topics",
+        "#!/bin/sh\necho \"$@\"\ncat \"$4\"\necho \"$4\" >&2\necho 'Invalid value made-up-client-password for sasl.password'\n",
+    );
+    let client = format!("security.protocol=SASL_SSL\nsasl.password={PASSWORD}");
+    let file = world.folder.at("client.properties");
+    std::fs::write(&file, format!("{client}\n")).expect("written");
+    let target = |name: &str, more: Value| {
+        let mut target = json!({ "name": name, "bootstrap": "kafka1:9092", "binDir": bin, "allow": ["topics --list"] });
+        for (key, value) in more.as_object().into_iter().flatten() {
+            target[key] = value.clone();
+        }
+        target
+    };
+    inventory(
+        &world,
+        &json!({ "targets": { "kafka": [
+            target("logs", json!({ "credentials": { "clientConfig": { "from": "env", "key": "CLIENT_FILE" } } })),
+            target("new", json!({ "credentials": { "clientConfig": { "from": "file", "key": file } } })),
+            target("old", json!({ "clientConfig": file })),
+        ] } }),
+    );
+    world.env.insert("CLIENT_FILE".into(), client);
+    let running = run(&world.env, all(), |_| {});
+    ready(&running).await;
+    assert_eq!(private_names(&world), ["logs.clientConfig"]);
+    let list = async || brokered(&world, "kafka", "logs", "topics --list".into()).await;
+    let (is_error, answer) = list().await;
+    assert!(!is_error, "{answer}");
+    let private = world.state("session/private");
+    not_in(
+        std::slice::from_ref(&answer),
+        &[PASSWORD, "logs.clientConfig", &private, "session/private"],
+    );
+    assert!(answer.contains("--command-config [hidden]"), "{answer}");
+    assert!(reconnect(&world, "logs").await.contains("logs UP"));
+    assert!(list().await.1.contains("--command-config [hidden]"));
+    for name in ["new", "old"] {
+        let answer = brokered(&world, "kafka", name, "topics --list".into()).await.1;
+        assert!(
+            answer.contains("Invalid value [hidden] for sasl.password"),
+            "{name}: {answer}"
+        );
+    }
+    stop(running).await;
+    assert!(!std::path::Path::new(&private).exists());
 }
 
 // ---------- credentials ----------

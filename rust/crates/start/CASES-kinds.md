@@ -76,9 +76,10 @@ server.
 | identity-file-start: an ssh target; a Kubernetes tunnel | `a_server_opens_with_its_key_and_settings_and_a_missing_key_skips_its_target`, `a_tunnel_of_a_cluster_opens_with_its_key_and_settings_and_a_missing_key_skips_the_cluster` |
 | private-files-start: an ssh key from env, and one that cannot be given | `a_key_from_a_variable_is_a_private_file_while_open_and_written_again_at_a_reconnect` |
 | private-files-start: a kubeconfig and a tunnel key from a source | `a_kubeconfig_and_a_tunnel_key_from_a_source_are_checked_first_and_a_relative_path_is_refused` |
+| private-files-start: a kafka client file from env; the passwords of one given as a path | `a_kafka_client_file_from_a_variable_and_the_passwords_of_one_given_as_a_path_are_hidden` |
 | credentials-start: sources of a command; users; missing values; old fields | `a_command_takes_env_file_and_bash_sources_which_are_hidden_also_at_a_reconnect`, `each_http_target_logs_in_with_the_user_of_its_own_credentials`, `a_source_without_a_value_skips_the_target_with_its_key_and_source`, `old_fields_are_warned_about_once_also_of_a_reviewer_and_of_a_port_forward` |
 
-Not yet here: private-files-start's kafka client file (it waits for a mend in `open.rs`), and the port forward cases.
+Not yet here: the port forward cases of private-files-start.
 
 ## tests/kinds_ssh_password.rs
 
