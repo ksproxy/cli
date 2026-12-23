@@ -7,9 +7,13 @@ use std::sync::{Arc, Mutex};
 
 use fake::Folder;
 use ksp_base::password_login::{Found, NotFound};
+use ksp_base::stand_ins::StandInTerminal;
+use ksp_base::traits::Askpass;
 use ksp_base::{Env, Object, paths};
 use ksp_inventory::inventory::{Inventory, validate_inventory};
-use ksp_kube::routes::{Cluster, ClusterOf, Passwords};
+use ksp_kube::routes::{Again, Cluster, ClusterOf, Passwords};
+use ksp_start::askpass::{AskpassWanted, open_askpass};
+use ksp_start::owner_ports::OwnerForward;
 use ksp_start::routes::{
     Logins, RouteList, Routes, RoutesSetup, check_route_sockets, clusters_of, first_server_label, open_first_servers,
     route_masters, route_text, routes_of,
@@ -212,4 +216,242 @@ async fn the_logins_pass_every_question_and_line_on() {
     let got = ksp_ssh::shared::Access::lookup(&none, "B1_PASSWORD", "x").await;
     let Err(not) = got else { panic!("nothing is looked up") };
     assert!(not.error.contains("B1_PASSWORD"), "{}", not.error);
+}
+
+// A cluster that is open for the forwards, with what its entry has besides.
+fn cluster(folder: &Folder, extra: Value) -> ClusterOf {
+    let file = folder.at("kubeconfig");
+    std::fs::write(&file, "apiVersion: v1\nkind: Config\n").expect("a kubeconfig");
+    let mut target = object(json!({ "name": "prod", "kubeconfig": file }));
+    target.extend(object(extra));
+    Arc::new(move |_, _| Cluster {
+        target: target.clone(),
+        open: true,
+        own: false,
+        problem: None,
+    })
+}
+
+fn cluster_route() -> Object {
+    let host = format!("{}prod", ksp_base::checks::CLUSTER_HOST);
+    route_of(&host, json!({ "kubernetes": "prod", "namespace": "apps" }))
+}
+
+// An env whose kubectl logs each call and then does `then`.
+fn env_with_kubectl(folder: &Folder, then: &str) -> Env {
+    let mut env = folder.env_with_ssh();
+    let text = format!("#!/bin/sh\necho \"$*\" >> {}\n{then}\n", folder.at("kubectl.log"));
+    env.insert("KSPROXY_KUBECTL".into(), folder.script("kubectl", &text));
+    paths::ensure_dir(&paths::socket_dir(&env).expect("sockets")).expect("made");
+    paths::ensure_dir(&folder.at("session")).expect("made");
+    env
+}
+
+fn cluster_masters(env: Env, folder: &Folder, cluster: ClusterOf, adjust: impl FnOnce(&mut RoutesSetup)) -> Routes {
+    let mut wanted = RoutesSetup {
+        env,
+        session_dir: folder.at("session"),
+        logins: None,
+        routes: vec![("postgres:db1".into(), cluster_route())],
+        cluster,
+        stop: None,
+        own_tunnel: false,
+        start_ms: None,
+    };
+    adjust(&mut wanted);
+    route_masters(wanted)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_proxy_opens_its_own_tunnel_only_where_that_was_asked() {
+    for own in [false, true] {
+        let folder = Folder::new();
+        let env = env_with_kubectl(&folder, "exit 1");
+        let tunnel = cluster(&folder, json!({ "tunnel": { "host": "bastion1", "localPort": 6443 } }));
+        let masters = cluster_masters(env, &folder, tunnel, |setup| setup.own_tunnel = own);
+        assert_eq!(masters.asks(&format!("{}prod", ksp_base::checks::CLUSTER_HOST)), own);
+        masters.close_all().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_of_the_run_and_the_time_to_start_reach_the_proxy_of_a_cluster() {
+    let folder = Folder::new();
+    let env = env_with_kubectl(&folder, "exec sleep 600");
+    let stopped = tokio::sync::watch::Sender::new(true);
+    let masters = cluster_masters(env.clone(), &folder, cluster(&folder, json!({})), |setup| {
+        setup.stop = Some(stopped.subscribe());
+    });
+    // The time that is used when none is given: a stop ends the open long before it.
+    let usual = std::time::Duration::from_millis(ksp_kube::forward::FORWARD_START_MS);
+    let got = tokio::time::timeout(usual * 3 / 4, masters.open(&cluster_route(), None)).await;
+    assert!(got.expect("it ends at once").error.is_some());
+    masters.close_all().await;
+
+    let masters = cluster_masters(env, &folder, cluster(&folder, json!({})), |setup| {
+        setup.start_ms = Some(200);
+    });
+    // It gives up at the time of this run, long before the time that is used without one.
+    let got = tokio::time::timeout(usual * 3 / 4, masters.open(&cluster_route(), None)).await;
+    assert!(got.expect("it gives up").error.is_some());
+    masters.close_all().await;
+}
+
+/// The helper of the run, and each value that is asked for with the name of what asks.
+#[derive(Default)]
+struct Asked {
+    seen: Mutex<Vec<(String, String)>>,
+    helper: Mutex<usize>,
+}
+
+fn asked_logins(asked: &Arc<Asked>, helper: Option<Arc<dyn Askpass>>) -> Arc<Logins> {
+    let (seen, count) = (asked.clone(), asked.clone());
+    Arc::new(Logins {
+        lookup: Some(Arc::new(move |name: &str, label: &str| {
+            seen.seen
+                .lock()
+                .expect("a lock")
+                .push((name.to_owned(), label.to_owned()));
+            let name = name.to_owned();
+            Box::pin(async move {
+                Err(NotFound {
+                    error: format!("{name} is not set"),
+                    unasked: false,
+                })
+            })
+        })),
+        remember: None,
+        private_files: None,
+        askpass: Arc::new(move || {
+            *count.helper.lock().expect("a lock") += 1;
+            helper.clone()
+        }),
+        say: Arc::new(|_, _| {}),
+        stopped: Arc::new(|| false),
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_clusters_get_the_passwords_of_the_run() {
+    let folder = Folder::new();
+    let env = env_with_kubectl(&folder, "exit 1");
+    let asked = Arc::new(Asked::default());
+    let tunnel = cluster(
+        &folder,
+        json!({ "tunnel": { "host": "bastion1", "localPort": 6444, "passwordEnv": "B1" } }),
+    );
+    let given = asked_logins(&asked, None);
+    let masters = cluster_masters(env, &folder, tunnel, |setup| {
+        setup.own_tunnel = true;
+        setup.logins = Some(given);
+    });
+    masters.open(&cluster_route(), None).await;
+    masters.close_all().await;
+    assert!(*asked.helper.lock().expect("a lock") > 0, "the helper is asked for");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reconnect_opens_with_its_own_stop_lookup_and_name() {
+    let folder = Folder::new();
+    let env = folder.env_with_ssh();
+    let masters = setup(env.clone(), &folder, RouteList::new(), None);
+    let stopped = tokio::sync::watch::Sender::new(true);
+    let got = masters
+        .open_again(&route_of("bastion1", json!({})), Some(stopped.subscribe()), None)
+        .await;
+    assert!(got.error.is_some(), "a stop that fired opens nothing");
+    assert!(!folder.read("ssh.log").lines().any(|line| line.starts_with("-M|")));
+    masters.close_all().await;
+
+    // The login of a route with a saved password: the lookup of the reconnect, asked under the name it was given.
+    let asked = Arc::new(Asked::default());
+    let selection = Selection {
+        targets: vec![(
+            ksp_kinds::all().shared("ssh").expect("ssh"),
+            object(json!({ "name": "web1", "passwordEnv": "B1" })),
+        )],
+        ports: Vec::new(),
+    };
+    let session = folder.at("session");
+    paths::ensure_dir(&session).expect("made");
+    let helper = open_askpass(AskpassWanted {
+        env: &env,
+        session_dir: &session,
+        terminal: Arc::new(StandInTerminal::new(Vec::new())),
+        selection: &selection,
+        routes: &Vec::new(),
+        clusters: &[],
+    })
+    .await
+    .expect("opens")
+    .expect("a helper");
+    let none = Arc::new(Asked::default());
+    let given = asked_logins(&none, Some(helper.askpass()));
+    let masters = setup(env.clone(), &folder, RouteList::new(), Some(given));
+    let again = Again {
+        access: asked_logins(&asked, None),
+        name: Some("the tunnel of db1".into()),
+    };
+    let route = route_of("bastion2", json!({ "passwordEnv": "B1" }));
+    masters.open_again(&route, None, Some(again)).await;
+    masters.close_all().await;
+    assert_eq!(
+        *asked.seen.lock().expect("a lock"),
+        [("B1".to_owned(), "the tunnel of db1".to_owned())]
+    );
+    assert!(none.seen.lock().expect("a lock").is_empty(), "not that of the run");
+}
+
+#[test]
+fn the_routes_of_the_ports_of_the_owner_come_last() {
+    let inventory = with_tunnels();
+    let mut selection = selection_of(&inventory);
+    selection.ports.push(OwnerForward {
+        name: "db-port".into(),
+        description: String::new(),
+        local_port: Some(5432),
+        route: route_of("bastion2", json!({ "forward": "db-port" })),
+    });
+    let routes = routes_of(&ksp_kinds::all(), &inventory, &selection);
+    let keys: Vec<&str> = routes.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(keys, ["postgres:db1", "postgres:db2", "portforward:db-port"]);
+    assert_eq!(routes[2].1["host"], "bastion2");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_login_of_a_first_server_is_asked_under_the_first_route_to_it() {
+    let folder = Folder::new();
+    let env = folder.env_with_ssh();
+    let asked = Arc::new(Asked::default());
+    let selection = Selection {
+        targets: vec![(
+            ksp_kinds::all().shared("ssh").expect("ssh"),
+            object(json!({ "name": "web1", "passwordEnv": "B1" })),
+        )],
+        ports: Vec::new(),
+    };
+    let session = folder.at("session");
+    paths::ensure_dir(&paths::socket_dir(&env).expect("sockets")).expect("made");
+    paths::ensure_dir(&session).expect("made");
+    let helper = open_askpass(AskpassWanted {
+        env: &env,
+        session_dir: &session,
+        terminal: Arc::new(StandInTerminal::new(Vec::new())),
+        selection: &selection,
+        routes: &Vec::new(),
+        clusters: &[],
+    })
+    .await
+    .expect("opens")
+    .expect("a helper");
+    let route = route_of("bastion1", json!({ "passwordEnv": "B1" }));
+    let routes: RouteList = vec![("postgres:db1".into(), route.clone()), ("postgres:db2".into(), route)];
+    let given = asked_logins(&asked, Some(helper.askpass()));
+    let masters = setup(env, &folder, routes.clone(), Some(given));
+    open_first_servers(&routes, &masters, &|| false).await;
+    masters.close_all().await;
+    assert_eq!(
+        *asked.seen.lock().expect("a lock"),
+        [("B1".to_owned(), "the tunnel of db1".to_owned())]
+    );
 }

@@ -3,7 +3,7 @@
 
 #[path = "support/fake.rs"]
 mod fake;
-#[path = "support/kubectl.rs"]
+#[path = "support/kubectl_rows.rs"]
 mod kubectl;
 #[path = "support/session.rs"]
 mod session;
