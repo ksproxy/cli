@@ -90,7 +90,7 @@ function ruleFrom(list) {
 
 const escaped = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const PIECES = [' ', ' ', ' ', '\\s', '\\s+', ' +', ' ?', ' *', ' {1,2}', '\\x20', '\\u0020', '[ ]', '\\ ', '.', '.*', '\\S+', '[^ ]*', '[a-z-]+', '\\w+', '\\d', '[ab]', '[s]', 'e?', 's*', 's{0,3}', 'a{2}',
-  '|', '|', '(', ')', ')?', ')*', '){0,2}', ')+', '(?:', '(?<n>', '(?i:', '(?m:', '(?=', '(?!', '\\b', '\\1', '^', '$', '\\.', '\\-', '\\/', ',', ',pods', '/web1', '"', '=', '\\cJ', '\\n', '\\x41', '\\t', '{', '}', '😀'];
+  '|', '|', '(', ')', ')?', ')*', '){0,2}', ')+', '(?:', '(?<n>', '(?i:', '(?m:', '(?=', '(?!', '\\b', '\\1', '^', '$', '\\.', '\\-', '\\/', ',', ',pods', '/web1', '"', '=', '\\cJ', '\\n', '\\\n', '\\\r', '\\\u2028', '\n', '\\x41', '\\t', '{', '}', '😀'];
 const HEADS = ['get', 'exec', 'cp', 'attach', 'run', 'debug', 'port-forward', 'create', 'delete', 'describe', 'logs', 'kustomize', 'proxy', 'auth', 'get', 'create'];
 const NOUNS = ['secrets', 'secret', 'token', 'pods', 'sa', 'create', 'exec', 'web1', '-n', '-A', '--', 'secrets/db', 'pods,secrets', 'dump', 'sh', '-it', '--from-file'];
 function atom() {

@@ -1133,3 +1133,33 @@ async fn the_ssh_of_the_tunnel_gets_its_key_and_settings_and_the_handle_keeps_ne
     );
     close(&opened).await;
 }
+
+#[tokio::test]
+async fn a_long_answer_of_version_still_probes_by_its_status() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let port = listener.local_addr().expect("a port").port();
+    let server = tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut socket, _) = listener.accept().await.expect("a connection");
+        let mut some = [0; 1024];
+        let _ = socket.read(&mut some).await;
+        let head = "HTTP/1.1 200 OK\r\ncontent-length: 100000\r\n\r\n";
+        let _ = socket.write_all(head.as_bytes()).await;
+        let _ = socket.write_all(&[b' '; 100_000]).await;
+        let _ = socket.shutdown().await;
+    });
+    assert_eq!(cluster::probe_version(port, Duration::from_secs(10)).await, "up");
+    server.await.expect("served");
+}
+
+/// Without a `kill` of the caller, the SIGKILL of a record of a group goes to the group.
+#[tokio::test]
+async fn a_stale_proxy_of_a_group_that_stays_gets_sigkill_with_its_group() {
+    let world = World::new();
+    let child = helper(STUBBORN, &["proxy", "x"]);
+    let pid = pid_of(&child);
+    record(&world, "kube-a.pid", pid, json!({ "group": true }));
+    assert_eq!(reap(&world, None, 100).await, 1);
+    until(|| !runs(pid)).await;
+    end(child);
+}

@@ -84,7 +84,7 @@ A run ends with `kill EPERM` when its program refuses a signal, as one that beca
 
 ## A kubernetes target that was edited in the session file
 
-Where `allow` is neither `"any"` nor a list of texts, every call is refused. Node takes a text such as `"get"` as the rules `g`, `e` and `t`, and a list with an entry that is no text works up to that entry.
+Where `allow` is neither `"any"` nor a list of texts, every call is refused. Node takes a text such as `"get"` as the rules `g`, `e` and `t`, and a list with an entry that is no text works up to that entry. The notes for the agents then name none of the entries of such a list, where Node shows them.
 
 ## What a rule of a cluster opens in the proxy, for two rules that no one writes
 

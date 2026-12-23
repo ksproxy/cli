@@ -421,6 +421,7 @@ async fn bytes_both_ways_and_what_was_written_before_it_was_up() {
         let handle = stream.handle();
         assert_eq!(round_trip(&mut stream, b"before-up").await, b"before-up", "{mode}");
         assert!(within(handle.connected()).await);
+        within(stream.flush()).await.unwrap();
         if mode == "forward" {
             assert_eq!(round_trip(&mut stream, b"x").await, b"x");
             let mut big = vec![7; 1024 * 1024];
@@ -990,4 +991,78 @@ async fn random_frames_and_pods_answer_as_node() {
         wrong.len(),
         wrong.join("\n")
     );
+}
+
+#[test]
+fn frames_cut_in_two_at_every_byte_give_the_same_messages() {
+    let all = [
+        channel(0, b"hello"),
+        channel(1, &[3; 200]),
+        server_frame(9, b"hi"),
+        vec![0x02, 2, 0, 65, 0x80, 1, 66],
+        channel(0, &[4; 66_000]),
+    ]
+    .concat();
+    let whole = messages(&mut FrameReader::default(), &all);
+    assert_eq!(whole.len(), 5);
+    // Every byte of the heads and of the short frames, and the ends of the long one.
+    for cut in (0..300).chain(all.len() - 300..=all.len()) {
+        let mut reader = FrameReader::default();
+        let mut got = messages(&mut reader, &all[..cut]);
+        got.extend(messages(&mut reader, &all[cut..]));
+        assert!(got == whole, "cut at {cut}");
+        assert!(!reader.partial());
+    }
+}
+
+#[tokio::test]
+async fn a_proxy_that_dies_in_the_middle_ends_the_stream() {
+    let Stage { api, socket, _far } = stage("dies", "forward").await;
+    let mut stream = PodStream::open(&socket, &place());
+    let handle = stream.handle();
+    assert_eq!(round_trip(&mut stream, b"before").await, b"before");
+    drop(api);
+    assert_eq!(read_out(&mut stream).await, (Vec::new(), None));
+    assert_eq!(exited(&handle).await, None);
+    drop(stream);
+    within(handle.closed()).await;
+}
+
+#[tokio::test]
+async fn a_second_close_of_the_server_is_not_answered_again() {
+    let (mut stream, mut wire) = over_wire(1024);
+    let close = server_frame(8, &[0x03, 0xe8]);
+    wire.write_all(&[close.clone(), close].concat()).await.unwrap();
+    let mut read = Vec::new();
+    within(wire.read_to_end(&mut read)).await.unwrap();
+    let (frames, _) = client_frames(&read);
+    assert_eq!(frames.iter().map(|frame| frame.op).collect::<Vec<_>>(), [8]);
+    drop(wire);
+    assert_eq!(read_out(&mut stream).await, (Vec::new(), None));
+}
+
+/// The data that came before the far end went waits for its reader, while what is written is taken and dropped.
+#[tokio::test]
+async fn after_the_far_end_went_a_write_is_dropped_while_the_data_waits() {
+    let (mut stream, mut wire) = over_wire(1024 * 1024);
+    let handle = stream.handle();
+    wire.write_all(&channel(0, &[0, 0])).await.unwrap();
+    let data = vec![8; 100_000];
+    wire.write_all(&channel(0, &[&[0, 0][..], &data].concat()[2..]))
+        .await
+        .unwrap();
+    // Closed by the server: its end is read once the data is on its way to the user.
+    wire.write_all(&server_frame(8, &[])).await.unwrap();
+    wire.shutdown().await.unwrap();
+    drop(wire);
+    // Longer than a close is waited for: the socket is given up with the data still on its way.
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    assert_eq!(exited(&handle).await, None);
+    within(stream.write_all(&vec![1; 300_000])).await.unwrap();
+    within(stream.shutdown()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let (got, error) = read_out(&mut stream).await;
+    assert_eq!(error, None);
+    assert_eq!(got.len(), data.len() - 2 + 2);
+    assert_eq!(exited(&handle).await, None);
 }

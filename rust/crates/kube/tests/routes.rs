@@ -113,6 +113,7 @@ struct OpenedWith {
     again: bool,
     stop: Stop,
     password: bool,
+    keys: Option<String>,
 }
 
 struct StandIn {
@@ -209,6 +210,7 @@ impl Forwards for Io {
             session_dir: options.session_dir.clone(),
             own_tunnel: options.own_tunnel,
             version: options.version,
+            keys: options.keys.as_ref().map(|keys| keys.name.clone()),
             start_ms: options.start_ms,
             again: options.again,
             stop: options.stop.clone(),
@@ -1155,6 +1157,8 @@ fn routes_answer_as_node() {
 /// What a run has for a tunnel with a saved password: what it said and kept.
 #[derive(Default)]
 struct Run {
+    /// Whether the run has private files for a kubeconfig or a key from a source.
+    private: bool,
     said: Mutex<Vec<String>>,
     kept: Mutex<Vec<String>>,
 }
@@ -1197,7 +1201,8 @@ impl Passwords for Run {
         Box::pin(std::future::ready(()))
     }
     fn private_files(&self) -> Option<Arc<dyn ksp_base::traits::SecretFiles>> {
-        None
+        let files = || Arc::new(ksp_base::stand_ins::StandInFiles::default()) as Arc<dyn ksp_base::traits::SecretFiles>;
+        self.private.then(files)
     }
 }
 
@@ -1376,4 +1381,24 @@ async fn a_start_that_panics_leaves_the_cluster_to_be_opened_again() {
     let first = w.clusters.open("k8s-dev", None).await;
     assert_eq!(first, refused("the forwards of k8s-dev: the start failed"));
     assert_eq!(w.clusters.open_again("k8s-dev", None, None, None).await, ok());
+}
+
+#[tokio::test]
+async fn a_run_with_private_files_gives_the_open_the_name_they_are_written_under() {
+    let run = Arc::new(Run {
+        private: true,
+        ..Run::default()
+    });
+    let w = saved(&run);
+    assert_eq!(w.clusters.open("k8s-dev", None).await, ok());
+    assert_eq!(
+        w.io.opens.lock().unwrap()[0].keys.as_deref(),
+        Some("the tunnel of k8s-dev")
+    );
+    let side = Arc::new(Side::default());
+    let m = RouteMasters::new(side.clone(), w.clusters.clone());
+    assert!(
+        Arc::ptr_eq(m.masters(), &side),
+        "the runner of the JavaScript is that of the masters"
+    );
 }

@@ -752,8 +752,10 @@ fn piece_text(text: &str) -> String {
             }
             out.push(OPEN_PART);
             i += length;
-        } else if c == '\\' && at(i + 1).is_some_and(|n| !line_end(n)) {
-            let n = at(i + 1).unwrap_or_default();
+        } else if c == '\\'
+            && let Some(n) = at(i + 1)
+        {
+            // Also a line end, which is no letter or digit and so is the character itself.
             if n == 'x'
                 && let Some(found) = hex(i + 2, 2)
             {
@@ -846,4 +848,46 @@ pub(crate) fn spaces_as_separators(alternative: &str) -> String {
         i = end;
     }
     out
+}
+
+/// The limits of the sampler, which no rule of a sensible length reaches.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn samples(pattern: &str) -> Result<Vec<Vec<String>>, &'static str> {
+        match pattern_samples(pattern) {
+            Ok(samples) => Ok(samples.into_iter().map(|sample| sample.args).collect()),
+            Err(NoSamples::Unknown) => Err("unknown"),
+            Err(NoSamples::Unmade) => Err("unmade"),
+        }
+    }
+
+    #[test]
+    fn a_part_that_is_not_written_or_too_many_texts_leave_the_path_open() {
+        assert_eq!(samples("get [ab"), Err("unknown"));
+        assert_eq!(samples("get \\u0073a"), Ok(vec![vec!["get".into(), "sa".into()]]));
+        assert_eq!(
+            samples("get [a-z]{2} [a-z]{3}").map(|s| s.len() <= MAX_SAMPLES),
+            Ok(true)
+        );
+        assert_eq!(samples("get \\x73a"), Ok(vec![vec!["get".into(), "sa".into()]]));
+        // More than the texts that are tried, out of a count of a part with several.
+        assert_eq!(samples("get (a|b|c|d|e){2}"), Err("unknown"));
+        assert_eq!(samples("get (a|b|c|d|e|f|g|h|i|j|k|l|m|n|o|p|q)"), Err("unknown"));
+    }
+
+    #[test]
+    fn a_sample_that_is_too_long_or_nested_too_deep_is_not_made() {
+        // One part repeated over the limit, and two parts that are over it together.
+        assert_eq!(samples("get ((x{1000}){1000}){2}"), Err("unmade"));
+        assert_eq!(samples("get (x{1000}){1000}(y{1000}){100}"), Err("unmade"));
+        let deep = format!("{}a{}", "(".repeat(301), ")".repeat(301));
+        assert_eq!(samples(&deep), Err("unmade"));
+    }
+
+    #[test]
+    fn a_look_ahead_is_an_open_part_of_a_piece() {
+        assert_eq!(piece_runs("(?=x)secrets", false), ["x", "secrets"]);
+    }
 }

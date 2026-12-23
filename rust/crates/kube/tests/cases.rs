@@ -298,3 +298,77 @@ fn a_rule_whose_sample_cannot_be_made_opens_no_path() {
     assert!(kept("regex(get secrets 😀?)"), "half of a surrogate pair");
     assert!(kept("regex(get secrets ((a{1000}){1000}){2})"), "too long");
 }
+
+fn manifest_gate(env: &Env, roots: &[String], file: &str) -> Value {
+    let (manifest, files) = (json!(roots), json!([]));
+    let options = Options {
+        manifest_roots: &manifest,
+        file_roots: &files,
+        protected: Some(&[]),
+        protected_problem: false,
+        env,
+    };
+    let reach = KubeReach::new(env).expect("the folders of ksproxy");
+    let args = words(&["apply", "-f", file]);
+    let found = gate::hard_refusal(&args, &[], None, &options, &reach);
+    found.map_or(Value::Null, |Gate { refusal, .. }| json!(refusal.short))
+}
+
+/// A root is a folder, not the start of a name, and the state folder of ksproxy stays closed under a root above it.
+#[test]
+fn a_manifest_root_is_a_folder_and_never_opens_the_state_folder_of_ksproxy() {
+    let folders = Folders::new("manifests");
+    let base = &folders.0;
+    for folder in ["roots", "roots-x", "st/session"] {
+        fs::create_dir_all(format!("{base}/{folder}")).expect("a folder");
+    }
+    for file in ["roots/a.yaml", "roots-x/a.yaml", "st/session/key"] {
+        fs::write(format!("{base}/{file}"), "x").expect("a file");
+    }
+    let env: Env = [("KSPROXY_STATE_DIR", "st"), ("KSPROXY_CONFIG_DIR", "cfg")]
+        .into_iter()
+        .map(|(name, folder)| (name.to_owned(), format!("{base}/{folder}")))
+        .collect();
+    let gate = |root: &str, file: &str| manifest_gate(&env, &[format!("{base}{root}")], &format!("{base}/{file}"));
+    assert_eq!(gate("/roots", "roots/a.yaml"), Value::Null);
+    assert_eq!(gate("/roots", "roots-x/a.yaml"), json!("-f: outside manifestRoots"));
+    assert_eq!(gate("", "outside.txt"), Value::Null);
+    assert_eq!(gate("", "st/session/key"), json!("-f: ksproxy files"));
+}
+
+/// `config` reads no resource, so a rule that names one behind it is said to keep its path closed, as Node says it.
+#[test]
+fn a_config_rule_that_names_secrets_is_warned_about() {
+    let env: Env = [("KSPROXY_STATE_DIR".to_owned(), "/nonexistent/st".to_owned())].into();
+    let warnings = lock::lock_warnings(&json!(["config secrets"]), &[], &env);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.starts_with("allow[0]: this rule names \"secrets\", but not as a resource")),
+        "{warnings:?}"
+    );
+    assert!(lock::lock_warnings(&json!(["get secrets"]), &[], &env).is_empty());
+}
+
+#[tokio::test]
+async fn what_the_kind_says_of_a_target_that_lacks_a_field_or_has_an_empty_one() {
+    // As `join` of JavaScript, which writes nothing for a null.
+    let edited = notes(json!({ "manifestRoots": ["/srv/shop", null] }));
+    assert!(
+        edited.iter().any(|line| line.ends_with("inside: /srv/shop, ")),
+        "{edited:?}"
+    );
+    let env: Env = [("KSPROXY_STATE_DIR".to_owned(), "/nonexistent/st".to_owned())].into();
+    assert_eq!(
+        KubeKind.state(&target(json!({})), &env).await,
+        "down",
+        "no port is no proxy"
+    );
+    let port = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let up = target(json!({ "proxyPort": port.local_addr().expect("a port").port() }));
+    assert_eq!(KubeKind.state(&up, &env).await, "up");
+    let without = [target(json!({})), target(json!({ "proxyPort": "16443" }))];
+    let said = "127.0.0.1:16443".to_owned();
+    assert_eq!(KubeKind.scrub_text(said.clone(), &without), said);
+    assert_eq!(KubeKind.check_input(&words(&["get", "pods"])), json!(["get", "pods"]));
+}

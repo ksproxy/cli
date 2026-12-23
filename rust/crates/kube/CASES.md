@@ -314,3 +314,18 @@ test/kind-contract.js: `contract`.
 | hideRoute hides hosts, addresses, paths and the word after one that names a place; plain words and the fixed reasons stay | `hideRoute`, `routeSaid` and the texts of start are of `portforward.js` and `start.js`: the parts inventory and start |
 | routeSaid hides only for the route of a port forward; the texts of start name the port forward, never its server | `hideRoute`, `routeSaid` and the texts of start are of `portforward.js` and `start.js`: the parts inventory and start |
 | hideRoute keeps the text of a missing secret or variable whole, also behind the heads of a route | `hideRoute`, `routeSaid` and the texts of start are of `portforward.js` and `start.js`: the parts inventory and start |
+
+## Lines that no test runs
+
+Line coverage of the crate (INTERFACES.md): 44 of 4,960 lines are not run.
+
+| Where | Why |
+| --- | --- |
+| `cluster.rs`, `pod_stream.rs`: the closing brace after `into_data()` | a frame of a body that is no data (trailers), which these answers never have |
+| `cluster.rs` (`reap`), `forward.rs` (`write(spawned_at)`) | `ps` tells no start time of a process that answered just before: it went in between |
+| `gate.rs` (`manifest_refusal`), `kind.rs` (`decide`, `rule_warnings`) | no home folder: neither `HOME` nor an entry of the password file |
+| `kind.rs` (`close`), `process.rs` (`watch`), `routes.rs` (the closing braces) | the side of an `if let` that has nothing to do: no handle, no runtime, no passwords, no start under way |
+| `lock.rs` (`None => return false`), `reading.rs` (a "\\" at the end), `routes.rs` (`Entry::default`) | cannot happen: the index of an open word is within the words, a plain piece never ends in "\\", the entry was just found or made |
+| `pod_stream.rs` (`poll_read`, `Err(_) => session.back`, the end of `drain`) | two threads in one moment: the stream fails between the two looks of one read, its user goes while data is on its way |
+| `process.rs` (`setsid`) | runs in the child between fork and exec, which writes no profile |
+| `routes.rs` (`Err(_) => gone`, `CLOSED` in `begin`, `None => Some(String::new())`) | the runtime goes while a start is waited for; `close_all` between two looks of another thread; a proxy whose places all went |
