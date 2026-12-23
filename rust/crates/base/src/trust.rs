@@ -142,4 +142,43 @@ mod tests {
         let file = format!("/dev/fd/{}", from.as_raw_fd());
         assert_eq!(read(&file, true, 99), Err("is larger than 99 B".into()));
     }
+
+    // test/trust.test.js: the read stops one byte past the limit whatever size the file says it has, and the file is
+    // closed. A file of /proc is a regular file that says it is empty.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_read_stops_past_the_limit_whatever_size_the_file_says_and_the_file_is_closed() {
+        assert_eq!(std::fs::metadata("/proc/self/maps").unwrap().len(), 0);
+        assert_eq!(read("/proc/self/maps", false, 10), Err("is larger than 10 B".into()));
+        let file = std::env::temp_dir().join(format!("ksp-trust-closed-{}", std::process::id()));
+        std::fs::write(&file, "0123456789ab").unwrap();
+        let file = std::fs::canonicalize(file).unwrap();
+        let open = || {
+            let all = std::fs::read_dir("/proc/self/fd").unwrap().flatten();
+            all.filter_map(|fd| std::fs::read_link(fd.path()).ok())
+                .filter(|target| *target == file)
+                .count()
+        };
+        for max in [99, 5] {
+            read(file.to_str().unwrap(), false, max).ok();
+            assert_eq!(open(), 0, "{max}");
+        }
+        std::fs::remove_file(&file).ok();
+    }
+
+    // test/trust.test.js: a pipe of a process substitution is opened with waiting: what its writer writes later is read.
+    #[test]
+    fn a_pipe_of_a_process_substitution_is_waited_for() {
+        let (from, mut to) = io::pipe().unwrap();
+        let file = format!("/dev/fd/{}", from.as_raw_fd());
+        if !std::path::Path::new(&file).exists() {
+            return;
+        }
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            to.write_all(b"written later").unwrap();
+        });
+        assert_eq!(read(&file, true, 99), Ok("written later".into()));
+        writer.join().unwrap();
+    }
 }

@@ -1,7 +1,7 @@
 //! `applyExtraCas` of src/trust.js on a real file. A test binary of its own: the extra CAs of a process are set once.
 
 use ksp_base::Env;
-use ksp_base::trust::{CaFile, apply_extra_cas};
+use ksp_base::trust::{CaFile, apply_extra_cas, bundle_text};
 use std::cell::RefCell;
 
 #[test]
@@ -24,6 +24,16 @@ fn the_extra_cas_of_the_inventory_are_said_and_added_once() {
     let say = |line: &str| said.borrow_mut().push(line.to_owned());
     let trusted = apply_extra_cas(&files, &Env::new(), &say).unwrap().unwrap();
     assert_eq!(trusted.certificates, [pem]);
+    // test/trust.test.js: the bundle of the real lists of this process holds every CA of the system, after those of before.
+    let bundle = bundle_text(&trusted);
+    for ca in trusted
+        .before
+        .iter()
+        .chain(&trusted.system)
+        .chain(&trusted.certificates)
+    {
+        assert!(bundle.contains(ca.trim_end()), "{ca}");
+    }
     assert!(
         said.borrow()[0].starts_with("extra CA: ") && said.borrow()[0].contains(" (from ca.pem)"),
         "{said:?}"

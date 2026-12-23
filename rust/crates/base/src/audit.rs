@@ -951,6 +951,62 @@ mod tests {
             .unwrap();
     }
 
+    // test/audit-rotate.test.js: a log that cannot be renamed stays where it is.
+    #[test]
+    fn a_log_that_cannot_be_renamed_is_left_and_nothing_is_told() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder("kept");
+        let file = format!("{dir}/audit.log");
+        std::fs::write(&file, [b'a'; 2048]).unwrap();
+        // Root writes into a folder of mode 500 all the same.
+        // SAFETY: getuid takes nothing and cannot fail.
+        #[allow(unsafe_code)]
+        let root = unsafe { libc::getuid() } == 0;
+        if root {
+            return;
+        }
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let moved = rotate_audit(&file, 1024, at("2026-11-21T12:34:56Z"), |_| panic!("moved"));
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(moved, None);
+        assert_eq!(names(&dir), ["audit.log"]);
+    }
+
+    // test/audit-rotate.test.js: old files modified in the same second keep their order, and after the old files are
+    // taken over the newest five are kept.
+    #[test]
+    fn old_logs_of_one_second_keep_their_order_and_only_the_newest_five_stay() {
+        let base = folder("adopt-order");
+        let (session, logs) = (format!("{base}/session"), format!("{base}/logs"));
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::create_dir_all(&logs).unwrap();
+        let file = format!("{logs}/audit.log");
+        put(&file, "new", "2026-11-20T10:00:00Z");
+        put(&format!("{session}/audit.log.1"), "first", "2026-11-01T10:00:00Z");
+        put(&format!("{session}/audit.log"), "second", "2026-11-01T10:00:00Z");
+        adopt_old_logs(&session, &file);
+        let rotated = rotated_logs(&logs);
+        let text = |name: &String| std::fs::read_to_string(format!("{logs}/{name}")).unwrap();
+        assert_eq!(rotated.iter().map(text).collect::<Vec<_>>(), ["second", "first"]);
+        // A session folder that is not there changes nothing.
+        adopt_old_logs(&format!("{base}/missing"), &file);
+        assert_eq!(rotated_logs(&logs), rotated);
+        for name in &rotated {
+            std::fs::remove_file(format!("{logs}/{name}")).unwrap();
+        }
+        for hour in 1..=5 {
+            put(
+                &format!("{logs}/audit-20261120-0{hour}0000.log"),
+                "x",
+                "2026-11-20T10:00:00Z",
+            );
+        }
+        put(&format!("{session}/audit.log.1"), "old-rotated", "2026-10-30T08:09:10Z");
+        adopt_old_logs(&session, &file);
+        assert_eq!(rotated_logs(&logs).len(), 5);
+        assert!(!std::path::Path::new(&format!("{logs}/audit-20261030-080910.log")).exists());
+    }
+
     // test/audit-rotate.test.js: old files
     #[test]
     fn the_logs_of_an_earlier_version_are_adopted() {
