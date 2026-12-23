@@ -419,6 +419,27 @@ impl Kept {
     }
 }
 
+// The signals of a run. A test refuses them, as the system does for a program that became another user.
+fn to_group(leader: i32, signal: i32) -> std::io::Result<()> {
+    #[cfg(test)]
+    if tests::REFUSED.get() {
+        return Err(std::io::Error::from_raw_os_error(libc::EPERM));
+    }
+    // A kill is one for good; another signal goes once, and the kill that follows it is for good.
+    match signal {
+        libc::SIGKILL => end_group(leader),
+        _ => signal_group(leader, signal),
+    }
+}
+
+fn to_program(pid: i32, signal: i32) -> std::io::Result<()> {
+    #[cfg(test)]
+    if tests::REFUSED.get() {
+        return Err(std::io::Error::from_raw_os_error(libc::EPERM));
+    }
+    send(pid, signal)
+}
+
 // What a signal of a run goes to.
 struct Target {
     // None when the pid is not known, which a spawn that succeeded always gives.
@@ -432,23 +453,18 @@ struct Target {
 }
 
 impl Target {
-    async fn signal(&mut self, signal: i32) {
-        let Some(pid) = self.pid else {
-            return;
-        };
+    // Why the run is over, when the program itself refuses the signal, as one that became another user does (`sudo`):
+    // `kill EPERM`, as the 'error' of `child.kill()` in Node, which ends the run there. Waiting would have no end.
+    async fn signal(&mut self, signal: i32) -> Option<String> {
+        let pid = self.pid?;
         if self.grouped {
-            // A kill is one for good; another signal goes once, and the kill that follows it is for good.
-            let sent = match signal {
-                libc::SIGKILL => end_group(pid),
-                _ => signal_group(pid, signal),
-            };
-            if sent.is_err() && !self.exited {
-                send(pid, signal).ok();
+            if to_group(pid, signal).is_err() && !self.exited {
+                return refusal(to_program(pid, signal));
             }
-            return;
+            return None;
         }
         if self.exited {
-            return;
+            return None;
         }
         if self.tree {
             // Listed before the signal: once the program ended, they are no longer below it. `ps` runs on a thread that
@@ -459,8 +475,17 @@ impl Target {
             self.below = below.unwrap_or_default();
             self.below.retain(|&(other, _)| other != pid);
         }
-        send(pid, signal).ok();
+        refusal(to_program(pid, signal))
     }
+}
+
+// A program that is gone refuses nothing.
+fn refusal(sent: std::io::Result<()>) -> Option<String> {
+    let error = sent.err().filter(|error| error.raw_os_error() != Some(libc::ESRCH))?;
+    Some(format!(
+        "kill {}",
+        error_code(&error).map_or_else(|| error.to_string(), Into::into)
+    ))
 }
 
 // Signals what is below the programs of `roots`, and gives them all.
@@ -648,11 +673,12 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
     let [out_buffer, err_buffer] = &mut buffers;
     let mut time_limit = Instant::now().checked_add(options.timeout);
     let (mut kill_at, mut grace_at) = (None, None);
-    while !ending.target.exited || stdout.is_some() || stderr.is_some() {
+    let mut refused = None;
+    while refused.is_none() && (!ending.target.exited || stdout.is_some() || stderr.is_some()) {
         tokio::select! {
             () = stopped(&mut options.stop) => {
                 options.stop = None;
-                ending.target.signal(libc::SIGKILL).await;
+                refused = ending.target.signal(libc::SIGKILL).await;
             }
             size = read_some(&mut stdout, out_buffer) => {
                 if size == 0 {
@@ -660,7 +686,7 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
                 } else {
                     kept[0].take(out_buffer.get(..size).unwrap_or_default(), options.max_bytes, options.tail_bytes);
                     if kept[0].over && options.stop_at_limit {
-                        ending.target.signal(libc::SIGKILL).await;
+                        refused = ending.target.signal(libc::SIGKILL).await;
                     }
                 }
             }
@@ -670,7 +696,7 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
                 } else {
                     kept[1].take(err_buffer.get(..size).unwrap_or_default(), options.max_bytes, options.tail_bytes);
                     if kept[1].over && options.stop_at_limit {
-                        ending.target.signal(libc::SIGKILL).await;
+                        refused = ending.target.signal(libc::SIGKILL).await;
                     }
                 }
             }
@@ -690,12 +716,12 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
             () = at(time_limit) => {
                 time_limit = None;
                 ran.timed_out = true;
-                ending.target.signal(libc::SIGTERM).await;
+                refused = ending.target.signal(libc::SIGTERM).await;
                 kill_at = Instant::now().checked_add(Duration::from_secs(2));
             }
             () = at(kill_at) => {
                 kill_at = None;
-                ending.target.signal(libc::SIGKILL).await;
+                refused = ending.target.signal(libc::SIGKILL).await;
             }
             () = at(grace_at) => {
                 ran.cut_off = true;
@@ -719,6 +745,13 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
         ran.stdout_tail = Some(out.tail.into());
         ran.stderr_tail = Some(err.tail.into());
     }
+    if refused.is_some() {
+        // Node gives no output here, only how much there was.
+        ran.spawn_error = refused;
+        ran.stdout_tail = None;
+        ran.stderr_tail = None;
+        return ran;
+    }
     ran.stdout = out.head;
     ran.stderr = err.head;
     ran
@@ -730,6 +763,10 @@ mod tests {
     use crate::answers;
     use crate::session::{pid_gone, signal};
     use serde_json::Value;
+
+    std::thread_local! {
+        pub(super) static REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
 
     fn sh(script: &str, env: &Env, timeout: u64) -> Option<(Option<i32>, Vec<u8>)> {
         run_sync("/bin/sh", &["-c", script], env, Duration::from_millis(timeout))
@@ -1290,5 +1327,59 @@ mod tests {
                 assert_eq!(one, alone);
             }
         });
+    }
+
+    // A program that became another user, as under sudo, refuses the signals of ksproxy. The refusal is made here, as an
+    // ordinary user can start no such program; the real one is in the test below.
+    #[tokio::test]
+    async fn a_run_ends_when_its_program_refuses_the_signal() {
+        let env = env();
+        for way in ["time limit", "stop", "output limit"] {
+            for terminal in [false, true] {
+                let (stop, told) = watch::channel(way == "stop");
+                let mut pid = 0;
+                let options = Options {
+                    terminal,
+                    timeout: Duration::from_millis(if way == "time limit" { 200 } else { 30_000 }),
+                    stop: Some(told),
+                    max_bytes: 3,
+                    stop_at_limit: way == "output limit",
+                    on_spawn: Some(Box::new(|p| pid = p)),
+                    ..Options::new(&env)
+                };
+                REFUSED.set(true);
+                let started = Instant::now();
+                let ran = script("echo ready; exec sleep 20", options).await;
+                REFUSED.set(false);
+                signal(i32::try_from(pid).unwrap(), libc::SIGKILL).ok();
+                drop(stop);
+                assert!(started.elapsed() < Duration::from_secs(10), "{way} {terminal}");
+                assert_eq!(ran.spawn_error.as_deref(), Some("kill EPERM"), "{way} {terminal}");
+                assert_eq!((ran.exit_code, ran.signal, ran.cut_off), (None, None, false));
+                assert_eq!(ran.timed_out, way == "time limit");
+                assert!(
+                    ran.stdout.is_empty() && ran.stderr.is_empty(),
+                    "as Node, which keeps none"
+                );
+            }
+        }
+    }
+
+    // The same with a real program of another user, run by hand: KSP_TEST_OTHER_USER is a program that becomes another
+    // user and then sleeps for some seconds, as CASES.md says.
+    #[tokio::test]
+    #[ignore = "needs a program that becomes another user"]
+    async fn a_run_ends_at_its_time_limit_when_the_program_became_another_user() {
+        let program = std::env::var("KSP_TEST_OTHER_USER").expect("KSP_TEST_OTHER_USER");
+        let env = env();
+        let options = Options {
+            timeout: Duration::from_secs(1),
+            ..Options::new(&env)
+        };
+        let started = Instant::now();
+        let ran = run(&program, &[], options).await;
+        println!("{:?} after {:?}", ran.spawn_error, started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert_eq!(ran.spawn_error.as_deref(), Some("kill EPERM"));
     }
 }

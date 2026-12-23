@@ -163,10 +163,12 @@ pub fn end_group(leader: i32) -> io::Result<()> {
     first
 }
 
-// The repeats of `end_group` for groups that have had their first SIGKILL. macOS answers 0 while anything of a group
+/// The repeats of `end_group`, for a caller that sends the first SIGKILL itself, as under a lock of its own: give it the
+/// leaders whose first `signal_group` succeeded, after the lock is let go. Many groups that end together take one call,
+/// and wait once. macOS answers 0 while anything of a group
 // lives, EPERM when only a dead leader is left and ESRCH when it is empty; the number of a group is given to no other
 // program while it has a member. Linux misses none, and answers 0 for a dead leader: nothing to repeat there.
-pub(crate) fn kill_again(leaders: &[i32]) {
+pub fn kill_again(leaders: &[i32]) {
     if !cfg!(target_os = "macos") {
         return;
     }
