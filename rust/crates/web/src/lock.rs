@@ -244,14 +244,25 @@ mod system {
             libc::SYS_tgkill,
             vec![one(condition(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, own)?)?],
         );
+        // Nor may the kernel send one for a file of this process to another: who gets such signals, and which, is not
+        // set (F_SETOWN, F_SETSIG, F_SETOWN_EX; FIOSETOWN, SIOCSPGRP).
+        for (call, commands) in [
+            (libc::SYS_fcntl, [8, 10, 15].as_slice()),
+            (libc::SYS_ioctl, &[0x8901, 0x8902]),
+        ] {
+            for command in commands {
+                let is = condition(1, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, *command)?;
+                rules.entry(call).or_default().push(one(is)?);
+            }
+        }
         // clone3 hides its flags behind a pointer. ENOSYS makes the C library use clone.
         let mut missing = BTreeMap::from([(libc::SYS_clone3, Vec::new())]);
         #[cfg(target_arch = "x86_64")]
         {
             add_x32(&mut missing, &[]);
             // The calls that x32 has numbers of its own for: execve, ptrace, rt_sigqueueinfo, rt_tgsigqueueinfo,
-            // process_vm_readv, process_vm_writev and execveat.
-            add_x32(&mut rules, &[520, 521, 524, 536, 539, 540, 545]);
+            // process_vm_readv, process_vm_writev and execveat; and ioctl, which is refused whole there.
+            add_x32(&mut rules, &[514, 520, 521, 524, 536, 539, 540, 545]);
         }
         apply(missing, libc::ENOSYS)?;
         apply(rules, libc::EPERM)

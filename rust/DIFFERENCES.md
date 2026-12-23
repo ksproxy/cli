@@ -324,9 +324,13 @@ A server of the older era answers `initialize` with status 200 and its headers, 
 
 Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value.
 
-## The web page and a file nested 128 levels deep
+## The web page and a file that JavaScript reads and Rust does not
 
-The page of `start --view` reads `session.json` and the audit log with `js::parse`, so it takes a session file with 128 levels of arrays and objects, or more, as no session, and passes over such a line of the log; it shows less, never more. Node reads both. Example: a `session.json` whose `startedAt` is a list nested 200 deep: Node shows the session with no start time, Rust `stopped`.
+The page of `start --view` reads `session.json`, the audit log and the inventory with `js::parse`. A file with 128 levels of arrays and objects or more, or with a number too large for a double such as `1e400`, is not read: a session file counts as no session, such a line of the log is passed over, and of such an inventory no target is listed. Node reads all of them: it shows the session and the line, and lists the targets of the inventory with every value `[hidden]`. The page shows less, never more. Example: a `session.json` whose `startedAt` is a list nested 200 deep: Node shows the session with no start time, Rust `stopped`.
+
+## A time in the audit log or a session file that ksproxy does not write
+
+The page reads a time in the ISO 8601 form, as ksproxy writes it. Node uses `Date.parse`, which reads more: a `ts` such as `2026-09-21 14:00:00` or `Sep 21 2026 14:00 GMT` has a time in Node and is not counted here.
 
 ## The web page is locked into itself
 
