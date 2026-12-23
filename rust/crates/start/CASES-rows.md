@@ -262,7 +262,7 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 | a reconnect whose first write of the session record throws cuts a running call before it closes the old entry | rows_reconnect `a_reconnect_whose_write_fails_cuts_a_running_call_before_it_closes_the_old_entry` |
 | a call that ends within the wait is answered as usual, and a call to another target runs meanwhile | rows_reconnect `a_call_that_ends_within_the_wait_is_answered_and_another_target_is_called_meanwhile` |
 | the health check drops the result of a probe of the old entry that was running when the reconnect began | rows_reconnect `the_health_check_drops_the_result_of_a_probe_of_the_old_entry` |
-| a stop during a reconnect waits for it and leaves nothing open: a stop during its open | with start: rows_reconnect `a_stop_during_the_open_of_a_reconnect_ends_it_and_leaves_nothing_open` (ignored until the run says that it is stopping) |
+| a stop during a reconnect waits for it and leaves nothing open: a stop during its open | rows_reconnect `a_stop_during_the_open_of_a_reconnect_ends_it_and_leaves_nothing_open` |
 | at the begin of start, an open that fails at a stop is SKIPPED stopped, as before | rows_reconnect `at_the_begin_an_open_that_a_stop_ends_is_skipped_stopped` |
 | a stop during the close of the old entry of a reconnect waits for that close, and a request after it finds nothing listening | rows_reconnect `a_stop_during_the_close_of_the_old_entry_waits_for_it_and_nothing_listens_any_more` |
 | a stop during the wait for a running call ends the wait at once and leaves nothing open | rows_reconnect `a_stop_during_the_wait_for_a_running_call_ends_the_wait_at_once` |
