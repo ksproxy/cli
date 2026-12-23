@@ -133,8 +133,8 @@ async function runCheck(kind, opened, ctx, ms, stopped) {
 // Runs ksproxy doctor. plan is what parseStartArgs gave, with the projects: options, the
 // plain target names and the extraCaFiles of --extra-ca-file; everyProject is true with --all-projects: then a project
 // that runs is skipped, as start skips it, which is no failure. env is the root env, without a project. host.process is
-// the real process; host.limits may name checkMs and the close limits of the kinds; host.now is the clock of the token
-// check and of the extra CA lines; host.tlsModule is the tls module of a test. Gives 0 when every line is OK, else 1.
+// the real process; host.limits may name checkMs and the close limits of the kinds; host.now is the clock of the extra CA
+// lines; host.tlsModule is the tls module of a test. Gives 0 when every line is OK, else 1.
 export async function doctor(plan, env, host) {
   const { options, names, everyProject = false } = plan;
   const { process: proc } = host;
