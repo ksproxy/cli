@@ -2,8 +2,8 @@
 //! is read, then its one message goes to the handler.
 
 use super::address::host_key;
-use super::http::{Bad, Expect, Head, Parser, Part};
 use super::{Handed, Served, Shared, client_name};
+use crate::http::{Bad, Expect, Head, Parser, Part};
 use crate::token::{Verdict, check_token, note_use};
 use crate::unix::PIECE;
 use ksp_base::traits::Boxed;
@@ -436,7 +436,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
         if head.method != "POST" {
             return refused(refuse_with(405, "only POST is served here", Some(("Allow", "POST"))));
         }
-        if head.origin {
+        if head.origin.is_some() {
             return refused(refuse(403, "a request with an Origin header is refused"));
         }
         let default_port = if shared.tls.is_some() { "443" } else { "80" };

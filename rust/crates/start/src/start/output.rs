@@ -140,17 +140,33 @@ impl Output {
         log_options_for(stream.is_tty(), stream.columns(), &lock(&self.env))
     }
 
-    // A write that fails closes the stream and stops the run.
-    fn failed(&self, name: Which) {
-        if self.alive(name).swap(false, Ordering::SeqCst) {
+    /// Whether a line is being written now.
+    #[cfg(test)]
+    pub fn writing_held(&self) -> bool {
+        matches!(self.writing.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+    }
+
+    // A write that fails closes the stream and stops the run. True for the first failure of the stream: who holds
+    // `writing` tells the run once it is free, as the run closes the screen.
+    fn closes(&self, name: Which) -> bool {
+        self.alive(name).swap(false, Ordering::SeqCst)
+    }
+
+    fn tell_closed(&self, first: bool) {
+        if first {
             (self.closed)();
         }
     }
 
     /// `write`; `whole`: whole lines of the log, which keep no prefix of a project.
     pub fn write(&self, name: Which, text: &str, whole: bool) {
+        let first = self.put(name, text, whole);
+        self.tell_closed(first);
+    }
+
+    fn put(&self, name: Which, text: &str, whole: bool) -> bool {
         if !self.alive(name).load(Ordering::SeqCst) {
-            return;
+            return false;
         }
         let failed = if whole {
             self.rows.text(name, text);
@@ -158,9 +174,7 @@ impl Output {
         } else {
             self.shaped(name).write(text).is_err()
         };
-        if failed {
-            self.failed(name);
-        }
+        failed && self.closes(name)
     }
 
     pub fn say(&self, text: &str) {
@@ -218,8 +232,9 @@ impl Output {
             project: self.project.clone(),
             stream,
         });
-        self.write(stream, &format!("{line}\n"), true);
+        let first = self.put(stream, &format!("{line}\n"), true);
         drop(writing);
+        self.tell_closed(first);
     }
 
     /// The OPENING entry goes to the log file only: its line on the screen is that of the notice.
@@ -262,8 +277,9 @@ impl Output {
                 line
             }
         };
-        self.write(Which::Stderr, &format!("{line}\n"), true);
+        let first = self.put(Which::Stderr, &format!("{line}\n"), true);
         drop(writing);
+        self.tell_closed(first);
     }
 
     pub fn say_about(self: &Arc<Self>, kind: &'static str, target: &str) -> Say {
@@ -290,6 +306,7 @@ impl Output {
             project: self.project.clone(),
             stream: Which::Stdout,
         });
+        let mut first = false;
         if self.alive(Which::Stdout).load(Ordering::SeqCst) {
             self.rows.started(
                 Which::Stdout,
@@ -300,11 +317,10 @@ impl Output {
                     ts: entry.get("ts").and_then(Value::as_str).map(str::to_owned),
                 },
             );
-            if self.rows.failed(Which::Stdout) {
-                self.failed(Which::Stdout);
-            }
+            first = self.rows.failed(Which::Stdout) && self.closes(Which::Stdout);
         }
         drop(writing);
+        self.tell_closed(first);
     }
 
     fn call_line(&self, entry: &Object) -> Option<String> {
@@ -347,7 +363,9 @@ impl Output {
         }
         let replaced = (slot.replace)(&text);
         if self.rows.failed(Which::Stdout) {
-            self.failed(Which::Stdout);
+            let first = self.closes(Which::Stdout);
+            drop(writing);
+            self.tell_closed(first);
         } else if !replaced {
             drop(writing);
             self.show(entry, Which::Stdout, Some(slot.id));

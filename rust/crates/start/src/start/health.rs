@@ -10,7 +10,7 @@ use serde_json::Value;
 use tokio::sync::watch;
 
 use super::output::lock;
-use super::state::{Health, HealthTask, Run, SlotState, TUNNEL_GONE, down_entry, entry};
+use super::state::{Health, HealthTask, Run, SlotState, TUNNEL_GONE, caught, down_entry, entry};
 
 // The time a probe may take; Node gives none.
 const PROBE_LIMIT: Duration = Duration::from_secs(30);
@@ -43,7 +43,8 @@ impl Run {
                     continue;
                 }
                 busy.send_replace(true);
-                run.check_once(&env).await;
+                // A round that fails inside is not the last one.
+                let _ = caught(Box::pin(run.check_once(&env))).await;
                 busy.send_replace(false);
             }
         });
@@ -101,9 +102,9 @@ impl Run {
                 slot.item
                     .as_ref()
                     .filter(|item| !item.refused)
-                    .map(|item| (slot.kind.clone(), item.clone(), slot.generation))
+                    .map(|item| (slot.kind.clone(), item.clone(), slot.generation, slot.name().to_owned()))
             };
-            let Some((kind, item, generation)) = item else {
+            let Some((kind, item, generation, name)) = item else {
                 continue;
             };
             let Some(state) = self.state_now(&kind, &item, env).await else {
@@ -113,27 +114,30 @@ impl Run {
                 return;
             }
             let up = state == "up";
-            let line = {
+            if item.up == up {
+                continue;
+            }
+            // The line is made before the lock: the text of a tunnel and that of a kind can come back to the run.
+            let label = kind.names().label;
+            let line = if up {
+                entry("target_recovered", label, &name, kind.back_message())
+            } else {
+                let text = match &item.tunnel {
+                    Some(tunnel) if state == TUNNEL_GONE => tunnel.gone(&name),
+                    _ => kind.down_message(&item.record, &state, &item.opened),
+                };
+                down_entry(label, &name, &text)
+            };
+            {
                 let mut slots = lock(&self.slots);
                 let Some(slot) = slots.get_mut(at).filter(|slot| slot.generation == generation) else {
                     continue;
                 };
-                let label = kind.names().label;
-                let name = slot.name().to_owned();
                 let Some(now) = slot.item.as_mut().filter(|item| !item.refused && item.up != up) else {
                     continue;
                 };
                 now.up = up;
-                if up {
-                    entry("target_recovered", label, &name, kind.back_message())
-                } else {
-                    let text = match &item.tunnel {
-                        Some(tunnel) if state == TUNNEL_GONE => tunnel.gone(&name),
-                        _ => kind.down_message(&item.record, &state, &item.opened),
-                    };
-                    down_entry(label, &name, &text)
-                }
-            };
+            }
             self.out.lifecycle(line);
         }
         if let Some(owners) = self.owners.get() {

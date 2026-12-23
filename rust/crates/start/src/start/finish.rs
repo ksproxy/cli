@@ -50,10 +50,10 @@ impl Run {
             let idle = health.busy.wait_for(|busy| !*busy);
             tokio::time::timeout(self.limits.health_wait, idle).await.ok();
         }
+        // The call service takes no new call from here on. Its close also waits a little for the calls that run, and one
+        // that waits for its review ends only with the review service below: so it is waited for after that.
         let server = lock(&self.call_server).take();
-        if let Some(server) = server {
-            bounded(async move { server.close().await }, SERVER_CLOSE).await;
-        }
+        let calls = server.map(|server| tokio::spawn(bounded(async move { server.close().await }, SERVER_CLOSE)));
         // Every reconnect that runs: its open sees the stop, and it closes what it holds. Past the wait it writes nothing.
         let mut running = self.reconnects.subscribe();
         tokio::time::timeout(self.limits.reconnect_stop, running.wait_for(|count| *count == 0))
@@ -68,6 +68,9 @@ impl Run {
         let review = lock(&self.review).take();
         if let Some(review) = review {
             bounded(async move { review.close().await }, SERVER_CLOSE).await;
+        }
+        if let Some(calls) = calls {
+            calls.await.ok();
         }
         // The proxies of the forwards first, so that no stream outlives the cluster it goes through; then each target's
         // kind, then its tunnel; then the shared connections, before the socket folder is emptied.

@@ -1288,3 +1288,66 @@ fn the_router_of_a_run_has_its_own_clock_and_a_guard_may_outlive_it() {
     drop(router);
     drop(on);
 }
+
+// Node's `decide` fails on a list that it cannot walk, and the page hears only that.
+#[test]
+fn a_target_with_a_broken_allow_list_answers_that_the_check_could_not_be_made() {
+    let kinds = ksp_kinds::all();
+    let asked = |kind: &str, allow: &Value, input: Value| {
+        let target = object(json!({"kind": kind, "name": "t", "allow": allow}));
+        let answer = decided_answer(kinds.by_key(kind).unwrap(), &target, &input, &Env::new());
+        (
+            answer["verdict"].clone(),
+            answer["ruleAt"].clone(),
+            answer["reason"].clone(),
+        )
+    };
+    let failed = (json!("refused"), Value::Null, json!(FAILED_REASON));
+    for allow in [
+        json!(null),
+        json!([1]),
+        json!("x"),
+        json!([null]),
+        json!({}),
+        json!(["cat *", 1]),
+    ] {
+        for (kind, input) in [
+            ("ssh", json!("uptime")),
+            ("kubernetes", json!(["get", "pods"])),
+            ("redis", json!("GET a")),
+            ("postgres", json!("select 1")),
+            ("http", json!({"method": "GET", "path": "/x"})),
+        ] {
+            assert_eq!(asked(kind, &allow, input), failed, "{kind} {allow}");
+        }
+    }
+    // A rule before the item that the list fails at still allows.
+    assert_eq!(asked("ssh", &json!(["cat *", 1]), json!("cat a")).0, "allowed");
+    // A folder says of itself why it takes no call.
+    let local = asked("local", &json!(null), json!("uptime"));
+    assert_eq!(local.2, "this local target has no usable allowlist");
+}
+
+// A decision can take long, and what it writes can come back: the router holds no lock while a tester decides.
+#[test]
+fn a_tester_decides_while_the_router_holds_no_lock() {
+    let clock = Arc::new(AtomicU64::new(0));
+    let (router, sent) = router(&clock);
+    let inside = router.clone();
+    let on = router.register_tester("shop", tester(move |_| json!({"ok": true, "n": inside.dropped()})));
+    let (done, wait) = std::sync::mpsc::channel();
+    let asked = router.clone();
+    std::thread::spawn(move || {
+        asked.on_line(&message(1, "try", "shop"));
+        let _ = done.send(());
+    });
+    if wait.recv_timeout(std::time::Duration::from_secs(30)).is_err() {
+        // Its drop would wait for the lock that is held.
+        std::mem::forget(on);
+        panic!("the tester was not answered");
+    }
+    assert_eq!(
+        answered(&sent),
+        [json!({"tested": {"id": 1, "answer": {"ok": true, "n": 0}}})]
+    );
+}

@@ -48,6 +48,15 @@ fn gone_text(route: &Object, name: &str, masters: &Routes) -> String {
     }
 }
 
+// The reason of a trial whose shared connection does not answer: the text of its cluster, else of its port forward or
+// of its first server, which is never named.
+fn unanswered(forward: Option<&str>, host: &str, name: &str, masters: &Routes) -> String {
+    masters.gone_text(host, name).unwrap_or_else(|| match forward {
+        Some(forward) => format!("the route of portforward {forward} does not answer"),
+        None => NOT_ANSWERING.to_owned(),
+    })
+}
+
 // What the trial sees of its streams and runs: the errors of those that could not be made, and why each of the others
 // ended.
 #[derive(Default)]
@@ -127,6 +136,22 @@ pub(crate) struct TunnelState {
 }
 
 impl TunnelState {
+    /// The state of a tunnel through `host`, with nothing open.
+    #[cfg(test)]
+    pub(crate) fn through(host: &str, masters: &Arc<Routes>) -> Arc<TunnelState> {
+        let mut route = Object::new();
+        route.insert("host".into(), host.into());
+        Arc::new(TunnelState {
+            route,
+            masters: Arc::downgrade(masters),
+            down: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            listener: Mutex::default(),
+            streams: Arc::default(),
+            runs: Arc::default(),
+        })
+    }
+
     fn host(&self) -> &str {
         self.route.get("host").and_then(Value::as_str).unwrap_or_default()
     }
@@ -511,10 +536,7 @@ pub(crate) async fn open_tunnel(
     let host = way.host.as_str();
     if reason.is_none() && !*stop.borrow() && !masters.answers(host).await {
         let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
-        reason = Some(masters.gone_text(host, name).unwrap_or_else(|| match &way.forward {
-            Some(forward) => format!("the route of portforward {forward} does not answer"),
-            None => NOT_ANSWERING.to_owned(),
-        }));
+        reason = Some(unanswered(way.forward.as_deref(), host, name, &masters));
     }
     guard.close(EXIT_WAIT).await;
     // A stop during the wait for the reason: nothing more is said.
@@ -626,7 +648,111 @@ fn one_line(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::one_line;
+    use super::*;
+    use ksp_base::checks::CLUSTER_HOST;
+    use ksp_kube::routes::{Cluster, ClusterOf};
+
+    // Routes that open nothing, and whose clusters have no kubernetes target of the start.
+    fn routes(own: bool) -> Routes {
+        let cluster: ClusterOf = Arc::new(move |_, _| Cluster {
+            target: Object::new(),
+            open: false,
+            own,
+            problem: None,
+        });
+        crate::routes::route_masters(crate::routes::RoutesSetup {
+            env: Env::new(),
+            session_dir: String::new(),
+            logins: None,
+            routes: Vec::new(),
+            cluster,
+            stop: None,
+            own_tunnel: false,
+            start_ms: None,
+        })
+    }
+
+    fn route(host: &str, forward: Option<&str>) -> Object {
+        let mut route = Object::new();
+        route.insert("host".into(), host.into());
+        if let Some(forward) = forward {
+            route.insert("forward".into(), forward.into());
+        }
+        route
+    }
+
+    fn state() -> TunnelState {
+        TunnelState {
+            route: route("bastion1", None),
+            masters: Weak::new(),
+            down: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            listener: Mutex::default(),
+            streams: Arc::default(),
+            runs: Arc::default(),
+        }
+    }
+
+    #[test]
+    fn a_check_that_ends_after_the_close_leaves_the_tunnel_down() {
+        let state = state();
+        assert!(!state.marked(true));
+        assert!(state.marked(false));
+        assert!(!state.marked(true));
+        state.shut();
+        assert!(state.marked(true));
+        assert!(state.down());
+    }
+
+    #[tokio::test]
+    async fn a_tunnel_that_is_down_is_not_held() {
+        let state = state();
+        let none: Connect = Box::new(|| Err("nothing connects".to_owned()));
+        let watch = Arc::new(Watch::default());
+        let listener = Listener::open(connector_of(none, watch, Arc::default())).await;
+        *lock(&state.listener) = Some(Arc::new(listener.expect("a port")));
+        assert!(state.hold().is_some());
+        state.marked(false);
+        assert!(state.hold().is_none());
+        state.marked(true);
+        assert!(state.hold().is_some());
+    }
+
+    #[test]
+    fn a_route_that_does_not_answer_is_named_by_what_it_is() {
+        let cluster = format!("{CLUSTER_HOST}prod");
+        let tail = "if it stays down, run ksproxy reconnect db1 or ksproxy start again";
+        let masters = routes(false);
+        assert_eq!(
+            gone_text(&route("bastion1", None), "db1", &masters),
+            format!("the shared connection of its tunnel does not answer: {tail}")
+        );
+        assert_eq!(
+            gone_text(&route("bastion1", Some("db-port")), "db1", &masters),
+            format!("the route of portforward db-port does not answer: {tail}")
+        );
+        assert_eq!(
+            gone_text(&route(&cluster, None), "db1", &masters),
+            "its cluster prod is down: run ksproxy reconnect prod"
+        );
+        assert_eq!(
+            gone_text(&route(&cluster, None), "db1", &routes(true)),
+            format!("its cluster does not answer: {tail}")
+        );
+        // The reason of a trial, which has no way out of its own.
+        assert_eq!(
+            unanswered(None, "bastion1", "db1", &masters),
+            "the shared connection of its tunnel does not answer"
+        );
+        assert_eq!(
+            unanswered(Some("db-port"), "bastion1", "db1", &masters),
+            "the route of portforward db-port does not answer"
+        );
+        assert_eq!(
+            unanswered(Some("db-port"), &cluster, "db1", &masters),
+            "its cluster prod is down: run ksproxy reconnect prod"
+        );
+    }
 
     #[test]
     fn a_reason_is_put_on_one_line() {

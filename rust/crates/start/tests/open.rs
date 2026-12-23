@@ -835,3 +835,113 @@ fn prepare_targets_gives_what_each_kind_prepared_or_the_first_error() {
         Err("the socket path of bad is too long".to_owned())
     );
 }
+
+// The error of the route of a port forward is said without any word of it that could name a place.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_error_of_the_first_server_of_a_port_forward_names_no_place() {
+    for (route, hidden) in [
+        (direct(), false),
+        (
+            object(json!({ "host": "bastion1", "jumps": [], "forward": "db-port" })),
+            true,
+        ),
+    ] {
+        let world = World::new().await;
+        // An ssh that is not there: the error names its path.
+        let gone = world.folder.at("gone/ssh");
+        let mut env = world.env.clone();
+        env.insert("KSPROXY_SSH".into(), gone.clone());
+        let world = runs_world_with(world, env);
+        let (kind, _) = Tunnelled::of(TunnelWay::Streams);
+        let (message, _) = skipped(Run::new().open(&world, &kind, &target(), Some(route)).await);
+        assert_eq!(!message.contains(&gone), hidden, "{message}");
+        world.done().await;
+    }
+}
+
+// The stop of a call ends its run and the ssh of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stop_of_a_call_ends_its_run() {
+    let world = runs_world(&[]).await;
+    let waits = world.folder.at("waits");
+    let mut env = world.env.clone();
+    let usual = env["KSPROXY_FAKE_STREAM"].clone();
+    env.insert(
+        "KSPROXY_FAKE_STREAM".into(),
+        format!("[ -e '{waits}' ] && exec sleep 600; {usual}"),
+    );
+    let world = runs_world_with(world, env);
+    let (kind, _) = Tunnelled::of(TunnelWay::Runs);
+    let open = opened(Run::new().open(&world, &kind, &target(), Some(direct())).await);
+    let tunnel = open.opened().tunnel.clone().expect("the tunnel");
+    std::fs::write(&waits, "").expect("the switch");
+    let (stop, stopped) = watch::channel(false);
+    let before = world.folder.pids().len();
+    let going = tokio::spawn(async move {
+        let words = tunnelled::RUN_WORDS.map(str::to_owned);
+        tunnel.run(&words, b"x", Duration::from_secs(600), 65536, stopped).await
+    });
+    let started = std::time::Instant::now();
+    while world.folder.pids().len() == before {
+        assert!(started.elapsed() < Duration::from_secs(60), "the run starts");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    stop.send_replace(true);
+    let ran = tokio::time::timeout(Duration::from_secs(60), going).await;
+    ran.expect("the run ends").expect("its task").ok();
+    open.close(&world.env).await;
+    world.done().await;
+}
+
+// The one check after a failed trial only asks: the next target goes through the same connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_check_after_a_failed_trial_leaves_the_shared_connection_as_it_is() {
+    let world = World::new().await;
+    let once = world.folder.at("checkonce");
+    let mut env = world.env.clone();
+    env.insert("KSPROXY_FAKE_CHECKONCE".into(), once.clone());
+    let world = runs_world_with(world, env);
+    let (kind, steer) = Tunnelled::of(TunnelWay::Streams);
+    *lock(&steer.doctor_answer) = Some((false, "no".to_owned(), None));
+    *lock(&steer.in_doctor) = Some(Arc::new(move || std::fs::write(&once, "").expect("the switch")));
+    let (message, _) = skipped(Run::new().open(&world, &kind, &target(), Some(direct())).await);
+    assert_eq!(
+        message,
+        "the route failed: the shared connection of its tunnel does not answer"
+    );
+    *lock(&steer.doctor_answer) = None;
+    *lock(&steer.in_doctor) = None;
+    let open = opened(Run::new().open(&world, &kind, &target(), Some(direct())).await);
+    open.close(&world.env).await;
+    world.done().await;
+}
+
+// The reason of a stream that does not end is waited for: a stop in that wait says nothing more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_while_a_failed_trial_waits_for_its_reason_gives_late() {
+    let world = World::new().await;
+    let mut env = world.env.clone();
+    // An ssh whose end takes long to be known: its error output stays open for a while.
+    env.insert("KSPROXY_FAKE_STREAM".into(), "sleep 5 & wait".into());
+    let world = runs_world_with(world, env);
+    let (kind, steer) = Tunnelled::of(TunnelWay::Streams);
+    // A connection that the trial leaves open: its ssh does not end, so its reason is waited for.
+    *lock(&steer.keeps) = Some(Vec::new());
+    *lock(&steer.doctor_answer) = Some((false, "no".to_owned(), None));
+    let run = Run::new();
+    let stop = run.stop.clone();
+    // After the trial, which fails at once, and before the end of the wait, which takes 3 seconds.
+    let later = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        stop.send_replace(true);
+    });
+    let result = run.open(&world, &kind, &target(), Some(direct())).await;
+    assert_eq!(
+        run.lines(),
+        ["target_opening echo, through bastion1"],
+        "nothing more is said"
+    );
+    assert!(matches!(result, OpenResult::Late));
+    later.await.expect("sent");
+    world.done().await;
+}

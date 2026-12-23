@@ -345,3 +345,140 @@ async fn a_session_folder_that_is_a_file_is_reported_at_the_file_that_cannot_be_
     let file = world.state("session/session.json");
     assert_eq!(code, Err(format!("ENOTDIR: not a directory, lstat '{file}'")));
 }
+
+// The summary of the table is written when the session is ready, before what comes after it. On one thread, where no
+// other task runs in between.
+#[tokio::test(flavor = "current_thread")]
+async fn the_summary_comes_before_the_line_of_a_control_socket_that_cannot_open() {
+    let world = World::new(&two_servers());
+    let running = run(&world.env, all(), |host| {
+        host.hooks.control = Some(Err("no socket".to_owned()));
+    });
+    running.ready().await;
+    let (code, _, err) = running.stop().await;
+    assert_eq!(code, Ok(0), "{err}");
+    let summary = err.find("2 targets: 2 up").expect("the summary");
+    let off = err.find("reconnect is off").expect("the line");
+    assert!(summary < off, "{err}");
+}
+
+// A call that waits for its review ends with the review service: the end does not wait for it before that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_that_is_waited_for_does_not_hold_up_the_end() {
+    let mut best = std::time::Duration::MAX;
+    // The best of three, so that a busy machine does not fail it.
+    for _ in 0..3 {
+        // A reviewer that never answers.
+        let silent = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+        let port = silent.local_addr().expect("a port").port();
+        let world = World::new(&json!({
+            "reviewers": { "r1": { "baseUrl": format!("http://127.0.0.1:{port}/v1"), "model": "made-up",
+                "timeoutSeconds": 30 } },
+            "targets": { "command": [{ "name": "tool", "program": "/bin/echo", "allow": ["hello"],
+                "review": { "reviewer": "r1", "policy": "read only" } }] },
+        }));
+        let running = run(&world.env, all(), |_| {});
+        running.ready().await;
+        let socket = ksp_base::paths::call_socket_path(&world.env).expect("a socket");
+        let call = tokio::spawn(async move {
+            let request = json!({ "kind": "command", "name": "tool", "input": "goodbye", "timeoutSeconds": 30 });
+            let wait = std::time::Duration::from_secs(60);
+            ksp_wire::broker::ask_call(&socket, &request, wait, Default::default()).await
+        });
+        // The reviewer is asked: the call waits.
+        let asked = tokio::task::spawn_blocking(move || silent.accept().map(|got| (got, silent)));
+        let _held = asked.await.expect("a task").expect("the request of the review");
+        let began = std::time::Instant::now();
+        let (code, _, err) = running.stop().await;
+        best = best.min(began.elapsed());
+        assert_eq!(code, Ok(0), "{err}");
+        call.await.expect("answered");
+    }
+    assert!(best < std::time::Duration::from_millis(900), "{best:?}");
+}
+
+/// A terminal at whose question the owner types Ctrl-C, which only sends the signal, as the terminal that the
+/// projects of `start_many` share does.
+struct Interrupted {
+    signals: ksp_start::signals::ProcessSignals,
+    asked: std::sync::atomic::AtomicBool,
+}
+
+impl Interrupted {
+    fn typed(&self) -> ksp_base::traits::Typed {
+        self.asked.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.signals.send(ksp_start::signals::Signal::Interrupt);
+        ksp_base::traits::Typed::Cancelled
+    }
+}
+
+struct Asking<'a>(&'a Interrupted);
+
+impl ksp_base::traits::Turn for Asking<'_> {
+    fn ask<'a>(&'a mut self, _: &'a str, _: Option<ksp_base::traits::Stop>) -> Boxed<'a, ksp_base::traits::Typed> {
+        let typed = self.0.typed();
+        Box::pin(async move { typed })
+    }
+    fn note(&mut self, _: &str) {}
+    fn ended(&self) -> bool {
+        false
+    }
+}
+
+impl ksp_base::opening_line::Exclusive for Interrupted {
+    fn run<'a>(&'a self, work: Box<dyn FnOnce(bool) + Send + 'a>) -> Boxed<'a, ()> {
+        Box::pin(async move { work(false) })
+    }
+}
+
+impl ksp_base::traits::OwnerTerminal for Interrupted {
+    fn can_ask(&self) -> bool {
+        true
+    }
+    fn exclusive(&self, _: bool) -> Boxed<'_, Box<dyn ksp_base::traits::Turn + '_>> {
+        Box::pin(async move { Box::new(Asking(self)) as Box<dyn ksp_base::traits::Turn + '_> })
+    }
+    fn note(&self, _: &str) {}
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        _: Option<ksp_base::traits::Stop>,
+        _: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()> {
+        work
+    }
+    fn stop(&self) {}
+    fn stopped(&self) -> bool {
+        false
+    }
+}
+
+// The stop counts for the open that asked, before the task that hears the signals has run.
+#[tokio::test(flavor = "current_thread")]
+async fn a_ctrl_c_at_a_question_of_an_open_leaves_no_line_of_that_target() {
+    let world = World::new(&json!({ "targets": { "ssh": [
+        { "name": "web1", "host": "web1.example.com", "allow": ["uptime"], "passwordEnv": "SB" }
+    ] } }));
+    let terminal: Arc<std::sync::OnceLock<Arc<Interrupted>>> = Arc::default();
+    let kept = terminal.clone();
+    let running = run(&world.env, all(), |host| {
+        let own = Arc::new(Interrupted {
+            signals: host.signals.clone(),
+            asked: Default::default(),
+        });
+        let _ = kept.set(own.clone());
+        host.terminal = Some(own);
+    });
+    let (code, _, err) = running.ended().await;
+    assert!(
+        terminal
+            .get()
+            .is_some_and(|t| t.asked.load(std::sync::atomic::Ordering::SeqCst)),
+        "{err}"
+    );
+    assert_eq!(code, Ok(0), "{err}");
+    assert!(!err.contains("SKIPPED") && !err.contains("is not set"), "{err}");
+    let log = events(&world.log());
+    assert!(!log.iter().any(|line| line.starts_with("target_skipped")), "{log:?}");
+    assert!(err.contains("Ctrl-C"), "{err}");
+}

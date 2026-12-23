@@ -7,12 +7,13 @@ use std::sync::Arc;
 
 use fake::Folder;
 use ksp_base::stand_ins::StandInTerminal;
-use ksp_base::traits::{Askpass, OwnerTerminal};
+use ksp_base::traits::{AskLogin, Askpass, OwnerTerminal, Typed};
 use ksp_base::{Env, Object, paths};
 use ksp_start::askpass::{AskpassWanted, open_askpass};
 use ksp_start::routes::RouteList;
 use ksp_start::targets::Selection;
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn object(value: Value) -> Object {
     value.as_object().cloned().unwrap_or_default()
@@ -238,4 +239,54 @@ async fn a_helper_that_cannot_start_is_an_error_and_a_dropped_one_leaves_nothing
     let helper = open(&folder, &env, &wanted).await.expect("a helper");
     drop(helper);
     assert!(!std::path::Path::new(&folder.at("session/ssh-askpass")).exists());
+}
+
+// One question of the ssh of a login to the socket of its helper, and what comes back.
+async fn ask(login: &dyn AskLogin, question: &str) -> String {
+    let env = login.env();
+    let message = json!({ "token": env["KSPROXY_ASK_TOKEN"], "pid": 10, "prompt": question });
+    let mut stream = tokio::net::UnixStream::connect(&env["KSPROXY_ASK_SOCKET"])
+        .await
+        .expect("the socket");
+    let line = format!("{}\n", ksp_base::js::stringify(&message));
+    stream.write_all(line.as_bytes()).await.ok();
+    let mut got = String::new();
+    let read = stream.read_to_string(&mut got);
+    tokio::time::timeout(std::time::Duration::from_secs(60), read)
+        .await
+        .expect("an answer")
+        .ok();
+    got
+}
+
+// At a reconnect the owner cannot be asked: another question of ssh gets no answer and reaches no terminal.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_reaches_the_terminal_only_at_a_login_that_may_ask() {
+    const HOST_KEY: &str = "Are you sure you want to continue connecting (yes/no/[fingerprint])? ";
+    let folder = Folder::new();
+    let env = env_with_version(&folder, "OpenSSH_9.6p1");
+    let wanted = run(ssh_selection(json!({ "passwordEnv": "WEB1" })));
+    for may_ask in [false, true] {
+        let terminal = Arc::new(StandInTerminal::new([Typed::Text("yes".into())]));
+        let helper = open_askpass(AskpassWanted {
+            env: &env,
+            session_dir: &folder.at("session"),
+            terminal: terminal.clone(),
+            selection: &wanted.selection,
+            routes: &wanted.routes,
+            clusters: &wanted.clusters,
+        })
+        .await
+        .expect("opens")
+        .expect("a helper");
+        let login = helper
+            .askpass()
+            .login("web1", "WEB1_PASSWORD", "made-up-value", may_ask)
+            .expect("a login");
+        login.started(10);
+        let got = ask(&*login, HOST_KEY).await;
+        assert_eq!(got.contains("yes"), may_ask, "{got}");
+        assert_eq!(!terminal.said().is_empty(), may_ask, "{:?}", terminal.said());
+        helper.close().await;
+    }
 }

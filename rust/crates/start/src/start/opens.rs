@@ -47,6 +47,7 @@ use crate::screen_host::Connect;
 use crate::table::StartTable;
 use crate::targets::{Selection, choose_targets, chosen_names, picker, without_variables};
 
+const KIND_FAILED: &str = "an error stopped the open of this kind";
 const CONTROL_OFF: &str = "reconnect is off: the control socket could not be opened";
 const CALLS_OFF_TEXT: &str = super::CALLS_OFF;
 
@@ -220,6 +221,33 @@ impl Run {
         }
     }
 
+    // The slot at `at` and each later one of its kind are said to be skipped by the error of its open; one that is
+    // open keeps its row.
+    fn skip_kind(&self, at: usize, kind: &Arc<dyn Kind>) {
+        let names: Vec<String> = lock(&self.slots)
+            .iter()
+            .enumerate()
+            .skip(at)
+            .filter(|(i, slot)| slot.kind.names().key == kind.names().key && (*i != at || slot.opened.is_none()))
+            .map(|(_, slot)| slot.name().to_owned())
+            .collect();
+        for name in names {
+            self.out
+                .lifecycle(entry("target_skipped", kind.names().label, &name, KIND_FAILED));
+        }
+    }
+
+    // The run ended by an error of its own: it is the reason, also after a stop, while CLOSING is not said yet.
+    pub(super) async fn ended_by_error(self: &Arc<Self>, error: &str) -> i32 {
+        if !self.closing_shown.load(Ordering::SeqCst) {
+            *lock(&self.reason) = Some(format!("error: {error}"));
+        }
+        self.announce_closing();
+        self.cleanup().await;
+        self.announce_closed();
+        1
+    }
+
     // The run ended by its own stop: the lines of the end, the clean-up, and the exit code.
     async fn ended_by_stop(self: &Arc<Self>) -> i32 {
         self.announce_closing();
@@ -227,6 +255,15 @@ impl Run {
         self.announce_closed();
         0
     }
+}
+
+// What a lookup gave, once a stop that ended its question counts: the terminal of the projects of start_many only
+// sends the signal, and the open that asked looks at the stop right after.
+fn heard<T>(run: &Weak<Run>, got: T) -> T {
+    if let Some(run) = run.upgrade() {
+        run.is_stopping();
+    }
+    got
 }
 
 /// The browser opener of a login: it gets no credential variable.
@@ -541,10 +578,11 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
     // The saved passwords of the connections that start opens without a target of their own.
     let logins = Logins {
         lookup: Some({
-            let sources = sources.clone();
+            let (sources, run) = (sources.clone(), Arc::downgrade(run));
             Arc::new(move |name: &str, label: &str| {
-                let (sources, name, label) = (sources.clone(), name.to_owned(), label.to_owned());
-                Box::pin(async move { sources.lookup(&name, &label).await }) as Boxed<'static, _>
+                let (sources, run) = (sources.clone(), run.clone());
+                let (name, label) = (name.to_owned(), label.to_owned());
+                Box::pin(async move { heard(&run, sources.lookup(&name, &label).await) }) as Boxed<'static, _>
             })
         }),
         remember: Some(sources.clone()),
@@ -622,13 +660,7 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
 
     match opened(run, &mut begin, held, forward_ports, &audit_file).await {
         Ok(code) => Ok(code),
-        Err(error) => {
-            lock(&run.reason).get_or_insert_with(|| format!("error: {error}"));
-            run.announce_closing();
-            run.cleanup().await;
-            run.announce_closed();
-            Ok(1)
-        }
+        Err(error) => Ok(run.ended_by_error(&error).await),
     }
 }
 
@@ -864,10 +896,11 @@ async fn opened(
         }
         let name = name_of(&target).to_owned();
         let lookup: crate::open::Lookup = {
-            let (sources, about) = (sources.clone(), name.clone());
+            let (sources, about, run) = (sources.clone(), name.clone(), Arc::downgrade(run));
             Arc::new(move |wanted: &str| {
-                let (sources, wanted, about) = (sources.clone(), wanted.to_owned(), about.clone());
-                Box::pin(async move { sources.lookup(&wanted, &about).await }) as Boxed<'static, _>
+                let (sources, run) = (sources.clone(), run.clone());
+                let (wanted, about) = (wanted.to_owned(), about.clone());
+                Box::pin(async move { heard(&run, sources.lookup(&wanted, &about).await) }) as Boxed<'static, _>
             })
         };
         let login = run.login_ctx(
@@ -881,7 +914,17 @@ async fn opened(
             reconnect: false,
             ports: None,
         };
-        match run.open_slot(at, with).await {
+        // A kind whose open panics: a SKIPPED row with a fixed text for this target and each later one of its kind, so
+        // that each has its row and is counted; the error itself ends the run, and only CLOSING says it.
+        let result = super::state::caught(Box::pin(run.open_slot(at, with))).await;
+        let result = match result {
+            Ok(result) => result,
+            Err(panic) => {
+                run.skip_kind(at, &kind);
+                return Err(panic);
+            }
+        };
+        match result {
             OpenResult::Late => break,
             OpenResult::Skipped { .. } => {}
             OpenResult::Open(open) => {
@@ -921,7 +964,7 @@ async fn opened(
         run.out.say("nothing could be opened");
         return Ok(1);
     }
-    reviews_and_session(run, begin, &held, &open, forward_ports, audit_file).await
+    reviews_and_session(run, begin, held, &open, forward_ports, audit_file).await
 }
 
 /// What the server of a target with `uriEnv` is, only in memory.
@@ -961,7 +1004,7 @@ pub(super) fn review_text(target: &Object) -> (String, String) {
 async fn reviews_and_session(
     run: &Arc<Run>,
     begin: &mut Begin,
-    held: &Env,
+    held: Env,
     open: &[usize],
     forward_ports: Vec<i64>,
     audit_file: &str,
@@ -1032,12 +1075,9 @@ async fn reviews_and_session(
     // The page hears the sources of the secrets before they are cleared, and the names of the store once, after the
     // last project: null while the store is locked, never a question.
     if run.page.get().is_some() {
-        {
-            let slots = lock(&run.slots);
-            let mut names = lock(&run.user_names);
-            for slot in slots.iter() {
-                names.extend(slot.kind.secrets(&slot.target).users);
-            }
+        for (kind, target) in &facts.selection.targets {
+            let users = kind.secrets(target).users;
+            lock(&run.user_names).extend(users);
         }
         let names: Vec<String> = lock(&run.user_names).iter().cloned().collect();
         run.tell_secrets(sources.origins(&names));
@@ -1060,9 +1100,12 @@ async fn reviews_and_session(
             let tunnel = cluster.get("tunnel").and_then(Value::as_object);
             tunnel.cloned().unwrap_or_default()
         }));
-        let kept = kept_values(&lock(&run.slots), held, &connections);
+        let kept = kept_values(&facts.selection.targets, &held, &connections);
         *lock(&run.kept) = kept;
     }
+    // The values of the variables are held no longer: a reconnect has what was kept of them.
+    drop(held);
+    sources.forget_held();
     sources.clear();
     if run.is_stopping() {
         return Ok(run.ended_by_stop().await);
@@ -1103,14 +1146,17 @@ async fn reviews_and_session(
         let text = format!("reviewer {}, accepts {}", one.reviewer, one.accept);
         run.out.lifecycle(entry("target_review", one.label, &one.name, &text));
     }
-    {
-        let mut slots = lock(&run.slots);
-        for at in open {
-            let Some(slot) = slots.get_mut(*at) else {
-                continue;
-            };
-            let is_reviewed = reviewed.iter().any(|one| one.key == slot.key);
-            slot.record = super::record_of(facts, slot, is_reviewed);
+    for at in open {
+        let found = lock(&run.slots)
+            .get(*at)
+            .map(|slot| (slot.key.clone(), super::Recorded::of(slot)));
+        let Some((key, Some(of))) = found else {
+            continue;
+        };
+        let is_reviewed = reviewed.iter().any(|one| one.key == key);
+        let record = super::record_of(facts, &of, is_reviewed);
+        if let Some(slot) = lock(&run.slots).get_mut(*at) {
+            slot.record = Some(record);
         }
     }
     session_part(run, begin, open, forward_ports, audit_file).await
@@ -1268,7 +1314,17 @@ async fn session_part(
     run.out.done_with_table();
     // The summary of the table comes before the last lines. Only these lines wait: the session works meanwhile.
     let (release, released) = watch::channel(None::<(Object, Vec<Object>)>);
+    // The wait for the table begins here, not when the task does: the table writes its summary at that call, before
+    // any line that follows.
+    let holder = run.clone();
+    let mut finished: Boxed<'static, ()> = Box::pin(async move { holder.finish_table().await });
+    let waits = {
+        let mut at_once = std::task::Context::from_waker(std::task::Waker::noop());
+        finished.as_mut().poll(&mut at_once).is_pending()
+    };
+    let finished = waits.then_some(finished);
     let last_lines = tokio::spawn(last_lines(
+        finished,
         Arc::downgrade(run),
         run.stopped(),
         released,
@@ -1294,25 +1350,24 @@ async fn session_part(
     };
     *lock(&run.follower) = Some(Arc::new(follower));
     run.start_health(health_every(&facts.env), facts.env.clone());
-    run.session_live.store(true, Ordering::SeqCst);
+    // The session is live and the refusals kept from the open are taken in one step: a later one shows its own line.
+    let kept: Vec<(&'static str, String, String)> = {
+        let slots = lock(&run.slots);
+        run.session_live.store(true, Ordering::SeqCst);
+        open.iter()
+            .filter_map(|at| slots.get(*at)?.refusal.as_ref())
+            .filter_map(|r| Some((r.label, r.name.clone(), r.reason()?)))
+            .collect()
+    };
     // A record made down after the first write is written now.
     if run.stale.load(Ordering::SeqCst) {
         run.write_session_files(&[])?;
     }
-    // The refusals kept from the open, written to the log now; their DOWN lines are shown after the last lines.
-    let kept_downs: Vec<Object> = {
-        let refused: Vec<(&'static str, String, String)> = {
-            let slots = lock(&run.slots);
-            open.iter()
-                .filter_map(|at| slots.get(*at)?.refusal.as_ref())
-                .filter_map(|r| Some((r.label, r.name.clone(), r.reason()?)))
-                .collect()
-        };
-        refused
-            .into_iter()
-            .map(|(label, name, reason)| run.out.record(down_entry(label, &name, &reason)))
-            .collect()
-    };
+    // Written to the log now; their DOWN lines are shown after the last lines.
+    let kept_downs: Vec<Object> = kept
+        .into_iter()
+        .map(|(label, name, reason)| run.out.record(down_entry(label, &name, &reason)))
+        .collect();
     release.send_replace(Some((ready, kept_downs)));
 
     // The control socket of the owner's reconnect requests, once the session is ready, and the screen.
@@ -1331,11 +1386,28 @@ async fn session_part(
         ready();
     }
     let mut stopped = run.stopped();
-    stopped.wait_for(|stopped| *stopped).await.ok();
-    Ok(run.ended_by_stop().await)
+    let failed = async {
+        match &run.screen {
+            // A project of start_many: that one watches the screen it opened.
+            Some(screen) if begin.every_ready.is_none() => screen.failed().await,
+            _ => std::future::pending().await,
+        }
+    };
+    let stop = async {
+        stopped.wait_for(|stopped| *stopped).await.ok();
+    };
+    let words = tokio::select! {
+        () = stop => None,
+        words = failed => Some(words),
+    };
+    Ok(match words {
+        None => run.ended_by_stop().await,
+        Some(words) => run.ended_by_error(&words).await,
+    })
 }
 
 async fn last_lines(
+    finished: Option<Boxed<'static, ()>>,
     run: Weak<Run>,
     mut stopped: Stop,
     mut released: watch::Receiver<Option<(Object, Vec<Object>)>>,
@@ -1343,14 +1415,13 @@ async fn last_lines(
     project: Option<String>,
     several: bool,
 ) {
-    let Some(holder) = run.upgrade() else {
-        return;
-    };
-    tokio::select! {
-        () = holder.finish_table() => {}
-        _ = stopped.wait_for(|stopped| *stopped) => {}
+    if let Some(finished) = finished {
+        // It holds the run, and goes with this block.
+        tokio::select! {
+            () = finished => {}
+            _ = stopped.wait_for(|stopped| *stopped) => {}
+        }
     }
-    drop(holder);
     let Ok(said) = released.wait_for(Option::is_some).await.map(|said| said.clone()) else {
         return;
     };

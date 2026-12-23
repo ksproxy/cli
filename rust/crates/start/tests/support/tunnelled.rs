@@ -11,8 +11,8 @@ use ksp_base::checks::Checked;
 use ksp_base::stand_ins::EchoKind;
 use ksp_base::traits::PlaceFile;
 use ksp_base::traits::{
-    Boxed, CheckCtx, Checkup, CloseLimit, Decided, Kind, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Secrets, Tool,
-    Tunnel, TunnelWay, ValidateCtx,
+    Boxed, CheckCtx, Checkup, CloseLimit, Decided, Duplex, Kind, Names, OpenCtx, OpenFailed, Opened, RecordCtx,
+    Secrets, Tool, Tunnel, TunnelWay, ValidateCtx,
 };
 use ksp_base::{Env, Object, js};
 use serde_json::Value;
@@ -55,6 +55,8 @@ pub struct Steer {
     pub places: Mutex<Option<String>>,
     /// `open` waits this long, and says `open began` first.
     pub open_waits: Mutex<Duration>,
+    /// The doctor hook makes a connection that stays open after it, and keeps it here.
+    pub keeps: Mutex<Option<Vec<Box<dyn Duplex>>>>,
     /// Run inside `open`, before it answers.
     pub in_open: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
@@ -81,6 +83,7 @@ impl Default for Steer {
             places: Mutex::default(),
             open_waits: Mutex::default(),
             in_open: Mutex::default(),
+            keeps: Mutex::default(),
         }
     }
 }
@@ -295,6 +298,13 @@ impl Kind for Tunnelled {
             }
             let wait = *lock(&self.steer.doctor_waits);
             tokio::time::sleep(wait).await;
+            if lock(&self.steer.keeps).is_some()
+                && let Some(tunnel) = ctx.opened.tunnel.clone()
+                && let Ok(stream) = tunnel.connect().await
+                && let Some(kept) = lock(&self.steer.keeps).as_mut()
+            {
+                kept.push(stream);
+            }
             if let Some((ok, detail, way_out)) = lock(&self.steer.doctor_answer).clone() {
                 return Checkup { ok, detail, way_out };
             }
