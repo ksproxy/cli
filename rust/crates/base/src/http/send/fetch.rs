@@ -139,14 +139,15 @@ fn headers_of(address: &Address, method: &str, given: &[(String, String)], body:
         }
         match name.as_str() {
             "transfer-encoding" | "keep-alive" | "upgrade" | "expect" => return None,
+            // A list of words: "close" among them closes, and what is no word is refused.
             "connection" => {
-                let wanted = value.to_ascii_lowercase();
-                if wanted != "close" && wanted != "keep-alive" {
-                    return None;
-                }
-                // A HEAD closes its connection whatever the caller asks.
-                if method != "HEAD" {
-                    connection = wanted;
+                for word in value.split(',').map(js::trim) {
+                    if HeaderName::from_bytes(word.as_bytes()).is_err() {
+                        return None;
+                    }
+                    if word.eq_ignore_ascii_case("close") {
+                        "close".clone_into(&mut connection);
+                    }
                 }
                 continue;
             }
@@ -210,7 +211,7 @@ async fn tunnel(mut stream: Box<dyn Duplex>, address: &Address, proxy: &Proxy) -
     let login = proxy.authorization.as_ref();
     let login = login.map_or_else(String::new, |value| format!("proxy-authorization: {value}\r\n"));
     let ask = format!(
-        "CONNECT {}:{} HTTP/1.1\r\nhost: {}\r\nconnection: close\r\n{login}\r\n",
+        "CONNECT {}:{} HTTP/1.1\r\nhost: {}\r\nconnection: close\r\n{login}proxy-connection: keep-alive\r\n\r\n",
         address.hostname,
         address.number(),
         address.authority(),
@@ -345,7 +346,14 @@ pub(super) async fn fetch_through(request: FetchRequest<'_>, proxies: &Proxies) 
     let body = request.body.unwrap_or_default().to_vec();
     let mut message = hyper::Request::new(Full::new(Cursor::new(body)));
     *message.method_mut() = hyper::Method::from_bytes(method.as_bytes()).map_err(|_| REFUSED)?;
-    *message.uri_mut() = address.target.parse().map_err(|_| REFUSED)?;
+    // `fetch` keeps a "?" with nothing behind it, which `http` of Node drops.
+    let bare = address.href.split('#').next().is_some_and(|href| href.ends_with('?'));
+    let target = if bare {
+        format!("{}?", address.target)
+    } else {
+        address.target.clone()
+    };
+    *message.uri_mut() = target.parse().map_err(|_| REFUSED)?;
     *message.headers_mut() = headers;
     let unasked = Arc::new(Notify::new());
     let seen = unasked.clone();

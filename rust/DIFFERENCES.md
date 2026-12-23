@@ -136,7 +136,9 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 
 ## fetch (the MCP transport, the logins, the reviewer)
 
-Rust follows `fetch` of Node 22 (undici 6), and its reading of NO_PROXY as ksproxy imitates it in `send`; Node 24 and 26 were not tried.
+Rust follows `fetch` of Node 24.24 (undici 7).
+
+- A `socks5://` proxy: Node speaks SOCKS5 with it; Rust does not, and the request fails.
 
 - One connection for each request, closed after it; Node keeps a connection open for the next one. The header says `connection: keep-alive` as Node's does.
 - A proxy address that Node cannot read, or of another scheme than http and https, makes Node fail at its start; in Rust each request that would use it fails.

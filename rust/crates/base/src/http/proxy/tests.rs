@@ -80,6 +80,16 @@ fn a_proxy_is_chosen_and_its_login_hidden_as_node_does() {
             Err(Unusable) => "error".into(),
         };
         let forms = serde_json::Value::from(proxies.login_forms());
+        let bracketed = if host.contains(':') {
+            format!("[{host}]")
+        } else {
+            host.to_owned()
+        };
+        let no_proxy = env.get("no_proxy").or(env.get("NO_PROXY")).map_or("", String::as_str);
+        let port = case[3].as_u64().unwrap() as u16;
+        if fetch_goes_direct(no_proxy, &js::lower(&bracketed), port) != (case[6] == true) {
+            odd.push(format!("{case}: fetch differs"));
+        }
         if got != case[4] || forms != case[5] {
             odd.push(format!("{case} gave {got} {forms}"));
         }

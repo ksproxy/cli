@@ -181,7 +181,11 @@ fn fetch_goes_direct(no_proxy: &str, hostname: &str, port: u16) -> bool {
     entries.map(js::lower).any(|entry| {
         let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
         let (name, wanted) = match entry.rsplit_once(':') {
-            Some((name, number)) if !name.is_empty() && digits(number) => (name, number.parse::<u16>().ok()),
+            Some((name, number)) if !name.is_empty() && digits(number) => {
+                // The port 0 counts as no port.
+                let number = number.parse::<u16>().ok();
+                (name, if number == Some(0) { Some(port) } else { number })
+            }
             _ => (entry.as_str(), Some(port)),
         };
         let name = name
