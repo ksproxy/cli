@@ -750,6 +750,7 @@ name = "ksp-data"
 version = "0.28.0"
 dependencies = [
  "flate2",
+ "ksp-agent",
  "ksp-base",
  "libc",
  "serde_json",
@@ -761,6 +762,7 @@ name = "ksp-http"
 version = "0.28.0"
 dependencies = [
  "flate2",
+ "ksp-agent",
  "ksp-base",
  "libc",
  "rustls",
