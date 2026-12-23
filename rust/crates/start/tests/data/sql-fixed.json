@@ -1,0 +1,1523 @@
+{
+ "PG_FIXED": [
+  [
+   "COPY orders TO '/tmp/x'",
+   "copy with a file or program"
+  ],
+  [
+   "copy orders from '/etc/passwd'",
+   "copy with a file or program"
+  ],
+  [
+   "copy (select 1) to program 'id'",
+   "copy with a file or program"
+  ],
+  [
+   "copy orders to program",
+   "copy with a file or program"
+  ],
+  [
+   "copy t to directory '/x'",
+   "copy with a file or program"
+  ],
+  [
+   "COPY t TO DIRECTORY '/x'",
+   "copy with a file or program"
+  ],
+  [
+   "copy t to\n\t directory '/x'",
+   "copy with a file or program"
+  ],
+  [
+   "copy t to \"directory\" '/x'",
+   "copy with a file or program"
+  ],
+  [
+   "copy t to directory concat('/', 'x')",
+   "copy with a file or program"
+  ],
+  [
+   "copy t where a = 1 to directory '/x'",
+   "copy with a file or program"
+  ],
+  [
+   "copy t partition (p = 1) to directory '/x'",
+   "copy with a file or program"
+  ],
+  [
+   "copy t to directory ?",
+   "copy with a file or program"
+  ],
+  [
+   "copy t from concat('file:///', 'x')",
+   "copy with a file or program"
+  ],
+  [
+   "copy t from ['file:///a', 'file:///b']",
+   "copy with a file or program"
+  ],
+  [
+   "copy t from ?",
+   "copy with a file or program"
+  ],
+  [
+   "copy t (a, b) from ['/x'] with (shared = true)",
+   "copy with a file or program"
+  ],
+  [
+   "copy (select 1) to concat('/', 'x')",
+   "copy with a file or program"
+  ],
+  [
+   "copy t to",
+   "copy with a file or program"
+  ],
+  [
+   "copy t ) ) to directory '/x'",
+   "copy with a file or program"
+  ],
+  [
+   "copy (select * from t where a = (select b from u)) to directory '/x'",
+   "copy with a file or program"
+  ],
+  [
+   "copy t ( to directory '/x'",
+   "copy with a file or program"
+  ],
+  [
+   "copy t from stdin || '/x'",
+   "copy with a file or program"
+  ],
+  [
+   "copy t to stdout || '/x'",
+   "copy with a file or program"
+  ],
+  [
+   "copy 'a1b2' cancel",
+   "copy with a file or program"
+  ],
+  [
+   "copy '55ca24e5ba328050' cancel",
+   "copy with a file or program"
+  ],
+  [
+   "COPY abc CANCEL",
+   "copy with a file or program"
+  ],
+  [
+   "copy t from stdin where a is distinct from b",
+   "copy with a file or program"
+  ],
+  [
+   "kill all",
+   "server command"
+  ],
+  [
+   "KILL ALL",
+   "server command"
+  ],
+  [
+   "kill 'a1b2c3d4-0000-0000-0000-000000000000'",
+   "server command"
+  ],
+  [
+   "cancel query 42",
+   "server command"
+  ],
+  [
+   "backup database",
+   "server command"
+  ],
+  [
+   "backup table t",
+   "server command"
+  ],
+  [
+   "snapshot prepare",
+   "server command"
+  ],
+  [
+   "add user u to g",
+   "server command"
+  ],
+  [
+   "ADD USER u TO g",
+   "server command"
+  ],
+  [
+   "remove user u from g",
+   "server command"
+  ],
+  [
+   "assume service account sa",
+   "server command"
+  ],
+  [
+   "Exit Service Account sa",
+   "server command"
+  ],
+  [
+   "do $$x$$",
+   "dollar quote"
+  ],
+  [
+   "do 'begin null; end'",
+   "server command"
+  ],
+  [
+   "load 'plugin'",
+   "server command"
+  ],
+  [
+   "listen ch",
+   "server command"
+  ],
+  [
+   "notify ch",
+   "server command"
+  ],
+  [
+   "unlisten ch",
+   "server command"
+  ],
+  [
+   "checkpoint",
+   "server command"
+  ],
+  [
+   "import foreign schema s from server x into y",
+   "server command"
+  ],
+  [
+   "create extension x",
+   "server object"
+  ],
+  [
+   "alter extension x",
+   "server object"
+  ],
+  [
+   "drop extension x",
+   "server object"
+  ],
+  [
+   "create language x",
+   "server object"
+  ],
+  [
+   "alter language x",
+   "server object"
+  ],
+  [
+   "drop language x",
+   "server object"
+  ],
+  [
+   "create function x",
+   "server object"
+  ],
+  [
+   "alter function x",
+   "server object"
+  ],
+  [
+   "drop function x",
+   "server object"
+  ],
+  [
+   "create procedure x",
+   "server object"
+  ],
+  [
+   "alter procedure x",
+   "server object"
+  ],
+  [
+   "drop procedure x",
+   "server object"
+  ],
+  [
+   "create routine x",
+   "server object"
+  ],
+  [
+   "alter routine x",
+   "server object"
+  ],
+  [
+   "drop routine x",
+   "server object"
+  ],
+  [
+   "create aggregate x",
+   "server object"
+  ],
+  [
+   "alter aggregate x",
+   "server object"
+  ],
+  [
+   "drop aggregate x",
+   "server object"
+  ],
+  [
+   "create role x",
+   "server object"
+  ],
+  [
+   "alter role x",
+   "server object"
+  ],
+  [
+   "drop role x",
+   "server object"
+  ],
+  [
+   "create user x",
+   "server object"
+  ],
+  [
+   "alter user x",
+   "server object"
+  ],
+  [
+   "drop user x",
+   "server object"
+  ],
+  [
+   "create group x",
+   "server object"
+  ],
+  [
+   "alter group x",
+   "server object"
+  ],
+  [
+   "drop group x",
+   "server object"
+  ],
+  [
+   "create database x",
+   "server object"
+  ],
+  [
+   "alter database x",
+   "server object"
+  ],
+  [
+   "drop database x",
+   "server object"
+  ],
+  [
+   "create tablespace x",
+   "server object"
+  ],
+  [
+   "alter tablespace x",
+   "server object"
+  ],
+  [
+   "drop tablespace x",
+   "server object"
+  ],
+  [
+   "create server x",
+   "server object"
+  ],
+  [
+   "alter server x",
+   "server object"
+  ],
+  [
+   "drop server x",
+   "server object"
+  ],
+  [
+   "create subscription x",
+   "server object"
+  ],
+  [
+   "alter subscription x",
+   "server object"
+  ],
+  [
+   "drop subscription x",
+   "server object"
+  ],
+  [
+   "create publication x",
+   "server object"
+  ],
+  [
+   "alter publication x",
+   "server object"
+  ],
+  [
+   "drop publication x",
+   "server object"
+  ],
+  [
+   "create event x",
+   "server object"
+  ],
+  [
+   "alter event x",
+   "server object"
+  ],
+  [
+   "drop event x",
+   "server object"
+  ],
+  [
+   "create foreign x",
+   "server object"
+  ],
+  [
+   "alter foreign x",
+   "server object"
+  ],
+  [
+   "drop foreign x",
+   "server object"
+  ],
+  [
+   "create operator x",
+   "server object"
+  ],
+  [
+   "alter operator x",
+   "server object"
+  ],
+  [
+   "drop operator x",
+   "server object"
+  ],
+  [
+   "create cast x",
+   "server object"
+  ],
+  [
+   "alter cast x",
+   "server object"
+  ],
+  [
+   "drop cast x",
+   "server object"
+  ],
+  [
+   "create conversion x",
+   "server object"
+  ],
+  [
+   "alter conversion x",
+   "server object"
+  ],
+  [
+   "drop conversion x",
+   "server object"
+  ],
+  [
+   "create transform x",
+   "server object"
+  ],
+  [
+   "alter transform x",
+   "server object"
+  ],
+  [
+   "drop transform x",
+   "server object"
+  ],
+  [
+   "create access x",
+   "server object"
+  ],
+  [
+   "alter access x",
+   "server object"
+  ],
+  [
+   "drop access x",
+   "server object"
+  ],
+  [
+   "create or replace function f() returns int as 'select 1' language sql",
+   "server object"
+  ],
+  [
+   "create trusted procedural language x",
+   "server object"
+  ],
+  [
+   "create event trigger t on ddl_command_start execute function f()",
+   "server object"
+  ],
+  [
+   "alter system set x = 'y'",
+   "server object"
+  ],
+  [
+   "create service account sa",
+   "server object"
+  ],
+  [
+   "alter service account sa create token type rest with ttl '1d'",
+   "server object"
+  ],
+  [
+   "DROP SERVICE ACCOUNT sa",
+   "server object"
+  ],
+  [
+   "set role admin",
+   "role or read-only setting"
+  ],
+  [
+   "SET SESSION AUTHORIZATION admin",
+   "role or read-only setting"
+  ],
+  [
+   "reset role",
+   "role or read-only setting"
+  ],
+  [
+   "set default_transaction_read_only = off",
+   "role or read-only setting"
+  ],
+  [
+   "set session transaction_read_only to off",
+   "role or read-only setting"
+  ],
+  [
+   "set local session_authorization = x",
+   "role or read-only setting"
+  ],
+  [
+   "reset default_transaction_read_only",
+   "role or read-only setting"
+  ],
+  [
+   "set session characteristics as transaction read write",
+   "role or read-only setting"
+  ],
+  [
+   "set transaction read write",
+   "role or read-only setting"
+  ],
+  [
+   "begin",
+   "transaction control"
+  ],
+  [
+   "start transaction",
+   "transaction control"
+  ],
+  [
+   "commit",
+   "transaction control"
+  ],
+  [
+   "end",
+   "transaction control"
+  ],
+  [
+   "rollback",
+   "transaction control"
+  ],
+  [
+   "abort",
+   "transaction control"
+  ],
+  [
+   "savepoint s",
+   "transaction control"
+  ],
+  [
+   "release s",
+   "transaction control"
+  ],
+  [
+   "prepare p as select 1",
+   "transaction control"
+  ],
+  [
+   "execute p",
+   "transaction control"
+  ],
+  [
+   "deallocate p",
+   "transaction control"
+  ],
+  [
+   "declare c cursor for select 1",
+   "transaction control"
+  ],
+  [
+   "fetch c",
+   "transaction control"
+  ],
+  [
+   "move c",
+   "transaction control"
+  ],
+  [
+   "close c",
+   "transaction control"
+  ],
+  [
+   "lock table t",
+   "transaction control"
+  ],
+  [
+   "select pg_read_file('x')",
+   "server function"
+  ],
+  [
+   "select pg_read_binary_file('x')",
+   "server function"
+  ],
+  [
+   "select pg_ls_dir('x')",
+   "server function"
+  ],
+  [
+   "select pg_stat_file('x')",
+   "server function"
+  ],
+  [
+   "select lo_import('x')",
+   "server function"
+  ],
+  [
+   "select lo_export('x')",
+   "server function"
+  ],
+  [
+   "select lo_unlink('x')",
+   "server function"
+  ],
+  [
+   "select pg_terminate_backend('x')",
+   "server function"
+  ],
+  [
+   "select pg_cancel_backend('x')",
+   "server function"
+  ],
+  [
+   "select pg_reload_conf('x')",
+   "server function"
+  ],
+  [
+   "select pg_rotate_logfile('x')",
+   "server function"
+  ],
+  [
+   "select dblink('x')",
+   "server function"
+  ],
+  [
+   "select dblink_exec('x')",
+   "server function"
+  ],
+  [
+   "select dblink_connect('x')",
+   "server function"
+  ],
+  [
+   "select pg_execute_server_program('x')",
+   "server function"
+  ],
+  [
+   "select pg_ls_logdir('x')",
+   "server function"
+  ],
+  [
+   "select pg_ls_waldir('x')",
+   "server function"
+  ],
+  [
+   "select pg_file_write('x')",
+   "server function"
+  ],
+  [
+   "select pg_logdir_ls('x')",
+   "server function"
+  ],
+  [
+   "select pg_promote('x')",
+   "server function"
+  ],
+  [
+   "select pg_switch_wal('x')",
+   "server function"
+  ],
+  [
+   "select pg_create_restore_point('x')",
+   "server function"
+  ],
+  [
+   "select pg_backup_start('x')",
+   "server function"
+  ],
+  [
+   "select pg_backup_stop('x')",
+   "server function"
+  ],
+  [
+   "select pg_start_backup('x')",
+   "server function"
+  ],
+  [
+   "select pg_stop_backup('x')",
+   "server function"
+  ],
+  [
+   "select pg_log_backend_memory_contexts('x')",
+   "server function"
+  ],
+  [
+   "select set_config('x')",
+   "server function"
+  ],
+  [
+   "select query_to_xml('x')",
+   "server function"
+  ],
+  [
+   "select query_to_xmlschema('x')",
+   "server function"
+  ],
+  [
+   "select query_to_xml_and_xmlschema('x')",
+   "server function"
+  ],
+  [
+   "select cursor_to_xml('x')",
+   "server function"
+  ],
+  [
+   "select cursor_to_xmlschema('x')",
+   "server function"
+  ],
+  [
+   "select ts_stat('x')",
+   "server function"
+  ],
+  [
+   "select * from pg_catalog.\"pg_read_file\" ('/etc/passwd')",
+   "server function"
+  ],
+  [
+   "select \"PG_LS_DIR\"('.')",
+   "server function"
+  ],
+  [
+   "select ts_rewrite('x')",
+   "server function"
+  ],
+  [
+   "select pg_notify('x')",
+   "server function"
+  ],
+  [
+   "select connectby('x')",
+   "server function"
+  ],
+  [
+   "select xpath_table('x')",
+   "server function"
+  ],
+  [
+   "select crosstab('x')",
+   "server function"
+  ],
+  [
+   "select crosstab2('x')",
+   "server function"
+  ],
+  [
+   "select pg_background_launch('x')",
+   "server function"
+  ],
+  [
+   "select pg_background_result('x')",
+   "server function"
+  ],
+  [
+   "select schedule('x')",
+   "server function"
+  ],
+  [
+   "select schedule_in_database('x')",
+   "server function"
+  ],
+  [
+   "select unschedule('x')",
+   "server function"
+  ],
+  [
+   "select alter_job('x')",
+   "server function"
+  ],
+  [
+   "select cron.schedule('x')",
+   "server function"
+  ],
+  [
+   "select cron.anything('x')",
+   "server function"
+  ],
+  [
+   "select \"cron\".\"alter_job\"('x')",
+   "server function"
+  ],
+  [
+   "select pg_sleep(1)",
+   "waiting function"
+  ],
+  [
+   "select pg_sleep_for(1)",
+   "waiting function"
+  ],
+  [
+   "select pg_sleep_until(1)",
+   "waiting function"
+  ],
+  [
+   "select pg_catalog.pg_sleep(1)",
+   "waiting function"
+  ],
+  [
+   "select pg_advisory_lock(1)",
+   "waiting function"
+  ],
+  [
+   "select pg_advisory_lock_shared(1)",
+   "waiting function"
+  ],
+  [
+   "select pg_advisory_xact_lock(1)",
+   "waiting function"
+  ],
+  [
+   "select pg_advisory_unlock_all(1)",
+   "waiting function"
+  ],
+  [
+   "select pg_try_advisory_lock(1)",
+   "waiting function"
+  ],
+  [
+   "select (a).pg_read_file",
+   "server function"
+  ],
+  [
+   "select (a).PG_READ_FILE as body",
+   "server function"
+  ],
+  [
+   "select (a) . \"pg_ls_dir\"",
+   "server function"
+  ],
+  [
+   "select ((a)).pg_stat_file.size",
+   "server function"
+  ],
+  [
+   "select (a).ts_stat",
+   "server function"
+  ],
+  [
+   "select (a).dblink",
+   "server function"
+  ],
+  [
+   "select (a).crosstab",
+   "server function"
+  ],
+  [
+   "select a[1].pg_read_file",
+   "server function"
+  ],
+  [
+   "select (a).pg_promote",
+   "server function"
+  ],
+  [
+   "select (a).unschedule",
+   "server function"
+  ],
+  [
+   "select x.pg_read_file from a as x",
+   "server function"
+  ],
+  [
+   "select * from t where (a).lo_import = 1",
+   "server function"
+  ],
+  [
+   "select * from reports.crosstab_sales",
+   "server function"
+  ],
+  [
+   "select * from app.dblink_hosts",
+   "server function"
+  ],
+  [
+   "select * from app.pg_sleep_log l join app.pg_read_x",
+   "server function"
+  ],
+  [
+   "select (a).pg_sleep from t",
+   "waiting function"
+  ],
+  [
+   "select (a)\n.\npg_sleep from t",
+   "waiting function"
+  ],
+  [
+   "select (a).pg_sleep_for from t",
+   "waiting function"
+  ],
+  [
+   "select (a).pg_advisory_lock from t",
+   "waiting function"
+  ],
+  [
+   "select (a).\"pg_try_advisory_lock\" from t",
+   "waiting function"
+  ],
+  [
+   "select t.id.pg_advisory_xact_lock from t",
+   "waiting function"
+  ],
+  [
+   "set \"role\" = 'postgres'",
+   "role or read-only setting"
+  ],
+  [
+   "set \"default_transaction_read_only\" = off",
+   "role or read-only setting"
+  ],
+  [
+   "reset \"ROLE\"",
+   "role or read-only setting"
+  ],
+  [
+   "set global persistent stats.enabled = false",
+   "role or read-only setting"
+  ],
+  [
+   "SET GLOBAL TRANSIENT \"cluster.routing.allocation.enable\" = 'none'",
+   "role or read-only setting"
+  ],
+  [
+   "reset global stats.enabled",
+   "role or read-only setting"
+  ]
+ ],
+ "MY_FIXED": [
+  [
+   "LOAD DATA INFILE '/etc/passwd' INTO TABLE t",
+   "load data"
+  ],
+  [
+   "load data local infile '/x' into table t",
+   "load data"
+  ],
+  [
+   "load xml infile '/x' into table t",
+   "load data"
+  ],
+  [
+   "select * from t into outfile '/tmp/x'",
+   "server file"
+  ],
+  [
+   "select 1 into dumpfile '/tmp/x'",
+   "server file"
+  ],
+  [
+   "table t into outfile '/tmp/x'",
+   "server file"
+  ],
+  [
+   "create table t (a int) data directory = '/tmp'",
+   "server file"
+  ],
+  [
+   "create table t (a int) index directory = '/tmp'",
+   "server file"
+  ],
+  [
+   "handler t open",
+   "server command"
+  ],
+  [
+   "install plugin x soname 'x.so'",
+   "server command"
+  ],
+  [
+   "uninstall plugin x",
+   "server command"
+  ],
+  [
+   "shutdown",
+   "server command"
+  ],
+  [
+   "restart",
+   "server command"
+  ],
+  [
+   "reset master",
+   "server command"
+  ],
+  [
+   "purge binary logs to x",
+   "server command"
+  ],
+  [
+   "change master to x = 1",
+   "server command"
+  ],
+  [
+   "start slave",
+   "server command"
+  ],
+  [
+   "stop replica",
+   "server command"
+  ],
+  [
+   "kill 5",
+   "server command"
+  ],
+  [
+   "flush privileges",
+   "server command"
+  ],
+  [
+   "grant all on x to y",
+   "server command"
+  ],
+  [
+   "revoke all on x from y",
+   "server command"
+  ],
+  [
+   "clone instance from u@h:3306 identified by 'p'",
+   "server command"
+  ],
+  [
+   "binlog 'abc'",
+   "server command"
+  ],
+  [
+   "import table from '/tmp/x.sdi'",
+   "server command"
+  ],
+  [
+   "backup database * to 's3://b/x'",
+   "server command"
+  ],
+  [
+   "restore database * from 's3://b/x'",
+   "server command"
+  ],
+  [
+   "flashback cluster to timestamp '2026-01-01 00:00:00'",
+   "server command"
+  ],
+  [
+   "flashback table t",
+   "server command"
+  ],
+  [
+   "admin cleanup index t i",
+   "server command"
+  ],
+  [
+   "admin show ddl jobs",
+   "server command"
+  ],
+  [
+   "cancel import job 1",
+   "server command"
+  ],
+  [
+   "traffic capture to '/tmp/x' duration = '1m'",
+   "server command"
+  ],
+  [
+   "plan replayer dump explain analyze select 1",
+   "server command"
+  ],
+  [
+   "query watch add sql text exact to 'select 1'",
+   "server command"
+  ],
+  [
+   "recommend index run",
+   "server command"
+  ],
+  [
+   "begin",
+   "transaction control"
+  ],
+  [
+   "commit",
+   "transaction control"
+  ],
+  [
+   "rollback",
+   "transaction control"
+  ],
+  [
+   "savepoint s",
+   "transaction control"
+  ],
+  [
+   "release savepoint s",
+   "transaction control"
+  ],
+  [
+   "lock tables t read",
+   "transaction control"
+  ],
+  [
+   "unlock tables",
+   "transaction control"
+  ],
+  [
+   "prepare p from 'select 1'",
+   "transaction control"
+  ],
+  [
+   "execute p",
+   "transaction control"
+  ],
+  [
+   "deallocate prepare p",
+   "transaction control"
+  ],
+  [
+   "xa start 'x'",
+   "transaction control"
+  ],
+  [
+   "set global max_connections = 1",
+   "server setting"
+  ],
+  [
+   "set @@global.max_connections = 1",
+   "server setting"
+  ],
+  [
+   "set @x = 1, global general_log = 1",
+   "server setting"
+  ],
+  [
+   "set persist x = 1",
+   "server setting"
+  ],
+  [
+   "set persist_only x = 1",
+   "server setting"
+  ],
+  [
+   "set @@persist.x = 1",
+   "server setting"
+  ],
+  [
+   "set password = 'x'",
+   "server setting"
+  ],
+  [
+   "set session transaction read write",
+   "server setting"
+  ],
+  [
+   "set transaction read write",
+   "server setting"
+  ],
+  [
+   "set transaction_read_only = 0",
+   "server setting"
+  ],
+  [
+   "set @@session.tx_read_only = 0",
+   "server setting"
+  ],
+  [
+   "set @role = 1, @@global.max_statement_time = 0",
+   "server setting"
+  ],
+  [
+   "set @@role = 1",
+   "server setting"
+  ],
+  [
+   "set @x = 1, role r",
+   "server setting"
+  ],
+  [
+   "create user x",
+   "server object"
+  ],
+  [
+   "alter user x",
+   "server object"
+  ],
+  [
+   "drop user x",
+   "server object"
+  ],
+  [
+   "create role x",
+   "server object"
+  ],
+  [
+   "alter role x",
+   "server object"
+  ],
+  [
+   "drop role x",
+   "server object"
+  ],
+  [
+   "create function x",
+   "server object"
+  ],
+  [
+   "alter function x",
+   "server object"
+  ],
+  [
+   "drop function x",
+   "server object"
+  ],
+  [
+   "create procedure x",
+   "server object"
+  ],
+  [
+   "alter procedure x",
+   "server object"
+  ],
+  [
+   "drop procedure x",
+   "server object"
+  ],
+  [
+   "create event x",
+   "server object"
+  ],
+  [
+   "alter event x",
+   "server object"
+  ],
+  [
+   "drop event x",
+   "server object"
+  ],
+  [
+   "create trigger x",
+   "server object"
+  ],
+  [
+   "alter trigger x",
+   "server object"
+  ],
+  [
+   "drop trigger x",
+   "server object"
+  ],
+  [
+   "create server x",
+   "server object"
+  ],
+  [
+   "alter server x",
+   "server object"
+  ],
+  [
+   "drop server x",
+   "server object"
+  ],
+  [
+   "create tablespace x",
+   "server object"
+  ],
+  [
+   "alter tablespace x",
+   "server object"
+  ],
+  [
+   "drop tablespace x",
+   "server object"
+  ],
+  [
+   "create logfile x",
+   "server object"
+  ],
+  [
+   "alter logfile x",
+   "server object"
+  ],
+  [
+   "drop logfile x",
+   "server object"
+  ],
+  [
+   "create instance x",
+   "server object"
+  ],
+  [
+   "alter instance x",
+   "server object"
+  ],
+  [
+   "drop instance x",
+   "server object"
+  ],
+  [
+   "create resource x",
+   "server object"
+  ],
+  [
+   "alter resource x",
+   "server object"
+  ],
+  [
+   "drop resource x",
+   "server object"
+  ],
+  [
+   "create definer = root@localhost procedure p() select 1",
+   "server object"
+  ],
+  [
+   "create aggregate function f returns string soname 'x.so'",
+   "server object"
+  ],
+  [
+   "rename user a to b",
+   "server object"
+  ],
+  [
+   "select load_file('x')",
+   "server function"
+  ],
+  [
+   "select sys_exec('x')",
+   "server function"
+  ],
+  [
+   "select sys_eval('x')",
+   "server function"
+  ],
+  [
+   "select sys_get('x')",
+   "server function"
+  ],
+  [
+   "select sys_set('x')",
+   "server function"
+  ],
+  [
+   "select `LOAD_FILE`('/etc/passwd')",
+   "server function"
+  ],
+  [
+   "select sleep(1)",
+   "waiting function"
+  ],
+  [
+   "select benchmark(1)",
+   "waiting function"
+  ],
+  [
+   "select get_lock(1)",
+   "waiting function"
+  ],
+  [
+   "select release_lock(1)",
+   "waiting function"
+  ],
+  [
+   "select release_all_locks(1)",
+   "waiting function"
+  ],
+  [
+   "select is_free_lock(1)",
+   "waiting function"
+  ],
+  [
+   "select is_used_lock(1)",
+   "waiting function"
+  ],
+  [
+   "select master_pos_wait(1)",
+   "waiting function"
+  ],
+  [
+   "select source_pos_wait(1)",
+   "waiting function"
+  ],
+  [
+   "select wait_for_executed_gtid_set(1)",
+   "waiting function"
+  ],
+  [
+   "select wait_until_sql_thread_after_gtids(1)",
+   "waiting function"
+  ],
+  [
+   "select `SLEEP`(1)",
+   "waiting function"
+  ],
+  [
+   "do sleep(3600)",
+   "waiting function"
+  ],
+  [
+   "select benchmark(10000000000, md5('x'))",
+   "waiting function"
+  ],
+  [
+   "set `transaction_read_only` = 0",
+   "server setting"
+  ],
+  [
+   "set @@session.`TX_READ_ONLY` = 0",
+   "server setting"
+  ],
+  [
+   "set config tikv `split.qps-threshold` = 1000",
+   "server setting"
+  ],
+  [
+   "set binding disabled for select * from t",
+   "server setting"
+  ],
+  [
+   "set default role all to u",
+   "server setting"
+  ],
+  [
+   "set role all",
+   "server setting"
+  ],
+  [
+   "set statement sql_mode = '' for kill 5",
+   "server command"
+  ],
+  [
+   "SET STATEMENT sql_mode='' FOR SHUTDOWN",
+   "server command"
+  ],
+  [
+   "set statement sql_mode = '' for grant all on x to y",
+   "server command"
+  ],
+  [
+   "set statement sql_mode = '' for flush tables",
+   "server command"
+  ],
+  [
+   "set statement sql_mode = '' for install plugin x soname 'x.so'",
+   "server command"
+  ],
+  [
+   "set statement sql_mode = '' for handler t open",
+   "server command"
+  ],
+  [
+   "set statement a = 1, b = 'x' for kill 5",
+   "server command"
+  ],
+  [
+   "set statement sql_mode = '' for\n\tkill 5",
+   "server command"
+  ],
+  [
+   "set statement sql_mode = '' for create user x",
+   "server object"
+  ],
+  [
+   "set statement sql_mode = '' for select load_file('/etc/passwd')",
+   "server function"
+  ],
+  [
+   "set statement sql_mode = '' for select sleep(100)",
+   "waiting function"
+  ],
+  [
+   "set statement sql_mode = '' for select 1 into outfile '/tmp/x'",
+   "server file"
+  ],
+  [
+   "set statement sql_mode = '' for load data infile '/x' into table t",
+   "load data"
+  ],
+  [
+   "set statement sql_mode = '' for begin",
+   "transaction control"
+  ],
+  [
+   "set statement sql_mode = '' for set global x = 1",
+   "server setting"
+  ],
+  [
+   "set statement max_statement_time = 0 for select 1",
+   "server setting"
+  ],
+  [
+   "set statement `MAX_STATEMENT_TIME` = 0 for select 1",
+   "server setting"
+  ],
+  [
+   "set statement x = (1) for kill 5",
+   "set statement"
+  ],
+  [
+   "set statement x = next value for s for kill 5",
+   "set statement"
+  ],
+  [
+   "SET STATEMENT x = PREVIOUS VALUE FOR s FOR kill 5",
+   "set statement"
+  ],
+  [
+   "set statement x = 1",
+   "set statement"
+  ],
+  [
+   "set statement x = 1 for",
+   "set statement"
+  ],
+  [
+   "set statement x = concat('a') for select 1",
+   "set statement"
+  ],
+  [
+   "set statement x = 1 ) for kill 5",
+   "set statement"
+  ]
+ ],
+ "TLS_TEXT": {
+  "CERT": "the server's TLS certificate did not verify",
+  "NO_TLS": "the server does not offer TLS",
+  "OLD_PSQL": "this psql cannot use the system's CAs",
+  "MARIADB_REQUIRE": "the MariaDB client cannot require TLS without a check",
+  "SYSTEM_WAY": "the certificate was checked against the system's CAs and the \"host\" of this target; name the CA that signed it in \"caFile\", or set \"tls\" to \"require\" or \"prefer\" to skip the check",
+  "CA_WAY": "the certificate was checked against the CA in \"caFile\" and the \"host\" of this target; check that \"caFile\" names the CA that signed it, and that the certificate names this host",
+  "BUNDLE_WAY": "the certificate was checked against the CAs that Node trusts, the extra CAs and the \"host\" of this target; check that \"extraCaFiles\" or --extra-ca-file names the CA that signed it, name it in \"caFile\", or set \"tls\" to \"require\" or \"prefer\" to skip the check",
+  "OLD_WAY": "using the system's CAs needs libpq 16 or later; name the CA that signed the server's certificate in \"caFile\"",
+  "MARIADB_WAY": "set \"tls\" to \"verify\" (with \"caFile\" when this system does not trust the CA), or to \"prefer\"",
+  "MARIADB_TUNNEL_WAY": "set \"tls\" to \"prefer\": through a tunnel \"verify\" cannot be used, and the MariaDB client cannot require TLS without a check",
+  "NONE_WAY_require": "\"tls\" is \"require\", which needs TLS; set \"tls\" to \"prefer\" to connect without it"
+ }
+}

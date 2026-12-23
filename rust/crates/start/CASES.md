@@ -52,7 +52,7 @@ The cases of routesOf, routeText, checkRouteSockets and openFirstServers are und
 | --- | --- |
 | the stand-in kinds meet the contract | the stand-in kind of the Rust tests, `tests/support/tunnelled.rs` |
 | a stream kind: the tunnel is { connect }, the trial runs through it, and close leaves no ssh | `open::a_stream_kind_gets_connect_the_trial_runs_through_it_and_close_leaves_no_ssh` |
-| a listener kind: the tunnel is { host, port, hold }, and the listener accepts only while held and not down | `open::a_listener_kind_gets_host_port_and_hold_and_the_listener_takes_only_while_held`; not down: the health round of `start` |
+| a listener kind: the tunnel is { host, port, hold }, and the listener accepts only while held and not down | `open::a_listener_kind_gets_host_port_and_hold_and_the_listener_takes_only_while_held`; not down: `tunnel::a_tunnel_that_is_down_is_not_held` |
 | tunnelControl and holdTunnel of an entry without a tunnel, or of none | `ksp-agent` |
 | a first server that failed skips the target with the text of ssh, and says that it was the first server, never its host | `open::a_first_server_that_failed_skips_the_target_with_the_text_of_ssh_and_never_its_host_twice` |
 | tunnelTo: a refusal, a throw, another shape and a broken address each skip the target, and nothing opens | `open::a_refusal_of_the_address_skips_the_target_and_nothing_opens`; a throw and another shape cannot be written in Rust, a broken address is the connector of `ksp-ssh` |
@@ -229,3 +229,54 @@ The tables of the JavaScript files of `start` are being written; the cases below
 | start-inproc: health checks report a lost and a recovered connection | `start::a_lost_connection_is_reported_down_and_its_return_up` |
 | start-inproc: a stop while an ssh target is opening closes that connection again | `start::a_stop_while_a_target_opens_closes_it_again_and_opens_no_other` |
 | start: the lines of the calls and the counts of CLOSED | `start::the_calls_that_others_write_in_the_log_are_shown_and_counted` |
+
+## What a review found unseen in the tunnel and the routes
+
+| Case | Covered by |
+| --- | --- |
+| a check that ends after the close, or meets it, leaves a closed tunnel down | `tunnel::a_check_that_ends_after_the_close_leaves_the_tunnel_down`, `tunnel::a_close_that_meets_a_check_leaves_the_tunnel_down` |
+| the stop of a call ends its run on the last server | `tunnel_faults::the_stop_of_a_call_ends_its_run` |
+| a doctor run: the ssh of the tunnel of a cluster may ask | `route_faults::the_ssh_of_a_tunnel_of_its_own_may_ask_at_a_doctor_run` |
+| the proxy of a cluster: the time and the stop of the run, the saved password of its tunnel | `route_faults::the_proxy_of_a_cluster_is_given_the_time_of_the_run_to_start`, `route_faults::the_stop_of_the_run_ends_the_start_of_the_proxy_of_a_cluster`, `route_faults::the_saved_password_of_the_tunnel_of_a_cluster_is_looked_up` |
+| openAgain: the stop, the lookup and the name reach the shared connections | `route_faults::the_stop_of_a_reconnect_ends_its_ssh`, `route_faults::a_reconnect_looks_up_with_its_own_access_and_logs_in_under_its_name`, `route_faults::a_password_that_a_reconnect_did_not_need_is_said_under_its_name` |
+| routesOf: the ports of the owner have their routes too | `route_faults::the_ports_of_the_owner_have_their_routes_too` |
+
+## start: test/start-said.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a line that a target says through ctx.say is written as a row | `said_lines::the_table_has_a_header_a_row_for_each_line_a_late_opening_row_and_the_summary_before_the_session_lines` (the row of a `say`); the line of an MCP server: `ksp-mcpkind` |
+
+## start: test/start-no-connection.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the screen of start shows no host, user, database or port of any kind; the audit log keeps them | `no_connection::no_line_of_the_screen_holds_a_host_a_user_or_a_port` (ssh, a jump, http); the other kinds: their own texts are tried in their crates, and no kind of them in a whole start here |
+
+## start: test/stale-order.test.js
+
+| Case | Covered by |
+| --- | --- |
+| what a killed run left is cleaned in reverse list order, and each kind's lines are printed in that order | `stale_order::what_a_killed_run_left_is_cleaned_in_reverse_list_order_and_each_kind_prints_in_that_order` |
+
+## start: test/cli-inproc.test.js
+
+| Case | Covered by |
+| --- | --- |
+| all cases | the command line: `ksp-commands` (CASES.md there) |
+
+## start: test/e2e-processes.test.js (Root)
+
+| Case | Covered by |
+| --- | --- |
+| a start killed with SIGKILL leaves its program; the next start, of another project, ends it and says so; the ssh of a shared connection | `ksproxy/tests/e2e_processes.rs: a_killed_start_leaves_its_ssh_and_the_next_start_of_another_project_ends_it_and_says_so` |
+| Ctrl-C leaves no program and no file | `ksproxy/tests/e2e_processes.rs: a_ctrl_c_leaves_no_program` |
+| doctor, portforward and start of several projects end what was left | `ksp-commands`, rows |
+| the browser of a kubectl login lives on | `ksp-kube`; in a whole start: not written |
+
+## start: test/started.test.js, test/free-ports.test.js (Root)
+
+| Case | Covered by |
+| --- | --- |
+| the lists of the programs that run | `ksp-base` (CASES.md there) |
+| freePorts | a helper of the JavaScript tests: the Rust tests ask the system for a free port |

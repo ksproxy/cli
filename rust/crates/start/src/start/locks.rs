@@ -87,6 +87,10 @@ struct Prying {
     refuse: Mutex<std::collections::BTreeMap<String, ksp_base::traits::Hook>>,
     /// The target whose server refuses while its session file is made.
     refused_in_files: Mutex<Option<&'static str>>,
+    /// The close of a target never ends and `on_close_timeout` panics at each call.
+    stubborn: AtomicBool,
+    /// The private file that the open of such a target made.
+    placed: Arc<Mutex<Option<String>>>,
     /// A Ctrl-C that comes before the panic of an open.
     stop_first: Mutex<Option<ProcessSignals>>,
 }
@@ -147,6 +151,21 @@ impl Kind for Prying {
             lock(&self.refuse).insert(name.to_owned(), refuse);
         }
         Box::pin(async move {
+            if self.stubborn.load(Ordering::SeqCst) {
+                let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
+                let secrets: Env = [("made-up-key-file".to_owned(), "made up".to_owned())]
+                    .into_iter()
+                    .collect();
+                let file = ksp_base::traits::PlaceFile {
+                    target: name,
+                    key: "identityFile",
+                    value: "made-up-key-file",
+                    secrets: &secrets,
+                    stop: None,
+                };
+                let path = ctx.files.place(file).await.expect("a private file");
+                *lock(&self.placed) = Some(path);
+            }
             let stop = lock(&self.stop_first).take();
             if let Some(signals) = stop {
                 signals.send(crate::signals::Signal::Interrupt);
@@ -169,10 +188,19 @@ impl Kind for Prying {
     }
     fn close<'a>(&'a self, _: &'a Opened, _: &'a Env) -> Boxed<'a, ()> {
         self.looks.at("kind.close", true);
-        Box::pin(async {})
+        let stubborn = self.stubborn.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if stubborn {
+                std::future::pending::<()>().await;
+            }
+        })
     }
     fn on_close_timeout(&self, _: &Opened) {
         self.looks.at("kind.on_close_timeout", true);
+        assert!(
+            !self.stubborn.load(Ordering::SeqCst),
+            "made to fail in on_close_timeout"
+        );
     }
     fn record(&self, opened: &Opened, ctx: &RecordCtx<'_>) -> Object {
         self.looks.at("kind.record", true);
@@ -365,6 +393,8 @@ impl Session {
             stop_first: Mutex::default(),
             refuse: Mutex::default(),
             refused_in_files: Mutex::default(),
+            stubborn: AtomicBool::new(boom.is_some_and(|(at, _)| at == "on_close_timeout")),
+            placed: Arc::default(),
         });
         let screen = Arc::new(Screen {
             looks: looks.clone(),
@@ -392,6 +422,11 @@ impl Session {
         host.screen = Some(screen.clone());
         host.hooks.control = Some(Ok(()));
         host.hooks.fail_calls = Some("no call socket".to_owned());
+        if kind.stubborn.load(Ordering::SeqCst) {
+            host.limits
+                .close
+                .insert("echoCloseMs".to_owned(), Duration::from_millis(50));
+        }
         let made = looks.clone();
         host.hooks.made = Some(Arc::new(move |run: &Arc<Run>| {
             let _ = made.run.set(Arc::downgrade(run));
@@ -555,6 +590,38 @@ async fn an_error_after_a_stop_is_the_reason_of_the_end() {
     );
 }
 
+// A second panic while the first unwinds would end the process by a signal: the case runs in a process of its own.
+#[tokio::test(flavor = "current_thread")]
+async fn a_close_that_panics_twice_still_ends_start_and_removes_its_files() {
+    const NAME: &str = "start::locks::a_close_that_panics_twice_still_ends_start_and_removes_its_files";
+    if std::env::var_os("KSP_TEST_TWICE").is_none() {
+        let mut env: Env = std::env::vars().collect();
+        env.insert("KSP_TEST_TWICE".into(), "1".into());
+        let exe = std::env::current_exe().expect("this program");
+        let ran = ksp_base::exec::command(exe.to_str().expect("UTF-8"), &env)
+            .args(["--exact", NAME, "--nocapture"])
+            .output()
+            .expect("it runs");
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(
+            ran.status.success() && said.contains("1 passed"),
+            "{:?}: {said}{}",
+            ran.status,
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        return;
+    }
+    let session = Session::begin("twice", &["say1"], Some(("on_close_timeout", "say1")));
+    session.ready().await;
+    let placed = lock(&session.kind.placed).clone().expect("a private file");
+    assert!(std::path::Path::new(&placed).exists());
+    let file = session.at("s/session/session.json");
+    session.signals.send(crate::signals::Signal::Interrupt);
+    assert_eq!(session.ended().await, Ok(1));
+    assert!(!std::path::Path::new(&placed).exists(), "{placed}");
+    assert!(!std::path::Path::new(&file).exists());
+}
+
 // failedInside: the slot does not stay `connecting`, and the error goes nowhere.
 #[tokio::test(flavor = "current_thread")]
 async fn a_panic_inside_a_reconnect_skips_the_target_and_the_next_reconnect_opens_it() {
@@ -686,4 +753,21 @@ async fn a_panic_of_the_screen_at_its_close_ends_the_session_all_the_same() {
     let left = std::path::PathBuf::from(&file);
     until("the session file gone", || !left.exists()).await;
     assert_eq!(session.ended().await, Ok(0));
+}
+
+// A panic in the clean-up: everything is said all the same, and the exit code is 1.
+#[tokio::test(flavor = "current_thread")]
+async fn a_panic_in_the_clean_up_of_one_project_gives_1_after_closed() {
+    let session = Session::begin("broken", &["say1"], None);
+    session.ready().await;
+    let run = session.looks.run.get().and_then(Weak::upgrade).expect("the run");
+    run.fail_clean_up.store(true, Ordering::SeqCst);
+    drop(run);
+    let (err, file) = (session.err.clone(), session.at("s/session/session.json"));
+    session.signals.send(crate::signals::Signal::Interrupt);
+    let left = std::path::PathBuf::from(&file);
+    assert_eq!(session.ended().await, Ok(1));
+    let text = lock(&err.text).clone();
+    assert!(text.contains("CLOSED"), "{text}");
+    assert!(!left.exists());
 }

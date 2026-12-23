@@ -9,6 +9,8 @@
 mod fake;
 #[path = "support/kubectl_rows.rs"]
 mod kubectl;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "said_support/mod.rs"]
 mod said_support;
 #[path = "support/session.rs"]
@@ -440,14 +442,9 @@ async fn a_review_service_that_cannot_start_turns_review_off_with_a_warning() {
     stop(run).await;
 }
 
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a port");
-    listener.local_addr().expect("a port").port()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn no_child_of_the_session_gets_the_key() {
-    let lab = json!({"name": "lab", "proxyPort": free_port(), "description": "lab cluster", "allow": ["get ..."],
+    let lab = json!({"name": "lab", "proxyPort": pick::free_port(), "description": "lab cluster", "allow": ["get ..."],
         "review": {"reviewer": "r1", "policy": POLICY}});
     let mut made = made(json!({"ssh": three(), "kubernetes": [lab]}), &[], json!({}));
     let kubeconfig = made.world.folder.at("kube.yaml");

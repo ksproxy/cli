@@ -78,7 +78,25 @@ impl Input {
             input: self.clone(),
             screen: io.stderr.clone(),
             interrupt,
+            stopped_by_owner: false,
         })
+    }
+
+    /// The console of the terminal of `start`, which calls `stop` of it at SIGTERM and SIGHUP: a question ends by that
+    /// stop, when `start` has heard the signal, and never before. In Node every listener of a signal has run before what
+    /// asked goes on.
+    pub fn console_of_start(&self, io: &Io, interrupt: Interrupt) -> Arc<dyn Console> {
+        Arc::new(OfInput {
+            input: self.clone(),
+            screen: io.stderr.clone(),
+            interrupt,
+            stopped_by_owner: true,
+        })
+    }
+
+    /// `makeTerminal` of `start`, with `console_of_start`.
+    pub fn terminal_of_start(&self, io: &Io, interrupt: Interrupt) -> Arc<dyn OwnerTerminal> {
+        Arc::new(Terminal::with(self.console_of_start(io, interrupt)))
     }
 
     /// `makeTerminal`: `Terminal::with(self.console(io, interrupt))`.
@@ -431,6 +449,7 @@ struct OfInput {
     input: Input,
     screen: Arc<dyn Stream>,
     interrupt: Interrupt,
+    stopped_by_owner: bool,
 }
 
 impl Console for OfInput {
@@ -458,6 +477,12 @@ impl Console for OfInput {
     fn hung_up(&self) -> Boxed<'_, ()> {
         // The list of the started programs leaves the two signals to the question while it is open.
         let claim = Claim::new();
+        if self.stopped_by_owner {
+            return Box::pin(async move {
+                let _claim = claim;
+                std::future::pending().await
+            });
+        }
         let signals = signal(SignalKind::terminate()).and_then(|term| Ok((term, signal(SignalKind::hangup())?)));
         Box::pin(async move {
             let _claim = claim;

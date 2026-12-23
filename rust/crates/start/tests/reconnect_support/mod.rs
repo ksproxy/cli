@@ -8,6 +8,7 @@ pub mod tty;
 pub mod tvs;
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -94,9 +95,15 @@ pub async fn nonce_behind(env: &Env, name: &str) -> String {
 
 /// What the start answers to a reconnect on its control socket: its messages, and how it ended.
 pub async fn control(env: &Env, name: &str) -> (Vec<Said>, Asked) {
+    control_telling(env, name, |_| {}).await
+}
+
+/// The same, and `each` hears every message as it comes.
+pub async fn control_telling(env: &Env, name: &str, mut each: impl FnMut(&Message) + Send) -> (Vec<Said>, Asked) {
     let socket = paths::control_socket_path(env).expect("the socket");
     let mut said = Vec::new();
     let asking = ask_control(&socket, name, |message| {
+        each(&message);
         said.push(match message {
             Message::Line(line) => Said::Line(line),
             Message::Error(error) => Said::Error(error),
@@ -162,7 +169,8 @@ pub fn begin(kinds: &Arc<Kinds>, env: &Env, adjust: impl FnOnce(&mut Host)) -> c
 pub async fn ready_all(run: &crate::session::Running, env: &Env) {
     run.ready().await;
     let socket = paths::control_socket_path(env).expect("the socket");
-    until("the control socket", || std::fs::metadata(&socket).is_ok()).await;
+    // The file is there before anything listens on it.
+    until("the control socket", || UnixStream::connect(&socket).is_ok()).await;
 }
 
 /// The lines of `text` without their time, with runs of spaces as one.

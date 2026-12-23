@@ -557,10 +557,23 @@ mod passphrase {
             let (run, tty) = set.begin(true, false, all()).await;
             set.remember(false, NAME, "good-value").await;
             set.remember(false, "AGN_OTHER_TOKEN", "good-value").await;
-            let (first, second) = (asking(&set.env, "a1"), asking(&set.env, "a3"));
+            // Each command is told to wait once its reconnect has come to the store. Before that the answer of the one
+            // question is not for it: it would ask one of its own, as in Node.
+            let waiting = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let asking = |name: &'static str| {
+                let (env, waiting) = (set.env.clone(), waiting.clone());
+                tokio::spawn(async move {
+                    control_telling(&env, name, |message| {
+                        if matches!(message, ksp_wire::control::Message::Wait) {
+                            waiting.fetch_add(1, Ordering::SeqCst);
+                        }
+                    })
+                    .await
+                })
+            };
+            let (first, second) = (asking("a1"), asking("a3"));
             questions(&run, 1).await;
-            // Both are under way: each was written to the log.
-            until("both reconnects", || logged(&set.env, "target_reconnect").len() == 2).await;
+            until("both reconnects", || waiting.load(Ordering::SeqCst) == 2).await;
             tty.types(&if ctrl_c {
                 "\u{3}".to_owned()
             } else {
@@ -699,8 +712,10 @@ mod passphrase {
         );
         let shop = paths::with_project(&set.env, Some("shop"));
         let socket = paths::control_socket_path(&shop).expect("the socket");
-        run.until("the control socket of shop", |_| std::fs::metadata(&socket).is_ok())
-            .await;
+        run.until("the control socket of shop", |_| {
+            std::os::unix::net::UnixStream::connect(&socket).is_ok()
+        })
+        .await;
         tty.ready.store(true, Ordering::SeqCst);
         set.remember(false, "AGN_VAR_TOKEN", "good-value").await;
         set.remember(false, "AGN_OTHER_TOKEN", "good-value").await;

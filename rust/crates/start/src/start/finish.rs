@@ -20,16 +20,31 @@ pub(super) async fn bounded(work: impl Future<Output = ()> + Send + 'static, lim
 }
 
 impl Run {
-    /// Once; a second call waits for the first.
+    /// Once; a second call waits for the first. A panic of a step ends it, once: the run goes on to say its last lines,
+    /// and `broke` says that it gives 1.
     pub async fn cleanup(self: &Arc<Self>) {
-        self.cleaned.get_or_init(|| self.clean_up()).await;
+        let once = || async {
+            if super::state::caught(Box::pin(self.clean_up())).await.is_err() {
+                self.broke.store(true, Ordering::SeqCst);
+            }
+        };
+        self.cleaned.get_or_init(once).await;
     }
 
     async fn clean_up(self: &Arc<Self>) {
-        // A stop that was asked, which the page of this run is told of; a project of start_many leaves the page to it.
-        let told = self.stopping.load(Ordering::SeqCst) && self.ended.is_none() && self.page.get().is_some();
+        // The page of this run, when it was told of a stop; a project of start_many leaves the page to that one.
+        let told = self
+            .told_stop
+            .get()
+            .copied()
+            .filter(|_| self.ended.is_none() && self.page.get().is_some());
         // Dropped last, also when a step before it panics.
         let _remains = Remains(self.folders.get().cloned());
+        #[cfg(test)]
+        assert!(
+            !self.fail_clean_up.load(Ordering::SeqCst),
+            "made to fail in the clean-up"
+        );
         self.request_stop(None, true);
         // A run that ended before its summary: its own table ends without one; its part of a shared table is done, so
         // that no other project waits for it.
@@ -101,7 +116,10 @@ impl Run {
                 })
                 .collect();
             for one in closing {
-                one.await.ok();
+                // A close that panicked: the others go on, and the run gives 1.
+                if one.await.is_err() {
+                    self.broke.store(true, Ordering::SeqCst);
+                }
             }
         }
         if let Some(masters) = self.masters.get() {
@@ -115,8 +133,8 @@ impl Run {
         if let Some(askpass) = askpass {
             askpass.close().await;
         }
-        if told {
-            tokio::time::sleep(super::page::LAST_WORD).await;
+        if let Some(told) = told {
+            tokio::time::sleep(super::page::left_of(told, std::time::Instant::now())).await;
         }
     }
 

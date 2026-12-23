@@ -840,6 +840,8 @@ async fn a_refusal_while_the_session_is_written_makes_record_file_and_one_down_l
     assert_eq!(downs(&world.env, "atfiles"), [TOKEN_REFUSED]);
     assert!(position(&world, "target_down", Some("atfiles")) > position(&world, "session_start", None));
     let row = format!("rfs atfiles DOWN {TOKEN_REFUSED}");
+    // The row comes by the follower of the log, a moment after the start is ready.
+    until("the DOWN row", || count(&run.err.text(), |line| line == row) > 0).await;
     assert_eq!(count(&run.err.text(), |line| line == row), 1, "{}", run.err.text());
     assert_eq!(ping(&world, &kinds, "atfiles").await, refused_at_once("atfiles", "rfs"));
     until("three health rounds", || pings_of(&steer, "plain") >= 3).await;
@@ -946,7 +948,10 @@ async fn a_reconnect_asked_during_the_wait_waits_so_the_down_line_comes_before_i
     many.shop_live().await;
     let shop = many.shop();
     let socket = paths::control_socket_path(&shop).expect("the socket");
-    until("the control socket of shop", || std::fs::metadata(&socket).is_ok()).await;
+    until("the control socket of shop", || {
+        std::os::unix::net::UnixStream::connect(&socket).is_ok()
+    })
+    .await;
     let asked = tokio::spawn(async move { ksp_wire::control::ask_control(&socket, "early", |_| true).await });
     many.gate.send_replace(true);
     assert_eq!(asked.await.expect("asked"), ksp_wire::control::Asked::End(true));
