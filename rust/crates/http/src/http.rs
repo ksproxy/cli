@@ -361,7 +361,7 @@ fn is_scheme(scheme: &str) -> bool {
 fn check_scheme(scheme: Option<&Value>, at: &str) -> Checked<()> {
     let scheme = scheme.and_then(Value::as_str);
     let first = scheme.map_or("", |s| s.split(' ').next().unwrap_or_default());
-    // Node looks the word up in an object, which has these two beside "bearer" and "basic".
+    // The words that are refused with their own text, as Node writes it.
     let used = match js::lower(first).as_str() {
         "bearer" => Some("is sent by \"bearerEnv\": use auth {\"bearerEnv\": NAME}"),
         "basic" => Some(
