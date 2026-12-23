@@ -43,7 +43,7 @@ pub fn opened(target: Object) -> Opened {
 }
 
 /// A marked call of `decide` has the trace before `argv` in Node; `to_json` puts it last.
-fn trace_first(value: Value) -> Value {
+pub fn trace_first(value: Value) -> Value {
     let mut out = object(&value);
     if out.get("allowed") == Some(&Value::Bool(true))
         && let Some(trace) = out.shift_remove("trace")
@@ -115,6 +115,9 @@ pub fn check_around_address(kind: &dyn Kind, module: &str, field: &str) {
         let got = answers::in_node_words(got.into());
         assert_eq!(texts(&got), want, "{}", pair["a"]);
     }
+    answers::check(module, "default.tunnelTo", |a| {
+        Ok(kind.tunnel_to(&object(&a[0]), &Env::default()).map(Value::from)?)
+    });
     for pair in recorded(module, "default.tunnelChecksCertificate") {
         let got = kind.tunnel_checks_certificate(&object(&pair["a"][0]));
         assert_eq!(Value::Bool(got), pair["r"], "{}", pair["a"]);

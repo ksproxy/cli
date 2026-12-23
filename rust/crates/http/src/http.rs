@@ -9,13 +9,14 @@ use ksp_base::allowlist::{
 use ksp_base::block::read_block;
 use ksp_base::checks::{
     Checked, InventoryError, check_allow, check_header_fields, check_keys, check_review, check_secret_variable,
-    check_service_url, header_warnings,
+    header_warnings,
 };
 use ksp_base::http::auth::{Auth, auth_problem, encoded_forms, secret_headers_problem, trimmed_forms};
 use ksp_base::http::header_name::{header_name_problem, header_name_warnings};
 use ksp_base::http::matching::{Checked as Refusal, METHOD_OVERRIDES, decide_request, request_refusal, rule_endings};
 use ksp_base::http::request::{BODY_WORD, Request, RequestOptions, read_request, review_words};
 use ksp_base::http::rule::{ending_problem, rule_problem, split_rule};
+use ksp_base::http::send::{url_address, validate_base_url};
 use ksp_base::shared::REVIEWED;
 use ksp_base::spans::{Places, request_places};
 use ksp_base::traits::{
@@ -424,15 +425,6 @@ fn same_header_name(auth: &Value, fields: &Object, place: &str) -> Checked<()> {
     Ok(())
 }
 
-/// `validateBaseUrl`: the address as a URL with a "/" at its end.
-pub(crate) fn validate_base_url(value: Option<&Value>, place: &str) -> Checked<String> {
-    let mut href = check_service_url(value.unwrap_or(&Value::Null), place)?;
-    if !href.ends_with('/') {
-        href.push('/');
-    }
-    Ok(href)
-}
-
 pub(crate) fn allow_value(allow: &Allow) -> Value {
     match allow {
         Allow::Any => "any".into(),
@@ -558,7 +550,8 @@ impl Kind for Http {
 
     fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
         check_keys(entry, &HTTP_KEYS, place)?;
-        let base_url = validate_base_url(entry.get("baseUrl"), &format!("{place}: baseUrl"))?;
+        let written = entry.get("baseUrl").unwrap_or(&Value::Null);
+        let base_url = validate_base_url(written, &format!("{place}: baseUrl"))?;
         self.validate_after_address(entry, base_url, place, ctx)
     }
 
@@ -599,7 +592,7 @@ impl Kind for Http {
     }
 
     fn tunnel_to(&self, target: &Object, _secrets: &Env) -> Result<String, String> {
-        address::url_address(&shown(target, "baseUrl"))
+        Ok(url_address(&shown(target, "baseUrl")))
     }
 
     fn tunnel_checks_certificate(&self, target: &Object) -> bool {

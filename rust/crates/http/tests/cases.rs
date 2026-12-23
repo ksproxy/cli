@@ -1,0 +1,69 @@
+//! What the recorded answers do not reach: the parts of the kind contract, and `open`, which is async.
+
+mod common;
+
+use common::object;
+use ksp_base::stand_ins::{StandInFiles, StandInSsh};
+use ksp_base::traits::{Kind, OpenCtx, TunnelWay};
+use ksp_base::{Env, js};
+use ksp_http::http::Http;
+use std::sync::Arc;
+
+fn the_contract(kind: &dyn Kind) {
+    let names = kind.names();
+    assert!(names.label.len() <= 4);
+    assert_eq!(kind.definition()["name"], kind.tool().name);
+    assert!(kind.tool_bullet().contains(kind.tool().name));
+    assert!(kind.brokered() && kind.cut_hint().is_some());
+    assert!(matches!(kind.tunnel_way(), TunnelWay::Streams));
+    assert!(!kind.back_message().is_empty());
+    assert!(kind.has_word_places());
+    for sample in kind.sample() {
+        assert!(sample.contains_key("name") && sample.contains_key("allow"));
+    }
+}
+
+async fn open(kind: &dyn Kind, target: &str, secrets: Env) -> Result<String, String> {
+    let target = object(&js::parse(target).expect("JSON"));
+    let env = Env::default();
+    let (_send, stop) = tokio::sync::watch::channel(false);
+    let ctx = OpenCtx {
+        env: &env,
+        session_dir: "/session",
+        secret_files: &[],
+        secret_files_problem: None,
+        prepared: None,
+        secrets: &secrets,
+        stop,
+        say: Arc::new(|_: &str, _: bool| {}),
+        ssh: Arc::new(StandInSsh::default()),
+        files: Arc::new(StandInFiles::default()),
+        tunnel: None,
+        login: None,
+        on_refused: None,
+        askpass: None,
+        missing_secrets: None,
+        reconnect: false,
+        extra_ca_bundle: None,
+        verbose: false,
+        in_screen: false,
+    };
+    match kind.open(&target, ctx).await {
+        Ok(opened) => Ok(js::stringify(&opened.target.into())),
+        Err(failed) => Err(failed.error),
+    }
+}
+
+#[test]
+fn the_http_kind_keeps_the_contract() {
+    the_contract(&Http);
+}
+
+#[tokio::test]
+async fn open_refuses_a_secret_that_cannot_be_sent_and_keeps_the_target_else() {
+    let target = r#"{"name":"g","auth":{"bearerEnv":"T"}}"#;
+    let secrets = |value: &str| Env::from_iter([("T".to_owned(), value.to_owned())]);
+    let refused = open(&Http, target, secrets("a\r\nb")).await;
+    assert_eq!(refused, Err("T holds a character that is not allowed".to_owned()));
+    assert_eq!(open(&Http, target, secrets("abc")).await.as_deref(), Ok(target));
+}

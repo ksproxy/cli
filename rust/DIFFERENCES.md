@@ -86,3 +86,7 @@ Where `decide` of a kind throws, as on a session file that was edited, Node give
 ## A program that became another user, after its run
 
 A run ends with `kill EPERM` when its program refuses a signal, as one that became another user does (`sudo`). Where another process of its group took the signal, the program has 1 s after a kill to end with its own code, and `kill EPERM` comes only then; Node waits for such a program without end, but for the output limit: there it signals again at the next output, and gives `kill EPERM` then if the group has no other member left. Rust then closes what it read from the program, so one that still writes ends at its next write (a broken pipe); Node keeps reading it while ksproxy runs. Example: `sudo tail -f log` ends with the next line of the log in Rust, and stays in Node.
+
+## A target of a session file with a list that is no list of texts
+
+The kinds on the http engine (`http`, `elasticsearch`, `rabbitmq`) refuse every request of a target whose `allow` is neither `"any"` nor a list of texts, or whose `block` list holds something that is no text. Node reads such a list as far as it can. `ksproxy start` never writes one. Example: `"allow": ["GET /x", 5]` and `GET /x`: Node allows it, Rust refuses with `allow must be "any" or an array of rule strings`.
