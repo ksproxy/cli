@@ -7,5 +7,6 @@ mod list;
 mod other;
 mod project;
 mod random;
+mod secrets;
 mod show;
 mod words;

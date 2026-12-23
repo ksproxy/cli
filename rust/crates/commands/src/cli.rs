@@ -5,12 +5,20 @@ use std::sync::{Arc, Mutex};
 use ksp_agent::agent_md::{claude_command, mcp_config};
 use ksp_agent::mcp::SERVER_VERSION;
 use ksp_agent::stdio::Signals;
-use ksp_base::traits::{Kinds, cli_name};
+use ksp_base::http::{Fetch, NodeFetch};
+use ksp_base::traits::{Kinds, OwnerTerminal, cli_name};
 use ksp_base::{Env, js, paths, text};
 use ksp_inventory::inventory_access::{Checker, check_access};
 use ksp_inventory::portforward::FORWARD_KEY;
+use ksp_inventory::projects::{every_credential, other_inventories};
+use ksp_mcpkind::login::LoginLimits;
+use ksp_secrets::vault_access::VaultAccess;
+use ksp_start::input::Input;
 use ksp_start::io::Io;
+use ksp_start::targets::without_variables;
 use ksp_wire::log_format::RuleFinder;
+
+use crate::secrets_cli::{SecretStore, name_of_set, secrets_command};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 pub mod args;
@@ -45,6 +53,14 @@ pub struct Host {
     pub exec_path: String,
     /// `ruleLookup` of the rules history, which `log` shows a rule with.
     pub rule_lookup: fn(Arc<Kinds>, &Env) -> RuleFinder,
+    /// The terminal of the owner; None: standard input and error of the process.
+    pub terminal: Option<Arc<dyn OwnerTerminal>>,
+    /// The store of `secrets`; None: the store of this machine.
+    pub vault: Option<Arc<dyn SecretStore>>,
+    /// `fetch`, with which `secrets forget` tells the server of a login that it is over.
+    pub fetch: Arc<dyn Fetch>,
+    /// How long `secrets forget` waits for the lock of a login, and how old a lock is taken over.
+    pub lock_limits: LoginLimits,
     /// For `mcp`; None: standard input and output of the process, and its signals.
     pub stdio: Mutex<Option<Stdio>>,
 }
@@ -60,21 +76,25 @@ impl Host {
             io,
             exec_path: program,
             rule_lookup: ksp_web::rules_history::rule_lookup,
+            terminal: None,
+            vault: None,
+            fetch: Arc::new(NodeFetch),
+            lock_limits: LoginLimits::default(),
             stdio: Mutex::new(None),
         }
     }
 
     // A line on standard output. A stream that is gone takes nothing, and nothing is said about it.
-    fn out(&self, text: &str) {
+    pub(crate) fn out(&self, text: &str) {
         self.io.stdout.write(&format!("{text}\n")).ok();
     }
 
-    fn err(&self, text: &str) {
+    pub(crate) fn err(&self, text: &str) {
         self.io.stderr.write(&format!("{text}\n")).ok();
     }
 
     // The message and the usage, on standard error: exit code 2.
-    fn usage_error(&self, message: &str) -> i32 {
+    pub(crate) fn usage_error(&self, message: &str) -> i32 {
         self.err(message);
         self.io.stderr.write(&usage(&self.kinds)).ok();
         2
@@ -276,6 +296,29 @@ fn start_args(host: &Host, command: &str, taken: &Taken) -> Result<args::StartAr
     }
 }
 
+// `ksproxy secrets`. The store, and the keychain program it runs, get no credential variable of any valid inventory
+// file, and not the variable that set names, when that is a secret name: it may be exported though no inventory names
+// it yet.
+async fn secrets(host: &Host, args: &[String], env: &Env) -> Result<i32, String> {
+    if unsafe_inventories(host, env)? {
+        return Ok(1);
+    }
+    let terminal = host.terminal.clone().unwrap_or_else(|| {
+        // A Ctrl-C at a question cancels it, and no more, as a SIGINT that nothing listens to does in Node.
+        Input::own().terminal(&host.io, Arc::new(|| {}))
+    });
+    let vault: Arc<dyn SecretStore> = match &host.vault {
+        Some(vault) => vault.clone(),
+        None => {
+            let others = other_inventories(env)?;
+            let mut names = every_credential(env, &others, &host.kinds)?;
+            names.extend(name_of_set(args));
+            Arc::new(VaultAccess::new(without_variables(env, &names), terminal.clone())?)
+        }
+    };
+    Ok(secrets_command(args, host, terminal, vault).await)
+}
+
 /// `main`: the exit code, or the text of the error that the command line ends with.
 pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String> {
     let (command, words) = match argv.split_first() {
@@ -304,12 +347,7 @@ pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String>
                 Ok(_) => todo!("expose"),
             };
         }
-        "secrets" => {
-            if unsafe_inventories(host, &root())? {
-                return Ok(1);
-            }
-            todo!("secrets");
-        }
+        "secrets" => return secrets(host, words, &root()).await,
         _ => {}
     }
     let start_like = matches!(command, "start" | "doctor" | "portforward");

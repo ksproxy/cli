@@ -11,6 +11,8 @@ use ksp_base::traits::Kinds;
 use ksp_start::io::Io;
 
 pub mod cli;
+pub mod secrets_cli;
+mod visible;
 
 pub use cli::{Host, Stdio, main};
 

@@ -5,10 +5,52 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use ksp_base::opening_line::Exclusive;
+use ksp_base::stand_ins::StandInTerminal;
+use ksp_base::traits::{Boxed, OwnerTerminal, Stop, Turn};
 use ksp_base::{Env, js};
 use ksp_commands::{Host, run_with};
 use ksp_start::io::{Io, Stream};
 use serde_json::Value;
+
+/// A terminal that cannot ask: that of every test that does not set one, also where the tests run in a terminal.
+pub struct NoTerminal(StandInTerminal);
+
+impl Exclusive for NoTerminal {
+    fn run<'a>(&'a self, work: Box<dyn FnOnce(bool) + Send + 'a>) -> Boxed<'a, ()> {
+        self.0.run(work)
+    }
+}
+
+impl OwnerTerminal for NoTerminal {
+    fn can_ask(&self) -> bool {
+        false
+    }
+    fn exclusive(&self, hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>> {
+        self.0.exclusive(hidden)
+    }
+    fn note(&self, text: &str) {
+        self.0.note(text);
+    }
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        stop: Option<Stop>,
+        before: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()> {
+        self.0.ctrl_c_cancels(stop, before, work)
+    }
+    fn stop(&self) {
+        self.0.stop();
+    }
+    fn stopped(&self) -> bool {
+        self.0.stopped()
+    }
+}
+
+pub fn no_terminal() -> Arc<NoTerminal> {
+    Arc::new(NoTerminal(StandInTerminal::default()))
+}
 
 /// A stream that keeps what is written.
 #[derive(Default)]
@@ -69,6 +111,7 @@ pub fn host(out: Arc<Keep>, err: Arc<Keep>) -> Host {
             stderr: err,
         },
     );
+    host.terminal = Some(no_terminal());
     host.rule_lookup = |_, _| Arc::new(|_, _, _, _| None);
     host.exec_path = "/opt/ksproxy/ksproxy".to_owned();
     host

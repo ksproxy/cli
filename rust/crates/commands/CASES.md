@@ -2,7 +2,7 @@
 
 Each `test('...')` of the JavaScript files, and the Rust test that covers it. The tests are in `tests/cli/`. "part NAME" says that the case is about code of another part, which covers it (its CASES.md). "waits: STEP" is a case of a later step of this part.
 
-`the_recorded_answers_of_take_project` checks the recorded answers of `takeProject`. `command_lines_made_at_random_answer_as_node` replays `tests/random/cli.jsonl.gz`: 3,000 command lines made at random on made-up folders, with what Node 24 answered (streams, code, changed files with their modes); `tests/random/make.mjs` makes them again.
+`the_recorded_answers_of_take_project` and `the_recorded_answers_of_hint_and_size` check the recorded answers. `command_lines_made_at_random_answer_as_node` replays `tests/random/cli.jsonl.gz`: 3,000 command lines made at random on made-up folders, with what Node 24 answered (streams, code, changed files with their modes); `tests/random/make.mjs` makes them again.
 
 ## test/cli.test.js
 
@@ -362,3 +362,100 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | a known hosts file that others can write refuses start, doctor and a start of projects, before anything opens | waits: `cli`, start and reconnect; waits: `doctor` |
 | the same files that nobody else can write refuse nothing | waits: `cli`, start and reconnect; waits: `doctor` |
 | secrets and reconnect refuse an unsafe inventory with the same text, and list, check and mcp-template do not | `secrets_and_reconnect_refuse_an_inventory_that_others_can_write` |
+
+## test/secrets-cli.test.js
+
+| Case | Covered by |
+| --- | --- |
+| secrets with no store says so and calls no keychain | `with_no_store_it_says_so_and_calls_no_keychain` |
+| secrets lists the names sorted, with a hint and the date, and never a whole value | `the_list_is_sorted_with_a_hint_and_the_date_and_no_whole_value` |
+| secrets shows a damaged entry on stderr after the list and ends with 1 | `a_damaged_entry_is_told_after_the_list_and_ends_with_1` |
+| secrets with only a damaged entry lists nothing but the damage | `a_damaged_entry_is_told_after_the_list_and_ends_with_1` |
+| secrets set remembers a typed value, hidden, and makes the store | `set_remembers_a_typed_value_and_makes_the_store` |
+| secrets set replaces an older value, for a name no inventory names | `set_remembers_a_typed_value_and_makes_the_store` |
+| secrets set with an empty answer changes nothing and makes no store | `set_with_an_empty_answer_or_ctrl_c_changes_nothing` |
+| secrets set with Ctrl-C ends with 1 and changes nothing | `set_with_an_empty_answer_or_ctrl_c_changes_nothing` |
+| secrets set without a terminal ends with 1 and makes no store | `set_without_a_terminal_touches_nothing` |
+| secrets set takes its terminal from the process when none is given | `set_takes_its_terminal_from_the_process` |
+| secrets set refuses a malformed name with the rule text and the usage | `set_refuses_a_malformed_name_with_the_rule_and_the_usage` |
+| secrets set shows the error text of a store that cannot take the value | `set_shows_the_error_of_a_store_that_cannot_take_the_value` |
+| secrets forget removes the value, and says so when it is not there | `forget_removes_the_value_and_says_so_when_it_is_not_there` |
+| secrets forget with no store says so and makes none | `forget_removes_the_value_and_says_so_when_it_is_not_there` |
+| secrets forget shows the error text of a store that cannot be opened | `forget_removes_the_value_and_says_so_when_it_is_not_there` |
+| a store that cannot be opened ends every form with its text and exit 1 | `a_store_that_cannot_be_opened_ends_every_form_with_its_text` |
+| every other form is a usage error of the store without a project | `every_other_form_is_a_usage_error` |
+| secrets forget refuses a word that is not a variable name, shows it nowhere and opens no store | `forget_refuses_a_word_that_is_no_variable_name_and_opens_no_store` |
+| secrets set opens an existing store before it asks for the value | `set_opens_an_existing_store_before_it_asks_for_the_value` |
+| secrets set with no store asks for the value first, then for the new passphrase twice | `set_opens_an_existing_store_before_it_asks_for_the_value` |
+| secrets set without a terminal does not open an existing store | `set_without_a_terminal_touches_nothing` |
+| secrets, set and forget give the keychain program no credential variable of any inventory file | `the_keychain_program_gets_no_credential_variable_of_any_inventory_file` |
+| secrets prints the local day a value was remembered, in a zone far east and far west of UTC | `the_list_is_sorted_with_a_hint_and_the_date_and_no_whole_value`; the time zone: part base (`local_time_follows_the_time_zone`) |
+| secrets set with a typed value longer than 64 KiB says so, ends with 1 and makes no store | `a_typed_value_over_64_kib_is_refused_and_makes_no_store` |
+| secrets set with a value remembers it without asking, makes the store, and shows it nowhere | `set_with_a_value_remembers_it_without_asking` |
+| secrets set with a value replaces an older value | `set_with_a_value_remembers_it_without_asking` |
+| secrets set with a value keeps it exactly: dashes, --project, spaces, a line end, edge spaces | `set_keeps_a_given_value_exactly` |
+| secrets set with an empty value says so, ends with 1 and does not touch the store | `set_with_an_empty_or_too_long_value_does_not_touch_the_store` |
+| secrets set with a value of 64 KiB is kept and one byte more is refused, counted in bytes | `set_with_an_empty_or_too_long_value_does_not_touch_the_store` |
+| secrets set with a value and a word more is the usage error and stores nothing | `set_with_a_word_more_is_the_usage_error_and_shows_no_word` |
+| secrets set NAME --help or -h is the usage error: it stores nothing, asks nothing and opens no store or keychain | `set_help_is_the_usage_error_and_opens_nothing` |
+| secrets set with a value and no terminal ends with 1 and does not touch the store | `set_without_a_terminal_touches_nothing` |
+| secrets set with a value into a locked store shows the store\'s text and stores nothing | `set_into_a_locked_store_stores_nothing` |
+| secrets set with a value into an existing store remembers it | `set_with_a_value_remembers_it_without_asking` |
+| secrets set with a value gives it to no keychain program, in its arguments, its input or its environment | `a_given_value_goes_to_no_keychain_program` |
+| secrets set with a value shows the error text of a store that cannot take it | `set_shows_the_error_of_a_store_that_cannot_take_the_value` |
+| secrets set with a value never shows it for a bad name, swapped words when the value is no variable name, or a name such as PATH | `a_value_is_never_shown_for_a_bad_name` |
+| secrets set NAME, with and without a value, gives the keychain program no variable of that name, even when no inventory names it | `set_gives_the_keychain_program_no_variable_of_the_name_it_sets` |
+| secrets set of a name that is no secret name ends with the usage error and makes nothing | `a_name_that_is_no_secret_name_makes_nothing` |
+| hintOf shows two characters and the last one from 12 characters on, and only *** below | `a_hint_shows_two_characters_and_the_last_one_from_twelve_on` |
+| hintOf shows a character that is not a visible one as a question mark | `a_hint_shows_two_characters_and_the_last_one_from_twelve_on` |
+| hintOf shows a sign that is drawn as nothing as a question mark | `a_hint_shows_two_characters_and_the_last_one_from_twelve_on` |
+| the list shows no hint when stdout is no terminal, and the line of 0.15.0 is kept | `the_list_is_sorted_with_a_hint_and_the_date_and_no_whole_value` |
+| hintOf counts code points: an emoji outside the basic plane is one character and is shown whole | `a_hint_shows_two_characters_and_the_last_one_from_twelve_on` |
+| secrets lists a long value, a short one, one written by the vault as start does, and one of an older version, each with its hint | `the_list_shows_every_secret_with_its_hint_and_set_tells_it` |
+| secrets set, typed and with a value, tells the hint, also for a short value, and keeps the rest of the value out of every output and file | `the_list_shows_every_secret_with_its_hint_and_set_tells_it` |
+| secrets lists a login before the secrets, with its address and day, and no token | `the_list_shows_a_login_before_the_secrets_with_its_address_and_no_token` |
+| secrets lists a login whose stored value cannot give an address without the address | `a_login_without_an_address_is_listed_without_one_and_another_type_is_passed_over` |
+| secrets with only a login does not say that nothing is remembered | `the_list_shows_a_login_before_the_secrets_with_its_address_and_no_token` |
+| secrets forget of a login tells the server with the refresh token, then forgets it | `forget_tells_the_server_with_the_refresh_token_then_forgets` |
+| secrets forget of a login without a refresh token sends the access token | `forget_sends_the_access_token_without_a_refresh_token_and_no_client_id_without_one` |
+| secrets forget of a login of no project, and a login that sends no client id | `forget_sends_the_access_token_without_a_refresh_token_and_no_client_id_without_one` |
+| secrets forget removes the login whatever the revocation gave, and says why on stderr | `forget_removes_the_login_whatever_the_server_answered_and_says_why` |
+| secrets forget does not follow a redirect and still forgets | `forget_removes_the_login_whatever_the_server_answered_and_says_why` |
+| secrets forget of an unreachable server still forgets | `forget_removes_the_login_whatever_the_server_answered_and_says_why` |
+| secrets forget sends nothing to an address that is not http or https, or to none | `forget_sends_nothing_to_an_address_that_is_no_web_address_or_to_none` |
+| secrets forget of a damaged login or one of a wrong shape removes it and sends nothing | `forget_removes_a_damaged_login_and_one_of_a_wrong_shape_and_sends_nothing` |
+| secrets forget of a login that is not there, and of one that is there for another name | `forget_of_a_login_that_is_not_there_says_so` |
+| secrets forget of a word with a slash that is no login name says so, and a variable name keeps its text | `forget_of_a_word_with_a_slash_that_is_no_login_name_says_so` |
+| secrets forget of a login shows the error of a store that cannot be opened, and sends nothing | `forget_shows_the_error_of_a_store_that_cannot_be_opened_and_sends_nothing` |
+| secrets forget of a login that cannot be removed says so and keeps the login | `forget_of_a_login_that_cannot_be_removed_says_so` |
+| secrets forget of a login takes over the lock of a dead process, leaves no lock, and leaves the client list alone | `forget_takes_over_the_lock_of_a_dead_process_and_leaves_the_rest` |
+| secrets forget of a login with no lock leaves no lock file | `forget_reads_the_login_again_under_its_lock` |
+| secrets forget of a login held by a live process waits, then forgets, and never removes that fresh lock | `forget_waits_for_the_lock_of_a_live_process_then_forgets_and_leaves_that_lock` |
+| secrets forget of a login tells the server the token that is current after the lock | `forget_reads_the_login_again_under_its_lock` |
+| secrets forget of a login that is gone or unreadable at the second read sends nothing | `forget_reads_the_login_again_under_its_lock` |
+| secrets forget of a login prints no token anywhere | `forget_removes_the_login_whatever_the_server_answered_and_says_why` |
+| secrets forget of a plain http revocation address uses it as it is | `forget_tells_the_server_with_the_refresh_token_then_forgets` |
+| secrets forget and the list of logins work through main with the keychain stand-ins | `forget_and_the_list_of_logins_work_with_the_keychain` |
+| secrets lists a login and a secret and passes over an item of another type | `a_login_without_an_address_is_listed_without_one_and_another_type_is_passed_over` |
+| secrets forget of a login with an empty or unusable token sends nothing | `forget_removes_a_damaged_login_and_one_of_a_wrong_shape_and_sends_nothing` |
+
+## test/secrets-from-file.test.js
+
+| Case | Covered by |
+| --- | --- |
+| sizeOf is in B below 1 KiB, else in KiB with one decimal | `a_size_is_in_bytes_below_a_kib_and_else_in_kib_with_one_decimal` |
+| set --from-file keeps the content as it is, its last line end and a byte order mark too | `from_file_keeps_the_content_as_it_is` |
+| set --from-file takes 1 byte and 64 KiB, also of characters that the store escapes | `from_file_keeps_the_content_as_it_is` |
+| set --from-file follows a link | `from_file_follows_a_link` |
+| set --from-file refuses what is no file of 1 byte to 64 KiB of UTF-8 without NUL, and never shows its content | `from_file_refuses_what_is_no_file_of_text` |
+| set --from-file refuses a named pipe without waiting, and a socket | `from_file_refuses_a_named_pipe_without_waiting_and_a_socket` |
+| set --from-file names no path that it could not open: a secret may stand there | `from_file_names_no_path_that_it_could_not_open` |
+| set --from-file names the path of a file it opened, with control characters escaped | `from_file_refuses_what_is_no_file_of_text` |
+| set --from-file without a terminal reads nothing and makes no store | `set_without_a_terminal_touches_nothing` |
+| set --from-file shows the error text of a store that cannot take it | `set_shows_the_error_of_a_store_that_cannot_take_the_value` |
+| wrong forms of --from-file are usage errors: nothing is read, asked or stored | `wrong_forms_of_from_file_are_usage_errors` |
+| secrets shows a value with a line break by its size, a single line by its hint, and neither in a pipe | `the_list_shows_a_value_with_a_line_break_by_its_size` |
+| the usage text of ksproxy names --from-file | `the_usage_names_from_file` |
+| an old field gets a value stored by --from-file without one final line end, and the store keeps the file | `an_old_field_gets_a_value_of_from_file_without_one_final_line_end` |
+| a passwordEnv and a bearerEnv work with a token file that ends with a line end | `an_old_field_gets_a_value_of_from_file_without_one_final_line_end`; the bearer check: part http |
+| an old field says that a stored line end alone is empty | `an_old_field_gets_a_value_of_from_file_without_one_final_line_end` |

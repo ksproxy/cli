@@ -109,7 +109,7 @@ const START = ['--ssh', '--ssh=web1', '--kube', 'lab', '--local=', '--all', '-v'
 const LOG = ['-n', '1', '2', '7', '0', '5000', '5001', 'abc', '--denied', '--json', '--from', '192.0.2.10', 'agent', '--log-format', '--log-format=json', '--log-format', '{time} {status} {name} {command}', '{id}|{kind}|{project}|{target}|{duration}|{date}|{tool}', '{nope}', '{'];
 
 function line() {
-  const command = pick(['list', 'list', 'check', 'check', 'check', 'check', 'log', 'log', 'log', 'status', 'token', 'init', 'mcp-template', 'start', 'doctor', 'validate', 'mcp', '--version', '--help', '-h', 'nope', '']);
+  const command = pick(['secrets', 'secrets', 'secrets', 'list', 'list', 'check', 'check', 'check', 'check', 'log', 'log', 'log', 'status', 'token', 'init', 'mcp-template', 'start', 'doctor', 'validate', 'mcp', '--version', '--help', '-h', 'nope', '']);
   const maybe = (list, chance = 0.35) => (random() < chance ? some(list, 2) : []);
   const mix = (...parts) => {
     const words = parts.flat();
@@ -127,6 +127,7 @@ function line() {
     case 'start': case 'doctor': return [command, ...maybe(PROJECT), ...some(START, 4), '--bogus', '--bogus'];
     case 'validate': return mix(command, maybe(PROJECT), pick(['x', '--all', '\u001b', '--verbose']));
     case 'mcp': return [command, ...maybe(PROJECT), pick(['--all', '--all-project', '--all-projects=x'])];
+    case 'secrets': return mix(command, some(['set', 'forget', 'list', 'TOKEN', 'PATH', 'lower', 'KSPROXY_X', 'shop/web1', 'Shop/a', 'shop/', 'a/b/c', 'v', 'sk-live-x', '', '--from-file', '--from-file=', '/nowhere', '--help', '-h', '--project'], 4), maybe(['x', '--from-file'], 0.1));
     case '': return some(['--help', 'x'], 1);
     default: return mix(command, maybe(PROJECT, 0.2));
   }
