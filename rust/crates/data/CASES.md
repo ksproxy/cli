@@ -336,6 +336,7 @@ is refused before it.
 | every mistake in a mongodb entry is an inventory error that names the field | replay |
 | the reader: one JSON object of at most 64 KiB and 20 levels, string keys without NUL, a command name first | mongodb_kind (readCommand), mongodb_random |
 | the words: the command name, then the collection when the first value is a string; explain adds its inner words | mongodb_kind (judgeCommand), mongodb_random |
+| a command whose value is an Extended JSON value other than a number is refused for every rule: the words hold a name | mongodb_cases::a_value_in_extended_json_other_than_a_number_is_no_name, replay, mongodb_random |
 | rules of every form decide on the words, case-sensitively | replay |
 | the fixed refusals hold against a rule of every form | replay |
 | the read list, writes and the never-allowed list as built | replay |
