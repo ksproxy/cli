@@ -425,3 +425,66 @@ async fn interactive_opens_the_screen_and_gives_the_terminal_back() {
     assert!(said.rfind("CLOSING") > said.rfind(LEAVE), "{said}");
     drop(slave);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_names_of_portforward_are_handed_to_start() {
+    let w = served();
+    let r = w.run(&["start", "--ssh", "web1", "--portforward", "nope"]).await;
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    assert!(r.err.starts_with("unknown portforward target \"nope\""), "{}", r.err);
+}
+
+// What a caller of the listener sees is what expose was asked to serve, also of a session that holds more.
+#[tokio::test(flavor = "multi_thread")]
+async fn expose_answers_for_what_it_serves_only() {
+    let w = served();
+    w.inventory(serde_json::json!({"ssh": [
+        {"name": "web1", "host": "web1.example.com", "allow": ["uptime"]},
+        {"name": "db1", "host": "db1.example.com", "allow": ["uptime"]},
+    ]}));
+    let session = Running::new(&w, &["start", "--all"]).await;
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let out = Arc::new(Terminal::default());
+    let signals = ProcessSignals::listen().unwrap();
+    let mut made = host(Arc::default(), Arc::default());
+    made.io.stdout = out.clone();
+    made.signals = Some(signals.clone());
+    made.input_tty = Some(false);
+    let listen = format!("127.0.0.1:{port}");
+    let words = ["expose", "default/ssh/db1", "--listen", &listen]
+        .map(str::to_owned)
+        .to_vec();
+    let exposed = tokio::spawn(run_with(words, w.env.clone(), made));
+    until("the token", || lock(&out.0).contains("claude mcp add")).await;
+    let said = lock(&out.0).clone();
+    let token = said
+        .split("Bearer ")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .to_owned();
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_targets","arguments":{}}}"#;
+    let request = format!(
+        "POST /mcp HTTP/1.1\r\nHost: {listen}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let answer = tokio::task::spawn_blocking(move || {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        std::io::Read::read_to_string(&mut stream, &mut answer).ok();
+        answer
+    })
+    .await
+    .unwrap();
+    assert!(answer.contains("db1") && !answer.contains("web1"), "{answer}");
+    signals.send(Signal::Interrupt);
+    assert_eq!(exposed.await.unwrap(), 0);
+    assert_eq!(session.stop().await.0, 0);
+}

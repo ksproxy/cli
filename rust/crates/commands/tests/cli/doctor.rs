@@ -1520,6 +1520,14 @@ async fn a_target_behind_a_first_server_opens_through_it_and_its_failure_is_said
         through.out
     );
     assert_eq!(w.masters(), ["deploy@bastion1.example.com"]);
+    let closed = w
+        .ssh_calls()
+        .into_iter()
+        .filter(|words| words.iter().any(|word| word == "exit"));
+    assert!(
+        closed.count() >= 1,
+        "the shared connection of the first server is closed"
+    );
     w.world
         .env
         .insert("KSPROXY_FAKE_FAIL".into(), "deploy@bastion1.example.com".into());
