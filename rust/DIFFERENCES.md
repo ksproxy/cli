@@ -26,7 +26,7 @@ An argument or a path that holds the byte 0 cannot be handed to a program. Node 
 - A number that no f64 holds. Example: `{"n":1e400}` is `Infinity` to Node; ksproxy in Rust says the text is not valid JSON. So is such a number that a second equal key replaces: a request with `{"a":1e400,"a":1}` in its body is refused, where Node takes it and keeps only the 1.
 - 128 levels of arrays and objects, or more. Node reads far deeper and then refuses a call of more than 64 levels as too deep; a call of 128 levels or more is refused here as not valid JSON. The limit keeps any input from running ksproxy out of stack.
 - So an inventory file that holds 128 levels, or such a number, is refused as `inventory FILE is not valid JSON`, with no line and column. Node reads it and then accepts the file, or refuses it with another text. Example: an entry with a field nested 200 deep, where Node says `unknown key "x"`.
-- The same file of another project counts as one that cannot be read: no local target opens and no port of a kind or port forward, until it is put right. A file that holds half a surrogate pair does so too, which Node accepts; its credential variables are still kept from a credential command. Where such a file, this project's too, holds 128 levels or such a number, ksproxy cannot name its credential variables and says so instead of running a credential command. A `session.json` of another project with 128 levels or such a number counts as a file that cannot be read for the ports. Example: `"description": "\ud800"` in `projects/ops.json`.
+- The same file of another project counts as one that cannot be read: no local target opens and no port of a kind or port forward, until it is put right. A file that holds half a surrogate pair does so too, which Node accepts; its credential variables are still kept from a credential command. Where such a file, this project's too, holds 128 levels or such a number, ksproxy cannot name its credential variables and says so instead of running a credential command: `validate` then ends without a row and `doctor` before its targets, with `ksproxy: the credential variables of every inventory cannot be named: ...`, since a row and going on would give the program of a secret the variables of that file. A `session.json` of another project with 128 levels or such a number counts as a file that cannot be read for the ports. Example: `"description": "\ud800"` in `projects/ops.json`.
 
 ## The marks of Unicode
 
@@ -326,7 +326,15 @@ A server of the older era answers `initialize` with status 200 and its headers, 
 
 ## A fault of the program itself
 
-Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value. `ksproxy doctor` of Node closes what it opened first, with the line `-- doctor FAIL stopped: error: ...`; after a panic the next `doctor` or `start` cleans up, as after a killed `doctor`. `ksproxy expose` says `[listen] error: internal error` and ends with 1 for a panic while it answers a message; a panic of the listener itself only cuts that connection, and expose goes on. A panic of the check of a kind is the line `the check failed` in both.
+Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value, and ends with 1. `doctor`, `portforward` and `expose` close what they hold first, as Node does; their line says `error: internal error`.
+
+## Standard output that cannot be written
+
+On a full disk, such as `ksproxy log > /dev/full`, Node ends with 1 and the trace of the error. The Rust program says one line, `ksproxy: ENOSPC: no space left on device, write`, and ends with 1. A closed pipe is quiet in both.
+
+## SIGINT at a question of `secrets` or in the picker of `portforward`
+
+Node is ended by the signal itself. The Rust program gives the terminal back and exits with 130, the code that a shell shows for such an end.
 
 ## A terminal that refuses raw mode when `start -i` opens its screen
 

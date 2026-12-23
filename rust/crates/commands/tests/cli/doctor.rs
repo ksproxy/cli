@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ksp_base::stand_ins::{EchoKind, StandInStore};
+use ksp_base::stand_ins::{EchoKind, StandInStore, StandInTerminal};
 use ksp_base::traits::Kinds;
 use ksp_base::{Env, js};
 use ksp_commands::{Host, run_with};
@@ -621,6 +621,8 @@ struct Closing {
     on: Mutex<Option<&'static str>>,
     // Sends the signal when a line with this text is written.
     signals_on: Mutex<Option<(&'static str, ProcessSignals, Signal)>>,
+    // Makes this file when a line with this text is written.
+    makes_on: Mutex<Option<(&'static str, String)>>,
 }
 
 impl Stream for Closing {
@@ -632,6 +634,11 @@ impl Stream for Closing {
             return Err(std::io::ErrorKind::BrokenPipe.into());
         }
         lock(&self.text).push_str(text);
+        if let Some((on, file)) = &*lock(&self.makes_on)
+            && text.contains(on)
+        {
+            std::fs::write(file, "")?;
+        }
         if let Some((on, signals, signal)) = &*lock(&self.signals_on)
             && text.contains(on)
         {
@@ -1208,8 +1215,17 @@ async fn a_port_forward_with_a_new_server_is_tried_and_with_names_it_is_not() {
     w.world
         .env
         .insert("KSPROXY_FAKE_FAIL".into(), "bastion2.example.com".into());
+    // What ssh says names the server: the line of doctor does not.
+    let said = "ssh: connect to host bastion2.example.com port 22: Connection refused\\n";
+    w.world.env.insert("KSPROXY_FAKE_SAY".into(), said.into());
     let r = w.doctor(&["--project", "fwd"]).await;
     let lines = brief(&r.out);
+    let far = lines
+        .iter()
+        .find(|line| line.starts_with("fwd far FAIL "))
+        .cloned()
+        .unwrap_or_default();
+    assert!(!far.contains("bastion2"), "{far}");
     assert_eq!(r.code, 1, "{}", r.out);
     assert_eq!(
         lines[2..lines.len() - 1],
@@ -1217,7 +1233,7 @@ async fn a_port_forward_with_a_new_server_is_tried_and_with_names_it_is_not() {
             "-- inventory WARN portforward \"svc\": kubeconfig is old; write \"credentials\": { \"kubeconfig\": { \"from\": \"file\", \"key\": \"...\" } }",
             "ssh web1 OK connected",
             "fwd db OK connected",
-            "fwd far FAIL ssh exited with code 255",
+            far.as_str(),
             "fwd svc FAIL the forwards of svc: the kubectl proxy of the forwards did not start, and said nothing",
         ]
     );
@@ -1573,4 +1589,186 @@ async fn a_line_that_a_target_says_is_a_line_of_doctor_without_its_secrets() {
     assert_eq!(r.code, 0, "{}", r.out);
     assert!(r.out.contains("opening with [hidden]\n"), "{}", r.out);
     assert!(!r.out.contains(VAULT_VALUE), "{}", r.out);
+}
+
+// A server of a browser login, as far as the discovery asks it: 401, the two documents, and 404 for the rest.
+fn login_server() -> u16 {
+    use std::io::{BufRead, BufReader, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in server.incoming().flatten() {
+            let mut lines = BufReader::new(stream.try_clone().unwrap())
+                .lines()
+                .map_while(Result::ok);
+            let first = lines.next().unwrap_or_default();
+            lines.take_while(|line| !line.is_empty()).count();
+            let path = first.split(' ').nth(1).unwrap_or_default();
+            let at = format!("http://127.0.0.1:{port}");
+            let (status, challenge, body) = match path {
+                "/mcp" => (
+                    "401 Unauthorized",
+                    format!("WWW-Authenticate: Bearer resource_metadata=\"{at}/meta\"\r\n"),
+                    json!({}),
+                ),
+                "/meta" => (
+                    "200 OK",
+                    String::new(),
+                    json!({"resource": format!("{at}/mcp"), "authorization_servers": [at]}),
+                ),
+                "/.well-known/oauth-authorization-server" => (
+                    "200 OK",
+                    String::new(),
+                    json!({
+                        "issuer": at,
+                        "authorization_endpoint": format!("{at}/authorize"),
+                        "token_endpoint": format!("{at}/token"),
+                        "registration_endpoint": format!("{at}/register"),
+                        "code_challenge_methods_supported": ["S256"],
+                    }),
+                ),
+                _ => ("404 Not Found", String::new(), json!({})),
+            };
+            let body = ksp_base::js::stringify(&body);
+            let mut stream = stream;
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\n{challenge}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .ok();
+        }
+    });
+    port
+}
+
+// doctor uses a remembered login and never makes a new one: it asks no address of a browser, at a terminal too.
+#[tokio::test(flavor = "multi_thread")]
+async fn doctor_never_logs_in_through_a_browser() {
+    let w = Bench::with(&[]);
+    let url = format!("http://127.0.0.1:{}/mcp", login_server());
+    w.project(
+        "shop",
+        json!({"mcp": [{"name": "jira", "url": url, "login": "oauth", "allow": ["search"]}]}),
+    );
+    let out = Arc::new(Closing::default());
+    let mut made = doctor_host(&w.drill, out.clone(), Arc::default());
+    made.terminal = Some(Arc::new(StandInTerminal::default()));
+    let words = ["doctor", "--project", "shop"].map(str::to_owned).to_vec();
+    assert_eq!(run_with(words, w.env.clone(), made).await, 1);
+    let said = lock(&out.text).clone();
+    let line = "mcp jira FAIL not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs";
+    assert!(brief(&said).contains(&line.to_owned()), "{said}");
+    assert!(!said.contains("open this address"), "{said}");
+}
+
+// No program stays behind: the run ends only once the shared connection of a first server is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn doctor_ends_only_once_the_connection_of_a_first_server_is_closed() {
+    let mut w = Bench::with(&[]);
+    let wait = w.at("exit-wait");
+    w.world.env.insert("KSPROXY_FAKE_EXITWAIT".into(), wait.clone());
+    // A port forward through a new server: no target holds its connection.
+    w.project(
+        "shop",
+        json!({"portforwards": {"ssh": [{"name": "db", "host": "bastion1.example.com", "to": "db1.example.com:5432", "localPort": 15432}]}}),
+    );
+    // Every close from the OK line of the port forward on waits.
+    let out = Arc::new(Closing::default());
+    *lock(&out.makes_on) = Some(("connected", wait.clone()));
+    let run = Running::on(&w, &["--project", "shop"], out);
+    until("the close", || {
+        std::path::Path::new(&wait).exists()
+            && w.ssh_calls()
+                .iter()
+                .rev()
+                .any(|words| words.iter().any(|word| word == "exit"))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!run.done.is_finished(), "{}", run.text());
+    std::fs::remove_file(&wait).unwrap();
+    until("the run to end", || run.done.is_finished()).await;
+}
+
+// The names of the variables that the programs of a run got: none of them is one of an inventory file.
+fn assert_no_credential(names: &str, what: &str) {
+    assert!(names.lines().any(|line| line == "PATH"), "{what} did not run: {names}");
+    for credential in [VAULT_VAR, "OTHER_PASSWORD"] {
+        assert!(!names.lines().any(|line| line == credential), "{what} got {credential}");
+    }
+}
+
+// A world with keychain stubs, a value in the store, a `secrets` command that notes the names it got, and a variable
+// that only the file of another project names.
+async fn with_programs() -> Bench {
+    let mut w = Bench::with(&[]);
+    let kc = crate::secrets::world();
+    for name in ["KSPROXY_SECURITY", "KSPROXY_SECRET_TOOL"] {
+        w.world.env.insert(name.into(), kc.env[name].clone());
+    }
+    w.dir("kc");
+    let folder = w.at("kc");
+    w.world.env.insert("FAKE_KEYCHAIN".into(), folder);
+    w.world
+        .env
+        .insert("DBUS_SESSION_BUS_ADDRESS".into(), "unix:path=/nowhere/bus".into());
+    w.world.env.insert("OTHER_PASSWORD".into(), "Qother-S3CR3T".into());
+    let stored = crate::secrets::cli(
+        &["set", "STORED_KEY", "Qstored-S3CR3T-value"],
+        &w.env,
+        crate::secrets::With {
+            terminal: Some(crate::secrets::terminal(&[])),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(stored.code, 0, "{}", stored.err);
+    std::fs::remove_file(w.at("kc/env")).ok();
+    w.project(
+        "ops",
+        json!({"ssh": [{"name": "web1", "host": "web1.ops.example", "allow": ["uptime"], "passwordEnv": "OTHER_PASSWORD"}]}),
+    );
+    let command = format!(
+        "env | sed 's/=.*//' >> {}; printf Qfound-by-a-command",
+        w.at("command-env")
+    );
+    let target = |name: &str, variable: &str| json!({"name": name, "tokenEnv": variable, "allow": ["read *"]});
+    w.project(
+        "shop",
+        json!({
+            "secrets": {"FROM_CMD": {"command": ["/bin/sh", "-c", command]}},
+            "targets": {"vault": [
+                target("v1", VAULT_VAR),
+                target("cmd", "FROM_CMD"),
+                target("parrot", VAULT_VAR),
+                target("placer", "STORED_KEY"),
+            ]},
+        }),
+    );
+    w
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_command_and_the_store_get_no_credential_variable_and_what_they_give_is_hidden() {
+    let w = with_programs().await;
+    let out = Arc::new(Closing::default());
+    let mut made = doctor_host(&w.drill, out.clone(), Arc::default());
+    made.read_store = None;
+    made.terminal = Some(Arc::new(StandInTerminal::default()));
+    let words = ["doctor", "--project", "shop"].map(str::to_owned).to_vec();
+    let code = run_with(words, w.env.clone(), made).await;
+    let said = lock(&out.text).clone();
+    assert_eq!(code, 0, "{said}");
+    assert_no_credential(&w.read("command-env"), "the command");
+    assert_no_credential(&w.read("kc/env"), "the keychain program");
+    // A value that the command gave is hidden in the lines of the targets after it.
+    assert!(said.contains("the value of the command is [hidden]\n"), "{said}");
+    // The path of a private file is not shown.
+    assert!(
+        said.contains("vlt   placer      OK                the key is at [secret STORED_KEY]"),
+        "{said}"
+    );
+    let placed = lock(&w.drill.placed).clone();
+    assert!(!placed.is_empty() && !said.contains(&placed), "{said}");
 }

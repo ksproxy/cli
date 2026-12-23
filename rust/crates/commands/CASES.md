@@ -672,12 +672,16 @@ Line coverage of `src/` with rustup's llvm-tools is 96% (`-C instrument-coverage
 
 ## Planted faults
 
-Faults were put into `src/` one at a time, and the tests of the crate run for each. These no test sees:
+Faults were put into `src/` one at a time, and the tests of the crate run for each. Where a person or an agent would
+notice the fault, a test fails on it now. These no test sees, and nobody would notice them:
 
-| Fault | Why |
+| Fault | Why nobody notices |
 | --- | --- |
-| a close left out: the routes of `doctor` and `portforward`, the ports of `portforward`, the private files and the stop of the check of `doctor`, the listener of a refused `expose` | the value that is dropped closes it too |
+| a close left out: the ports of `portforward`, the private files and the stop of the check of `doctor`, the listener of a refused `expose` | the value that is dropped closes it too: the port refuses, the file and the folder are gone |
 | the reason of the end of `portforward` not passed through `hide_route` | every reason is a fixed text |
-| `-i`: the lines of ssh not given back, the screen not closed; `start`: the terminal of the host not passed on | `start` closes the screen itself, and nothing outside sees the rest |
-| `doctor` logs in through a browser | needs a server of a browser login: not tested |
-| `expose` serves with the credential variables, or without naming the TLS key file | seen by a call that a running start carries out, and with TLS: the Root cases |
+| `-i`: the lines of ssh not given back, the screen not closed | `start` closes the screen itself, and the process ends |
+| `start`: the terminal of the host not passed on | only a test gives the host a terminal |
+| `doctor`: the line of a port forward that failed not passed through `hide_route` | what a route says when it fails names no host |
+| `portforward`: the routes are not told to stop at Ctrl-C | the ports stop waiting by themselves, and the run ends as fast |
+| `portforward`: a port opened again is logged as opened again | a port that is back says so with another event, so there is one row in both |
+| `portforward`: the command of a saved password is not told to stop | needs a saved password, so the program: a Root case |
