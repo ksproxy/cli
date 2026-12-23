@@ -1022,3 +1022,34 @@ async fn a_login_is_per_project_and_target() {
     assert_eq!(w.mcp.calls().last().expect("a call").0["authorization"], bearer);
     assert_eq!(run.stop().await.0, Ok(0));
 }
+
+// A stop by a signal while the login write of a reconnect asks: nothing is said of the target any more, as in Node.
+async fn stopped_at_the_new_passphrase(signal: Signal) {
+    let w = world(false).await;
+    let started = w.no_store_yet(true).await;
+    let opened = Opened::default();
+    let _pending = asking(&w.env, "cloudflare", Some(player(&opened)));
+    said(&started, NEW_PASS, 1).await;
+    let tty = started.tty.clone();
+    until("raw mode", || tty.raw.load(Ordering::SeqCst)).await;
+    let before = started.run.err.text().len();
+    started.run.signals.send(signal);
+    let (code, _, err) = started.run.ended().await;
+    assert_eq!(code, Ok(0), "{err}");
+    let said = &err[before..];
+    let of_target: Vec<String> = rows(said)
+        .into_iter()
+        .filter(|row| row.split(' ').any(|word| word == "cloudflare"))
+        .collect();
+    assert_eq!(of_target, Vec::<String>::new(), "{said}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sigint_at_the_new_passphrase_stops_start_with_no_line_of_the_target() {
+    stopped_at_the_new_passphrase(Signal::Interrupt).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sigterm_at_the_new_passphrase_stops_start_with_no_line_of_the_target() {
+    stopped_at_the_new_passphrase(Signal::Terminate).await;
+}

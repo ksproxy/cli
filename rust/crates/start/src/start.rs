@@ -353,7 +353,7 @@ pub(crate) async fn start_in(
             }
             send();
         });
-        rows.guard(input.terminal(&io, interrupt))
+        rows.guard(input.terminal_of_start(&io, interrupt))
     });
     let mut printer = LogPrinter::new(
         &kinds,

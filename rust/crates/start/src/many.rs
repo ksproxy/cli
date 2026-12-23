@@ -738,7 +738,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     let terminal: Arc<dyn OwnerTerminal> = host
         .terminal
         .clone()
-        .unwrap_or_else(|| rows.guard(host.input.terminal(&io, host.signals.interrupt())));
+        .unwrap_or_else(|| rows.guard(host.input.terminal_of_start(&io, host.signals.interrupt())));
     let every_named = other_inventories(&env).and_then(|others| every_credential(&env, &others, &host.kinds));
     let vault = match every_named {
         Ok(names) => {
