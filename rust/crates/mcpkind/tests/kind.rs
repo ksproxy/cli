@@ -1312,3 +1312,39 @@ async fn a_ping_that_is_not_answered_is_named_in_the_reason() {
     );
     kind.close(&opened, &start.env).await;
 }
+
+// The umask is that of the whole process: the case runs in a process of its own.
+#[tokio::test]
+async fn the_folder_of_a_local_server_has_mode_0700_with_any_umask() {
+    use std::os::unix::fs::PermissionsExt;
+    const NAME: &str = "the_folder_of_a_local_server_has_mode_0700_with_any_umask";
+    if std::env::var_os("KSP_TEST_UMASK").is_none() {
+        let mut env: Env = std::env::vars().collect();
+        env.insert("KSP_TEST_UMASK".into(), "1".into());
+        let exe = std::env::current_exe().expect("this program");
+        let ran = ksp_base::exec::command(exe.to_str().expect("UTF-8"), &env)
+            .args(["--exact", NAME])
+            .output()
+            .expect("it runs");
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
+    let kind = kind();
+    let start = Start::new();
+    let target = validated(json!({ "command": start.stand_in(json!({})) }));
+    // As a start has it: its state folders are there before a target opens.
+    ksp_base::paths::ensure_dir(&start.base.file("st/run")).expect("the folder");
+    // SAFETY: umask only sets the mask of this process, which runs this case alone.
+    unsafe { libc::umask(0o777) };
+    let opened = start.opened(&kind, &target).await;
+    let folders: Vec<_> = std::fs::read_dir(start.base.file("st/run"))
+        .expect("the folder")
+        .map(|entry| entry.expect("an entry"))
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("mcp-"))
+        .collect();
+    assert_eq!(folders.len(), 1);
+    let mode = folders[0].metadata().expect("its mode").permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    drop(opened);
+}

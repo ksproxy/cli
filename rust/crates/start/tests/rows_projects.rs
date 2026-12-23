@@ -6,6 +6,8 @@ mod fake;
 mod kubectl;
 #[path = "support/live_kind.rs"]
 mod live_kind;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "support/session.rs"]
 mod session;
 mod support;
@@ -605,15 +607,6 @@ async fn projects_side_by_side_each_keep_to_their_own_folders_targets_and_log() 
     }
 }
 
-fn ports(count: usize) -> Vec<u16> {
-    let held: Vec<_> = (0..count)
-        .map(|_| std::net::TcpListener::bind("127.0.0.1:0").expect("a port"))
-        .collect();
-    held.iter()
-        .map(|l| l.local_addr().expect("its address").port())
-        .collect()
-}
-
 fn proxy_pid(world: &World, name: Option<&str>) -> i32 {
     let kept = read_json(&format!("{}/s/kube-lab.pid", state_of(world, name)));
     i32::try_from(kept["pid"].as_i64().expect("a pid")).expect("in range")
@@ -644,7 +637,7 @@ fn cluster_world() -> (World, String, Env) {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_cleanup_of_old_proxies_of_a_project_only_looks_at_its_own_folder() {
     let (world, kubeconfig, env) = cluster_world();
-    let ports = ports(3);
+    let ports = pick::ports(3);
     let lab = |who: &str, port: u16| {
         json!({"kubernetes": [{"name": "lab", "kubeconfig": kubeconfig, "proxyPort": port,
             "description": format!("{who} cluster"), "allow": ["get ..."]}]})
@@ -704,7 +697,7 @@ async fn the_cleanup_of_old_proxies_of_a_project_only_looks_at_its_own_folder() 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cluster_on_the_port_of_the_proxy_of_another_project_is_skipped_and_says_which() {
     let (world, kubeconfig, env) = cluster_world();
-    let port = ports(1)[0];
+    let port = pick::ports(1)[0];
     let inventory = |who: &str| {
         json!({"ssh": [{"name": "web1", "host": format!("web1.{who}.example"), "allow": ["uptime"]}],
             "kubernetes": [{"name": "lab", "kubeconfig": kubeconfig, "proxyPort": port, "allow": ["get ..."]}]})

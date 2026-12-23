@@ -27,3 +27,7 @@ ksp-web.workspace = true
 libc.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+# The stand-in API server of the tests of ksp-kube.
+aws-lc-rs.workspace = true

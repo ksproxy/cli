@@ -9,6 +9,8 @@ mod agent;
 mod fake;
 #[path = "support/forwards.rs"]
 mod forwards;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "support/session.rs"]
 mod session;
 mod support;

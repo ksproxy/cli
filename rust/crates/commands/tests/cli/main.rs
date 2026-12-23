@@ -8,6 +8,7 @@ mod expose;
 mod expose_more;
 mod expose_process;
 mod expose_random;
+mod expose_run;
 mod golden;
 // The stand-ins of other parts that the cases of kinds.rs need; they name each other from the root of this program.
 #[path = "../../../start/tests/kinds2_support/auth.rs"]

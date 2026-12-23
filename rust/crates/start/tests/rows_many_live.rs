@@ -17,8 +17,10 @@ use ksp_agent::tools::{CallContext, call_tool};
 use ksp_base::traits::{Boxed, Kinds};
 use ksp_base::{Env, js};
 use ksp_inventory::select::Item;
+use ksp_start::screen_host::{Connect, Registered, ScreenHost};
 use ksp_start::signals::Signal;
 use ksp_start::start::{Host, StartOptions};
+use ksp_start::table::ChosenName;
 use ksp_start::targets::Picker;
 use live_kind::{Control, kind_of, lock};
 use serde_json::{Value, json};
@@ -390,4 +392,54 @@ async fn a_project_that_ends_on_its_own_tells_the_others_before_its_clean_up_clo
     // The run failed: no summary of the table, though shop and g1 were up.
     assert!(!err.contains(" targets: ") && !err.contains(" target: "), "{err}");
     assert_eq!(*lock(&made.control.heard), [true]);
+}
+
+// A screen that takes its time to give the terminal back: the handler of a signal is then still at work while the
+// project that the signal came in goes on to its end.
+struct Slow;
+
+impl ScreenHost for Slow {
+    fn targets(&self, _: &[ChosenName]) {}
+    fn register(&self, _: Registered) {}
+    fn connect(&self, _: Connect) {}
+    fn open(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn close(&self) {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn a_stop_closes_the_table_before_the_project_that_it_came_in_can_end_it() {
+    let made = made();
+    let world = World::new(&json!({}));
+    project(&world, "shop", &json!({"live": [live("shop", "l1")]}));
+    project(&world, "ops", &json!({"gfl": [{"name": "g1", "allow": ["ping"]}]}));
+    let env = environment(&world);
+    let kinds = made.kinds.clone();
+    let all = StartOptions {
+        all: true,
+        ..StartOptions::default()
+    };
+    let projects = [None, Some("ops"), Some("shop")];
+    let run = launch_many(&env, &projects, true, all, plain(), move |host: &mut Host, _| {
+        host.kinds = kinds;
+        host.screen = Some(Arc::new(Slow));
+    });
+    shop_up(&run).await;
+    let signals = run.signals.clone();
+    let sent = std::sync::atomic::AtomicBool::new(false);
+    run.err.on_write(Box::new(move |text, _| {
+        if text.contains("[ops] nothing could be opened") && !sent.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            signals.send(Signal::Interrupt);
+            // The handlers of the signal begin while the line is still being written.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        Ok(())
+    }));
+    made.gate.send_replace(true);
+    let (code, _, err) = run.ended().await;
+    assert_eq!(code, Ok(1), "{err}");
+    assert!(!err.contains(" targets: "), "{err}");
 }

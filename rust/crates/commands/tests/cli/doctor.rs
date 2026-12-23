@@ -1772,3 +1772,57 @@ async fn the_command_and_the_store_get_no_credential_variable_and_what_they_give
     let placed = lock(&w.drill.placed).clone();
     assert!(!placed.is_empty() && !said.contains(&placed), "{said}");
 }
+
+// test/credentials-start.test.js, the doctor half of "start and doctor warn for the old fields, those of a reviewer and
+// of a port forward too".
+#[tokio::test(flavor = "multi_thread")]
+async fn doctor_warns_once_for_each_old_field_those_of_a_reviewer_and_of_a_port_forward_too() {
+    let mut w = Bench::with(&[]);
+    w.world.env.insert("OLD_A".into(), "made-up-from-env-1".into());
+    w.world.env.insert("OLD_KEY".into(), "made-up-from-file-2".into());
+    w.inventory(json!({
+        "targets": {"command": [{"name": "report", "program": "true", "allow": ["x"], "env": {"A": {"fromEnv": "OLD_A"}},
+            "review": {"reviewer": "r1", "policy": "reads only"}}]},
+        "reviewers": {"r1": {"baseUrl": "https://web1.example.com", "model": "m", "keyEnv": "OLD_KEY"}},
+        "portforwards": {"ssh": [{"name": "pf1", "to": "127.0.0.1:5432", "localPort": 18977, "host": "web1.example.com",
+            "identityFile": "/keys/none"}]},
+    }));
+    let r = w.doctor(&["--all"]).await;
+    let warned: Vec<String> = brief(&r.out)
+        .into_iter()
+        .filter(|line| line.contains(" WARN "))
+        .collect();
+    for wanted in [
+        "env[\"A\"].fromEnv is old; write \"env\": { \"A\": { \"from\": \"secret\", \"key\": \"OLD_A\" } }",
+        "reviewer \"r1\": keyEnv is old; write \"credentials\": { \"apiKey\": ",
+        "portforward \"pf1\": identityFile is old; write \"credentials\": ",
+    ] {
+        assert_eq!(
+            warned.iter().filter(|line| line.contains(wanted)).count(),
+            1,
+            "{wanted} in {}",
+            r.out
+        );
+    }
+    let all = format!("{}{}", r.out, r.err);
+    assert!(!all.contains("made-up-from-"), "{all}");
+}
+
+// test/credentials-start.test.js, "doctor reads a source of credentials".
+#[tokio::test(flavor = "multi_thread")]
+async fn doctor_reads_a_source_of_credentials() {
+    let mut w = Bench::with(&[]);
+    w.world.env.insert("SRC_ENV".into(), "made-up-from-env-1".into());
+    w.inventory(json!({"targets": {"command": [
+        {"name": "report", "program": "true", "allow": ["x"], "env": {"A": {"from": "env", "key": "SRC_ENV"}}},
+    ]}}));
+    let r = w.doctor(&[]).await;
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert_eq!(brief(&r.out).last().unwrap(), "1 of 1 targets OK");
+    assert!(!r.out.contains("made-up-from-env-1"), "{}", r.out);
+    // Without its value the target is not OK: the source was read.
+    w.world.env.remove("SRC_ENV");
+    let missing = w.doctor(&[]).await;
+    assert_eq!(missing.code, 1);
+    assert!(missing.out.contains("env SRC_ENV is not set"), "{}", missing.out);
+}

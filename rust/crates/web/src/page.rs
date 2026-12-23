@@ -23,8 +23,10 @@ use crate::server::{Ask, PageLimits, PageState, start_page};
 use crate::state::{Options, State};
 use crate::tester_route::{Asker, Limits, Sender, SystemClock, TestState};
 
-// The most that the heap of the page process may hold, as --max-old-space-size=64 of Node.
-const MOST_HEAP: usize = 64 * 1024 * 1024;
+// The most that the heap of the page process may hold. Node has --max-old-space-size=64, which counts less: here the
+// copy of the log that the tabs share alone can take 24 MiB (MAX_BYTES characters of 3 bytes), a tab that opened before
+// the log turned over holds its own lines, and four tabs can be open.
+const MOST_HEAP: usize = 256 * 1024 * 1024;
 
 /// What the page server is started with.
 pub(crate) struct Setup {
