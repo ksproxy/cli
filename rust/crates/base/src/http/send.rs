@@ -3,6 +3,8 @@
 //! No task is spawned: the connection is driven by the future of `send` itself, so that a `send` that ends or is dropped
 //! closes its socket.
 
+mod watched;
+
 use crate::checks::{InventoryError, check_service_url};
 use crate::http::auth::sent_value;
 use crate::http::decode::{Body, BodyReader};
@@ -28,6 +30,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 use tokio::time::Instant;
+use watched::{Head, Watched};
 
 const REACH_FAILED: &str = "the service could not be reached\n";
 const CUT_OFF: &str = "the reply was cut off\n";
@@ -41,9 +44,10 @@ const BAD_PORTS: &[u16] = &[
 ];
 const MAX_CODINGS: usize = 5;
 const NO_BODY: [u16; 3] = [204, 205, 304];
-/// What Node reads of the names and values of the headers of a reply, and how many of them it keeps.
+/// What Node reads of the status text and the names and values of the headers of a reply.
 const MAX_HEADER_BYTES: usize = 16 * 1024;
-const MAX_HEADERS: usize = 2000;
+/// As many headers as fit in that: how many of them are read is for `watched`.
+const MAX_HEADERS: usize = MAX_HEADER_BYTES;
 
 /// One request of a call or a check. It holds the headers with the credential, so it derives no `Debug`.
 pub struct Call<'a> {
@@ -239,12 +243,13 @@ fn http_failure(error: &hyper::Error) -> NoReply {
     NoReply(source.and_then(tcp::code_of))
 }
 
-type Connection = http1::Connection<TokioIo<Box<dyn Duplex>>, Full<Cursor<Vec<u8>>>>;
+type Connection = http1::Connection<TokioIo<Watched>, Full<Cursor<Vec<u8>>>>;
 
 /// The head of a reply, and its connection while it is not done.
 struct Reply {
     response: hyper::Response<Incoming>,
     connection: Option<Pin<Box<Connection>>>,
+    head: Head,
 }
 
 /// Waits for `work` while the connection, which gives it its data, is driven.
@@ -349,10 +354,19 @@ async fn exchange(url: &Address, request: &Request, mut headers: HeaderMap, way:
         }
         None => url.target.clone(),
     };
-    let stream = connect(url, way).await?;
+    // A method that is none of these says that it sends no body. Node adds that itself, as the last header and in
+    // capitals; POST, PUT and PATCH have it from `request_headers`, as http.js gives it to them.
+    let method = request.method.as_str();
+    let own = ["GET", "HEAD", "DELETE", "OPTIONS", "TRACE", "POST", "PUT", "PATCH"];
+    let capitals = request.body.is_none() && !own.contains(&method);
+    if capitals {
+        headers.append("content-length", HeaderValue::from_static("0"));
+    }
+    let head = Head::default();
+    let stream = Watched::new(connect(url, way).await?, head.clone(), capitals);
     let (mut sender, connection) = http1::Builder::new()
         .max_headers(MAX_HEADERS)
-        .max_buf_size(4 * MAX_HEADER_BYTES)
+        .max_buf_size(8 * MAX_HEADER_BYTES)
         .handshake(TokioIo::new(stream))
         .await
         .map_err(|e| http_failure(&e))?;
@@ -390,22 +404,16 @@ async fn exchange(url: &Address, request: &Request, mut headers: HeaderMap, way:
         .headers()
         .iter()
         .map(|(name, value)| name.as_str().len() + value.len());
-    let head = reason + names_and_values.sum::<usize>();
+    let counted = reason + names_and_values.sum::<usize>();
     // A switch of protocol, or a status below 100, is no usable answer.
-    if status < 100 || status == 101 || head >= MAX_HEADER_BYTES {
+    if status < 100 || status == 101 || counted >= MAX_HEADER_BYTES {
         return Err(NoReply(None));
     }
-    Ok(Reply { response, connection })
-}
-
-/// Every value of one header of the reply, joined by ", ", each byte as one character.
-fn header_of(headers: &HeaderMap, name: &str) -> Option<String> {
-    let values: Vec<String> = headers
-        .get_all(name)
-        .iter()
-        .map(|value| value.as_bytes().iter().map(|&b| char::from(b)).collect())
-        .collect();
-    (!values.is_empty()).then(|| values.join(", "))
+    Ok(Reply {
+        response,
+        connection,
+        head,
+    })
 }
 
 fn timed_out() -> Sent {
@@ -501,6 +509,7 @@ async fn send_through(call: Call<'_>, proxies: &Proxies) -> Result<Sent, Refusal
     let Reply {
         response,
         mut connection,
+        head: seen,
     } = match reply {
         Ok(reply) => reply,
         Err(NoReply(code)) => return Ok(unreachable(code)),
@@ -509,14 +518,14 @@ async fn send_through(call: Call<'_>, proxies: &Proxies) -> Result<Sent, Refusal
     let encoding = if call.request.method == "HEAD" || NO_BODY.contains(&status) {
         None
     } else {
-        header_of(response.headers(), "content-encoding").filter(|value| !value.is_empty())
+        seen.header("content-encoding").filter(|value| !value.is_empty())
     };
     let codings = encoding.map(|value| js::lower(&value)).unwrap_or_default();
     let codings: Vec<&str> = codings.split(',').filter(|_| !codings.is_empty()).collect();
     if codings.len() > MAX_CODINGS {
         return Ok(unreachable(None));
     }
-    let kind = header_of(response.headers(), "content-type");
+    let kind = seen.header("content-type");
     let kind = kind.map_or_else(|| "(none)".into(), |kind| kind.replace(char::is_control, ""));
     let head = format!("HTTP {status}\ncontent-type: {kind}\n\n");
     let mut performed = Performed {

@@ -746,3 +746,90 @@ fn random_addresses_are_built_as_node_builds_them() {
     assert!(count >= 4000);
     assert!(odd.is_empty(), "{} differ: {:#?}", odd.len(), &odd[..odd.len().min(5)]);
 }
+
+// Review 41 of send, against Node: a method that is none of GET, HEAD, DELETE, OPTIONS and TRACE says that it sends no
+// body, in Node's spelling and as the last header.
+#[tokio::test]
+async fn a_method_of_an_own_word_without_a_body_says_its_length_as_node_does() {
+    let server = server(Then::Stays(OK)).await;
+    let to = options(server.port);
+    for method in ["PROPFIND", "MKCOL", "REPORT", "SEARCH", "PURGE", "LOCK", "FOO"] {
+        run(&to, json!({"method": method, "path": "/x"})).await;
+        let got = server.requests.lock().unwrap().last().unwrap().clone();
+        assert!(
+            got.ends_with("accept-encoding: gzip, deflate\r\nContent-Length: 0\r\n\r\n"),
+            "{got}"
+        );
+    }
+    run(&to, json!({"method": "PROPFIND", "path": "/x", "body": [1]})).await;
+    let got = server.requests.lock().unwrap().last().unwrap().clone();
+    assert!(
+        got.ends_with("content-length: 3\r\n\r\n[1]") && !got.contains("Content-Length"),
+        "{got}"
+    );
+    let used = proxies(&[(
+        "http_proxy",
+        &format!("http://us%40er:password1@127.0.0.1:{}", server.port),
+    )]);
+    through(&used, "http://web1.invalid/", json!({"method": "PURGE", "path": "/x"})).await;
+    let got = server.requests.lock().unwrap().last().unwrap().clone();
+    assert!(
+        got.ends_with("proxy-connection: close\r\nContent-Length: 0\r\n\r\n"),
+        "{got}"
+    );
+}
+
+#[tokio::test]
+async fn the_first_thousand_headers_of_a_reply_are_read_and_no_more() {
+    let reply = |before: usize, last: &str, body: &str| -> &'static str {
+        String::leak(format!(
+            "HTTP/1.1 200 OK\r\n{}{last}\r\n{body}",
+            "a: b\r\n".repeat(before)
+        ))
+    };
+    let headers = "content-type: t\r\ncontent-length: 2\r\n";
+    let sent = reply_to(Then::Ends(reply(999, headers, "abcd")), "GET").await;
+    assert_eq!(sent.performed.stdout, "HTTP 200\ncontent-type: t\n\nab");
+    // The length counts wherever it stands.
+    let sent = reply_to(Then::Ends(reply(1000, headers, "abcd")), "GET").await;
+    assert_eq!(sent.performed.stdout, "HTTP 200\ncontent-type: (none)\n\nab");
+    let sent = reply_to(Then::Ends(reply(2500, "content-encoding: gzip\r\n", "plain")), "GET").await;
+    assert_eq!(sent.performed.stdout, "HTTP 200\ncontent-type: (none)\n\nplain");
+    let long: &'static str = String::leak(format!(
+        "HTTP/1.1 200 OK\r\nx: {}\r\ncontent-length: 2\r\n\r\nab",
+        "v".repeat(16_366)
+    ));
+    assert_eq!(answer(&reply_to(Then::Ends(long), "GET").await), NO_REPLY);
+}
+
+#[tokio::test]
+async fn a_server_that_keeps_sending_early_replies_is_given_up() {
+    let reply = |early: usize| -> &'static str {
+        let interim = "HTTP/1.1 103 Early Hints\r\nlink: </a>\r\n\r\n".repeat(early);
+        String::leak(format!(
+            "{interim}HTTP/1.1 200 OK\r\ncontent-type: t\r\ncontent-length: 2\r\n\r\nab"
+        ))
+    };
+    let sent = reply_to(Then::Ends(reply(100)), "GET").await;
+    assert_eq!(sent.performed.stdout, "HTTP 200\ncontent-type: t\n\nab");
+    assert_eq!(answer(&reply_to(Then::Ends(reply(101)), "GET").await), NO_REPLY);
+    assert_eq!(answer(&reply_to(Then::Stays(reply(100_000)), "GET").await), NO_REPLY);
+}
+
+// A connection may take a part of the head only.
+#[tokio::test]
+async fn the_capitals_are_there_however_few_bytes_a_write_takes() {
+    let head = b"FOO / HTTP/1.1\r\nhost: h\r\ncontent-length: 0\r\n\r\n";
+    for room in [1, 3, 7, 1000] {
+        let (near, mut far) = tokio::io::duplex(room);
+        let mut stream = watched::Watched::new(Box::new(near), watched::Head::default(), true);
+        let write = async {
+            stream.write_all(head).await.unwrap();
+            drop(stream);
+        };
+        let mut got = Vec::new();
+        let (read, ()) = tokio::join!(far.read_to_end(&mut got), write);
+        read.unwrap();
+        assert_eq!(got, b"FOO / HTTP/1.1\r\nhost: h\r\nContent-Length: 0\r\n\r\n", "{room}");
+    }
+}

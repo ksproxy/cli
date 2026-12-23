@@ -98,7 +98,10 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 
 ## The head of a reply, and proxies (send)
 
-- Node keeps the first 1,000 headers of a reply and drops the rest; Rust takes no reply with more than 2,000 (`the service could not be reached`).
+- A server that sends more than 100 early replies (1xx) before its reply, or more than 64 KiB of them, gets `the service could not be reached`; Node waits until the time is over.
+- A header whose name is digits only (`"42": "a"`) goes out before `host` in Node, and in its place in Rust.
+- A reply of HTTP/1.0 with `transfer-encoding: chunked` or `gzip`: Node reads its body, Rust refuses the reply.
+- Rust also takes a reply with the same content length twice or as `2, 2`, with a length beside chunks, with a bare LF as line end, with `2 ` as the size of a chunk, or with a 103 that says `connection: close`; Node refuses them. Rust refuses HTTP/2.0 and 0.9 in the status line, which Node takes.
 - Node counts the blanks behind a header value in its limit of 16 KiB; Rust does not see them.
 - A proxy address that Node cannot read makes Node fail at its start; in Rust each request that would use it fails.
 - The proxy variables are read by Rust as Node 26 reads them when the first request is sent.
