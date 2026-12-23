@@ -250,18 +250,18 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 | reconnect: the tools file of mcp goes when the only mcp target fails its reconnect | rows_reconnect `the_tools_file_of_mcp_goes_when_the_only_mcp_target_fails_its_reconnect` |
 | the stop signal of an entry that a reconnect closed, and of an open that failed, is dropped: only the signal of the open entry fires at the stop | no counterpart: one stop channel for the run; a closed or failed entry holds nothing that listens to it |
 | the result line is clipped: a reason of 5000 characters gives a line of at most 2000 characters, then the end | rows_reconnect `the_result_line_is_clipped_to_2000_characters_and_the_end_follows` |
-| a reconnect whose first write of the session record throws ends skipped, and its old entry is closed | with start |
-| a reconnect whose record of the kind throws ends skipped, and its new entry is closed | with start |
-| a reconnect whose open throws ends skipped, for an open target and for one skipped at start | with start |
-| a reconnect whose close throws ends skipped, and its old entry gets one more close | with start |
-| a reconnect whose close throws again at its one more close still ends skipped, with one result line | with start |
-| a reconnect whose second write of the session record throws ends skipped, its new entry closed and its record gone | with start |
-| stopSignals: drop forgets one signal, so that fire leaves it alone | with start |
-| a running call gets a short wait, then fails: the close comes after the wait and after the call ended | with start |
-| a running call that does not see its signal: the old entry is closed after about two times callWaitMs, while the call still runs | with start |
-| a reconnect whose first write of the session record throws cuts a running call before it closes the old entry | with start |
-| a call that ends within the wait is answered as usual, and a call to another target runs meanwhile | with start |
-| the health check drops the result of a probe of the old entry that was running when the reconnect began | with start |
+| a reconnect whose first write of the session record throws ends skipped, and its old entry is closed | rows_reconnect `a_reconnect_whose_write_of_the_session_record_fails_ends_skipped_and_closes_its_entries` |
+| a reconnect whose record of the kind throws ends skipped, and its new entry is closed | no counterpart: record, close and session_files of a kind of Rust give no error; a failed step is tested by `a_reconnect_whose_write_of_the_session_record_fails_ends_skipped_and_closes_its_entries` |
+| a reconnect whose open throws ends skipped, for an open target and for one skipped at start | no counterpart: an open of a kind of Rust that fails is SKIPPED with its text, it does not throw |
+| a reconnect whose close throws ends skipped, and its old entry gets one more close | no counterpart: record, close and session_files of a kind of Rust give no error; a failed step is tested by `a_reconnect_whose_write_of_the_session_record_fails_ends_skipped_and_closes_its_entries` |
+| a reconnect whose close throws again at its one more close still ends skipped, with one result line | no counterpart: record, close and session_files of a kind of Rust give no error; a failed step is tested by `a_reconnect_whose_write_of_the_session_record_fails_ends_skipped_and_closes_its_entries` |
+| a reconnect whose second write of the session record throws ends skipped, its new entry closed and its record gone | no counterpart: record, close and session_files of a kind of Rust give no error; a failed step is tested by `a_reconnect_whose_write_of_the_session_record_fails_ends_skipped_and_closes_its_entries` |
+| stopSignals: drop forgets one signal, so that fire leaves it alone | no counterpart: one stop channel for the run |
+| a running call gets a short wait, then fails: the close comes after the wait and after the call ended | rows_reconnect `a_running_call_gets_a_short_wait_then_fails_and_the_close_comes_after_it_ended` |
+| a running call that does not see its signal: the old entry is closed after about two times callWaitMs, while the call still runs | rows_reconnect `a_running_call_that_does_not_see_its_stop_is_left_behind_after_two_waits` |
+| a reconnect whose first write of the session record throws cuts a running call before it closes the old entry | rows_reconnect `a_reconnect_whose_write_fails_cuts_a_running_call_before_it_closes_the_old_entry` |
+| a call that ends within the wait is answered as usual, and a call to another target runs meanwhile | rows_reconnect `a_call_that_ends_within_the_wait_is_answered_and_another_target_is_called_meanwhile` |
+| the health check drops the result of a probe of the old entry that was running when the reconnect began | rows_reconnect `the_health_check_drops_the_result_of_a_probe_of_the_old_entry` |
 | a stop during a reconnect waits for it and leaves nothing open: a stop during its open | with start |
 | at the begin of start, an open that fails at a stop is SKIPPED stopped, as before | with start |
 | a stop during the close of the old entry of a reconnect waits for that close, and a request after it finds nothing listening | with start |
