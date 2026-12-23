@@ -42,6 +42,8 @@ const FUNCTION_PREFIXES = ['pg_read_', 'pg_ls_', 'pg_file_', 'dblink', 'pg_backg
 // Functions that wait, or take a lock that outlives the statement.
 const WAIT_FUNCTIONS = ['pg_sleep', 'pg_sleep_for', 'pg_sleep_until'];
 const WAIT_PREFIXES = ['pg_advisory_', 'pg_try_advisory_'];
+// Names of these lists that count as no call after a dot: schedule, a column of cron.job, and the view pg_file_settings.
+const COLUMN_NAMES = ['schedule', 'pg_file_settings'];
 // The sslmode of libpq for each value of tls: verify-full checks the CA and the host name.
 const SSL_MODES = { verify: 'verify-full', require: 'require', prefer: 'prefer' };
 
@@ -85,6 +87,7 @@ function copiedFiles(words) {
 // the verb and SERVICE ACCOUNT right after it, a service account of QuestDB Enterprise, which holds rights and tokens), SET
 // or RESET of the role, the transaction or read-only (the verb and the setting word), transaction control, and each
 // call of a function that reads files, runs SQL given as text or acts on the server, then each that waits or locks.
+// A name of the lists after a dot counts as a call too.
 export function postgresFindings(words) {
   const [first] = words;
   const copy = 'COPY with a file or a program reads or writes files, or runs a program, on the database server';
@@ -98,10 +101,10 @@ export function postgresFindings(words) {
     ...(first === 'set' || first === 'reset' ? withFirst(words, (word) => SETTING_WORDS.includes(plainName(word))) : [])
       .map((at) => ({ at, reason: 'changing the role, the transaction or the read-only setting is not allowed: no rule of this target names it', short: 'role or read-only setting' })),
     ...(TRANSACTION_WORDS.includes(first) ? [{ at: [0], reason: `"${first}" controls the transaction or a cursor; each statement runs on its own`, short: 'transaction control' }] : []),
-    ...calledFunctions(words, SERVER_FUNCTIONS, FUNCTION_PREFIXES).map(({ name, at }) => ({
+    ...calledFunctions(words, SERVER_FUNCTIONS, FUNCTION_PREFIXES, COLUMN_NAMES).map(({ name, at }) => ({
       at, reason: `the function ${name} reads or writes server files, runs SQL given as text, or acts on the server`, short: 'server function',
     })),
-    ...calledFunctions(words, WAIT_FUNCTIONS, WAIT_PREFIXES).map(({ name, at }) => ({
+    ...calledFunctions(words, WAIT_FUNCTIONS, WAIT_PREFIXES, COLUMN_NAMES).map(({ name, at }) => ({
       at, reason: `the function ${name} waits or takes a lock on the server`, short: 'waiting function',
     })),
   ];

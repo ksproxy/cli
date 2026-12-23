@@ -1,0 +1,236 @@
+use super::*;
+use crate::js;
+use rustls::ServerConfig;
+use rustls::pki_types::PrivateKeyDer;
+use rustls::pki_types::pem::PemObject;
+use rustls::sign::{CertifiedKey, SingleCertAndKey};
+use serde_json::Value;
+use std::sync::Arc;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_rustls::TlsAcceptor;
+
+/// What Node says to each case: tests/data/make-tls-cases.mjs.
+fn recorded() -> Value {
+    js::parse(include_str!("../../../tests/data/tls-cases.json")).unwrap()
+}
+
+/// Random chains and CA lists (`KSP_TLS_CASES` names them, see the generator): Rust takes none that Node refuses.
+#[tokio::test]
+async fn no_random_chain_is_taken_that_node_refuses() {
+    let Ok(file) = std::env::var("KSP_TLS_CASES") else {
+        return;
+    };
+    let all = js::parse(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let (mut wider, mut both, mut narrower) = (Vec::new(), 0, 0);
+    for case in all["cases"].as_array().unwrap() {
+        let (node, got) = (case["node"].as_str().unwrap(), verdict(&all, case).await);
+        match (got == "ok", node == "ok") {
+            (true, false) => wider.push(format!("{case}: Rust takes it")),
+            (true, true) => both += 1,
+            (false, true) => narrower += 1,
+            (false, false) => {}
+        }
+    }
+    eprintln!(
+        "taken by both: {both}, by Node alone: {narrower}, by Rust alone: {}",
+        wider.len()
+    );
+    assert!(wider.is_empty(), "{:#?}", &wider[..wider.len().min(10)]);
+}
+
+fn certificate(all: &Value, name: &str) -> CertificateDer<'static> {
+    let pem = all["certificates"][name]["pem"].as_str().unwrap();
+    CertificateDer::from_pem_slice(pem.as_bytes()).unwrap()
+}
+
+fn names(list: &Value) -> Vec<&str> {
+    list.as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect()
+}
+
+/// A server that shows these certificates and says one word. `None` when the library cannot serve with them.
+async fn server(all: &Value, shown: &[&str]) -> Option<(u16, tokio::task::JoinHandle<()>)> {
+    let chain = shown.iter().map(|name| certificate(all, name)).collect();
+    let key = all["certificates"][shown[0]]["key"].as_str().unwrap();
+    let key = PrivateKeyDer::from_pem_slice(key.as_bytes()).unwrap();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth();
+    // Not `with_single_cert`, which refuses to serve the odd ones.
+    let key = config.crypto_provider().key_provider.load_private_key(key).ok()?;
+    let shown = Arc::new(SingleCertAndKey::from(CertifiedKey::new(chain, key)));
+    let config = config.with_cert_resolver(shown);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        if let Ok(mut tls) = TlsAcceptor::from(Arc::new(config)).accept(socket).await {
+            let _ = tls.write_all(b"hi").await;
+            let _ = tls.flush().await;
+            // Closes without the TLS goodbye, as some servers do.
+            drop(tls);
+        }
+    });
+    Some((port, task))
+}
+
+/// "ok", or the code of the failure.
+async fn verdict(all: &Value, case: &Value) -> String {
+    let Some((port, task)) = server(all, &names(&case["shown"])).await else {
+        return "no server".into();
+    };
+    let cas: Vec<_> = names(&case["extra"])
+        .iter()
+        .map(|name| certificate(all, name))
+        .collect();
+    let socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let said = match connect_with(Box::new(socket), case["host"].as_str().unwrap(), &cas, &[]).await {
+        Ok(mut stream) => {
+            let mut text = String::new();
+            stream.read_to_string(&mut text).await.unwrap();
+            assert_eq!(text, "hi");
+            "ok".to_owned()
+        }
+        Err(error) => tcp::code_of(&error).map_or_else(|| error.to_string(), str::to_owned),
+    };
+    task.abort();
+    said
+}
+
+/// The cases in which Rust refuses what Node takes, or gives another code: each is in DIFFERENCES.md.
+const STRICTER: [(&str, &str); 9] = [
+    (
+        "a middle with a serial number of 40 bytes that may not sign",
+        "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    ),
+    (
+        "a middle with a serial number of 40 bytes",
+        "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    ),
+    ("two CAs of one name, a leaf under the good one", "INVALID_PURPOSE"),
+    ("two CAs of one name, the good one second", "INVALID_PURPOSE"),
+    ("two middles of one name, the good one first", "UNSPECIFIED"),
+    ("only a common name", "ERR_TLS_CERT_ALTNAME_INVALID"),
+    ("a part of a label as star", "ERR_TLS_CERT_ALTNAME_INVALID"),
+    ("an RSA key of 1024 bits", "no server"),
+    ("a CA certificate as leaf under a root", "CA_CERTIFICATE_AS_LEAF"),
+];
+
+#[tokio::test]
+async fn each_certificate_is_judged_as_node_judges_it_or_more_strictly() {
+    let all = recorded();
+    let mut odd = Vec::new();
+    let mut count = 0;
+    for case in all["cases"].as_array().unwrap() {
+        count += 1;
+        let name = case["name"].as_str().unwrap();
+        let node = case["node"].as_str().unwrap();
+        let want = STRICTER
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map_or(node, |(_, code)| code);
+        let got = verdict(&all, case).await;
+        if got != want {
+            odd.push(format!("{name}: {got}, not {want}"));
+        }
+    }
+    assert!(count >= 44);
+    assert!(odd.is_empty(), "{odd:#?}");
+}
+
+#[tokio::test]
+async fn a_name_that_cannot_be_one_of_a_server_is_refused_before_a_byte_is_sent() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+    let error = connect_with(Box::new(socket), "no name", &[], &[]).await.err().unwrap();
+    assert_eq!(tcp::code_of(&error), Some("ERR_TLS_CERT_ALTNAME_INVALID"));
+    let (mut server, _) = listener.accept().await.unwrap();
+    let mut got = Vec::new();
+    server.read_to_end(&mut got).await.unwrap();
+    assert!(got.is_empty());
+}
+
+#[tokio::test]
+async fn a_server_that_does_not_speak_tls_is_an_error_and_nothing_is_sent_in_the_clear() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+    let serve = async {
+        let (mut server, _) = listener.accept().await.unwrap();
+        server.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").await.unwrap();
+        let mut got = Vec::new();
+        let _ = server.read_to_end(&mut got).await;
+        got
+    };
+    let (connected, got) = tokio::join!(connect_with(Box::new(socket), "web1.example.com", &[], &[]), serve);
+    assert!(connected.is_err());
+    // A TLS record of the handshake, then perhaps an alert.
+    assert_eq!(got.first(), Some(&22));
+}
+
+#[tokio::test]
+async fn a_stream_that_is_dropped_closes_its_connection() {
+    let all = recorded();
+    let chain = vec![certificate(&all, "own-ca")];
+    let key = all["certificates"]["own-ca"]["key"].as_str().unwrap();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(chain.clone(), PrivateKeyDer::from_pem_slice(key.as_bytes()).unwrap())
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+    let serve = async {
+        let (server, _) = listener.accept().await.unwrap();
+        let mut tls = TlsAcceptor::from(Arc::new(config)).accept(server).await.unwrap();
+        let mut got = Vec::new();
+        // Ends only when the client closed.
+        let _ = tls.read_to_end(&mut got).await;
+    };
+    let client = async {
+        let stream = connect_with(Box::new(socket), "web1.example.com", &chain, &[])
+            .await
+            .unwrap();
+        drop(stream);
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), async { tokio::join!(client, serve) })
+        .await
+        .unwrap();
+}
+
+#[test]
+fn the_extra_cas_are_set_once_and_each_must_be_a_certificate() {
+    assert_eq!(
+        add_extra_cas(&["nothing"]),
+        Err("a certificate cannot be read".to_owned())
+    );
+    let pem = recorded()["certificates"]["root"]["pem"].as_str().unwrap().to_owned();
+    trust_the_test_root();
+    assert_eq!(
+        add_extra_cas(&[pem.as_str()]),
+        Err("extra CAs were already set".to_owned())
+    );
+}
+
+// The connections and the bundle of psql and mysql read the file of NODE_EXTRA_CA_CERTS by one reader, which takes what
+// Node takes (tests/certificates/make-extra.mjs).
+#[test]
+fn the_connections_take_of_node_extra_ca_certs_what_node_takes() {
+    let cases = crate::js::parse(include_str!("../../../tests/certificates/extra.json")).unwrap();
+    let file = std::env::temp_dir().join(format!("ksp-tls-extra-{}.pem", std::process::id()));
+    let env = crate::Env::from([("NODE_EXTRA_CA_CERTS".into(), file.display().to_string())]);
+    let mut different = Vec::new();
+    for case in cases.as_array().unwrap() {
+        std::fs::write(&file, case["text"].as_str().unwrap()).unwrap();
+        let got = super::from_environment(&env).len();
+        let want = case["got"].as_array().unwrap().len();
+        if got != want {
+            different.push(format!("{}: Node {want} Rust {got}", case["name"]));
+        }
+    }
+    std::fs::remove_file(file).unwrap();
+    assert!(different.is_empty(), "{different:#?}");
+}

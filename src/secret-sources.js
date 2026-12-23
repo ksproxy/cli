@@ -230,8 +230,8 @@ export function secretSources({
     return cache.get(id).result;
   }
 
-  // The key of the cache for a name, or for a source object, whose text is no name.
-  const idOf = (wanted) => (typeof wanted === 'string' ? wanted : JSON.stringify([wanted.from, wanted.key ?? wanted.args]));
+  // The key of the cache for a name, or for a source object, whose text is no name. A plain user name has only a value.
+  const idOf = (wanted) => (typeof wanted === 'string' ? wanted : JSON.stringify([wanted.from, wanted.key ?? wanted.args ?? wanted.value]));
 
   function read(source, about, whole = false) {
     const name = ['secret', 'env'].includes(source.from) ? source.key : null;

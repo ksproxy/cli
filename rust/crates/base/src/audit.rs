@@ -364,8 +364,9 @@ fn present<'a>(entry: &'a Object, key: &str) -> Option<&'a Value> {
 }
 
 // The text of `entry[key] ?? other`, cleaned for the terminal.
-fn cleaned(entry: &Object, key: &str, other: &str) -> String {
-    sanitize_for_terminal(&present(entry, key).map_or_else(|| other.to_owned(), js::to_text))
+fn cleaned(entry: &Object, key: &str, other: &str) -> Option<String> {
+    let text = present(entry, key).map_or_else(|| Some(other.to_owned()), js::try_to_text)?;
+    Some(sanitize_for_terminal(&text))
 }
 
 // The time order of the name of a rotated file: the stamp and the number, or None for another name.
@@ -424,19 +425,19 @@ fn call_kind<'a>(kinds: &'a Kinds, entry: &Object) -> Option<&'a dyn Kind> {
 }
 
 // The command of a call; with `plain`, only that.
-fn call_detail(kinds: &Kinds, entry: &Object, options: &FieldOptions) -> String {
+fn call_detail(kinds: &Kinds, entry: &Object, options: &FieldOptions) -> Option<String> {
     let kind = call_kind(kinds, entry);
     let raw = entry.get(kind.map_or("command", |kind| kind.tool().detail_key));
     let text = match raw {
         Some(Value::Array(words)) => {
             let one = |word: &Value| {
                 if word.is_null() {
-                    String::new()
+                    Some(String::new())
                 } else {
-                    js::to_text(word)
+                    js::try_to_text(word)
                 }
             };
-            words.iter().map(one).collect::<Vec<_>>().join(" ")
+            words.iter().map(one).collect::<Option<Vec<_>>>()?.join(" ")
         }
         Some(Value::String(text)) => text.clone(),
         None => String::new(),
@@ -447,23 +448,27 @@ fn call_detail(kinds: &Kinds, entry: &Object, options: &FieldOptions) -> String 
     };
     let text = sanitize_for_terminal(&text);
     if options.plain {
-        return text;
+        return Some(text);
     }
     if entry.get("decision").and_then(Value::as_str) == Some("refused") {
-        let short = present(entry, "short").map(js::to_text);
-        let reason = short.or_else(|| entry.get("reason").map(|reason| clip(&js::to_text(reason), 60)));
-        let Some(reason) = reason else {
-            return text;
+        let reason = match (present(entry, "short"), entry.get("reason")) {
+            (Some(short), _) => js::try_to_text(short)?,
+            (None, Some(reason)) => clip(&js::try_to_text(reason)?, 60),
+            (None, None) => return Some(text),
         };
         let bracket = format!("[{}]", clip(&sanitize_for_terminal(&reason), 120));
-        return if text.is_empty() {
+        return Some(if text.is_empty() {
             bracket
         } else {
             format!("{text}  {bracket}")
-        };
+        });
     }
     let mut parts = Vec::new();
     let verbose = options.verbose;
+    // Without a place, the rule itself is shown, as text.
+    if verbose && entry.get("ruleAt").is_none_or(|at| !at.is_string()) {
+        entry.get("rule").map_or_else(|| Some(String::new()), js::try_to_text)?;
+    }
     if let Some(rule) = verbose.then(|| rule_shown(kinds, entry, options.rule_text)).flatten() {
         parts.push(format!("rule: {}", sanitize_for_terminal(&rule)));
     }
@@ -472,42 +477,45 @@ fn call_detail(kinds: &Kinds, entry: &Object, options: &FieldOptions) -> String 
         .filter(|review| review.is_object() || review.is_array())
     {
         let reason = review.get("reason").filter(|reason| js::is_truthy(reason));
-        let reason = reason.map(|reason| format!(": {}", clip(&sanitize_for_terminal(&js::to_text(reason)), 120)));
-        parts.push(format!("model{}", reason.unwrap_or_default()));
+        let reason = match reason {
+            Some(reason) => format!(": {}", clip(&sanitize_for_terminal(&js::try_to_text(reason)?), 120)),
+            None => String::new(),
+        };
+        parts.push(format!("model{reason}"));
     }
     for (key, word) in [("stdoutBytes", "out"), ("stderrBytes", "err")] {
         if let Some(bytes) = entry.get(key).and_then(Value::as_f64).filter(|_| verbose) {
             parts.push(format!("{word} {}B", js::number_text(bytes)));
         }
     }
-    if parts.is_empty() {
+    Some(if parts.is_empty() {
         text
     } else {
         format!("{text}  ({})", parts.join(", "))
-    }
+    })
 }
 
 // The word of the status column of a call.
-fn call_status(entry: &Object) -> String {
+fn call_status(entry: &Object) -> Option<String> {
     if entry.get("decision").and_then(Value::as_str) == Some("refused") {
-        return "DENIED".into();
+        return Some("DENIED".into());
     }
     if present(entry, "spawnError").is_some() {
-        return "ERROR".into();
+        return Some("ERROR".into());
     }
     if entry.get("timedOut").is_some_and(js::is_truthy) {
-        return "TIMEOUT".into();
+        return Some("TIMEOUT".into());
     }
     let exit = entry.get("exitCode").and_then(Value::as_f64);
     if let Some(code) = http_status_of(entry)
         && exit == Some(if code < 300 { 0.0 } else { 1.0 })
     {
-        return code.to_string();
+        return Some(code.to_string());
     }
     if exit == Some(0.0) {
-        return "ok".into();
+        return Some("ok".into());
     }
-    clip(&format!("exit {}", cleaned(entry, "exitCode", "?")), 12)
+    Some(clip(&format!("exit {}", cleaned(entry, "exitCode", "?")?), 12))
 }
 
 fn lifecycle_status(event: &str) -> Option<&'static str> {
@@ -551,13 +559,13 @@ fn columns(kind: &str, target: String, status: &str, command: String) -> Columns
 
 fn entry_columns(kinds: &Kinds, entry: &Object, options: &FieldOptions) -> Option<Columns> {
     let event = present(entry, "event").map_or(Some("call"), Value::as_str)?;
-    let target = |key: &str| present(entry, key).map_or_else(String::new, js::to_text);
+    let target = |key: &str| present(entry, key).map_or_else(|| Some(String::new()), js::try_to_text);
     let mut out = if event == "call" || event == "call_start" {
         // A call_start, written just before an allowed call runs, is STARTED and has no duration.
         let started = event == "call_start";
         let kind = call_kind(kinds, entry).map_or("ssh", |kind| kind.names().label);
-        let status = if started { "STARTED".into() } else { call_status(entry) };
-        let mut out = columns(kind, target("target"), &status, call_detail(kinds, entry, options));
+        let status = if started { "STARTED".into() } else { call_status(entry)? };
+        let mut out = columns(kind, target("target")?, &status, call_detail(kinds, entry, options)?);
         if !started && entry.get("decision").and_then(Value::as_str) != Some("refused") {
             out.duration = entry.get("durationMs").map_or_else(String::new, format_duration);
         }
@@ -569,15 +577,15 @@ fn entry_columns(kinds: &Kinds, entry: &Object, options: &FieldOptions) -> Optio
     } else if event == PORT_OPEN_EVENT || event == PORT_CLOSE_EVENT {
         // A port for yourself, by its name as a target.
         let status = if event == PORT_OPEN_EVENT { "OPEN" } else { "CLOSED" };
-        let detail = format!("ksproxy portforward, pid {}", cleaned(entry, "pid", "?"));
-        columns(PORT_KIND, target("port"), status, detail)
+        let detail = format!("ksproxy portforward, pid {}", cleaned(entry, "pid", "?")?);
+        columns(PORT_KIND, target("port")?, status, detail)
     } else {
         let status = lifecycle_status(event)?;
         let counted = event == "target_up" && entry.get("count").is_some_and(Value::is_string);
         let detail = if counted {
             sanitize_for_terminal(&up_text(entry))
         } else {
-            cleaned(entry, "message", "")
+            cleaned(entry, "message", "")?
         };
         if event.starts_with("session_") {
             let mut out = columns("--", "session".into(), status, detail);
@@ -591,7 +599,7 @@ fn entry_columns(kinds: &Kinds, entry: &Object, options: &FieldOptions) -> Optio
                 .map(|kind| kind.names().label);
             let port = entry.get("kind").and_then(Value::as_str) == Some(PORT_KIND);
             let kind = found.unwrap_or(if port { PORT_KIND } else { "--" });
-            columns(kind, target("target"), status, detail)
+            columns(kind, target("target")?, status, detail)
         }
     };
     if !options.plain
@@ -619,6 +627,8 @@ fn said_columns(entry: &Object) -> Columns {
 }
 
 fn log_fields_with(kinds: &Kinds, entry: &Object, options: FieldOptions, local: Local) -> Option<Fields> {
+    // The time is read of the text of `ts`.
+    entry.get("ts").map_or_else(|| Some(String::new()), js::try_to_text)?;
     let columns = if options.said {
         said_columns(entry)
     } else {
@@ -1044,5 +1054,22 @@ mod tests {
         assert_eq!(line(entry, false).unwrap().command, "from 192.0.2.1");
         assert_eq!(status_color("exit 2"), Some("33"));
         assert_eq!(up_text(&object(&json!({"count": "2 rules"}))), "2 rules");
+    }
+
+    // A line of the log edited by hand can hold an object with a key "toString": `String()` of Node throws on it, and
+    // `ksproxy log` leaves such a line out. The cases, and which of them Node 26 shows, were made with src/audit.js.
+    #[test]
+    fn a_line_that_node_cannot_write_as_text_is_left_out() {
+        let cases = js::parse(include_str!("../tests/data/log-entries-with-tostring.json")).unwrap();
+        for (name, shown) in [("left_out", false), ("shown", true)] {
+            for case in cases[name].as_array().unwrap() {
+                let options = FieldOptions {
+                    verbose: case[1] == 1,
+                    ..FieldOptions::default()
+                };
+                let got = log_fields(&kinds(), case[0].as_object().unwrap(), options);
+                assert_eq!(got.is_some(), shown, "{case}");
+            }
+        }
     }
 }
