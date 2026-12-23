@@ -160,19 +160,20 @@ fn open_fails_for_another_inventory_that_cannot_be_read_and_for_a_folder_that_wi
     assert_eq!(got, json!({"ok": false, "error": format!("folder not found: {gone}")}));
 }
 
-// src/kinds/local/index.js, named: at most three names, then "and N more"
+// src/kinds/local/index.js, open: a folder opens with no note, also with files named like secrets and a list of programs
 #[test]
-fn the_note_about_secret_files_names_three_of_them() {
-    let scratch = Scratch::new("open-loose");
+fn open_says_nothing_about_secret_files_or_programs() {
+    let scratch = Scratch::new("open-quiet");
     let env = state_env(&scratch);
     let work = scratch.dir("work");
-    for name in ["id_rsa", "b.pem", "a.key", ".env"] {
-        scratch.file(&format!("work/{name}"), "x\n");
-    }
-    let got = open(&json!({"cwd": work}), &env, None);
-    let note =
-        "holds .env, a.key, b.pem and 1 more: list them in \"protect\" to also refuse commands given the whole folder";
-    assert_eq!(got["notes"], json!([note]));
+    scratch.file("work/id_rsa", "x\n");
+    let got = open(
+        &json!({"cwd": work, "paths": ["."], "programs": ["python3"]}),
+        &env,
+        None,
+    );
+    assert_eq!(got["ok"], json!(true), "{got}");
+    assert!(got["notes"].as_array().is_none_or(Vec::is_empty), "{got}");
 }
 
 // Texts for an edited session, as Node writes them.

@@ -78,9 +78,6 @@ fn scope_answers_as_node() {
     answers::check("kinds.local.scope", "programNames", |a| {
         Ok(json!(scope::program_names(text(&a[0]))))
     });
-    answers::check("kinds.local.scope", "actingPrograms", |a| {
-        Ok(json!(scope::acting_programs(&texts(&a[0]))))
-    });
     answers::check("kinds.local.scope", "argumentValues", |a| {
         Ok(json!(scope::argument_values(text(&a[0]))))
     });
