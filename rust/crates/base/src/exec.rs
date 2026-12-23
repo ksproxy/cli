@@ -144,8 +144,6 @@ pub fn run_sync(program: &str, args: &[&str], env: &Env, timeout: Duration) -> O
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut child = spawn_alone(|| command.spawn()).ok()?;
-    #[cfg(all(target_os = "macos", debug_assertions))]
-    crate::started::note_spawn(Some(child.id()));
     let deadline = Instant::now() + timeout;
     let (send, receive) = mpsc::channel();
     if let Some(mut stdout) = child.stdout.take() {
@@ -684,12 +682,6 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
             return ran;
         }
     };
-    // For what a test run on a Mac says of a pipe that did not end.
-    #[cfg(all(target_os = "macos", debug_assertions))]
-    let (started_at, mut reaped, mut at_exit) = {
-        crate::started::note_spawn(child.id());
-        (Instant::now(), None, [None, None])
-    };
     let pid = child.id().and_then(|pid| i32::try_from(pid).ok());
     let target = Target {
         pid,
@@ -760,16 +752,6 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
             }
             status = child.wait(), if !ending.target.exited => {
                 ending.target.exited = true;
-                #[cfg(all(target_os = "macos", debug_assertions))]
-                {
-                    reaped = Some(Instant::now());
-                    // A pipe with nothing to read is held by someone at this very moment.
-                    let open = [stdout.as_ref().map(AsRawFd::as_raw_fd), stderr.as_ref().map(AsRawFd::as_raw_fd)];
-                    at_exit = [
-                        open[0].filter(|_| !readable(&stdout)).map(|fd| crate::held::look(fd, false)),
-                        open[1].filter(|_| !readable(&stderr)).map(|fd| crate::held::look(fd, false)),
-                    ];
-                }
                 match status {
                     Ok(status) => {
                         ran.exit_code = status.code();
@@ -798,18 +780,6 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
                     looks += 1;
                     grace_at = Instant::now().checked_add(Duration::from_millis(1));
                 } else {
-                    #[cfg(all(target_os = "macos", debug_assertions))]
-                    {
-                        let open = [
-                            ("standard output", stdout.as_ref().map(AsRawFd::as_raw_fd), readable(&stdout), &at_exit[0]),
-                            ("standard error", stderr.as_ref().map(AsRawFd::as_raw_fd), readable(&stderr), &at_exit[1]),
-                        ];
-                        for (name, fd, readable, at_exit) in open {
-                            if let Some(fd) = fd.filter(|_| !readable) {
-                                crate::held::say(fd, name, pid, looks, started_at, reaped, at_exit.as_deref());
-                            }
-                        }
-                    }
                     ran.cut_off = true;
                     break;
                 }
@@ -1073,13 +1043,7 @@ mod tests {
         let started = Instant::now();
         let ran = script("cat /dev/zero & cat /dev/zero >&2 & exit 0", options).await;
         assert!(ran.cut_off && ran.truncated);
-        // On a Mac a debug build may look at length for who holds the pipes.
-        let limit = if cfg!(target_os = "macos") { 30 } else { 3 };
-        assert!(
-            started.elapsed() < Duration::from_secs(limit),
-            "{:?}",
-            started.elapsed()
-        );
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
     }
 
     #[tokio::test]

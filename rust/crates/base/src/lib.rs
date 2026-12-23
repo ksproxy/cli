@@ -17,7 +17,6 @@ mod env;
 pub mod exec;
 pub mod file_limits;
 pub mod file_roots;
-mod held;
 pub mod http;
 pub mod js;
 pub mod json_place;
