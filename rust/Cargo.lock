@@ -884,7 +884,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-session-tests"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "ksp-agent",
  "ksp-base",
