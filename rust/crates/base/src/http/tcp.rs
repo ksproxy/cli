@@ -24,7 +24,7 @@ impl fmt::Display for Coded {
 
 impl std::error::Error for Coded {}
 
-fn coded(kind: io::ErrorKind, code: &'static str, message: impl Into<String>) -> io::Error {
+pub(crate) fn coded(kind: io::ErrorKind, code: &'static str, message: impl Into<String>) -> io::Error {
     io::Error::new(kind, Coded(code, message.into()))
 }
 
