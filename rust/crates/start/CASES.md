@@ -36,13 +36,13 @@ The cases of src/start.js and src/start-many.js that use these are in the tables
 | tunnel-open: checkRouteSockets checks the socket of every first server before anything opens | `routes::check_route_sockets_checks_the_socket_of_every_first_server_before_anything_opens` |
 | tunnel-open: openFirstServers opens each first server once, in order, and stops when asked | `routes::open_first_servers_opens_each_first_server_once_in_order_and_stops_when_asked` |
 | ssh-password-routes: passwordWanted, clustersOf and firstServerLabel | `askpass::a_helper_is_opened_only_for_a_login_with_a_saved_password`, `routes::the_texts_of_a_route_and_the_label_of_a_first_server`, `routes::routes_of_gives_the_route_of_each_selected_target_that_has_one_in_the_order_start_opens_them` |
-| ssh-password-routes: openFirstServers gives masters the label of the first route to each server | `routes::the_texts_of_a_route_and_the_label_of_a_first_server` (the label), `routes::open_first_servers_opens_each_first_server_once_in_order_and_stops_when_asked` (the order) |
+| ssh-password-routes: openFirstServers gives masters the label of the first route to each server | `routes::the_login_of_a_first_server_is_asked_under_the_first_route_to_it`, `routes::open_first_servers_opens_each_first_server_once_in_order_and_stops_when_asked` (the order) |
 | what the logins of the connections pass on | `routes::the_logins_pass_every_question_and_line_on` |
 | ssh-password-start: loginMemory: a server is skipped after a login that failed with the value, never after one that worked | `askpass::a_server_is_skipped_after_a_login_that_failed_with_the_value_never_after_one_that_worked`, `askpass::the_old_form_and_a_reference_of_one_name_are_one_password` |
 | ssh-password-start: loginMemory: at a reconnect only an ssh older than 8.4 is a problem, never an earlier login that failed | the two above and `askpass::ssh_older_than_8_4_is_too_old_and_an_unreadable_version_is_not` |
 | ssh-password-start: sshTooOld: below 8.4 only; nothing readable, or no program, counts as new enough | `askpass::ssh_older_than_8_4_is_too_old_and_an_unreadable_version_is_not` |
 | ssh-password-start: openAskpass: null without a target with the field, else one server per project that close removes | `askpass::a_helper_is_opened_only_for_a_login_with_a_saved_password`, `askpass::a_helper_that_cannot_start_is_an_error_and_a_dropped_one_leaves_nothing` |
-| the login of the helper: its environment, the owner asked or not, a closed helper | `askpass::a_login_of_the_helper_asks_the_terminal_only_when_the_owner_can_be_asked` |
+| the login of the helper: its environment, the owner asked or not, a closed helper | `askpass::a_login_of_the_helper_asks_the_terminal_only_when_the_owner_can_be_asked` (the environment, a closed helper), `askpass::a_question_reaches_the_terminal_only_at_a_login_that_may_ask` |
 
 ## open: test/tunnel-open.test.js (openTarget, openTunnel, closeTarget)
 
@@ -60,15 +60,15 @@ The cases of routesOf, routeText, checkRouteSockets and openFirstServers are und
 | a trial whose ssh ended with an error is a failure of the route, with its reason on one line | `open::a_trial_whose_ssh_ended_with_an_error_is_a_failure_of_the_route`, `tunnel::a_reason_is_put_on_one_line` |
 | a trial whose connection could not be made is a failure of the route | `open::a_trial_whose_connection_could_not_be_made_is_a_failure_of_the_route` |
 | a trial that fails with no reason of its route, while the shared connection no longer answers, is a failure of the route | `open::a_trial_without_a_reason_while_the_shared_connection_does_not_answer_is_a_failure_of_the_route` |
-| a new server of a port forward: its failure and a shared connection that no longer answers name the port forward, never the server | the same test, its second route |
-| the check after a failed trial runs once and leaves the shared connection alone: a check that fails once does not stop the next target | `open::a_trial_that_fails_through_a_route_that_works_is_a_failure_of_the_service` |
+| a new server of a port forward: its failure and a shared connection that no longer answers name the port forward, never the server | `tunnel::a_route_that_does_not_answer_is_named_by_what_it_is`, `open::the_error_of_the_first_server_of_a_port_forward_names_no_place`, `open::a_trial_without_a_reason_while_the_shared_connection_does_not_answer_is_a_failure_of_the_route` |
+| the check after a failed trial runs once and leaves the shared connection alone: a check that fails once does not stop the next target | `open::the_check_after_a_failed_trial_leaves_the_shared_connection_as_it_is` |
 | a stop during the check of the shared connection after a failed trial says nothing more | `open::a_stop_during_the_trial_closes_the_tunnel_and_gives_late` (the stop before the check) |
 | a trial that fails through a route that works is a failure of the service | `open::a_trial_that_fails_through_a_route_that_works_is_a_failure_of_the_service` |
 | a doctor hook that throws, gives another shape, or does not finish in time fails the trial | `open::a_doctor_hook_that_does_not_finish_in_time_fails_the_trial`; a throw and another shape cannot be written in Rust |
 | a stop during the trial closes the tunnel and gives late, for both kinds | `open::a_stop_during_the_trial_closes_the_tunnel_and_gives_late` |
-| a stop that comes while a failed trial waits for its reason gives late, and nothing is said | the same test (one stop for both waits) |
+| a stop that comes while a failed trial waits for its reason gives late, and nothing is said | `open::a_stop_while_a_failed_trial_waits_for_its_reason_gives_late` |
 | a way out counts only when it and the reason are texts that are not empty | `open::a_way_out_counts_only_when_it_and_the_reason_are_texts_that_are_not_empty` |
-| tunnelChecked: a check sets down, and once the control was closed it stays down whatever a late check says | the health round of `start` |
+| tunnelChecked: a check sets down, and once the control was closed it stays down whatever a late check says | `tunnel::a_check_that_ends_after_the_close_leaves_the_tunnel_down`, `tunnel::a_tunnel_that_is_down_is_not_held` |
 | closeTarget: the kind closes first, then its tunnel, within the limit of each | `open::close_target_closes_the_kind_first_then_its_tunnel_within_the_limit_of_each`, `open::a_close_past_its_limit_runs_on_and_the_kind_is_told` |
 | openTarget with a tunnel: OPENING names the route, one WARN without a checked certificate, the entry gets the tunnel | `open::a_stream_kind_gets_connect_...`, `open::the_lines_of_a_target_without_a_tunnel`; the certificate warning is the kind's own |
 | openTarget with a tunnel: the gate is held while open runs, and released after | `open::a_listener_kind_gets_host_port_and_hold_...` |
@@ -96,6 +96,19 @@ The cases of routesOf, routeText, checkRouteSockets and openFirstServers are und
 | readSecrets: names and files, what may be missing at a reconnect, a stop after the lookup | `open::the_secrets_of_a_target_are_read_before_it_opens` |
 | healthEvery | `open::the_time_between_two_health_rounds` |
 | prepareTargets | `open::prepare_targets_gives_what_each_kind_prepared_or_the_first_error` |
+| What a kind gets and what guards it | Covered by |
+| --- | --- |
+| a taken port and a login that cannot be tried skip before any lookup | `open_guards::a_port_of_another_project_and_a_login_that_cannot_be_tried_skip_before_any_lookup` |
+| the context of `Kind::open`, and the secrets as soon as they are read | `open_guards::the_kind_gets_what_the_context_has_and_on_secrets_the_secrets` |
+| a name that could not be asked may be missing | `open_guards::a_name_that_could_not_be_asked_may_be_missing_at_a_start_too` |
+| a private path is in no line, and no private file stays: close, drop, failed open, late open | `open_guards::a_private_path_is_in_no_line_and_its_file_goes_with_a_target_that_is_not_open`, `open_guards::a_dropped_open_and_a_dropped_close_leave_no_private_file` |
+| a failed open after the stop of a reconnect is late | `open_guards::a_failed_open_after_the_stop_of_a_reconnect_is_late` |
+| the OPENING line of a slow open, and of one that may ask | `open_guards::an_open_that_takes_long_or_may_ask_shows_its_opening_line` |
+| the review and the call socket are checked before anything opens | `open_guards::the_review_and_the_call_socket_are_checked_before_anything_opens` |
+| the stop of a call ends its run through a tunnel | `open::the_stop_of_a_call_ends_its_run` |
+| what the clusters get from the run: own tunnel, stop, start time, passwords | `routes::a_proxy_opens_its_own_tunnel_only_where_that_was_asked`, `routes::a_stop_of_the_run_and_the_time_to_start_reach_the_proxy_of_a_cluster`, `routes::the_clusters_get_the_passwords_of_the_run` |
+| a reconnect opens with its own stop, lookup and name | `routes::a_reconnect_opens_with_its_own_stop_lookup_and_name` |
+| the routes of the ports of the owner come last | `routes::the_routes_of_the_ports_of_the_owner_come_last` |
 
 ## start: whole sessions
 
