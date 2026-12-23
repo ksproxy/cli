@@ -598,3 +598,21 @@ fn programs_behind_one_address_keep_their_own_names() {
     book.named("192.0.2.32", "unknown", "b/2", T0);
     assert_eq!(book.called("192.0.2.32", "shop", T0).0, "b/2");
 }
+
+#[test]
+fn an_initialize_is_named_by_its_client_info_and_any_other_request_by_its_meta() {
+    let info = |name: &str| serde_json::json!({"name": name, "version": "1"});
+    let message = |method: &str| {
+        serde_json::json!({"method": method, "params": {"clientInfo": info("plain"),
+            "_meta": {"io.modelcontextprotocol/clientInfo": info("meta")}}})
+    };
+    assert_eq!(named_by(&message("initialize")), "plain 1");
+    assert_eq!(named_by(&message("ping")), "meta 1");
+    let only = |method: &str, params: Value| named_by(&serde_json::json!({"method": method, "params": params}));
+    let meta = serde_json::json!({"_meta": {"io.modelcontextprotocol/clientInfo": info("meta")}});
+    assert_eq!(only("initialize", meta), "unknown");
+    assert_eq!(
+        only("ping", serde_json::json!({"clientInfo": info("plain")})),
+        "unknown"
+    );
+}

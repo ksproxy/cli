@@ -229,6 +229,8 @@ fn status_says_what_expose_serves_of_each_project() {
         json!([null]),
         json!([{"project": "a"}]),
         json!([{"targets": "x"}]),
+        // One bad row, and no row is shown.
+        json!([{"project": "a", "targets": "x"}, null]),
     ] {
         write(&file, &record(json!({"clients": [], "counts": bad.clone()})));
         assert_eq!(lines(&env).len(), 2, "{}", js::stringify(&bad));

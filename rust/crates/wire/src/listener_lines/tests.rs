@@ -272,3 +272,57 @@ fn the_checks_before_it_listens_come_in_order() {
         format!("another ksproxy expose is listening (pid {pid})")
     );
 }
+
+// The certificate and key of the tests of the part base.
+fn material() -> (String, String) {
+    let all = js::parse(include_str!("../../../base/tests/data/tls-cases.json")).unwrap();
+    let part = |key: &str| all["certificates"]["direct"][key].as_str().unwrap().to_owned();
+    (part("pem"), part("key"))
+}
+
+// `--tls-key <(pass show x)`: the path of the pipe of a process substitution.
+#[test]
+fn a_tls_key_may_come_from_the_pipe_of_a_process_substitution() {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    let world = World::new();
+    let (pem, key) = material();
+    let cert = world._dir.path("cert.pem");
+    fs::write(&cert, pem).unwrap();
+    let (read, mut write) = std::io::pipe().unwrap();
+    // A key is far smaller than the buffer of a pipe.
+    write.write_all(key.as_bytes()).unwrap();
+    drop(write);
+    let files = (cert, format!("/dev/fd/{}", read.as_raw_fd()));
+    let tls = read_tls(Some(&files)).map(|tls| tls.map(|tls| tls.key));
+    assert_eq!(tls.ok(), Some(Some(key.into_bytes())));
+}
+
+#[test]
+fn the_tls_files_are_looked_at_before_another_listener_and_the_token() {
+    let world = World::new();
+    let listen = world._dir.path("st/listen");
+    fs::create_dir_all(&listen).unwrap();
+    let pid = std::os::unix::process::parent_id();
+    let record = json!({"version": 1, "pid": pid, "addresses": [], "clients": []});
+    fs::write(format!("{listen}/listen.json"), js::stringify(&record)).unwrap();
+    fs::write(token_path(&world.env).unwrap(), "not json").unwrap();
+    let plan = Plan {
+        listen: vec!["127.0.0.1:7443".to_owned()],
+        tls: Some(("/nonexistent/c".to_owned(), "/nonexistent/k".to_owned())),
+        new_token: false,
+    };
+    assert_eq!(
+        check_listen(&plan, &world.env, T0, false).err().as_deref(),
+        Some("--tls-cert: cannot read /nonexistent/c")
+    );
+}
+
+#[tokio::test]
+async fn the_expiry_warning_does_not_wait_for_the_first_tick() {
+    let world = World::new();
+    new_token(&world.env, T0 - 363 * 86_400_000).unwrap();
+    let watch = world.lines(true).watch_expiry(WARN_EVERY);
+    assert_eq!(world.take().len(), 1);
+    drop(watch);
+}
