@@ -340,6 +340,9 @@ impl Run {
         // The full screen gives the terminal back first: CLOSING and the rows after it are lines on the screen.
         if !ended {
             self.close_screen();
+            // The page is told of a stop that was asked, not of a run that ended on its own and leaves the others to
+            // run.
+            self.tell_page(&serde_json::json!({ "stopping": true }));
         }
         // A stop ends the table without a summary: every line after it is a log line.
         if !ended && let Some(table) = self.out.table() {
