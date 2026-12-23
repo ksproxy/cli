@@ -1,5 +1,5 @@
-// Network access (docs/NETWORK-ACCESS.md): start listens on the runner's address on the compose network, and the
-// container peer calls /mcp with the token that start showed once on its terminal, then with a wrong token and with
+// Network access (docs/NETWORK-ACCESS.md): expose listens on the runner's address on the compose network, and the
+// container peer calls /mcp with the token that expose showed once on its terminal, then with a wrong token and with
 // none.
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -45,7 +45,7 @@ export async function listenScenario({ checks, session }) {
   checks.check('a wrong token gets 401', steps.wrongToken.status === 401, `${steps.wrongToken.status} ${clip(steps.wrongToken.text)}`);
   checks.check('no token gets 401', steps.noToken.status === 401, `${steps.noToken.status} ${clip(steps.noToken.text)}`);
 
-  const terminal = () => session.output();
+  const terminal = () => session.exposed();
   await waitFor(() => terminal().includes(`[listen] ${peer} e2e-peer`) && terminal().includes(`refused 1 wrong token from ${peer}`), {
     ms: 10000, what: 'the listener lines on the terminal',
   }).catch(() => {});
@@ -53,6 +53,11 @@ export async function listenScenario({ checks, session }) {
     clip(terminal().split('\n').filter((line) => line.includes('[listen]')).join('\n'), 2000));
   checks.check('the terminal names the address of the wrong token', terminal().includes(`refused 1 wrong token from ${peer}`),
     clip(terminal().split('\n').filter((line) => line.includes('[listen]')).join('\n'), 2000));
+
+  // The row that expose writes into the log of the project shows in the terminal of start.
+  const exposedRow = / session +EXPOSED +all \d+ targets? on /;
+  await waitFor(() => exposedRow.test(session.output()), { ms: 10000, what: 'the row of expose on the terminal of start' }).catch(() => {});
+  checks.check('the terminal of start says what is exposed, and where', exposedRow.test(session.output()), clip(session.output(), 2000));
 
   const entries = session.auditEntries().filter((entry) => entry.from === peer);
   const calls = entries.filter((entry) => entry.event === 'call');
