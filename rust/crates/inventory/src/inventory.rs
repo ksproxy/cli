@@ -9,7 +9,8 @@ use crate::portforward::{
 use crate::raw_inventory::repeated_key_problem;
 use ksp_base::checks::{
     Checked, DEFAULT_OUTPUT_KIB, InventoryError, MAX_OUTPUT_KIB, absolute_path, check_common, check_file_roots,
-    check_integer, check_keys, check_secret_variable, check_tunnel, is_secret_name, is_target_name, known_hosts_files,
+    check_integer, check_keys, check_secret_variable, check_service_url, check_tunnel, is_secret_name, is_target_name,
+    known_hosts_files,
 };
 use ksp_base::credentials::{CredentialRefs, Reference};
 use ksp_base::json_place::json_error_place;
@@ -18,9 +19,6 @@ use ksp_base::trust::{MAX_FILE_BYTES, ReadError, read_limited_file};
 use ksp_base::{Object, js, refs};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Reads the address of a reviewer (`checkServiceUrl`): the value and the place, and the address as it is kept.
-pub type UrlCheck = dyn Fn(&Value, &str) -> Checked<String>;
 
 // The old fields of a sample that name a variable, by the key of credentials that replaces each.
 const SAMPLE_KEYS: [(&str, &str); 5] = [
@@ -234,7 +232,7 @@ pub fn sample_inventory(kinds: &Kinds, taken: &BTreeSet<u16>) -> Object {
     Object::from_iter([("targets".to_owned(), targets.into())])
 }
 
-fn check_reviewers(raw: Option<&Value>, credentials: &mut CredentialRefs, url: &UrlCheck) -> Checked<Object> {
+fn check_reviewers(raw: Option<&Value>, credentials: &mut CredentialRefs) -> Checked<Object> {
     let mut out = Object::new();
     let Some(raw) = raw else {
         return Ok(out);
@@ -254,7 +252,7 @@ fn check_reviewers(raw: Option<&Value>, credentials: &mut CredentialRefs, url: &
         credentials.keep(&format!("reviewer:{name}"), taken.warnings.clone());
         check_keys(&taken.entry, &REVIEWER_KEYS, &place)?;
         let base = entry.get("baseUrl").unwrap_or(&Value::Null);
-        let base = url(base, &format!("{place}: baseUrl"))?;
+        let base = check_service_url(base, &format!("{place}: baseUrl"))?;
         let printable = |model: &&str| (1..=200).contains(&model.len()) && model.bytes().all(|b| b.is_ascii_graphic());
         let Some(model) = entry.get("model").and_then(Value::as_str).filter(printable) else {
             return refused(format!(
@@ -568,8 +566,8 @@ impl Checking<'_> {
     }
 }
 
-/// `validate_inventory` with the check of the address of a reviewer given, for the tests until the package `url` is in.
-pub fn validate_inventory_with(raw: &Value, kinds: &Kinds, url: &UrlCheck) -> Checked<Inventory> {
+/// The checked inventory of the JSON of a file (`validateInventory`).
+pub fn validate_inventory(raw: &Value, kinds: &Kinds) -> Checked<Inventory> {
     let Some(raw) = raw.as_object() else {
         return refused("inventory: top level must be an object".into());
     };
@@ -578,7 +576,7 @@ pub fn validate_inventory_with(raw: &Value, kinds: &Kinds, url: &UrlCheck) -> Ch
     let commands = raw.get("secrets").and_then(Value::as_object);
     let commands = commands.map_or_else(Vec::new, |secrets| secrets.keys().cloned().collect());
     let mut credentials = CredentialRefs::new(commands);
-    let reviewers = check_reviewers(raw.get("reviewers"), &mut credentials, url)?;
+    let reviewers = check_reviewers(raw.get("reviewers"), &mut credentials)?;
     let mut seen_ports = BTreeSet::new();
     let extra_ca_files = check_extra_ca_files(raw.get("extraCaFiles"))?;
     let mut seen_names = BTreeMap::new();
@@ -643,19 +641,14 @@ pub fn validate_inventory_with(raw: &Value, kinds: &Kinds, url: &UrlCheck) -> Ch
     })
 }
 
-/// The checked inventory of the JSON of a file (`validateInventory`).
-pub fn validate_inventory(raw: &Value, kinds: &Kinds) -> Checked<Inventory> {
-    validate_inventory_with(raw, kinds, &ksp_base::checks::check_service_url)
-}
-
 // Whether the text holds a "\*" that no other backslash stands before.
 fn lone_star_escape(text: &str) -> bool {
     text.match_indices("\\*")
         .any(|(at, _)| !text.get(..at).is_some_and(|before| before.ends_with('\\')))
 }
 
-/// `load_inventory` with the check of the address of a reviewer given.
-pub fn load_inventory_with(file: &str, init_hint: &str, kinds: &Kinds, url: &UrlCheck) -> Checked<Inventory> {
+/// The checked inventory of a file; `init_hint` is the command that makes one (`loadInventory`).
+pub fn load_inventory(file: &str, init_hint: &str, kinds: &Kinds) -> Checked<Inventory> {
     let bytes = read_limited_file(file, false, MAX_FILE_BYTES).map_err(|error| {
         InventoryError(match &error {
             ReadError::System(system, _) if system.kind() == std::io::ErrorKind::NotFound => {
@@ -680,12 +673,7 @@ pub fn load_inventory_with(file: &str, init_hint: &str, kinds: &Kinds, url: &Url
     if let Some(problem) = repeated_key_problem(&text) {
         return refused(format!("inventory {file}: {problem}"));
     }
-    validate_inventory_with(&raw, kinds, url)
-}
-
-/// The checked inventory of a file; `init_hint` is the command that makes one (`loadInventory`).
-pub fn load_inventory(file: &str, init_hint: &str, kinds: &Kinds) -> Checked<Inventory> {
-    load_inventory_with(file, init_hint, kinds, &ksp_base::checks::check_service_url)
+    validate_inventory(&raw, kinds)
 }
 
 #[cfg(test)]

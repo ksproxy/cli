@@ -3,11 +3,11 @@
 
 mod common;
 
-use common::{Recorded, beyond_the_parser, kinds, lines, url_check};
+use common::{Recorded, beyond_the_parser, kinds, lines};
 use ksp_base::{Env, js, paths};
-use ksp_inventory::inventory::load_inventory_with;
+use ksp_inventory::inventory::load_inventory;
 use ksp_inventory::projects::{
-    Others, UsedPorts, every_credential_with, every_secret_file, other_inventories, other_secret_files, port_problem,
+    Others, UsedPorts, every_credential, every_secret_file, other_inventories, other_secret_files, port_problem,
     port_taken, readable_inventories, used_ports,
 };
 use serde_json::{Value, json};
@@ -88,7 +88,6 @@ fn what_other_projects_keep_is_what_node_says() {
         build(root, world, &env);
         let calls = js::stringify(&line["kinds"]).replace("@R", root);
         recorded.load(&js::parse(&calls).expect("JSON"));
-        let url = url_check(&line["urls"]);
         let want = line["out"].as_str().expect("an outcome").replace("@R", root);
 
         let mut out = serde_json::Map::new();
@@ -106,7 +105,7 @@ fn what_other_projects_keep_is_what_node_says() {
                     "secretFiles".into(),
                     said(other_secret_files(&others, &kinds).map(Into::into)),
                 );
-                let variables = every_credential_with(&env, &others, &kinds, &url);
+                let variables = every_credential(&env, &others, &kinds);
                 out.insert("variables".into(), said(variables.map(Into::into)));
                 if let Ok(ports) = ports {
                     let asked = [None, Some(9999)]
@@ -119,7 +118,7 @@ fn what_other_projects_keep_is_what_node_says() {
                         Some(project) => format!("projects/{project}.json"),
                     };
                     let file = format!("{root}/cfg/{name}");
-                    let own = match load_inventory_with(&file, "ksproxy init", &kinds, &url) {
+                    let own = match load_inventory(&file, "ksproxy init", &kinds) {
                         Err(error) => json!({"error": error.0}),
                         Ok(own) => {
                             let every = every_secret_file(&own, &others, &kinds)

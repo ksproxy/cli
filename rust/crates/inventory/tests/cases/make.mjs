@@ -2,6 +2,7 @@
 // so the Rust test gives those answers back through stand-ins. A call that is not written down fails that test.
 //   node make.mjs from raw.jsonl out.jsonl.gz      the inputs that record.mjs wrote
 //   node make.mjs targeted out.jsonl.gz            the inputs of targeted.mjs
+//   node make.mjs answers out.jsonl.gz             what the kinds answer to the recorded validateInventory calls
 //   node make.mjs world COUNT SEED out.jsonl.gz bases.jsonl.gz    folders of several projects (world.mjs)
 //   node make.mjs random COUNT SEED out.jsonl.gz bases.jsonl.gz   inputs made from the recorded ones with one change
 import fs from 'node:fs';
@@ -18,7 +19,6 @@ const src = path.join(here, '../../../../../src');
 const inventory = await import(path.join(src, 'inventory.js'));
 const forwards = await import(path.join(src, 'portforward.js'));
 const { KINDS } = await import(path.join(src, 'kinds/index.js'));
-const { checkServiceUrl, isObject } = await import(path.join(src, 'checks.js'));
 
 // --- what the kinds answer ---
 let calls = [];
@@ -66,21 +66,6 @@ for (const kind of KINDS) {
   wrap(kind, 'tunnelProblem', (target) => [target]);
 }
 
-// The address of a reviewer is read by checkServiceUrl, which the Rust program cannot do yet.
-function urlsOf(raw) {
-  if (!isObject(raw) || !isObject(raw.reviewers)) return [];
-  return Object.entries(raw.reviewers).filter(([, entry]) => isObject(entry)).map(([name, entry]) => {
-    const at = `reviewer "${name}": baseUrl`;
-    const line = { a: JSON.stringify([entry.baseUrl ?? null, at]) };
-    try {
-      line.r = checkServiceUrl(entry.baseUrl, at).href;
-    } catch (err) {
-      line.e = err.message;
-    }
-    return line;
-  });
-}
-
 // --- what the inventory answers ---
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ksp-inv-'));
 const file = path.join(work, 'inventory.json');
@@ -115,12 +100,6 @@ export function answer(text) {
   fs.writeFileSync(file, text);
   const read = fs.readFileSync(file, 'utf8');
   let out;
-  let urls = [];
-  try {
-    urls = urlsOf(JSON.parse(read));
-  } catch {
-    // not JSON: nothing is read of it
-  }
   try {
     out = outcomeOf(inventory.loadInventory(file));
   } catch (err) {
@@ -131,7 +110,7 @@ export function answer(text) {
     const key = JSON.stringify([call.k, call.f, call.a]);
     return !seen.has(key) && seen.add(key);
   });
-  return { text: read, kinds, urls, out: JSON.stringify(out) };
+  return { text: read, kinds, out: JSON.stringify(out) };
 }
 
 // Half a surrogate pair, which JSON.stringify writes as an escape, becomes U+FFFD: Rust cannot hold it (DIFFERENCES.md).
@@ -180,13 +159,31 @@ if (mode === 'from') {
 } else if (mode === 'targeted') {
   const { TARGETED } = await import('./targeted.mjs');
   await writeAll(rest[0], TARGETED.map((raw) => ({ from: ['targeted'], ...answer(JSON.stringify(raw)) })));
+} else if (mode === 'answers') {
+  // One line for each validateInventory call of rust/answers/, in its order: what the kinds answered. A call whose
+  // input JSON cannot hold, or that Node answers in another way here, is marked with the reason.
+  const recorded = (await readLines(path.join(here, '../../../../answers/inventory.jsonl.gz')))
+    .filter((line) => line.f === 'validateInventory');
+  await writeAll(rest[0], recorded.map((line) => {
+    if (line.a.length > 1 || JSON.stringify(line.a).includes('{"$":')) return { skip: 'JSON cannot hold the input', kinds: [] };
+    calls = [];
+    let got;
+    try {
+      got = { r: inventory.validateInventory(line.a[0]) };
+    } catch (err) {
+      got = { e: err.message };
+    }
+    const want = line.e ? { e: line.e.message } : { r: line.r };
+    const same = JSON.stringify(got).replaceAll(HOME, '/home/me') === JSON.stringify(want);
+    return same ? { kinds: calls, out: JSON.stringify(got) } : { skip: 'Node answers in another way here', kinds: calls };
+  }));
 } else if (mode === 'world') {
   const { worlds, worldAnswer } = await import('./world.mjs');
   const [count, seed, target, bases] = rest;
   const valid = (await readLines(bases)).filter((line) => line.out !== undefined && !JSON.parse(line.out).error).map((line) => line.text);
   const made = worlds(valid, Number(seed));
   await writeAll(target, (function* lines() {
-    for (let i = 0; i < Number(count); i += 1) yield worldAnswer(made(), () => { calls = []; return () => calls; }, urlsOf);
+    for (let i = 0; i < Number(count); i += 1) yield worldAnswer(made(), () => { calls = []; return () => calls; });
   }()));
 } else if (mode === 'random') {
   const { mutations } = await import('./mutate.mjs');

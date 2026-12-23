@@ -131,24 +131,24 @@ fn a_file_with_half_a_surrogate_pair_names_its_variables() {
     let env = world.of("shop");
     let others = other_inventories(&env).unwrap();
     assert_eq!(others.unreadable, Some(world.file("web")));
-    let read = |value: &Value, _: &str| Ok(value.as_str().unwrap_or_default().to_owned());
-    let names = every_credential_with(&env, &others, &kinds(), &read).unwrap();
+    let names = every_credential(&env, &others, &kinds()).unwrap();
     assert_eq!(names, ["WEB_TOKEN"]);
 }
 
-// While an address cannot be read (the package `url`), of a reviewer or of a target, the variables of such a file are
-// not known: the caller then runs no credential command.
+// A file with a reviewer names the variable of its key; one whose address is refused is no valid inventory.
 #[test]
-fn a_file_that_waits_for_the_address_reader_refuses_the_names() {
-    let world = World::new("waiting");
+fn a_file_with_a_reviewer_names_its_variables() {
+    let world = World::new("reviewer");
     world.write("ops", OPS_REVIEWER);
+    world.write(
+        "web",
+        &OPS_REVIEWER
+            .replace("https://review.example.com/v1", "nowhere")
+            .replace("OPS_", "WEB_"),
+    );
     let env = world.of("shop");
     let others = other_inventories(&env).unwrap();
-    let refused = every_credential(&env, &others, &kinds()).unwrap_err();
-    assert!(refused.ends_with("(the package for it is not built in)"), "{refused}");
-    // The same from a kind: it reads the address of a target with the same function.
-    let waits = |value: &Value, at: &str| ksp_base::checks::check_service_url(value, at);
-    assert!(every_credential_with(&env, &others, &kinds(), &waits).is_err());
+    assert_eq!(every_credential(&env, &others, &kinds()).unwrap(), ["OPS_REVIEW_KEY"]);
 }
 
 // Node reads a number that no f64 holds and 128 levels; here such a file cannot be read, so its variables are not

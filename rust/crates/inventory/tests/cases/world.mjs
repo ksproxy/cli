@@ -85,21 +85,15 @@ const said = (run) => {
   }
 };
 
-export function worldAnswer(world, recording, urlsOf) {
+export function worldAnswer(world, recording) {
   const calls = recording();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ksp-world-'));
   const env = withProject({ KSPROXY_CONFIG_DIR: path.join(root, 'cfg'), KSPROXY_STATE_DIR: path.join(root, 'st') }, world.own ?? undefined);
-  const urls = [];
   for (const [name, content] of Object.entries(world.files)) {
     const file = path.join(root, 'cfg', name);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     if (typeof content === 'string') {
       fs.writeFileSync(file, content);
-      try {
-        urls.push(...urlsOf(JSON.parse(fs.readFileSync(file, 'utf8'))));
-      } catch {
-        // not JSON
-      }
     } else if (content.folder) fs.mkdirSync(file, { recursive: true });
     else fs.symlinkSync(content.link, file);
   }
@@ -138,5 +132,5 @@ export function worldAnswer(world, recording, urlsOf) {
   });
   // The folder of the recording gives way in what the kinds were asked, too.
   const fixed = JSON.parse(JSON.stringify(kinds).replaceAll(root, '@R'));
-  return { world, kinds: fixed, urls, out: answered };
+  return { world, kinds: fixed, out: answered };
 }
