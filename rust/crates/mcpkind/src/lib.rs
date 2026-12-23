@@ -6,7 +6,6 @@ pub mod browser_login;
 pub mod client;
 pub mod discover;
 pub mod export;
-pub mod fetch;
 pub mod index;
 pub mod kind;
 pub mod oauth_client;

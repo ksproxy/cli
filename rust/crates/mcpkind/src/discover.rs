@@ -2,11 +2,11 @@
 //! and the metadata of the authorization server it names. Nothing here holds a login.
 
 use crate::client::{MODERN_VERSION, modern_meta};
-use crate::fetch::Fetch;
 use crate::oauth_http::{
     Answer, AskError, AskOptions, Challenge, UNUSABLE, ask_json, holds_hidden, is_scope_name, login_url_problem,
     parse_challenge, resource_of,
 };
+use ksp_base::http::Fetch;
 use ksp_base::traits::Stop;
 use ksp_base::{Object, js};
 use serde_json::{Value, json};

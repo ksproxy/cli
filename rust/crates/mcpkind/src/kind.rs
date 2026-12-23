@@ -12,13 +12,13 @@ use crate::client::{
 use crate::export::{
     Exported, Index, Listed, TOOLS_FILE, ToolsEntry, export_tools, fit_tools, index_tools, tools_file_text,
 };
-use crate::fetch::Fetch;
 use crate::index;
 use crate::rules::{allowing_rule, blocked_call, read_call};
 use ksp_base::checks::{Checked, address_hidden};
 use ksp_base::command::{resolve_program, work_root};
 use ksp_base::http::auth::{Auth, auth_header, extra_headers};
 use ksp_base::http::hide::hide_secrets;
+use ksp_base::http::{Fetch, NodeFetch};
 use ksp_base::session::process_start_time;
 use ksp_base::text::clip;
 use ksp_base::traits::{
@@ -337,6 +337,13 @@ fn tools_entries<'a>(entries: &'a [(&Live, &'a Opened, Value, Vec<String>)]) -> 
         tool_names: names,
     });
     entries.collect()
+}
+
+/// The kind as the program has it: every request of a remote target is `fetch` of Node.
+impl Default for McpKind {
+    fn default() -> McpKind {
+        McpKind::new(Arc::new(NodeFetch))
+    }
 }
 
 impl McpKind {

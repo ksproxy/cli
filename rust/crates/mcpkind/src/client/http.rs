@@ -12,9 +12,9 @@ use super::{
     shown_text, text::clean_line,
 };
 use crate::activity::OnActivity;
-use crate::fetch::{Fetch, FetchRequest, Reply};
 use crate::oauth_http::parse_challenge;
 use ksp_base::http::hide::hide_secrets;
+use ksp_base::http::{Fetch, FetchRequest, Reply};
 use ksp_base::traits::{Boxed, stopped};
 use ksp_base::{Object, js};
 use serde_json::{Value, json};

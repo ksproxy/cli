@@ -261,14 +261,14 @@ struct Named {
     inner: Loopback,
 }
 
-impl ksp_mcpkind::fetch::Fetch for Named {
+impl ksp_base::http::Fetch for Named {
     fn fetch<'a>(
         &'a self,
-        request: ksp_mcpkind::fetch::FetchRequest<'a>,
-    ) -> ksp_base::traits::Boxed<'a, Result<ksp_mcpkind::fetch::Reply, ksp_mcpkind::fetch::FetchError>> {
+        request: ksp_base::http::FetchRequest<'a>,
+    ) -> ksp_base::traits::Boxed<'a, Result<ksp_base::http::Reply, ksp_base::http::FetchError>> {
         Box::pin(async move {
             let url = request.url.replacen("https://mcp.example.com", &self.base, 1);
-            let request = ksp_mcpkind::fetch::FetchRequest { url: &url, ..request };
+            let request = ksp_base::http::FetchRequest { url: &url, ..request };
             self.inner.fetch(request).await
         })
     }

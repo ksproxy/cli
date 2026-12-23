@@ -9,6 +9,7 @@ mod common {
 use common::auth::AuthServer;
 use common::http::Loopback;
 use ksp_base::answers;
+use ksp_base::http::{Fetch, FetchError, FetchRequest, Reply};
 use ksp_base::opening_line::Exclusive;
 use ksp_base::traits::{Boxed, Hook, OwnerTerminal, ShowAddress, Stop, Turn, Typed, stopped};
 use ksp_base::{Env, js};
@@ -17,7 +18,6 @@ use ksp_mcpkind::browser_login::{
     listen_for_answer, new_state, open_browser, pkce_pair, read_tokens,
 };
 use ksp_mcpkind::discover::{Found, MAX_SCOPES};
-use ksp_mcpkind::fetch::{Fetch, FetchError, FetchRequest, Reply};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
@@ -1001,7 +1001,7 @@ impl Watching {
 
 struct Body(Option<Vec<u8>>);
 
-impl ksp_mcpkind::fetch::Chunks for Body {
+impl ksp_base::http::Chunks for Body {
     fn next(&mut self) -> Boxed<'_, Result<Option<Vec<u8>>, FetchError>> {
         let chunk = self.0.take();
         Box::pin(async move { Ok(chunk) })

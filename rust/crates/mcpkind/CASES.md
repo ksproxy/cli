@@ -176,7 +176,7 @@ Also: `a_dropped_call_is_cancelled_and_gives_up_its_place`, `a_dropped_start_and
 
 ## test/mcp-http.test.js
 
-`tests/http_client.rs`, against the stand-in of `tests/common/mcp.rs`.
+`tests/http_client.rs`, with `fetch` of Node (`ksp_base::http::NodeFetch`), against the stand-in of `tests/common/mcp.rs`.
 
 | Case | Covered by |
 | --- | --- |
@@ -216,7 +216,7 @@ Also: `a_dropped_call_is_cancelled_and_gives_up_its_place`, `a_dropped_start_and
 | a caller without onUnauthorized: a 401 is given at once | `a_caller_without_on_unauthorized_gets_a_401_at_once_sent_once` |
 | health, 2026-07-28: server/discover in place of ping | `health_of_2026_07_28_sends_server_discover_in_place_of_ping` |
 | health, older era: ping, with the session renewed on a 404 | `health_of_an_older_era_pings_and_renews_the_session_on_a_404` |
-| a server out of reach gives a reason from a fixed list, chosen by the code of the error only | the reason passes through: `health_up_for_an_answer_or_429_refused_forbidden_or_down`; the list of reasons waits for the fetch of `ksp_base::http` |
+| a server out of reach gives a reason from a fixed list, chosen by the code of the error only | through `fetch` of Node: `a_server_out_of_reach_gives_a_reason_from_the_fixed_list` (a closed port, a name not found, a connection closed or reset); the certificate reasons and the codes of the list: the tests of `ksp_base::http` |
 | the 2026-07-28 stand-in: ping and others are 404, and no session id | a test of the JavaScript fixture |
 
 Also: `a_client_that_is_dropped_ends_its_requests`, `a_half_surrogate_in_an_answer_is_read_as_the_replacement_character` and `an_http_date_is_read_as_node_reads_it` (in `src/client/tests.rs`) have no case in the JavaScript.

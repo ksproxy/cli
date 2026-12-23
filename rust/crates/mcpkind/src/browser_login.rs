@@ -6,7 +6,6 @@
 
 use crate::client::STOPPED;
 use crate::discover::{Found, MAX_SCOPES, scopes_for};
-use crate::fetch::Fetch;
 use crate::oauth_client::{ClientError, ClientOptions, ClientRequest, client_id_for};
 use crate::oauth_http::{
     AskError, AskOptions, MIN_HIDDEN, UNUSABLE, ask_json, holds_hidden, is_scope_name, login_url_problem,
@@ -18,6 +17,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
+use ksp_base::http::Fetch;
 use ksp_base::http::hide::hide_secrets;
 use ksp_base::traits::{Hook, OwnerTerminal, ShowAddress, Stop, Turn, Typed, stopped};
 use ksp_base::{Env, Object, exec, js, paths, started, time};

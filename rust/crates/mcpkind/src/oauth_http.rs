@@ -1,7 +1,7 @@
 //! src/kinds/mcp/oauth-http.js: what the browser login and the engine share of HTTP.
 
-use crate::fetch::{Fetch, FetchError, FetchRequest, header_of};
 use crate::params::{decode_component, search_params};
+use ksp_base::http::{Fetch, FetchError, FetchRequest, header_of};
 use ksp_base::traits::{Stop, stopped};
 use ksp_base::{Object, js};
 use serde_json::Value;

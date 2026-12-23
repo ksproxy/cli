@@ -7,7 +7,6 @@ mod common {
 #[path = "common/mod.rs"]
 mod local;
 
-use common::http::Loopback;
 use common::mcp::McpHttp;
 use ksp_base::allowlist::Decision;
 use ksp_base::stand_ins::{StandInFiles, StandInSsh};
@@ -34,8 +33,9 @@ fn tools() -> Value {
     ])
 }
 
+/// The kind as the program has it, with `fetch` of Node; every address of these tests is on this machine.
 fn kind() -> McpKind {
-    McpKind::new(Arc::new(Loopback::default()))
+    McpKind::default()
 }
 
 fn object(value: Value) -> Object {

@@ -2,8 +2,8 @@
 //! It is registered once (dynamic registration, a public client) and kept in vault/clients.json, which is plain JSON:
 //! it holds no secret. A client secret that a server gives is never kept, returned or sent.
 
-use crate::fetch::Fetch;
 use crate::oauth_http::{AskError, AskOptions, UNUSABLE, ask_json, holds_hidden, login_url_problem};
+use ksp_base::http::Fetch;
 use ksp_base::store_file::read_file_of_store;
 use ksp_base::traits::Stop;
 use ksp_base::{Env, js, paths};

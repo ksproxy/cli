@@ -19,7 +19,7 @@ pub use text::{clean_line, end_text, shown_text};
 
 use crate::activity::OnActivity;
 use crate::answer::cut_bytes;
-use crate::fetch::Fetch;
+use ksp_base::http::Fetch;
 use ksp_base::traits::Stop;
 use ksp_base::{Env, Object, js};
 use serde_json::{Value, json};

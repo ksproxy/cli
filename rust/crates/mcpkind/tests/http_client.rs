@@ -5,14 +5,14 @@ mod common {
     pub mod mcp;
 }
 
-use common::http::Loopback;
 use common::mcp::*;
+use ksp_base::http::NodeFetch;
+use ksp_base::http::{Chunks, Fetch, FetchError, FetchRequest, Reply};
 use ksp_base::traits::Boxed;
 use ksp_mcpkind::client::{
     Again, CallOptions, Client, ConnectError, End, Headers, Health, HttpError, HttpOptions, OnUnauthorized, Outcome,
     Report, ReportKind, WaitOptions, connect_http,
 };
-use ksp_mcpkind::fetch::{Chunks, Fetch, FetchError, FetchRequest, Reply};
 use ksp_mcpkind::oauth_http::Challenge;
 use serde_json::{Map, Value, json};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -52,7 +52,7 @@ fn options(url: &str) -> HttpOptions {
     HttpOptions {
         headers: auth(),
         limit: Duration::from_secs(20),
-        ..HttpOptions::new(url.to_owned(), Arc::new(Loopback::default()))
+        ..HttpOptions::new(url.to_owned(), Arc::new(NodeFetch))
     }
 }
 
@@ -1725,4 +1725,47 @@ async fn the_time_of_a_report_starts_when_the_request_goes_out_not_when_its_head
     let (_server, _client, seen) = recorded(json!({}), |with| with.headers = slow).await;
     let ms = seen.lock().unwrap()[0].ms;
     assert!(ms < 1900, "{ms}");
+}
+
+/// The fixed reason of a server out of reach, as `fetch` of Node gives it.
+#[tokio::test]
+async fn a_server_out_of_reach_gives_a_reason_from_the_fixed_list() {
+    use tokio::io::AsyncReadExt;
+    let reason_of = async |url: String| {
+        let error = refused(options(&url)).await.message;
+        let start = "the MCP server could not be reached for server/discover";
+        error
+            .strip_prefix(start)
+            .unwrap_or_else(|| panic!("{error}"))
+            .to_owned()
+    };
+    let listening = async |read_first: bool| {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let url = format!("http://{}/mcp", listener.local_addr().expect("an address"));
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                if read_first {
+                    let _some = socket.read(&mut [0; 1024]).await.unwrap_or(0);
+                }
+            }
+        });
+        url
+    };
+    let closed = {
+        let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        format!("http://{}/mcp", probe.local_addr().expect("an address"))
+    };
+    assert_eq!(reason_of(closed).await, ": the connection was refused");
+    assert_eq!(
+        reason_of("http://nonexistent.invalid/mcp".to_owned()).await,
+        ": the host name was not found"
+    );
+    for read_first in [false, true] {
+        let url = listening(read_first).await;
+        assert_eq!(
+            reason_of(url).await,
+            ": the connection was closed by the other side",
+            "{read_first}"
+        );
+    }
 }

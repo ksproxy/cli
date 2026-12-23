@@ -3,8 +3,8 @@
 
 #![allow(dead_code)]
 
+use ksp_base::http::{Chunks, Fetch, FetchError, FetchRequest, Reply};
 use ksp_base::traits::Boxed;
-use ksp_mcpkind::fetch::{Chunks, Fetch, FetchError, FetchRequest, Reply};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

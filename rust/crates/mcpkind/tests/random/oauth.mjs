@@ -21,8 +21,7 @@ const pick = (list) => list[Math.floor(random() * list.length)];
 const many = (max, list) => Array.from({ length: Math.floor(random() * (max + 1)) }, () => pick(list)).join('');
 
 const HEADER = ['Bearer', 'bearer', 'Basic', 'error', 'scope', 'resource_metadata', 'Error', 'a', 'realm', '=', '=', '="', '"', '\\', ',', ',', ' ', ' ', '\t', '\n', ' ', 'x/y==', '==', 'é', '😀', ':', ';', '@', "'", '*', 'insufficient_scope', 'https://a.example/x'];
-// No "xn--" host: js::url of ksp-base takes some that Node refuses (to be fixed there).
-const URLS = ['https://', 'http://', 'HTTP://', 'ftp://', '//', 'user@', 'u:p@', '@', 'auth.example.com', 'AUTH.Example.COM', 'localhost', '127.0.0.1', '[::1]', '0x7f.1', '%41', '%2e', '%zz', '%C3%A9', '%C3', 'ß', ':443', ':0443', ':80', ':', '/', '/', '?', '#', '&', '=', '+', '..', '.', ' ', '\\', 'token', 'to', 'sec', 'a b', '%20', 'x'];
+const URLS = ['xn--', 'xn--', 'xn--nxasmq6b', 'xn--a', '%58n--', '.xn--', '%20%20', '%09', '%23', '%5C', 'https://', 'http://', 'HTTP://', 'ftp://', '//', 'user@', 'u:p@', '@', 'auth.example.com', 'AUTH.Example.COM', 'localhost', '127.0.0.1', '[::1]', '0x7f.1', '%41', '%2e', '%zz', '%C3%A9', '%C3', 'ß', ':443', ':0443', ':80', ':', '/', '/', '?', '#', '&', '=', '+', '..', '.', ' ', '\\', 'token', 'to', 'sec', 'a b', '%20', 'x'];
 const address = () => (chance(0.85) ? pick(['https://', 'http://', 'HTTPS://', 'http:', '']) : '') + many(7, URLS);
 const HIDDEN = ['to', 'sec', 'SEC', 'token', 'ex', 'au', '443', '0443', '80', 'a b', 'x', '41', '%41', 'A', 'é', '.com', 'h.e', '/t', '=x', 'a&b', ':4', '?', 'user', 'localhost', 'auth.example.com', 'long-secret-value', '::1', '[::1]', '127.0.0.1'];
 
