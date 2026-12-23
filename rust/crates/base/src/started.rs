@@ -10,8 +10,8 @@
 use crate::js::{self, path};
 use crate::paths::{ensure_dir, random_hex, root_state_dir, write_file_atomic};
 use crate::session::{
-    self, born_of, command_line, holds_socket, is_live, is_proxy_command, machine_mark, pid_alive, pid_gone, pid_of,
-    process_start_time, signal, signal_group,
+    self, born_of, command_line, end_group, holds_socket, is_live, is_proxy_command, kill_again, machine_mark,
+    pid_alive, pid_gone, pid_of, process_start_time, signal, signal_group,
 };
 use crate::text::sanitize_for_terminal;
 use crate::{Env, Object};
@@ -117,6 +117,7 @@ impl List {
     /// is signalled only while its command line holds its socket path.
     pub fn end(&self) {
         let mut held = lock(&self.held);
+        let mut groups = Vec::new();
         for (_, program) in held.programs.drain(..).collect::<Vec<_>>() {
             let Some(pid) = program.get("pid").and_then(pid_of) else {
                 continue;
@@ -125,10 +126,19 @@ impl List {
             if socket.is_some_and(|socket| !holds_socket(command_line(pid).as_deref(), socket)) {
                 continue;
             }
-            // One that ended meanwhile is passed over.
-            send(pid, &program, libc::SIGKILL).ok();
+            // One that ended meanwhile is passed over. A group gets its first kill here and the repeats below.
+            if program.get("group") == Some(&Value::Bool(true)) {
+                if signal_group(pid, libc::SIGKILL).is_ok() {
+                    groups.push(pid);
+                }
+            } else {
+                signal(pid, libc::SIGKILL).ok();
+            }
         }
         held.save();
+        drop(held);
+        // All of them together, so that the end of the process waits once.
+        kill_again(&groups);
     }
 }
 
@@ -230,6 +240,7 @@ impl Starting {
 /// Ends what is in the list of this process, closes the list and takes back the raw mode of the terminal. From then on
 /// `starting` gives None.
 pub fn end_listed() {
+    // Held until all are ended: a second call waits for the first, and a start that waits gets None.
     let mut closing = lock(&STARTING);
     let list = lock(&LIST).take();
     if let Some(list) = list {
@@ -349,7 +360,10 @@ fn list_name(dir: &str, pid: i32) -> String {
 // Signals a program: its process group when it leads one, else the program alone.
 fn send(pid: i32, record: &Value, number: i32) -> io::Result<()> {
     if record.get("group") == Some(&Value::Bool(true)) {
-        signal_group(pid, number)
+        match number {
+            libc::SIGKILL => end_group(pid),
+            _ => signal_group(pid, number),
+        }
     } else {
         signal(pid, number)
     }

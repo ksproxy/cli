@@ -2,7 +2,7 @@
 
 use crate::Env;
 use crate::js::{error_code, system_error};
-use crate::session::{self, signal as send, signal_group};
+use crate::session::{self, end_group, signal as send, signal_group};
 use crate::started::{Noted, Program, starting};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
@@ -437,7 +437,12 @@ impl Target {
             return;
         };
         if self.grouped {
-            if signal_group(pid, signal).is_err() && !self.exited {
+            // A kill is one for good; another signal goes once, and the kill that follows it is for good.
+            let sent = match signal {
+                libc::SIGKILL => end_group(pid),
+                _ => signal_group(pid, signal),
+            };
+            if sent.is_err() && !self.exited {
                 send(pid, signal).ok();
             }
             return;
@@ -491,7 +496,7 @@ impl Drop for Ending {
         if let Some(pid) = target.pid {
             if target.grouped {
                 // The group may be gone already.
-                signal_group(pid, libc::SIGKILL).ok();
+                end_group(pid).ok();
             } else if !target.exited && !target.tree {
                 send(pid, libc::SIGKILL).ok();
             }
