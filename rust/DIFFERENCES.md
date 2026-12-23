@@ -134,7 +134,21 @@ As for the other kinds: an `allow` or a `block` that is not a list of texts refu
 ## A target of a session file with a list that is no list of texts
 
 The kinds on the http engine (`http`, `elasticsearch`, `rabbitmq`) refuse every request of a target whose `allow` is neither `"any"` nor a list of texts, or whose `block` list holds something that is no text. Node reads such a list as far as it can. `ksproxy start` never writes one. Example: `"allow": ["GET /x", 5]` and `GET /x`: Node allows it, Rust refuses with `allow must be "any" or an array of rule strings`.
+## A line of an MCP server that Node reads and `js::parse` does not
+
+A message with 128 levels of arrays and objects or more, or with a number that no f64 holds, counts as a line that is not JSON: the call in flight ends with `the MCP server sent a line that is not JSON`, and a tools/list with such a page fails, so the target does not open. Node reads it; there a tool whose schema is deeper than 64 levels only stays out of the list. Example: one tool of a server with a schema nested 200 levels deep.
 ## A few addresses of odd shapes
+
+`js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
+Half a surrogate pair in a server's line, which a server in JavaScript writes where it cut a text in the middle of a character, is read as U+FFFD, not refused. A tool whose schema holds U+FFFD in a key or in a value other than a description or a title is left out, as Node leaves out one with such a half; so is a tool that really holds U+FFFD there, which Node exports.
+
+## The date of `Retry-After` of an MCP server
+
+A date in `Retry-After` is read in the three forms of an HTTP date, all as GMT. Node uses `Date.parse`, which reads the form `Sun Nov  6 08:49:37 1994` as local time and reads much that is no HTTP date: `-1` is a date of 2001 there, so it says `retry after 0 seconds`, and Rust names no time. Nothing is allowed or refused by it.
+
+## A request to the listener of a browser login that holds `<` or `>`
+
+The listener reads the request line as `hyper` does, which takes no `<` or `>` in an address: such a request gets 400 and the wait goes on. Node reads it. A browser writes these signs as `%3C` and `%3E`, which both read. Example: `GET /callback?state=S&code=<x>`.
 
 `js::url` reads an address as `new URL` of Node does, checked on millions made at random. Where they differ:
 
@@ -211,7 +225,14 @@ Rust follows `fetch` of Node 24.24 (undici 7), and of Node 26 where the two diff
 
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
 
+## The end of a remembered browser login written by hand
+
+`expiresAt` of a remembered login is read in the ISO 8601 form, as ksproxy writes it. Node uses `Date.parse`, which reads more. A login with another form counts as none, and the next start logs in in the browser again. Example: `December 5 2026 10:00`.
 ## A SOCKS proxy
 
 On purpose, and no difference for `send`: with a `socks://` proxy variable the `http` engines go direct, as `http` of Node does. `fetch` refuses such a request and says why, where Node speaks SOCKS with the proxy.
 
+
+## The `-v` line of an `initialize` whose answer has no body
+
+A server of the older era answers `initialize` with status 200 and its headers, then never sends a body. At the time limit Node writes `answer cut off` in the line of `start -v`, and Rust `no answer within N s`. Only that line differs.
