@@ -5,6 +5,7 @@ use crate::allowlist::{self, AllowError, count_rules};
 use crate::broker::CallAnswer;
 use crate::checks::Checked;
 use crate::opening_line::Exclusive;
+use crate::refs::{is_secret_ref, secret_name_of};
 use crate::spans::Places;
 use crate::{Env, Object};
 use serde_json::Value;
@@ -922,6 +923,45 @@ pub struct Master {
     pub unused_secrets: Vec<String>,
 }
 
+/// What `Store::read` found.
+#[derive(Clone, PartialEq)]
+pub enum StoreRead {
+    Missing,
+    Value {
+        value: Value,
+        written: String,
+    },
+    Failed {
+        error: String,
+        /// A damaged login, which is no login: it tells it from an error of the store.
+        damaged: bool,
+    },
+}
+
+// By hand: the value is the secret.
+impl fmt::Debug for StoreRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StoreRead::Missing => f.write_str("Missing"),
+            StoreRead::Value { written, .. } => write!(f, "Value(***, {written})"),
+            StoreRead::Failed { error, damaged } => write!(f, "Failed({error}, damaged {damaged})"),
+        }
+    }
+}
+
+/// The secret store, as far as the sources of secrets and the browser login need it: the `VaultAccess` of the part
+/// secrets, or what a reconnect puts around it to be told of each use. `kind` is `secret` or `login`.
+pub trait Store: Send + Sync {
+    /// The remembered thing of this kind and name.
+    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead>;
+
+    /// Writes a thing, and makes the store when there is none.
+    fn write<'a>(&'a self, kind: &'a str, name: &'a str, value: &'a Value) -> Boxed<'a, Result<(), String>>;
+
+    /// The file of a thing. It makes the store when there is none.
+    fn item_path<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>>;
+}
+
 /// The private files of a session, of a secret that is a whole file (`secretFiles` of src/secret-file.js): written by the
 /// part secrets. What a word of a command may not reach is `file_limits`, not this.
 pub trait SecretFiles: Send + Sync {
@@ -933,6 +973,40 @@ pub trait SecretFiles: Send + Sync {
     fn remove_target(&self, target: &str) -> bool;
     /// The paths that this object made.
     fn paths(&self) -> Vec<String>;
+}
+
+/// `fetchPrivate` of src/secret-file.js: the path of a private file for a connection that start does not open as a
+/// target, whose secrets were not looked up. A `value` that is an absolute path is that file. For a reference, `lookup`
+/// gives its value first (or why it has none), and nothing is written once `stop` is set.
+pub async fn fetch_private<Found: Future<Output = Result<String, String>>>(
+    files: Option<&dyn SecretFiles>,
+    target: &str,
+    key: &str,
+    value: &str,
+    lookup: Option<impl FnOnce(String) -> Found>,
+    stop: Option<Stop>,
+) -> Result<String, String> {
+    if !is_secret_ref(&value.into()) {
+        return Ok(value.to_owned());
+    }
+    let (Some(files), Some(lookup)) = (files, lookup) else {
+        let label = secret_name_of(value).unwrap_or(value);
+        return Err(format!("{label} was not looked up for this connection"));
+    };
+    let found = lookup(value.to_owned()).await?;
+    if stop.as_ref().is_some_and(|stop| *stop.borrow()) {
+        return Err("stopped".to_owned());
+    }
+    let secrets = Env::from([(value.to_owned(), found)]);
+    files
+        .place(PlaceFile {
+            target,
+            key,
+            value,
+            secrets: &secrets,
+            stop,
+        })
+        .await
 }
 
 /// What `place` writes.
@@ -1166,10 +1240,32 @@ pub trait Duplex: AsyncRead + AsyncWrite + Send + Unpin {}
 
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Duplex for T {}
 
+/// A stream of a route to a service: over ssh, or through a cluster.
+pub trait RouteStream: Duplex {
+    /// What stays with its owner when the stream is given away, as to the listener of start.
+    fn handle(&self) -> Arc<dyn StreamEnd>;
+}
+
+/// What its owner keeps of a stream that it gave away.
+pub trait StreamEnd: Send + Sync {
+    /// Ends the stream and what is behind it, at once.
+    fn destroy(&self);
+
+    /// Once what is behind it is gone (the program, the connection): the fixed reason of a failure, None when it ended
+    /// well.
+    fn exited(&self) -> Boxed<'_, Option<String>>;
+
+    /// Gone, and its user is done with it.
+    fn closed(&self) -> Boxed<'_, ()>;
+
+    /// Closed by a failure or by `destroy`; never after a whole end.
+    fn broken(&self) -> Boxed<'_, ()>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stand_ins::{EchoKind, kinds};
+    use crate::stand_ins::{EchoKind, StandInFiles, kinds};
     use serde_json::json;
 
     fn object(value: Value) -> Object {
@@ -1488,5 +1584,46 @@ mod tests {
         };
         assert!(format!("{open:?}").contains("/run/x"));
         assert!(kind.open(&target, open).await.is_ok());
+    }
+
+    // test/secret-file.test.js: fetchPrivate looks the value up first, and writes nothing after a stop
+    #[tokio::test]
+    async fn a_private_file_of_a_connection_is_looked_up_first() {
+        let files = StandInFiles::default();
+        let found = |_: String| async { Ok("made-up".to_owned()) };
+        let unset = |_: String| async { Err("KEY is not set".to_owned()) };
+        let not_looked_up: Result<String, String> = Err("KEY was not looked up for this connection".into());
+        let (target, key) = ("tunnel web1", "tunnel.identityFile");
+        let none = None::<fn(String) -> std::future::Ready<Result<String, String>>>;
+        let got = fetch_private(Some(&files), target, key, "/k", none, None).await;
+        assert_eq!(got, Ok("/k".into()));
+        let got = fetch_private(Some(&files), target, key, "secret KEY", none, None).await;
+        assert_eq!(got, not_looked_up);
+        let got = fetch_private(None, target, key, "secret KEY", Some(found), None).await;
+        assert_eq!(got, not_looked_up);
+        let got = fetch_private(Some(&files), target, key, "secret KEY", Some(unset), None).await;
+        assert_eq!(got, Err("KEY is not set".into()));
+        let (_send, stop) = watch::channel(true);
+        let got = fetch_private(Some(&files), target, key, "secret KEY", Some(found), Some(stop)).await;
+        assert_eq!(got, Err("stopped".into()));
+        assert!(files.paths().is_empty(), "nothing was written");
+        let got = fetch_private(Some(&files), target, key, "secret KEY", Some(found), None).await;
+        assert_eq!(files.paths(), [got.unwrap()]);
+    }
+
+    #[test]
+    fn a_read_of_the_store_hides_its_value() {
+        let value = StoreRead::Value {
+            value: json!("kept-to-itself"),
+            written: "2026-01-02T03:04:05.000Z".into(),
+        };
+        let failed = StoreRead::Failed {
+            error: "locked".into(),
+            damaged: false,
+        };
+        assert_eq!(
+            format!("{value:?} {failed:?} {:?}", StoreRead::Missing),
+            "Value(***, 2026-01-02T03:04:05.000Z) Failed(locked, damaged false) Missing"
+        );
     }
 }

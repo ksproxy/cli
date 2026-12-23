@@ -1,5 +1,12 @@
-//! src/trust.js. Here: reading a file of ksproxy's own with a limit (`readLimitedFile`). The extra CA certificates are
-//! not ported yet.
+//! src/trust.js: reading a file of ksproxy's own with a limit (`readLimitedFile`), and the extra CA certificates of the
+//! inventory.
+
+mod certificates;
+
+pub use certificates::{
+    BUNDLE_FILE, CaFile, Certificate, TrustError, Trusted, apply_extra_cas, bundle_text, has_expired, read_ca_text,
+    read_extra_cas, remove_bundle, trust_lines, write_bundle,
+};
 
 use crate::js::system_error;
 use crate::text::size_text;
