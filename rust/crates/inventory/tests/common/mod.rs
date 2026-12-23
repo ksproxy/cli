@@ -33,7 +33,7 @@ impl Recorded {
         self.unknown.lock().unwrap_or_else(PoisonError::into_inner).clear();
         for call in calls.as_array().expect("the calls") {
             let text = |field: &str| call[field].as_str().expect("a text");
-            // As `url_check` does for half a surrogate pair.
+            // Half a surrogate pair, which Node asked about, is U+FFFD where Rust reads it (`js::parse_lossy`).
             let arguments = js::parse_lossy(text("a")).map(|a| js::stringify(&a));
             let arguments = arguments.unwrap_or_else(|_| text("a").to_owned());
             known.insert(key(text("k"), text("f"), &arguments), call.clone());
@@ -234,7 +234,7 @@ pub fn kinds(attrs: &Value, recorded: &Arc<Recorded>) -> Kinds {
 }
 
 /// The lines of a packed file of cases/, with the home folder of this process where the recording had its own.
-pub fn lines(path: &str) -> impl Iterator<Item = Value> {
+pub fn lines(path: &str) -> impl Iterator<Item = Value> + use<> {
     let file = std::fs::File::open(path).unwrap_or_else(|error| panic!("{path}: {error}"));
     let home = ksp_base::paths::home_dir().expect("a home folder");
     let lines = BufReader::new(flate2::read::MultiGzDecoder::new(file)).lines();
@@ -333,38 +333,17 @@ pub fn outcome(inventory: &Inventory, kinds: &Kinds) -> Value {
     })
 }
 
-/// The check of the address of a reviewer, as Node answered it.
-pub fn url_check(urls: &Value) -> impl Fn(&Value, &str) -> Checked<String> + use<> {
-    let known: HashMap<String, Value> = urls
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|line| {
-            // Half a surrogate pair, which Node asked about, is U+FFFD where Rust reads it (`js::parse_lossy`).
-            let asked = line["a"].as_str().unwrap_or_default();
-            let asked = js::parse_lossy(asked).map(|asked| js::stringify(&asked));
-            (asked.unwrap_or_default(), line.clone())
-        })
-        .collect();
-    move |value, at| {
-        let asked = js::stringify(&json!([value, at]));
-        let line = known
-            .get(&asked)
-            .unwrap_or_else(|| panic!("an address that is not recorded: {asked}"));
-        match line.get("r").and_then(Value::as_str) {
-            Some(href) => Ok(href.to_owned()),
-            None => Err(InventoryError(line["e"].as_str().unwrap_or_default().to_owned())),
-        }
-    }
-}
-
 /// What Node takes and `js::parse` refuses (DIFFERENCES.md): a number that no f64 holds, 128 levels, half a surrogate.
 pub fn beyond_the_parser(text: &str) -> bool {
     let (mut depth, mut deepest) = (0_i32, 0_i32);
+    let (mut string, mut escaped) = (false, false);
     for c in text.chars() {
         match c {
-            '[' | '{' => depth += 1,
-            ']' | '}' => depth -= 1,
+            _ if escaped => escaped = false,
+            '\\' if string => escaped = true,
+            '"' => string = !string,
+            '[' | '{' if !string => depth += 1,
+            ']' | '}' if !string => depth -= 1,
             _ => {}
         }
         deepest = deepest.max(depth);

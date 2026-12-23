@@ -76,12 +76,12 @@ async fn numbers_from_a_pipe() {
     }
 }
 
-// The two ends of a new terminal of 80 columns.
-fn terminal() -> (std::fs::File, OwnedFd) {
+// The two ends of a new terminal.
+fn terminal(columns: u16) -> (std::fs::File, OwnedFd) {
     let (mut own, mut other) = (0, 0);
     let mut size = libc::winsize {
         ws_row: 24,
-        ws_col: 80,
+        ws_col: columns,
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
@@ -127,7 +127,7 @@ async fn wait_for(seen: &Mutex<Vec<u8>>, text: &str) {
 #[tokio::test]
 async fn keys_from_a_terminal_and_a_signal() {
     for (keys, expected) in [(Some("j \r"), "Ok(Some([1]))"), (None, "Ok(None)")] {
-        let (mut screen, other) = terminal();
+        let (mut screen, other) = terminal(80);
         let mut command = command();
         let end = || Stdio::from(other.try_clone().expect("the terminal"));
         command.stdin(end()).stderr(end()).stdout(Stdio::piped());
@@ -158,7 +158,7 @@ async fn keys_from_a_terminal_and_a_signal() {
 #[tokio::test]
 async fn what_is_typed_after_the_picker_is_the_next_question_s() {
     for pause in [5, 30, 5, 30, 5, 30, 5, 30, 500, 500] {
-        let (mut screen, other) = terminal();
+        let (mut screen, other) = terminal(80);
         let mut command = command();
         command.env(NEXT, "1");
         let end = || Stdio::from(other.try_clone().expect("the terminal"));
@@ -202,4 +202,19 @@ async fn an_input_that_cannot_be_read_fails_the_picker() {
     let done = done.await.expect("the child ends").expect("the end");
     let got = got(&done.stdout);
     assert!(got.starts_with("Err(\"EISDIR"), "{got}");
+}
+
+#[tokio::test]
+async fn the_rows_are_cut_to_the_width_of_the_terminal() {
+    let (mut screen, other) = terminal(30);
+    let mut command = command();
+    let end = || Stdio::from(other.try_clone().expect("the terminal"));
+    command.stdin(end()).stderr(end()).stdout(Stdio::piped());
+    let child = command.spawn().expect("the child");
+    let seen = drain(&screen);
+    // One sign less than the terminal is wide.
+    wait_for(&seen, "\n(up/down or j/k move, space t\r\n").await;
+    screen.write_all(b"q").expect("typed");
+    let done = child.wait_with_output().await.expect("the end");
+    assert_eq!(got(&done.stdout), "Ok(None)");
 }

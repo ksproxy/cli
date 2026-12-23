@@ -85,6 +85,17 @@ const ODD = [
 ];
 const AFFIX = [' ', '-', '/', '*', '\\', '.', 'é', '\u0001', '~/', '..', ':', '0', 'A', '_', '\u00a0', '\ufeff', '\u2028'];
 
+// The parts of addresses, so that each way of `new URL` to read, change or refuse one comes up.
+const SCHEMES = ['https://', 'http://', 'HTTPS://', 'Http://', 'https:', 'https:/', 'https:///', 'http:\\\\', 'ftp://', 'ws://', 'wss://', 'file://', 'mongodb://', 'mailto:', 'x-y+z.1://', '//', '', ' https://', '\thttps://', 'ht\ntps://'];
+const USERS = ['', '', '', 'u@', 'u:p@', ':@', '@', 'a%40b:c@', 'u:p@@', 'é:ü@', 'u @'];
+const HOSTS = ['llm.example.com', 'API.Example.COM', 'localhost', 'LOCALHOST', '127.0.0.1', '127.1', '0x7f.0.0.1', '0177.0.0.1', '2130706433', '999.1.1.1', '1.2.3.4.5', '1.2.3.09',
+  '[::1]', '[0:0::0:1]', '[::ffff:192.0.2.1]', '[::g]', '[::1', 'é.example', 'bücher.example', 'ＥＸＡＭＰＬＥ.com', 'xn--bcher-kva.example', 'xn--', 'xn--a', 'a%41.example', '%zz.example', '%e2%80%8b',
+  'a..example', 'example.com.', '.', '', 'a b', 'a<b', 'a^b', 'a|b', 'a_b', 'a-.example', 'x'.repeat(70), '0', '１２７.0.0.1', 'ß.example', 'a\u00ad.example', 'a\u200d.example', 'a\ud83d\ude00.example'];
+const ADDRESS_PORTS = ['', '', '', ':443', ':80', ':8080', ':0', ':65535', ':65536', ':', ':abc', ':-1', ':0443', ':99999999999999999999'];
+const PATHS = ['', '/', '/v1', '/v1/', '//v1', '/a/../b', '/a/%2e%2E/b', '/a/./', '/..', '\\v1', '/a b', '/é', '/%', '/%zz', '/"<>`{}', "/'", '/C:/x', '/C|/x'];
+const TAILS = ['', '', '', '?', '#', '?q=1', '?api_key=abc', '?a b#c d', "?'\"<>", '#"<>`', ' ', '\t', '\n', '\u0000', '\u00a0', '\ufeff', '\u2028'];
+const ADDRESS_KEYS = ['baseUrl', 'url', 'to', 'remote', 'host', 'bootstrap'];
+
 export function mutations(valid, seed) {
   let state = (seed % 2147483646) + 1;
   const next = (n) => {
@@ -188,11 +199,30 @@ export function mutations(valid, seed) {
     }
   };
 
+  const address = () => {
+    const made = `${pick(SCHEMES)}${pick(USERS)}${pick(HOSTS)}${pick(ADDRESS_PORTS)}${pick(PATHS)}${pick(TAILS)}`;
+    if (next(10) !== 0) return made;
+    const at = next(made.length + 1);
+    return `${made.slice(0, at)}${pick([' ', '\\', '%', '#', '?', '@', ':', '[', ']', '/', '.', '\t', '\u0001', 'é'])}${made.slice(at)}`;
+  };
+  // A random address in the fields that take one: in each with the chance of 1 in `rare`, in one at least.
+  const addresses = (root, rare) => {
+    const members = places(root).flatMap((p) => p.node.o ?? []).filter(([key, node]) => ADDRESS_KEYS.includes(key) && node.s !== undefined);
+    if (members.length === 0) return;
+    const chosen = members.filter(() => next(rare) === 0);
+    for (const member of chosen.length > 0 ? chosen : [pick(members)]) member[1] = { s: JSON.stringify(address()) };
+  };
+
   const bases = valid.map((text) => tree(JSON.parse(text)));
   const rich = RICH.map((text) => tree(JSON.parse(text)));
+  // Files with reviewers alone, so that nearly every case comes to their addresses.
+  const reviewed = () => ({ o: [['reviewers', { o: Array.from({ length: 1 + next(3) }, (_, i) => [`r${i}`, tree({ baseUrl: address(), model: 'm' })]) }]] });
   return () => {
+    const kind = next(8);
+    if (kind === 0) return write(reviewed(), false);
     const root = copy(next(5) < 3 || bases.length === 0 ? pick(rich) : pick(bases));
-    change(root);
+    if (kind < 3) addresses(root, pick([1, 3, 6]));
+    if (kind !== 1) change(root);
     if (next(8) === 0) change(root);
     let text = write(root, next(3) === 0);
     const cut = next(40);

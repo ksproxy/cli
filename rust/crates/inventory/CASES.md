@@ -40,6 +40,10 @@ Tests named alone are in `src/select/tests.rs`; `terminal::` is `tests/terminal.
 | test/select-extra.test.js | an input error rejects the selection | `an_input_error_fails_the_selection` |
 | test/select-extra.test.js | numbered mode shows items without a hint as the label alone | `without_a_terminal_a_numbered_answer_is_read` |
 | review | the picker reads nothing after its answer: what is typed next is the next question's, at once or much later | `terminal::what_is_typed_after_the_picker_is_the_next_question_s` |
+| new | a choice is digits alone | `select::tests::a_choice_is_digits_alone` |
+| new | CR and LF in two pieces; a last line without an end | `select::tests::a_line_feed_of_its_own_piece_ends_the_line_of_the_carriage_return_only`, `a_last_line_without_an_end_is_read_once` |
+| new | a signal during the wait for input | `select::tests::a_signal_does_not_end_the_wait_for_input` |
+| new | rows are cut to the width of the real terminal | `terminal::the_rows_are_cut_to_the_width_of_the_terminal` |
 
 ## portforward
 
@@ -79,12 +83,16 @@ Tests named alone are in `src/select/tests.rs`; `terminal::` is `tests/terminal.
 | test/portforward-connection.test.js | ssh: each connection field gives the same value and the same message in a target and in a new server | `replay` (72 inventories) |
 | test/portforward-connection.test.js | ssh: passwordEnv with a StrictHostKeyChecking that would give the password to any server is refused the same in both | `replay` (6 inventories) |
 | test/portforward-connection.test.js | kubernetes: each connection field gives the same value and the same message in a target and in a new cluster | `replay` (44 inventories) |
+| new | the head before a missing secret takes a plain name only | `portforward::tests::only_a_plain_name_of_port_forwards_stands_before_a_missing_secret` |
+| new | an entry that is not there wrote no old field | `portforward::tests::nothing_written_holds_no_old_field` |
 
 ## inventory
 
-`replay` is `tests/replay.rs`: each inventory that the JavaScript tests give (`tests/cases/record.sh`, written down with the name of the test), with what Node answers for every function of the inventory and of its port forwards, text for text; the kinds are stand-ins that give back what the kinds of Node answered, and a call that is not written down fails. So a rule that a kind has is checked here only as far as the inventory hands the entry to it; the rule itself is a test of the kind (the node rust-node-kinds). A reviewer's address is answered as Node answered it (`check_service_url` waits for the package `url`).
+`replay` is `tests/replay.rs`: each inventory that the JavaScript tests give (`tests/cases/record.sh`, written down with the name of the test), with what Node answers for every function of the inventory and of its port forwards, text for text; the kinds are stand-ins that give back what the kinds of Node answered, and a call that is not written down fails. So a rule that a kind has is checked here only as far as the inventory hands the entry to it; the rule itself is a test of the kind (the node rust-node-kinds). A reviewer's address is checked by `ksp_base::checks::check_service_url`, as in every run of the program.
 
-Beside the tests: 220,000 inventories with one random change (`tests/cases/mutate.mjs`), of which 1,200 are kept and run.
+The recorded answers of `validateInventory` (4,896 calls) need the kinds, so they are in `replay::the_recorded_answers_of_validate` and not in `tests/answers.rs`: `tests/cases/make.mjs answers` writes down what the kinds answer on each call, and the test compares what Rust gives with rust/answers/ itself. 4,797 are compared; 99 have an input that JSON cannot hold (`undefined` and the like), which no inventory file can give.
+
+Beside the tests: 240,000 inventories with one random change, one case in eight with random addresses in every field that takes one (`tests/cases/mutate.mjs`), of which 1,200 are kept and run.
 
 | JavaScript | Test | Rust |
 | --- | --- | --- |
@@ -112,7 +120,7 @@ Beside the tests: 220,000 inventories with one random change (`tests/cases/mutat
 | test/inventory.test.js | one name under two kinds, one of them a kind that has no flag, is refused | `replay` (2 inventories) |
 | test/inventory.test.js | one name under three kinds names the first holder, in the order of the kinds | `replay` (2 inventories) |
 | test/inventory.test.js | two targets of one kind with one name give the text without a holder | `replay` (1 inventories) |
-| test/inventory.test.js | different names under different kinds are accepted, and so is a reviewer name that is a target name | `replay` (2 inventories); the address of a reviewer is answered as Node answered it: waits for the package |
+| test/inventory.test.js | different names under different kinds are accepted, and so is a reviewer name that is a target name | `replay` (2 inventories) |
 | test/inventory.test.js | the same name in the default inventory and in a project file, and in two project files, loads | `replay` (1 inventories) |
 | test/inventory-extra.test.js | an ssh or kubernetes section that is not an array is rejected by name | `replay` (2 inventories) |
 | test/inventory-extra.test.js | an entry that is not an object is rejected with its position | `replay` (2 inventories) |
@@ -205,14 +213,14 @@ Beside the tests: 220,000 inventories with one random change (`tests/cases/mutat
 | test/tunnel-inventory.test.js | a session of a target with a route: session.json, AGENT.md, list_targets and the session files hold none of it | the session is of the part start: the node rust-node-app |
 | test/tunnel-inventory.test.js | a service tunnel jump with a hop that starts with "-" is refused with the full text the owner sees | `replay` (2 inventories) |
 | test/review-inventory.test.js | no reviewers block gives an empty reviewers object and no review on targets | `replay` (1 inventories) |
-| test/review-inventory.test.js | a reviewer gets defaults and a trailing slash | `replay` (1 inventories); the address of a reviewer is answered as Node answered it: waits for the package |
-| test/review-inventory.test.js | explicit timeoutSeconds and maxCalls are kept | `replay` (1 inventories); the address of a reviewer is answered as Node answered it: waits for the package |
-| test/review-inventory.test.js | a review on an ssh and a kubernetes target is kept, accept defaults to sure | `replay` (1 inventories); the address of a reviewer is answered as Node answered it: waits for the package |
-| test/review-inventory.test.js | reviewer fields are validated | `replay` (16 inventories); the address of a reviewer is answered as Node answered it: waits for the package |
-| test/review-inventory.test.js | keyEnv may not name a variable the session needs | `replay` (27 inventories); the address of a reviewer is answered as Node answered it: waits for the package |
-| test/review-inventory.test.js | http is accepted for any host: for the three local hosts and for another host | `replay` (5 inventories); the address of a reviewer is answered as Node answered it: waits for the package |
-| test/review-inventory.test.js | review fields are validated | `replay` (11 inventories); the address of a reviewer is answered as Node answered it: waits for the package |
-| test/review-inventory.test.js | a local review needs a list of programs, and only a local review may have one | `replay` (12 inventories); the address of a reviewer is answered as Node answered it: waits for the package |
+| test/review-inventory.test.js | a reviewer gets defaults and a trailing slash | `replay` (1 inventories) |
+| test/review-inventory.test.js | explicit timeoutSeconds and maxCalls are kept | `replay` (1 inventories) |
+| test/review-inventory.test.js | a review on an ssh and a kubernetes target is kept, accept defaults to sure | `replay` (1 inventories) |
+| test/review-inventory.test.js | reviewer fields are validated | `replay` (16 inventories) |
+| test/review-inventory.test.js | keyEnv may not name a variable the session needs | `replay` (27 inventories) |
+| test/review-inventory.test.js | http is accepted for any host: for the three local hosts and for another host | `replay` (5 inventories) |
+| test/review-inventory.test.js | review fields are validated | `replay` (11 inventories) |
+| test/review-inventory.test.js | a local review needs a list of programs, and only a local review may have one | `replay` (12 inventories) |
 | test/local-inventory.test.js | the sample local rules are useful under the flag-free wildcard rule | the rules of the sample of local: the node rust-node-kinds |
 | test/local-inventory.test.js | the sample inventory carries one local target and it is normalised | `replay` (1 inventories) |
 | test/local-inventory.test.js | defaults: allow and description | `replay` (1 inventories) |
@@ -242,6 +250,7 @@ Beside the tests: 220,000 inventories with one random change (`tests/cases/mutat
 | test/identity-file-protect.test.js | ksproxy check refuses a local folder that holds the key of an ssh target, a Kubernetes tunnel, a service tunnel, or another file | `worlds` (`tests/worlds.rs`) for the files; `ksproxy check`: the node rust-node-app |
 | test/identity-file-protect.test.js | start skips and doctor fails a local target whose folder holds the key, with the text of a kubeconfig | `worlds` (`tests/worlds.rs`) for the files; the start and doctor: the node rust-node-app |
 | the tests of the kinds that also call validateInventory | their inventories | recorded with the others where the file names `src/inventory.js`; the tests of a kind: the node rust-node-kinds |
+| new | the address of a reviewer is kept as Node reads it | `inventory::tests::the_address_of_a_reviewer_is_kept_as_node_reads_it` |
 
 ## projects
 
@@ -273,6 +282,7 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | test/portforward-projects.test.js | the files of the new servers and clusters of the port forwards of every other file are kept from local targets, used or not, also where the file is not valid | `worlds` (`tests/worlds.rs`) |
 | test/portforward-projects.test.js | the localPort and the tunnel port of the port forwards of another file are used ports (those of a live session: test/projects-ports.test.js) | `worlds` (`tests/worlds.rs`) |
 | test/portforward-projects.test.js | ksproxy check warns about each port forward that no target uses and that has no localPort, and decides as before | `replay` (the warnings of the section); `ksproxy check`: the node rust-node-app |
+| new | a file with a reviewer names the variables that hold its secrets | `projects::tests::a_file_with_a_reviewer_names_its_variables` |
 
 ## inventory-access
 
@@ -332,6 +342,10 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | test/inventory-access-run.test.js | the same files that nobody else can write refuse nothing | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
 | test/inventory-access-run.test.js | secrets and reconnect refuse an unsafe inventory with the same text, and list, check and mcp-template do not | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
 | review | the real path as `fs.realpathSync` of Node gives it | `access::the_real_path_is_the_one_that_node_gives` |
+| new | the known hosts files of the routes are named files | `access::the_known_hosts_files_of_the_routes_of_port_forwards_are_named_files` |
+| new | a named file that is not there, in a folder that others can write | `access::a_named_file_that_is_not_there_is_refused_for_a_folder_that_others_can_write` |
+| new | a gid of other signs; brackets in nsswitch.conf | `access::a_gid_of_other_signs_is_no_gid_and_brackets_part_two_sources` |
+| new | the folder that stands in cannot be resolved; the walk ends | `access::a_folder_that_stands_in_and_cannot_be_resolved_is_not_walked`, `a_node_is_walked_once_so_that_the_walk_ends` |
 
 ## doctor-folder
 
@@ -346,18 +360,18 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | test/doctor-leftovers.test.js | a connection that arrives while doctor binds a --listen address is closed, and the check does not wait for it | `ksproxy doctor --listen`: the node rust-node-app |
 | review | two clean-ups on threads of one process take each folder once | `doctor_folder::tests::clean_ups_on_several_threads_take_each_folder_once` |
 | review | a record that only Node can read, and a young folder without a record, are left | `doctor_folder::tests::a_record_that_only_node_can_read_and_a_young_folder_are_left` |
+| new | a removal that fails leaves the record (as an ordinary user; as root only the refusal of `remove`) | `doctor_folder::tests::a_removal_that_fails_leaves_the_record_and_what_comes_after` |
 
 ## Lines without a test
 
-2,401 lines; 14 are not run by the tests when they run as root (`llvm-cov`, as INTERFACES.md says).
+2,386 lines; 11 are not run by the tests when they run as root (`llvm-cov`, as INTERFACES.md says).
 
 | Where | Lines | Why |
 | --- | --- | --- |
-| `doctor_folder.rs`, `remove` | 2 | a removal that fails: root can remove everything. `a_folder_is_cleaned_only_when_its_owner_is_gone_and_a_folder_that_resists_is_left` runs them as an ordinary user |
 | `inventory_access.rs`, `realpath` | 4 | the bound of the walk of links, so that it ends |
 | `inventory_access.rs`, `inspect_files` | 3 | a relative path while the folder that the program runs in is gone |
 | `portforward.rs`, `check_section` | 1 | `check_common` has refused what is no object; the types need the branch |
-| `select.rs`, `wait_for_input` | 2 | a `poll` that a signal interrupts |
+| `select.rs`, `wait_for_input` | 1 | the closing brace of the `if`, which llvm-cov counts apart; the signal itself is tested |
 | `select.rs`, `checkbox` | 2 | the end of a future that never ends |
 
 ## Not covered here
@@ -366,5 +380,4 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | --- | --- |
 | The rules that each kind has for its own entry, `ports`, `secrets`, `secretFiles` | the tests of the kinds; here the stand-ins give back what the kinds of Node answered: the node rust-node-kinds |
 | The runs of start, doctor, check, init, portforward and the web page | the node rust-node-app |
-| Reviewers and the targets with an address | waits for the package `url`: until then `validate_inventory` refuses such a file, and `every_credential` returns an error, on which no credential command may run (the part secrets) |
 | macOS | the `rust-mac-*` runs, which the main session starts |

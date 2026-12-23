@@ -389,3 +389,50 @@ async fn a_stop_that_nothing_can_set_any_more_stops_nothing() {
     let got = raw_checkbox("Pick", &items(), &mut chunks(&[b" \r"]), &mut output, &screen, stop).await;
     assert_eq!(got, Ok(Some(vec![0])));
 }
+
+#[test]
+fn a_choice_is_digits_alone() {
+    for bad in ["1x", "+1", "x1"] {
+        assert!(parse_number_selection(bad, 3).is_err(), "{bad}");
+    }
+}
+
+// The LF of a CR LF that came in two pieces is one end, and the next LF is a line of its own.
+#[tokio::test]
+async fn a_line_feed_of_its_own_piece_ends_the_line_of_the_carriage_return_only() {
+    let pieces: &[&[u8]] = &[b"9\r", b"\n", b"\n"];
+    let got = line_checkbox("Pick", &items(), &mut chunks(pieces), &mut Output::default()).await;
+    assert_eq!(got, Ok(Some(vec![])));
+}
+
+#[tokio::test]
+async fn a_last_line_without_an_end_is_read_once() {
+    assert_eq!(numbers("9", &mut Output::default()).await, Ok(None));
+}
+
+// A signal that comes while the reader waits for input does not end the wait.
+#[test]
+fn a_signal_does_not_end_the_wait_for_input() {
+    use std::os::unix::thread::JoinHandleExt;
+    extern "C" fn nothing(_: libc::c_int) {}
+    // SAFETY: sigaction is a plain C struct; all zeros is a value of it, without SA_RESTART.
+    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    action.sa_sigaction = nothing as *const () as usize;
+    // SAFETY: the handler does nothing, so it may run at any time.
+    assert_eq!(
+        unsafe { libc::sigaction(libc::SIGUSR1, &raw const action, std::ptr::null_mut()) },
+        0
+    );
+    let (input, _typed) = io::pipe().unwrap();
+    let (woken, mut wake) = io::pipe().unwrap();
+    let thread = std::thread::spawn(move || wait_for_input(input.as_raw_fd(), &woken));
+    for _ in 0..5 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        // SAFETY: the thread is not joined yet, so its id is that of this thread.
+        unsafe { libc::pthread_kill(thread.as_pthread_t(), libc::SIGUSR1) };
+    }
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert!(!thread.is_finished(), "the wait ended");
+    wake.write_all(&[0]).unwrap();
+    assert!(!thread.join().unwrap());
+}

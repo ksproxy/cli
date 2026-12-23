@@ -85,6 +85,7 @@ fn a_text_that_is_no_json_gives_the_place_and_nothing_of_the_file() {
     );
     // Two backslashes are no lone one.
     assert_eq!(said(r#"{"a": "\\*" x"#), at(13));
+    assert_eq!(said(r#"{"a": "\\*"} x"#), at(14));
     let secret = "s3cr3tVALUE";
     let head = r#"{"mcp": [{"name": "m", "env": {"TOKEN": "#;
     for (text, column) in [
@@ -102,18 +103,20 @@ fn a_text_that_is_no_json_gives_the_place_and_nothing_of_the_file() {
     assert_eq!(said(&deep), "inventory @F is not valid JSON");
 }
 
-// The address of a reviewer waits for the package `url`: until then such a file is refused.
+// src/inventory.js checkReviewers: the address as `new URL` writes it, with "/" at its end.
 #[test]
-fn a_reviewer_is_refused_until_its_address_can_be_read() {
-    let raw = serde_json::json!({"reviewers": {"web1": {"baseUrl": "https://review.example.com/v1", "model": "m"}}});
-    let refused = validate_inventory(&raw, &kinds()).err().map(|error| error.0);
+fn the_address_of_a_reviewer_is_kept_as_node_reads_it() {
+    let of = |base: &str| serde_json::json!({"reviewers": {"web1": {"baseUrl": base, "model": "m"}}});
+    let inventory = validate_inventory(&of("HTTPS://Review.Example.com:443/v1"), &kinds()).unwrap();
     assert_eq!(
-        refused.as_deref(),
-        Some("reviewer \"web1\": baseUrl: a URL cannot be read yet (the package for it is not built in)")
+        inventory.targets()["reviewers"]["web1"]["baseUrl"],
+        "https://review.example.com/v1/"
     );
-    let folder = Folder::new("reviewer");
-    let file = folder.write("inventory.json", raw.to_string().as_bytes());
-    assert_eq!(load_inventory(&file, "x", &kinds()).err().map(|e| e.0), refused);
+    let refused = validate_inventory(&of("ftp://review.example.com"), &kinds())
+        .err()
+        .map(|e| e.0);
+    let refused = refused.unwrap_or_default();
+    assert!(refused.starts_with("reviewer \"web1\": baseUrl: "), "{refused}");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! src/projects.js, what the other inventory files and the live sessions of other projects keep from a command: their
 //! ports, the files that hold credentials, and the names of their credential variables.
 
-use crate::inventory::{Inventory, UrlCheck, validate_inventory_with};
+use crate::inventory::{Inventory, validate_inventory};
 use crate::portforward::FORWARD_KINDS;
 use crate::raw_inventory::{forward_items, raw_items, repeated_key_problem};
 use ksp_base::checks::known_hosts_files;
@@ -168,16 +168,10 @@ pub fn readable_inventories(env: &Env) -> Result<Vec<(String, Value)>, String> {
     Ok(read_others(env, false)?.0.others)
 }
 
-// The end of the refusal of an address that cannot be read yet: of `check_service_url`, which reviewers and kinds use.
-const WAITING: &str = "(the package for it is not built in)";
-
-/// `every_credential` with the check of the address of a reviewer given.
-pub fn every_credential_with(
-    env: &Env,
-    inventories: &Others,
-    kinds: &Kinds,
-    url: &UrlCheck,
-) -> Result<Vec<String>, String> {
+/// The credential variables that every valid inventory file names, this project's first (`everyCredential`). A
+/// credential command and a keychain program never get any of them: on an error the caller runs none, since the names
+/// are then not known.
+pub fn every_credential(env: &Env, inventories: &Others, kinds: &Kinds) -> Result<Vec<String>, String> {
     let unknown = |why: String| format!("the credential variables of every inventory cannot be named: {why}");
     let beyond = |file: &str| unknown(format!("{file} holds JSON that cannot be read here"));
     let file = paths::inventory_path(env)?;
@@ -199,21 +193,12 @@ pub fn every_credential_with(
     };
     let mut names = Vec::new();
     for raw in own.iter().chain(readable.iter().map(|(_, raw)| raw)) {
-        match validate_inventory_with(raw, kinds, url) {
-            Ok(inventory) => names.extend(inventory.credential_variables(kinds)),
-            Err(error) if error.0.ends_with(WAITING) => return Err(unknown(error.0)),
-            // A file that is no valid inventory names none.
-            Err(_) => {}
+        // A file that is no valid inventory names none.
+        if let Ok(inventory) = validate_inventory(raw, kinds) {
+            names.extend(inventory.credential_variables(kinds));
         }
     }
     Ok(names)
-}
-
-/// The credential variables that every valid inventory file names, this project's first (`everyCredential`). A
-/// credential command and a keychain program never get any of them: on an error the caller runs none, since the names
-/// are then not known.
-pub fn every_credential(env: &Env, inventories: &Others, kinds: &Kinds) -> Result<Vec<String>, String> {
-    every_credential_with(env, inventories, kinds, &ksp_base::checks::check_service_url)
 }
 
 // The entries of one kind in a file read as JSON: the objects of its lists, wherever they stand.

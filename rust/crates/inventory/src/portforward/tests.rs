@@ -689,3 +689,24 @@ impl Kind for Refusing {
         String::new()
     }
 }
+
+// Only a name of ksproxy's own head is taken off before the text of a missing secret is known: a text that names a place
+// there is judged word for word.
+#[test]
+fn only_a_plain_name_of_port_forwards_stands_before_a_missing_secret() {
+    let missing = "secrets PFKEY is not set; run ksproxy secrets set PFKEY";
+    let shown = format!("the forwards of k8s-dev_1: {missing}");
+    assert_eq!(hide_route(&shown), shown);
+    for name in ["db1.example.com", ""] {
+        let said = hide_route(&format!("the forwards of {name}: {missing}"));
+        assert!(said.contains("<hidden>") && !said.contains("db1"), "{said}");
+    }
+}
+
+#[test]
+fn nothing_written_holds_no_old_field() {
+    assert!(!wrote_old(None));
+    assert!(wrote_old(Some(&json!({"passwordEnv": "P"}))));
+    assert!(wrote_old(Some(&json!({"identityFile": "/k"}))));
+    assert!(!wrote_old(Some(&json!({"options": []}))));
+}

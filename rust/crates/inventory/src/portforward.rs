@@ -102,7 +102,7 @@ pub fn cluster_to(to: &Value) -> Result<ClusterPlace, &'static str> {
     let digits = port.len() <= 5 && !port.starts_with('0') && port.bytes().all(|b| b.is_ascii_digit());
     let port = port.parse::<u16>().ok().filter(|_| digits && !name.is_empty());
     let mut parts: Vec<&str> = name.split('.').collect();
-    if parts.len() > 2 && parts.ends_with(&["cluster", "local"]) {
+    if parts.ends_with(&["cluster", "local"]) {
         parts.truncate(parts.len() - 2);
     }
     let svc = parts.pop() == Some("svc");
@@ -586,7 +586,7 @@ pub(crate) fn settle_forwards(section: &mut Section<'_>, ssh: &[Value], seen: &m
             entry.route = server.map(ssh_route).unwrap_or_default();
             if target.is_some() {
                 let jumped = entry.route.get("jumps").and_then(Value::as_array);
-                let jumped = jumped.is_some_and(|jumps| !jumps.is_empty());
+                let jumped = jumped.into_iter().flatten().next().is_some();
                 check_ssh_to(&entry.to.as_str().into(), &entry.at, jumped)?;
             }
             let as_written = match target {
