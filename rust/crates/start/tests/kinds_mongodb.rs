@@ -6,9 +6,13 @@ mod compare;
 mod fake;
 #[path = "support/kinds.rs"]
 mod kinds;
+#[path = "support/relay.rs"]
+mod relay;
 #[path = "support/session.rs"]
 mod session;
 mod support;
+#[path = "support/tunnelled.rs"]
+mod tunnelled;
 
 use compare::{Call, Script, compare};
 use kinds::{Provider, call, inventory, logged, ready, rows, session_files, stop, until};
@@ -52,8 +56,9 @@ impl Mongo {
         let dir = world.folder.at("ctl");
         std::fs::create_dir_all(&dir).expect("made");
         // Each run keeps what it got in a folder of its own, then answers as the file `mode` says.
+        // bash, for the mode that connects as the driver does.
         let text = format!(
-            r#"#!/bin/sh
+            r#"#!/bin/bash
 d='{dir}'
 n=1; while ! mkdir "$d/$n" 2>/dev/null; do n=$((n+1)); done
 printf '%s' "$MGO_DOC" > "$d/$n/doc"
@@ -71,6 +76,18 @@ case "$mode" in
     echo 'more results exist: only the first batch is shown and the cursor was closed' >&2 ;;
   error) echo 'error: Unauthorized: not authorized on shop to execute command' >&2; exit 1 ;;
   env) env ;;
+  tunnel|address)
+    authority=${{MGO_URI#*://}}; authority=${{authority%%\?*}}; address=${{authority##*@}}; address=${{address%%/*}}
+    if [ "$mode" = address ]; then
+      printf '{{"uri":"%s","address":"%s"}}\n' "$MGO_URI" "$address"
+      echo "error: MongoServerSelectionError: connect ECONNREFUSED $address; $MGO_URI" >&2
+      exit 1
+    fi
+    name=${{MGO_DOC#\{{\"}}; name=${{name%%\"*}}
+    exec 3<>"/dev/tcp/${{address%:*}}/${{address##*:}}" || exit 1
+    if [ "$name" = ping ]; then echo PING >&3; else echo "$name" >&3; fi
+    read -r reply <&3
+    printf '{{"reply":"%s","ok":1}}\n' "$reply" ;;
   password) echo 'raw {PASSWORD}'; echo 'decoded {DECODED}' >&2 ;;
   sleep) exec sleep 60 ;;
   flood) exec yes xxxxxxxxxxxxxxxx ;;
@@ -489,4 +506,176 @@ async fn a_session_with_mongodb_targets_is_that_of_node() {
         stop: Signal::Interrupt,
     };
     compare(&ours.world, &theirs.world, &script).await;
+}
+
+#[test]
+fn relay_process() {
+    relay::relay();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tunnelled_target_is_tried_and_opened_through_its_tunnel_and_nothing_of_it_reaches_the_agent() {
+    let service = tunnelled::Service::start().await;
+    let password = "Pa55%2Fw0rd-UNMISTAKABLE-9c1d";
+    let mut m = Mongo::new();
+    m.world.env = {
+        let mut env = m.world.folder.env_with_streams(service.port, relay::SCRIPT);
+        env.extend(
+            m.world
+                .env
+                .iter()
+                .filter(|(name, _)| !name.starts_with("KSPROXY_FAKE") && *name != "PATH")
+                .map(|(n, v)| (n.clone(), v.clone())),
+        );
+        env
+    };
+    m.world.env.insert("KSPROXY_HEALTH_MS".into(), "600000".into());
+    m.mode("tunnel");
+    let jump = "ssh -i .ssh/app_key opsuser@192.0.2.10";
+    let entry = |name: &str, variable: &str, tunnel: Value| json!({ "name": name, "uriEnv": variable, "database": "shop", "allow": ["find orders", "ping"], "tunnel": tunnel });
+    let first = json!({ "host": "bastion1" });
+    inventory(
+        &m.world,
+        &json!({ "targets": { "mongodb": [
+            entry("orders", "MGO_T_ORDERS", first.clone()),
+            entry("jumped", "MGO_T_JUMPED", json!({ "host": "bastion1", "jumps": [jump] })),
+            entry("tlsdb", "MGO_T_TLS", first.clone()),
+            entry("srvdb", "MGO_T_SRV", first),
+        ] } }),
+    );
+    for (name, value) in [
+        (
+            "MGO_T_ORDERS",
+            format!("mongodb://report-user:{password}@db1.example.com/shop?authSource=admin"),
+        ),
+        (
+            "MGO_T_JUMPED",
+            "mongodb://ops:J-pw-55@[2001:db8::5]:27017/shop".to_owned(),
+        ),
+        (
+            "MGO_T_TLS",
+            "mongodb://ops:T-pw-66@db1.example.com/shop?TLS=true".to_owned(),
+        ),
+        (
+            "MGO_T_SRV",
+            "mongodb+srv://ops:S-pw-77@cluster0.example.net/shop".to_owned(),
+        ),
+    ] {
+        m.world.env.insert(name.to_owned(), value);
+    }
+    let env = m.world.env.clone();
+    let running = run(&env, kinds::all(), |_| {});
+    ready(&running).await;
+    let err = running.err.text();
+    let lines = rows(&err);
+    for wanted in [
+        "mgo OPENING orders",
+        "mgo UP orders 2 rules",
+        "mgo SKIPPED jumped an IPv6 service address cannot be used with jumps",
+        "mgo SKIPPED tlsdb the connection string has a TLS option",
+        "mgo SKIPPED srvdb a mongodb+srv:// connection string cannot be used through a tunnel: the driver finds its hosts in DNS",
+    ] {
+        assert!(lines.iter().any(|line| line.starts_with(wanted)), "{wanted}: {lines:?}");
+    }
+    assert_eq!(
+        logged(&m.world, "target_opening")[0],
+        "orders database shop, connection string from MGO_T_ORDERS, read only, through bastion1"
+    );
+    let shown: String = err.lines().filter(|line| !line.contains(" is old; write ")).collect();
+    assert!(
+        !shown.contains("bastion1") && !shown.contains("MGO_T_ORDERS"),
+        "{shown}"
+    );
+    let streams = || {
+        let log = m.world.folder.read("ssh.log");
+        let to = log
+            .lines()
+            .filter_map(|line| line.split_once("|-W|")?.1.split('|').next());
+        to.map(str::to_owned).collect::<Vec<_>>()
+    };
+    // The trial, then the question of open: both to the host of the string.
+    assert_eq!(streams(), ["db1.example.com:27017", "db1.example.com:27017"]);
+    let uri = m.ran("uri")[0].clone();
+    let (start, rest) = uri.split_once("@127.0.0.1:").expect("rewritten");
+    assert_eq!(start, format!("mongodb://report-user:{password}"));
+    let (port, tail) = rest.split_once('/').expect("a path");
+    assert_eq!(
+        tail,
+        "shop?authSource=admin&serverSelectionTimeoutMS=30000&directConnection=true"
+    );
+
+    let mut answers = vec![call(&env, "list_targets", json!({})).await.1];
+    let ask = async |command: Value| {
+        call(
+            &env,
+            "mongodb_command",
+            json!({ "target": "orders", "command": command }),
+        )
+        .await
+    };
+    let (is_error, found) = ask(json!({ "find": "orders" })).await;
+    assert!(!is_error, "{found}");
+    assert!(
+        found.ends_with("--- stdout ---\n{\"reply\":\"VALUE find\",\"ok\":1}"),
+        "{found}"
+    );
+    assert_eq!(m.ran("uri"), [uri.clone(), uri.clone(), uri.clone()]);
+    answers.push(found);
+    m.mode("address");
+    let failed = ask(json!({ "ping": 1 })).await.1;
+    assert_eq!(
+        failed,
+        "exit code: 1\n--- stdout ---\n{\"uri\":\"[hidden]\",\"address\":\"[hidden]\"}\n--- stderr ---\nerror: \
+         MongoServerSelectionError: connect ECONNREFUSED [hidden]; [hidden]"
+    );
+    answers.push(failed);
+    let refused = ask(json!({ "insert": "orders" })).await.1;
+    assert!(refused.starts_with("REFUSED"), "{refused}");
+    answers.push(refused);
+
+    let files = session_files(&m.world);
+    let session = m.world.session().expect("a session");
+    let names: Vec<&str> = session["targets"]
+        .as_array()
+        .expect("targets")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(names, ["orders"]);
+    let calls: Vec<String> = m
+        .world
+        .log()
+        .into_iter()
+        .filter(|e| e["event"] == "call" || e["event"] == "list")
+        .map(|mut e| {
+            // The times of an entry may hold any digits.
+            for key in ["ts", "callId", "durationMs", "rulesVersion"] {
+                e.as_object_mut().expect("an entry").shift_remove(key);
+            }
+            ksp_base::js::stringify(&e)
+        })
+        .collect();
+    assert_eq!(calls.len(), 4);
+    for text in answers.iter().chain(&calls).chain([&files]) {
+        for part in [
+            "bastion1",
+            "app_key",
+            "opsuser",
+            "192.0.2.10",
+            "db1.example.com",
+            "127.0.0.1",
+            password,
+            port,
+        ] {
+            assert!(!text.contains(part), "{part} in {text}");
+        }
+    }
+    let audit = std::fs::read_to_string(m.world.state("logs/audit.log")).expect("the log");
+    assert!(!audit.contains(&uri));
+    assert!(
+        streams().iter().all(|to| to == "db1.example.com:27017"),
+        "{:?}",
+        streams()
+    );
+    stop(running).await;
 }

@@ -630,3 +630,39 @@ async fn a_session_with_local_folders_is_that_of_node() {
     };
     compare(&ours.world, &theirs.world, &script).await;
 }
+
+// test/local-programs.test.js through start.
+#[tokio::test(flavor = "multi_thread")]
+async fn listed_programs_are_recorded_run_on_the_session_path_and_keep_to_the_paths() {
+    let f = folders();
+    std::fs::create_dir_all(format!("{}/docs", f.proj)).expect("made");
+    std::fs::write(format!("{}/docs/a.md", f.proj), "hello docs\n").expect("written");
+    std::fs::write(format!("{}/b.js", f.proj), "secret source\n").expect("written");
+    f.set(&json!({ "local": [f.local(&json!({ "allow": [], "programs": ["cat", "python3"], "paths": ["docs", "a.txt"] }))] }));
+    let env = f.world.env.clone();
+    let running = run(&env, named(&["infra"]), |_| {});
+    ready(&running).await;
+    let err = running.err.text();
+    for part in ["WARN", "act as you", "any arguments", "allowlist is empty"] {
+        assert!(!err.contains(part), "{err}");
+    }
+    let target = f.targets().remove(0);
+    assert_eq!(
+        [&target["paths"], &target["listedPrograms"]],
+        [&json!(["docs", "a.txt"]), &json!(["cat", "python3"])]
+    );
+    let ask = async |command: &str| call(&env, "local_exec", json!({ "target": "infra", "command": command })).await;
+    let (is_error, text) = ask("cat docs/a.md").await;
+    assert!(!is_error && text.contains("hello docs"), "{text}");
+    let (is_error, text) = ask("cat b.js").await;
+    assert!(is_error && !text.contains("secret source"), "{text}");
+    assert_eq!(
+        text,
+        "REFUSED (local infra): the argument b.js is outside the paths this target allows: docs, a.txt"
+    );
+    stop(running).await;
+    let calls: Vec<Value> = f.world.log().into_iter().filter(|e| e["event"] == "call").collect();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0]["ruleAt"], "programs");
+    assert!(ksp_base::js::stringify(&calls[1]).contains("outside paths"));
+}

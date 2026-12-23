@@ -30,8 +30,7 @@ file also has one test that runs a session beside Node (`a_session_..._is_that_o
 | mongodb-kind: FerretDB, start (doctor is not here) | `a_ferretdb_note_is_a_warn_line_of_the_owner_and_never_reaches_the_agent` |
 | mongodb-kind: a session with a mongodb target | `a_session_bounds_each_call_refuses_before_any_run_and_shows_no_secret` |
 | mongodb-kind: an unlisted read command goes to the reviewer | `an_unlisted_read_command_goes_to_the_reviewer_and_runs_when_approved` |
-
-mongodb-tunnel: not yet here.
+| mongodb-tunnel: a real start (doctor is not here) | `a_tunnelled_target_is_tried_and_opened_through_its_tunnel_and_nothing_of_it_reaches_the_agent` |
 
 ## tests/kinds_rabbitmq.rs
 
@@ -90,7 +89,9 @@ server.
 | a folder that goes and comes back | `the_health_round_reports_a_folder_that_goes_and_comes_back` |
 | overlapping, too broad, a link to nowhere | `folders_that_hold_the_folders_of_ksproxy_or_are_too_broad_are_skipped` |
 
-local-programs and local-cli: not yet here.
+| local-programs: the cases that run through start | `listed_programs_are_recorded_run_on_the_session_path_and_keep_to_the_paths` |
+
+local-cli: the command line and `check`, which are not in this crate.
 
 ## tests/kinds_kube.rs
 
