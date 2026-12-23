@@ -38,6 +38,14 @@ function address() {
     if (below(8) === 0) host += one(['.', '.com', '']) + one(HOSTS);
     if (below(12) === 0) host = `[${many(['0', '1', 'f', 'ffff', ':', '::', '.', '192.0.2.1', '12345', 'g', '%'], 10)}]`;
     if (below(12) === 0) host = many(['0', '1', '2', '7', '8', '9', '255', '256', '0x', '.', 'a', 'f'], 9);
+    // Every sign of ASCII as an escape, in a host with and without a label "xn--".
+    if (below(6) === 0) {
+      host = one(['xn--a', 'xn--a.example', 'xn--nxasmq6b.example', 'xn--nxasmq6b.example.', 'web1.example.com', 'ex%41mple.com']);
+      for (let n = 1 + below(2); n > 0; n -= 1) {
+        const at = one([0, host.length, below(host.length + 1)]);
+        host = `${host.slice(0, at)}%${below(128).toString(16).padStart(2, '0')}${host.slice(at)}`;
+      }
+    }
     text = one(SCHEMES.slice(0, below(3) === 0 ? SCHEMES.length : 4)) + one(SEPARATORS.slice(0, below(3) === 0 ? SEPARATORS.length : 4))
       + one(USERS) + host + one(PORTS) + one(PATHS) + one(QUERIES) + one(FRAGMENTS);
   }

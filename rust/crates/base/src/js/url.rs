@@ -157,9 +157,10 @@ fn with_labels_kept(text: &str) -> Option<Url> {
         .map_or(with_port.len(), |at| after_bracket + at);
     let (written, port) = with_port.split_at(port_at);
     let host = try_decoded(written)?;
-    // One of these, made by an escape, would end the host or the authority: Node refuses it in a host.
-    let made = |sign: char| host.matches(sign).count() > written.matches(sign).count();
-    if ['/', '?', '#', '\\', '@', ':', '[', ']', '%'].into_iter().any(made) {
+    // The package would end the host at some of these, and trim or drop others; the standard refuses each in a host,
+    // written or made by an escape.
+    let forbidden = |c: char| c <= ' ' || c == '\u{7f}' || "#/:<>?@[\\]^|%".contains(c);
+    if host.contains(forbidden) {
         return None;
     }
     let lower = host.to_ascii_lowercase();
@@ -283,6 +284,19 @@ mod tests {
             ("a:x y ?q", Some("a:x y%20?q")),
             ("a:x y ", Some("a:x y")),
             ("http://web1/x0--c", Some("http://web1/x0--c")),
+            // A sign that no host holds, escaped in a host with a label "xn--".
+            ("http://xn--a.example%20", None),
+            ("http://xn--nxasmq6b.example.%20", None),
+            ("http://xn--nxasmq6b.example+%20", None),
+            ("http://%41xn--nxasmq6b.example%20", None),
+            ("http://xn--a%00", None),
+            ("http://%09xn--a", None),
+            ("http://xn--a%0A.b", None),
+            ("http://xn--a%7F:80/", None),
+            ("http://xn--a%5E", None),
+            ("http://%7Cxn--a", None),
+            ("http://xn--a%3C/", None),
+            ("http://xn--a%2B", Some("http://xn--a+/")),
         ] {
             assert_eq!(parse(text).map(|url| url.href()).as_deref(), href, "{text}");
         }
