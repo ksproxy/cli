@@ -575,15 +575,17 @@ impl BodyReader {
         (done.is_ok() && !sink.over).then(|| std::mem::take(&mut sink.bytes))
     }
 
-    /// The last of such a body: what a decoder still held, which is at most the window of a zstd frame.
-    pub(crate) fn last_piece(&mut self) -> Option<Vec<u8>> {
+    /// The last of such a body: what a decoder still held, which is at most the window of a zstd frame, and whether the
+    /// body was whole.
+    pub(crate) fn last_piece(&mut self) -> (Vec<u8>, bool) {
         self.work = PIECE_WORK;
         let done = self.first.end(&mut Meter {
             left: &mut self.work,
             halt: &|| false,
         });
         let mut sink = self.kept.sink();
-        (done.is_ok() && !sink.over).then(|| std::mem::take(&mut sink.bytes))
+        let whole = done.is_ok() && !sink.over;
+        (std::mem::take(&mut sink.bytes), whole)
     }
 
     /// The stream of the reply broke: what was read stays.

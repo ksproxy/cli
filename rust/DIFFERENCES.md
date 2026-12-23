@@ -125,6 +125,7 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 
 - Some damaged zstd replies are read in Rust where Node says `the reply was cut off`: the library checks the content size and the check sum, not all of what libzstd checks inside a block. 121 of 20,000 random bodies with a flipped bit or other damage, all of them of the flipped kind.
 - A reply that does not decode can show more or less of the text before the damage than Node shows.
+- A zstd reply that stops inside a frame is `the reply was cut off`, as for Node 24 and 26; Node 22 takes it as whole.
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
 
 ## fetch (the MCP transport, the logins, the reviewer)

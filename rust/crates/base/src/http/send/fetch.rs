@@ -247,6 +247,8 @@ struct Body {
     /// What came and is not decoded yet, and how far it is.
     held: Vec<u8>,
     taken: usize,
+    /// The body was not whole: said after its last text.
+    cut: bool,
 }
 
 impl Body {
@@ -271,7 +273,11 @@ impl Body {
                 }
             }
             let Some(incoming) = self.incoming.as_mut() else {
-                return Ok(None);
+                return if std::mem::take(&mut self.cut) {
+                    Err(REFUSED)
+                } else {
+                    Ok(None)
+                };
             };
             match driven(&mut self.connection, incoming.frame()).await {
                 Some(Ok(frame)) => {
@@ -291,11 +297,12 @@ impl Body {
                 None => {
                     let last = self.reader.as_mut().map(BodyReader::last_piece);
                     self.end();
-                    return match last {
-                        Some(None) => Err(REFUSED),
-                        Some(Some(out)) if !out.is_empty() => Ok(Some(out)),
-                        _ => Ok(None),
-                    };
+                    if let Some((out, whole)) = last {
+                        self.cut = !whole;
+                        if !out.is_empty() {
+                            return Ok(Some(out));
+                        }
+                    }
                 }
             }
         }
@@ -388,6 +395,7 @@ pub(super) async fn fetch_through(request: FetchRequest<'_>, proxies: &Proxies) 
         reader,
         held: Vec::new(),
         taken: 0,
+        cut: false,
     };
     Ok(Reply {
         status,
