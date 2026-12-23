@@ -1,5 +1,5 @@
 // Writes random proxy variables and addresses with what a request of Node with NODE_USE_ENV_PROXY=1 does with them:
-// [variables, https or not, host, port, verdict, login forms]. The verdict is null (direct), "error", or
+// [variables, https or not, host, port, verdict, login forms, whether `fetch` goes direct by NO_PROXY]. The verdict is null (direct), "error", or
 // [TLS to the proxy, its host, its port, the authorization]. It takes the functions of src/kinds/engines/http.js and
 // Node's own reading, so it needs the Node that ksproxy is built with and its internals:
 //
@@ -46,11 +46,21 @@ const HOSTS = ['web1.example.com', 'db1.example.com', 'example.com', 'badexample
 const ENTRIES = ['*', 'web1.example.com', 'WEB1.Example.Com', '.example.com', '*.example.com', 'example.com', 'com', '.com',
   'web1', 'localhost', '192.0.2.7', '192.0.2.1-192.0.2.100', '192.0.2.100-192.0.2.1', ' 192.0.2.7 - 192.0.2.7 ', 'a-b',
   '::1', '[::1]', '[::1]:80', '[2001:db8::1]:8080', '2001:db8::1', 'web1:80', 'web1.example.com:443', '.example.com:80',
-  '*.example.com:8080', 'example.com:8080', '', ' ', 'x y', '*.', '.', 'ample.com', '.ample.com'];
+  '*.example.com:8080', 'example.com:8080', 'web1:0', '.example.com:443', '', ' ', 'x y', '*.', '.', 'ample.com', '.ample.com'];
 const PROXIES = ['http://proxy.example.com:3128', 'https://proxy.example.com', 'http://us%40er:p%3Assword1@192.0.2.9:80',
   'http://token-of-proxy@proxy.example.com', 'http://u:short@proxy.example.com/', 'http://u:%zz@proxy.example.com',
   'http://[2001:db8::2]:8080', 'socks5://u:password99@proxy.example.com:1', 'proxy.example.com:3128', 'HTTP://proxy.example.com',
   ' http://proxy.example.com', 'http://', 'http://proxy.example.com:99999', '', 'http://:onlypassword@proxy.example.com'];
+
+// How `fetch` of Node reads NO_PROXY: the two private methods of undici's agent, as its own source has them.
+const agent = String(require('internal/deps/undici/undici').EnvHttpProxyAgent);
+const body = (from, to) => agent.slice(agent.indexOf(from) + from.length, agent.indexOf(to));
+const parseBody = body('#parseNoProxy() {', 'get #noProxyChanged')
+  .replace('this.#opts.noProxy ?? this.#noProxyEnv', 'value').replaceAll('this.#noProxy', 'kept.').trim().replace(/\}$/, '');
+const shouldBody = body('#shouldProxy(hostname, port) {', '#parseNoProxy() {')
+  .replace(/if \(this\.#noProxyChanged\) \{\s*this\.#parseNoProxy\(\);\s*\}/, '').replaceAll('this.#noProxy', 'kept.').trim().replace(/\}$/, '');
+const parseNoProxy = new Function('value', 'kept', parseBody);
+const shouldProxy = new Function('hostname', 'port', 'kept', shouldBody);
 
 const cases = [];
 while (cases.length < count) {
@@ -74,7 +84,10 @@ while (cases.length < count) {
   } catch {
     verdict = 'error';
   }
-  cases.push([env, https, host, port, verdict, proxyLoginForms(env)]);
+  const kept = {};
+  parseNoProxy(env.no_proxy ?? env.NO_PROXY ?? '', kept);
+  const bracketed = host.includes(':') ? `[${host}]` : host;
+  cases.push([env, https, host, port, verdict, proxyLoginForms(env), !shouldProxy(bracketed, port, kept)]);
 }
 fs.writeFileSync(out, zlib.gzipSync(JSON.stringify(cases), { level: 9 }));
 const counted = (test) => cases.filter((c) => test(c[4])).length;

@@ -293,40 +293,47 @@ fn proxies(list: &[(&str, &str)]) -> Proxies {
 }
 
 #[tokio::test]
-async fn a_proxy_is_asked_for_a_tunnel_also_for_plain_http_as_fetch_asks_it() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!(
-        "HTTP://us%40er:password1@127.0.0.1:{}",
-        listener.local_addr().unwrap().port()
-    );
-    let serve = async {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let asked = head_of(&mut socket).await;
-        socket.write_all(b"HTTP/1.1 200 ok\r\n\r\n").await.unwrap();
-        let sent = head_of(&mut socket).await;
-        socket
-            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
-            .await
-            .unwrap();
-        (asked, sent)
+async fn a_plain_request_goes_to_the_proxy_with_the_whole_address_as_node_26_sends_it() {
+    let proxy = once(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok", true).await;
+    let port = proxy.0.rsplit(':').next().unwrap().trim_end_matches("/p").to_owned();
+    let used = proxies(&[("http_proxy", &format!("HTTP://us%40er:password1@127.0.0.1:{port}"))]);
+    let headers = [("x-a".to_owned(), "1".to_owned())];
+    let asked = FetchRequest {
+        method: "POST",
+        url: "http://web1.invalid:8080/a?",
+        headers: &headers,
+        body: Some(b"{}"),
     };
-    let used = proxies(&[("http_proxy", &address)]);
-    let ask = async {
-        all(fetch_through(request("http://web1.invalid/p", &[]), &used)
-            .await
-            .unwrap())
-        .await
-    };
-    let (got, (asked, sent)) = tokio::join!(ask, serve);
-    assert_eq!(got.unwrap(), "ok");
-    let login = "proxy-authorization: Basic dXNAZXI6cGFzc3dvcmQx\r\n";
-    let want = format!("CONNECT web1.invalid:80 HTTP/1.1\r\nhost: web1.invalid\r\nconnection: close\r\n{login}\r\n");
-    assert_eq!(asked, want);
-    assert!(
-        sent.starts_with("GET /p HTTP/1.1\r\nhost: web1.invalid\r\nconnection: keep-alive\r\n"),
-        "{sent}"
-    );
-    assert!(!sent.contains("proxy-"));
+    let reply = fetch_through(asked, &used).await.unwrap();
+    assert_eq!(all(reply).await.unwrap(), "ok");
+    let want = "POST http://web1.invalid:8080/a? HTTP/1.1\r\nhost: web1.invalid:8080\r\nconnection: keep-alive\r\n\
+                proxy-authorization: Basic dXNAZXI6cGFzc3dvcmQx\r\nx-a: 1\r\naccept: */*\r\naccept-language: *\r\n\
+                sec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 2\r\n\r\n{}";
+    assert_eq!(proxy.1.await.unwrap(), want);
+    // A login of the caller for a proxy is refused when there is a proxy.
+    let mine = [("proxy-authorization".to_owned(), "mine".to_owned())];
+    let got = fetch_through(request("http://web1.invalid/", &mine), &used).await;
+    assert_eq!(got.err(), Some(REFUSED));
+}
+
+#[tokio::test]
+async fn a_socks_proxy_is_said_and_never_gone_around() {
+    let server = once(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n", true).await;
+    for scheme in ["socks5", "socks", "socks4"] {
+        let used = proxies(&[("http_proxy", &format!("{scheme}://proxy.example.com:1"))]);
+        let got = fetch_through(request(&server.0, &[]), &used).await;
+        let reason = Some("the proxy is a SOCKS proxy, which ksproxy cannot use");
+        assert_eq!(got.err(), Some(FetchError { reason }), "{scheme}");
+    }
+    assert!(!server.1.is_finished(), "nothing went to the target");
+}
+
+#[tokio::test]
+async fn a_205_has_no_body_whatever_it_says() {
+    let (url, _server) = once(b"HTTP/1.1 205 Reset Content\r\ncontent-length: 9\r\n\r\nab", true).await;
+    let reply = get(&url).await.unwrap();
+    assert_eq!(reply.status, 205);
+    assert_eq!(all(reply).await, Ok(String::new()));
 }
 
 #[test]
@@ -343,14 +350,15 @@ fn no_proxy_is_read_as_fetch_reads_it() {
         ("*.example.com", "web1.EXAMPLE.com"),
         ("a b,web1.example.com:80", "web1.example.com"),
         ("[::1]", "[::1]"),
+        // As Node 26: an address without brackets, and "*" in a list.
+        ("::1", "[::1]"),
+        ("a *", "web1"),
     ] {
         assert!(direct(list, host, 80), "{list} {host}");
     }
     for (list, host) in [
         ("example.com", "badexample.com"),
         ("web1.example.com:443", "web1.example.com"),
-        ("::1", "[::1]"),
-        ("a *", "web1"),
         ("", "web1"),
     ] {
         assert!(!direct(list, host, 80), "{list} {host}");
@@ -395,4 +403,88 @@ async fn a_zstd_body_that_stops_gives_its_text_and_then_the_failure() {
     };
     assert_eq!((got, end), (262_144, Err(REFUSED)));
     assert_eq!(reply.body.next().await, Ok(None));
+}
+
+/// A TLS server with a certificate of tests/data/tls-cases.json.
+fn acceptor(name: &str) -> tokio_rustls::TlsAcceptor {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    let all = js::parse(include_str!("../../../../tests/data/tls-cases.json")).unwrap();
+    let part = |part: &str| all["certificates"][name][part].as_str().unwrap().to_owned();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_slice(part("pem").as_bytes()).unwrap()],
+            PrivateKeyDer::from_pem_slice(part("key").as_bytes()).unwrap(),
+        )
+        .unwrap();
+    tokio_rustls::TlsAcceptor::from(Arc::new(config))
+}
+
+async fn read_some<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> String {
+    let mut got = vec![0; 4096];
+    let n = stream.read(&mut got).await.unwrap();
+    String::from_utf8_lossy(&got[..n]).into_owned()
+}
+
+// The proxy is asked over TLS, with its own certificate (for 127.0.0.1), and the target behind it over TLS again.
+#[tokio::test]
+async fn an_https_proxy_and_an_https_target_behind_it() {
+    crate::http::tls::trust_the_test_root();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!(
+        "https://us%40er:password1@127.0.0.1:{}",
+        listener.local_addr().unwrap().port()
+    );
+    let serve = async {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut proxy = acceptor("address").accept(socket).await.unwrap();
+        let asked = read_some(&mut proxy).await;
+        proxy.write_all(b"HTTP/1.1 200 ok\r\n\r\n").await.unwrap();
+        proxy.flush().await.unwrap();
+        let mut target = acceptor("direct").accept(proxy).await.unwrap();
+        let sent = read_some(&mut target).await;
+        let reply = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok";
+        target.write_all(reply).await.unwrap();
+        target.flush().await.unwrap();
+        (asked, sent)
+    };
+    let used = proxies(&[("https_proxy", &address)]);
+    let url = "https://web1.example.com/p";
+    let ask = async { all(fetch_through(request(url, &[]), &used).await.unwrap()).await };
+    let (got, (asked, sent)) = tokio::join!(ask, serve);
+    assert_eq!(got.unwrap(), "ok");
+    assert!(
+        asked.starts_with("CONNECT web1.example.com:443 HTTP/1.1\r\n"),
+        "{asked}"
+    );
+    assert!(asked.contains("proxy-authorization: Basic "));
+    assert!(
+        sent.starts_with("GET /p HTTP/1.1\r\nhost: web1.example.com\r\n"),
+        "{sent}"
+    );
+    assert!(sent.contains("accept-encoding: br, gzip, deflate\r\n") && !sent.contains("proxy-"));
+}
+
+// A proxy whose certificate is not for its address gets no CONNECT and no login.
+#[tokio::test]
+async fn a_proxy_over_tls_with_a_certificate_for_another_name_is_not_asked() {
+    crate::http::tls::trust_the_test_root();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!(
+        "https://u:password1@127.0.0.1:{}",
+        listener.local_addr().unwrap().port()
+    );
+    let serve = async {
+        let (socket, _) = listener.accept().await.unwrap();
+        assert!(acceptor("direct").accept(socket).await.is_err());
+    };
+    let used = proxies(&[("http_proxy", &address)]);
+    let ask = fetch_through(request("http://web1.invalid/", &[]), &used);
+    let (got, ()) = tokio::join!(ask, serve);
+    let reason = got.err().unwrap().reason;
+    assert_eq!(reason, Some("the server's certificate is for another host name"));
 }

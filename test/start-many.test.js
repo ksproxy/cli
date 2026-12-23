@@ -129,7 +129,11 @@ async function allReady(run, names) {
 }
 
 async function listening(run) {
-  await waitFor(() => /^\[listen\] (?:token from|a new token)/m.test(run.proc.stdout.text), 20000, 'the listener lines');
+  await waitFor(() => {
+    // says at once why, where a listener that was refused would only time out
+    assert.doesNotMatch(run.proc.stderr.text, /^\[listen\] cannot listen/m);
+    return /^\[listen\] (?:token from|a new token)/m.test(run.proc.stdout.text);
+  }, 20000, 'the listener lines');
   await waitFor(() => !run.proc.stdout.text.endsWith('[listen] a new token was made; it is shown only now\n'), 5000, 'the client lines');
 }
 

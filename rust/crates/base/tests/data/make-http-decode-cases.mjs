@@ -4,13 +4,8 @@
 //
 //   node rust/crates/base/tests/data/make-http-decode-cases.mjs
 //
-// Node 24 and 26 say that a zstd frame which stops too early is cut off (review 41d of the engines); Node 22 ends such
-// a stream without a word. So under a Node before 24 the cases of such frames are marked as failed here.
-//
-// To compare many random cuts and damages of bodies (KSP_HTTP_DECODE_CASES names the file for the test):
-//
-//   node rust/crates/base/tests/data/make-http-decode-cases.mjs 20000 7 /tmp/decode-cases.json
-//   KSP_HTTP_DECODE_CASES=/tmp/decode-cases.json cargo test --release -p ksp-base br_and_zstd_replies
+// Recorded with Node 24.24.0; Node 22 says less of zstd (cut frames, several frames).
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable, pipeline } from 'node:stream';
@@ -57,6 +52,18 @@ const window = (byte) => Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x00, byte, 0x91, 
 const cut = (buffer, less) => buffer.subarray(0, buffer.length - less);
 const join = (...parts) => Buffer.concat(parts);
 const junk = Buffer.from('xxxxxx');
+const frame = (times) => zlib.zstdCompressSync(Buffer.from(TEXT.repeat(times)));
+// One frame of many small blocks: a flush after each piece.
+const small = () => new Promise((resolve) => {
+  const out = [];
+  const stream = zlib.createZstdCompress();
+  stream.on('data', (chunk) => out.push(chunk));
+  stream.on('end', () => resolve(Buffer.concat(out)));
+  const next = (at) => (at === 300 ? stream.end() : stream.write(TEXT.repeat(40), () => stream.flush(() => next(at + 1))));
+  next(0);
+});
+// A frame of one block of bytes as they are, the first ten of TEXT.
+const raw = Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x38, 0x51, 0x00, 0x00, ...short.subarray(0, 10)]);
 
 const CASES = [
   ['br', ['br'], br],
@@ -77,6 +84,12 @@ const CASES = [
   ['zstd, a frame to skip cut', ['zstd'], join(zstdShort, skippable.subarray(0, 9))],
   ['zstd, a frame to skip cut in its length', ['zstd'], join(zstdShort, skippable.subarray(0, 6))],
   ['zstd cut in gzip', ['zstd', 'gzip'], zlib.gzipSync(cut(zstd, 3))],
+  ...['5a', '5a2a', '28b52f', '78', '28b52ffd', '5a2a4d18', '5a2a4d', '787878787878']
+    .map((bytes) => [`zstd, ${bytes} after it`, ['zstd'], join(zstdShort, Buffer.from(bytes, 'hex'))]),
+  ...[0, 1, 5, 10].map((less) => [`zstd, a raw block cut by ${less}`, ['zstd'], cut(raw, less)]),
+  ['zstd, two short frames before a long one', ['zstd'], join(frame(39), frame(39), frame(11112))],
+  ['zstd, small blocks behind a frame', ['zstd'], join(frame(39), await small())],
+  ['zstd, many frames', ['zstd'], join(...Array.from({ length: 40 }, (_, at) => frame(1 + (at % 7) * 90)))],
   ['gzip cut in zstd', ['gzip', 'zstd'], zlib.zstdCompressSync(cut(zlib.gzipSync(text), 8))],
   ['zstd, cut in the magic number', ['zstd'], zstdShort.subarray(0, 2)],
   ['zstd, cut in the frame header', ['zstd'], zstdShort.subarray(0, 5)],
@@ -111,47 +124,30 @@ if (count !== undefined) {
   CASES.length = 0;
   for (let i = 0; i < Number(count); i += 1) {
     const one = whole[random(whole.length)];
-    const what = random(4);
+    const what = random(5);
     let body = Buffer.from(one);
-    let stops = false;
-    let more = false;
-    const zstdOne = codingOf(one) === 'zstd';
-    if (what === 0) {
-      body = body.subarray(0, random(body.length + 1));
-      stops = zstdOne && body.length > 0 && body.length < one.length;
-    } else if (what === 1) body[random(body.length)] ^= 1 << random(8);
+    if (what === 0) body = body.subarray(0, random(body.length + 1));
+    else if (what === 1) body[random(body.length)] ^= 1 << random(8);
     else if (what === 2) body = join(body, Buffer.from(Array.from({ length: random(12) }, () => random(256))));
+    else if (what === 3) body = join(body, whole[random(whole.length)].subarray(0, random(30)));
     else {
-      const next = whole[random(whole.length)];
-      const part = next.subarray(0, random(30));
-      body = join(body, part);
-      stops = zstdOne && codingOf(next) === 'zstd' && part.length > 0 && part.length < next.length;
-      more = zstdOne && codingOf(next) === 'zstd' && part.length === next.length;
+      // Whole frames one after the other, short and long.
+      const frames = Array.from({ length: 2 + random(5) }, () => frame(random(3) === 0 ? 8000 + random(5000) : 1 + random(200)));
+      body = join(...frames);
+      CASES.push([`${i}: ${what}`, ['zstd'], body]);
+      continue;
     }
-    CASES.push([`${i}: ${what}`, [codingOf(one)], body, stops, more]);
+    CASES.push([`${i}: ${what}`, [codingOf(one)], body]);
   }
 }
 
-// The zstd bodies of the list that end inside a frame.
-const STOPS = new Set(['zstd, cut', 'zstd, a short frame cut', 'zstd, cut to one byte', 'zstd, cut behind the header',
-  'zstd, cut in the magic number', 'zstd, cut in the frame header', 'zstd, four bytes of a next frame',
-  'zstd, a frame to skip cut', 'zstd, a frame to skip cut in its length', 'zstd, a second frame cut',
-  'zstd, the check sum cut', 'zstd, the check sum gone', 'zstd cut in gzip']);
-// Node 22 reads only the first zstd frame of a body: what Node 24 and 26 give for these, as recorded with Node 26.
-const LATER = { 'zstd, two frames': 36, 'zstd, a frame to skip before': 18 };
-
-const old = Number(process.versions.node.split('.')[0]) < 24;
-
 const cases = [];
-for (const [name, codings, body, stops = STOPS.has(name), more = false] of CASES) {
-  const [out, said] = await decode(codings, body);
-  const failed = said || (old && stops);
+for (const [name, codings, body] of CASES) {
+  const [out, failed] = await decode(codings, body);
   const plain = out.equals(Buffer.from(TEXT.repeat(Math.ceil(out.length / TEXT.length))).subarray(0, out.length));
   if (!plain && count === undefined) throw new Error(name);
-  // Damage can decode to another text: then only whether it failed is compared. So too for what an old Node does not
-  // read.
-  const later = old ? LATER[name] : undefined;
-  cases.push([name, codings, body.toString('base64'), later ?? (plain && !(old && more) ? out.length : -1), failed]);
+  // Damage can decode to another text: then only whether it failed is compared.
+  cases.push([name, codings, body.toString('base64'), plain ? out.length : -1, failed]);
   if (count === undefined) console.log(`${String(out.length).padStart(7)} ${failed ? 'failed' : '      '} ${name}`);
 }
 fs.writeFileSync(file ?? path.join(here, 'http-decode-cases.json'), `[\n${cases.map((one) => JSON.stringify(one)).join(',\n')}\n]\n`);
