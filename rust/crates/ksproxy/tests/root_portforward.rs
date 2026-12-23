@@ -426,3 +426,34 @@ async fn what_a_killed_run_left_the_next_run_cleans_up_and_opens_the_same_port()
     assert!(world.read("ssh.log").lines().any(|line| line.contains("|-O|exit|")));
     assert!(!world.read("ssh-env.log").contains(SECRET));
 }
+
+const PASSWORD: &str = "made-up horse 7";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_ssh_password_of_a_port_is_given_to_ssh_by_the_program_itself() {
+    let mut world = World::new("password");
+    let port = world.reports;
+    let inventory = json!({"portforwards": {"ssh": [{"name": "orders", "host": "bastion1.example.com",
+        "to": "192.0.2.20:5432", "localPort": port,
+        "credentials": {"password": {"from": "env", "key": "ORDERS_PASSWORD"}}}]}});
+    std::fs::write(world.at("config/inventory.json"), js::stringify(&inventory)).unwrap();
+    std::fs::write(world.at("ask"), "password\n").unwrap();
+    for (key, value) in [
+        ("KSPROXY_FAKE_PASSWORD", PASSWORD.to_owned()),
+        ("KSPROXY_FAKE_ASKLOG", world.at("asked")),
+        ("ORDERS_PASSWORD", PASSWORD.to_owned()),
+    ] {
+        world.env.insert(key.to_owned(), value);
+    }
+    let mut run = Running::new(&world, &["portforward", "--all"]);
+    run.says(LEAVE).await;
+    assert!(row(&run.err(), "UP", "orders", ""), "{}", run.err());
+    let asked = world.read("asked");
+    assert!(
+        asked.contains(" right alice@bastion1.example.com's password: "),
+        "{asked}"
+    );
+    assert_eq!(run.stop().await, Some(0));
+    assert!(!run.err().contains(PASSWORD) && !run.out().contains(PASSWORD));
+    assert_eq!(world.folders(), Vec::<String>::new());
+}
