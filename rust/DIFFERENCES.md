@@ -323,6 +323,9 @@ A server of the older era answers `initialize` with status 200 and its headers, 
 
 Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value. `ksproxy doctor` of Node closes what it opened first, with the line `-- doctor FAIL stopped: error: ...`; after a panic the next `doctor` or `start` cleans up, as after a killed `doctor`. A panic of the check of a kind is the line `the check failed` in both.
 
+## A terminal that refuses raw mode when `start -i` opens its screen
+
+It does not happen to a terminal that works. Node gets this as an error of the input stream, so the screen ends as at a terminal that hangs up. Rust says `error:` with the words of the system and `start` ends with exit code 1.
 ## A resize, with standard output and standard error on two terminals
 
 `ksproxy start` rewrites a STARTED row in place only while the window was not resized since. Node learns of a resize for each stream. Rust has the one signal of the window, which makes the rows of both terminals final. Example: stdout and stderr on two windows, the one of stderr is resized; Node still rewrites a row of stdout, Rust prints the result as a new row with the same call id.
