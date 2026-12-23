@@ -182,3 +182,36 @@ local-cli: the command line and `check`, which are not in this crate.
 | kube-group: a Ctrl-C at the terminal while the proxy is probed | `a_ctrl_c_that_ends_the_proxy_while_it_is_probed_closes_without_a_line_of_the_cluster` |
 | (what open keeps: the warn state, the protected files) | `what_open_keeps_of_a_cluster_is_warned_about_and_recorded` |
 | (the CA bundle that open keeps, `tests/kinds_sql.rs`) | `the_bundle_of_the_extra_cas_that_open_keeps_reaches_every_call` |
+
+## Lines of the crate that no test reaches
+
+Measured with rustc's coverage over the tests of ksp-start, ksp-commands and ksproxy, the program that the tests of
+ksproxy start included: rust-start 558c4444, rust-start-rows2 300db89 and this branch. Test files and
+`src/start/locks.rs`, which holds stand-ins of tests only, are not counted. 183 lines were not reached. The tests below
+reach 11 of them; each was seen to fail with its line changed. About 172 are left (by subtraction, not measured again).
+
+| Case | Test |
+| --- | --- |
+| an inventory, or a file that it names, that others can write opens nothing | `tests/kinds_private.rs`, `an_inventory_or_a_named_file_that_others_can_write_opens_nothing` |
+| an extra CA file that cannot be read opens nothing | `tests/kinds_private.rs`, `an_extra_ca_file_that_cannot_be_read_opens_nothing` |
+| a program that a killed start left is ended, with its line | `tests/kinds_private.rs`, `a_program_that_a_killed_start_left_is_ended_and_the_owner_is_told` |
+| the key from a variable of a cluster that is not picked, at a reconnect of its port | `tests/rows_forward_cluster.rs`, `the_key_from_a_variable_of_a_cluster_for_a_port_only_is_there_again_at_a_reconnect` |
+
+A person could meet these, and they have no test yet:
+
+- `start/page.rs`, `start/opens.rs`: the time of a value from the store as the web page is told it; a Ctrl-C while the
+  page starts; a rule test from the page of a target that is still connecting; a page that ends during `--view`.
+- `start/opens.rs`: the line about a doctor folder that a killed run left.
+- `start/again.rs`: a line that the way through a jump host says during a reconnect.
+- `tunnel.rs`: no temporary folder for a run through a tunnel; no loopback port for a tunnel.
+- `start/output.rs`: a terminal that closes while the row of a running call is open.
+- `start/opens.rs`, `start/health.rs`, `many.rs`: a stop or a signal at one exact moment of the opening or of a health
+  round.
+- `input.rs`: the reader of a terminal that cannot be opened again by its name.
+
+`open.rs`, `NoFiles`: only an open without private files uses it, and `start`, `doctor` and `portforward` all have
+them.
+
+The other lines are branches for what does not happen: the run or a slot is gone while its own task runs, a value that
+is set once is not set or set twice, a signal channel that lags or closes, an error that the check of the inventory
+refuses earlier, and a failed write of a file of the session.

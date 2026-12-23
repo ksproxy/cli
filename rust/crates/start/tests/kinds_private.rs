@@ -640,3 +640,110 @@ async fn old_fields_are_warned_about_once_also_of_a_reviewer_and_of_a_port_forwa
     }
     stop(running).await;
 }
+
+// What the start says when it ends before it opens anything.
+async fn refused(world: &World, extra: &[&str]) -> String {
+    let files = extra.iter().map(|path| ksp_base::trust::CaFile {
+        written: (*path).to_owned(),
+        path: (*path).to_owned(),
+    });
+    let files: Vec<_> = files.collect();
+    let running = run(&world.env, all(), |host| host.extra_ca_files = files);
+    assert!(!running.ready_or_ended().await, "it opened: {}", running.err.text());
+    let (code, out, err) = running.ended().await;
+    assert_eq!((code, out.as_str()), (Ok(1), ""), "{err}");
+    assert!(!std::path::Path::new(&world.state("session/session.json")).exists());
+    err
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_inventory_or_a_named_file_that_others_can_write_opens_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &str, mode: u32| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("set");
+    };
+    let mut world = World::new(&json!({}));
+    let log = recording_ssh(&mut world);
+    let hosts = world.folder.at("web1.hosts");
+    std::fs::write(&hosts, "").expect("written");
+    mode(&hosts, 0o600);
+    inventory(
+        &world,
+        &json!({ "targets": { "ssh": [
+            { "name": "web1", "host": "web1.example.com", "options": [format!("UserKnownHostsFile={hosts}")],
+              "allow": ["uptime"] },
+        ] } }),
+    );
+    let file = paths::inventory_path(&world.env).expect("a path");
+    // The inventory, then a file that it names.
+    for open in [&file, &hosts] {
+        mode(open, 0o666);
+        let err = refused(&world, &[]).await;
+        assert!(err.contains(open.as_str()) && err.contains("chmod"), "{err}");
+        mode(open, 0o600);
+    }
+    assert!(given(&log).is_empty() && !std::path::Path::new(&world.folder.at("ssh.log")).exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_extra_ca_file_that_cannot_be_read_opens_nothing() {
+    let world = World::new(&json!({}));
+    inventory(
+        &world,
+        &json!({ "targets": { "ssh": [
+            { "name": "web1", "host": "web1.example.com", "allow": ["uptime"] },
+        ] } }),
+    );
+    let missing = world.folder.at("no-such-ca.pem");
+    let err = refused(&world, &[&missing]).await;
+    assert!(err.contains("no-such-ca.pem"), "{err}");
+    assert!(!std::path::Path::new(&world.folder.at("ssh.log")).exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_that_a_killed_start_left_is_ended_and_the_owner_is_told() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+
+    let world = World::new(&json!({}));
+    inventory(
+        &world,
+        &json!({ "targets": { "ssh": [
+            { "name": "web1", "host": "web1.example.com", "allow": ["uptime"] },
+        ] } }),
+    );
+    let mut command = ksp_base::exec::command("/bin/sh", &world.env);
+    command.args(["-c", "echo up; read line"]).process_group(0);
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut left = ksp_base::started::spawn_alone(|| command.spawn()).expect("a program");
+    let mut up = String::new();
+    BufReader::new(left.stdout.take().expect("piped"))
+        .read_line(&mut up)
+        .expect("up");
+    // The list of a ksproxy that is gone: its process ended and was waited for.
+    let mut gone =
+        ksp_base::started::spawn_alone(|| ksp_base::exec::command("/bin/true", &world.env).spawn()).expect("true");
+    gone.wait().expect("it ended");
+    let pid = i32::try_from(left.id()).expect("a pid");
+    let list = ksp_base::started::List::open(&world.env, i32::try_from(gone.id()).expect("a pid")).expect("a list");
+    let program = ksp_base::started::Program {
+        program: "/bin/sh",
+        group: true,
+        started_at: None,
+        socket: None,
+    };
+    list.noted(pid, &program);
+
+    let running = run(&world.env, all(), |_| {});
+    ready(&running).await;
+    let err = running.err.text();
+    assert!(err.contains(&format!("sh (pid {pid})")), "{err}");
+    assert!(err.find(&format!("sh (pid {pid})")) < err.find("OPENING"), "{err}");
+    let started = std::time::Instant::now();
+    while left.try_wait().expect("asked").is_none() {
+        assert!(started.elapsed() < Duration::from_secs(20), "it still runs");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    stop(running).await;
+}
