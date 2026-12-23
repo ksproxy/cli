@@ -252,6 +252,7 @@ async fn brokered_call(
         entry,
         env: ctx.env,
         stderr: ctx.stderr,
+        ended: false,
     };
     let whose = Some((names.word, name));
     let refuse =
@@ -434,7 +435,7 @@ pub async fn answer_call(
     open: impl FnOnce(&str) -> Option<OpenState>,
     ctx: &BrokerContext<'_>,
 ) -> Answer {
-    // What the JavaScript does not catch in `answerCall`, the call server does: it answers so and logs nothing.
+    // A panic that nothing else caught: the entry of the call has written its end by now.
     let done = contain_future(brokered_call(request, open, ctx)).await;
     done.unwrap_or_else(|| call_refusal(call_failed::FAILED, None))
 }

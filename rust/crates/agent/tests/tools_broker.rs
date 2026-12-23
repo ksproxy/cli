@@ -305,6 +305,67 @@ async fn a_target_whose_tunnel_is_down_is_refused() {
     assert!(!call.run(60).await.is_error);
 }
 
+// A tunnel control that panics in one of its places, also when what it holds is dropped after the call.
+struct Broken(&'static str);
+
+impl Tunnel for Broken {}
+
+struct PanicsAtDrop;
+
+impl Drop for PanicsAtDrop {
+    fn drop(&mut self) {
+        panic!("made up: the guard fails");
+    }
+}
+
+impl TunnelControl for Broken {
+    fn down(&self) -> bool {
+        assert!(self.0 != "down", "made up: down fails");
+        false
+    }
+    fn hold(&self) -> Option<Box<dyn Any + Send>> {
+        assert!(self.0 != "hold", "made up: hold fails");
+        (self.0 == "guard").then(|| Box::new(PanicsAtDrop) as Box<dyn Any + Send>)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_ends_in_a_panic_has_its_log_entry() {
+    for (place, log) in [
+        ("down", &["call refused call failed"][..]),
+        ("hold", &["call refused call failed"][..]),
+        // After the start of the call: the end has its callId.
+        ("guard", &["call_start allowed ", "call refused call failed"][..]),
+    ] {
+        let mut call = Call::new(&format!("panics-{place}"));
+        let tunnel: Arc<dyn Tunnel> = Arc::new(Broken(place));
+        keep_tunnel(&tunnel, Arc::new(Broken(place)));
+        call.tunnel = Some(tunnel);
+        let got = call.run(60).await;
+        assert_eq!(got.text, "REFUSED: the call failed inside the session", "{place}");
+        assert_eq!(call.logged(), log, "{place}");
+        assert_eq!(call.last()["reason"], "the call failed inside the session");
+        assert_eq!(call.world.audit()[0]["callId"], call.last()["callId"]);
+    }
+    // The list of open targets fails.
+    let call = Call::new("panics-open");
+    let session = World::session_value(json!([call.target]));
+    let review: Box<Review> = Box::new(|_| Box::pin(async { approved() }));
+    let ctx = BrokerContext {
+        kinds: &call.kinds,
+        session: &session,
+        env: &call.world.env,
+        signal: call.stop.subscribe(),
+        review: &*review,
+        stderr: &|_| {},
+        platform: ksp_base::paths::PLATFORM,
+    };
+    let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 60});
+    let got = answer_call(&request, |_| panic!("made up: the list fails"), &ctx).await;
+    assert_eq!(got.text, "REFUSED: the call failed inside the session");
+    assert_eq!(call.logged(), ["call refused call failed"]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_text_that_the_kind_learns_during_the_call_is_hidden_and_never_logged() {
     let mut call = Call::new("learns");

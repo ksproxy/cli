@@ -113,6 +113,19 @@ pub(super) struct CallEntry<'a> {
     pub entry: Object,
     pub env: &'a Env,
     pub stderr: &'a Stderr<'a>,
+    /// The log has the end of the call, or another process writes it.
+    pub ended: bool,
+}
+
+// A call that ends in a panic has its log entry too: the panic unwinds through the call, which drops its entry.
+impl Drop for CallEntry<'_> {
+    fn drop(&mut self) {
+        if !self.ended && std::thread::panicking() {
+            let why = call_failed::FAILED;
+            // Caught here: a second panic that leaves a drop would end the process.
+            contain(|| self.refuse(why, "call failed", Some(why)));
+        }
+    }
 }
 
 impl CallEntry<'_> {
@@ -130,6 +143,7 @@ impl CallEntry<'_> {
         entry.insert("decision".into(), "refused".into());
         entry.insert("reason".into(), reason.unwrap_or(&text).into());
         entry.insert("short".into(), short.into());
+        self.ended = true;
         write_audit(self.env, &entry, self.stderr);
         answer(text, true)
     }
@@ -141,8 +155,9 @@ impl CallEntry<'_> {
         self.write("call_start", allowed_fields(reviewed));
     }
 
-    /// Writes the entry with `event` and these fields after its own.
-    pub fn write(&self, event: &str, fields: Object) {
+    /// Writes the entry with `event` and these fields after its own. `call` is its end.
+    pub fn write(&mut self, event: &str, fields: Object) {
+        self.ended |= event == "call";
         let mut entry = self.entry.clone();
         entry.insert("event".into(), event.into());
         entry.extend(fields);
@@ -577,6 +592,7 @@ async fn exec_tool(
         entry,
         env: ctx.env,
         stderr: ctx.stderr,
+        ended: false,
     };
 
     if unwritten {
@@ -760,6 +776,8 @@ async fn send_call(
         leave: ctx.leave.clone(),
     };
     let wait = Duration::from_secs(seconds) + CALL_MARGIN;
+    // From here on the entry is the session's to write, unless it says that the call never reached it.
+    call.ended = true;
     let got = ctx.link.call(&socket, &request, wait, options).await;
     match got.not_sent {
         Some(not_sent) => call.refuse(got.answer.text, &not_sent.short, Some(&not_sent.reason)),
