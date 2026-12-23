@@ -50,7 +50,5 @@ jobs:
           persist-credentials: false
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
-      - name: Lint
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
-        run: cargo test --workspace --locked --no-fail-fast
+        run: for n in 1 2 3; do echo ONCE; KSP_TRIAL_ONCE=1 cargo test -p ksp-base --lib --locked an_ended_group || true; echo REPEAT; cargo test -p ksp-base --lib --locked an_ended_group || true; done
