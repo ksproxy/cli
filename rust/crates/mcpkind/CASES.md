@@ -31,3 +31,25 @@
 | blocksTool, exportTools and the kind: a tool that a bare rule blocks is not exported, and the agent is told | answers: `the_matching_of_rules_answers_as_node`; the export and the kind follow |
 | forms a block rule does not see | `forms_a_block_rule_does_not_see` |
 | list_targets gives block for an mcp target only when its list is not empty | waits for the kind (`record`); `list_targets` is of the part agent |
+
+## test/mcp-rules.test.js (pin, answer, export)
+
+| Case | Covered by |
+| --- | --- |
+| pinning: every form R10 accepts | `every_form_that_is_accepted`; answers: `pin_problem_answers_as_node`; random: `tests/pin.rs` |
+| pinning: every form R10 refuses, failing closed on options it does not know | `every_form_that_is_refused`; answers: `pin_problem_answers_as_node`; random: `tests/pin.rs` |
+| answerOf: every part, every failure, isError, and the byte limit | answers: `answer_of_answers_as_node`; `a_cut_never_splits_a_character`; `structured_content_that_is_deep` |
+| answerOf: each form of a secret is hidden before a server text is clipped, so the clip never shows a piece of it | answers: `answer_of_answers_as_node`; `a_text_of_the_server_is_hidden_before_it_is_cleaned_and_clipped` |
+
+## Recorded calls where Node's 100 ms ran out
+
+`the_matching_of_rules_answers_as_node` (function `as_node_gives_up`). Node gives up on the slow pattern and counts it as matching, so the call is blocked. The engine of Rust finishes within its 400 ms and finds that the pattern does not match, so `blocked_call` gives no refusal: the allow list then decides (rust/DIFFERENCES.md, `regex(...)` rules). On a machine too slow for that, Rust answers as Node, with "400 ms" in the text. S is `.*.*.*.*.*.*.*.*.*.*.*.*`, `a*N` is N letters `a`.
+
+| Block rule `block[0]` | Call | Node | Rust |
+| --- | --- | --- | --- |
+| `get {"q":"regex(get Sx)"}` | `get {"q":"get " + a*995}` | blocked: took longer than 100 ms on the argument q | not blocked |
+| `x {"k":"regex(Sx)"}` | `x {"k":a*995}` | blocked: took longer than 100 ms on the argument k | not blocked |
+| `x {"k":"regex(Sxy?y?...y?)"}` (30 times `y?`) | `x {"k":a*995}` | blocked: took longer than 100 ms on the argument k | not blocked |
+| `x {"k":"regex(b)","m":"regex(Sx)"}` | `x {"k":a*1001,"m":a*995}` | blocked: the argument k is longer than 1000 characters | not blocked |
+| `x {"m":"regex(Sx)","k":"regex(b)"}` | `x {"k":a*1001,"m":a*995}` | blocked: took longer than 100 ms on the argument m | not blocked |
+
