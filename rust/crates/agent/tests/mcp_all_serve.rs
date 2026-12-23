@@ -338,9 +338,22 @@ async fn a_client_that_reads_late_holds_up_no_call() {
         // The output of this session holds 64 KiB; these answers are much more.
         let lines: String = (1..=600).map(|id| call_of(id, "shop", "no")).collect();
         let started = std::time::Instant::now();
-        client.send(&lines).await;
-        until("every call", || log(&world, "shop").len() == 600).await;
-        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        // Every call is in the log before the client reads one byte. A server that waited for the client would never
+        // come there, and one that waited 100 ms after each call that finds the pipe full would take over 15 s: the
+        // limit stands between that and a slow machine, which takes under 4 s.
+        let calls = async {
+            client.send(&lines).await;
+            while log(&world, "shop").len() < 600 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let done = tokio::time::timeout(Duration::from_secs(10), calls).await;
+        assert!(
+            done.is_ok(),
+            "{} calls after {:?}",
+            log(&world, "shop").len(),
+            started.elapsed()
+        );
         client.answered(600).await;
         client.input.shutdown().await.unwrap();
         client

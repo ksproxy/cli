@@ -976,15 +976,57 @@ async fn the_questions_of_the_store() {
     assert_eq!((fake.count("SIGINT"), fake.count("raw false")), (0, 1));
 }
 
-// The two ends of a new terminal.
-fn open_terminal() -> (File, OwnedFd) {
+// macOS waits about 600 ms at the close of a terminal with output that nobody read, and a program started meanwhile
+// keeps its pipes open as long: so what is unread is dropped before the terminal closes, also in a test that fails.
+struct Quiet(OwnedFd);
+
+impl Quiet {
+    fn flush(&self) {
+        // SAFETY: tcflush only drops what a terminal has queued; for one that is gone it answers -1.
+        unsafe { libc::tcflush(self.0.as_raw_fd(), libc::TCIOFLUSH) };
+    }
+}
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_terminal_of_a_test_closes_with_nothing_unread() {
+    let (screen, side, quiet) = open_terminal();
+    let mut into = std::fs::File::from(side.try_clone().expect("the terminal"));
+    std::io::Write::write_all(&mut into, b"never read\n").expect("written");
+    let mut asked = libc::pollfd {
+        fd: screen.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: poll reads and writes the one entry, and returns within its time.
+    assert_eq!(
+        unsafe { libc::poll(&raw mut asked, 1, 10_000) },
+        1,
+        "the output has come"
+    );
+    drop(quiet);
+    asked.revents = 0;
+    // SAFETY: poll reads and writes the one entry, and with a time of 0 it returns at once.
+    assert_eq!(unsafe { libc::poll(&raw mut asked, 1, 0) }, 0, "output is left");
+}
+
+// The two ends of a new terminal. The third is bound with them, so that it goes first.
+fn open_terminal() -> (File, OwnedFd, Quiet) {
     let (mut own, mut other) = (0, 0);
     let null = std::ptr::null_mut();
     // SAFETY: openpty writes the two descriptors, and takes null for a name, modes and a size.
     let failed = unsafe { libc::openpty(&raw mut own, &raw mut other, null, null.cast(), null.cast()) };
     assert_eq!(failed, 0, "a terminal");
     // SAFETY: both are new descriptors that nothing else owns.
-    unsafe { (File::from_raw_fd(own), OwnedFd::from_raw_fd(other)) }
+    let (screen, side) = unsafe { (File::from_raw_fd(own), OwnedFd::from_raw_fd(other)) };
+    let quiet = Quiet(side.try_clone().expect("the terminal"));
+    (screen, side, quiet)
 }
 
 fn echoes(terminal: &OwnedFd) -> bool {
@@ -1007,7 +1049,7 @@ async fn until(what: &str, check: impl Fn() -> bool) {
 // The streams of the process, on a real terminal. One test: raw mode is one for the whole process.
 #[tokio::test(flavor = "multi_thread")]
 async fn on_a_real_terminal() {
-    let (mut screen, side) = open_terminal();
+    let (mut screen, side, _quiet) = open_terminal();
     let shown = Arc::new(Mutex::new(Vec::new()));
     let (mut reader, into) = (screen.try_clone().unwrap(), shown.clone());
     std::thread::spawn(move || {
@@ -1113,7 +1155,7 @@ async fn on_a_real_terminal() {
 
 // Runs work that is asked something, and which then panics or loses its terminal, on a terminal of its own.
 async fn left_behind(panics: bool) {
-    let (mut screen, side) = open_terminal();
+    let (mut screen, side, quiet) = open_terminal();
     let terminal = Arc::new(Terminal::with(Arc::new(Own {
         input: side.as_raw_fd(),
         output: side.as_raw_fd(),
@@ -1135,6 +1177,7 @@ async fn left_behind(panics: bool) {
         assert!(work.await.unwrap_err().is_panic());
         assert!(echoes(&side));
     } else {
+        quiet.flush();
         drop(screen);
         assert_eq!(work.await.unwrap(), Typed::Cancelled);
     }
@@ -1190,7 +1233,7 @@ async fn child_with_the_list_of_programs() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_question_claims_the_signals() {
     let temp = Temp::new();
-    let (mut screen, side) = open_terminal();
+    let (mut screen, side, _quiet) = open_terminal();
     let mut env = ksp_base::Env::from_process();
     env.insert(CHILD.to_owned(), "1".to_owned());
     env.insert("KSPROXY_STATE_DIR".to_owned(), temp.join("state"));

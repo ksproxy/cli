@@ -81,8 +81,42 @@ async fn numbers_from_a_pipe() {
     }
 }
 
-// The two ends of a new terminal.
-fn terminal(columns: u16) -> (std::fs::File, OwnedFd) {
+// macOS waits about 600 ms at the close of a terminal with output that nobody read, and a program started meanwhile
+// keeps its pipes open as long: so what is unread is dropped before the terminal closes, also in a test that fails.
+struct Quiet(OwnedFd);
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        // SAFETY: tcflush only drops what a terminal has queued; for one that is gone it answers -1.
+        unsafe { libc::tcflush(self.0.as_raw_fd(), libc::TCIOFLUSH) };
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_terminal_of_a_test_closes_with_nothing_unread() {
+    let (screen, side, quiet) = terminal(80);
+    let mut into = std::fs::File::from(side.try_clone().expect("the terminal"));
+    std::io::Write::write_all(&mut into, b"never read\n").expect("written");
+    let mut asked = libc::pollfd {
+        fd: screen.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: poll reads and writes the one entry, and returns within its time.
+    assert_eq!(
+        unsafe { libc::poll(&raw mut asked, 1, 10_000) },
+        1,
+        "the output has come"
+    );
+    drop(quiet);
+    asked.revents = 0;
+    // SAFETY: poll reads and writes the one entry, and with a time of 0 it returns at once.
+    assert_eq!(unsafe { libc::poll(&raw mut asked, 1, 0) }, 0, "output is left");
+}
+
+// The two ends of a new terminal. The third is bound with them, so that it goes first.
+fn terminal(columns: u16) -> (std::fs::File, OwnedFd, Quiet) {
     let (mut own, mut other) = (0, 0);
     let mut size = libc::winsize {
         ws_row: 24,
@@ -96,7 +130,9 @@ fn terminal(columns: u16) -> (std::fs::File, OwnedFd) {
     let failed = unsafe { libc::openpty(&raw mut own, &raw mut other, name, modes, &raw mut size) };
     assert_eq!(failed, 0, "a terminal");
     // SAFETY: both are new descriptors that nothing else owns.
-    unsafe { (std::fs::File::from_raw_fd(own), OwnedFd::from_raw_fd(other)) }
+    let (screen, side) = unsafe { (std::fs::File::from_raw_fd(own), OwnedFd::from_raw_fd(other)) };
+    let quiet = Quiet(side.try_clone().expect("the terminal"));
+    (screen, side, quiet)
 }
 
 fn echoes(terminal: &OwnedFd) -> bool {
@@ -132,7 +168,7 @@ async fn wait_for(seen: &Mutex<Vec<u8>>, text: &str) {
 #[tokio::test]
 async fn keys_from_a_terminal_and_a_signal() {
     for (keys, expected) in [(Some("j \r"), "Ok(Some([1]))"), (None, "Ok(None)")] {
-        let (mut screen, other) = terminal(80);
+        let (mut screen, other, _quiet) = terminal(80);
         let mut command = command();
         let end = || Stdio::from(other.try_clone().expect("the terminal"));
         command.stdin(end()).stderr(end()).stdout(Stdio::piped());
@@ -163,7 +199,7 @@ async fn keys_from_a_terminal_and_a_signal() {
 #[tokio::test]
 async fn what_is_typed_after_the_picker_is_the_next_question_s() {
     for pause in [5, 30, 5, 30, 5, 30, 5, 30, 500, 500] {
-        let (mut screen, other) = terminal(80);
+        let (mut screen, other, _quiet) = terminal(80);
         let mut command = command();
         command.env(NEXT, "1");
         let end = || Stdio::from(other.try_clone().expect("the terminal"));
@@ -208,7 +244,7 @@ async fn an_input_that_cannot_be_read_fails_the_picker() {
 
 #[tokio::test]
 async fn the_rows_are_cut_to_the_width_of_the_terminal() {
-    let (mut screen, other) = terminal(30);
+    let (mut screen, other, _quiet) = terminal(30);
     let mut command = command();
     let end = || Stdio::from(other.try_clone().expect("the terminal"));
     command.stdin(end()).stderr(end()).stdout(Stdio::piped());

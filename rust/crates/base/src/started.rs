@@ -1402,8 +1402,20 @@ mod tests {
         assert_eq!(unsafe { libc::tcsetpgrp(0, other.id() as i32) }, 0);
     }
 
-    /// A pseudo terminal: the side that the test reads, and the side that is a terminal for a program.
-    fn pty() -> (std::fs::File, std::fs::File) {
+    // macOS waits about 600 ms at the close of a terminal with output that nobody read, and a program started meanwhile
+    // keeps its pipes open as long: so what is unread is dropped before the terminal closes, also in a test that fails.
+    struct Quiet(std::fs::File);
+
+    impl Drop for Quiet {
+        fn drop(&mut self) {
+            // SAFETY: tcflush only drops what a terminal has queued; for one that is gone it answers -1.
+            unsafe { libc::tcflush(std::os::fd::AsRawFd::as_raw_fd(&self.0), libc::TCIOFLUSH) };
+        }
+    }
+
+    /// A pseudo terminal: the side that the test reads, and the side that is a terminal for a program. The third is bound
+    /// with them, so that it goes first.
+    fn pty() -> (std::fs::File, std::fs::File, Quiet) {
         use std::os::fd::FromRawFd;
         let (mut master, mut slave) = (0, 0);
         // SAFETY: openpty writes two new file descriptors, which the two files then own.
@@ -1411,8 +1423,32 @@ mod tests {
             // Null for the name, the settings and the size. macOS declares the last two as `*mut`, which these fit too.
             let (name, termios, size) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
             assert_eq!(libc::openpty(&raw mut master, &raw mut slave, name, termios, size), 0);
-            (std::fs::File::from_raw_fd(master), std::fs::File::from_raw_fd(slave))
+            let slave = std::fs::File::from_raw_fd(slave);
+            let quiet = Quiet(slave.try_clone().unwrap());
+            (std::fs::File::from_raw_fd(master), slave, quiet)
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_terminal_of_a_test_closes_with_nothing_unread() {
+        let (master, mut slave, quiet) = pty();
+        std::io::Write::write_all(&mut slave, b"never read\n").unwrap();
+        let mut asked = libc::pollfd {
+            fd: std::os::fd::AsRawFd::as_raw_fd(&master),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: poll reads and writes the one entry, and returns within its time.
+        assert_eq!(
+            unsafe { libc::poll(&raw mut asked, 1, 10_000) },
+            1,
+            "the output has come"
+        );
+        drop(quiet);
+        asked.revents = 0;
+        // SAFETY: poll reads and writes the one entry, and with a time of 0 it returns at once.
+        assert_eq!(unsafe { libc::poll(&raw mut asked, 1, 0) }, 0, "output is left");
     }
 
     fn settings(terminal: &std::fs::File) -> libc::termios {
@@ -1589,7 +1625,7 @@ mod tests {
     // A program that ksproxy starts has no terminal: it cannot ask on it, nor type into the shell of the owner.
     #[test]
     fn a_listed_program_cannot_reach_the_terminal() {
-        let (_master, slave) = pty();
+        let (_master, slave, _quiet) = pty();
         let (mut child, reached) = helper_on(&new_env("tty"), "tty", Some(&slave));
         child.wait().unwrap();
         assert_eq!(reached, 0, "the program wrote to /dev/tty");
@@ -1658,7 +1694,7 @@ mod tests {
     #[test]
     fn the_raw_mode_that_ksproxy_set_is_taken_back_however_it_ends() {
         for how in ["exit-raw", "return-raw", "panic-raw", "wait-raw"] {
-            let (_master, slave) = pty();
+            let (_master, slave, _quiet) = pty();
             let (mut child, pid) = helper_on(&new_env(how), how, Some(&slave));
             if how == "wait-raw" {
                 assert!(is_raw(&slave));
@@ -1672,7 +1708,7 @@ mod tests {
 
     #[test]
     fn a_raw_mode_of_another_program_is_left_as_it_is() {
-        let (_master, slave) = pty();
+        let (_master, slave, _quiet) = pty();
         let mut raw = settings(&slave);
         raw.c_lflag &= !(libc::ICANON | libc::ECHO);
         // SAFETY: tcsetattr reads the struct that was just filled.
@@ -1686,7 +1722,7 @@ mod tests {
 
     #[test]
     fn a_process_in_the_background_of_its_terminal_still_ends() {
-        let (_master, slave) = pty();
+        let (_master, slave, _quiet) = pty();
         let (mut child, pid) = helper_on(&new_env("background"), "background", Some(&slave));
         let status = (0..500).find_map(|_| {
             std::thread::sleep(Duration::from_millis(10));
@@ -1700,7 +1736,7 @@ mod tests {
 
     #[test]
     fn a_raw_mode_is_that_of_node_and_ends_with_its_guard() {
-        let (_master, slave) = pty();
+        let (_master, slave, _quiet) = pty();
         let before = settings(&slave);
         let raw = RawMode::enter(std::os::fd::AsRawFd::as_raw_fd(&slave)).unwrap();
         let now = settings(&slave);
