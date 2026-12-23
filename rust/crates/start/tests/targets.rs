@@ -1,10 +1,13 @@
 //! The selection of targets, and what `doctor` and `expose` take with it (`ksp_start::targets`).
 
+#[path = "support/fake.rs"]
+mod fake;
 mod support;
 
 use std::os::fd::AsRawFd;
 use std::sync::Mutex;
 
+use fake::Folder;
 use ksp_base::Env;
 use ksp_base::traits::Boxed;
 use ksp_inventory::inventory::{Inventory, validate_inventory};
@@ -34,40 +37,10 @@ fn example() -> Inventory {
     }))
 }
 
-// A folder of a test, removed at its end.
-struct Folder(std::path::PathBuf);
-
-impl Folder {
-    fn new(name: &str) -> Folder {
-        let dir = std::env::temp_dir().join(format!("ksp-start-{name}-{}", std::process::id()));
-        std::fs::remove_dir_all(&dir).ok();
-        std::fs::create_dir_all(&dir).expect("a folder");
-        Folder(dir.canonicalize().expect("its real path"))
-    }
-
-    fn path(&self) -> &str {
-        self.0.to_str().expect("a UTF-8 path")
-    }
-
-    fn env(&self) -> Env {
-        Env::from([
-            ("HOME".to_owned(), self.path().to_owned()),
-            ("XDG_CONFIG_HOME".to_owned(), format!("{}/config", self.path())),
-            ("XDG_STATE_HOME".to_owned(), format!("{}/state", self.path())),
-        ])
-    }
-
-    fn write(&self, file: &str, text: &str) {
-        let file = std::path::Path::new(file);
-        std::fs::create_dir_all(file.parent().expect("a parent")).expect("its folder");
-        std::fs::write(file, text).expect("written");
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+fn write(file: &str, text: &str) {
+    let file = std::path::Path::new(file);
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("its folder");
+    std::fs::write(file, text).expect("written");
 }
 
 fn inventory_file(env: &Env, project: Option<&str>) -> String {
@@ -76,10 +49,10 @@ fn inventory_file(env: &Env, project: Option<&str>) -> String {
 
 #[test]
 fn an_inventory_of_a_project_loads_or_says_why() {
-    let folder = Folder::new("load");
+    let folder = Folder::new();
     let env = folder.env();
     let kinds = ksp_kinds::all();
-    folder.write(
+    write(
         &inventory_file(&env, Some("shop")),
         r#"{ "targets": { "ssh": [{ "name": "web1", "host": "web1.example.com", "allow": [] }] } }"#,
     );
@@ -97,11 +70,11 @@ fn an_inventory_of_a_project_loads_or_says_why() {
 
 #[test]
 fn a_running_session_is_found_by_its_live_process() {
-    let folder = Folder::new("running");
+    let folder = Folder::new();
     let env = folder.env();
     let shop = ksp_base::paths::with_project(&env, Some("shop"));
     let dir = ksp_base::paths::session_dir(&shop).expect("a folder");
-    folder.write(
+    write(
         &format!("{dir}/session.json"),
         &format!("{{\"pid\":{}}}", std::process::id()),
     );

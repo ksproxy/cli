@@ -1,0 +1,79 @@
+//! A scratch folder, and the stand-in ssh of the part ssh in it.
+
+#![allow(dead_code)]
+
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use ksp_base::{Env, started};
+
+/// A folder of one test, removed at its end. Short, so that the paths of its sockets fit.
+pub struct Folder(PathBuf);
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+impl Folder {
+    pub fn new() -> Folder {
+        let next = NEXT.fetch_add(1, Ordering::SeqCst);
+        let dir = PathBuf::from(format!("/tmp/kss-{}-{next}", std::process::id()));
+        fs::remove_dir_all(&dir).ok();
+        fs::create_dir_all(&dir).expect("a folder");
+        Folder(dir.canonicalize().expect("its real path"))
+    }
+
+    pub fn path(&self) -> &str {
+        self.0.to_str().expect("a UTF-8 path")
+    }
+
+    pub fn at(&self, name: &str) -> String {
+        format!("{}/{name}", self.path())
+    }
+
+    pub fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.at(name)).unwrap_or_default()
+    }
+
+    /// Writes a program of the folder. No program is started while it is open for writing, which would make another
+    /// test's start of it fail.
+    pub fn script(&self, name: &str, text: &str) -> String {
+        let file = self.at(name);
+        started::spawn_alone(|| {
+            let mut out = fs::File::create(&file).expect("the program");
+            out.write_all(text.as_bytes()).expect("written");
+            out.set_permissions(fs::Permissions::from_mode(0o755))
+                .expect("runnable");
+        });
+        file
+    }
+
+    /// The environment of a ksproxy whose folders are here, with `PATH` as it is.
+    pub fn env(&self) -> Env {
+        let own = [
+            ("HOME", self.path().to_owned()),
+            ("PATH", std::env::var("PATH").unwrap_or_default()),
+            // The folders of ksproxy itself: HOME of a test moves neither.
+            ("KSPROXY_CONFIG_DIR", self.at("c")),
+            ("KSPROXY_STATE_DIR", self.at("s")),
+        ];
+        own.into_iter().map(|(name, value)| (name.to_owned(), value)).collect()
+    }
+
+    /// The same, with the stand-in of ssh; what each of its calls did is in the file `ssh.log`. See
+    /// `crates/ssh/tests/common/fake-ssh.sh` for its settings.
+    pub fn env_with_ssh(&self) -> Env {
+        let mut env = self.env();
+        let ssh = self.script("ssh", include_str!("../../../ssh/tests/common/fake-ssh.sh"));
+        env.insert("KSPROXY_SSH".into(), ssh);
+        env.insert("KSPROXY_FAKE_LOG".into(), self.at("ssh.log"));
+        env
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).ok();
+    }
+}
