@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.26.0] - 2026-12-22
+## [0.26.0] - 2026-12-23
 
 ### Changed
 
 - `ksproxy start -i`: the box of `v view` opens in the middle of the screen, no longer over the first targets.
+- **`postgres`: a name of the fixed list of functions after a dot, such as `t.pg_sleep` or `app.dblink_hosts`, needs a rule that names it.** `schedule` and `pg_file_settings` do not.
+- **`mysql`: a line of a statement may not start with `delimiter`.** Write a space before the word. The list of client words follows the client of MariaDB 11.4.
+- **`mongodb`: the value of a command may not be an object with a key that starts with `$`,** except a number.
 
 ### Fixed
 

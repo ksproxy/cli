@@ -50,13 +50,17 @@ const SQLITE_PARAMETER_MARKS = ['@', ':', '#'];
 const SQLITE_END_LINE = /^[ \t\r]*(?:go|\/)[ \t\r]*$/i;
 // The ends of a line, for the client commands of mysql and sqlite: LF, and CR, taken as one too.
 export const LINE_ENDS = /[\r\n]/;
-// Words the mysql client takes as its own command at the start of a line when no statement is pending; it reads the
-// rest of the line as their arguments.
+// Words the mysql client, or that of MariaDB, takes as its own command at the start of a line when no statement is
+// pending; it reads the rest of the line as their arguments.
 export const MYSQL_CLIENT_WORDS = [
   'system', 'source', 'delimiter', 'tee', 'notee', 'pager', 'nopager', 'edit', 'use', 'connect', 'charset', 'warnings',
   'nowarning', 'prompt', 'rehash', 'status', 'help', 'quit', 'exit', 'go', 'ego', 'print', 'resetconnection',
-  'query_attributes', 'ssl_session_data_print', 'clear', '?',
+  'query_attributes', 'ssl_session_data_print', 'clear', 'costs', 'sandbox', '?',
 ];
+// A later line that starts with delimiter in any letter case, also inside a quoted text or as the start of a longer
+// name: the mysql client reads such a line in its own way. A blank or a CR alone before the word makes it no such line.
+// The first line too when another one follows it, with or without a blank before the word.
+const DELIMITER_LINE = /^\s*delimiter[^\n]*\n|\ndelimiter/i;
 
 function describeChar(ch) {
   const code = ch.codePointAt(0);
@@ -233,11 +237,14 @@ function readWords(text, dialect, rule) {
 // hold no line break, whatever the rules say, so that a rule that names the word (use ...) covers no second line. On
 // one line the fixed list of the mysql kind judges the word, and a rule that names it passes it. A client word at the
 // start of a later line of another statement is judged as before: the client reads it there as part of the pending
-// statement.
+// statement. Only a line that starts with delimiter is refused (DELIMITER_LINE).
 export function readStatement(text, dialect) {
   const words = readWords(text, dialect, false);
   if (dialect === 'mysql' && MYSQL_CLIENT_WORDS.includes(words[0]) && LINE_ENDS.test(text)) {
     throw new AllowError(`a statement that starts with a word of the mysql client ("${words[0]}") is one line: write it without a line break`, 'client command line');
+  }
+  if (dialect === 'mysql' && DELIMITER_LINE.test(text)) {
+    throw new AllowError('a line of a mysql statement may not start with "delimiter": the mysql client reads such a line in its own way; write a space before it', 'client command line', text.search(DELIMITER_LINE) + DELIMITER_LINE.exec(text)[0].search(/d/i));
   }
   if (dialect === 'sqlite' && text.split('\n').some((line) => SQLITE_END_LINE.test(line))) {
     throw new AllowError('only one statement is allowed: the sqlite3 client ends a statement at a line of only "go" or "/"', 'more than one statement');
@@ -839,7 +846,8 @@ export function pairsAt(words, firsts, seconds) {
 // Each function called (a word followed by "(") whose plain name, alone or after its schema and a dot, is one of names
 // or starts with one of prefixes, in order: { name, at }, name with its schema when it has one, at the index of the
 // name, and of the schema too when only the name with its schema is listed (cron.schedule by the prefix cron.).
-export function calledFunctions(words, names, prefixes) {
+// With columns, a listed name after a dot counts as a call without the "(" too, unless it is one of columns.
+export function calledFunctions(words, names, prefixes, columns) {
   const listed = (name) => names.includes(name) || prefixes.some((prefix) => name.startsWith(prefix));
   const called = [];
   for (const [i, word] of words.entries()) {
@@ -849,6 +857,9 @@ export function calledFunctions(words, names, prefixes) {
       const qualified = schema === undefined ? name : `${plainName(schema)}.${name}`;
       if (listed(name)) called.push({ name: qualified, at: [i] });
       else if (listed(qualified)) called.push({ name: qualified, at: [i - 2, i] });
+    } else if (columns !== undefined && words[i - 1] === '.') {
+      const name = plainName(word);
+      if (listed(name) && !columns.includes(name)) called.push({ name, at: [i] });
     }
   }
   return called;

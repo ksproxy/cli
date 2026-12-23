@@ -272,6 +272,10 @@ test('forms a block rule does not see: a command inside applyOps or bulkWrite, a
   assert.deepEqual(judgeCommand(readCommand({ command: cursor })).words, ['getMore']);
   assert.equal(under(['getMore orders', 'find orders', 'regex(.*orders.*)'], cursor).allowed, true);
   isBlocked(under(['getMore'], cursor), blockedText(0, 'getMore'));
+  // The buckets of a time-series collection hold its data under a name of their own.
+  const buckets = { find: 'system.buckets.readings' };
+  assert.equal(under(['find readings', '* readings'], buckets).allowed, true);
+  isBlocked(under(['regex(.*readings.*)'], buckets), blockedText(0, 'regex(.*readings.*)'));
   // A view: a find on the view reads the collection under it, which the words never show.
   const view = { create: 'v', viewOn: 'secrets', pipeline: [] };
   assert.equal(under(['find secrets', 'regex(.*secrets.*)'], view, { joins: true }).allowed, true);
