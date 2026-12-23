@@ -120,7 +120,7 @@ targets of broken and wrong types. The texts of the kind object are those of Nod
 
 ## command
 
-`replay` is `tests/command_replay.rs`, on Linux: every call that the JavaScript tests make to the command kind, in the
+`replay` is `tests/command_replay.rs`: every call that the JavaScript tests make to the command kind, in the
 folders it was made in (`tests/cases/record.sh command "<test files>"`). `command_kind` compares the recorded answers,
 `command_random` random calls with targets of broken and wrong types and words that name files in and around the
 state folder. What a test asserts beyond the kind (a session, the log, a tool answer) is covered by the part that
@@ -188,7 +188,7 @@ The calls of `command-engine` (the runner is `ksp-base`), `allowlist-named`, `ka
 
 ## kafka
 
-`replay` is `tests/kafka_replay.rs`, on Linux: every call that the JavaScript tests make to the kafka kind, in the
+`replay` is `tests/kafka_replay.rs`: every call that the JavaScript tests make to the kafka kind, in the
 folders it was made in, with what a client file holds (`tests/cases/record.sh kafka "<test files>"`). `kafka_kind`
 compares the recorded answers, `kafka_random` random calls with targets of broken and wrong types and client files.
 The cases of `kafka-command-named` for the command kind are replayed by `command_replay` ("command replay"). The open
@@ -317,7 +317,7 @@ Nor the end of the branch that drops the kept clients at `open`: it is passed on
 
 ## mongodb
 
-`replay` is `tests/mongodb_replay.rs`, on Linux: every call that the JavaScript tests make to the mongodb kind
+`replay` is `tests/mongodb_replay.rs`: every call that the JavaScript tests make to the mongodb kind
 (`tests/cases/record.sh mongodb "<test files>"`). `mongodb_kind` compares the recorded answers of document.js and
 index.js, `mongodb_random` random documents, targets and connection strings with Node, and what is sent for an
 allowed call. The script of mongosh is the same text as in Node.
