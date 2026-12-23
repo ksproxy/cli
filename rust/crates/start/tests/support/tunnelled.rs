@@ -57,6 +57,8 @@ pub struct Steer {
     pub open_waits: Mutex<Duration>,
     /// The doctor hook makes a connection that stays open after it, and keeps it here.
     pub keeps: Mutex<Option<Vec<Box<dyn Duplex>>>>,
+    /// The `open` of a kind that fills its target gives it with this field.
+    pub fills: Mutex<Option<String>>,
     /// Run inside `open`, before it answers.
     pub in_open: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
@@ -83,6 +85,7 @@ impl Default for Steer {
             places: Mutex::default(),
             open_waits: Mutex::default(),
             in_open: Mutex::default(),
+            fills: Mutex::default(),
             keeps: Mutex::default(),
         }
     }
@@ -256,8 +259,14 @@ impl Kind for Tunnelled {
                 Some(path) => format!("{text} {path}"),
                 None => text,
             };
+            let mut filled = target.clone();
+            match lock(&self.steer.fills).clone() {
+                Some(value) => drop(filled.insert("filled".into(), value.into())),
+                // A kind that gives no target of its own.
+                None => filled.clear(),
+            }
             Ok(Opened {
-                target: target.clone(),
+                target: filled,
                 warn: lock(&self.steer.warn).clone().map(named),
                 notes: lock(&self.steer.notes).clone().into_iter().map(named).collect(),
                 ..Opened::default()
@@ -270,8 +279,11 @@ impl Kind for Tunnelled {
             limit: Duration::from_secs(5),
         })
     }
-    fn close<'a>(&'a self, _: &'a Opened, _: &'a Env) -> Boxed<'a, ()> {
+    fn close<'a>(&'a self, opened: &'a Opened, _: &'a Env) -> Boxed<'a, ()> {
         Box::pin(async move {
+            if let Some(value) = opened.target.get("filled").and_then(Value::as_str) {
+                self.steer.say(&format!("close got {value}"));
+            }
             let wait = *lock(&self.steer.closes_after);
             tokio::time::sleep(wait).await;
             self.steer.say("close");

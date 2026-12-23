@@ -242,7 +242,8 @@ impl fmt::Debug for Spawn {
 /// What `open` gives back, and what the core keeps while the target is open. It is never written anywhere.
 #[derive(Clone, Default)]
 pub struct Opened {
-    /// The inventory target.
+    /// The inventory target, or the one that the kind filled in its place (kafka: the path of the private file of its
+    /// client configuration). A kind that fills none leaves it empty, and the core puts the inventory target there.
     pub target: Object,
     /// The `extras` of the JavaScript that are plain values.
     pub extras: Object,

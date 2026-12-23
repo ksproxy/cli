@@ -828,7 +828,6 @@ async fn a_refusal_after_the_stop_writes_no_line_and_no_file() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "a find for rust-start: a refusal during the first write of the session leaves session.json with state up"]
 async fn a_refusal_while_the_session_is_written_makes_record_file_and_one_down_line_agree() {
     let steer = Arc::new(Steer::default());
     let kinds = kinds(vec![Arc::new(rfs!("rfs", steer.clone()))]);

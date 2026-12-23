@@ -7,6 +7,9 @@
 //!
 //! Not here: the cases of `doctor`, which is a command of the part commands.
 
+// Some cases run on Linux alone, and what only they use is unused elsewhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 #[path = "support/fake.rs"]
 mod fake;
 #[path = "said_support/mod.rs"]
@@ -1385,7 +1388,6 @@ mod passphrase {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    #[ignore = "a find for rust-start: a Ctrl-C at the passphrase of a start of several projects gives SKIPPED rows"]
     async fn ctrl_c_typed_at_a_question_opens_nothing_more_in_any_project() {
         let made = made(&[("SHOP_VAR_TOKEN", "good-var")]);
         made.project(

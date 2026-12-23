@@ -1,5 +1,6 @@
 //! The end of a run, in one order (`cleanup` of src/start.js): a time is the most that a step is waited for.
 
+use ksp_base::Env;
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -25,6 +26,8 @@ impl Run {
     }
 
     async fn clean_up(self: &Arc<Self>) {
+        // Dropped last, also when a step before it panics.
+        let _remains = Remains(self.folders.get().cloned());
         self.request_stop(None, true);
         // A run that ended before its summary: its own table ends without one; its part of a shared table is done, so
         // that no other project waits for it.
@@ -110,15 +113,6 @@ impl Run {
         if let Some(askpass) = askpass {
             askpass.close().await;
         }
-        let Some((session_dir, env)) = self.folders.get() else {
-            return;
-        };
-        session::clear_session(session_dir).ok();
-        // clear_session removes session.json only: the bundle of the extra CAs goes here.
-        trust::remove_bundle(session_dir);
-        if let Ok(sockets) = paths::socket_dir(env) {
-            empty_directory(&sockets);
-        }
     }
 
     pub async fn finish_table(self: &Arc<Self>) {
@@ -135,10 +129,8 @@ impl Run {
             return;
         }
         // In start_many, several is shared and the screen is closed by it.
-        if self.ended.is_none()
-            && let Some(screen) = &self.screen
-        {
-            screen.close();
+        if self.ended.is_none() {
+            self.close_screen();
         }
         let mut closing = entry("session_closing", "", "", "");
         closing.shift_remove("kind");
@@ -180,5 +172,50 @@ pub(super) fn empty_directory(dir: &str) {
         } else {
             std::fs::remove_file(path).ok();
         }
+    }
+}
+
+// The session file, the CA bundle and what is in the socket folder of a run that owns them: they go when this does.
+struct Remains(Option<(String, Env)>);
+
+impl Drop for Remains {
+    fn drop(&mut self) {
+        let Some((session_dir, env)) = &self.0 else {
+            return;
+        };
+        session::clear_session(session_dir).ok();
+        // clear_session removes session.json only: the bundle of the extra CAs goes here.
+        trust::remove_bundle(session_dir);
+        if let Ok(sockets) = paths::socket_dir(env) {
+            empty_directory(&sockets);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Remains;
+    use ksp_base::{Env, paths};
+
+    #[test]
+    fn a_panic_in_the_clean_up_still_removes_the_session_file_and_the_sockets() {
+        let folder = std::path::PathBuf::from(format!("/tmp/ksl-{}-remains", std::process::id()));
+        let at = |name: &str| format!("{}/{name}", folder.display());
+        let env: Env = [("KSPROXY_STATE_DIR".to_owned(), at("s"))].into_iter().collect();
+        let sockets = paths::socket_dir(&env).expect("sockets");
+        for dir in [&sockets, &at("s/session")] {
+            std::fs::create_dir_all(dir).expect("made");
+        }
+        std::fs::write(at("s/session/session.json"), "{}").expect("written");
+        std::fs::write(format!("{sockets}/ssh-web1"), "").expect("written");
+        let held = Some((at("s/session"), env.clone()));
+        let done = std::panic::catch_unwind(move || {
+            let _remains = Remains(held);
+            panic!("made to fail");
+        });
+        assert!(done.is_err());
+        assert!(!std::path::Path::new(&at("s/session/session.json")).exists());
+        assert!(!std::path::Path::new(&format!("{sockets}/ssh-web1")).exists());
+        std::fs::remove_dir_all(&folder).ok();
     }
 }
