@@ -126,7 +126,13 @@ impl Session {
                     stderr: &stderr,
                     platform: paths::PLATFORM,
                 };
-                answer_call(&request, |_| open.lock().expect("the lock").clone(), &ctx).await
+                let list = |_: &str| {
+                    // As a handler of `start` that fails while it looks the target up.
+                    let state = open.lock().expect("the lock").clone();
+                    assert!(state.is_some(), "made up: the list of open targets fails");
+                    state
+                };
+                answer_call(&request, list, &ctx).await
             })
         })
     }
@@ -288,6 +294,11 @@ async fn a_call_that_ends_in_an_error_or_a_panic_of_its_kind() {
         assert!(session.ls().await.is_error);
         assert_eq!(session.log_of(1).await, refused("call failed"));
     }
+    // A panic in what the handler gives to `answer_call`.
+    let session = Session::new(target(), gives("x")).await;
+    *session.open.lock().expect("the lock") = None;
+    assert!(session.ls().await.is_error);
+    assert_eq!(session.log_of(1).await, refused("call failed"));
     // A panic after the call ran: its end is in the log already, and no output is shown.
     let extras =
         json!({"panics": "later", "learns": "made-up-token", "result": {"exitCode": 0, "stdout": "made-up-token"}});
