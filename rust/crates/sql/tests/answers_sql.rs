@@ -31,12 +31,6 @@ fn check(function: &str, mut port: impl FnMut(&[Value]) -> Result<Value, Thrown>
 #[test]
 fn the_reader_answers_as_node() {
     check("readStatement", |a| {
-        // Main 0.26.0 refuses this one of the answers, which were recorded before: a later line starts with "delimiter".
-        if a[0] == "select 1\ndelimiter x" && a[1] == "mysql" {
-            let refused = sql::read_statement("select 1\ndelimiter x", Dialect::Mysql).expect_err("refused");
-            assert_eq!(refused.short, "client command line");
-            return Ok(json!(["select", "1", "delimiter", "x"]));
-        }
         let got = match a[0].as_str() {
             Some(statement) => sql::read_statement(statement, dialect(&a[1])),
             None => Err(sql::statement_not_text()),

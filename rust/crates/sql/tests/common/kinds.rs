@@ -127,22 +127,6 @@ struct Unused;
 impl Tunnel for Unused {}
 
 /// The methods that every SQL kind has; `opening` gives the message of a target with the bundle of the extra CAs.
-/// The calls of rust/answers/ that main 0.26.0 answers otherwise: a later line of these mysql statements starts with
-/// "delimiter". The answers were recorded before.
-const DELIMITER_SINCE_0_26_0: [&str; 3] = [
-    "insert into t\ndelimiter values (1)",
-    "select 1\ndelimiter x",
-    "select a,\ndelimiter from t",
-];
-
-/// For such a statement: that it is refused now, and the same statement with a space for the line break, which answers
-/// as the recorded one did.
-fn before_0_26_0(statement: &Value, decided: &Value) -> Option<Value> {
-    let statement = statement.as_str().filter(|s| DELIMITER_SINCE_0_26_0.contains(s))?;
-    assert_eq!(decided["short"], "client command line", "{statement:?}");
-    Some(statement.replace('\n', " ").into())
-}
-
 pub fn check_kind(kind: &dyn Kind, module: &str) {
     let check = |function: &str, port: &dyn Fn(&[Value]) -> Result<Value, Thrown>| {
         answers::check(module, &format!("default.{function}"), |a| port(a));
@@ -150,11 +134,6 @@ pub fn check_kind(kind: &dyn Kind, module: &str) {
     check("validate", &|a| validate(kind, a).map_err(Thrown::from));
     answers::check_marked(module, "default.decide", |a, marking| {
         let decided = decision(kind, &a[0], &a[1], marking);
-        if module == "kinds.mysql.index"
-            && let Some(one_line) = before_0_26_0(&a[1], &decided)
-        {
-            return Ok(decision(kind, &a[0], &one_line, marking));
-        }
         if let Some(node) = node_gives_up(&a[0], &a[1], &decided) {
             return Ok(node);
         }
