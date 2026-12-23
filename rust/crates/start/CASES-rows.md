@@ -454,7 +454,7 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 | --all-projects with nothing to open anywhere: a line for each project, one that says so, exit 1, nothing left | rows_many `all_projects_with_nothing_to_open_anywhere_says_so` |
 | --all-projects: once every project that is left is ready, one that ends stops all | rows_many `all_projects_once_every_one_left_is_ready_one_that_ends_stops_all` |
 | --all-projects: a project that fails after a target opened and before it is ready stops all, as with a list | rows_many `a_project_that_fails_after_a_target_opened_stops_all` |
-| --all-projects: a start that rejects before any target opened is left out after its error, the others go on | rows_many `a_start_that_rejects_before_any_target_opened_is_left_out` (the name of the system error is for start) |
+| --all-projects: a start that rejects before any target opened is left out after its error, the others go on | rows_many `a_start_that_rejects_before_any_target_opened_is_left_out` |
 | --all-projects: the picker once per project, one with nothing picked is left out, and a cancelled picker stops the start | rows_many `all_projects_picks_once_for_each_leaves_out_one_with_nothing_and_stops_when_cancelled` |
 | --all-projects: a project that another start opened meanwhile is left out, and its session is not touched | rows_many `a_project_that_another_start_opened_meanwhile_is_left_out` |
 | --all-projects: Ctrl-C while one project still opens ends every project with 0, and none is left out | rows_many `ctrl_c_while_one_project_still_opens_ends_every_one_with_0` |
