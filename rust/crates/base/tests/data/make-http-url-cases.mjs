@@ -53,9 +53,11 @@ while (cases.length < count) {
     continue;
   }
   if (!href.endsWith('/')) continue;
+  // Node 22 can leave a "." or ".." segment in an address: such a base says nothing of the URL standard.
+  if (/\/(\.|%2e){1,2}\//i.test(new URL(href).pathname)) continue;
   // The reader of a request refuses a segment of dots, and Node 22 leaves some of them in a path where a later Node
   // and the package url resolve them.
-  const segments = some(0, 3, word).filter((one) => !/^(\.|%2e){1,2}$/i.test(one));
+  const segments = some(0, 3, word).filter((one) => !/^(\.|%2e){1,2}($|[ ?#])/i.test(one));
   const query = random() < 0.3 ? some(1, 2, () => [word(), word()]) : [];
   let url = null;
   try {
