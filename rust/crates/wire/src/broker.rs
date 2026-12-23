@@ -34,6 +34,11 @@ pub const GO_MARGIN: Duration = Duration::from_millis(5000);
 pub const MAX_ACK_WAIT: Duration = Duration::from_millis(700_000);
 /// At a stop, how long the session waits for the GO of a call that was acknowledged.
 pub const STOP_GO_WAIT: Duration = Duration::from_millis(200);
+/// At a stop, how long the close waits for the handlers that it told to stop, so that the end of each call is in the log
+/// when it returns: `start` counts the calls then. The JavaScript needs no wait, as its handlers end before its close
+/// does. At the limit, as with a reviewer that does not answer, the close returns, and such a handler runs on and writes
+/// its entry when it ends, or none when the process ends first. `start` gives the whole close 2 s.
+pub const STOP_HANDLER_WAIT: Duration = Duration::from_millis(1000);
 /// How long a connection may take for its whole request, and for reading its answer.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_millis(5000);
 
@@ -99,6 +104,8 @@ struct Shared {
     request_timeout: Duration,
     go_margin: Duration,
     waiting: watch::Sender<Waiting>,
+    // The handlers that run.
+    handlers: watch::Sender<usize>,
     // The signal of the handlers.
     stop: Stop,
     // The wait for a GO at a stop is over.
@@ -123,7 +130,22 @@ impl Shared {
             .iter()
             .filter_map(|key| Some(((*key).to_owned(), request.get(*key)?.clone())));
         let (call, handle, stop) = (there.collect::<Object>(), self.handle.clone(), self.stop.clone());
-        tokio::spawn(async move { handle(call.into(), stop).await })
+        // Counted before the task is made, so that a close sees it at once.
+        self.handlers.send_modify(|n| *n += 1);
+        let running = Running(self.handlers.clone());
+        tokio::spawn(async move {
+            let _running = running;
+            handle(call.into(), stop).await
+        })
+    }
+}
+
+// One handler that runs; also one that panics counts itself out.
+struct Running(watch::Sender<usize>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.send_modify(|n| *n -= 1);
     }
 }
 
@@ -221,6 +243,11 @@ async fn finish(
         none_waits.await.ok();
     }
     open.shutdown().await;
+    // No connection is left, so no handler begins any more.
+    let mut handlers = shared.handlers.subscribe();
+    tokio::time::timeout(STOP_HANDLER_WAIT, handlers.wait_for(|n| *n == 0))
+        .await
+        .ok();
 }
 
 /// The server of the call socket. Its drop ends it as `close` does, without waiting.
@@ -236,6 +263,7 @@ pub fn start_call_server(options: CallServerOptions<'_>) -> Result<CallServer, S
         request_timeout: options.request_timeout,
         go_margin: options.go_margin,
         waiting: watch::Sender::default(),
+        handlers: watch::Sender::default(),
         stop,
         over,
     });
@@ -246,8 +274,8 @@ pub fn start_call_server(options: CallServerOptions<'_>) -> Result<CallServer, S
 }
 
 impl CallServer {
-    /// Takes no new connection, tells the handlers to stop, closes every connection and removes the socket. It does not
-    /// wait for the handlers, which go on to their end.
+    /// Takes no new connection, tells the handlers to stop, closes every connection and removes the socket. Then it waits
+    /// for the handlers, `STOP_HANDLER_WAIT` at most; one that takes longer goes on to its end.
     pub async fn close(&self) {
         self.0.close().await;
     }

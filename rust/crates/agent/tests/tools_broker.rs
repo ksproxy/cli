@@ -3,12 +3,12 @@
 //! output-limit and reconnect-agent.
 
 use ksp_agent::tools::{
-    BrokerContext, OpenState, OpenTarget, Review, Running, TunnelControl, answer_call, hold_tunnel, keep_tunnel,
-    tunnel_control,
+    BrokerContext, CallContext, OpenState, OpenTarget, Review, Running, TunnelControl, answer_call, call_tool,
+    hold_tunnel, keep_tunnel, tunnel_control,
 };
 use ksp_base::Env;
-use ksp_base::broker::Answer;
-use ksp_base::traits::{Boxed, Kinds, Opened, Reviewed, Tunnel};
+use ksp_base::broker::{Answer, CallAnswer};
+use ksp_base::traits::{Boxed, CallOptions, Kinds, Opened, Reviewed, SessionLink, Stop, Tunnel};
 use serde_json::{Value, json};
 use std::any::Any;
 use std::sync::Arc;
@@ -364,6 +364,73 @@ async fn a_call_that_ends_in_a_panic_has_its_log_entry() {
     let got = answer_call(&request, |_| panic!("made up: the list fails"), &ctx).await;
     assert_eq!(got.text, "REFUSED: the call failed inside the session");
     assert_eq!(call.logged(), ["call refused call failed"]);
+}
+
+// What is dropped after the end of a call is in the log panics: the call has that one end, and no second.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_after_the_end_of_a_call_writes_no_second_entry() {
+    for (name, allow, log) in [
+        ("refused", json!(["ls"]), &["call refused"][..]),
+        ("ran", json!("any"), &["call_start allowed", "call allowed"][..]),
+    ] {
+        let call = Call::new(&format!("panics-after-{name}"));
+        let target = json!({"kind": "fakeb", "name": "db1", "description": "", "allow": allow});
+        // The call is the last to hold the opened target.
+        let open = Arc::new(OpenTarget {
+            target: target.as_object().unwrap().clone(),
+            secrets: Env::default(),
+            opened: Arc::new(Opened {
+                extras: call.extras.as_object().unwrap().clone(),
+                held: Some(Arc::new(PanicsAtDrop)),
+                ..Opened::default()
+            }),
+            running: None,
+            cut: None,
+        });
+        let session = World::session_value(json!([target]));
+        let review: Box<Review> = Box::new(|_| Box::pin(async { approved() }));
+        let ctx = BrokerContext {
+            kinds: &call.kinds,
+            session: &session,
+            env: &call.world.env,
+            signal: call.stop.subscribe(),
+            review: &*review,
+            stderr: &|_| {},
+            platform: ksp_base::paths::PLATFORM,
+        };
+        let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 60});
+        let got = answer_call(&request, |_| Some(OpenState::Open(open)), &ctx).await;
+        assert_eq!(got.text, "REFUSED: the call failed inside the session", "{name}");
+        let logged: Vec<String> = call
+            .logged()
+            .iter()
+            .map(|line| line.split(' ').take(2).collect::<Vec<_>>().join(" "))
+            .collect();
+        assert_eq!(logged, log, "{name}");
+    }
+}
+
+// A way to the session that fails after the call was handed to it.
+struct Broke;
+
+impl SessionLink for Broke {
+    fn call<'a>(&'a self, _: &'a str, _: &'a Value, _: Duration, _: CallOptions<'a>) -> Boxed<'a, CallAnswer> {
+        Box::pin(async { panic!("made up: the way to the session fails") })
+    }
+    fn review<'a>(&'a self, _: &'a str, _: &'a Value, _: Duration, _: Option<Stop>) -> Boxed<'a, Reviewed> {
+        panic!("no review is asked")
+    }
+}
+
+// The session has the call and writes its entry, so `ksproxy mcp` writes none, also when it fails then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_was_handed_to_the_session_is_not_logged_by_mcp() {
+    let call = Call::new("handed");
+    call.world.session(json!([call.target]));
+    let ctx = CallContext::new(&call.kinds, &Broke, &call.world.env, &|_| {});
+    let got = call_tool("fakeb_exec", &json!({"target": "db1", "command": "select"}), &ctx).await;
+    assert!(got.is_error, "{}", got.text);
+    assert_eq!(call.logged(), Vec::<String>::new());
 }
 
 #[tokio::test(flavor = "multi_thread")]

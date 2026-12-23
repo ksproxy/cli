@@ -1105,7 +1105,7 @@ async fn a_refusal_arrives_while_the_body_is_still_coming() {
 }
 
 // How long a client that is refused and then drips on keeps its place.
-async fn drips_on(listener: &Listener, port: u16) -> Duration {
+async fn drips_on(listener: &Listener, port: u16, pause: Duration) -> Duration {
     let before = listener.shared.book().open();
     let from = Instant::now();
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -1116,15 +1116,15 @@ async fn drips_on(listener: &Listener, port: u16) -> Duration {
     assert_eq!(&got, b"HTTP/1.1 404");
     while listener.shared.book().open() > before {
         stream.write_all(b"x").await.ok();
-        tokio::time::sleep(ms(5)).await;
+        tokio::time::sleep(pause).await;
     }
     from.elapsed()
 }
 
 // Whether it is so in one of a few tries: a machine under load can be slow by itself.
-async fn once(listener: &Listener, port: u16, is_so: fn(Duration) -> bool) -> bool {
+async fn once(listener: &Listener, port: u16, pause: Duration, is_so: fn(Duration) -> bool) -> bool {
     for _ in 0..5 {
-        if is_so(drips_on(listener, port).await) {
+        if is_so(drips_on(listener, port, pause).await) {
             return true;
         }
     }
@@ -1145,10 +1145,11 @@ async fn with_half_of_the_places_taken_a_closing_connection_is_not_read_on() {
             .await;
         let port = port_of(&listener);
         // One of four: it is read on for as long as it drips, up to a second.
-        assert!(once(&listener, port, |time| time >= ms(900)).await);
+        assert!(once(&listener, port, ms(5), |time| time >= ms(900)).await);
         let _kept = Client::new(port, "").await;
         until("one open connection", || listener.shared.book().open() == 1).await;
-        assert!(once(&listener, port, |time| time < ms(500)).await);
+        // So slowly that 16 waits for the next byte would take longer.
+        assert!(once(&listener, port, ms(30), |time| time < ms(300)).await);
         listener.close().await;
     }
 }

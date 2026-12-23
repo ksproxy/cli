@@ -23,3 +23,10 @@ Both versions on one state folder (layer 3 of the plan):
 | `token.json`, each way | `token` |
 | a call over the call socket, from the `mcp` of one version to the session of the other | `socket` |
 | the inventory files that `ksproxy init` wrote, also of a project, and the port forwards | `inventory` |
+
+Parts together, with no case of the JavaScript tests of their own:
+
+| What holds | Covered by |
+| --- | --- |
+| the end of each call that ran is in the log once the close of the call socket returns | `calls`: the_end_of_each_call_is_in_the_log_once_close_returns |
+| a password of the store, of a target of the inventory, is in no answer and no file after a call over the socket | `secrets` |

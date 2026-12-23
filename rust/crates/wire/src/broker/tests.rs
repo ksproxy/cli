@@ -217,10 +217,47 @@ async fn ask(socket: &str, request: &Value, options: CallOptions<'_>) -> CallAns
 fn the_limits() {
     assert_eq!((MAX_CALL_BYTES, MAX_CONNECTIONS), (262_144, 64));
     assert_eq!(
-        (GO_MARGIN, MAX_ACK_WAIT, STOP_GO_WAIT),
-        (ms(5000), ms(700_000), ms(200))
+        (GO_MARGIN, MAX_ACK_WAIT, STOP_GO_WAIT, STOP_HANDLER_WAIT),
+        (ms(5000), ms(700_000), ms(200), ms(1000))
     );
     assert_eq!((ACK_LINE, GO_LINE), ("{\"received\":true}\n", "{\"go\":true}\n"));
+}
+
+// `start` stops the follower of the log and counts the calls right after the close: what a handler does at its stop is
+// done by then. One that does not end holds the close for STOP_HANDLER_WAIT and no longer, and runs on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_waits_a_short_time_for_the_handlers_that_it_stops() {
+    for (takes, within) in [(ms(100), true), (LONG, false)] {
+        let done = Arc::new(AtomicBool::new(false));
+        let seen = done.clone();
+        let world = serve(move |_, stop| {
+            let done = seen.clone();
+            async move {
+                stopped(stop).await;
+                tokio::time::sleep(takes).await;
+                done.store(true, Ordering::SeqCst);
+                run(Value::Null, watch::channel(false).1).await
+            }
+        });
+        let socket = world.socket.clone();
+        let caller = tokio::spawn(async move { ask_call(&socket, &call(), LONG, acks()).await });
+        while world.ran() == 0 {
+            tokio::time::sleep(ms(5)).await;
+        }
+        let from = Instant::now();
+        world.server.close().await;
+        let took = from.elapsed();
+        assert_eq!(done.load(Ordering::SeqCst), within);
+        if within {
+            assert!(took >= takes && took < STOP_HANDLER_WAIT, "{took:?}");
+        } else {
+            assert!(
+                took >= STOP_HANDLER_WAIT && took < STOP_HANDLER_WAIT + ms(2000),
+                "{took:?}"
+            );
+        }
+        caller.await.unwrap();
+    }
 }
 
 #[tokio::test]
@@ -666,7 +703,7 @@ async fn a_go_within_the_margin_after_the_wait_runs_the_call() {
 // ---- the stop
 
 #[tokio::test]
-async fn a_close_ends_a_running_call_as_no_answer_and_does_not_wait_for_it() {
+async fn a_close_ends_a_running_call_as_no_answer() {
     let (tell, mut told) = mpsc::unbounded_channel();
     let world = serve(move |_, stop: Stop| {
         let tell = tell.clone();
