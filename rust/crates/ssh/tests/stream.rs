@@ -1142,3 +1142,63 @@ fn a_port_whose_runtime_ended_closes() {
         assert!(closed.is_ok(), "it waits for ever, {ran}");
     }
 }
+
+/// Says that it was dropped.
+struct Dropped(std::sync::mpsc::Sender<()>);
+
+impl Drop for Dropped {
+    fn drop(&mut self) {
+        self.0.send(()).ok();
+    }
+}
+
+// A client that comes while the runtime ends: its task is dropped at the spawn, and gives its place back there. The
+// stream is made only once the runtime drops its tasks, so this does not hang on luck. A port that keeps its lock over
+// the spawn blocks its thread for ever, so all of it is on a thread that nobody waits for.
+#[test]
+fn a_client_at_the_end_of_the_runtime_does_not_block_the_port() {
+    let limit = Duration::from_secs(20);
+    let (done, is_done) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (calls, called) = std::sync::mpsc::channel();
+        let (dropped, ending) = std::sync::mpsc::channel();
+        let ending = std::sync::Mutex::new(ending);
+        let connect = move || {
+            calls.send(()).unwrap();
+            ending.lock().unwrap().recv_timeout(limit).expect("the runtime ends");
+            let near = tokio::io::duplex(1).0;
+            Ok(Box::new(Pod {
+                near,
+                far: Arc::default(),
+            }) as _)
+        };
+        // One thread for the port, and one that ends the tasks meanwhile.
+        let first = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let listener = first.block_on(Listener::open(Arc::new(connect))).expect("a port");
+        let sentinel = Dropped(dropped);
+        first.spawn(async move {
+            let _sentinel = sentinel;
+            std::future::pending::<()>().await;
+        });
+        let hold = listener.hold();
+        let _socket = std::net::TcpStream::connect((HOST, listener.port())).unwrap();
+        called.recv_timeout(limit).expect("a client");
+        first.shutdown_background();
+        drop(hold);
+        let second = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        second.block_on(listener.close());
+        done.send(()).unwrap();
+    });
+    let closed = is_done.recv_timeout(2 * limit);
+    assert!(
+        closed.is_ok(),
+        "the port does not close after a client at the end of its runtime: {closed:?}"
+    );
+}
