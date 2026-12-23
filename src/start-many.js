@@ -25,7 +25,6 @@ import {
   chooseTargets, chosenNames, namesByKind, openWebPage, start, trustCas, withoutVariables,
 } from './start.js';
 import { makeTerminal } from './terminal.js';
-import { checkToken, newToken, tokenState } from './token.js';
 import { vaultAccess } from './vault-access.js';
 
 // Several projects in one ksproxy start, and the network listener that serves them. Each project runs the start of
@@ -319,7 +318,7 @@ export async function startMany(plan, env, host) {
       say: complain,
       stopped: () => stopping,
       onLine: testRouter.onLine,
-      onAddress: (web) => host.screen?.connect({ web }),
+      onAddress: (web) => host.screen?.connect({ web: web ?? 'ended' }),
     });
   }
   let stoppingTold = false;
@@ -445,14 +444,6 @@ export async function startMany(plan, env, host) {
       for (const wrapper of wrappers) wrapper[name].fail(err);
     }]);
 
-    // With the screen of --interactive the text of a token made in this start is kept, in memory only, for the page of its
-    // key c, until it lets nobody in any more.
-    let made = null;
-    const makeToken = () => {
-      const token = newToken(env, now());
-      if (host.screen !== undefined) made = token;
-      return token;
-    };
     // The lines of the listener in this terminal, made once the projects that opened are known.
     let said = null;
     const sayOf = () => terminalLines({
@@ -463,20 +454,9 @@ export async function startMany(plan, env, host) {
       projects: opened,
       show,
       complain,
-      make: makeToken,
-      how: host.screen === undefined ? undefined : 'press c, then n,',
+      // With the screen of --interactive no typed line is read.
+      how: host.screen === undefined ? undefined : 'start again with --new-token',
     });
-    // What the page of the key c needs of the listener.
-    const connectable = (bound) => ({
-      servers: said.serversOf(bound),
-      token: () => {
-        const at = now();
-        if (made !== null && checkToken(env, made, at) !== 'ok') made = null;
-        return { text: made, ...tokenState(env, at) };
-      },
-      renew: () => { makeToken(); },
-    });
-
     // The listener, its lines, the daily warning and the typed lines; null when it could not start, its line on stderr
     // said why, and the listener is closed again when it had started.
     const openListener = async () => {
@@ -501,7 +481,6 @@ export async function startMany(plan, env, host) {
         // The token is read, and a new one made, only once this listener runs: a start whose listener is refused never
         // touches the token of the one that runs.
         if (!said.token(bound, plan.newToken)) return await fail(said.NO_TERMINAL);
-        host.screen?.connect({ listener: connectable(bound) });
         warnTimer = said.watchExpiry(limits.warnMs);
         // Under --interactive the screen owns the input: no line of it may reach this reader, so there is none.
         if (proc.stdin.isTTY && options.interactive !== true) {

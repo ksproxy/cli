@@ -11910,7 +11910,7 @@ Each caller calls it at most once per run, before any target opens, and a `start
 
 ### The page of --view: openWebPage
 
-`openWebPage` opens the page of `--view` for `start` and for `startMany`; its `onAddress` gets the address, and null once the page ended by itself, for the page of the key `c` of `--interactive`; its `onLine` gets each line that the page writes after its address, the tests of the rule test, for the router of `makeTestRouter` of `src/rule-tester.js`: the one of `start` when it opens its own page, else the one of `startMany`, which each session gets as `host.webPage.register`. When the page hears of the project (`{"project": NAME}`), `start` registers its tester under the project's name (`default` for null, `PROJECT_DEFAULT`): `answerTest` with its env and `targetOf`, the record of the slot of that kind and name while the slot is open, its state else, null for a target it does not have; the `finally` of `start` takes it away (`unregisterTester`). It is written with `WEB_ENDED` (`WARN the web page has ended`), `webFailed` (`WARN the web page could not start: REASON`) and `webLine` (`Web page: ADDRESS   (only on this machine, ends with this start)`). The page itself, `openPage` of `src/web/process.js`, is loaded here, on the first call, so a start without `--view` never loads it; `host.openPage` stands in for it in tests. `start` calls it after `trustCas` and the cleaning, before `chooseTargets`, and waits for it at most as long as the page needs (5 s) or until a stop is asked: a stop aborts the wait (the `signal` of `openPage`, so the timer is cleared and the page killed) and `start` then ends at once, as a stop at the picker does (`nothing selected`, 1), with its picker never asked. `openWebPage` never throws and never leaves a rejection: a module that does not load, an `openPage` that throws or rejects, each is the WARN with `WEB_NO_MODULE`, `the page module did not load`, or `WEB_NO_START`, `the page did not start`, and `start` goes on; `startMany` calls it between its checks and `chooseAll`, and gives each session the page as `host.webPage`, so that a session never opens its own, with `{"stopping": true}` told once whichever session is first. After the choice, and only when something is chosen, `start` sends `{"project": NAME}` (null for the default project) before its first target opens, and at its first stop, not at an end on its own (`ended`), `{"stopping": true}`. Once the targets of a project are open (their typed values remembered, the keys of the reviewers looked up), and before `sources.clear()` and the `held.clear()` of the run, `start` sends `{"secrets": {"project": NAME, "items": [{name, source, since}]}}` from `origins` of its `secretSources`, with the user-name variables (`kind.secrets(target).users` of every target) left out: only names that a variable, a command, the store or a question gave, never a value, a file or a user name; the saved passwords of ssh logins, tunnels and port forwards are looked up through the same sources and so are in it. A start of its own (not one that `startMany` runs) then sends `{"remembered": [...]}`, the names and dates of `vault.namesIfOpen()`, or `{"remembered": null}` while the store is locked: the page never causes a question. After each reconnect, of a target or of a port of the owner, `start` reads `origins` of the fresh sources of that reconnect before `fresh.clear()` and sends the line again, with every name told so far, a new origin of a name replacing the old one. Without `--view` none of this is computed. Nothing waits for an answer. One `finally`, of `start` and of `startMany` (so every early end, an error and a stop), closes the page: `close` is `SIGKILL`, never waited for, and a page that is not the one of this `start` is left to its owner.
+`openWebPage` opens the page of `--view` for `start` and for `startMany`; its `onAddress` gets the address, and null once the page ended by itself, which the page of the key `c` of `--interactive` shows as `ended`; its `onLine` gets each line that the page writes after its address, the tests of the rule test, for the router of `makeTestRouter` of `src/rule-tester.js`: the one of `start` when it opens its own page, else the one of `startMany`, which each session gets as `host.webPage.register`. When the page hears of the project (`{"project": NAME}`), `start` registers its tester under the project's name (`default` for null, `PROJECT_DEFAULT`): `answerTest` with its env and `targetOf`, the record of the slot of that kind and name while the slot is open, its state else, null for a target it does not have; the `finally` of `start` takes it away (`unregisterTester`). It is written with `WEB_ENDED` (`WARN the web page has ended`), `webFailed` (`WARN the web page could not start: REASON`) and `webLine` (`Web page: ADDRESS   (only on this machine, ends with this start)`). The page itself, `openPage` of `src/web/process.js`, is loaded here, on the first call, so a start without `--view` never loads it; `host.openPage` stands in for it in tests. `start` calls it after `trustCas` and the cleaning, before `chooseTargets`, and waits for it at most as long as the page needs (5 s) or until a stop is asked: a stop aborts the wait (the `signal` of `openPage`, so the timer is cleared and the page killed) and `start` then ends at once, as a stop at the picker does (`nothing selected`, 1), with its picker never asked. `openWebPage` never throws and never leaves a rejection: a module that does not load, an `openPage` that throws or rejects, each is the WARN with `WEB_NO_MODULE`, `the page module did not load`, or `WEB_NO_START`, `the page did not start`, and `start` goes on; `startMany` calls it between its checks and `chooseAll`, and gives each session the page as `host.webPage`, so that a session never opens its own, with `{"stopping": true}` told once whichever session is first. After the choice, and only when something is chosen, `start` sends `{"project": NAME}` (null for the default project) before its first target opens, and at its first stop, not at an end on its own (`ended`), `{"stopping": true}`. Once the targets of a project are open (their typed values remembered, the keys of the reviewers looked up), and before `sources.clear()` and the `held.clear()` of the run, `start` sends `{"secrets": {"project": NAME, "items": [{name, source, since}]}}` from `origins` of its `secretSources`, with the user-name variables (`kind.secrets(target).users` of every target) left out: only names that a variable, a command, the store or a question gave, never a value, a file or a user name; the saved passwords of ssh logins, tunnels and port forwards are looked up through the same sources and so are in it. A start of its own (not one that `startMany` runs) then sends `{"remembered": [...]}`, the names and dates of `vault.namesIfOpen()`, or `{"remembered": null}` while the store is locked: the page never causes a question. After each reconnect, of a target or of a port of the owner, `start` reads `origins` of the fresh sources of that reconnect before `fresh.clear()` and sends the line again, with every name told so far, a new origin of a name replacing the old one. Without `--view` none of this is computed. Nothing waits for an answer. One `finally`, of `start` and of `startMany` (so every early end, an error and a stop), closes the page: `close` is `SIGKILL`, never waited for, and a page that is not the one of this `start` is left to its owner.
 
 ```mermaid
 flowchart TD
@@ -12892,8 +12892,7 @@ flowchart TD
     L4 --> L6{"token of terminalLines, read only now that this listener runs: false,<br/>as a new token is needed and stdout is no terminal?"}
     L6 -->|"yes"| X3["fail: close this listener, LISTEN a new token is shown only on a terminal on the real stderr, null"]
     L6 -->|"no"| L9["watchExpiry every warnMs, a day unless host.limits names it"]
-    L9 --> L14["with host.screen: connect of the listener, its servers, token and renew, for the page of the key c"]
-    L14 --> L10{"the real stdin is a terminal?"}
+    L9 --> L10{"the real stdin is a terminal?"}
     L10 -->|"yes"| L11["read its lines with readline, terminal false, so Ctrl-C stays a signal, for typed of terminalLines,<br/>and lend the input to the shared terminal, see the lender below"]
     L10 -->|"no"| L12["OK: the listener"]
     L11 --> L12
@@ -12920,18 +12919,6 @@ flowchart TD
     D1 --> D4["again: read, a new readline on the real stdin, terminal false, with the same handler of a typed line"]
     D4 -->|"it threw"| D5["no reader: nothing reads the typed lines until the again of the next question tries once more.<br/>Nothing is thrown, so the question keeps its answer"]
     D4 -->|"no throw"| D6
-```
-
-With `host.screen` the listener is told to the screen as `{ servers, token, renew }` (`connectable`): `serversOf` of `terminalLines` gives the name and URL of each project in `opened`, `renew` is `makeToken` and prints nothing, and `token` gives the text of a token that this start made, or null:
-
-```mermaid
-flowchart TD
-    C1["token of connectable"] --> C2{"made holds the text of a token?"}
-    C2 -->|"no"| C5["text null, with the state and record of tokenState: the page shows the dates"]
-    C2 -->|"yes"| C3{"checkToken of it at now is ok?"}
-    C3 -->|"no: replaced elsewhere, revoked or expired"| C4["made is forgotten"]
-    C4 --> C5
-    C3 -->|"yes"| C6["its text: the page shows the whole claude mcp add line"]
 ```
 
 ### LineStream and wrapProcess
@@ -13234,7 +13221,7 @@ flowchart TD
 
 `paintOf` finds the status that `start` wrote in colour in a line (its place in the line without codes, its length and its code), so that the screen can write it in colour again after it has cut the row to its own width. `say` is a line of a program that is not ksproxy, the ssh of a connection: a row of the log while the screen shows, else a line of the normal screen.
 
-The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `connect` (a part of what the page of the key `c` shows: `web`, `local` or `listener`), `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `v` opens a box, and in a box `v` or `esc` closes it. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. `c` shows the page to connect, see below. The helpers are private: `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
+The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `connect` (a part of what the page of the key `c` shows: `web` or `local`), `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `v` opens a box, and in a box `v` or `esc` closes it. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. `c` shows the page to connect, see below. The helpers are private: `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
 
 ```mermaid
 flowchart TD
@@ -13258,20 +13245,18 @@ flowchart TD
     K11 --> K12
 ```
 
-The page to connect holds the address of the web page and a token, so it is no part of the state, of a row or of a box: `openConnect` makes its lines with `connectLines` of `src/start-screen/connect.js` when `c` is pressed, and `page` of the term writes them on the normal screen. `pageOf` adds the keys of the page, `closeConnect` goes back, and `inConnect` takes the keys while it shows. A question of `start` (`askBottom`) closes the page first.
+The page to connect holds the address of the web page, so it is no part of the state, of a row or of a box: `openConnect` makes its lines with `connectLines` of `src/start-screen/connect.js` when `c` is pressed, and `page` of the term writes them on the normal screen, with the key of the page after them. It shows no token.
 
 ```mermaid
 flowchart TD
-    P1["c"] --> P2["openConnect: connectLines of web, local and listener, then the keys of the page"]
-    P2 --> P3{"inConnect: which key?"}
+    P1["c"] --> P2["openConnect: connectLines of web and local, then enter  back to the screen"]
+    P2 --> P3{"inMode, the page: which key?"}
     P3 -->|"enter, esc or c"| P4["closeConnect: the screen again"]
-    P3 -->|"n, with a listener"| P5["ask: make a new token? the one before stops at once. y/n"]
-    P3 -->|"any other"| P3
-    P5 --> P6{"y?"}
-    P6 -->|"no"| P7["nothing changed, the page stays"]
-    P6 -->|"yes"| P8["renew of the listener"]
-    P8 -->|"it threw"| P9["cannot make a new token: MESSAGE, cleaned, the page stays"]
-    P8 -->|"no throw"| P2
+    P3 -->|"any other, also a paste"| P3
+    Q1["askBottom: a question of start while the page shows"] --> Q2["closeConnect first"]
+    Q2 --> Q3{"did the way back end the screen?"}
+    Q3 -->|"yes"| Q4["cancelled: no question can be shown"]
+    Q3 -->|"no"| Q5["the question on the bottom line"]
 ```
 
 A terminal sends each step of the wheel or the trackpad as `up` or `down`, and a swipe goes on after the fingers have left. So `f` and `end` also end a scroll up in the log:
@@ -13372,7 +13357,7 @@ flowchart TD
 
 ## src/start-screen/term.js
 
-The full screen on one terminal. `makeTerm` gives `open`, `draw`, `page`, `back`, `close`, `state` and `size`. `open` takes the handlers `onKey`, `onResize`, `onSignal` and `onEnd`, enters the alternate screen with the cursor hidden and bracketed paste on, and sets raw mode; `draw` paints at most every `DRAW_PACE_MS` (100) and writes only the rows that changed; `page` leaves the alternate screen and writes plain lines on the normal one, uncut, so that the terminal wraps them and a long line is copied whole; raw mode stays, the keys still come, and nothing is painted until `back`; `close` puts back everything it changed, each step on its own, on every way out. `fitRow` cuts one row to the width, lets only the reset, reverse, status and key colour codes through, and cleans every other sign with `sanitizeForTerminal`, so that no text can move the cursor. A resize paints again, `SIGCONT` writes the modes again, `SIGINT` goes to `onSignal`, `SIGTERM` and `SIGHUP` end the screen. The helper `sizeOr` takes the size of the output or a default.
+The full screen on one terminal. `makeTerm` gives `open`, `draw`, `page`, `back`, `close`, `state` and `size`. `open` takes the handlers `onKey`, `onResize`, `onSignal` and `onEnd`, enters the alternate screen with the cursor hidden and bracketed paste on, and sets raw mode; `draw` paints at most every `DRAW_PACE_MS` (100) and writes only the rows that changed; `page` leaves the alternate screen and writes plain lines on the normal one, uncut, so that the terminal wraps them and a long line is copied whole; raw mode stays, the keys still come, and nothing is painted until `back`. Bracketed paste stays on there, so that a paste on the page is not read as typed keys; `close` puts back everything it changed, each step on its own, on every way out, and turns bracketed paste off when the page shows. `fitRow` cuts one row to the width, lets only the reset, reverse, status and key colour codes through, and cleans every other sign with `sanitizeForTerminal`, so that no text can move the cursor. A resize paints again, `SIGCONT` writes the modes again (those of the full screen, or bracketed paste alone while the page shows), `SIGINT` goes to `onSignal`, `SIGTERM` and `SIGHUP` end the screen. The helper `sizeOr` takes the size of the output or a default.
 
 ```mermaid
 flowchart TD
@@ -13421,20 +13406,14 @@ flowchart TD
 
 ## src/start-screen/connect.js
 
-The lines of the page to connect, which the key `c` of the screen shows. `connectLines` takes the address of the web page or null, the command for an agent on this machine, and the listener of `--listen` or null, and gives the lines; `addCommand` is the line for an agent on another machine, `claude mcp add` with the URL of a project and the token, which `src/start-many.js` prints too when a token is made. The helpers are private: `listenerLines`, `tokenText` (what is said of a token whose text is not known here: its dates, `expired DAY`, `revoked`, `none` or `the token file cannot be read`), `labelled`, which puts a label of `LABEL_WIDTH` (16) places before the first of some lines, and `dayOf`.
+The lines of the page to connect, which the key `c` of the screen shows. `connectLines` takes the address of the web page, `ended` once that page has ended by itself or null without `--view`, and the command for an agent on this machine. It gives three lines, and none holds a token: another machine is served by `ksproxy expose` in a second terminal. `addCommand` is the line for an agent on another machine, `claude mcp add` with the URL of a project and the token, which `src/listener-lines.js` prints when a token is made. The private `labelled` puts a label of `LABEL_WIDTH` (16) places before a text.
 
 ```mermaid
 flowchart TD
-    C1["connectLines of web, local and listener"] --> C2["Web page: the address, or none (start with --view)"]
+    C1["connectLines of web and local"] --> C2["Web page: the address or ended, or none (start with --view)"]
     C2 --> C3["This machine: the command of connectCommand"]
-    C3 --> C4{"a listener?"}
-    C4 -->|"no"| C5["Other machines: none (start with --listen)"]
-    C4 -->|"yes"| C6{"listenerLines: the text of the token is known, since this start made it?"}
-    C6 -->|"yes"| C7["Other machines: addCommand of each project, whole"]
-    C6 -->|"no"| C8["Other machines: the URL of each project, with its name when there are several"]
-    C8 --> C9["Token: tokenText of its state and record, never the token"]
+    C3 --> C4["Other machines: ksproxy expose --all --listen HOST:PORT, in a second terminal"]
 ```
-
 
 ## src/text.js
 

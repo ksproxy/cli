@@ -1775,7 +1775,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         stopped: () => stopping,
         stop: stopRequested,
         onLine: testRouter.onLine,
-        onAddress: (web) => host.screen?.connect({ web }),
+        onAddress: (web) => host.screen?.connect({ web: web ?? 'ended' }),
       });
       // A stop during the wait ends the run as a stop at the picker does, with no question asked.
       if (stopping) {
