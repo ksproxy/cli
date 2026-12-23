@@ -970,6 +970,66 @@ async fn a_terminal_that_ends_on_its_own_closes_the_screen_and_tells_start() {
 }
 
 #[tokio::test]
+async fn no_key_of_a_piece_follows_the_one_that_quits() {
+    let mut w = fixture();
+    w.ready();
+    w.core().input(b"qyt");
+    assert!(!w.core().showing());
+    // The t after the quit hid no table.
+    assert!(!lock(&w.core().ui).state.hide_table);
+}
+
+#[tokio::test]
+async fn signals_that_were_missed_are_taken_as_a_resize() {
+    let mut w = fixture();
+    w.screen.open().expect("open");
+    // More than the channel holds, before the screen reads one.
+    for _ in 0..200 {
+        w.signals.send(Signal::Continue).ok();
+    }
+    let (output, clock) = (w.output.clone(), w.clock.clone());
+    drawn(&clock, || output.screen_rows()[0].contains("ksproxy")).await;
+    w.pad.send(b"qy");
+    drawn(&clock, || !output.model().alternate).await;
+    assert!(!w.core().showing());
+}
+
+#[test]
+fn the_rows_tell_the_screen_of_each_row() {
+    let told = Arc::new(Mutex::new(None));
+    let into = told.clone();
+    let real = Arc::new(Real::default());
+    let pad = Pad::new();
+    let screen = Screen::assemble(
+        Parts {
+            output: Arc::new(Grid::new(10, 5)),
+            console: pad,
+            send: Box::new(|_| {}),
+            listen: Box::new(|| broadcast::channel::<Signal>(1).1),
+            clock: Box::new(|| Duration::ZERO),
+            kinds: Arc::new(ksp_kinds::all()),
+            env: Env::default(),
+            label: "default".into(),
+            several: false,
+            serves: "--all".into(),
+        },
+        |observe| {
+            *lock(&into) = Some(observe);
+            (Box::new(Arc::new(Rowing::default())), real.clone())
+        },
+    );
+    let observe = lock(&told).take().expect("observe");
+    observe(RowInfo {
+        id: None,
+        entry: Some(object(up("web1", "ssh", "1 allowed"))),
+        said: None,
+        project: None,
+        stream: Which::Stdout,
+    });
+    assert_eq!(lock(&screen.core.ui).state.targets.len(), 1);
+}
+
+#[tokio::test]
 async fn a_terminal_that_cannot_be_opened_is_an_error() {
     let w = fixture();
     w.pad.raw().fail = Some("no terminal".into());

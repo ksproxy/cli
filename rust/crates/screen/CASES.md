@@ -227,3 +227,11 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | secretVarOf: s is offered for a secret of the store, never for a variable of env | tests::s_is_offered_for_a_secret_of_the_store_and_never_for_a_variable_or_a_file |
 | notSetName reads every text of a missing secret or variable, and no other text | of `ksp-base` (`refs::not_set_name`) |
 | the web page: a missing secret of each new text, and a variable of env has nothing to set in the store | of the part web |
+
+## Lines that no test runs
+
+| Lines | Why |
+| --- | --- |
+| `lib.rs`: `Screen::new`, `rows`, `register`, `RowsSide for Rows` | they call `Rows`, `Input` and `ProcessSignals` of `ksp-start`, which are `todo!()` on this branch; to be tested when rust-start is merged |
+| `lib.rs`, `state.rs`, `view.rs`: a `return`, `continue` or empty arm for a place in a list that is gone, or for a key or mode that cannot be there | the lists only grow, and the arms are what `match` asks for |
+| `lib.rs`, `drive`: the channel of the signals closed | `ProcessSignals` lives as long as the screen |

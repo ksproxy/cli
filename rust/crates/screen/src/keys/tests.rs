@@ -267,3 +267,15 @@ fn debug_hides_what_was_typed() {
     );
     assert!(!shown.contains('z') && !shown.contains("hunter2"), "{shown}");
 }
+
+#[test]
+fn debug_names_every_key() {
+    let keys = [
+        Up, Down, Left, Right, Home, End, PageUp, PageDown, Delete, Enter, Esc, Tab, Backspace, Space, CtrlC,
+    ];
+    let shown = format!("{keys:?}");
+    assert_eq!(
+        shown,
+        "[Up, Down, Left, Right, Home, End, PageUp, PageDown, Delete, Enter, Esc, Tab, Backspace, Space, CtrlC]"
+    );
+}
