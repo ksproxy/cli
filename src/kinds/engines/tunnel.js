@@ -269,6 +269,8 @@ export function openStream(args, env = process.env) {
         return;
       }
       afterExit = () => callback(err);
+      // A child that ended by itself while its output was paused closes only when that output is read.
+      child.stdout.resume();
       if (outputEnded) {
         // The end of its input lets a child that is ending go at once, before the time is up.
         child.stdin.destroy();
@@ -291,7 +293,8 @@ export function openStream(args, env = process.env) {
   child.stdin.on('error', release);
   child.stdin.on('drain', release);
   child.stdout.on('data', (chunk) => {
-    if (!stream.push(chunk)) child.stdout.pause();
+    // What the child left is read to its end once the stream is destroyed: a paused output never closes the child.
+    if (!stream.push(chunk) && !stream.destroyed) child.stdout.pause();
   });
   child.stdout.on('end', () => {
     outputEnded = true;
