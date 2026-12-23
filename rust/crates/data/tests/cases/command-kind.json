@@ -1,0 +1,54 @@
+{
+ "definition": {
+  "name": "command_exec",
+  "description": "Run one command of a command target the user opened. The user fixed the program and its first arguments; give the words that follow, separated by spaces. Each command is checked against the target's allowlist and logged; shell syntax is not accepted.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target",
+    "command"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "Target name from list_targets"
+    },
+    "command": {
+     "type": "string",
+     "description": "The words after the fixed program and arguments, separated by spaces"
+    },
+    "timeout_seconds": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 600,
+     "default": 60
+    }
+   }
+  }
+ },
+ "toolBullet": "- `command_exec { target, command, timeout_seconds? }` - run one allowlisted command of a command target.",
+ "sample": [
+  {
+   "name": "disk-report",
+   "program": "/usr/local/bin/report",
+   "args": [
+    "--format",
+    "text"
+   ],
+   "env": {
+    "REPORT_TOKEN": {
+     "fromEnv": "REPORT_TOKEN"
+    }
+   },
+   "description": "disk usage report",
+   "allow": [
+    "usage *",
+    "summary"
+   ]
+  }
+ ],
+ "backMessage": "the call service is back",
+ "cutHint": "a narrower command or option",
+ "down": "the call service is not answering"
+}

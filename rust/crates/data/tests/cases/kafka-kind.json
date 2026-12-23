@@ -1,0 +1,50 @@
+{
+ "definition": {
+  "name": "kafka_exec",
+  "description": "Run one Kafka command-line client command on a kafka target the user opened. The first word picks the client (topics, groups, configs, acls, log-dirs or broker-api-versions, or another that a rule names); the user fixed the server and the client configuration; give the words that follow, separated by spaces. Each command is checked against the target's allowlist and logged; shell syntax is not accepted.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target",
+    "command"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "Target name from list_targets"
+    },
+    "command": {
+     "type": "string",
+     "description": "The first word (topics, groups, configs, acls, log-dirs or broker-api-versions, or another that a rule names) and the words after it, separated by spaces"
+    },
+    "timeout_seconds": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 600,
+     "default": 60
+    }
+   }
+  }
+ },
+ "toolBullet": "- `kafka_exec { target, command, timeout_seconds? }` - run one allowlisted Kafka client command on a kafka target.",
+ "sample": [
+  {
+   "name": "kafka-prod",
+   "bootstrap": "kafka.internal:9093",
+   "clientConfig": "~/secrets/kafka-client.properties",
+   "binDir": "/opt/kafka/bin",
+   "writes": false,
+   "description": "production cluster, read only",
+   "allow": [
+    "topics --list",
+    "topics --describe --topic *",
+    "groups --list",
+    "groups --describe --group *"
+   ]
+  }
+ ],
+ "backMessage": "the call service is back",
+ "cutHint": "a narrower command or option",
+ "down": "the call service is not answering"
+}

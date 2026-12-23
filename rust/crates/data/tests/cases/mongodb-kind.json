@@ -1,0 +1,56 @@
+{
+ "definition": {
+  "name": "mongodb_command",
+  "description": "Run one command on a mongodb target the user opened. The user fixed the server, the credential and the database; give one JSON document in MongoDB's command format, the command name first, for example {\"find\": \"orders\", \"filter\": {\"status\": \"open\"}}. Each command is checked against the target's allowlist and logged; results are bounded.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target",
+    "command"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "Target name from list_targets"
+    },
+    "command": {
+     "type": "object",
+     "description": "One command document, the command name as its first key, for example {\"count\": \"orders\", \"query\": {\"status\": \"open\"}}"
+    },
+    "timeout_seconds": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 600,
+     "default": 60
+    }
+   }
+  }
+ },
+ "toolBullet": "- `mongodb_command { target, command, timeout_seconds? }` - run one allowlisted command document on a mongodb target.",
+ "sample": [
+  {
+   "name": "orders-db",
+   "uriEnv": "ORDERS_MONGO_URI",
+   "database": "shop",
+   "description": "orders, read only",
+   "joins": false,
+   "allow": [
+    "find orders",
+    "count *",
+    "aggregate orders",
+    "listCollections"
+   ]
+  }
+ ],
+ "backMessage": "the call service is back",
+ "cutHint": "a filter, a projection and a limit; page with _id greater than the last one",
+ "down": "the call service is not answering",
+ "args": [
+  "--nodb",
+  "--quiet",
+  "--norc",
+  "--eval",
+  "try {\n  const target = connect(process.env.MGO_URI).getSiblingDB(process.env.MGO_DB);\n  const read = { readPreference: process.env.MGO_READ === '1' ? target.getMongo().getReadPref() : 'primary' };\n  const reply = target.runCommand(EJSON.parse(process.env.MGO_DOC), read);\n  const cursor = reply.cursor;\n  if (cursor && String(cursor.id) !== '0') {\n    let closed = false;\n    try {\n      const kill = target.runCommand({ killCursors: cursor.ns.slice(cursor.ns.indexOf('.') + 1), cursors: [cursor.id] }, read);\n      closed = Array.isArray(kill.cursorsKilled) && kill.cursorsKilled.length > 0;\n    } catch {}\n    cursor.id = 0;\n    process.stderr.write('more results exist: only the first batch is shown' + (closed ? ' and the cursor was closed\\n' : '; the cursor ends on the server by itself\\n'));\n  }\n  void process.stdout.write(EJSON.stringify(reply, null, 2) + '\\n');\n} catch (err) {\n  process.stderr.write('error: ' + String(err.codeName || err.name || 'Error') + ': ' + String(err.message) + '\\n');\n  quit(1);\n}"
+ ]
+}
