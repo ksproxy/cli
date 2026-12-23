@@ -100,7 +100,7 @@ Only the latest 0.x release is supported. Fixes are released as a new 0.x versio
 > [!WARNING]
 > **TLS is your choice for every kind and is never required.** With plain `http` (an `http`, `elasticsearch`, `rabbitmq` or `mcp` target, or a reviewer), a `postgres` or `mysql` target on `prefer` (the default: TLS when the server offers it, no certificate check), or `redis` with `tls` false (the default), anyone on the way can read any credential, request and answer, and change the connection. Turn TLS on: `https`, `"tls": "verify"`, or `"tls": true`.
 
-- **What warns.** `ksproxy start`, `doctor` and `check` warn about plain `http` to another host. Nothing warns for a reviewer, a SQL target on `prefer` or a `redis` target without `tls`: only the `target_opening` entry of a SQL target in the audit log (`ksproxy log`) says `TLS prefer`; the terminal of `start` does not.
+- **Where it shows.** Only the `target_opening` entry of a SQL target in the audit log (`ksproxy log`) says `TLS prefer`; the terminal of `start` does not.
 
 > [!WARNING]
 > **An extra CA widens what ksproxy trusts:** every TLS connection of the process (and `postgres` and `mysql` targets with `"tls": "verify"` and no `caFile`) trusts a file of `extraCaFiles` or `--extra-ca-file`. A proxy whose root CA you name can read and change that traffic. Name only a CA you trust and keep the file writable by you only.
@@ -262,7 +262,7 @@ A stream that did not end on its own (the time limit, a broken reply, a program 
 - **The server's stderr never reaches the agent or the audit log.** It can hold a token; its cleaned last lines show only in the `start` terminal.
 - **Nothing is dropped for being the start of a secret,** since a drop would tell whether an agent's guess is right. The tool list comes only from the live session, and a `TARGET__TOOL` name widens nothing.
 - **No request of the browser login follows a redirect;** its address may be plain http, and then tokens travel without TLS.
-- **A remote server** is reached over https or http (your choice; `start` and `check` warn about plain http to another host) with a token, basic login or browser login, without redirects. It sees what the agent sends and decides what it answers.
+- **A remote server** is reached over https or http (your choice) with a token, basic login or browser login, without redirects. It sees what the agent sends and decides what it answers.
 - **The server is started by `ksproxy start`,** which holds the other credentials, so a server that runs as you can reach the files and memory of that process, as any process of yours can (see [What is not in scope](#what-is-not-in-scope)).
 
 > [!WARNING]
@@ -350,7 +350,7 @@ A secret in a schema is hidden also when the server wrote it as a number, or as 
 
 - **The tool list comes only from the live session.** `ksproxy mcp` and the listener list the tools of `mcp-tools.json` only when its pid and start time are those of the live `session.json`, each project only its own. With `--all-projects` the list holds the tools of every running project, each from its own live session. A call of `TARGET__TOOL` becomes a call of `mcp_call` for a tool `start` exported, which `start` decides again by its rules, so the direct names widen nothing.
 
-- **No request of the login follows a redirect,** and a login is kept for one project, one target and one `url`: a remembered login is never sent to another server. TLS stays your choice; a login address may be plain http, and on a host that is not this machine the login says in one line which of its addresses use plain http and that tokens travel without TLS (the line does not name the host).
+- **No request of the login follows a redirect,** and a login is kept for one project, one target and one `url`: a remembered login is never sent to another server. TLS stays your choice; a login address may be plain http, and then tokens travel without TLS.
 
 </details>
 
@@ -388,7 +388,7 @@ The login is refused when the authorization server's metadata does not list `S25
 - **ksproxy runs only exactly listed bare names** found on a clean `PATH`, checks every path, and refuses a best-effort list of options that run code or reach outside the paths (`find -exec`, `tar -P`, and others). No program is refused for being listed.
 
 > [!WARNING]
-> A listed program that can run other code, reach the network, read other processes, use your saved logins or unpack archives (an interpreter, `ps`, `gh`, `aws`, `security`, `tar`) can act with your whole account. `ksproxy start` and `check` warn when you list one.
+> A listed program that can run other code, reach the network, read other processes, use your saved logins or unpack archives (an interpreter, `ps`, `gh`, `aws`, `security`, `tar`) can act with your whole account.
 
 > [!WARNING]
 > ksproxy does not stop an argument that is not a path (a program can create or read a file named by a search word in `cwd`), what a program opens by itself, a file the agent wrote and another program then reads as instructions, archive members (an unpacked archive can hold links that point anywhere, so a program that follows links can read any file of yours), or a secret in the output.
@@ -617,7 +617,7 @@ The token file (mode 0600, folder mode 0700) keeps the dates it was made, expire
 **Who:** anyone whose service target, or a port for yourself, reaches its service through a Kubernetes cluster, with an entry of the list `kubernetes` of the section `portforwards` (see [docs/TUNNELS.md](docs/PORTFORWARDS.md#in-short)). The entry goes through a kubernetes target of the file (`"target": "NAME"`) or a cluster of its own (`"kubeconfig"`, and an optional `tunnel`).
 
 > [!WARNING]
-> **A moved service can give the password to a pod of the agent.** The traffic goes to the pod the service names. An agent that may change the service can point it at a pod of its own, and that pod gets what the client sends, the password too. Check the certificate of the service (`"tls": "verify"` for postgres, `tls` for redis, an `https` URL for http, elasticsearch and rabbitmq; a mysql target never silences the warning), or give the cluster only read rules.
+> **A moved service can give the password to a pod of the agent.** The traffic goes to the pod the service names. An agent that may change the service can point it at a pod of its own, and that pod gets what the client sends, the password too. Check the certificate of the service (`"tls": "verify"` for postgres, `tls` for redis, an `https` URL for http, elasticsearch and rabbitmq; a mysql target never checks it), or give the cluster only read rules.
 
 > [!WARNING]
 > **Read rules bind only an agent without a shell.** An agent with a shell can send any call to the API server through the kubectl proxy of its own cluster target, so with such an agent only the certificate check keeps the password from a moved service.
@@ -627,27 +627,20 @@ The token file (mode 0600, folder mode 0700) keeps the dates it was made, expire
 
 **What changes:**
 
-- **Who can read the traffic.** It passes the API server and the kubelet, so a target that does not check the certificate gets the `NO_CERTIFICATE` warning, as a target behind a server does. TLS stays your choice. With an ssh route, every server on it can read and change the traffic ([docs/TUNNELS.md](docs/TUNNELS.md#who-can-read-the-traffic)).
+- **Who can read the traffic.** It passes the API server and the kubelet, so it can read and change the traffic of a target that does not check the certificate, as a server on a route can. TLS stays your choice. With an ssh route, every server on it can read and change the traffic ([docs/TUNNELS.md](docs/TUNNELS.md#who-can-read-the-traffic)).
 - **The second proxy is narrow:** a socket file in a private folder, `KUBERC` off, `POST`, `PUT`, `PATCH` and `DELETE` refused, and `port-forward` stays refused for the agent. The agent never reaches it.
 - **The cluster login can do more than the route needs.** The second proxy limits paths, not the login. The rights of the kubeconfig stay the boundary: give it the role in [docs/kinds/kubernetes.md](docs/kinds/kubernetes.md#the-role-that-the-forwards-need) and nothing wider than you accept.
 - **An open stream outlives the token.** It keeps working after the login token ends; new streams then fail.
 - **The agent learns nothing of the route from ksproxy.** The rows never show the host, jumps, identity file, options or `to`; failed routes give fixed texts. Only `session.json` and the `target_opening` entry hold the host, port, user and database, and what ssh itself writes can name the host.
 
-- A cluster of its own gets no moved-service warning; its login is the boundary. Kubeconfigs are compared by path, so another file name for the same API server is not found.
+- A cluster of its own has no rules; its login is the boundary. Kubeconfigs are compared by path, so another file name for the same API server is not found.
 
 **Do:** check the service certificate; give the cluster only read rules and the role the forwards need; give no `localPort` to a service without its own login.
 
 <details>
 <summary>A cluster that only you use</summary>
 
-- **A cluster that only you use.** A cluster of its own, and a kubernetes target that is not picked, open for the port forwards only. They give the agent no proxy, `proxyPort`, kubeconfig, tool, line in AGENT.md, entry in `list_targets` or record it can read. Their kubeconfig, and the identity file and known hosts files of their tunnel, are kept from the local targets of this project and of every other project, also when the other inventory file is not valid. Their ports count as used for every other project. A cluster of its own has no rules, so it gets no warning about a moved service; its login is the boundary. A kubernetes target that is not picked is still reached through a picked target on the same kubeconfig file: then the next warning comes.
-
-</details>
-
-<details>
-<summary>The start warning</summary>
-
-- **When `ksproxy start` warns.** For a target through a cluster that does not check the service certificate, and for a port for yourself through a cluster, when a picked kubernetes target on that cluster's kubeconfig file (the cluster itself or another target on the same file) lets an agent do more than read (a verb that is not one of `get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events` and `cluster-info`, any `regex(...)` rule, or `"allow": "any"`) or has a reviewer: `the rules of k8s-dev let an agent move the service of portforward NAME to a pod of its own, which then gets the password`. `ksproxy check` of such a target gives the same warning, for every kubernetes target of the file. Files are compared by path: a kubeconfig of another name for the same API server is not found.
+- **A cluster that only you use.** A cluster of its own, and a kubernetes target that is not picked, open for the port forwards only. They give the agent no proxy, `proxyPort`, kubeconfig, tool, line in AGENT.md, entry in `list_targets` or record it can read. Their kubeconfig, and the identity file and known hosts files of their tunnel, are kept from the local targets of this project and of every other project, also when the other inventory file is not valid. Their ports count as used for every other project. A cluster of its own has no rules; its login is the boundary. A kubernetes target that is not picked is still reached through a picked target on the same kubeconfig file.
 
 </details>
 
@@ -668,9 +661,7 @@ Its `--accept-paths` let through only, for a service entry, a GET of the service
 <details>
 <summary>More detail</summary>
 
-- **A cluster that only you use** (a cluster of its own, and a kubernetes target that is not picked) opens for the port forwards only and gives the agent no proxy, tool, entry in `list_targets` or record it can read. It has no rules, so it gets no warning about a moved service; its login is the boundary. A kubernetes target that is not picked is still reached through a picked target on the same kubeconfig file. Their kubeconfig, and the identity and known hosts files of their tunnel, are kept from the local targets of every project. Details in the fold of this section.
-
-- **`ksproxy start` warns** for a target through a cluster that does not check the service certificate, and for a port for yourself through a cluster, when a picked kubernetes target on that cluster's kubeconfig lets an agent do more than read (any verb outside `get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events` and `cluster-info`, any `regex(...)` rule, or `"allow": "any"`) or has a reviewer. Files are compared by path: a kubeconfig of another name for the same API server is not found. `ksproxy check` gives the same warning for every kubernetes target of the file. The exact text is below.
+- **A cluster that only you use** (a cluster of its own, and a kubernetes target that is not picked) opens for the port forwards only and gives the agent no proxy, tool, entry in `list_targets` or record it can read. It has no rules; its login is the boundary. A kubernetes target that is not picked is still reached through a picked target on the same kubeconfig file. Their kubeconfig, and the identity and known hosts files of their tunnel, are kept from the local targets of every project. Details in the fold of this section.
 
 </details>
 
@@ -798,7 +789,7 @@ The program file of a release is Node.js's own program with ksproxy inside ([doc
 > [!WARNING]
 > Not checked: the key files of ssh (`ssh` refuses a key that others can read), kubeconfig files, sqlite database files and the programs that `command` and local `mcp` targets run. Keep those where only you can write.
 
-**The warning:** when you can change the inventory, `start` and `doctor` say one `WARN` line. A file under `~/.config/ksproxy` always gets it. To get rid of it, make the inventory need sudo.
+**A file you can change:** an agent that runs as you could change the rules before your next start. A file under `~/.config/ksproxy` is one. To stop that, make the inventory need sudo.
 
 ### Make the inventory need sudo
 
@@ -845,9 +836,9 @@ Inside your home the folders above the file are yours, so the only way is a conf
 
 **When it fails.** `ksproxy start` (one project, a list, `--all-projects`, `--view`), `doctor`, `portforward`, `secrets` and `reconnect` stop before they run a secret command, ask the keychain, open a tunnel or listen. The message names each file or folder that fails, why (owned by another user, writable by its group, writable by others) and the command that fixes it, for example `chmod g-w /home/alice/.config/ksproxy` (with `sudo` when someone else owns it).
 
-**Files the inventory names.** The extra CA files (`extraCaFiles`) and the known hosts files named by the options of ssh targets, tunnels and port forwards are held to the same rule when `start`, `doctor` and `portforward` use them: a CA that others can change could make every TLS target trust a key of theirs. A file that is not there yet is held to the rule through the nearest folder above it that is there (with no sticky exemption, since anyone can make a new name in `/tmp`). The message names the file or folder and says nothing of a `WARN`. A known hosts value that holds `%` or is not an absolute path (after `~`) is not checked.
+**Files the inventory names.** The extra CA files (`extraCaFiles`) and the known hosts files named by the options of ssh targets, tunnels and port forwards are held to the same rule when `start`, `doctor` and `portforward` use them: a CA that others can change could make every TLS target trust a key of theirs. A file that is not there yet is held to the rule through the nearest folder above it that is there (with no sticky exemption, since anyone can make a new name in `/tmp`). The message names the file or folder. A known hosts value that holds `%` or is not an absolute path (after `~`) is not checked.
 
-**The warning.** When the user who runs ksproxy can change the inventory, `start` and `doctor` say one `WARN` line, once per command: an agent that runs as you could change the rules before your next start. You can change it when you own the file, or a folder above it (you can then rename or replace the file). So a file under `~/.config/ksproxy` always gets the line, since `~/.config` is yours; as root the line is always said. It is not an error. `portforward`, `secrets` and `reconnect` do not say it. To get rid of it, make the inventory need sudo.
+**A file you can change.** When the user who runs ksproxy can change the inventory, an agent that runs as you could change the rules before your next start. You can change it when you own the file, or a folder above it (you can then rename or replace the file). So a file under `~/.config/ksproxy` is one, since `~/.config` is yours. It is not an error. To stop that, make the inventory need sudo.
 
 - **Modes.** You read the file, so it needs a read bit for you. `644` lets every user of the machine read it, and so see your target names, hosts and rules (never a secret: the inventory names variables, it holds no values). `640` with a group keeps others out. On Linux make a group that only you are in: `sudo groupadd ksproxy`, `sudo usermod -aG ksproxy alice` (it counts after you log in again), `sudo chgrp ksproxy /etc/ksproxy /etc/ksproxy/inventory.json`, `sudo chmod 750 /etc/ksproxy` and `sudo chmod 640 /etc/ksproxy/inventory.json`. On macOS the group `staff` holds every local user, so `640` with `staff` equals `644` for them; `admin` holds only administrators.
 
@@ -891,7 +882,7 @@ Inside your home the folders above the file are yours, so the only way is a conf
 **Rules and programs:**
 
 - A rule is only as safe as the program it allows: `find`, `awk`, `vim`, `less` and `sudo` can run other commands.
-- The options refused for listed programs, and the list of programs that can act as you, are a best effort. A listed program can do more than its arguments say, and one that can act as you gives the agent your whole account.
+- The options refused for listed programs are a best effort. A listed program can do more than its arguments say, and one that can act as you gives the agent your whole account.
 - Command output is returned as-is. Replacing local paths and proxy addresses in it is not redaction; removing ports and paths is cosmetic, since an agent with a local shell can find them anyway.
 - The remote user's permissions and Kubernetes RBAC remain the boundary. Workloads the identity may create or change, such as a Pod that mounts a Secret or a service-account token, are not inspected.
 - `"allow": "any"` on an ssh target sends the command as written.
@@ -941,7 +932,7 @@ Inside your home the folders above the file are yours, so the only way is a conf
 **Secrets and hiding:**
 
 - On `postgres` and `mysql`, the user name from `credentials.user` (old: `userEnv`) is not hidden in the output of a call, so that a name such as `shop` does not hide `shop_orders`.
-- Hiding covers each credential ksproxy holds and the encoded forms a kind sends or shows. It does not cover other encodings or output the agent can shape to test a guess, so `start` warns about a secret shorter than 8 characters.
+- Hiding covers each credential ksproxy holds and the encoded forms a kind sends or shows. It does not cover other encodings or output the agent can shape to test a guess. A short secret is the easiest to guess.
 - **Never put a key in `headers` or in a plain `env` of a `command` target:** it is shown as written. Use `credentials.headers` (old: `secretHeaders`) for headers. A read-only header is a help, not the lock; the account behind the credential is the boundary.
 
 > [!WARNING]
@@ -1013,9 +1004,9 @@ Four things are still open in the output of a service target. A stream that the 
 
 - **The agent is not told the route of a `tunnel`, but two things can reach it in an answer:** the error text of `psql` or a MySQL client (it can name `127.0.0.1` and the loopback port; `mongodb` hides that address in its output, but a call that sends guesses of it can still find the port from which guess comes back hidden), and the service itself when a rule allows the question (`select inet_client_addr()` in PostgreSQL, `USER()` in MySQL, `whatsmyuri` in MongoDB), which gives the address of the last server on the route. Allow such calls only when the agent may know it.
 
-- Hiding covers the exact value of each credential that ksproxy holds and the encoded forms a kind sends or shows, such as the base64 credential of basic auth or an escaped password. It does not cover other encodings of a value, or output that the agent can shape to test a guess, which is why `ksproxy start` warns about a secret shorter than 8 characters. The exact list is in the details below.
+- Hiding covers the exact value of each credential that ksproxy holds and the encoded forms a kind sends or shows, such as the base64 credential of basic auth or an escaped password. It does not cover other encodings of a value, or output that the agent can shape to test a guess; a short secret is the easiest to guess. The exact list is in the details below.
 
-- **Headers and plain values.** A value of `credentials.headers` (old: `secretHeaders`; `http` and remote `mcp`) is a credential and is hidden like one. A value in `headers`, and a plain text in `env` of a `command` target, is not: it is shown as written, so a key must not go there. A plain value that looks like a secret is refused, and a weak match is a warning. The headers go only to the address of the server itself, never to an address of a login, to the browser or to a redirect. The names of the headers, never the values, are written to `session.json` and the log. Names that make a server or a program use another method, path, host, file or program than the rule allowed are refused. A read-only header such as `X-Gitlab-Mcp-Server-Read-Only` is a help, not the lock: the lock is the `allow` list, and the real boundary is the account behind the credential.
+- **Headers and plain values.** A value of `credentials.headers` (old: `secretHeaders`; `http` and remote `mcp`) is a credential and is hidden like one. A value in `headers`, and a plain text in `env` of a `command` target, is not: it is shown as written, so a key must not go there. A plain value that looks like a secret is refused. The headers go only to the address of the server itself, never to an address of a login, to the browser or to a redirect. The names of the headers, never the values, are written to `session.json` and the log. Names that make a server or a program use another method, path, host, file or program than the rule allowed are refused. A read-only header such as `X-Gitlab-Mcp-Server-Read-Only` is a help, not the lock: the lock is the `allow` list, and the real boundary is the account behind the credential.
 
 **Hiding has limits.** Not covered, so shown: JSON inside a JSON string (escaped twice); other JSON writers (letters outside ASCII written as `\u` escapes, upper-case escapes, a quote as `\u0022`); a secret inside base64 or another binary form of a value (a MongoDB binary field, a PostgreSQL bytea); HTML entities; a body that is not UTF-8; and the record form of PostgreSQL. A token or header value with a space inside it is not hidden when a server or a proxy squeezes or splits the spaces inside it before it shows it back. Four things are still open in the output of a service target: a stream stopped by the read limit from which hiding takes more than 27 KiB (27648 bytes) is cut after a newline counted from an end that moves with the secret's length; the Redis reader refuses a reply by its raw size at the read limit; the mcp kind refuses a message over 16 MiB by its raw size (both can tell something of a secret's length); and when a target hides a user name that the agent knows beside the password, the output can show whether the password starts with the last characters of the user name (or ends with its first ones), so do not build a password from its user name. The whole connection string counts as a secret; for a string of more than 128 characters the cut end of an unfinished call is 8 KiB instead of 1 KiB (8 KiB for each begun 1024 characters of a longer one). A credential that is only spaces is sent as an empty value, and every run of at least that many spaces in an answer is shown as `[hidden]`. The full text is below.
 

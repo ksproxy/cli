@@ -241,8 +241,8 @@ if (group.tunnelled.length > 0) {
 const doctorText = await checks.step('doctor: the scenario ran to its end', () => doctorScenario({
   checks, env: ownerEnv, count: opened.length, httpsTargets: group.httpsTargets, tunnelled: group.tunnelled,
 }));
-// The inventory of the runner is its own, so start says the one WARN line; a config folder that others can write is refused.
-checks.check('the terminal of start has the one WARN line that the owner can change the inventory', session.output().split('you can change the inventory').length === 2, session.output());
+// The inventory of the runner is its own, so start says nothing of it; a config folder that others can write is refused.
+checks.check('the terminal of start says nothing of an inventory that the owner can change', !session.output().includes('you can change the inventory'), session.output());
 const permissionsText = await checks.step('inventory permissions: the scenario ran to its end', () => permissionsScenario({ checks, env: ownerEnv }));
 // Targets without caFile, in a project of their own, through doctor and start; then the logs of the SQL servers.
 const tlsText = sqlTls ? await checks.step('sql tls: the scenario ran to its end', () => sqlTlsScenario({ checks, env: ownerEnv })) : [];

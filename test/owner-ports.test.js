@@ -5,8 +5,7 @@ import { PassThrough } from 'node:stream';
 import { portHeld } from '../src/kinds/kubernetes/cluster.js';
 import { validateInventory } from '../src/inventory.js';
 import {
-  OWNER_FAILED_MS, OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, ownerWarning, portAnswers, portBusy,
-  sharedWarning,
+  OWNER_FAILED_MS, OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, portAnswers, portBusy,
 } from '../src/owner-ports.js';
 import { chooseTargets, chosenNames, routesOf } from '../src/start.js';
 import { MAX_LISTENER_CONNECTIONS } from '../src/kinds/engines/tunnel.js';
@@ -83,20 +82,6 @@ async function secondLoopback() {
 }
 // An echo stream: what is written is read back.
 const echo = () => new PassThrough();
-
-test('ownerForwards gives the entries with localPort, with their route, never the others', () => {
-  const owners = ownerForwards(inventory);
-  assert.deepEqual(owners.map((f) => [f.name, f.localPort, f.description]), [
-    ['admin-ui', 15433, 'the admin page'], ['jump-ui', 15434, ''],
-  ]);
-  assert.equal(owners[0].route.host, 'bastion1');
-  assert.equal(owners[0].route.expect, 'db1.example.com:5433');
-  assert.equal(owners[0].route.forward, 'admin-ui');
-  assert.deepEqual(owners[1].route.jumps, ['ssh ops@192.0.2.10']);
-  assert.ok(Object.isFrozen(owners[0]));
-  assert.equal(ownerWarning(3000), 'port 3000 is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.');
-  assert.equal(sharedWarning('grafana-ui'), 'while grafana-ui has a localPort, these rules bind no agent with a shell');
-});
 
 test('the selection: --all takes the ports of the owner, the flags none, startMany names them, the picker has a group of them', async () => {
   const all = await chooseTargets(inventory, { all: true }, {}, null);
@@ -395,23 +380,21 @@ const result = (text, end) => [{ line: `fwd admin-ui ${text}` }, { end }];
 // Each line as text: its message or, for UP, the description and the count, which the table shows in its last columns.
 const texts = (lines) => lines.map((l) => [l.kind, l.target, l.event, l.message, l.description, l.count].filter((part) => part !== undefined).join(' '));
 
-test('ownerPorts: openAll says OPENING, UP and the warning of an open port; at most 2 connections with jumps, 16 without', async () => {
+test('ownerPorts: openAll says OPENING and UP, with no word on the open port; at most 2 connections with jumps, 16 without', async () => {
   const owners = ownerForwards(inventory);
   const p = ports(owners);
   await p.made.openAll(() => false);
   assert.deepEqual(texts(p.lines), [
     'fwd admin-ui target_opening the admin page',
     'fwd admin-ui target_up the admin page 127.0.0.1:15433',
-    `fwd admin-ui target_warn ${ownerWarning(15433)}`,
     'fwd jump-ui target_opening',
     'fwd jump-ui target_up 127.0.0.1:15434',
-    `fwd jump-ui target_warn ${ownerWarning(15434)}`,
   ]);
   // The UP entry has the fields of the one of a target: its count is the last column of the table.
   assert.deepEqual(p.lines[1], {
     event: 'target_up', kind: 'fwd', target: 'admin-ui', description: 'the admin page', count: '127.0.0.1:15433',
   });
-  assert.deepEqual(p.lines[4], {
+  assert.deepEqual(p.lines[3], {
     event: 'target_up', kind: 'fwd', target: 'jump-ui', count: '127.0.0.1:15434',
   });
   assert.equal(OWNER_LABEL, 'fwd');
@@ -678,7 +661,7 @@ test('ownerPorts: each change of the state of a port is told to changed, as its 
   };
   raced.lines.length = 0;
   await raced.made.check();
-  assert.deepEqual(texts(raced.lines).map((t) => t.split(' ')[2]), ['target_reconnect', 'target_up', 'target_warn']);
+  assert.deepEqual(texts(raced.lines).map((t) => t.split(' ')[2]), ['target_reconnect', 'target_up']);
   assert.deepEqual(raced.made.list(), [{ name: 'admin-ui', description: 'the admin page', state: 'up' }]);
   await p.made.closeAll();
   await raced.made.closeAll();
@@ -751,7 +734,6 @@ test('ownerPorts: a reconnect closes the port, opens its route again and the por
   assert.deepEqual(texts(p.lines), [
     'fwd admin-ui target_reconnect the owner asked to connect this port again',
     'fwd admin-ui target_up the admin page 127.0.0.1:15433',
-    `fwd admin-ui target_warn ${ownerWarning(15433)}`,
   ]);
   assert.equal(p.listen.closed, 1);
   assert.deepEqual(p.masters.calls.find((c) => c[0] === 'openAgain'), ['openAgain', 'bastion1', 'admin-ui', false]);

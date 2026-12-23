@@ -10,8 +10,6 @@ import { PORT_KIND, readAuditEntries } from '../src/audit.js';
 import { validateInventory } from '../src/inventory.js';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { connectors } from '../src/kinds/mcp/index.js';
-import { sharedWarning } from '../src/owner-ports.js';
-import { NO_CERTIFICATE_WHY } from '../src/start.js';
 import { vaultAccess } from '../src/vault-access.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
@@ -280,7 +278,6 @@ const CASES = [
     shows: [
       'programs grep, env may run with any arguments inside docs',
       'holds .env: list them in "protect" to also refuse commands given the whole folder',
-      'programs that can act as you: env; the agent can use them with your whole account',
     ],
     opening: ['here'],
   },
@@ -316,10 +313,6 @@ const CASES = [
       review: { reviewer: 'keyless', policy: 'read only requests' },
     }],
     shows: [
-      'baseUrl: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it',
-      NO_CERTIFICATE_WHY,
-      'NC_PASSWORD holds a secret shorter than 8 characters: hiding it in output can give it away',
-      'NC_HEADER holds a secret with a part shorter than 8 characters: hiding it in output can give it away',
       'reviewer checker, accepts sure',
       'review is off: NC_MISSING_KEY is not set',
     ],
@@ -354,7 +347,6 @@ const CASES = [
     targets: () => [{
       name: 'es', url: `http://${HOST}:${PORT}/${DB}`, userEnv: 'NC_USER', passwordEnv: 'NC_PASSWORD', ...HTTP_RULES, tunnel: route(),
     }],
-    shows: ['url: plain http: any credential', NO_CERTIFICATE_WHY],
     opening: ['es'],
   },
   {
@@ -369,7 +361,6 @@ const CASES = [
       block: ['GET /api/y', 'regex(.*\\+key:a.*)', SLOW_HTTP, 'regex(get /x)', 'GET /api/a;b', 'regex(GET /api/vhosts/%2f)'],
       tunnel: route(),
     }],
-    shows: ['url: plain http: any credential', NO_CERTIFICATE_WHY],
     opening: ['mq'],
   },
   {
@@ -387,7 +378,6 @@ const CASES = [
       block: ['SET ...', 'regex((a+)+)', 'regex(set .*)'],
       tunnel: route(),
     }],
-    shows: [NO_CERTIFICATE_WHY],
     opening: ['cache'],
   },
   {
@@ -413,7 +403,6 @@ const CASES = [
     }, {
       name: 'pgw', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', tls: 'require', readOnly: false, allow: ['select ...', 'delete from x'],
     }],
-    shows: [NO_CERTIFICATE_WHY],
     opening: ['pg', 'pgv', 'pgw'],
   },
   {
@@ -424,7 +413,6 @@ const CASES = [
     }, {
       name: 'myw', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', tls: 'require', readOnly: false, allow: ['select ...', 'delete from x'],
     }],
-    shows: [NO_CERTIFICATE_WHY],
     opening: ['my', 'myw'],
   },
   {
@@ -448,9 +436,7 @@ const CASES = [
       name: 'pgu', host: HOST, port: PORT, database: DB, userEnv: 'NC_USER', passwordEnv: 'NC_PASSWORD', allow: ['select ...'],
     }],
     shows: [
-      NO_CERTIFICATE_WHY,
       'NC_URI: not used: application_name',
-      'NC_URI holds a secret with a part shorter than 8 characters: hiding it in output can give it away',
     ],
     opening: ['pgs', 'pgu'],
   },
@@ -467,7 +453,7 @@ const CASES = [
     }, {
       name: 'myu', host: HOST, port: PORT, database: DB, userEnv: 'NC_USER', passwordEnv: 'NC_PASSWORD', allow: ['select ...'],
     }],
-    shows: [NO_CERTIFICATE_WHY, 'NC_URI: not used: charset'],
+    shows: ['NC_URI: not used: charset'],
     opening: ['mys', 'myu'],
   },
   {
@@ -477,7 +463,7 @@ const CASES = [
     targets: () => [{
       name: 'caches', uriEnv: 'NC_URI', allow: ['GET *'], tunnel: route(),
     }],
-    shows: [NO_CERTIFICATE_WHY, 'NC_URI: not used: connect_timeout'],
+    shows: ['NC_URI: not used: connect_timeout'],
     opening: ['caches'],
   },
   {
@@ -519,7 +505,6 @@ const CASES = [
         name: 'pgf', portforward: 'pg-way', database: DB, user: USER, passwordEnv: 'NC_PASSWORD', allow: ['select ...'],
       }];
     },
-    shows: [NO_CERTIFICATE_WHY, sharedWarning('pg-way')],
     opening: ['pgf'],
     ports: () => [['pg-way', `made-up port +127\\.0\\.0\\.1:${stand.ownPorts[0]}`], ['web-ui', `127\\.0\\.0\\.1:${stand.ownPorts[1]}`]],
   },
@@ -557,7 +542,6 @@ const CASES = [
         tunnel: route(),
       }];
     },
-    shows: [NO_CERTIFICATE_WHY],
     opening: ['mongo'],
   },
   {
@@ -658,7 +642,6 @@ const CASES = [
     }, {
       name: 'open', url: `http://${HOST}:${PORT}/plain/mcp?${USER}=1`, allow: ['get_issue'],
     }],
-    shows: ['url: plain http: any credential', 'url.query[0]: its name looks like a secret'],
     opening: ['remote', 'tokened', 'open'],
   },
   {
@@ -671,8 +654,6 @@ const CASES = [
       name: 'cloud', url: `http://${HOST}:${PORT}/mcp`, login: 'oauth', scopes: [`${DB}.read`], callbackPort: PORT, allow: ['get_issue'],
     }],
     shows: [
-      'url: plain http: any credential',
-      'the browser login: plain http at its issuer, authorization address, token address, registration address and revocation address: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it',
       LOGIN_LINE,
       'the login was not remembered: the file is not a regular file',
     ],

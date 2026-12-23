@@ -104,7 +104,6 @@ export function forwardLine(f) {
     description: text(f.description, RECORD_MAX),
     port: whole(f.port),
     state: text(f.state),
-    open: f.open === true,
   };
 }
 

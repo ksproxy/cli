@@ -43,11 +43,10 @@ Find out, target by target, whether your inventory still works, without changing
    ksproxy doctor --ssh web1
    ```
 
-A real run in a throw-away config (the `WARN` line is the inventory-permissions warning):
+A real run in a throw-away config:
 
 ```text
 $ ksproxy doctor
-17:08:10  --    inventory   WARN              you can change the inventory, so an agent that runs as you could change the rules before your next start; see Inventory permissions in the README
 17:08:10  --    inventory   OK                loaded /tmp/ksproxy-demo/inventory.json
 17:08:10  --    session     OK                no session is running
 17:08:10  loc   infra       OK                folder checks passed

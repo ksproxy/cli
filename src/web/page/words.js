@@ -117,7 +117,7 @@ export const WORDS = Object.freeze({
   never: 'never',
   // Warnings of a danger, at most 8 words each.
   warnings: Object.freeze({
-    open: 'Open to every local program', plain: 'Not encrypted', token: 'Token needed', notListening: 'not listening',
+    plain: 'Not encrypted', token: 'Token needed', notListening: 'not listening',
   }),
   token: 'Token',
   // The texts of a stream that is not there.

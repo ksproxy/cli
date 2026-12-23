@@ -87,9 +87,6 @@ export function tunnelledKind(key, label, { listener = false, close = true } = {
       note(key, 'tunnelTo', target.name);
       return steer.to(target, secrets);
     },
-    tunnelChecksCertificate(target) {
-      return target.description === 'checked';
-    },
     async doctor(opened, { signal }) {
       note(key, 'doctor', opened.target.name);
       steer.trials.push(opened);
@@ -163,7 +160,7 @@ export function echoed(result) {
 // the call (hold runs HOLD_WORDS), probe sends PING. steer.words replaces the words of the trial.
 export function runsKind(key, label) {
   const {
-    tunnelTo, tunnelChecksCertificate, ...base
+    tunnelTo, ...base
   } = tunnelledKind(key, label);
   return {
     ...base,

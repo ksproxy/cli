@@ -15,7 +15,6 @@ import {
 import {
   FORWARD_KEY, SECTION_KEY, forwardWarnings, forwardsOf,
 } from './portforward.js';
-import { movedWarning } from './kinds/kubernetes/routes.js';
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByKey,
 } from './kinds/index.js';
@@ -595,9 +594,6 @@ function check(args, env, ctx) {
   const warnings = targetWarnings(kindOfArg, target);
   for (const warning of warnings) err(`WARNING: ${kindOfArg.key} "${target.name}": ${warning}`);
   for (const warning of forwardWarnings(inventory)) err(`WARNING: ${warning}`);
-  // A target through a cluster on which an agent may move its service, as start warns at its open.
-  const moved = movedWarning(inventory, tunnelRoute(inventory, kindOfArg.key, target.name));
-  if (moved !== null && kindOfArg.tunnelChecksCertificate?.(target) !== true) err(`WARNING: ${kindOfArg.key} "${target.name}": ${moved}`);
   // The files of every inventory file, as start protects them, and the route of a target with a tunnel.
   const secret = kindOfArg.forCheck === undefined ? null : everySecretFile(inventory, otherInventories(env));
   const prepared = secret === null

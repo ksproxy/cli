@@ -694,11 +694,10 @@ test('a browser login remembered in a locked store: Ctrl-C at the passphrase can
   }
 });
 
-// A value shorter than 8 characters, which start warns about once the target opened with it.
+// A value shorter than 8 characters: start opens the target with it and says nothing.
 const SHORT = 'sv-4kq';
-const SHORT_WARN = `agn a1 WARN ${NAME} holds a secret shorter than 8 characters: hiding it in output can give it away`;
 
-test('a reconnect whose new value is short: the command prints the warning of start on stderr, UP on stdout, and exits 0', LIMIT, async () => {
+test('a reconnect whose new value is short: the command prints UP on stdout alone, and exits 0', LIMIT, async () => {
   const valueFile = path.join(tempDir('ksp-again-'), 'value');
   fs.writeFileSync(valueFile, 'bad-value');
   const w = await world([needing('a1')], { env: { FAKE_SECRET_OUT_FILE: valueFile }, commands: [NAME] });
@@ -713,13 +712,13 @@ test('a reconnect whose new value is short: the command prints the warning of st
   const proc = fakeProcess();
   assert.equal(await main(['reconnect', 'a1'], w.env, { process: proc }), 0);
   assert.equal(proc.stdout.text, 'agn a1 UP\n');
-  assert.equal(proc.stderr.text, `${SHORT_WARN}\n`);
+  assert.equal(proc.stderr.text, '');
   assert.deepEqual(run.order.slice(sent).filter(([what]) => what === 'send').map(([, m]) => m), [
-    { error: SHORT_WARN }, { line: 'agn a1 UP' }, { end: 0 },
+    { line: 'agn a1 UP' }, { end: 0 },
   ]);
-  // The terminal of start is as before: UP, then the warning.
+  // The terminal of start says UP, and no warning.
   const lines = run.proc.stderr.text.slice(offset).split('\n').filter(Boolean).map((line) => line.replace(/^\d\d:\d\d:\d\d +/, '').replace(/ +/g, ' '));
-  assert.deepEqual(lines.slice(-2), ['agn a1 UP the a1 box, 1 rule', SHORT_WARN]);
+  assert.equal(lines.at(-1), 'agn a1 UP the a1 box, 1 rule');
   assert.deepEqual(lengthsOf('a1'), ['bad-value'.length, SHORT.length]);
   // The next reconnect with a value that is not short sends nothing more than its result.
   fs.writeFileSync(valueFile, 'good-value');

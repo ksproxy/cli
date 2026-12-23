@@ -6,7 +6,7 @@ import { jsonBodyForms } from '../shared.js';
 import { browserLogin, readTokens, TOKEN_TEXT } from './browser-login.js';
 import { discover } from './discover.js';
 import { CLIENT_ID_RE } from './oauth-client.js';
-import { askJson, plainLoginHosts } from './oauth-http.js';
+import { askJson } from './oauth-http.js';
 
 // The login object of a browser login: it finds the servers at every open, uses a remembered login, renews it or logs
 // in through the browser, keeps it in the encrypted store, and renews the short token, one renewal at a time, also
@@ -33,19 +33,6 @@ const LOCK_POLL_MS = 100;
 const LOCK_READ_BYTES = 256;
 // A lock is opened without waiting, so that a named pipe at its place never holds the process.
 const LOCK_READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
-
-// The names of the addresses of a login, in the order of the list that plainLoginWarning takes.
-const LOGIN_ADDRESSES = ['issuer', 'authorization address', 'token address', 'registration address', 'revocation address'];
-
-// The one warning of a login whose addresses (issuer, authorization, token, registration, revocation; a missing one
-// is skipped) are on plain http to a host that is not this machine, naming those addresses, never their host; null
-// when there is none.
-export function plainLoginWarning(addresses, localHosts) {
-  const plain = LOGIN_ADDRESSES.filter((_, i) => plainLoginHosts([addresses[i]], localHosts).length > 0);
-  if (plain.length === 0) return null;
-  const named = plain.length === 1 ? plain[0] : `${plain.slice(0, -1).join(', ')} and ${plain.at(-1)}`;
-  return `the browser login: plain http at its ${named}: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it`;
-}
 
 const failed = (result) => ({ ...result, error: `the browser login failed: ${result.error}` });
 
@@ -404,8 +391,7 @@ function makeLogin(target, found, state, {
   return login;
 }
 
-// Opens the login of an oauth target: { login } or { error }. Steps 1 and 2 run first, at every open, and the plain
-// http addresses of the login off this machine are said in a line. A remembered login of this url, issuer and scopes is
+// Opens the login of an oauth target: { login } or { error }. Steps 1 and 2 run first, at every open. A remembered login of this url, issuer and scopes is
 // used, renewed first when its short token is about to end; one whose renewal is refused, one that is about to end
 // without a refresh token, a damaged one, or none (also with ignoreRemembered) needs a login in the browser, which runs
 // only with browser and either showAddress (a reconnect: ksproxy reconnect shows the address) or a terminal that can
@@ -416,7 +402,7 @@ function makeLogin(target, found, state, {
 // client id or token that holds one is used.
 export async function openLogin(target, {
   env, vault, terminal, label, project, browser, openBrowser, showAddress, fetchImpl, signal, say, now = () => new Date(),
-  limits = LOGIN_LIMITS, localHosts, ignoreRemembered = false, serverHeaders = {}, hidden = [],
+  limits = LOGIN_LIMITS, ignoreRemembered = false, serverHeaders = {}, hidden = [],
 }) {
   const found = await discover(target.url, {
     fetchImpl, signal, serverHeaders, hidden,
@@ -425,8 +411,6 @@ export async function openLogin(target, {
   if (found.error !== undefined) return failed(found);
   const { endpoints } = found;
   const addresses = [found.issuer, endpoints.authorization, endpoints.token, endpoints.registration, endpoints.revocation];
-  const plain = plainLoginWarning(addresses, localHosts);
-  if (plain !== null) say(plain);
   const name = loginName(project, target.name);
   const context = {
     vault, name, fetchImpl, signal, say, now, limits, hidden,

@@ -110,7 +110,7 @@ Old fields: `auth` (`bearerEnv`, `basicUserEnv` with `basicPasswordEnv`, `scheme
 - **Never in the files.** `session.json` and the log hold the names of the headers, never the values.
 
 > [!WARNING]
-> `baseUrl` with plain `http` to a host other than `localhost`, `127.0.0.1` or `[::1]` sends the credential, every request and every answer without TLS. `ksproxy start` and `ksproxy check` warn. TLS is your choice and is never required: use `https` when the server has it. Behind a proxy that replaces certificates: [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca).
+> `baseUrl` with plain `http` to a host other than `localhost`, `127.0.0.1` or `[::1]` sends the credential, every request and every answer without TLS. TLS is your choice and is never required: use `https` when the server has it. Behind a proxy that replaces certificates: [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca).
 
 <details>
 <summary>Header values, refused header names, and the characters a secret may hold</summary>
@@ -118,7 +118,7 @@ Old fields: `auth` (`bearerEnv`, `basicUserEnv` with `basicPasswordEnv`, `scheme
 - **`credentials.headers` values** are printable ASCII. They are hidden everywhere: as they are, trimmed, inside JSON, and percent-encoded when they have 8 characters or more.
 - **`headers` values** are 1 to 256 printable ASCII characters, with no space at the ends. `Accept` is allowed and takes the place of ksproxy's own.
 - **Refused names.** A header name that makes a server use another method, path or host than the rule allowed (`X-HTTP-Method-Override`, `X-Original-URL`, `X-Host` and the like), `Authorization` (use `credentials.token`, or `user` with `password`), `Cookie` and the connection and body headers are refused. The full list is in the fold below.
-- **A plain `headers` value that looks like a secret is refused:** `put it in a variable and name it in "secretHeaders"`. Give it under `credentials.headers`. A weak match, such as a long random value, only gets a warning and is not hidden. Give every real secret through `credentials.headers`.
+- **A plain `headers` value that looks like a secret is refused:** `put it in a variable and name it in "secretHeaders"`. Give it under `credentials.headers`. A weak match, such as a long random value, is sent as written and is not hidden. Give every real secret through `credentials.headers`.
 - **Refused names,** in any letter case, in `headers` and `credentials.headers`: the connection and body headers (`Host`, `Content-Length`, `Content-Type`, `Accept-Encoding`, `Range`, `Proxy-*` and the like), `Authorization` (use `credentials.token`, or `user` with `password`), `Cookie`, a header that makes a server use another method, path or host than the rule allowed (`X-HTTP-Method-Override`, `X-Original-URL`, `X-Host` and the like), `Origin`, `Referer`, `Forwarded`, `Via`, `X-Real-IP`, `X-Forwarded-*` and `Sec-*`. A name given twice, in one object or in both, is refused too.
 - **Secrets in a header.** A bearer token, header value or API key must be printable ASCII, a basic-auth user name may not hold `:`, and neither basic value may hold a control character. Otherwise the target is `SKIPPED` with `<SOURCE> holds a character that is not allowed`, such as `env SHOP_TOKEN holds a character that is not allowed`. It never holds the value; an old field names its variable. A secret value is also hidden as a JSON body writes it (a quote, a backslash and the control characters escaped, a slash escaped as PHP does, and the signs less-than, greater-than and ampersand escaped as Go and Rails do).
 
@@ -326,7 +326,7 @@ Any HTTP API. In `ksproxy check`, the word `+body` stands for a JSON body.
 - **Allowed:** `ksproxy check http grafana-via GET /api/search`
 - **Refused:** `ksproxy check http grafana-via GET /api/admin/users`: the block rule matches first. It prints `DENIED: blocked for this target by the rule block[0]: regex(.*admin.*)`.
 - **Refused:** `ksproxy check http grafana-via POST /api/search +body`: no rule allows `POST`.
-- **Safety:** the certificate of the `https` URL is still checked against `grafana.internal.example.com`, and a plain `http` URL is allowed but gets a warning. See [TUNNELS.md](../TUNNELS.md).
+- **Safety:** the certificate of the `https` URL is still checked against `grafana.internal.example.com`, and a plain `http` URL is allowed. See [TUNNELS.md](../TUNNELS.md).
 
 **Another example:** a service that wants its own scheme word and a key in a header, with a body that may be sent.
 

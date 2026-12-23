@@ -43,7 +43,6 @@ Is every value from `secret` and `env` provided, and is the inventory well forme
 
 ```text
 $ ksproxy validate --project shop
---    inventory   WARN      you can change the inventory, so an agent that runs as you could change the rules before your next start; see Inventory permissions in the README
 --    inventory   OK        loaded, 5 targets
 ssh   web1        WARN      passwordEnv is old; write "credentials": { "password": { "from": "secret", "key": "WEB1_PASSWORD" } }
 ssh   bastion1    OK        identityFile: file, not checked (start and doctor read it)

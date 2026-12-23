@@ -72,7 +72,7 @@ ALLOWED by rule: usage *
 | `block` | Optional. Rules that refuse a command whatever `allow` holds. [Block rules](#block-rules) |
 | `allow` | A list of rules. `"allow": "any"` is not supported on this kind. |
 
-- **Plain `env` values are not hidden.** A value that looks like a secret is refused: `env["NAME"]: looks like a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`. Names that make a program run other code are refused (`BASH_ENV`, `PYTHON*`, `GIT_*`, `*_EDITOR`, `*_CONFIG_FILE` and more). Names ending in `_PROXY`, `_HOST` or `_ENDPOINT`, or that point at a certificate or turn its check off, only warn.
+- **Plain `env` values are not hidden.** A value that looks like a secret is refused: `env["NAME"]: looks like a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`. Names that make a program run other code are refused (`BASH_ENV`, `PYTHON*`, `GIT_*`, `*_EDITOR`, `*_CONFIG_FILE` and more). Other names, also ones that end in `_PROXY`, `_HOST` or `_ENDPOINT` or point at a certificate, are passed on as written.
 - **A target is skipped** when the program is not found, is not an executable file, or lies inside ksproxy's own state or configuration folders.
 - **Key names** of `secret` and `env` follow the rule in [SECRETS.md](../SECRETS.md#the-four-sources). The program cannot get `PATH`, `HOME` or `NODE_OPTIONS`, and names that start with `LD_` or `DYLD_` are refused.
 - **The program's name for a variable** may differ from the key of the source.
@@ -81,7 +81,7 @@ ALLOWED by rule: usage *
 <details>
 <summary>Plain values in <code>env</code></summary>
 
-- **Plain values in `env`.** A text is a plain value, such as `"AWS_REGION": "eu-west-1"` or `"TF_VAR_region": "x"`: at most 4,096 bytes, no control character. It is read from the checked target, and `session.json` and the log hold the name only. It is not hidden, so a key does not go there: a value that looks like a secret is refused (give a source object), and a weak match is a warning. Names follow the pattern of `mcp`. Names that make a program run other code, another file or another program are refused, in any letter case: `BASH_ENV`, `PYTHON*`, `GIT_*`, `JAVA_HOME`, `*_EDITOR`, `*_CONFIG_FILE`, `DOCKER_CONFIG`, `TF_CLI_ARGS*` and more (the list is in the change log). An empty text is allowed for `PAGER` and `*_PAGER` (`"AWS_PAGER": ""` switches the pager off). A name that ends in `_PROXY`, `_HOST` or `_ENDPOINT`, or that points at a certificate file or turns its check off, gives a warning.
+- **Plain values in `env`.** A text is a plain value, such as `"AWS_REGION": "eu-west-1"` or `"TF_VAR_region": "x"`: at most 4,096 bytes, no control character. It is read from the checked target, and `session.json` and the log hold the name only. It is not hidden, so a key does not go there: a value that looks like a secret is refused (give a source object). Names follow the pattern of `mcp`. Names that make a program run other code, another file or another program are refused, in any letter case: `BASH_ENV`, `PYTHON*`, `GIT_*`, `JAVA_HOME`, `*_EDITOR`, `*_CONFIG_FILE`, `DOCKER_CONFIG`, `TF_CLI_ARGS*` and more (the list is in the change log). An empty text is allowed for `PAGER` and `*_PAGER` (`"AWS_PAGER": ""` switches the pager off).
 
 </details>
 

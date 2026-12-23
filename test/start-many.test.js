@@ -9,7 +9,6 @@ import vault from './fixtures/kind-brokered.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import { importOf, inBash } from './substitution.js';
 import { KINDS } from '../src/kinds/index.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 import { validateInventory } from '../src/inventory.js';
 import { main, takeProject } from '../src/cli.js';
 import {
@@ -31,7 +30,6 @@ KINDS.push(vault);
 const BIN = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 // The line of a start that opened more than one project.
 // The line of a start that the user can change the inventory of: one for the whole start, on stderr, with no prefix.
-const WARN_LINE = `WARN ${CAN_CHANGE}`;
 const ADD_EVERY = 'Connect your agent (once): ksproxy mcp-template claude --all-projects';
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
@@ -314,7 +312,7 @@ test('three projects with --all: every line carries its project, each session re
   assert.equal(local.text, 'exit code: 0\n--- stdout ---\nops files');
   await waitFor(() => logLine('loc', 'ops/infra', 'ok', ' +\\d+\\.\\ds  cat who\\.txt').test(run.proc.stdout.text), 10000, 'the call line of ops');
   assert.deepEqual(ownLines(run.proc.stdout.text), [ADD_EVERY], 'no listener without --listen');
-  assert.deepEqual(ownLines(run.proc.stderr.text), [WARN_LINE]);
+  assert.deepEqual(ownLines(run.proc.stderr.text), []);
 
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
@@ -369,10 +367,9 @@ test('two projects with names of different lengths: every log line on both strea
   // No log line has the prefix of its project; every other line keeps it.
   for (const line of linesOf(`${stdout.text}${stderr.text}`)) {
     assert.doesNotMatch(line, /^\[(?:shop|ops)\] \d\d:\d\d:\d\d/);
-    assert.ok(LOG_LINE.test(line) || TABLE_LINE.test(line) || /^\[(?:shop|ops)\] /.test(line) || line === ADD_EVERY || line === WARN_LINE, line);
+    assert.ok(LOG_LINE.test(line) || TABLE_LINE.test(line) || /^\[(?:shop|ops)\] /.test(line) || line === ADD_EVERY, line);
   }
-  assert.equal(count(stderr.text, WARN_LINE), 1, 'the WARN line is said once, on stderr');
-  assert.equal(count(stdout.text, WARN_LINE), 0);
+  assert.ok(!stderr.text.includes('can change the inventory'), stderr.text);
   assert.ok(stdout.text.includes('[shop] Session folder: '));
 });
 
@@ -428,7 +425,7 @@ test('--log-format json with two projects: each log line is one JSON object, its
     objects[name] = [];
     for (const line of linesOf(run.proc[name].text)) {
       if (!line.startsWith('{')) {
-        assert.ok(/^\[(?:shop|ops)\] /.test(line) || line === ADD_EVERY || (name === 'stderr' && line === WARN_LINE), line);
+        assert.ok(/^\[(?:shop|ops)\] /.test(line) || line === ADD_EVERY, line);
         continue;
       }
       const entry = JSON.parse(line);
@@ -436,8 +433,7 @@ test('--log-format json with two projects: each log line is one JSON object, its
       objects[name].push(entry);
     }
   }
-  assert.equal(count(run.proc.stderr.text, WARN_LINE), 1, 'the WARN line is said once, on stderr');
-  assert.equal(count(run.proc.stdout.text, WARN_LINE), 0);
+  assert.ok(!run.proc.stderr.text.includes('can change the inventory'), run.proc.stderr.text);
   const brief = (entry) => [entry.project, entry.event ?? 'call', entry.target ?? ''].join(' ').trim();
   assert.deepEqual(objects.stdout.map(brief).sort(), ['ops call web1', 'ops session_start', 'shop session_start']);
   assert.equal(objects.stdout.find((entry) => entry.event === undefined || entry.event === 'call').command, 'cat ops');
@@ -459,8 +455,7 @@ test('--log-format with a pattern and two projects: every log line in the patter
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
   const own = linesOf(`${run.proc.stdout.text}${run.proc.stderr.text}`).filter((line) => !/^\[(?:shop|ops)\] /.test(line) && line !== ADD_EVERY);
-  assert.equal(own.filter((line) => line === WARN_LINE).length, 1, 'the WARN line is said once');
-  own.splice(own.indexOf(WARN_LINE), 1);
+  assert.ok(!own.some((line) => line.includes('can change the inventory')), own.join('\n'));
   // shop/infra is the longest chosen name: 10 wide, then one space, then the status, the last field, not padded.
   assert.ok(own.length >= 13, own.join('\n'));
   for (const line of own) {
@@ -587,9 +582,8 @@ test('each pre-check in order: the first failure is printed, exit 1, and nothing
     assert.equal(await run.done, 1, args.join(' '));
     // Each of these is refused after the check of the inventory: the WARN line comes first, once, then the refusal.
     const said = run.proc.stderr.text;
-    assert.equal(count(said, WARN_LINE), 1, said);
-    assert.ok(said.startsWith(`${WARN_LINE}\n`), said);
-    const rest = said.slice(`${WARN_LINE}\n`.length);
+    assert.ok(!said.includes('can change the inventory'), said);
+    const rest = said;
     if (message instanceof RegExp) assert.match(rest, message);
     else assert.equal(rest, `${message}\n`);
     assert.equal(run.proc.stdout.text, '');
@@ -770,7 +764,7 @@ test('--all-projects opens the default and every project by name, whatever proje
     assert.equal(JSON.parse(fs.readFileSync(sessionFileOf(w, project), 'utf8')).project, project ?? undefined);
   }
   assert.deepEqual(ownLines(run.proc.stdout.text), [ADD_EVERY]);
-  assert.deepEqual(ownLines(run.proc.stderr.text), [WARN_LINE]);
+  assert.deepEqual(ownLines(run.proc.stderr.text), []);
   // The sessions of the projects print no hint of their own.
   assert.equal(run.proc.stdout.text.split('mcp-template').length, 2);
   // It comes after the lines of every project.
@@ -802,8 +796,8 @@ test('--all-projects with one project: its prefix is shown, its name in the log 
   run.proc.emit('SIGTERM');
   assert.equal(await run.done, 0);
   const lines = linesOf(run.proc.stdout.text + run.proc.stderr.text);
-  assert.equal(count(run.proc.stderr.text, WARN_LINE), 1, 'the WARN line is said once, on stderr');
-  for (const line of lines.filter((l) => l !== WARN_LINE)) assert.match(line, /^(?:\[shop\] |\d\d:\d\d:\d\d {2}\S+ +shop(?:\/\S+)? |Connect your agent \(once\): |KIND {2}STATUS |\d+ targets?: |\w+ +(?:OPENING|UP|SKIPPED|WARN|REVIEW) +shop\/\S+)/);
+  assert.ok(!run.proc.stderr.text.includes('can change the inventory'), run.proc.stderr.text);
+  for (const line of lines) assert.match(line, /^(?:\[shop\] |\d\d:\d\d:\d\d {2}\S+ +shop(?:\/\S+)? |Connect your agent \(once\): |KIND {2}STATUS |\d+ targets?: |\w+ +(?:OPENING|UP|SKIPPED|WARN|REVIEW) +shop\/\S+)/);
   assert.ok(lines.some((line) => logLine('--', 'shop', 'READY', ' .*').test(line)) && lines.some((line) => line.startsWith('[shop] Leave this running')));
   // The hint of --all-projects is given also when only one project opened (the others may come back).
   assert.equal(run.proc.stdout.text.split('--all-projects').length, 2);
@@ -832,8 +826,8 @@ test('--all-projects skips a project that runs, with its line, loads nothing of 
   const before = fs.readFileSync(file, 'utf8');
   const run = startRun(['--all-projects', '--all'], w, { process: ttyProcess() });
   await entryLine(run);
-  assert.ok(run.proc.stderr.text.startsWith(`${WARN_LINE}\n${skipped('ops')}\n`), run.proc.stderr.text);
-  assert.equal(count(run.proc.stderr.text, WARN_LINE), 1);
+  assert.ok(run.proc.stderr.text.startsWith(`${skipped('ops')}\n`), run.proc.stderr.text);
+  assert.ok(!run.proc.stderr.text.includes('can change the inventory'), run.proc.stderr.text);
   assert.deepEqual(linesWith(run, 'ops'), [skipped('ops')]);
   assert.deepEqual(ownLines(run.proc.stdout.text), [ADD_EVERY]);
   run.proc.emit('SIGINT');
@@ -880,7 +874,7 @@ test('--all-projects with every project running: a line for each, one that says 
   for (const project of [null, 'shop', 'ops']) runningElsewhere(w, project);
   const run = startRun(['--all-projects', '--all'], w, { process: ttyProcess() });
   assert.equal(await run.done, 1);
-  assert.deepEqual(linesOf(run.proc.stderr.text), [WARN_LINE, skipped('default'), skipped('ops'), skipped('shop'), EVERY_RUNNING]);
+  assert.deepEqual(linesOf(run.proc.stderr.text), [skipped('default'), skipped('ops'), skipped('shop'), EVERY_RUNNING]);
   assert.equal(run.proc.stdout.text, '');
   for (const project of [null, 'shop', 'ops']) assert.equal(fs.existsSync(path.join(stateOf(w, project), 's')), false);
   assert.equal(listenerTotal(run.proc), 0);
@@ -893,20 +887,19 @@ test('--all-projects: a wrong inventory of a project that does not run stops the
   // The text of the same inventory in a list, which names no project.
   const list = startRun(['--project', 'default,ops', '--all'], w);
   assert.equal(await list.done, 1);
-  const [warn, wrong, ...more] = linesOf(list.proc.stderr.text);
-  assert.equal(warn, WARN_LINE);
+  const [wrong, ...more] = linesOf(list.proc.stderr.text);
   assert.match(wrong, /ssh.*host/);
   assert.deepEqual(more, []);
   const run = startRun(['--all-projects', '--all'], w);
   assert.equal(await run.done, 1);
-  assert.deepEqual(linesOf(run.proc.stderr.text), [WARN_LINE, skipped('shop'), `[ops] ${wrong}`]);
+  assert.deepEqual(linesOf(run.proc.stderr.text), [skipped('shop'), `[ops] ${wrong}`]);
   assert.equal(run.proc.stdout.text, '');
   for (const project of [null, 'ops']) assert.equal(fs.existsSync(path.join(stateOf(w, project), 's')), false);
   // The default inventory has its name too, and is the first that is looked at.
   fs.writeFileSync(defaultFile(w), JSON.stringify({ ssh: [{ name: 'web1' }] }));
   const first = startRun(['--all-projects', '--all'], w);
   assert.equal(await first.done, 1);
-  assert.deepEqual(linesOf(first.proc.stderr.text), [WARN_LINE, skipped('shop'), `[default] ${wrong}`]);
+  assert.deepEqual(linesOf(first.proc.stderr.text), [skipped('shop'), `[default] ${wrong}`]);
 });
 
 test('--all-projects needs --all without a terminal, also when one project is left', async () => {
@@ -914,11 +907,11 @@ test('--all-projects needs --all without a terminal, also when one project is le
   const needs = 'several projects need --all when not running in a terminal';
   const both = startRun(['--all-projects'], w);
   assert.equal(await both.done, 1);
-  assert.deepEqual(linesOf(both.proc.stderr.text), [WARN_LINE, needs]);
+  assert.deepEqual(linesOf(both.proc.stderr.text), [needs]);
   for (const project of [null, 'shop']) runningElsewhere(w, project);
   const one = startRun(['--all-projects'], w);
   assert.equal(await one.done, 1);
-  assert.deepEqual(linesOf(one.proc.stderr.text), [WARN_LINE, skipped('default'), skipped('shop'), needs]);
+  assert.deepEqual(linesOf(one.proc.stderr.text), [skipped('default'), skipped('shop'), needs]);
 });
 
 test('--all-projects leaves out a project without any target before anything opens, its extra CA files too, and opens the others', async () => {
@@ -926,7 +919,7 @@ test('--all-projects leaves out a project without any target before anything ope
   writeInventory(w, 'ops', { ssh: [], extraCaFiles: [path.join(w.base, 'gone.pem')] });
   const run = startRun(['--all-projects', '--all'], w);
   await entryLine(run);
-  assert.ok(run.proc.stderr.text.startsWith(`${WARN_LINE}\n${leftOut('ops')}\n`), run.proc.stderr.text);
+  assert.ok(run.proc.stderr.text.startsWith(`${leftOut('ops')}\n`), run.proc.stderr.text);
   assert.deepEqual(linesWith(run, 'ops'), [leftOut('ops')]);
   assert.equal(fs.existsSync(stateOf(w, 'ops')), false, 'nothing is made for ops');
   run.proc.emit('SIGINT');
@@ -981,15 +974,14 @@ test('--all-projects with nothing to open anywhere: a line for each project, one
   };
   // No inventory has a target.
   for (const who of ['shop', 'ops']) writeInventory(w, who, {});
-  assert.deepEqual(await none(), [WARN_LINE, leftOut('ops'), leftOut('shop'), NOTHING]);
+  assert.deepEqual(await none(), [leftOut('ops'), leftOut('shop'), NOTHING]);
   assert.equal(fs.existsSync(path.join(w.root, 'p')), false, 'nothing was made');
 
   // No target of any project opens.
   for (const who of ['shop', 'ops']) writeInventory(w, who, { ssh: [{ name: 'web1', host: 'web1.ops.example', allow: ['uptime'] }] });
   const lines = await none();
   assert.equal(lines.at(-1), NOTHING);
-  assert.equal(lines[0], WARN_LINE);
-  assert.equal(count(lines.join('\n'), WARN_LINE), 1);
+  assert.ok(!lines.join('\n').includes('can change the inventory'));
   for (const who of ['shop', 'ops']) {
     assert.equal(lines.filter((line) => line === leftOut(who)).length, 1);
     assertNothingLeft(w, who);
@@ -1063,7 +1055,7 @@ test('--all-projects: the picker once per project, one with nothing picked is le
     '[default] Which ssh targets?', '[ops] Which kinds of proxy?', '[ops] Which ssh targets?', '[shop] Which kinds of proxy?',
     '[shop] Which local targets?',
   ]);
-  assert.ok(run.proc.stderr.text.startsWith(`${WARN_LINE}\n${leftOut('default')}\n${leftOut('ops')}\n`), run.proc.stderr.text);
+  assert.ok(run.proc.stderr.text.startsWith(`${leftOut('default')}\n${leftOut('ops')}\n`), run.proc.stderr.text);
   assert.deepEqual(JSON.parse(fs.readFileSync(sessionFileOf(w, 'shop'), 'utf8')).targets.map((t) => t.name), ['infra']);
   assert.equal(fs.existsSync(stateOf(w, 'ops')), false);
   run.proc.emit('SIGINT');
@@ -1073,18 +1065,18 @@ test('--all-projects: the picker once per project, one with nothing picked is le
 
   const none = startRun(['--all-projects'], w, picking([[], [], []]));
   assert.equal(await none.done, 1);
-  assert.deepEqual(linesOf(none.proc.stderr.text), [WARN_LINE, leftOut('default'), leftOut('ops'), leftOut('shop'), NOTHING]);
+  assert.deepEqual(linesOf(none.proc.stderr.text), [leftOut('default'), leftOut('ops'), leftOut('shop'), NOTHING]);
 
   // q, Esc, Ctrl-C, a signal or the end of the input cancel the picker: no other project is asked about.
   const cancelled = picking([[0], null]);
   const stopped = startRun(['--all-projects'], w, cancelled);
   assert.equal(await stopped.done, 1);
-  assert.deepEqual(linesOf(stopped.proc.stderr.text), [WARN_LINE, '[ops] nothing selected']);
+  assert.deepEqual(linesOf(stopped.proc.stderr.text), ['[ops] nothing selected']);
   assert.deepEqual(cancelled.asked, ['[default] Which ssh targets?', '[ops] Which kinds of proxy?']);
   // In a list nothing picked stops the start too, as before.
   const list = startRun(['--project', 'shop,ops'], w, picking([[0], [0], []]));
   assert.equal(await list.done, 1);
-  assert.deepEqual(linesOf(list.proc.stderr.text), [WARN_LINE, '[ops] nothing selected']);
+  assert.deepEqual(linesOf(list.proc.stderr.text), ['[ops] nothing selected']);
   assert.equal(fs.existsSync(path.join(w.root, 's')), false, 'nothing opened');
 });
 
@@ -1197,7 +1189,7 @@ test('the real program with --all-projects: one project runs elsewhere, one cann
   child.stderr.on('data', (chunk) => { out.stderr += chunk; });
   const exited = new Promise((resolve) => { child.on('close', (code) => resolve(code)); });
   await waitFor(() => out.stdout.includes(`${ADD_EVERY}\n`) && out.stderr.includes(`${leftOut('ops')}\n`), 20000, 'the line of the one entry');
-  assert.ok(out.stderr.startsWith(`${WARN_LINE}\n${skipped('shop')}\n`), out.stderr);
+  assert.ok(out.stderr.startsWith(`${skipped('shop')}\n`), out.stderr);
   const answer = await callTool('ssh_exec', { server: 'web1', command: 'cat jira' }, withProject(w.env, 'jira'));
   assert.equal(answer.text, 'exit code: 0\n--- stdout ---\nran web1 cat jira');
   child.kill('SIGINT');

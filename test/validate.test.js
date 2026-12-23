@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 import { oldFieldWarnings, sampleInventory, validateInventory } from '../src/inventory.js';
 import { cleanupAll, fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
@@ -53,7 +52,7 @@ async function run(w, args = [], host = {}) {
 }
 
 // The lines as KIND NAME STATUS TEXT with one space, without the WARN of the permissions of the folder.
-const lines = (text) => text.split('\n').filter((line) => line !== '' && !line.includes(CAN_CHANGE))
+const lines = (text) => text.split('\n').filter((line) => line !== '')
   .map((line) => line.replace(/ {2,}/g, ' '));
 
 const secret = (key) => ({ from: 'secret', key });

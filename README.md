@@ -197,7 +197,7 @@ The inventory decides what ksproxy runs, so ksproxy checks who can change it bef
 
 - **The rule:** the file and every folder above it belong to you or to root, and others do not write them (a group may, only if it is your own private group; a root folder with the sticky bit, such as `/tmp`, may stand above). The extra CA files and known hosts files that the inventory names are held to the same rule.
 - **A bad file** refuses the command, and the message names the file and the fix.
-- **When you can change the file yourself,** as in `~/.config/ksproxy`, `start` and `doctor` say one `WARN` line: an agent that runs as you could change the rules before your next start.
+- **When you can change the file yourself,** as in `~/.config/ksproxy`, an agent that runs as you could change the rules before your next start.
 - **To need sudo for a change,** keep the inventory in a folder that root owns and set `KSPROXY_CONFIG_DIR`. The commands for Linux and macOS: [SECURITY.md](SECURITY.md#inventory-permissions).
 
 > [!WARNING]

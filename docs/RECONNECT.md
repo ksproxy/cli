@@ -164,7 +164,7 @@ The running `start` opens its control socket, `s/ctl-sock` (mode 0600), once the
 8. **Sends the result line,** such as `ssh web1 UP`, then the end: exit code 0 when the target is open, else 1.
 
 > [!IMPORTANT]
-> `OPENING` shows the description and never the connection. A warning about a short secret names the variable or the file, never the value. When a step fails inside `start`, the error itself is not shown.
+> `OPENING` shows the description and never the connection. When a step fails inside `start`, the error itself is not shown.
 
 The terminal of `start` shows the same lines as at `start`, after its table:
 
@@ -232,7 +232,6 @@ When the close of the kind fails in a way that it reports later, or does not end
 
 - **A target that opened:** the result is the last `WARN` line of this list that `start` wrote for it: the `WARN` in place of `UP`, `WARN review is off: ...`, `WARN calls are off: ...`. With none of them, it is `UP`.
 - **More than one `WARN`:** each earlier one is sent first as an error text, such as `mcp cloudflare WARN review is off: the review service is not running`, so the command prints it on stderr before the result, in the order `start` wrote the lines.
-- **A short secret.** A warning that a credential holds a secret shorter than 8 characters, such as `mcp cloudflare WARN CLOUDFLARE_API_TOKEN holds a secret shorter than 8 characters: hiding it in output can give it away`, or a secret with a part shorter than 8 characters (`... holds a secret with a part shorter than 8 characters: ...`), is never the result. When `start` wrote one for this open, it is sent as an error text too. The text names the variable or the file, never the value.
 - **No other line is sent,** such as a warning of the rules.
 - **A target that did not open:** the result is the `SKIPPED` line, and no warning is sent.
 

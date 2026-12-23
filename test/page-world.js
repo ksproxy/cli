@@ -76,7 +76,7 @@ export function oneProject() {
     targetOf('billing', 'rds', 'cache', 'down'),
     targetOf('billing', 'http', 'invoices-api', 'up', { rules: null, fields: [], json: null }),
     forwardLine({
-      project: 'billing', name: 'grafana-ui', description: 'the dashboards', port: 3000, state: 'up', open: true,
+      project: 'billing', name: 'grafana-ui', description: 'the dashboards', port: 3000, state: 'up',
     }),
     countsOf('billing', 'pg', 'billing-db'),
     countsOf('billing', 'rds', 'cache'),

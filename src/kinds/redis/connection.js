@@ -167,14 +167,6 @@ export function withUri(kind, checkHost) {
       const own = kind.hiddenForms(target, secrets);
       return target.uriEnv === undefined ? own : [...own, ...stringForms(target, secrets)];
     },
-    // The forms of hiddenForms that are only the user of the string, which start does not count in its warning on
-    // short secrets: the user default of many providers is hidden, but it is no secret that hiding could give away. A
-    // form that is also a form of a secret (a password equal to the user) is left out of this list, so it is counted.
-    userForms(target, secrets) {
-      if (target.uriEnv === undefined) return [];
-      const secret = [...kind.hiddenForms(target, secrets), ...secretForms(target, secrets)];
-      return userForms(target, secrets).filter((form) => !secret.includes(form));
-    },
     // The server of a string comes from the secrets, which start gives here; a string that does not make a connection
     // gives its text, so the target is skipped before any tunnel is made.
     tunnelTo(target, secrets) {

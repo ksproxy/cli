@@ -158,8 +158,6 @@ test('tunnelTo: the host and port of the URL, the default port of the scheme, an
     assert.equal(kind.tunnelTo(target('http://mq.internal.example.com/'), { [PASSWORD_VAR]: PASSWORD }), 'mq.internal.example.com:80', kind.key);
     assert.equal(kind.tunnelListener, undefined, kind.key);
     assert.equal(kind.tunnelProblem, undefined, kind.key);
-    assert.equal(kind.tunnelChecksCertificate(target('https://web1.example.com/')), true, kind.key);
-    assert.equal(kind.tunnelChecksCertificate(target('http://web1.example.com/')), false, kind.key);
   }
 });
 
@@ -561,7 +559,7 @@ test('a real start of a tunnelled target of each kind: the trial, then calls; no
     assert.match(openingsOf(w.auditLog, 'es-logs')[0], /^http:\/\/es\.internal\.example\.com:9200\/, basic auth from HT_TUNNEL_USER and HT_TUNNEL_PASSWORD, through bastion1, then 1 j/);
     assert.match(openingsOf(w.auditLog, 'mq-prod')[0], /^http:\/\/mq\.internal\.example\.com:15672\/, basic auth from .*, through bastion1, then 1/);
     assert.doesNotMatch(withoutOldFields(err), /bastion1|HT_TUNNEL_/);
-    assert.equal((err.match(/the servers on the route can read and change the traffic/g) ?? []).length, 3);
+    assert.doesNotMatch(err, /does not check the certificate/);
 
     const agentEnv = { ...w.env };
     for (const name of [TOKEN_VAR, USER_VAR, PASSWORD_VAR]) delete agentEnv[name];

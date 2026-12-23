@@ -183,15 +183,14 @@ const projectRow = (data, project) => {
     ['span', { class: 'word' }, line.word]];
 };
 
-// The port forwards of every project: name, where it listens on this machine, state, and its warning.
+// The port forwards of every project: name, where it listens on this machine, and state.
 function forwardRows(data) {
   return data.names.flatMap((project) => lineOf(data, project).forwards.map((name) => ({ project, name, line: data.forwards.get(forwardKey(project, name)) })))
     .filter(({ line }) => line !== undefined)
     .map(({ project, name, line }) => ['div', { class: 'row', key: forwardKey(project, name) },
       ['a', { href: linkOf(project, 'fwd', name), class: 'name' }, name],
       ['span', { class: 'mono' }, `127.0.0.1:${line.port}`],
-      stateTree(line.state),
-      line.open ? ['span', { class: 'warn' }, WORDS.warnings.open] : null]);
+      stateTree(line.state)]);
 }
 
 const clientRow = (client) => ['div', { class: 'row', key: `${client.from} ${client.client}` },
@@ -365,8 +364,7 @@ function targetMain(model, chosen) {
   return ['div', { class: 'a-main' },
     panel('target', head,
       found === undefined || !found.description ? null : ['p', { class: 'desc' }, found.description],
-      isForward && found !== undefined ? ['p', { class: 'mono' }, `127.0.0.1:${found.port}`] : null,
-      isForward && found !== undefined && found.open ? ['p', { class: 'warn' }, WORDS.warnings.open] : null),
+      isForward && found !== undefined ? ['p', { class: 'mono' }, `127.0.0.1:${found.port}`] : null),
     isForward ? null : panel('hours', heading(WORDS.charts.hour, legend()), bars(slots, scaleOf(peak(slots)), hourLabel)),
     panel('logs', heading(WORDS.menu.logs, pauseButton(data)), ...logPart(model, TARGET_COLUMNS, view))];
 }

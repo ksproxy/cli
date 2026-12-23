@@ -17,7 +17,7 @@ import {
   writtenProblem, writtenValues,
 } from './folder.js';
 import {
-  BARE_PROGRAM, REFUSED_OPTIONS, actingPrograms, listedPathsProblem, programsOf, programsProblem,
+  BARE_PROGRAM, REFUSED_OPTIONS, listedPathsProblem, programsOf, programsProblem,
 } from './scope.js';
 
 const LOCAL_KEYS = ['name', 'cwd', 'description', 'allow', 'block', 'review', 'protect', 'paths', 'programs'];
@@ -342,10 +342,7 @@ export default {
     const slow = blockWarning.filter((warning) => warning.startsWith('block['));
     const dead = blockWarning.filter((warning) => !warning.startsWith('block['));
     const index = (warning) => Number(/^allow\[(\d+)\]/.exec(warning)[1]);
-    const warnings = [...slow, ...[...allowWarnings(target.allow), ...dead].sort((a, b) => index(a) - index(b))];
-    const acting = actingPrograms(target.programs ?? []);
-    if (acting.length === 0) return warnings;
-    return [...warnings, `programs that can act as you: ${acting.join(', ')}; the agent can use them with your whole account`];
+    return [...slow, ...[...allowWarnings(target.allow), ...dead].sort((a, b) => index(a) - index(b))];
   },
   // The UP line counts the programs that run without a rule after the rules.
   count(t) {

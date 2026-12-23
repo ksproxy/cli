@@ -96,6 +96,6 @@ The `portforwards` section of an inventory names a way to a service once. A targ
 ```
 
 - **The cluster need not be picked.** `billing-db` goes through `k8s-dev`. When `k8s-dev` is picked, it opens first, as a target. When it is not, it opens for the port forwards only, and the agent gets nothing of it. Its login needs the role in [kubernetes.md](kinds/kubernetes.md#the-role-that-the-forwards-need).
-- **Both targets check the certificate.** With `"tls": "verify"` no server on the route can read the traffic, and no `NO_CERTIFICATE` warning is given.
+- **Both targets check the certificate.** With `"tls": "verify"` no server on the route can read the traffic.
 - **A port for yourself.** `reports-ui` has a `localPort`. `ksproxy start --portforward reports-ui` opens only `127.0.0.1:18080`, for your browser, with no gate (see [A port for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)). Its cluster is a new one: it opens for this port only, and no agent gets a proxy, a kubeconfig or a tool of it.
 - **Only the port, without a start.** `ksproxy portforward reports-ui` opens the same port with no target and nothing for an agent, until Ctrl-C (see [ksproxy portforward](PORTFORWARDS.md#ksproxy-portforward-your-ports-without-a-start)).

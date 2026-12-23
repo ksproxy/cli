@@ -8,7 +8,6 @@ import {
   closeCluster, portListening, probeVersion, reapStaleProxies,
 } from '../src/kinds/kubernetes/cluster.js';
 import kubernetes from '../src/kinds/kubernetes/index.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 import { processStartTime } from '../src/session.js';
 import {
   alive, cleanupAll, launch, makeWorld, ready, stillRuns, stopWith, waitFor, withoutOldFields } from './start-helpers.js';
@@ -244,11 +243,10 @@ function openStart(world, settings) {
   return run;
 }
 
-// The lines of a start without their times, after its WARN line (the first line, once) and the header of its table, and
+// The lines of a start without their times, after the header of its table (the first line), and
 // without an OPENING row, which shows only when the machine is so slow that the open takes more than 2 seconds.
 function untimed(text) {
-  const [warn, header, ...lines] = text.split('\n').filter((line) => line !== '' && !/^kube +OPENING +lab\b/.test(line));
-  assert.equal(warn, `WARN ${CAN_CHANGE}`);
+  const [header, ...lines] = text.split('\n').filter((line) => line !== '' && !/^kube +OPENING +lab\b/.test(line));
   assert.match(header, /^KIND +STATUS +NAME /);
   return lines.map((line) => line.replace(/^\d\d:\d\d:\d\d {2}/, ''));
 }

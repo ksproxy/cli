@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { connectCommand, connectHint } from './agent-md.js';
 import { sanitizeForTerminal } from './audit.js';
-import { CAN_CHANGE, checkAccess, checkNamed } from './inventory-access.js';
+import { checkAccess, checkNamed } from './inventory-access.js';
 import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
 import { KINDS } from './kinds/index.js';
 import { ownerForwards } from './owner-ports.js';
@@ -271,7 +271,6 @@ export async function startMany(plan, env, host) {
     for (const line of access.refusal) complain(line);
     return 1;
   }
-  if (access.warn) complain(`WARN ${CAN_CHANGE}`);
 
   const checked = everyProject
     ? checkEveryProject(plan.projects, env, {

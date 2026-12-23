@@ -6,7 +6,7 @@ import path from 'node:path';
 import httpKind from '../src/kinds/http/index.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import {
-  checkHeaderFields, headerNameRefusal, headerWarnings,
+  checkHeaderFields, headerNameRefusal,
 } from '../src/checks.js';
 import {
   authHeader, authProblem, authVariables, encodedForms, extraHeaders, schemePrefix, secretHeadersProblem, send,
@@ -21,7 +21,7 @@ import {
 import { openingsOf } from './start-rows.js';
 
 // Task 2 of the wide support: auth.scheme with tokenEnv, secretHeaders and headers of an http target, and the checks that
-// the mcp kind shares (checkHeaderFields, headerNameRefusal, headerWarnings).
+// the mcp kind shares (checkHeaderFields, headerNameRefusal).
 
 const one = (entry) => validateInventory({ http: [{ name: 'g', baseUrl: 'https://h.example.com', ...entry }] }).http[0];
 const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
@@ -117,27 +117,6 @@ test('headers: 1 to 16 entries, each 1 to 256 printable ASCII characters without
   assert.deepEqual(Object.keys(target), ['kind', 'name', 'baseUrl', 'auth', 'secretHeaders', 'headers', 'description', 'allow', 'block']);
   assert.equal('headers' in one({}), false);
   assert.equal('secretHeaders' in one({}), false);
-});
-
-test('a plain header that looks like a secret is refused, a weak one is a warning, and the value is never named', () => {
-  const strong = [['X-Api-Key', 'abcdefghijkl'], ['X-Token', 'a'.repeat(12)], ['X-Any', 'ghp_abcdefghijklmnop'], ['X-Any', 'Bearer abcdefghijklmnop'], ['Authorization-Token', 'x'.repeat(40)]];
-  for (const [name, value] of strong) {
-    fails({ headers: { [name]: value } }, `http "g": headers["${name}"]: looks like a secret; remember it with ksproxy secrets set NAME and name it in "credentials": { "headers": { ... } }`);
-  }
-  for (const [name, value] of [['X-Atlassian-Token', 'no-check'], ['X-CSRF-Token', 'Fetch'], ['X-Api-Key', 'abc']]) {
-    assert.deepEqual(one({ headers: { [name]: value } }).headers, { [name]: value });
-    assert.deepEqual(httpKind.ruleWarnings(one({ headers: { [name]: value } })), [
-      `headers["${name}"]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in "credentials": { "headers": { ... } }`,
-    ]);
-  }
-  const maybe = 'abcdefghij0123456789klmnop';
-  assert.deepEqual(httpKind.ruleWarnings(one({ headers: { 'X-Thing': maybe } })).length, 1);
-  for (const [name, value] of [['Notion-Version', '2022-06-28'], ['X-Scope-OrgID', 'team1'], ['X-Auth-Type', 'something-long-here'], ['X-Gitlab-Mcp-Server-Read-Only', 'true']]) {
-    assert.deepEqual(httpKind.ruleWarnings(one({ headers: { [name]: value } })), [], name);
-  }
-  assert.deepEqual(headerWarnings(undefined), []);
-  assert.deepEqual(headerWarnings({ 'X-Atlassian-Token': 'no-check' }, 'mcp headers'), ['mcp headers["X-Atlassian-Token"]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in "credentials": { "headers": { ... } }']);
-  assert.deepEqual(headerWarnings({ 'bad name': 'abcdefghij0123456789klmnop' }), ['headers[#1]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in "credentials": { "headers": { ... } }']);
 });
 
 test('auth.scheme with tokenEnv: the scheme is letters and a dash, at most 32, with one space and name= at most; Bearer and Basic say the field to use', () => {

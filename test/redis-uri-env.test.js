@@ -12,7 +12,6 @@ import { InventoryError, validateInventory } from '../src/inventory.js';
 import { askControl } from '../src/control.js';
 import { callTool } from '../src/tools.js';
 import { main } from '../src/cli.js';
-import { readSecrets } from '../src/start.js';
 import postgres from '../src/kinds/postgres/index.js';
 import { checkKind } from './kind-contract.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';
@@ -140,7 +139,6 @@ test('the kind meets the contract with a uriEnv entry; secrets names uriEnv firs
   assert.deepEqual(record, {
     kind: 'redis', name: 'cache', description: '', allow: ['GET *'], host: null, port: null, tls: true, db: null, userEnv: null, passwordEnv: null, state: 'up', review: true, uriEnv: 'SHOP_CACHE_URI', tlsNamed: true,
   });
-  assert.equal(redisKind.tunnelChecksCertificate(one({ tls: true })), true);
 });
 
 // ---------- redisConnection ----------
@@ -281,30 +279,6 @@ test('hiddenForms: the password of the string as written, decoded and escaped, t
   // A string that cannot be read, or none, never throws.
   assert.ok(redisKind.hiddenForms(one(), S('redis://u:pw%zz-5b2e@h/0')).includes('pw%zz-5b2e'));
   assert.deepEqual(redisKind.hiddenForms(one(), {}), []);
-});
-
-test('the short check: the user of a string (default) gives no warning, a short password does; the user stays hidden', async () => {
-  const LONG = 'pw-long-enough-5b2e';
-  const lookup = (secrets) => async (name) => ({ value: secrets[name] });
-  const shortOf = async (kind, target, secrets) => (await readSecrets(kind, target, lookup(secrets))).shortForms;
-  assert.deepEqual(await shortOf(redisKind, one(), S(`redis://default:${LONG}@${HOST}`)), []);
-  assert.ok(redisKind.hiddenForms(one(), S(`redis://default:${LONG}@${HOST}`)).includes('default'), 'the user is hidden all the same');
-  assert.deepEqual(redisKind.userForms(one(), S(`redis://default:${LONG}@${HOST}`)), ['default']);
-  assert.deepEqual(await shortOf(redisKind, one(), S(`redis://default:q7z@${HOST}`)), ['SHOP_CACHE_URI']);
-  // A password equal to the user is a password: still warned of.
-  assert.deepEqual(redisKind.userForms(one(), S(`redis://default:default@${HOST}`)), []);
-  assert.deepEqual(await shortOf(redisKind, one(), S(`redis://default:default@${HOST}`)), ['SHOP_CACHE_URI']);
-  // An escaped user: both forms are user forms.
-  assert.deepEqual(redisKind.userForms(one(), S(`redis://a%22b:${LONG}@${HOST}`)), ['a"b', 'a\\"b']);
-  // No user of the string: with userEnv, without a user, a target of today, a string that cannot be read.
-  assert.deepEqual(redisKind.userForms(one({ userEnv: 'U', passwordEnv: 'P' }), S(URI, { U: 'u', P: 'p' })), []);
-  assert.deepEqual(redisKind.userForms(one(), S(`redis://:${LONG}@${HOST}`)), []);
-  assert.deepEqual(redisKind.userForms(redisKind.validate({ name: 'c', host: 'h' }, 'redis "c"', {}), {}), []);
-  assert.deepEqual(redisKind.userForms(one(), S('redis://u:pw%zz@h')), []);
-  // postgres shows its user and does not hide it: a short user and a long password give no warning.
-  const pg = validateInventory({ postgres: [{ name: 'shop', uriEnv: 'SHOP_DB_URI', allow: ['select ...'] }] }).postgres[0];
-  assert.deepEqual(await shortOf(postgres, pg, { SHOP_DB_URI: `postgres://ab:${LONG}@${HOST}/shop` }), []);
-  assert.deepEqual(await shortOf(postgres, pg, { SHOP_DB_URI: `postgres://ab:q7z@${HOST}/shop` }), ['SHOP_DB_URI']);
 });
 
 // ---------- open, perform and doctor ----------

@@ -5,7 +5,7 @@ import { endLeftovers } from './started.js';
 import { isPlainUser } from './credentials.js';
 import { hideSecrets } from './kinds/engines/http.js';
 import {
-  CAN_CHANGE, checkAccess, checkNamed, refusalText,
+  checkAccess, checkNamed, refusalText,
 } from './inventory-access.js';
 import {
   credentialVariables, oldFieldWarnings, referencesOf, sharedOldFieldWarnings, tunnelRoute,
@@ -476,7 +476,6 @@ export async function doctor(plan, env, host) {
         ...(picks[i]?.selection === undefined ? [] : chosenNames(project, picks[i].selection)),
       ]),
     ]);
-    if (access.warn) show(RUN, { event: 'target_warn', message: CAN_CHANGE }, [], PERMISSIONS);
     for (const { project, pid } of skipped) {
       show(project, { event: 'target_skipped', message: `already running (pid ${pid})` }, [], 'session');
     }

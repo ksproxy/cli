@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { discover, scopesFor } from '../src/kinds/mcp/discover.js';
 import {
-  askJson, holdsHidden, LOGIN_REQUEST_MS, loginUrlProblem, MAX_LOGIN_ANSWER_BYTES, MIN_HIDDEN, parseChallenge, plainLoginHosts, resourceOf, SCOPE_RE,
+  askJson, holdsHidden, LOGIN_REQUEST_MS, loginUrlProblem, MAX_LOGIN_ANSWER_BYTES, MIN_HIDDEN, parseChallenge, resourceOf, SCOPE_RE,
 } from '../src/kinds/mcp/oauth-http.js';
 import {
   loopbackFetch, MODERN, playUser, RESOURCE_METADATA_PATH, startAuthStandIn, startHttpStandIn,
@@ -335,34 +335,6 @@ test('no request of the login follows a redirect', async () => {
   assert.deepEqual(await discover(moving.url, { fetchImpl: loopbackFetch }), { error: REDIRECT });
   assert.deepEqual(await askJson(moving.url, { method: 'POST', json: { jsonrpc: '2.0', id: 1, method: 'tools/list' }, fetchImpl: loopbackFetch }), { error: REDIRECT });
   assert.deepEqual(moving.requests().map((request) => `${request.method} ${request.path}`), ['POST /mcp', 'POST /mcp']);
-});
-
-test('plain http is found, not refused', async () => {
-  for (const text of ['https://auth.example.com', 'http://auth.example.com/token', 'http://127.0.0.1:9', 'http://[::1]:9', 'https://auth.example.com/authorize?team=1']) {
-    assert.equal(loginUrlProblem(text), null, text);
-  }
-  for (const text of ['ftp://auth.example.com', 'https://user@auth.example.com', 'https://:pw@auth.example.com', 'https://auth.example.com/#x', 'https://auth.example.com/#', 'not a url', '/token', undefined, 42]) {
-    assert.equal(loginUrlProblem(text), NOT_HTTP, String(text));
-  }
-  // An address the metadata names is checked before it is asked or kept.
-  const { auth, mcp } = await pair({ auth: { metadata: { token_endpoint: 'ftp://auth.example.com/token' } } });
-  const { urls, fetchImpl } = recorder();
-  assert.deepEqual(await discover(mcp.url, { fetchImpl }), { error: NOT_HTTP });
-  assert.ok(!urls.some((url) => url.includes('auth.example.com')));
-  for (const metadata of [{ authorization_endpoint: 'not a url' }, { registration_endpoint: 'https://user@auth.example.com/register' }, { revocation_endpoint: 42 }]) {
-    auth.options.metadata = metadata;
-    assert.deepEqual(await discover(mcp.url, { fetchImpl: loopbackFetch }), { error: NOT_HTTP });
-  }
-  // The authorization server named must be an address too, and it is not asked.
-  mcp.options.oauth.resourceMetadata = { authorization_servers: ['ftp://auth.example.com'] };
-  const second = recorder();
-  assert.deepEqual(await discover(mcp.url, { fetchImpl: second.fetchImpl }), { error: NOT_HTTP });
-  assert.equal(second.urls.length, 2);
-  // The plain http hosts, each once and in order; this machine is not one of them unless localHosts says so.
-  const addresses = ['http://auth.example.com/token', 'http://auth.example.com/authorize', 'https://mcp.example.com/mcp', 'http://127.0.0.1:9/x', 'http://localhost:9', null];
-  assert.deepEqual(plainLoginHosts(addresses), ['auth.example.com']);
-  assert.deepEqual(plainLoginHosts(addresses, []), ['auth.example.com', '127.0.0.1', 'localhost']);
-  assert.deepEqual(plainLoginHosts(['http://[::1]:9/token', 'not a url', undefined, 'http://192.0.2.7/token']), ['192.0.2.7']);
 });
 
 test('a registration and a revocation address may be left out; the two others may not', async () => {

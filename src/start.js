@@ -9,20 +9,20 @@ import {
 import { targetWarnings } from './checks.js';
 import { reapDoctorFolders } from './doctor-folder.js';
 import { endLeftovers } from './started.js';
-import { CAN_CHANGE, checkAccess, checkNamed } from './inventory-access.js';
+import { checkAccess, checkNamed } from './inventory-access.js';
 import {
   InventoryError, credentialVariables, loadInventory, oldFieldWarnings, referencesOf, sharedOldFieldWarnings, tunnelRoute,
 } from './inventory.js';
 import { secretNameOf, shownRef } from './credentials.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
 import {
-  clusterForwards, forwardsAgain, movedWarning, openMayAsk, placesThrough, routeAsks, routeMasters,
+  clusterForwards, forwardsAgain, openMayAsk, placesThrough, routeAsks, routeMasters,
 } from './kinds/kubernetes/routes.js';
 import {
   FORWARD_KEY, clusterHost, forwardCluster, routeSaid,
 } from './portforward.js';
 import {
-  OWNER_LABEL, ownerForwards, ownerPorts, sharedWarning, withoutLocalPort,
+  OWNER_LABEL, ownerForwards, ownerPorts, withoutLocalPort,
 } from './owner-ports.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { FOLLOW_INTERVAL_MS, startFollower } from './log-follow.js';
@@ -82,9 +82,6 @@ export function healthEvery(env) {
   return Number.isFinite(parsed) ? Math.max(MIN_HEALTH_MS, parsed) : DEFAULT_HEALTH_MS;
 }
 const EMPTY_ALLOW = 'allowlist is empty, every command will be refused';
-const SHORT_SECRET = 8;
-const SHORT_SECRET_WHY = `holds a secret shorter than ${SHORT_SECRET} characters: hiding it in output can give it away`;
-const SHORT_FORM_WHY = `holds a secret with a part shorter than ${SHORT_SECRET} characters: hiding it in output can give it away`;
 // The message of the audit entry of a reconnect, and the line start says when its control socket cannot be opened.
 const REOPEN_WHY = 'the owner asked to connect this target again';
 const CONTROL_OFF = 'reconnect is off: the control socket could not be opened';
@@ -308,28 +305,24 @@ export function withoutVariables(env, names) {
   return out;
 }
 
-// The secrets of one target, from lookup and the files it names: { secrets, short, shortForms } or { error }. lookup of
+// The secrets of one target, from lookup and the files it names: { secrets, from, missing } or { error }. lookup of
 // a name gives { value }, a text that is not empty, or { error }; the first error is given, and no name after it is
-// looked up. short names, for each value shorter than SHORT_SECRET characters, where it came from: the variable or the
-// file. A variable the kind names in users holds only a user name and is never named. shortForms names the other
-// sources of a form from hiddenForms shorter than SHORT_SECRET characters (see shortFormSources). from gives, for each
-// variable, where its value came from (env, command, store or typed) when the lookup says it, for the way out of a
-// secret that a server refused. At a reconnect (reconnect true), or when the lookup could not ask for it (unasked), a name that the kind gives
-// in optionalAtReconnect may have no value: its error is kept in missing, by name, and the next name is looked up, so that
-// the key alone is tried; else missing is empty.
+// looked up. from gives, for each variable, where its value came from (env, command, store or typed) when the lookup
+// says it, for the way out of a secret that a server refused. At a reconnect (reconnect true), or when the lookup could
+// not ask for it (unasked), a name that the kind gives in optionalAtReconnect may have no value: its error is kept in
+// missing, by name, and the next name is looked up, so that the key alone is tried; else missing is empty.
 export async function readSecrets(kind, target, lookup, { reconnect = false } = {}) {
   if (kind.secrets === undefined) {
     return {
-      secrets: {}, short: [], shortForms: [], from: {}, missing: {},
+      secrets: {}, from: {}, missing: {},
     };
   }
   const {
-    env: names, files, users = [], optionalAtReconnect = [],
+    env: names, files, optionalAtReconnect = [],
   } = kind.secrets(target);
   const secrets = {};
   const from = {};
   const missing = {};
-  const short = [];
   for (const name of names) {
     const got = await lookup(name);
     if (got.error !== undefined && (reconnect || got.unasked === true) && optionalAtReconnect.includes(name)) {
@@ -340,8 +333,6 @@ export async function readSecrets(kind, target, lookup, { reconnect = false } = 
     const { value } = got;
     secrets[name] = value;
     from[name] = got.from;
-    // A plain user name of credentials is no secret, as a variable that the kind names in users holds none.
-    if (isShort(value) && !users.includes(name) && got.from !== 'plain') short.push(name);
   }
   for (const file of files) {
     let text;
@@ -353,11 +344,8 @@ export async function readSecrets(kind, target, lookup, { reconnect = false } = 
     text = text.replace(/\r?\n$/, '');
     if (text === '') return { error: `${file} is empty` };
     secrets[file] = text;
-    if (isShort(text)) short.push(file);
   }
-  return {
-    secrets, short, shortForms: shortFormSources(kind, target, secrets, [...users, ...names.filter((name) => from[name] === 'plain'), ...short]), from, missing,
-  };
+  return { secrets, from, missing };
 }
 
 // The line of the way out of a secret that a server refused: src/kinds/ssh/password-login.js, where the tunnels use it.
@@ -441,32 +429,6 @@ export async function openAskpass({
   };
 }
 
-const STAND_IN = '\u0001'.repeat(SHORT_SECRET);
-
-function isShort(value) {
-  return [...value].length < SHORT_SECRET;
-}
-
-// The sources whose hidden forms hold one shorter than SHORT_SECRET characters, left out the sources in skip. A form
-// belongs to a source when it is gone once that source's value is replaced by STAND_IN, a value of control characters
-// with no structure, so a kind finds no part in it. A form that userForms of the kind names (a user name, hidden but
-// no secret) is not counted. A kind without hiddenForms, or whose hiddenForms throws, gives none.
-function shortFormSources(kind, target, secrets, skip) {
-  if (kind.hiddenForms === undefined) return [];
-  try {
-    const users = kind.userForms === undefined ? [] : kind.userForms(target, secrets);
-    const short = kind.hiddenForms(target, secrets).filter((form) => form !== '' && isShort(form) && !users.includes(form));
-    if (short.length === 0) return [];
-    return Object.keys(secrets).filter((source) => {
-      if (skip.includes(source)) return false;
-      const other = kind.hiddenForms(target, { ...secrets, [source]: STAND_IN });
-      return short.some((form) => !other.includes(form));
-    });
-  } catch {
-    return [];
-  }
-}
-
 // The socket paths of a selection, checked kind by kind in list order through prepare, then the review socket when a
 // selected target has a review, then the call socket when a brokered target is selected. Gives what each kind
 // prepared, by kind key and target name; the first path over its limit throws.
@@ -524,7 +486,6 @@ export function goneTextOf(route, name, masters) {
   if (text !== null) return text;
   return route.forward === undefined ? tunnelGoneText(name) : forwardGoneText(route.forward, name);
 }
-export const NO_CERTIFICATE_WHY = 'the servers on the route can read and change the traffic: this target does not check the certificate of the service';
 
 // The routes of a selection, by "KIND:NAME", in the order start opens the targets: only the targets that have one.
 export function routesOf(inventory, selection) {
@@ -854,12 +815,10 @@ export function upFields(kind, t, opened, entries) {
 // context.extraCaBundle, as open gets it in its context. open(call, secrets) gets the call of the kind's open with the
 // context and the target's secrets, and the secrets themselves; it gives the result of open, or { late } when it
 // closed a target that opened during a stop. An opened target goes to onOpened with its secrets, then UP or the WARN
-// of open, the notes and the short secrets follow; a failed open is SKIPPED with its error. The way out of a failed
+// of open and the notes follow; a failed open is SKIPPED with its error. The way out of a failed
 // trial goes to context.say, the ctx.say of the kind's open, before its SKIPPED line, and so does the way out of a
-// secret that a failed open says it gave to the server (gaveSecret). Gives { opened, secrets, warn, short,
-// unusedSecrets }, warn the text of the WARN line that replaced UP or null, short the texts of the WARN lines of the
-// short secrets in the order written (names of variables or files, never a value; none for a kind that is not brokered),
-// unusedSecrets the names that the open says it never used (start does not remember those), { skipped } with the text
+// secret that a failed open says it gave to the server (gaveSecret). Gives { opened, secrets, warn,
+// unusedSecrets }, warn the text of the WARN line that replaced UP or null, unusedSecrets the names that the open says it never used (start does not remember those), { skipped } with the text
 // of the SKIPPED line, or { late }. countEntries(opened) gives the opened entries of the kind in the session for the count of the UP
 // line (upFields), or undefined, the default, as for doctor.
 export async function openTarget(kind, t, {
@@ -886,12 +845,6 @@ export async function openTarget(kind, t, {
   // on a route through a cluster that its own target opened before: its line comes late, as for any slow open. A
   // cluster that is open for the port forwards only opens its tunnel with the first route through it (openMayAsk).
   if (route === undefined ? kind.sshMayAsk?.(t) === true : openMayAsk(route.route, route.masters)) await notice.now();
-  // A client on a server has no service and no certificate: the servers on its route are trusted as an ssh target's jumps.
-  if (route !== undefined && kind.tunnelRuns !== true && kind.tunnelChecksCertificate?.(t) !== true) {
-    line('target_warn', NO_CERTIFICATE_WHY);
-    // A route through a cluster on which an agent may move the service: moved, the text of movedWarning.
-    if (typeof route.moved === 'string') line('target_warn', route.moved);
-  }
   // Before any secret is looked up, so that no value is asked for a target that is not tried: a port another file names, or
   // a login with a saved password that cannot be tried (loginMemory, of the way that passwordWay of the kind gives: an
   // ssh target, the tunnel of a cluster). At a reconnect only an ssh that is too old counts: the value is looked up
@@ -981,14 +934,8 @@ export async function openTarget(kind, t, {
     line('target_warn', r.warn);
   }
   for (const note of r.notes ?? []) line('target_warn', note);
-  // Only a brokered kind hides its secrets in output: for any other kind a short secret is no warning.
-  const short = kind.brokered === true ? [
-    ...secrets.short.map((source) => `${source} ${SHORT_SECRET_WHY}`),
-    ...secrets.shortForms.map((source) => `${source} ${SHORT_FORM_WHY}`),
-  ] : [];
-  for (const text of short) line('target_warn', text);
   return {
-    opened, secrets: secrets.secrets, warn: r.warn ?? null, short, unusedSecrets: r.unusedSecrets ?? [],
+    opened, secrets: secrets.secrets, warn: r.warn ?? null, unusedSecrets: r.unusedSecrets ?? [],
   };
 }
 
@@ -1232,7 +1179,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   // reconnect adds one, so that a health check that began before it can tell. warnings: the texts of the WARN lines that
   // can be the result of the last reconnect that opened the slot, in order (see openedAgain). earlier: the texts of the
   // WARN lines of that reconnect that the command gets before its result, in the order written: the counted ones but
-  // the result, and the warnings of short secrets. server: for a target with uriEnv of postgres, mysql or redis, the
+  // the result, and that of a server that changed. server: for a target with uriEnv of postgres, mysql or redis, the
   // server of its last open left open (serverAddressOf, src/server-change.js), only in memory; null for any other target.
   const slots = [];
   // The reconnects that run, each one's promise, so that a stop waits for them; quiet is set once the stop no longer
@@ -1705,7 +1652,6 @@ export async function start(options, startEnv = process.env, host = {}) {
         for (const line of access.refusal) say(line);
         return 1;
       }
-      if (access.warn) say(`WARN ${CAN_CHANGE}`);
     }
     let inventory;
     try {
@@ -1878,9 +1824,6 @@ export async function start(options, startEnv = process.env, host = {}) {
     // The routes through a cluster go to the proxy of its forwards: while the kubernetes target of that name is open,
     // when it is in the selection; else the cluster, a kubernetes target that is not picked or a new cluster of the port
     // forwards, is open for the port forwards only (own), and its tunnel needs a port that no other project names.
-    // An agent can reach a cluster only as a kubernetes target of this start: movedWarning looks at those alone, by the
-    // kubeconfig file, so a cluster that only the port forwards use gives a warning only when a picked target reaches it
-    // through the same file.
     const ownClusters = [...new Set([...routes.values()].map((route) => route.kubernetes).filter((name) => name !== undefined))]
       .filter((name) => !selection.kubernetes.some((k) => k.name === name));
     // The saved passwords of the connections that start opens without a target of their own: the first servers
@@ -1928,7 +1871,6 @@ export async function start(options, startEnv = process.env, host = {}) {
       opening,
       // At a reconnect the ports of the other files and live sessions are read again, as for a kubernetes target.
       taken: (port, again) => portTaken(port, again === true ? usedPorts(env, otherInventories(env)) : ports),
-      moved: (route) => movedWarning(inventory, route, selection.kubernetes),
       signal: signals.signal(),
       changed: () => {
         if (sessionLive) writeSessionFiles({ kinds: [] });
@@ -1976,7 +1918,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       const signal = signals.signal();
       return {
         tunnel: slot.route === undefined ? undefined : {
-          route: slot.route, masters, stepMs: limits.tunnelStepMs, moved: movedWarning(inventory, slot.route, selection.kubernetes),
+          route: slot.route, masters, stepMs: limits.tunnelStepMs,
         },
         lookup,
         // The old fields of the entry are said once, at the start, never at a reconnect.
@@ -2075,15 +2017,8 @@ export async function start(options, startEnv = process.env, host = {}) {
         }
       }
 
-      // The ports of the owner, below the targets; then the warning of each open target that uses the entry of one.
+      // The ports of the owner, below the targets.
       await owners.openAll(() => stopping);
-      for (const slot of slots) {
-        const forward = slot.route?.forward;
-        if (slot.state !== 'open' || !owners.opened(forward)) continue;
-        lifecycle({
-          event: 'target_warn', kind: slot.kind.label, target: slot.target.name, message: sharedWarning(forward),
-        });
-      }
 
       if (stopping) {
         announceClosing();
@@ -2489,12 +2424,12 @@ export async function start(options, startEnv = process.env, host = {}) {
       // that replaced it), the line of its review, and calls are off again for a brokered target when the call service
       // could not start. slot.warnings gets the texts of those WARN lines, in order: the WARN that replaced UP, review is
       // off, calls are off. Gives the result: the last of them, else UP. slot.earlier gets the texts that reconnect sends
-      // first, in the order start wrote them: the earlier ones of slot.warnings, and short, the texts of the warnings of
-      // short secrets that openTarget wrote after the line of the open. No other line of the open is sent.
+      // first, in the order start wrote them: the earlier ones of slot.warnings, and more, the line of a server of a string
+      // that changed. No other line of the open is sent.
       // A rule: everything from reviewAgain to the state open stays synchronous, with no await. One await there would let
       // a call or a request of the review service come in a window in which the target has no entry in reviewed, or a
       // new one, while its calls entry is still the old one, the connecting entry.
-      const openedAgain = (slot, warn, short) => {
+      const openedAgain = (slot, warn, more) => {
         const { kind, target: t } = slot;
         const review = reviewAgain(slot);
         slot.record = withOutputLimit(kind.record(slot.opened, {
@@ -2511,7 +2446,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           if (counts) slot.warnings.push(text);
         };
         if (warn !== null) add(warn, true);
-        for (const text of short) add(text, false);
+        for (const text of more) add(text, false);
         if (review !== null) {
           reconnectLine(review);
           if (review.event === 'target_warn') add(review.message, true);
@@ -2553,7 +2488,7 @@ export async function start(options, startEnv = process.env, host = {}) {
             event: 'target_warn', kind: kind.label, target: t.name, message: moved,
           });
         }
-        return openedAgain(slot, result.warn, moved === null ? result.short : [...result.short, moved]);
+        return openedAgain(slot, result.warn, moved === null ? [] : [moved]);
       };
       // A step failed in a way that is not a failed open: the calls in flight on the old entry, when the step failed before
       // endCalls ended them (calling is then the old calls entry, else undefined), are ended or cut by endCalls first, as
@@ -2652,8 +2587,8 @@ export async function start(options, startEnv = process.env, host = {}) {
         } catch {
           said = await failedInside(slot, hold, unended);
         }
-        // A target left open: each WARN line of its open but the result (the earlier counted ones and the warnings of short
-        // secrets) goes to the command first, as an error, in the order written, so that none is kept from it.
+        // A target left open: each WARN line of its open but the result (the earlier counted ones and that of a server
+        // that changed) goes to the command first, as an error, in the order written, so that none is kept from it.
         if (slot.state === 'open') {
           for (const text of slot.earlier) send({ error: clip(`${kind.label} ${t.name} WARN ${text}`, RESULT_MAX) });
         }

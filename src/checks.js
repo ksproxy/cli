@@ -16,9 +16,6 @@ const SESSION_ENV = [
 ];
 const SESSION_ENV_PREFIXES = ['LC_', 'SSH_', 'NODE_', 'NPM_', 'XDG_'];
 
-// The names of this machine: plain http to one of them gives no warning (plainHttpWarnings, and the browser login).
-export const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
-
 function parseUrl(value) {
   try {
     return new URL(value);
@@ -28,7 +25,7 @@ function parseUrl(value) {
 }
 
 // The URL of a service that ksproxy sends requests to: a reviewer's baseUrl, an http target's baseUrl.
-// http or https: TLS is the owner's choice, never required (plainHttpWarnings says what plain http means). No user
+// http or https: TLS is the owner's choice, never required. No user
 // name, password, query or fragment. at names the field.
 export function checkServiceUrl(value, at) {
   const url = typeof value === 'string' ? parseUrl(value) : null;
@@ -38,15 +35,6 @@ export function checkServiceUrl(value, at) {
     throw new InventoryError(`${at}: must not contain a user name, a password, a query or a fragment`);
   }
   return url;
-}
-
-// The warning of start and check for a URL that a kind has checked, in a list: one when it is plain http to a host
-// that is not this machine, none for https and for the loopback names. field names the field of the inventory; the
-// host is never named, as start shows no connection.
-export function plainHttpWarnings(value, field) {
-  const url = new URL(value);
-  if (url.protocol !== 'http:' || LOCAL_HOSTS.includes(url.hostname)) return [];
-  return [`${field}: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it`];
 }
 
 // The name of an environment variable that holds a secret. start reads it and removes it from the environment of
@@ -354,22 +342,6 @@ function holdsSecretText(text) {
 }
 export const textHoldsSecret = (text) => typeof text === 'string' && holdsSecretText(text);
 
-// The texts of a rule: a string is one, an object (a rule of an mcp target) gives every string in it.
-function ruleTexts(rule) {
-  if (typeof rule === 'string') return [rule];
-  if (Array.isArray(rule)) return rule.flatMap(ruleTexts);
-  return isObject(rule) ? Object.values(rule).flatMap(ruleTexts) : [];
-}
-
-// The warnings of a target for the texts that the agent reads: its description and each rule of allow and block that
-// holds a secret. Each names the field, with the number of the rule, never the text.
-export function secretTextWarnings(target) {
-  const warning = (field) => `${field}: holds a text that looks like a secret; the agent reads it, so name a variable for the secret instead`;
-  const holds = (rule) => ruleTexts(rule).some(textHoldsSecret);
-  const rules = (field) => (Array.isArray(target[field]) ? target[field].flatMap((rule, i) => (holds(rule) ? [warning(`${field}[${i}]`)] : [])) : []);
-  return [...(textHoldsSecret(target.description) ? [warning('description')] : []), ...rules('allow'), ...rules('block')];
-}
-
 // The text decoded from percent-encoding, or as it is when that is not possible.
 function unescaped(text) {
   try {
@@ -421,12 +393,6 @@ export function addressHidden(href) {
   return [...new Set([...addressFindings(href).filter((one) => one.at.startsWith('path')).flatMap((one) => one.hide), ...queryValues(href)])];
 }
 
-// The warnings for an address, in a list: one for each piece of the path and each value of the query that looks like a
-// secret, by field and place, never the text. why says what is done with it.
-export function addressWarnings(href, field, why) {
-  return addressFindings(href).map((one) => `${field}.${one.at}: looks like a secret; ${why}`);
-}
-
 // The groups of the header names that ksproxy sets itself or that change what a server does with a request, by the
 // lower case name: null for any other name. A name of the group "route" can make a server treat a request as another
 // method, path or host than the rule allowed.
@@ -440,11 +406,9 @@ const HEADER_GROUPS = [
 ];
 export const headerGroup = (name) => HEADER_GROUPS.find(([, test]) => test(name.toLowerCase()))?.[0] ?? null;
 
-// Every warning of start and check for a target: those of its kind (or of its allow rules when the kind has none), then
-// those for a description or a rule that holds a secret.
+// Every warning of start and check for a target: those of its kind, or of its allow rules when the kind has none.
 export function targetWarnings(kind, target) {
-  const own = kind.ruleWarnings === undefined ? allowWarnings(target.allow) : kind.ruleWarnings(target);
-  return [...own, ...secretTextWarnings(target)];
+  return kind.ruleWarnings === undefined ? allowWarnings(target.allow) : kind.ruleWarnings(target);
 }
 
 // The names of the header fields of an http target and of a remote mcp server: headers (plain texts) and secretHeaders
@@ -509,11 +473,4 @@ export function checkHeaderFields(entry, where, { mcp }) {
     });
   }
   return out;
-}
-
-// The warnings for the plain headers that may hold a secret (secretStrength gives 'weak'), by place, never the value.
-export function headerWarnings(headers, field = 'headers') {
-  return Object.entries(headers ?? {}).flatMap(([name, value], n) => (secretStrength(name, value) === 'weak'
-    ? [`${headerPlace(field, name, n)}: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in "credentials": { "headers": { ... } }`]
-    : []));
 }

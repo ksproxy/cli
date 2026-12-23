@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { inspect } from 'node:util';
 import { AllowError } from '../src/allowlist.js';
-import { InventoryError, plainHttpWarnings } from '../src/checks.js';
+import { InventoryError } from '../src/checks.js';
 import {
   BODY_WORD, MAX_BODY_BYTES, METHODS, authHeader, authProblem, authVariables, buildUrl, encodedForms, headerNameProblem, hideSecrets,
   matchRequestRule, readRequest, requestRefusal, requestWords, reviewWords, send, splitRule, validateBaseUrl,
@@ -364,16 +364,6 @@ test('validateBaseUrl is the reviewer URL check, and the base always ends in a s
   }
   for (const value of ['https://u@h.example.com', 'https://u:p@h.example.com', 'https://h.example.com/?a=1', 'https://h.example.com/#f']) {
     fails(value, 'must not contain a user name, a password, a query or a fragment');
-  }
-});
-
-test('plainHttpWarnings: one warning for plain http to another host, none for https and for the loopback names', () => {
-  const warning = (field) => `${field}: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it`;
-  assert.deepEqual(plainHttpWarnings('http://grafana.example.com/', 'baseUrl'), [warning('baseUrl')]);
-  assert.deepEqual(plainHttpWarnings('http://192.0.2.10:9200/x/', 'url'), [warning('url')]);
-  assert.deepEqual(plainHttpWarnings('http://127.0.0.2/', 'url'), [warning('url')]);
-  for (const quiet of ['https://grafana.example.com/', 'https://192.0.2.10:9200/', 'http://localhost:9200/', 'http://127.0.0.1:9200/', 'http://[::1]:9200/']) {
-    assert.deepEqual(plainHttpWarnings(quiet, 'url'), [], quiet);
   }
 });
 

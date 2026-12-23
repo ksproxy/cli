@@ -9,7 +9,6 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { connectors, limits } from '../src/kinds/mcp/index.js';
 import { main } from '../src/cli.js';
-import { reconnectCommand } from '../src/reconnect-cli.js';
 import { startControlServer } from '../src/control.js';
 import { controlSocketPath, withProject } from '../src/paths.js';
 import { start } from '../src/start.js';

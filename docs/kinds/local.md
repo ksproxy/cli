@@ -179,7 +179,7 @@ A local rule uses the tokens of [RULES.md](../RULES.md#rule-tokens), with these 
 - **Never reviewed when refused.** A call whose program is in `programs`, and that a check refuses, never goes to the reviewer.
 
 > [!WARNING]
-> **A program that can act as you** (a shell, an interpreter, a network client, an archive program) gives away your whole account. `start` and `check` warn when you list one. A program can do more than its arguments say, and the agent can write a file and have a program read it as instructions.
+> **A program that can act as you** (a shell, an interpreter, a network client, an archive program) gives away your whole account. A program can do more than its arguments say, and the agent can write a file and have a program read it as instructions.
 
 ### The inventory rules
 
@@ -231,7 +231,7 @@ A call that no rule allows, and whose first word is exactly one of `programs`, g
 
 A call whose program is in `programs` and that these steps refuse is never sent to the reviewer. A call that no rule allows and whose program is not in `programs` is refused as before, and the reason also names the programs: `not on the allowlist for this target. Allowed: git status; git diff ...; the program wc is not one of its programs: cat, grep, sed, ls, head`.
 
-No program is refused for being listed: you chose it. When a listed program can act as you, ksproxy warns (see "What the owner and the agent are told").
+No program is refused for being listed: you chose it.
 
 </details>
 
@@ -277,7 +277,7 @@ A listed program may not use an option that runs other code or reaches outside t
 <details>
 <summary>The full list, the shortened forms, and the refusal texts</summary>
 
-These options are refused for a listed program. A rule of `allow` that writes the option out is tried first, so it allows the command, and the refusal ends with `no rule of this target names it`. This list is a best effort, like the list of programs that can act as you: a program can have other options that run code or reach outside the paths, and ksproxy does not know every program. A long option is refused under any shortened form (`--to-com=x`), because GNU programs accept any start of a long option, with its value after `=` or as the next word. An exact option of the same program that only shares a start with a refused one is not refused: `tar --checkpoint=1`, `tar --file=docs/a.tar`, `sort --check` and `install --strip` work. A refused short letter is refused anywhere in a group of short flags (`-xPf`), also in a value glued to the group (`-fdocs/T.tar`), and for `tar` also in its first argument without a dash (`tar xPf`). `gtar`, `gnutar`, `bsdtar`, `gfind`, `gsed`, `gsort`, `gsplit`, `ginstall` and the like follow the rules of their program.
+These options are refused for a listed program. A rule of `allow` that writes the option out is tried first, so it allows the command, and the refusal ends with `no rule of this target names it`. This list is a best effort: a program can have other options that run code or reach outside the paths, and ksproxy does not know every program. A long option is refused under any shortened form (`--to-com=x`), because GNU programs accept any start of a long option, with its value after `=` or as the next word. An exact option of the same program that only shares a start with a refused one is not refused: `tar --checkpoint=1`, `tar --file=docs/a.tar`, `sort --check` and `install --strip` work. A refused short letter is refused anywhere in a group of short flags (`-xPf`), also in a value glued to the group (`-fdocs/T.tar`), and for `tar` also in its first argument without a dash (`tar xPf`). `gtar`, `gnutar`, `bsdtar`, `gfind`, `gsed`, `gsort`, `gsplit`, `ginstall` and the like follow the rules of their program.
 
 | Program | Refused |
 |---|---|
@@ -301,37 +301,13 @@ The refusals read `the option OPTION of PROGRAM can run other code or reach outs
 
 ### Programs that can act as you
 
-These programs can run other code, reach the network, read other processes or your data, or use your saved logins. Listing one is allowed, but `ksproxy start` and `ksproxy check` print a warning that names each one. The list is a best effort: a program that is not on it can still act as you.
+These programs can run other code, reach the network, read other processes or your data, or use your saved logins. Listing one is allowed. The list is a best effort: a program that is not on it can still act as you.
 
 - **Shells and interpreters:** `sh`, `bash`, `zsh`, `python`, `perl`, `node`, `awk` and more.
 - **Programs that run other programs, and privileges:** `env`, `xargs`, `timeout`, `sudo`, `su`.
 - **Network clients and data tools:** `curl`, `ssh`, `rsync`, `psql`, `docker`, `kubectl`, `git`, `gh`, `aws`.
 - **Build tools, package managers, editors, debuggers, document tools** (`pandoc`, `latex`), **and process and login tools** (`ps`, `kill`, `gpg`, `security`, `pbpaste`).
 - **Archive programs:** `tar`, `unzip`, `zip`, `cpio`, `pax`, `ditto`. Leave them out of `programs` if that matters.
-
-<details>
-<summary>The full table, and how a name is compared</summary>
-
-These programs can run other code, reach the network, read other processes or your data, or use your saved logins. Listing one is allowed, but `ksproxy start` and `ksproxy check` print a warning that names each one you listed. A name is compared by its base name in lower case, also without a version at its end (`python3.12`, `node20`, `gawk-5.1`) and without a leading `g`, `gnu` or `bsd` (`gnumake`, `gm4`), except that `gzip` and `gunzip` keep their `g`. Each of these names is also compared by its part before the first `-`, so `docker-buildx` counts as `docker` and `aws-sso` as `aws`.
-
-| Kind | Programs |
-|---|---|
-| Shells | `sh`, `bash`, `rbash`, `zsh`, `dash`, `ksh`, `mksh`, `fish`, `csh`, `tcsh`, `pwsh`, `busybox`, `toybox` |
-| Interpreters | `python`, `perl`, `php`, `lua` and every name that starts with one of them, `node`, `nodejs`, `deno`, `bun`, `ruby`, `irb`, `erb`, `tclsh`, `wish`, `expect`, `osascript`, `awk`, `gawk`, `mawk`, `nawk`, `R`, `Rscript`, `julia`, `java`, `jshell`, `groovy`, `scala`, `kotlin`, `swift`, `dotnet`, `ghci`, `runghc`, `erl`, `elixir`, `iex`, `guile`, `racket`, `sbcl`, `m4`, `dc`, `sqlite3`, `duckdb` |
-| Programs that run other programs | `env`, `xargs`, `exec`, `command`, `nohup`, `nice`, `timeout`, `time`, `watch`, `stdbuf`, `setsid`, `script`, `parallel`, `flock`, `taskset`, `ionice`, `chrt`, `caffeinate`, `arch`, `sandbox-exec`, `open`, `xdg-open`, `xcrun`, `tmux`, `screen`, `entr`, `ssh-agent`, `crontab`, `at`, `batch`, `launchctl`, `systemctl`, `systemd-run`, `taskpolicy`, `lockf`, `prlimit`, `shortcuts`, `automator` |
-| Privileges | `sudo`, `doas`, `su`, `pkexec`, `chroot`, `unshare`, `nsenter`, `runuser`, `setpriv`, `capsh`, `sg`, `newgrp`, `fakeroot` |
-| Network clients | `curl`, `wget`, `nc`, `ncat`, `netcat`, `socat`, `ssh`, `scp`, `sftp`, `rsync`, `ftp`, `lftp`, `telnet`, `openssl`, `http`, `xh`, `aria2c`, `rclone`, `dig`, `nslookup`, `host`, `mail`, `mailx`, `sendmail`, `mutt`, `psql`, `mysql`, `mongosh`, `redis-cli`, `pg_dump`, `pg_dumpall`, `mysqldump` |
-| Editors and pagers | `vi`, `vim`, `nvim`, `view`, `ex`, `ed`, `nano`, `pico`, `emacs`, `mg`, `micro`, `code`, `less`, `more`, `most`, `man` |
-| Debuggers | `lldb`, `gdb`, `strace`, `ltrace`, `dtrace`, `dtruss`, `valgrind`, `perf` |
-| Build tools and compilers | `make`, `cmake`, `ninja`, `bazel`, `meson`, `scons`, `gradle`, `mvn`, `ant`, `rake`, `cargo`, `go`, `cc`, `gcc`, `g++`, `c++`, `clang`, `clang++`, `javac`, `xcodebuild` |
-| Package managers | `npm`, `npx`, `yarn`, `pnpm`, `corepack`, `pip` and every name that starts with it, `uv`, `uvx`, `poetry`, `conda`, `mamba`, `gem`, `bundle`, `bundler`, `composer`, `rustup`, `brew`, `port`, `apt`, `apt-get`, `dpkg`, `yum`, `dnf`, `rpm`, `apk`, `pacman`, `nix`, `nix-env`, `nix-shell`, `snap`, `flatpak`, `asdf`, `mise` |
-| Document tools, which run filters or commands, or read any file | `pandoc`, `latexmk`, `tex`, `latex`, `pdftex`, `pdflatex`, `xetex`, `xelatex`, `luatex`, `lualatex`, `groff`, `troff`, `nroff` |
-| Archive programs: an unpacked member can have an absolute name, or be a link that points anywhere, which a program that follows links then reads | `tar`, `unzip`, `zip`, `cpio`, `pax`, `ditto` |
-| Other processes, your data and saved logins | `ps`, `pgrep`, `pkill`, `kill`, `killall`, `lsof`, `top`, `htop`, `security`, `defaults`, `pbpaste`, `pbcopy`, `log`, `dscl`, `gpg`, `ssh-add`, `op`, `vault`, `pass`, `gh`, `glab`, `aws`, `gcloud`, `gsutil`, `az`, `doctl`, `heroku`, `flyctl`, `vercel`, `terraform`, `pulumi`, `ansible`, `helm`, `kubectl`, `docker`, `podman`, `nerdctl`, `minikube`, `git`, `svn`, `hg`, `ksproxy`, `ssh-keygen`, `oc`, `k9s`, `stern`, `kubectx`, `kubens`, `argocd`, `flux`, `istioctl`, `docker-compose`, `aws-vault`, `sops`, `bw`, `tofu`, `terragrunt`, `ansible-playbook`, `mdfind`, `screencapture` |
-
-The list is a best effort. A program that is not on it can still act as you in ways ksproxy does not know.
-
-</details>
 
 ### Review
 
@@ -340,7 +316,6 @@ The list is a best effort. A program that is not on it can still act as you in w
 ### What the owner and the agent are told
 
 - **At start,** `ksproxy start` shows a `WARN` row that names the programs and the paths in full.
-- **For a program that can act as you,** a second `WARN` row comes before the `UP` row. `ksproxy check` prints it as `WARNING: local "docs": ...`.
 - **The agent** is told the programs, that they take any flags, the `paths`, and the refused options. `ksproxy check local NAME COMMAND` explains a refusal, and prints `ALLOWED by rule: programs: cat` for a call that a listed program allows.
 
 <details>
@@ -352,15 +327,6 @@ When the target opens, `ksproxy start` shows a `WARN` row after its `UP` row tha
 KIND  STATUS   NAME  ALLOWED
 loc   UP       docs  2 rules, 3 programs
 loc   WARN     docs  programs cat, grep, sed may run with any arguments inside docs, README.md, assets/*.png
-```
-
-When a listed program can act as you, `ksproxy start` also shows a `WARN` row before the `UP` row, and `ksproxy check` prints it as `WARNING: local "docs": ...`:
-
-```text
-KIND  STATUS   NAME  ALLOWED
-loc   WARN     docs  programs that can act as you: python3, ps; the agent can use them with your whole account
-loc   UP       docs  2 rules, 5 programs
-loc   WARN     docs  programs cat, grep, sed, python3, ps may run with any arguments inside docs, README.md, assets/*.png
 ```
 
 `AGENT.md` and the tool notes tell the agent the listed programs, that they take any flags, that every path must be inside the `paths` shown, to give a path as its own word (a value glued to a short flag is checked whole), the options that are refused unless a command above writes them out, and that the other checks apply as before. `ksproxy check local NAME COMMAND` explains a refusal as it does for every local target, and prints `ALLOWED by rule: programs: cat` for a call that a listed program allows. The log shows the same rule.

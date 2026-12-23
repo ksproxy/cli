@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
 import { KINDS } from '../src/kinds/index.js';
-import { tunnelGoneText, NO_CERTIFICATE_WHY } from '../src/start.js';
+import { tunnelGoneText } from '../src/start.js';
 import { callTool } from '../src/tools.js';
 import {
   resetSteer, startService, steer, tunnelledKind,
@@ -138,8 +138,8 @@ test('start opens the first servers one at a time, then each target: tunnelTo, t
   assert.doesNotMatch(lines, /bastion1|TVS_TOKEN/);
   assert.deepEqual(openingsOf(w.auditLog, 'a'), ['token from TVS_TOKEN, through bastion1']);
   assert.deepEqual(openingsOf(w.auditLog, 'b'), ['token from TVS_TOKEN, through bastion1, then 1 jump']);
-  // One WARN for each target that does not check a certificate: a and c, not b.
-  assert.deepEqual(said(w, 'target_warn').filter((l) => l.includes(NO_CERTIFICATE_WHY)), [`a ${NO_CERTIFICATE_WHY}`, `c ${NO_CERTIFICATE_WHY}`]);
+  // Nothing is said about a certificate that a client does not check.
+  assert.deepEqual(said(w, 'target_warn'), []);
   assert.equal(tnlSockets(w.socketDir).length, 2);
 
   // A call that keeps a connection open through the listener when Ctrl-C comes.
@@ -485,7 +485,7 @@ test('doctor names the layer that failed: the first server, the route, the servi
   assert.equal(first.code, 1);
   assert.match(first.out, /tvs +a +FAIL +the service did not answer through the tunnel: no answer to PING$/m);
   assert.match(first.out, /tvs +c +FAIL +its first server failed: ssh exited with code 255$/m);
-  assert.match(first.out, new RegExp(`tvs +a +WARN +${NO_CERTIFICATE_WHY}$`, 'm'));
+  assert.doesNotMatch(first.out, /does not check the certificate/);
   service.silent = false;
   w.env[FAIL_KEY] = '0';
   const route = await doctorOf(w, ['--project', 'shop', '--tvs', 'a']);
