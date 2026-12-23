@@ -242,4 +242,31 @@ mod tests {
         let failed = failed.expect_err("not taken");
         assert_eq!((failed.error, failed.gone), ("the renewal failed", false));
     }
+
+    #[test]
+    fn only_the_start_of_a_lock_file_is_read() {
+        let path = std::env::temp_dir().join(format!("ksp-lock-long-{}", std::process::id()));
+        let path = path.to_string_lossy().into_owned();
+        std::fs::write(&path, "1 ".repeat(1000)).unwrap();
+        assert_eq!(read_lock(&path).unwrap().text.len(), 256);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_lock_that_cannot_be_made_for_another_reason_is_not_waited_for() {
+        let file = std::env::temp_dir().join(format!("ksp-lock-file-{}", std::process::id()));
+        std::fs::write(&file, "").unwrap();
+        let path = format!("{}/item.lock", file.to_string_lossy());
+        let options = LockOptions {
+            wait: Duration::from_secs(20),
+            stale: Duration::from_secs(120),
+            stop: None,
+        };
+        let started = std::time::Instant::now();
+        let done: Result<(), LockFailed> = with_login_lock(&path, &options, |_| async {}).await;
+        let failed = done.expect_err("not taken");
+        assert_eq!((failed.error, failed.gone), (LOCK_NOT_TAKEN, false));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        std::fs::remove_file(file).unwrap();
+    }
 }

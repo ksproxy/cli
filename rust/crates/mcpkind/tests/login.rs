@@ -328,6 +328,10 @@ struct With {
     scopes: Option<Vec<Value>>,
     url: Option<String>,
     opener: Option<Hook>,
+    /// The texts of the secret headers.
+    secrets: Vec<String>,
+    /// The time, which then stands still.
+    at: Option<i64>,
 }
 
 fn limits() -> LoginLimits {
@@ -489,6 +493,10 @@ impl World {
             stop: with.stop,
             say: Arc::new(move |text: &str| lines.lock().unwrap().push(text.to_owned())),
             clock: match clock {
+                _ if with.at.is_some() => {
+                    let at = with.at.unwrap_or_default();
+                    Arc::new(move || at)
+                }
                 Some(shift) => Arc::new(move || now_ms() + shift.load(Ordering::SeqCst)),
                 None => Arc::new(now_ms),
             },
@@ -500,7 +508,7 @@ impl World {
             },
             ignore_remembered: with.ignore_remembered,
             server_headers: &[],
-            hidden: &[],
+            hidden: &with.secrets,
             shown: Default::default(),
         };
         let got = tokio::time::timeout(Duration::from_secs(60), open_login(&target, &options)).await;
@@ -2160,4 +2168,179 @@ async fn a_good_write_then_a_failed_one_never_sends_the_login_back() {
             "its own long token"
         );
     }
+}
+
+const EDGE_KEY: &str = "edge-key-9f3c2a7b";
+
+fn with_secret() -> With {
+    With {
+        secrets: vec![EDGE_KEY.to_owned()],
+        ..With::default()
+    }
+}
+
+#[tokio::test]
+async fn a_token_that_holds_a_secret_header_is_not_used_at_a_login_nor_at_a_renewal() {
+    let w = World::new().await;
+    w.auth.set("token", json!({ "access_token": EDGE_KEY }));
+    let refused = w.open(with_secret()).await;
+    assert!(
+        refused.error().starts_with("the browser login failed: "),
+        "{}",
+        refused.error()
+    );
+
+    let w = World::new().await;
+    w.remember(json!({ "expiresAt": iso(600_000) }));
+    let opened = w.open(with_secret()).await;
+    w.auth.set("token", json!({ "access_token": EDGE_KEY }));
+    *w.fetch.instead.lock().unwrap() = Some(Instead::Answer(
+        200,
+        json!({ "access_token": EDGE_KEY, "token_type": "Bearer" }).to_string(),
+    ));
+    assert!(!renew(opened.login()).await);
+    assert_eq!(header(opened.login()).await, "Bearer ACCESS1");
+    assert!(opened.store.writes().is_empty());
+}
+
+#[tokio::test]
+async fn an_address_that_holds_a_secret_header_ends_the_discovery() {
+    let w = World::with(json!({ "path": format!("/{EDGE_KEY}") })).await;
+    let refused = w.open(with_secret()).await;
+    assert!(
+        refused.error().ends_with("holds the value of a secret header"),
+        "{}",
+        refused.error()
+    );
+}
+
+#[tokio::test]
+async fn the_tokens_of_a_login_of_another_process_that_is_renewed_are_hidden() {
+    let w = World::new().await;
+    let opened = w.first().await;
+    // Another process wrote a login that is about to end: it is renewed with its long token.
+    w.put({
+        let mut item = w.item();
+        item["accessToken"] = "ACCESS-OTHER".into();
+        item["expiresAt"] = iso(1000).into();
+        item
+    });
+    *w.fetch.instead.lock().unwrap() = Some(Instead::Answer(
+        200,
+        json!({ "access_token": "ACCESS-NEXT", "token_type": "Bearer" }).to_string(),
+    ));
+    assert!(renew(opened.login()).await);
+    let hidden = opened.login().hidden().read().unwrap().clone();
+    assert!(hidden.iter().any(|one| one == "ACCESS-OTHER"), "{hidden:?}");
+}
+
+#[tokio::test]
+async fn a_token_that_ends_in_exactly_the_margin_is_not_renewed_yet() {
+    let end = now_ms() + 600_000;
+    for (before, renewals) in [(60_000, 0), (59_999, 1)] {
+        let w = World::new().await;
+        w.remember(json!({ "expiresAt": ksp_base::time::iso_string(end) }));
+        w.open(With {
+            at: Some(end - before),
+            ..With::default()
+        })
+        .await;
+        assert_eq!(w.refreshes().len(), renewals, "{before}");
+    }
+}
+
+#[tokio::test]
+async fn a_403_of_the_token_address_does_not_end_the_login() {
+    let w = World::new().await;
+    let opened = w.first().await;
+    *w.fetch.instead.lock().unwrap() = Some(Instead::Answer(403, json!({ "error": "invalid_grant" }).to_string()));
+    assert!(!renew(opened.login()).await);
+    assert!(!opened.login().ended());
+    assert_eq!(
+        opened.login().renewal_error().as_deref(),
+        Some("the token address answered HTTP 403")
+    );
+}
+
+#[tokio::test]
+async fn a_newer_login_taken_from_the_store_is_the_stored_one_from_then_on() {
+    let w = World::new().await;
+    let opened = w.first().await;
+    w.put({
+        let mut item = w.item();
+        item["accessToken"] = "ACCESS-OTHER".into();
+        item
+    });
+    assert!(renew(opened.login()).await);
+    assert_eq!(header(opened.login()).await, "Bearer ACCESS-OTHER");
+    // The next renewal cannot be written: the store keeps the login taken above, which is still this login's own.
+    opened.store.fail_writes(Some("full"));
+    *w.fetch.instead.lock().unwrap() = Some(Instead::Answer(
+        200,
+        json!({ "access_token": "ACCESS-3", "token_type": "Bearer" }).to_string(),
+    ));
+    assert!(renew(opened.login()).await);
+    *w.fetch.instead.lock().unwrap() = Some(Instead::Answer(
+        200,
+        json!({ "access_token": "ACCESS-4", "token_type": "Bearer" }).to_string(),
+    ));
+    assert!(renew(opened.login()).await);
+    assert_eq!(header(opened.login()).await, "Bearer ACCESS-4");
+}
+
+#[tokio::test]
+async fn a_stop_ends_the_wait_for_the_lock() {
+    let w = World::new().await;
+    w.first().await;
+    let (stopper, stop) = watch::channel(false);
+    let opened = w
+        .open(With {
+            stop: Some(stop),
+            ..With::default()
+        })
+        .await;
+    std::fs::write(w.lock(), lock_text(std::process::id())).unwrap();
+    let started = std::time::Instant::now();
+    let (done, ()) = tokio::join!(renew(opened.login()), async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        stopper.send_replace(true);
+    });
+    assert!(!done);
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+}
+
+#[tokio::test]
+async fn a_login_without_a_long_token_is_not_renewed_by_its_header() {
+    let w = World::new().await;
+    w.remember(json!({ "refreshToken": null, "expiresAt": iso(600_000) }));
+    let clock = Arc::new(AtomicI64::new(0));
+    let opened = w
+        .open(With {
+            clock: Some(clock.clone()),
+            ..With::default()
+        })
+        .await;
+    clock.store(590_000, Ordering::SeqCst);
+    assert_eq!(header(opened.login()).await, "Bearer ACCESS1");
+    assert!(!opened.login().ended());
+}
+
+#[tokio::test]
+async fn the_answer_of_a_closed_renewal_that_holds_a_secret_header_is_not_written() {
+    let w = World::new().await;
+    w.remember(json!({ "expiresAt": iso(600_000) }));
+    let opened = w.open(with_secret()).await;
+    let gate = Arc::new(Semaphore::new(0));
+    *w.fetch.hold.lock().unwrap() = Some(gate.clone());
+    *w.fetch.instead.lock().unwrap() = Some(Instead::Answer(
+        200,
+        json!({ "access_token": EDGE_KEY, "token_type": "Bearer" }).to_string(),
+    ));
+    let (done, ()) = tokio::join!(renew(opened.login()), async {
+        wait_until("the renewal on its way", || w.fetch.out.load(Ordering::SeqCst)).await;
+        opened.login().close();
+        gate.add_permits(1);
+    });
+    assert!(!done);
+    assert!(opened.store.writes().is_empty(), "{:?}", opened.store.writes());
 }

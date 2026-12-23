@@ -105,6 +105,9 @@ struct World {
     follows: bool,
     /// `start -v`.
     verbose: bool,
+    /// `ctx.login.browser` and `.project`.
+    browser: bool,
+    project: Option<String>,
 }
 
 fn tools() -> Value {
@@ -175,6 +178,8 @@ impl World {
             terminal: true,
             follows: true,
             verbose: false,
+            browser: true,
+            project: None,
         }
     }
 
@@ -241,8 +246,8 @@ impl World {
             tunnel: None,
             login: Some(LoginCtx {
                 label: None,
-                project: None,
-                browser: true,
+                project: self.project.clone(),
+                browser: self.browser,
                 terminal: Arc::new(Terminal {
                     cannot_ask: !self.terminal,
                     ..Terminal::default()
@@ -1164,4 +1169,49 @@ async fn the_lines_of_the_requests_of_start_v_hold_no_token_and_not_the_address(
         assert!(w.issued().iter().all(|token| !line.contains(token)), "{line}");
     }
     kind.close(&opened, &w.env).await;
+}
+
+#[tokio::test]
+async fn the_project_the_scopes_and_the_port_of_the_target_go_to_the_login() {
+    let mut w = World::new().await;
+    w.project = Some("shop".to_owned());
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let target = w.target(json!({ "scopes": ["dns.read"], "callbackPort": port }));
+    let kind = kind();
+    let opened = w.open_as(&kind, &target, &watch::channel(false).0).await.unwrap();
+    let address = w.addresses.lock().unwrap()[0].clone();
+    assert!(address.contains("scope=dns.read"), "{address}");
+    assert!(address.contains(&format!("127.0.0.1%3A{port}%2Fcallback")), "{address}");
+    let items = w.vault.items.lock().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(items, ["login shop/cloudflare"]);
+    kind.close(&opened, &w.env).await;
+}
+
+#[tokio::test]
+async fn a_run_that_may_not_use_the_browser_is_not_logged_in() {
+    let mut w = World::new().await;
+    w.browser = false;
+    assert_eq!(w.open(&kind()).await.map(|_| ()), Err(NOT_LOGGED_IN.to_owned()));
+    assert_eq!(w.opened_browser(), 0);
+}
+
+#[tokio::test]
+async fn a_stop_during_the_connect_ends_it() {
+    let w = World::new().await;
+    // The discovery, which has no token, is answered; the connect, which has one, is not.
+    w.mcp.set("hang", json!(["server/discover"]));
+    let stop = Arc::new(watch::channel(false).0);
+    let stopping = stop.clone();
+    w.accept(move |_| {
+        stopping.send_replace(true);
+        true
+    });
+    let got = tokio::time::timeout(Duration::from_secs(10), w.open_as(&kind(), &w.target(json!({})), &stop)).await;
+    assert_eq!(
+        got.expect("the stop ends the connect").map(|_| ()),
+        Err(STOPPED.to_owned())
+    );
 }
