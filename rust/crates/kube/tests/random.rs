@@ -44,9 +44,9 @@ struct World(String);
 
 impl World {
     fn new() -> World {
-        let tmp = fs::canonicalize("/tmp").expect("/tmp");
-        // As long as the folder that mkdtemp made for Node.
-        let path = format!("{}/ksp-kube-world-{:06}", tmp.display(), std::process::id() % 1_000_000);
+        // Written as Node wrote it, also where /tmp is a link to /private/tmp: an answer holds places in texts and cuts
+        // texts at a length, so the name of the folder has to be as long, and to start the same.
+        let path = format!("/tmp/ksp-kube-world-{:06}", std::process::id() % 1_000_000);
         let _ = fs::remove_dir_all(&path);
         let parent = |file: &str| {
             let full = std::path::PathBuf::from(format!("{path}/{file}"));

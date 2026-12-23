@@ -25,29 +25,38 @@ fn the_gate_and_the_words_of_cluster_js_answer_as_node() {
     }
 }
 
-/// A folder as deep as the one the tests of Node ran in: some words are paths from the folder that kubectl runs in.
+/// A folder as deep as the one the tests of Node ran in, four folders down on every machine: some words are paths from
+/// the folder that kubectl runs in, and `../../../../tmp/…` has to reach /tmp. The calls are replayed with the names as
+/// recorded, also where /tmp is a link to /private/tmp: a longer name written in place of it would change where a path
+/// with ".." ends.
 struct Cwd(std::path::PathBuf);
 
 impl Cwd {
     fn new() -> Cwd {
-        let folder = std::path::PathBuf::from(format!("/var/tmp/ksp-kube-{}/tree", std::process::id()));
+        let tmp = std::fs::canonicalize("/tmp").expect("/tmp");
+        let top = tmp.join(format!("ksp-kube-cwd-{}", std::process::id()));
+        let mut folder = top.clone();
+        // The names beside the "/" at the front.
+        while folder.components().count() < 1 + 4 {
+            folder.push("tree");
+        }
         std::fs::create_dir_all(&folder).expect("a folder");
         std::env::set_current_dir(&folder).expect("the folder");
-        Cwd(folder)
+        Cwd(top)
     }
 }
 
 impl Drop for Cwd {
     fn drop(&mut self) {
         let _ = std::env::set_current_dir("/");
-        let _ = self.0.parent().map(std::fs::remove_dir_all);
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
 #[test]
 fn decide_answers_as_node() {
     let _cwd = Cwd::new();
-    answers::check_marked_in_real_tmp("kinds.kubernetes.index", "default.decide", |a, marking| {
+    answers::check_marked("kinds.kubernetes.index", "default.decide", |a, marking| {
         let mut run = || call("default.decide", a);
         let got = if marking { allowlist::marked(&mut run) } else { run() };
         got.map(|got| node_ran_out_of_time(&a[0], &a[1], answers::in_node_words(got)))

@@ -763,23 +763,19 @@ fn ping(text: &str) -> Vec<u8> {
     server_frame(9, text.as_bytes())
 }
 
-/// The pongs among the frames that the client sent, as much as `wire` gives until `last` is there.
-async fn pongs_until(wire: &mut DuplexStream, read: &mut Vec<u8>, last: &str) -> Vec<String> {
+/// The pongs among the frames that the client sent, as much as `wire` gives until `last` is there. Each frame is
+/// read once: the wire of the test gives a few bytes at a time, and the frames of the data are long.
+async fn pongs_until(wire: &mut DuplexStream, read: &mut Vec<u8>, pongs: &mut Vec<String>, last: &str) {
     within(async {
-        loop {
-            let pongs: Vec<String> = client_frames(read)
-                .0
-                .iter()
-                .filter(|frame| frame.op == 10)
-                .map(|frame| String::from_utf8_lossy(&frame.payload).into_owned())
-                .collect();
-            if pongs.last().is_some_and(|got| got == last) {
-                return pongs;
-            }
+        while pongs.last().is_none_or(|got| got != last) {
             let mut some = [0; 4096];
             let n = wire.read(&mut some).await.unwrap();
             assert!(n > 0);
             read.extend_from_slice(&some[..n]);
+            let (frames, rest) = client_frames(read);
+            *read = rest;
+            let new = frames.iter().filter(|frame| frame.op == 10);
+            pongs.extend(new.map(|frame| String::from_utf8_lossy(&frame.payload).into_owned()));
         }
     })
     .await
@@ -788,9 +784,10 @@ async fn pongs_until(wire: &mut DuplexStream, read: &mut Vec<u8>, last: &str) ->
 #[tokio::test]
 async fn pings_only_the_latest_one_is_answered_while_more_than_the_cap_waits() {
     let (mut stream, mut wire) = over_wire(4);
-    let mut read = Vec::new();
+    let (mut read, mut pongs) = (Vec::new(), Vec::new());
     wire.write_all(&ping("a")).await.unwrap();
-    assert_eq!(pongs_until(&mut wire, &mut read, "a").await, ["a"]);
+    pongs_until(&mut wire, &mut read, &mut pongs, "a").await;
+    assert_eq!(pongs, ["a"]);
     // More than the cap waits to be sent: the wire takes 4 bytes and is not read.
     let writing = tokio::spawn(async move {
         stream.write_all(&vec![0; 128 * 1024]).await.unwrap();
@@ -801,13 +798,11 @@ async fn pings_only_the_latest_one_is_answered_while_more_than_the_cap_waits() {
         wire.write_all(&ping(text)).await.unwrap();
     }
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(pongs_until(&mut wire, &mut read, "e").await, ["a", "e"]);
+    pongs_until(&mut wire, &mut read, &mut pongs, "e").await;
+    assert_eq!(pongs, ["a", "e"]);
     wire.write_all(&ping("f")).await.unwrap();
-    assert_eq!(
-        pongs_until(&mut wire, &mut read, "f").await,
-        ["a", "e", "f"],
-        "each ping once"
-    );
+    pongs_until(&mut wire, &mut read, &mut pongs, "f").await;
+    assert_eq!(pongs, ["a", "e", "f"], "each ping once");
     drop(within(writing).await.unwrap());
 }
 

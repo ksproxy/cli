@@ -19,11 +19,10 @@ struct Base(String);
 impl Base {
     fn new() -> Base {
         let tmp = fs::canonicalize("/var/tmp").expect("/var/tmp");
-        let path = format!(
-            "{}/ksp-kube-replay.{:06}",
-            tmp.display(),
-            std::process::id() % 1_000_000
-        );
+        // The real name, as Node had it, and in all as long as the record's: an answer holds places in texts, and on a
+        // Mac the real name of /var/tmp is /private/var/tmp.
+        let width = "/var/tmp/ksp-kube-record.XXXXXX".len() - tmp.as_os_str().len() - "/ksp-kr.".len();
+        let path = format!("{}/ksp-kr.{:0width$}", tmp.display(), std::process::id());
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).expect("a folder");
         Base(path)

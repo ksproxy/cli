@@ -1,6 +1,7 @@
 //! Cases of the JavaScript tests that no recording reaches (CASES.md names each): they call cluster.js on folders that
 //! are gone at a replay, or `validate` through the inventory.
 
+use ksp_base::js;
 use ksp_base::traits::{Kind, ValidateCtx};
 use ksp_base::{Env, Object};
 use ksp_kube::gate::{self, Gate, KubeReach, Options};
@@ -371,4 +372,46 @@ async fn what_the_kind_says_of_a_target_that_lacks_a_field_or_has_an_empty_one()
     let said = "127.0.0.1:16443".to_owned();
     assert_eq!(KubeKind.scrub_text(said.clone(), &without), said);
     assert_eq!(KubeKind.check_input(&words(&["get", "pods"])), json!(["get", "pods"]));
+}
+
+/// A path from the folder that kubectl runs in, down through /tmp, which on a Mac is a link to /private/tmp, and on
+/// its file system also in capitals.
+#[test]
+fn a_relative_path_into_the_state_folder_is_refused_however_it_is_written() {
+    let name = format!("ksp-kube-relative-{}", std::process::id());
+    let base = Folders(format!("/tmp/{name}"));
+    let session = format!("{}/st/session/private", base.0);
+    fs::create_dir_all(&session).expect("a folder");
+    fs::create_dir_all(format!("{}/cfg", base.0)).expect("a folder");
+    fs::write(format!("{session}/web1.identityFile"), "x").expect("a file");
+    let env: Env = [("KSPROXY_STATE_DIR", "st"), ("KSPROXY_CONFIG_DIR", "cfg")]
+        .into_iter()
+        .map(|(name, folder)| (name.to_owned(), format!("{}/{folder}", base.0)))
+        .collect();
+    let up = "../".repeat(std::env::current_dir().expect("a folder").components().count());
+    let real = fs::canonicalize(&session)
+        .expect("the real folder")
+        .display()
+        .to_string();
+    let plain = format!("{session}/web1.identityFile");
+    let mut spellings = vec![plain.clone(), format!("{real}/web1.identityFile")];
+    // A Mac takes the other case of a name for the same file.
+    if cfg!(target_os = "macos") {
+        spellings.push(js::upper(&plain).replacen("/TMP/", "/tmp/", 1));
+    }
+    let (manifest, files) = (json!([]), json!([]));
+    let options = Options {
+        manifest_roots: &manifest,
+        file_roots: &files,
+        protected: Some(&[]),
+        protected_problem: false,
+        env: &env,
+    };
+    let reach = KubeReach::new(&env).expect("the folders of ksproxy");
+    for path in spellings {
+        let relative = format!("{up}{}", path.trim_start_matches('/'));
+        let args = words(&["get", "pods", &relative]);
+        let refused = gate::hard_refusal(&args, &[], None, &options, &reach).map(|found| found.refusal.short);
+        assert_eq!(refused.as_deref(), Some("ksproxy files"), "{relative}");
+    }
 }
