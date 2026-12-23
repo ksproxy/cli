@@ -1,8 +1,41 @@
 //! The part `screen` of ksproxy: the full screen of `ksproxy start --interactive` (src/start-screen/).
 //! See "Wave 2" of rust/INTERFACES.md.
+//!
+//! This file is the controller (src/start-screen/index.js): the screen opens once `start` is ready, takes every row that
+//! `start` prints from then on, and gives the terminal back on every way out. Nothing the agent sends reaches a key or a
+//! prompt: every text of a target, a server or the agent is cleaned before it is kept, and a row is only ever drawn
+//! through `term::fit_row`.
 
-// Until the part is ported: its bodies are `todo!()`. The session that ports it takes this line out.
-#![allow(unused_variables, dead_code)]
+use std::collections::HashMap;
+use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::time::{Duration, Instant};
+
+use ksp_base::opening_line::Exclusive;
+use ksp_base::refs::not_set_name;
+use ksp_base::text::sanitize_for_terminal;
+use ksp_base::traits::{Boxed, Kinds, OwnerTerminal, Stop, Turn, Typed, stopped};
+use ksp_base::{Env, Object, js};
+use ksp_secrets::terminal::{Console, Keys};
+use ksp_start::input::Input;
+use ksp_start::io::{Io, Stream};
+use ksp_start::live::{Observe, RowInfo, Rows, Sink, Slot, Started, Which};
+use ksp_start::screen_host::{Connect, ItemOf, Reconnect, Registered, Reply, ScreenHost};
+use ksp_start::signals::{ProcessSignals, Signal};
+use ksp_start::table::ChosenName;
+use ksp_web::fields::Item;
+use ksp_wire::control::Message;
+use ksp_wire::log_format::{ID_WIDTH, RuleFinder};
+use serde_json::Value;
+use tokio::sync::{Notify, OwnedMutexGuard, broadcast, oneshot};
+
+use crate::boxes::{Content, row_box, target_box};
+use crate::connect::connect_lines;
+use crate::keys::Key;
+use crate::state::{BoxOf, Confirm, Focus, Mode, Paint, Row, State, Target};
+use crate::term::{End, Phase, Term};
+use crate::view::{KEY, RESET, box_over, screen_lines, wrap_text};
 
 pub mod boxes;
 pub mod connect;
@@ -12,18 +45,20 @@ pub mod state;
 pub mod term;
 #[cfg(test)]
 mod testing;
+#[cfg(test)]
+mod tests;
 pub mod view;
 
-use std::sync::Arc;
-
-use ksp_base::Env;
-use ksp_base::traits::OwnerTerminal;
-use ksp_start::input::Input;
-use ksp_start::io::Io;
-use ksp_start::live::Rows;
-use ksp_start::screen_host::{Connect, Registered, ScreenHost};
-use ksp_start::signals::ProcessSignals;
-use ksp_start::table::ChosenName;
+// Every row of the log starts with two blanks, where the selection draws its > and a space.
+const LEAD: &str = "  ";
+const MAX_SECRET_BYTES: usize = 65536;
+const QUIT: &str = "stop ksproxy and close every target? y/n";
+const BOX_WIDTH: usize = 100;
+const MAX_SEARCH: i64 = 200;
+const PAGE: i64 = 10;
+// A terminal sends each step of the wheel or the trackpad as the key up or down, and a swipe goes on after the fingers
+// have left. An up that comes this long after the one before it, or later, is a new move.
+const SCROLL_REST: Duration = Duration::from_millis(300);
 
 pub struct ScreenOptions {
     pub io: Io,
@@ -36,48 +71,1332 @@ pub struct ScreenOptions {
     pub several: bool,
     /// The flags with which `expose` serves those projects.
     pub serves: String,
+    /// The kinds of target, for the box of a row of the log.
+    pub kinds: Arc<Kinds>,
+}
+
+// What the screen needs of the rows of `start`.
+trait RowsSide: Send + Sync {
+    fn id(&self) -> u64;
+    fn attach(&self, sink: Arc<dyn Sink>);
+    fn detach(&self);
+    /// A line on standard error, past the screen.
+    fn write_error(&self, text: &str);
+}
+
+impl RowsSide for Rows {
+    fn id(&self) -> u64 {
+        Rows::id(self)
+    }
+    fn attach(&self, sink: Arc<dyn Sink>) {
+        Rows::attach(self, sink);
+    }
+    fn detach(&self) {
+        Rows::detach(self);
+    }
+    fn write_error(&self, text: &str) {
+        // An output that is closed takes no line.
+        self.stream(Which::Stderr).write(text).ok();
+    }
+}
+
+// What the screen is made of, but for the rows: the tests give stand-ins.
+struct Parts {
+    output: Arc<dyn Stream>,
+    console: Arc<dyn Console>,
+    send: Box<dyn Fn(Signal) + Send + Sync>,
+    listen: Box<dyn Fn() -> broadcast::Receiver<Signal> + Send + Sync>,
+    clock: Box<dyn Fn() -> Duration + Send + Sync>,
+    kinds: Arc<Kinds>,
+    env: Env,
+    label: String,
+    several: bool,
+    serves: String,
+}
+
+type Write = Arc<dyn Fn(String, String) -> Boxed<'static, Result<(), String>> + Send + Sync>;
+
+// What one project gave the screen (`Registered`).
+struct Project {
+    project: Option<String>,
+    reconnect: Reconnect,
+    /// Saves a secret of this name.
+    write: Write,
+    rule_text: RuleFinder,
+    item: ItemOf,
+}
+
+// A hidden question on the bottom line. What was typed is a secret: no `Debug`.
+struct Prompt {
+    number: u64,
+    value: String,
+    answer: oneshot::Sender<Typed>,
+    // The mode that comes back after it.
+    previous: Option<Mode>,
+}
+
+struct Ui {
+    state: State,
+    term: Term,
+    projects: Vec<Arc<Project>>,
+    // The row of each STARTED call.
+    calls: HashMap<String, u64>,
+    // The piece of a line that waits for its end, of each stream.
+    buffers: [String; 2],
+    web: Option<String>,
+    local: Option<String>,
+    // What `start` told of the row that comes next.
+    seen: Option<RowInfo>,
+    opened: bool,
+    closed: bool,
+    // A drawing is asked for.
+    dirty: bool,
+    prompts: Vec<Prompt>,
+    asked: u64,
+    // When the last up reached the log, and whether f or End ended the scroll that it may belong to.
+    last_up: Option<Duration>,
+    scroll_ended: bool,
+}
+
+struct Core {
+    ui: Mutex<Ui>,
+    rows: Box<dyn RowsSide>,
+    send: Box<dyn Fn(Signal) + Send + Sync>,
+    listen: Box<dyn Fn() -> broadcast::Receiver<Signal> + Send + Sync>,
+    clock: Box<dyn Fn() -> Duration + Send + Sync>,
+    kinds: Arc<Kinds>,
+    several: bool,
+    serves: String,
+    wake: Arc<Notify>,
+    // One block of questions at a time, as the real terminal holds it.
+    turn: Arc<tokio::sync::Mutex<()>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+// The line without its colour codes, ESC [ digits and semicolons m.
+fn without_colour(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some((before, after)) = rest.split_once("\u{1b}[") {
+        out += before;
+        let end = after.find(|sign: char| !sign.is_ascii_digit() && sign != ';');
+        match end.and_then(|at| after.get(at..)?.strip_prefix('m')) {
+            Some(next) => rest = next,
+            None => {
+                out += "\u{1b}[";
+                rest = after;
+            }
+        }
+    }
+    out + rest
+}
+
+fn plain_of(line: &str) -> String {
+    format!("{LEAD}{}", without_colour(line))
+}
+
+// The status that start wrote in colour in a line: where it stands in the row, its length and its colour code.
+fn paint_of(line: &str) -> Option<Paint> {
+    line.match_indices("\u{1b}[3").find_map(|(at, _)| {
+        let rest = line.get(at + 2..)?;
+        let code = ["31", "32", "33"].into_iter().find(|code| rest.starts_with(code))?;
+        let (word, after) = rest.get(2..)?.strip_prefix('m')?.split_once('\u{1b}')?;
+        after.starts_with("[0m").then(|| Paint {
+            at: LEAD.len() + js::len(&without_colour(line.get(..at).unwrap_or_default())),
+            len: js::len(word),
+            code: code.to_owned(),
+        })
+    })
+}
+
+// The name of a secret that a target was SKIPPED for, or None: only a target that start skipped for a missing secret
+// that can be typed, never for a variable of "from": "env" or a whole file.
+fn secret_var_of(target: &Target) -> Option<String> {
+    if target.status != Some("SKIPPED") {
+        return None;
+    }
+    let found = not_set_name(&target.reason).filter(|found| !found.env && !found.file)?;
+    let word = |sign: char| sign.is_ascii_alphanumeric() || sign == '_';
+    let plain = !found.name.starts_with(|sign: char| sign.is_ascii_digit()) && found.name.chars().all(word);
+    (plain && !found.name.is_empty()).then_some(found.name)
+}
+
+fn offers_secret(state: &State) -> bool {
+    state.focus == Focus::Table && state.selected_target().and_then(secret_var_of).is_some()
+}
+
+// What a key asks for that runs outside the lock.
+enum Then {
+    Nothing,
+    Stop,
+    Reconnect(usize),
+    Secret(usize),
+}
+
+impl Ui {
+    fn showing(&self) -> bool {
+        self.opened && !self.closed
+    }
+
+    fn take_seen(&mut self, key: Option<u64>) -> Option<RowInfo> {
+        let seen = self.seen.take();
+        seen.filter(|info| key.is_none_or(|key| info.id == Some(key)))
+    }
+
+    fn project(&self, name: Option<&str>) -> Option<Arc<Project>> {
+        let found = self.projects.iter().find(|one| one.project.as_deref() == name);
+        found.cloned()
+    }
+
+    // The page of the key c: the full screen again.
+    fn close_connect(&mut self, now: Duration) {
+        self.state.mode = None;
+        self.term.back(now);
+    }
+
+    fn cancel_prompts(&mut self) {
+        while let Some(prompt) = self.prompts.pop() {
+            self.state.mode = prompt.previous;
+            // A question that was dropped hears nothing.
+            prompt.answer.send(Typed::Cancelled).ok();
+        }
+    }
+}
+
+impl Core {
+    fn now(&self) -> Duration {
+        (self.clock)()
+    }
+
+    fn showing(&self) -> bool {
+        lock(&self.ui).showing()
+    }
+
+    // A drawing is asked for: many rows in a row make one.
+    fn redraw(&self, ui: &mut Ui) {
+        if ui.showing() {
+            ui.dirty = true;
+            self.wake.notify_one();
+        }
+    }
+
+    fn note(&self, text: &str) {
+        let mut ui = lock(&self.ui);
+        ui.state.note = sanitize_for_terminal(text);
+        self.redraw(&mut ui);
+    }
+
+    // The lines of the screen now, with the box or the question over them.
+    fn compose(&self) -> Vec<String> {
+        // The box is made outside the lock: the rule text and the item are read from the state of start.
+        let boxed = {
+            let mut ui = lock(&self.ui);
+            let search = ui.state.search.clone();
+            match &mut ui.state.mode {
+                Some(Mode::Search { bottom }) => *bottom = format!(" / {search}▌"),
+                Some(Mode::Id { text, bottom }) => *bottom = format!(" id: {text}▌"),
+                _ => {}
+            }
+            match ui.state.mode {
+                Some(Mode::Box { of: BoxOf::Row(id), .. }) => {
+                    let row = ui.state.row_of(id).cloned();
+                    let project = row.as_ref().and_then(|row| ui.project(row.project.as_deref()));
+                    Some((row, None, project))
+                }
+                Some(Mode::Box {
+                    of: BoxOf::Target(at), ..
+                }) => {
+                    let target = ui.state.targets.get(at).cloned();
+                    let project = target.as_ref().and_then(|target| ui.project(target.project.as_deref()));
+                    Some((None, target, project))
+                }
+                _ => None,
+            }
+        };
+        let content = boxed.map(|(row, target, project)| match (row, target) {
+            (Some(row), _) => {
+                let rule_text = project.as_ref().map(|project| &*project.rule_text);
+                let rule_text = rule_text.map(|find| find as &ksp_base::audit::RuleText);
+                row_box(&row, &self.kinds, self.several, rule_text)
+            }
+            (None, Some(target)) => {
+                let item: Option<Item> = project.and_then(|project| (project.item)(&target.name));
+                target_box(&target, item.as_ref())
+            }
+            (None, None) => Content {
+                title: "row".to_owned(),
+                lines: vec!["this row is no longer kept".to_owned()],
+            },
+        });
+        let mut ui = lock(&self.ui);
+        let size = ui.term.size();
+        let lines = screen_lines(&mut ui.state, size);
+        let (Some(content), Some(Mode::Box { scroll, .. })) = (content, &mut ui.state.mode) else {
+            return lines;
+        };
+        let inner = size.columns.min(BOX_WIDTH) as i64 - 4;
+        let wrapped: Vec<String> = content.lines.iter().flat_map(|line| wrap_text(line, inner)).collect();
+        let room = size.rows.saturating_sub(4).max(1);
+        *scroll = (*scroll).min(wrapped.len().saturating_sub(room));
+        box_over(&lines, &content.title, &wrapped, *scroll as i64, size)
+    }
+
+    // Draws what was asked for.
+    fn flush(&self) {
+        let asked = {
+            let mut ui = lock(&self.ui);
+            std::mem::take(&mut ui.dirty) && ui.showing()
+        };
+        if asked {
+            let lines = self.compose();
+            let now = self.now();
+            lock(&self.ui).term.draw(lines, now);
+            self.check_end();
+        }
+    }
+
+    // The way out: the terminal is given back, then the rows go to the normal screen again.
+    fn leave(&self) {
+        {
+            let mut ui = lock(&self.ui);
+            if ui.closed {
+                return;
+            }
+            ui.closed = true;
+            ui.cancel_prompts();
+            ui.term.close();
+        }
+        self.rows.detach();
+        self.wake.notify_one();
+    }
+
+    fn stop_now(&self) {
+        self.leave();
+        (self.send)(Signal::Interrupt);
+    }
+
+    // The terminal may have ended on its own: then the screen closes and start is told, but for a signal that start
+    // hears itself.
+    fn check_end(&self) {
+        let end = lock(&self.ui).term.take_end();
+        if let Some(end) = end {
+            self.leave();
+            if !matches!(end, End::Signal(_)) {
+                (self.send)(Signal::HangUp);
+            }
+        }
+    }
+
+    // A row of the log from a line of text: a line start wrote with an id column, or a plain line that gets a blank id
+    // (and its own key).
+    fn add_line(&self, ui: &mut Ui, line: &str, info: Option<RowInfo>) {
+        let text = plain_of(line);
+        if let Some(info) = info {
+            ui.state.add_row(Row {
+                id: info.id.unwrap_or_default(),
+                text,
+                entry: info.entry,
+                said: info.said,
+                project: info.project,
+                paint: paint_of(line),
+            });
+            return;
+        }
+        if js::trim(&text).is_empty() {
+            return;
+        }
+        let blank = " ".repeat(ID_WIDTH);
+        let rest = text.strip_prefix(LEAD).unwrap_or(&text);
+        ui.state.add_row(Row {
+            id: self.rows.id(),
+            text: format!("{LEAD}{blank}  {rest}"),
+            ..Row::default()
+        });
+    }
+
+    // What start tells of each row: the table follows the entries of the targets; the row itself comes next, to `text`
+    // or `started`, which pair it with this.
+    fn observe(&self, info: RowInfo) {
+        let mut ui = lock(&self.ui);
+        if let Some(entry) = &info.entry {
+            ui.state.apply_entry(entry, info.project.as_deref());
+        }
+        ui.seen = info.id.is_some().then_some(info);
+        self.redraw(&mut ui);
+    }
+
+    fn text(&self, name: Which, text: &str, whole: bool) {
+        let mut ui = lock(&self.ui);
+        let [out, errors] = &mut ui.buffers;
+        let buffer = match name {
+            Which::Stdout => out,
+            Which::Stderr => errors,
+        };
+        buffer.push_str(text);
+        let held = std::mem::take(buffer);
+        let (lines, rest) = held.rsplit_once('\n').map_or((None, &*held), |(a, b)| (Some(a), b));
+        buffer.push_str(rest);
+        for line in lines.into_iter().flat_map(|lines| lines.split('\n')) {
+            let info = if whole { ui.take_seen(None) } else { None };
+            self.add_line(&mut ui, line, info);
+        }
+        self.redraw(&mut ui);
+    }
+
+    fn started(&self, row: Started) {
+        let mut ui = lock(&self.ui);
+        ui.calls.insert(row.call_id, row.id);
+        let info = ui.take_seen(Some(row.id)).unwrap_or(RowInfo {
+            id: Some(row.id),
+            entry: None,
+            said: None,
+            project: None,
+            stream: Which::Stdout,
+        });
+        self.add_line(&mut ui, &row.text, Some(info));
+        self.redraw(&mut ui);
+    }
+
+    // The place of the STARTED row of a call that ended.
+    fn take(self: &Arc<Core>, call_id: &str) -> Option<Slot> {
+        let ui = &mut *lock(&self.ui);
+        let id = ui.calls.remove(call_id)?;
+        let Some(row) = ui.state.row_of(id).cloned() else {
+            // A row that is no longer kept: the result is a new row with its id.
+            let replace = Box::new(|_: &str| false);
+            return Some(Slot { id, ts: None, replace });
+        };
+        let ts = row.entry.as_ref().and_then(|entry| entry.get("ts"));
+        let ts = ts.and_then(Value::as_str).map(str::to_owned);
+        let core = Arc::downgrade(self);
+        let replace = Box::new(move |text: &str| {
+            let Some(core) = core.upgrade() else {
+                return false;
+            };
+            let mut ui = lock(&core.ui);
+            let entry: Option<Object> = ui.take_seen(Some(id)).and_then(|info| info.entry);
+            ui.state.add_row(Row {
+                id,
+                text: plain_of(text),
+                entry: entry.or(row.entry),
+                said: row.said,
+                project: row.project,
+                paint: paint_of(text),
+            });
+            core.redraw(&mut ui);
+            true
+        });
+        Some(Slot { id, ts, replace })
+    }
+
+    fn add_project(&self, project: Project) {
+        let mut ui = lock(&self.ui);
+        let old = ui.projects.iter().position(|one| one.project == project.project);
+        // The old one is dropped after the lock.
+        let old = old.map(|at| ui.projects.swap_remove(at));
+        ui.projects.push(Arc::new(project));
+        drop(ui);
+        drop(old);
+    }
+
+    // Puts a hidden question on the bottom line. It ends the page of the key c.
+    fn push_prompt(&self, prompt: &str) -> Option<(u64, oneshot::Receiver<Typed>)> {
+        let now = self.now();
+        {
+            let mut ui = lock(&self.ui);
+            if ui.state.mode == Some(Mode::Page) {
+                ui.close_connect(now);
+            }
+        }
+        // The way back can end the screen: then no question can be shown.
+        self.check_end();
+        let mut ui = lock(&self.ui);
+        if ui.closed {
+            return None;
+        }
+        ui.asked += 1;
+        let number = ui.asked;
+        let bottom = format!(" {}", sanitize_for_terminal(prompt));
+        let previous = ui.state.mode.replace(Mode::Prompt { bottom, number });
+        let (answer, heard) = oneshot::channel();
+        ui.prompts.push(Prompt {
+            number,
+            value: String::new(),
+            answer,
+            previous,
+        });
+        self.redraw(&mut ui);
+        Some((number, heard))
+    }
+
+    // Ends a question: the mode from before it comes back.
+    fn finish(&self, ui: &mut Ui, number: u64, answer: Option<Typed>) {
+        let Some(at) = ui.prompts.iter().position(|prompt| prompt.number == number) else {
+            return;
+        };
+        let prompt = ui.prompts.remove(at);
+        ui.state.mode = prompt.previous;
+        let answer = answer.unwrap_or(Typed::Text(prompt.value));
+        // A question that was dropped hears nothing.
+        prompt.answer.send(answer).ok();
+        self.redraw(ui);
+    }
+
+    fn prompt_key(&self, ui: &mut Ui, number: u64, key: &Key) {
+        match key {
+            Key::Enter => return self.finish(ui, number, None),
+            Key::Esc | Key::CtrlC => return self.finish(ui, number, Some(Typed::Cancelled)),
+            _ => {}
+        }
+        let Some(prompt) = ui.prompts.iter_mut().find(|prompt| prompt.number == number) else {
+            return;
+        };
+        match key {
+            Key::Backspace => drop(prompt.value.pop()),
+            Key::Space => prompt.value.push(' '),
+            Key::Sign(sign) if prompt.value.len() + sign.len_utf8() <= MAX_SECRET_BYTES => prompt.value.push(*sign),
+            _ => {}
+        }
+    }
+
+    // A paste goes only where text is typed: a secret or a search; anywhere else it is nothing.
+    fn paste(&self, ui: &mut Ui, text: &str) {
+        match ui.state.mode {
+            Some(Mode::Prompt { number, .. }) => {
+                let prompt = ui.prompts.iter_mut().find(|prompt| prompt.number == number);
+                if let Some(prompt) = prompt.filter(|prompt| prompt.value.len() + text.len() <= MAX_SECRET_BYTES) {
+                    prompt.value.push_str(text);
+                }
+            }
+            Some(Mode::Search { .. }) => search_more(&mut ui.state, text),
+            _ => {}
+        }
+    }
+
+    fn mode_key(&self, ui: &mut Ui, key: &Key) -> Then {
+        let now = self.now();
+        let mut then = Then::Nothing;
+        match ui.state.mode.take() {
+            Some(Mode::Prompt { bottom, number }) => {
+                ui.state.mode = Some(Mode::Prompt { bottom, number });
+                self.prompt_key(ui, number, key);
+            }
+            Some(Mode::Page) => {
+                if matches!(key, Key::Enter | Key::Esc | Key::Sign('c')) {
+                    ui.close_connect(now);
+                } else {
+                    ui.state.mode = Some(Mode::Page);
+                }
+            }
+            Some(Mode::Confirm { yes, .. }) => {
+                if *key == Key::Sign('y') {
+                    then = match yes {
+                        Confirm::Quit => Then::Stop,
+                        Confirm::Reconnect(at) => Then::Reconnect(at),
+                    };
+                }
+            }
+            Some(Mode::Box { of, mut scroll }) => {
+                match key {
+                    Key::Esc | Key::Sign('v') => return then,
+                    Key::Up => scroll = scroll.saturating_sub(1),
+                    Key::Down => scroll = scroll.saturating_add(1),
+                    Key::PageUp => scroll = scroll.saturating_sub(PAGE as usize),
+                    Key::PageDown => scroll = scroll.saturating_add(PAGE as usize),
+                    _ => {}
+                }
+                ui.state.mode = Some(Mode::Box { of, scroll });
+            }
+            Some(Mode::Search { bottom }) => {
+                match key {
+                    Key::Enter => return then,
+                    Key::Esc => {
+                        ui.state.search.clear();
+                        return then;
+                    }
+                    Key::Backspace => drop(ui.state.search.pop()),
+                    Key::Space => search_more(&mut ui.state, " "),
+                    Key::Sign(sign) => search_more(&mut ui.state, &sign.to_string()),
+                    _ => {}
+                }
+                ui.state.mode = Some(Mode::Search { bottom });
+            }
+            // The id of a row to go to.
+            Some(Mode::Id { mut text, bottom }) => {
+                match key {
+                    Key::Enter => {
+                        go_to_id(&mut ui.state, &text);
+                        return then;
+                    }
+                    Key::Esc => return then,
+                    Key::Backspace => drop(text.pop()),
+                    Key::Sign(sign) if sign.is_ascii_hexdigit() && text.len() < ID_WIDTH => {
+                        text.push(sign.to_ascii_lowercase());
+                    }
+                    _ => {}
+                }
+                ui.state.mode = Some(Mode::Id { text, bottom });
+            }
+            None => {}
+        }
+        then
+    }
+
+    fn table_key(&self, ui: &mut Ui, key: &Key) -> Then {
+        let state = &mut ui.state;
+        match key {
+            Key::Up => state.move_table(-1),
+            Key::Down => state.move_table(1),
+            _ => {}
+        }
+        let at = state.table_sel;
+        let Some(target) = state.selected_target() else {
+            return Then::Nothing;
+        };
+        match key {
+            Key::Sign('v') => {
+                state.mode = Some(Mode::Box {
+                    of: BoxOf::Target(at),
+                    scroll: 0,
+                });
+            }
+            Key::Sign('r') => {
+                if target.status != Some("UP") {
+                    return Then::Reconnect(at);
+                }
+                let bottom = format!(" {} is up: reconnect? y/n", target.name);
+                let yes = Confirm::Reconnect(at);
+                state.mode = Some(Mode::Confirm { bottom, yes });
+            }
+            Key::Sign('s') if secret_var_of(target).is_some() => return Then::Secret(at),
+            _ => {}
+        }
+        Then::Nothing
+    }
+
+    fn follow(&self, ui: &mut Ui, on: bool) {
+        ui.state.set_follow(on);
+        let now = self.now();
+        ui.scroll_ended = on && ui.last_up.is_some_and(|last| now.saturating_sub(last) < SCROLL_REST);
+    }
+
+    // One row up in the log. The rest of a scroll that f or End ended moves nothing, else it would leave the newest row
+    // again.
+    fn up_in_log(&self, ui: &mut Ui) {
+        let now = self.now();
+        let goes_on = ui.last_up.is_some_and(|last| now.saturating_sub(last) < SCROLL_REST);
+        ui.last_up = Some(now);
+        if ui.scroll_ended && goes_on {
+            return;
+        }
+        ui.scroll_ended = false;
+        ui.state.move_log(-1);
+    }
+
+    fn log_key(&self, ui: &mut Ui, key: &Key) {
+        match key {
+            Key::Up => self.up_in_log(ui),
+            Key::Down => ui.state.move_log(1),
+            Key::PageUp => ui.state.move_log(-PAGE),
+            Key::PageDown => ui.state.move_log(PAGE),
+            Key::Home => ui.state.move_log(i64::MIN),
+            Key::End => self.follow(ui, true),
+            Key::Sign('f') => {
+                let on = !ui.state.follow;
+                self.follow(ui, on);
+            }
+            Key::Sign('v') => {
+                if let Some(id) = ui.state.selected_row().map(|row| row.id) {
+                    let of = BoxOf::Row(id);
+                    ui.state.mode = Some(Mode::Box { of, scroll: 0 });
+                }
+            }
+            Key::Sign('/') => {
+                ui.state.mode = Some(Mode::Search { bottom: String::new() });
+            }
+            Key::Sign('g') => {
+                ui.state.mode = Some(Mode::Id {
+                    text: String::new(),
+                    bottom: String::new(),
+                });
+            }
+            Key::Esc => ui.state.search.clear(),
+            _ => {}
+        }
+    }
+
+    // The page of the key c: plain lines on the normal screen, to copy them whole.
+    fn open_connect(&self, ui: &mut Ui) {
+        ui.state.mode = Some(Mode::Page);
+        let enter = if ui.state.color {
+            format!("{KEY}enter{RESET}")
+        } else {
+            "enter".to_owned()
+        };
+        let mut lines = vec![String::new()];
+        lines.extend(connect_lines(ui.web.as_deref(), ui.local.as_deref(), &self.serves));
+        lines.push(String::new());
+        lines.push(format!(" {enter}  back to the screen"));
+        ui.term.page(&lines);
+    }
+
+    fn on_key(self: &Arc<Core>, key: Key) {
+        if key == Key::CtrlC {
+            return self.stop_now();
+        }
+        let then = {
+            let mut ui = lock(&self.ui);
+            let ui = &mut *ui;
+            ui.state.note.clear();
+            let then = match &key {
+                Key::Paste(text) => {
+                    self.paste(ui, text);
+                    Then::Nothing
+                }
+                _ if ui.state.mode.is_some() => self.mode_key(ui, &key),
+                Key::Sign('q') => {
+                    ui.state.mode = Some(Mode::Confirm {
+                        bottom: format!(" {QUIT}"),
+                        yes: Confirm::Quit,
+                    });
+                    Then::Nothing
+                }
+                Key::Sign('c') => {
+                    self.open_connect(ui);
+                    Then::Nothing
+                }
+                Key::Sign('t') => {
+                    ui.state.toggle_table();
+                    Then::Nothing
+                }
+                Key::Tab => {
+                    ui.state.focus_next();
+                    Then::Nothing
+                }
+                _ if ui.state.focus == Focus::Table => self.table_key(ui, &key),
+                _ => {
+                    self.log_key(ui, &key);
+                    Then::Nothing
+                }
+            };
+            self.redraw(ui);
+            then
+        };
+        self.check_end();
+        match then {
+            Then::Nothing => {}
+            Then::Stop => self.stop_now(),
+            Then::Reconnect(at) => self.reconnect(at),
+            Then::Secret(at) => self.secret_flow(at),
+        }
+    }
+
+    // The target at this place of the table, with its project.
+    fn target_at(&self, at: usize) -> Option<(Target, Option<Arc<Project>>)> {
+        let ui = lock(&self.ui);
+        let target = ui.state.targets.get(at)?.clone();
+        let project = ui.project(target.project.as_deref());
+        Some((target, project))
+    }
+
+    // Reconnects a target through the handle of its start, as ksproxy reconnect does: the rows of it come through the
+    // log.
+    fn reconnect(self: &Arc<Core>, at: usize) {
+        let Some((target, project)) = self.target_at(at) else {
+            return;
+        };
+        let Some(project) = project else {
+            return self.note("this target cannot be reconnected now");
+        };
+        let core = Arc::downgrade(self);
+        let send: Reply = Arc::new(move |message: &Message| {
+            let line = match message {
+                Message::Line(line) | Message::Error(line) => sanitize_for_terminal(line),
+                Message::Wait => "waiting for the passphrase of the store".to_owned(),
+                Message::Login(_) | Message::End(_) => return true,
+            };
+            if let Some(core) = core.upgrade() {
+                let mut ui = lock(&core.ui);
+                core.add_line(&mut ui, &line, None);
+                core.redraw(&mut ui);
+            }
+            true
+        });
+        let going = (project.reconnect)(target.name, send);
+        let core = Arc::downgrade(self);
+        tokio::spawn(async move {
+            if let (false, Some(core)) = (going.await, core.upgrade()) {
+                core.note("the reconnect failed");
+            }
+        });
+    }
+
+    // Asks for the missing secret of a target, saves it and reconnects.
+    fn secret_flow(self: &Arc<Core>, at: usize) {
+        let Some((target, project)) = self.target_at(at) else {
+            return;
+        };
+        let Some(name) = secret_var_of(&target) else {
+            return;
+        };
+        let Some(project) = project else {
+            return self.note("this target cannot be changed now");
+        };
+        // The question takes the keys from this one on.
+        let Some((_, answer)) = self.push_prompt(&format!("{name} (typed hidden): ")) else {
+            return;
+        };
+        let core = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let answer = answer.await;
+            let Some(core) = core.upgrade() else {
+                return;
+            };
+            let Ok(Typed::Text(value)) = answer else {
+                return core.note("nothing changed");
+            };
+            if value.is_empty() {
+                return core.note("nothing changed");
+            }
+            if let Err(error) = (project.write)(name.clone(), value).await {
+                return core.note(&error);
+            }
+            core.note(&format!("remembered {name}"));
+            core.reconnect(at);
+        });
+    }
+
+    // One piece of the input; an empty piece is its end.
+    fn input(self: &Arc<Core>, bytes: &[u8]) {
+        let now = self.now();
+        let keys = lock(&self.ui).term.input(bytes, now);
+        self.check_end();
+        self.give(keys);
+    }
+
+    fn input_failed(&self, error: &io::Error) {
+        lock(&self.ui).term.input_failed(error);
+        self.check_end();
+    }
+
+    fn give(self: &Arc<Core>, keys: Vec<Key>) {
+        for key in keys {
+            if lock(&self.ui).term.phase() != Phase::Full {
+                return;
+            }
+            self.on_key(key);
+        }
+    }
+
+    fn signal(&self, signal: Signal) {
+        if !self.showing() {
+            return;
+        }
+        if signal == Signal::Interrupt {
+            // start hears the signal itself: the terminal is given back first.
+            return self.leave();
+        }
+        let now = self.now();
+        {
+            let mut ui = lock(&self.ui);
+            ui.term.signal(signal, now);
+            if signal == Signal::Resize {
+                self.redraw(&mut ui);
+            }
+        }
+        self.check_end();
+    }
+
+    fn timers(self: &Arc<Core>) {
+        let now = self.now();
+        let keys = lock(&self.ui).term.timers(now);
+        self.check_end();
+        self.give(keys);
+    }
+
+    // How long until the next timer of the terminal.
+    fn wait(&self) -> Option<Duration> {
+        let due = lock(&self.ui).term.next_timer()?;
+        Some(due.saturating_sub(self.now()))
+    }
+}
+
+fn search_more(state: &mut State, text: &str) {
+    state.search = js::slice(&format!("{}{text}", state.search), 0, Some(MAX_SEARCH));
+}
+
+fn go_to_id(state: &mut State, text: &str) {
+    if !text.is_empty() && !state.select_id_start(text) {
+        state.note = format!("no row with an id that starts with {text}");
+    }
+}
+
+// Closes the screen when its task ends: also in a panic, and when the runtime goes.
+struct Closes(Weak<Core>);
+
+impl Drop for Closes {
+    fn drop(&mut self) {
+        if let Some(core) = self.0.upgrade() {
+            core.leave();
+        }
+    }
+}
+
+// The one task of an open screen: it reads the keys and the signals, and draws. It holds the screen only while it works.
+async fn drive(closes: Closes, wake: Arc<Notify>, mut keys: Box<dyn Keys>, mut signals: broadcast::Receiver<Signal>) {
+    let mut listening = true;
+    loop {
+        let wait = {
+            let Some(core) = closes.0.upgrade() else {
+                return;
+            };
+            core.flush();
+            if !core.showing() {
+                return;
+            }
+            core.wait()
+        };
+        tokio::select! {
+            piece = keys.next() => {
+                let Some(core) = closes.0.upgrade() else { return };
+                match piece {
+                    Ok(piece) => core.input(&piece),
+                    Err(error) => core.input_failed(&error),
+                }
+            }
+            signal = signals.recv(), if listening => {
+                let Some(core) = closes.0.upgrade() else { return };
+                match signal {
+                    Ok(signal) => core.signal(signal),
+                    Err(broadcast::error::RecvError::Lagged(_)) => core.signal(Signal::Resize),
+                    Err(broadcast::error::RecvError::Closed) => listening = false,
+                }
+            }
+            () = wake.notified() => {}
+            () = tokio::time::sleep(wait.unwrap_or_default()), if wait.is_some() => {
+                let Some(core) = closes.0.upgrade() else { return };
+                core.timers();
+            }
+        }
+    }
+}
+
+// What the sink of `Rows` is: it holds the screen by `Weak`.
+struct Shown(Weak<Core>);
+
+impl Sink for Shown {
+    fn text(&self, name: Which, text: &str, whole: bool) {
+        if let Some(core) = self.0.upgrade() {
+            core.text(name, text, whole);
+        }
+    }
+    fn started(&self, row: Started) {
+        if let Some(core) = self.0.upgrade() {
+            core.started(row);
+        }
+    }
+    fn take(&self, call_id: &str) -> Option<Slot> {
+        self.0.upgrade()?.take(call_id)
+    }
+}
+
+// The scope of `ctrl_c_cancels`: its stop ends a question, and `before_block` is told once, when the first question of
+// the scope is shown on the bottom line (the owner who asked for a reconnect is then told to look at the terminal).
+struct Scope {
+    stop: Option<Stop>,
+    before_block: Option<Arc<dyn Fn() + Send + Sync>>,
+    told: AtomicBool,
+}
+
+tokio::task_local! {
+    // It follows the calls of the work itself, not a task that it spawns.
+    static SCOPE: Arc<Scope>;
+}
+
+async fn any_stopped(stops: Vec<Stop>) {
+    let mut stops = stops.into_iter();
+    match (stops.next(), stops.next()) {
+        (Some(one), Some(other)) => tokio::select! {
+            () = stopped(one) => {}
+            () = stopped(other) => {}
+        },
+        (Some(one), None) => stopped(one).await,
+        (None, _) => std::future::pending().await,
+    }
+}
+
+// A question of the bottom line that is waited for. Its drop takes it off the line.
+struct Asked<'a> {
+    core: &'a Core,
+    number: u64,
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        let mut ui = lock(&self.core.ui);
+        self.core.finish(&mut ui, self.number, Some(Typed::Cancelled));
+    }
+}
+
+// One hidden question on the bottom line.
+async fn ask_bottom(core: &Core, prompt: &str, stop: Option<Stop>) -> Typed {
+    let scope = SCOPE.try_with(Arc::clone).ok();
+    let scoped = scope.as_ref().and_then(|scope| scope.stop.clone());
+    let stops: Vec<Stop> = [stop, scoped].into_iter().flatten().collect();
+    let fired = stops.iter().any(|stop| *stop.borrow());
+    if let Some(scope) = scope.filter(|_| !fired)
+        && !scope.told.swap(true, Ordering::SeqCst)
+        && let Some(before_block) = &scope.before_block
+    {
+        before_block();
+    }
+    if fired {
+        return Typed::Cancelled;
+    }
+    let Some((number, answer)) = core.push_prompt(prompt) else {
+        return Typed::Cancelled;
+    };
+    let _asked = Asked { core, number };
+    tokio::select! {
+        biased;
+        answer = answer => answer.unwrap_or(Typed::Cancelled),
+        () = any_stopped(stops) => Typed::Cancelled,
+    }
+}
+
+// The terminal that start asks its questions through: the real one until the screen is open, then the bottom line.
+struct ScreenTerminal {
+    core: Weak<Core>,
+    real: Arc<dyn OwnerTerminal>,
+}
+
+impl ScreenTerminal {
+    fn of(core: &Arc<Core>, real: Arc<dyn OwnerTerminal>) -> ScreenTerminal {
+        ScreenTerminal {
+            core: Arc::downgrade(core),
+            real,
+        }
+    }
+
+    // The screen, while it shows.
+    fn screen(&self) -> Option<Arc<Core>> {
+        self.core.upgrade().filter(|core| core.showing())
+    }
+
+    fn note_on(&self, text: &str) -> bool {
+        let shown = self.screen();
+        if let Some(core) = &shown {
+            core.text(Which::Stderr, &format!("{text}\n"), false);
+        }
+        shown.is_some()
+    }
+}
+
+impl Exclusive for ScreenTerminal {
+    fn run<'a>(&'a self, work: Box<dyn FnOnce(bool) + Send + 'a>) -> Boxed<'a, ()> {
+        let Some(core) = self.screen() else {
+            return self.real.run(work);
+        };
+        Box::pin(async move {
+            let free = core.turn.clone().try_lock_owned();
+            let waited = free.is_err();
+            let _turn = match free {
+                Ok(turn) => turn,
+                Err(_) => core.turn.clone().lock_owned().await,
+            };
+            work(waited);
+        })
+    }
+}
+
+impl OwnerTerminal for ScreenTerminal {
+    fn can_ask(&self) -> bool {
+        self.screen().is_some() || self.real.can_ask()
+    }
+
+    fn exclusive(&self, hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>> {
+        Box::pin(async move {
+            let (real, turn) = match self.screen() {
+                Some(core) => (None, Some(core.turn.clone().lock_owned().await)),
+                None => (Some(self.real.exclusive(hidden).await), None),
+            };
+            Box::new(ScreenTurn {
+                terminal: self,
+                hidden,
+                real,
+                _turn: turn,
+            }) as Box<dyn Turn + '_>
+        })
+    }
+
+    fn note(&self, text: &str) {
+        if !self.note_on(text) {
+            self.real.note(text);
+        }
+    }
+
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        stop: Option<Stop>,
+        before_block: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()> {
+        if self.screen().is_none() {
+            return self.real.ctrl_c_cancels(stop, before_block, work);
+        }
+        let scope = Arc::new(Scope {
+            stop,
+            before_block,
+            told: AtomicBool::new(false),
+        });
+        // The scope counts only while its work runs: the value ends with this future, and no task inherits it.
+        Box::pin(SCOPE.scope(scope, work))
+    }
+
+    fn stop(&self) {
+        self.real.stop();
+    }
+
+    fn stopped(&self) -> bool {
+        self.real.stopped()
+    }
+}
+
+// A turn: of the real terminal when it was taken before the screen showed. Each question goes where the terminal is
+// then.
+struct ScreenTurn<'t> {
+    terminal: &'t ScreenTerminal,
+    hidden: bool,
+    real: Option<Box<dyn Turn + 't>>,
+    _turn: Option<OwnedMutexGuard<()>>,
+}
+
+impl Turn for ScreenTurn<'_> {
+    fn ask<'a>(&'a mut self, prompt: &'a str, stop: Option<Stop>) -> Boxed<'a, Typed> {
+        Box::pin(async move {
+            if let Some(core) = self.terminal.screen() {
+                return ask_bottom(&core, prompt, stop).await;
+            }
+            match &mut self.real {
+                Some(real) => real.ask(prompt, stop).await,
+                None => {
+                    let mut real = self.terminal.real.exclusive(self.hidden).await;
+                    real.ask(prompt, stop).await
+                }
+            }
+        })
+    }
+
+    fn note(&mut self, text: &str) {
+        if self.terminal.note_on(text) {
+            return;
+        }
+        match &mut self.real {
+            Some(real) => real.note(text),
+            None => self.terminal.real.note(text),
+        }
+    }
+
+    fn ended(&self) -> bool {
+        self.real.as_ref().is_some_and(|real| real.ended())
+    }
 }
 
 /// The screen (`makeScreen`). **Drop** and `close` give the terminal back, also in a panic. The sink that `Rows` keeps
 /// holds it by `Weak`; `Host::screen` is a strong `Arc` until `start` ends. `close` also forgets every `Registered`. The
 /// command line calls `close` and `ksp_ssh::route_master_stderr(None)` on every way out.
-pub struct Screen(Arc<()>);
+pub struct Screen {
+    core: Arc<Core>,
+    // The terminal of the questions before the screen opens.
+    real: Arc<dyn OwnerTerminal>,
+    rows: Option<Rows>,
+}
 
 impl Screen {
     pub fn new(options: ScreenOptions) -> Screen {
-        todo!()
+        let ScreenOptions {
+            io,
+            env,
+            input,
+            signals,
+            label,
+            several,
+            serves,
+            kinds,
+        } = options;
+        let origin = Instant::now();
+        let (send, listen) = (signals.clone(), signals.clone());
+        let parts = Parts {
+            output: io.stderr.clone(),
+            console: input.console(&io, signals.interrupt()),
+            send: Box::new(move |signal| send.send(signal)),
+            listen: Box::new(move || listen.subscribe()),
+            clock: Box::new(move || origin.elapsed()),
+            kinds,
+            env: env.clone(),
+            label,
+            several,
+            serves,
+        };
+        let mut rows = None;
+        let mut screen = Screen::assemble(parts, |observe| {
+            let made = Rows::new(&io, &env, &signals, Some(observe));
+            let real = made.guard(input.terminal(&io, signals.interrupt()));
+            rows = Some(made.clone());
+            (Box::new(made), real)
+        });
+        screen.rows = rows;
+        screen
+    }
+
+    // `rows_of` makes the rows, which tell the screen of each row, and the real terminal, guarded by them.
+    fn assemble(parts: Parts, rows_of: impl FnOnce(Observe) -> (Box<dyn RowsSide>, Arc<dyn OwnerTerminal>)) -> Screen {
+        let cell = Arc::new(OnceLock::<Weak<Core>>::new());
+        let observed = cell.clone();
+        let (rows, real) = rows_of(Arc::new(move |info| {
+            if let Some(core) = observed.get().and_then(Weak::upgrade) {
+                core.observe(info);
+            }
+        }));
+        let color = !parts.env.contains_key("NO_COLOR") && parts.env.get("TERM").is_none_or(|term| term != "dumb");
+        let mut state = State::new(&parts.label, color);
+        state.can_secret = Some(offers_secret);
+        let core = Arc::new(Core {
+            ui: Mutex::new(Ui {
+                state,
+                term: Term::new(parts.output, parts.console),
+                projects: Vec::new(),
+                calls: HashMap::new(),
+                buffers: Default::default(),
+                web: None,
+                local: None,
+                seen: None,
+                opened: false,
+                closed: false,
+                dirty: false,
+                prompts: Vec::new(),
+                asked: 0,
+                last_up: None,
+                scroll_ended: false,
+            }),
+            rows,
+            send: parts.send,
+            listen: parts.listen,
+            clock: parts.clock,
+            kinds: parts.kinds,
+            several: parts.several,
+            serves: parts.serves,
+            wake: Arc::default(),
+            turn: Arc::default(),
+        });
+        // The one setting of the cell.
+        cell.set(Arc::downgrade(&core)).ok();
+        Screen { core, real, rows: None }
     }
 
     /// `host.rows`.
     pub fn rows(&self) -> Rows {
-        todo!()
+        // `new` sets them; only the tests of this crate make a screen without.
+        self.rows.clone().expect("the rows of a screen that new made")
     }
 
     /// `host.terminal`: the real terminal, guarded by the rows, until the screen is open; then its bottom line.
     pub fn terminal(&self) -> Arc<dyn OwnerTerminal> {
-        todo!()
+        Arc::new(ScreenTerminal::of(&self.core, self.real.clone()))
     }
 
-    /// A line that a program wrote on its own, such as the ssh of a connection.
+    /// A line that a program wrote on its own, such as the ssh of a connection: a row of the log while the screen shows,
+    /// else a line on the normal screen, cleaned either way.
     pub fn say(&self, line: &str) {
-        todo!()
+        let line = format!("ssh: {}", sanitize_for_terminal(line));
+        let core = &self.core;
+        {
+            let mut ui = lock(&core.ui);
+            if ui.showing() {
+                core.add_line(&mut ui, &line, None);
+                core.redraw(&mut ui);
+                return;
+            }
+        }
+        core.rows.write_error(&format!("{line}\n"));
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        self.core.leave();
     }
 }
 
 impl ScreenHost for Screen {
     fn targets(&self, chosen: &[ChosenName]) {
-        todo!()
+        lock(&self.core.ui).state.set_targets(chosen);
     }
+
     fn register(&self, project: Registered) {
-        todo!()
+        let Registered {
+            project,
+            reconnect,
+            vault,
+            rule_text,
+            item,
+        } = project;
+        let write: Write = Arc::new(move |name: String, value: String| {
+            let vault = vault.clone();
+            Box::pin(async move { vault.write("secret", &name, &Value::String(value)).await })
+        });
+        self.core.add_project(Project {
+            project,
+            reconnect,
+            write,
+            rule_text,
+            item,
+        });
     }
+
     fn connect(&self, part: Connect) {
-        todo!()
+        let mut ui = lock(&self.core.ui);
+        match part {
+            Connect::Web(address) => ui.web = Some(address),
+            Connect::WebEnded => ui.web = Some("ended".to_owned()),
+            Connect::Local(command) => ui.local = Some(command),
+        }
     }
+
     fn open(&self) -> Result<(), String> {
-        todo!()
+        let core = &self.core;
+        // Before the terminal is taken, so that no signal is missed.
+        let signals = (core.listen)();
+        let keys = {
+            let mut ui = lock(&core.ui);
+            if ui.opened || ui.closed {
+                return Ok(());
+            }
+            match ui.term.open() {
+                Ok(keys) => {
+                    ui.opened = true;
+                    ui.seen = None;
+                    keys
+                }
+                Err(error) => {
+                    ui.closed = true;
+                    return Err(error.to_string());
+                }
+            }
+        };
+        core.rows.attach(Arc::new(Shown(Arc::downgrade(core))));
+        core.redraw(&mut lock(&core.ui));
+        tokio::spawn(drive(Closes(Arc::downgrade(core)), core.wake.clone(), keys, signals));
+        Ok(())
     }
+
     fn close(&self) {
-        todo!()
+        self.core.leave();
+        // Dropped outside the lock.
+        let projects = std::mem::take(&mut lock(&self.core.ui).projects);
+        drop(projects);
     }
 }

@@ -141,3 +141,89 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | targetBox: no host, URL, user, token, command or connection of a target, whatever the kind | boxes::tests::no_connection_of_a_target_is_shown |
 | targetBox: a text with escape codes never shows raw: name, kind, status, reason, description | boxes::tests::a_target_box_never_shows_a_raw_code |
 | the boxes on the screen: wrapped, drawn over the screen, no raw code in any line | boxes::tests::the_boxes_on_the_screen_show_no_raw_code |
+
+## start-screen-control.test.js (`src/tests.rs`; random states of the drawing against Node: `tests/pictures.rs`)
+
+| Case | Rust test |
+| --- | --- |
+| the main screen: header, table, divider, log rows with the newest selected, the divider text and the keys | tests::the_main_screen |
+| a row longer than the window is cut with an ellipsis, and the screen redraws at the new size | tests::a_long_row_is_cut_and_a_resize_draws_again |
+| tab moves the selection between the table and the log, each with its bar; the secret key shows only for a missing secret | tests::tab_moves_between_table_and_log |
+| t hides and shows the table; with it hidden tab does nothing | tests::t_hides_and_shows_the_table |
+| ${name} during a scroll up: the rest of that scroll moves nothing, the newest row stays selected | tests::follow_during_a_scroll_up_ends_that_scroll |
+| f during a scroll that has not reached the top goes to the newest row too, and f that pauses holds no up back | tests::follow_in_a_scroll_below_the_top_and_f_that_pauses |
+| up pauses the log and counts the new rows; f and End follow again; PgUp, PgDn and Home move | tests::up_pauses_and_f_and_end_follow_again |
+| search: only rows that contain the text, any case, over the whole row, with the match marked; enter keeps it, esc clears it | tests::search_keeps_only_the_rows_with_the_text |
+| g goes to the newest row whose id starts with the characters typed, and says when there is none | tests::g_goes_to_a_row_by_the_start_of_its_id |
+| g with a search on: a row that the search hides is not found | tests::g_does_not_find_a_row_that_the_search_hides |
+| the log keeps the last 5000 rows: the id of a row that is gone is not found | tests::the_id_of_a_row_that_is_gone_is_not_found |
+| v on a log row opens a box with the call, scrolls, closes with esc, and a STARTED row updates in it | tests::v_opens_the_box_of_a_row_and_a_started_row_updates_in_it |
+| v on a row that is no longer kept says so; v on an empty log does nothing | tests::v_on_a_row_that_is_gone_says_so_and_on_an_empty_log_does_nothing |
+| v on a target opens its box: the status and reason, never a connection | tests::v_on_a_target_opens_its_box_with_no_connection |
+| r reconnects a target that is down at once, asks for one that is up, and shows what the command answers | tests::r_reconnects_and_asks_for_a_target_that_is_up |
+| r says so when the project of the target has no running start, and when the reconnect throws | tests::r_says_so_without_a_start_and_when_the_reconnect_fails |
+| s asks for the secret on the bottom line, typed hidden, saves it, reconnects, and the value is nowhere | tests::s_asks_hidden_saves_and_reconnects |
+| s: an empty answer, a cancelled one and an error of the store change nothing and say why | tests::s_with_no_answer_or_a_store_error_changes_nothing |
+| s without a start behind the target says so and asks nothing | tests::s_without_a_start_behind_the_target_asks_nothing |
+| secretVarOf: only a target skipped for a missing secret with a plain name | tests::only_a_missing_secret_with_a_plain_name_can_be_typed, tests::secret_var_of_answers_as_node |
+| q asks before it stops; y gives the terminal back and stops start as Ctrl-C does; n and any other key go on | tests::q_asks_before_it_stops |
+| Ctrl-C stops at once from any mode, and the signal of the driver does the same | tests::ctrl_c_stops_from_any_mode_and_so_does_sigint |
+| the terminal ends on its own: the screen closes and start is told, but for a signal that start hears itself | tests::a_terminal_that_ends_on_its_own_closes_the_screen_and_tells_start, tests::the_screen_ends_when_its_input_does |
+| a terminal that cannot be opened is an error, and nothing is left open | tests::a_terminal_that_cannot_be_opened_is_an_error |
+| open twice opens once; close twice closes once, and the rows go to the normal screen again | tests::open_and_close_once_and_then_the_rows_go_to_the_normal_screen |
+| the terminal of the questions: the real one before the screen opens, the bottom line while it shows, the real one again after | tests::the_questions_go_to_the_real_terminal_before_and_after_the_screen |
+| a question that no real terminal can ask: canAsk is false and stopped too | tests::a_question_no_real_terminal_can_ask |
+| a prompt holds only its text: a long secret is cut at the limit and never shown | tests::a_long_secret_is_cut_at_the_limit_and_never_shown |
+| the table follows the entries: opening, up with its count, warn and review, skipped, down, recovered, a target of no list | tests::the_table_follows_the_entries |
+| a leak test: a target with a URL, host and token, and agent text with escape codes: none of it is shown raw | tests::nothing_of_a_connection_or_an_escape_code_is_shown |
+| the screen is only for lines: a note without a newline waits for its end, and an empty line is dropped | tests::a_piece_of_a_line_waits_for_its_end |
+| the rows of the stream views count as lines of the screen too, and a call that ended long ago has no STARTED row to take | tests::a_line_of_a_stream_and_a_started_row_that_is_gone |
+| a start that is still opening: the table follows, and nothing is drawn before the screen is open | tests::nothing_is_drawn_before_the_screen_is_open |
+| an empty table: its keys do nothing; up moves back; the box of a target that has no start behind it still shows its status | tests::an_empty_table_and_a_target_with_no_start_behind_it |
+| a result that comes without an entry of its own keeps the entry of the STARTED row | tests::a_result_without_an_entry_keeps_that_of_the_started_row |
+| the real driver and the real timers: the screen opens on the streams it is given and q then y stops start | tests::the_screen_reads_its_keys_and_draws_on_its_own (the reading and the pace; the real `Input` and `Rows` wait for rust-start) |
+| a paste goes into a secret prompt or a search, and nowhere else | tests::a_paste_goes_into_a_secret_or_a_search_and_nowhere_else |
+| while the screen shows, the terminal can always ask; a resize of the driver redraws | tests::the_questions_go_to_the_real_terminal_before_and_after_the_screen, tests::a_turn_taken_before_the_screen_opened_asks_where_the_screen_is |
+| a question block that fails does not hold the next one | tests::one_turn_at_a_time_and_the_opening_line_waits_for_it (a turn ends when it is dropped, however its work ended) |
+| a search is cut at 200 signs, typed or pasted | tests::a_search_is_cut_at_200_units |
+| a question inside ctrlCCancels: beforeBlock is told once at the first question, and the stop of the scope cancels it | tests::in_ctrl_c_cancels_the_wait_is_told_once_and_the_stop_cancels |
+| say: a line of a program is a row of the log while the screen shows, a line of the normal screen before, cleaned | tests::say_is_a_row_while_the_screen_shows_and_a_line_before |
+| colours: the status of a row of the log and of the table is written in colour as plain start writes it, but not with NO_COLOR; the selected row stays reverse | tests::the_status_of_a_row_is_in_colour_but_not_with_no_color |
+| a scope that already ended counts for nothing, and a stop that fired before the first question is not told as a wait | tests::a_scope_that_ended_counts_for_nothing |
+| v closes the box of a row and the box of a target, as esc does, and the bottom line shows the keys of the box | tests::v_and_esc_close_both_boxes |
+| a question over a box keeps the bottom line, and the box and its keys come back | tests::a_question_over_a_box_and_the_box_comes_back |
+| colours: the keys of the bar are in colour, but not with NO_COLOR or TERM=dumb | tests::the_keys_of_the_bar_are_in_colour_but_not_with_no_color_or_dumb |
+| c opens the page of what an agent and a browser need, in the table and in the log; enter, esc and c go back | tests::c_opens_the_page_and_enter_esc_and_c_go_back |
+| c: the key of the page is painted as those of the bar | tests::the_key_of_the_page_is_painted |
+| c is a letter where text is typed, and nothing in a box or a question | tests::c_is_a_letter_where_text_is_typed |
+| the page of c: rows that come meanwhile are on the screen after it, a question ends it, and Ctrl-C stops | tests::rows_and_questions_end_the_page |
+| the page of c: when the way back ends the screen, the question that ended the page is cancelled | tests::a_way_back_that_ends_the_screen_cancels_the_question |
+
+## start-screen.test.js (the controller with a real `start`)
+
+| Case | Rust test |
+| --- | --- |
+| smoke: the screen | tests::the_screen_reads_its_keys_and_draws_on_its_own (with stand-ins; the run through `start` is **Root** `the_normal_screen_first_then_the_full_one_and_closing_after_it`) |
+
+## start-interactive-cli.test.js (the program)
+
+| Case | Rust test |
+| --- | --- |
+| --interactive with --log-format is a usage error, and so is a start without a terminal or with TERM=dumb | **Root** `ksproxy/tests/start_interactive.rs`: interactive_needs_a_terminal_and_has_no_log_format |
+| -i is the short form of --interactive, for start only: the same answers, and the other commands answer -i as before | **Root** `ksproxy/tests/start_interactive.rs`: i_is_the_short_form_for_start_only |
+| start --interactive: the normal screen first, the full screen once ready, the terminal given back at Ctrl-C, CLOSING after it | **Root** `ksproxy/tests/start_interactive.rs`: the_normal_screen_first_then_the_full_one_and_closing_after_it |
+| start --interactive through startMany: the screen opens once, q then y stops it | **Root** `ksproxy/tests/start_interactive.rs`: through_start_many_the_screen_opens_once_and_q_then_y_stops |
+| a terminal that cannot be used makes start end with the reason and exit 1 | tests::a_terminal_that_cannot_be_opened_is_an_error (on a real terminal raw mode cannot be made to fail; the exit of `start` is that of `ksp-start`) |
+| what start tells the screen: the validated target of a name it has, nothing for one it has not, and the reconnect handle | **Root** `ksproxy/tests/start_interactive.rs`: the_screen_has_the_target_and_the_command_for_this_machine (what of it shows on the screen; the calls themselves are of `ksp-start`) |
+| start -i --view of a named project: c shows the address of its page, the command for this project and the expose line, and ended once the page has ended | **Root** `ksproxy/tests/start_interactive.rs`: c_shows_the_page_of_view_and_the_lines_of_a_named_project; `ended`: tests::c_opens_the_page_and_enter_esc_and_c_go_back |
+| start -i --all-projects --view: c shows the page of every project, and no token | **Root** `ksproxy/tests/start_interactive.rs`: c_shows_the_page_of_every_project_and_no_token; `ended`: tests::c_opens_the_page_and_enter_esc_and_c_go_back |
+| start --view of one project tells the screen the address of the page, and ended once the page ends by itself | tests::c_opens_the_page_and_enter_esc_and_c_go_back (the screen takes `Connect::Web` and `WebEnded`; that `start` sends them is of `ksp-start`) |
+| start -i of a list of projects and of the default: c shows the expose line for those projects | **Root** `ksproxy/tests/start_interactive.rs`: c_shows_the_expose_line_of_a_list_of_projects_and_of_the_default |
+
+## secret-texts.test.js (its screen part)
+
+| Case | Rust test |
+| --- | --- |
+| secretVarOf: s is offered for a secret of the store, never for a variable of env | tests::s_is_offered_for_a_secret_of_the_store_and_never_for_a_variable_or_a_file |
+| notSetName reads every text of a missing secret or variable, and no other text | of `ksp-base` (`refs::not_set_name`) |
+| the web page: a missing secret of each new text, and a variable of env has nothing to set in the store | of the part web |

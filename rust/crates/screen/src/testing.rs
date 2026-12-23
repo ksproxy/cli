@@ -72,7 +72,6 @@ pub struct Model {
     pub text: String,
     normal: Screen,
     full: Screen,
-    scrolled: Vec<String>,
     cursor: (usize, usize),
     saved: (usize, usize),
     last: Option<(usize, usize)>,
@@ -98,10 +97,7 @@ impl Model {
             return;
         }
         let columns = self.columns;
-        let top = self.cells().remove(0);
-        if !self.alternate {
-            self.scrolled.push(text_of(&top));
-        }
+        self.cells().remove(0);
         self.cells().push(blank_row(columns));
     }
 
@@ -244,14 +240,6 @@ impl Grid {
     pub fn screen_rows(&self) -> Vec<String> {
         let mut model = self.model();
         model.cells().iter().map(|row| text_of(row)).collect()
-    }
-
-    /// All that the normal screen got.
-    pub fn normal_text(&self) -> String {
-        let model = self.model();
-        let rows = model.normal.iter().map(|row| text_of(row));
-        let all: Vec<String> = model.scrolled.iter().cloned().chain(rows).collect();
-        ksp_base::js::trim_end(&all.join("\n")).to_owned()
     }
 
     /// The text written since the last call.

@@ -21,6 +21,7 @@ fn a_command(kinds: Arc<Kinds>, env: Env, signals: ProcessSignals) {
         label: "default".to_owned(),
         several: false,
         serves: "--all".to_owned(),
+        kinds: kinds.clone(),
     }));
     let mut host = Host::new(kinds, io, input, signals);
     host.rows = Some(screen.rows());
