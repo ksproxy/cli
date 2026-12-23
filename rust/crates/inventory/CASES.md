@@ -330,7 +330,7 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | test/inventory-access-run.test.js | start refuses a config folder that others can write: the folder, why and the fix, code 1, nothing opened | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
 | test/inventory-access-run.test.js | a start that is not refused says the one WARN line, since the owner of the files can change them | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
 | test/inventory-access-run.test.js | --all-projects checks every project file first and refuses the whole start, naming each bad file once | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
-| test/inventory-access-run.test.js | start with a list of projects and --listen refuse the same way | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
+| test/inventory-access-run.test.js | start with a list of projects and with every project refuses the same way | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
 | test/inventory-access-run.test.js | start with one project refuses a project file that others can write | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
 | test/inventory-access-run.test.js | doctor says a FAIL line with the same text, opens no target, and gives 1 | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
 | test/inventory-access-run.test.js | doctor says the one WARN line when the owner can change the files, once for every project | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
@@ -356,7 +356,6 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | test/doctor-leftovers.test.js | a doctor folder is cleaned only when its owner record names a process that is gone, and a folder that resists is left | `doctor_folder::tests::a_folder_is_cleaned_only_when_its_owner_is_gone_and_a_folder_that_resists_is_left` |
 | test/doctor-leftovers.test.js | two clean-ups at once, as the starts of several projects run them: the first takes the folder over, the second leaves it | `doctor_folder::tests::two_clean_ups_at_once_and_no_root_folder` |
 | test/doctor-leftovers.test.js | the clean-up of leftovers leaves the folder vault of the store and its files alone | `doctor_folder::tests::the_folder_of_the_secret_store_is_left_alone` |
-| test/doctor-leftovers.test.js | a connection that arrives while doctor binds a --listen address is closed, and the check does not wait for it | `ksproxy doctor --listen`: the node rust-node-app |
 | review | two clean-ups on threads of one process take each folder once | `doctor_folder::tests::clean_ups_on_several_threads_take_each_folder_once` |
 | review | a record that only Node can read, and a young folder without a record, are left | `doctor_folder::tests::a_record_that_only_node_can_read_and_a_young_folder_are_left` |
 | new | a removal that fails leaves the record (as an ordinary user; as root only the refusal of `remove`) | `doctor_folder::tests::a_removal_that_fails_leaves_the_record_and_what_comes_after` |

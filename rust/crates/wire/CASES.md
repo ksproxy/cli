@@ -323,6 +323,21 @@ Recorded answers (`the_recorded_answers`): `listenerLines`, `readListener`. Rand
 | status cleans every text of the file before it is printed | `every_text_is_cleaned` |
 | readListener asks live whether the listener runs, with its pid and start time | `live_gets_the_pid_and_the_start_time` |
 | readListener does not wait on a named pipe in the place of listen.json | `a_pipe_in_the_place_of_the_file_is_not_waited_for` |
+| status says what expose serves of each project, cleaned; counts of another shape are left out | `status_says_what_expose_serves_of_each_project` |
+
+## test/listener-lines.test.js
+
+The tests are in `src/listener_lines/tests.rs`, with recorded answers (`the_recorded_answers`).
+
+| Case | Covered by |
+| --- | --- |
+| projectUrl: the default and a project on the first address without a zone | `the_url_of_a_project_is_on_the_first_address_without_a_zone` |
+| the lines of a listener: what it listens on, a new token once, then its dates and addresses | `a_new_token_is_shown_once_and_then_its_dates_and_addresses` |
+| a new token is not made without a terminal | `a_new_token_is_not_made_without_a_terminal` |
+| a typed line: empty, another word, new-token, without a terminal, and a token that cannot be made | `a_typed_line_asks_for_a_new_token` |
+| the events of the listener | `the_events_of_the_listener` |
+| the expiry warning: at the start and on each tick, none without a token | `the_expiry_warning_comes_at_the_start_and_on_each_tick` |
+| checkListen: the address, the TLS files, the other listener and the token, in this order | `the_checks_before_it_listens_come_in_order` |
 
 ## test/listen.test.js
 
@@ -349,13 +364,18 @@ The tests are in `src/listen/tests.rs` and `src/listen/tests/server.rs`. Recorde
 | TLS material that cannot make a server: the start fails, and listen.json is released before the error is thrown | `tls_material_that_makes_no_server_gives_the_claim_back` |
 | an IPv6 loopback address: the bound text in brackets and its Host | `an_ipv6_address_has_brackets` (passed over on a machine without `::1`, as in Node), `an_ipv6_address_of_the_system` |
 | tools/list and tools/call through /p/shop/mcp reach shop's ssh and brokered targets, /p/ops/mcp reaches only ops | the environment of each project: `each_project_gets_its_own_environment`; the origin and the stop of a call: `running_calls_have_a_limit_and_outlive_their_client`, `the_close_waits_for_a_running_call_and_then_cuts_it`; the tools need the parts agent and start: a test of a node branch |
+| a client that asks server/discover before initialize is connected with the name of its _meta | `a_client_is_named_by_its_meta_or_its_user_agent` |
+| a request with the client in its _meta names it, whatever its method | `a_client_is_named_by_its_meta_or_its_user_agent` |
+| a client that no message names is shown by its User-Agent, cleaned, until a message names it | `a_client_is_named_by_its_meta_or_its_user_agent` |
+| clientBook: programs behind one address keep their own names, told apart by the User-Agent | `programs_behind_one_address_keep_their_own_names` |
+| clientName: a short name of a long text does not keep the long text in memory | a name of Rust is a copy of its own, never a view of the long text |
 
 ## test/listen-limits.test.js
 
 | Case | Covered by |
 | --- | --- |
 | the limits of running calls and of the connections of one address are 16 each, and close waits at most 5 seconds | `the_limits` |
-| close waits for a running brokered call at most closeWaitMs, then cuts it; a second close waits for the same close | `the_close_waits_for_a_running_call_and_then_cuts_it` |
+| close ends the wait for a running brokered call at once, as ksproxy mcp does at its end; a second close waits for the same close | with the parts agent and session: `the_close_ends_the_wait_for_a_running_brokered_call` in `session-tests/tests/listen.rs`; the listener alone: `the_close_waits_for_a_running_call_and_then_cuts_it`, `a_call_that_ends_at_the_stop_gets_its_answer_out` |
 | at maxCalls running calls, a request gets 503 after the token and before its body; a call whose client left still counts until it ends | `running_calls_have_a_limit_and_outlive_their_client` |
 | a request whose body comes after the last free place was taken gets 503 as its message would be handed on | `running_calls_have_a_limit_and_outlive_their_client` |
 | Expect: 100-continue: 100 Continue comes only after the token, the call limit, the content type and the declared size | `a_client_is_told_to_continue_only_after_the_checks` |
