@@ -275,6 +275,12 @@ impl AuthServer {
         self.options.lock().unwrap()[key] = value;
     }
 
+    /// `given` as a function of its own, for a server that asks it.
+    pub fn giver(&self) -> impl Fn() -> Vec<String> + Send + Sync + 'static {
+        let issued = self.issued.clone();
+        move || issued.lock().unwrap().given.clone()
+    }
+
     /// Every token and secret given out.
     pub fn given(&self) -> Vec<String> {
         self.issued.lock().unwrap().given.clone()

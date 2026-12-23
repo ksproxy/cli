@@ -1,6 +1,7 @@
 //! src/kinds/mcp/index.js: the mcp kind, an MCP server that ksproxy start runs (command, over stdio) or reaches (url,
 //! over HTTP) with the credential it holds. Here: what a target is, what a call may do, and what is said of it.
 
+use crate::oauth_http::MIN_HIDDEN;
 use crate::oauth_http::is_scope_name;
 use crate::params::search_params;
 use crate::pin::pin_problem;
@@ -514,6 +515,24 @@ pub fn secrets(target: &Object) -> Secrets {
         needs.env = once(from.map(str::to_owned));
     }
     needs
+}
+
+/// The values of the target's secretHeaders and their forms: as they are and trimmed, of any length; echoed and inside a
+/// JSON text, each of `MIN_HIDDEN` characters or more. A browser login uses no text of its servers that holds one.
+pub fn header_hidden(target: &Object, secrets: &[(String, String)]) -> Vec<String> {
+    let values: Vec<&str> = secret_headers(target)
+        .into_iter()
+        .filter_map(|(_, variable)| secrets.iter().find(|(name, _)| name == variable))
+        .map(|(_, value)| value.as_str())
+        .collect();
+    let mut own: Vec<String> = values.iter().map(|value| (*value).to_owned()).collect();
+    own.extend(values.iter().flat_map(|value| trimmed_forms(value)));
+    let echoed: Vec<String> = values.iter().flat_map(|value| echo_forms(value)).collect();
+    let written: Vec<&str> = own.iter().chain(&echoed).map(String::as_str).collect();
+    let in_json = json_body_forms(&written);
+    let forms = echoed.into_iter().chain(in_json);
+    own.extend(forms.filter(|text| text.chars().count() >= MIN_HIDDEN));
+    once(own)
 }
 
 /// The forms a server may echo a secret in, where they differ from the value; `secrets` in the order the target names

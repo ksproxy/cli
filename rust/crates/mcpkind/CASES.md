@@ -80,11 +80,11 @@ Pure parts: the recorded answers. `open`, `perform`, `probe`, `close` and `sessi
 | url targets: the connect gets the URL, the token header and the limits; calls, HTTP errors, pings and close | `url_targets_the_token_header_calls_pings_and_close`, `url_targets_basic_and_none_and_secret_headers`; the outcomes of a transport: `answer_of_answers_as_node` |
 | url targets: the ping waits probeMs, or the pingTimeoutSeconds of the target, and the record shows only a set value | `url_targets_the_ping_waits_the_time_of_the_target_and_the_record_shows_only_a_set_value` |
 | url targets: a secret that cannot go in a header, a failed connect and a failed list skip the target, hidden | `url_targets_a_secret_no_header_can_carry_or_a_failed_connect_skip_the_target`, `url_targets_a_list_that_fails_skips_the_target_and_ends_the_session` |
-| the limits of a browser login and the fetch of the kind | waits for `login.rs`; the fetch is given to `McpKind::new` |
+| the limits of a browser login and the fetch of the kind | `McpKind::limits.login`; `every_request_of_the_login_and_of_its_server_goes_through_the_fetch_of_the_kind` |
 | answerOf: a 403 for a missing scope names the scopes the server asks for, else more scopes | answers: `answer_of_answers_as_node` |
-| a 403 for a missing scope names the scopes only for an oauth login | a token login: `after_the_open_500_429_403_and_no_answer_keep_their_answers_and_nothing_is_refused`; a browser login waits for `login.rs` |
+| a 403 for a missing scope names the scopes only for an oauth login | a token login: `after_the_open_500_429_403_and_no_answer_keep_their_answers_and_nothing_is_refused`; a browser login: `a_403_insufficient_scope_names_the_scopes_and_the_target_stays_up` |
 | a refused target: probe says down without a ping, downMessage gives the reason, a call is not sent | `the_call_that_meets_the_refusal_gets_the_fixed_text_and_later_calls_send_nothing`, `a_refused_target_says_down_sends_nothing_and_tells_the_core_once` |
-| a 401 whose renewal gave true but whose resend could not make its header: the call was sent and refused | the engine: `a_401_whose_resend_cannot_make_its_header_keeps_the_first_401`; the kind waits for `login.rs`, which alone renews |
+| a 401 whose renewal gave true but whose resend could not make its header: the call was sent and refused | the engine: `a_401_whose_resend_cannot_make_its_header_keeps_the_first_401`; the kind: `a_401_on_the_call_sent_again_after_a_good_renewal_refuses_the_login_which_has_not_ended` |
 | a call while another call refuses the target: only a 401 or a header never made gives the fixed text | `only_a_401_or_a_header_never_made_gives_the_fixed_text_once_another_call_refused` |
 
 Also: `what_is_dropped_ends_the_server_and_removes_its_folder`, `with_v_each_request_is_a_line_and_without_it_none` and `a_ping_refuses_a_target_with_a_token_on_401_and_one_with_secret_headers_on_403` have no case in the JavaScript.
@@ -384,6 +384,56 @@ Also: `a_login_that_is_dropped_frees_its_port_and_its_turn` has no case in the J
 | a closed renewal compares the long token | the same two tests |
 
 Also: `a_renewal_that_its_caller_gives_up_still_ends_and_writes` has no case in the JavaScript.
+
+## test/mcp-oauth-start.test.js
+
+`tests/kind_oauth.rs`: the kind with the stand-ins of an authorization server and of an MCP server; what `start` and `doctor` print and write is the core's.
+
+| Case | Covered by |
+| --- | --- |
+| the first start logs in through the browser and remembers the login; a second start only uses it | `the_first_open_logs_in_through_the_browser_and_remembers_it_and_a_second_one_only_uses_it` |
+| start -v: the requests of an oauth target are lines, and none holds a token or the address | `the_lines_of_the_requests_of_start_v_hold_no_token_and_not_the_address` |
+| while the table runs, a line of the login that the owner acts on is never cut | the core's table |
+| --log-format without {command}: the lines of the login come in the default format | the core's |
+| without a terminal a target that needs a login is skipped, nothing opened or registered | `without_a_terminal_there_is_no_browser_login` |
+| the opener gets the address and the environment of a credential command | the core's: `LoginCtx.open_browser` is its hook; `open_browser` alone: `tests/browser_login.rs` |
+| the opener gets no credential variable of another project or inventory file | the core's, as above |
+| every request of the login and of its server goes through the fetch of the kind | `every_request_of_the_login_and_of_its_server_goes_through_the_fetch_of_the_kind` |
+| the question for the pasted address starts with the label of the terminal | `tests/browser_login.rs`: the question and its label; the kind passes `LoginCtx.label` on |
+| a stop while the login waits for the browser ends the start | `a_stop_while_the_login_waits_for_the_browser_ends_the_open_and_nothing_is_remembered`; the port: `the_time_limit_and_the_stop_end_the_wait_close_the_listener_and_end_the_question` |
+| a login that cannot be remembered is said, and the target is up | `a_line_hides_the_texts_of_the_login_a_store_that_names_the_old_token_gets_hidden` (a renewed one); `the_writes_of_a_renewal_none_before_remember_and_a_failed_one_is_said` |
+| while open: a call renews first when due, a 401 renews once, a refused renewal ends the login | `a_call_renews_first_when_due_a_401_renews_once_and_a_refused_renewal_ends_the_login` |
+| a renewal refused at a header: the request is not sent, the next call is refused at once | `a_renewal_refused_at_a_header_ends_the_login_and_the_request_is_not_sent` |
+| 403 insufficient_scope names the scopes, and the target stays up | `a_403_insufficient_scope_names_the_scopes_and_the_target_stays_up` |
+| a renewed token is hidden in what the agent sees | `an_error_of_the_server_that_names_the_credential_is_hidden`, `a_token_renewed_for_a_call_is_hidden_in_the_result_of_that_call_in_every_form`; a result is hidden by the core with `hidden_now` |
+| a token renewed for a call is hidden in its result in every form, never in the log | `a_token_renewed_for_a_call_is_hidden_in_the_result_of_that_call_in_every_form`; the log is the core's |
+| no part of a login is shown or written in the clear | the lines: `the_lines_of_the_requests_of_start_v_hold_no_token_and_not_the_address`, `tests/login.rs`, `tests/browser_login.rs`; the files of a session are the core's |
+| two targets with the same url are two logins, and a changed url makes a new login | `tests/login.rs`: the name of a login, and a remembered value of another url |
+| startMany: one login at a time, each named PROJECT/TARGET | the core's; the name: `the_name_and_the_plain_warning_answer_as_node` |
+| doctor: a remembered login is OK, a due one is renewed, none is a FAIL | the core's (`browser: false`): `no_remembered_login_and_no_browser_or_no_terminal_is_not_logged_in` |
+| a remembered login the server refuses at the connect leads to a new login, or to not logged in | `a_remembered_login_that_the_server_refuses_leads_to_a_new_one_and_the_old_texts_stay_hidden`, `a_renewal_that_works_but_whose_token_the_server_refuses_leads_to_a_new_login_too` |
+| a server that names an old token as a host is not named | `a_line_never_holds_a_text_of_the_login_a_server_that_names_an_old_token_as_a_host_is_not_named` |
+| a store whose write names the old token gets [hidden] | `a_line_hides_the_texts_of_the_login_a_store_that_names_the_old_token_gets_hidden` |
+| a server out of reach, a refused connect, a failed list and a second refusal skip the target | `a_server_out_of_reach_a_refused_connect_and_a_second_refusal_skip_the_target`, `a_list_of_tools_that_fails_skips_the_target_and_the_login_is_not_remembered` |
+| a renewal that fails without a refusal skips the target with its reason, no browser | `a_renewal_that_fails_without_a_refusal_skips_the_target_with_its_reason_no_browser_the_login_kept` |
+| a token address out of reach at start: the reason says so | the reason: `tests/login.rs`; the kind gives it as the case above |
+| doctor: a renewal that fails without a refusal is a FAIL | the core's |
+| a renewal that works and a 401 that stays: without a terminal, not logged in | `a_renewal_that_works_and_a_401_that_stays_without_a_terminal_is_not_logged_in` |
+| a 401 after a failed renewal while the start is stopped says the stop | `a_401_after_a_failed_renewal_while_the_start_is_stopped_says_the_stop`, `any_other_failure_of_the_connect_keeps_its_own_text_also_after_a_failed_renewal`. No test reaches the check of the stop in this branch: the engine gives the stop before the 401 |
+| a lock of another live process at start: skipped with the reason of the renewal | `a_lock_of_another_live_process_runs_the_connect_out_of_time_and_the_reason_is_the_renewal` |
+| a renewal that failed, then a refused one: a new login, or not logged in | `at_open_a_refused_renewal_of_a_remembered_login_is_a_login_that_is_not_there`; the kind: the case of a remembered login refused at the connect |
+| a refused renewal while open refuses the login: onRefused once, nothing sent after | `a_call_renews_first_when_due_a_401_renews_once_and_a_refused_renewal_ends_the_login` |
+| a 401 on the call sent again after a good renewal refuses the login | `a_401_on_the_call_sent_again_after_a_good_renewal_refuses_the_login_which_has_not_ended` |
+| requests on their way at a refusal: no header after it, no renewal on a late 401 | `a_late_401_of_a_call_on_its_way_when_the_login_is_refused_sends_and_renews_nothing_more`, `a_401_that_comes_once_the_target_is_refused_renews_nothing`, `what_a_request_sends_after_the_refusal_renews_nothing_not_even_the_notice_of_a_stop` |
+| a renewal that fails without a refusal refuses nothing | `a_renewal_that_fails_refuses_nothing_the_401_keeps_its_answer_and_a_later_call_works` |
+| a stop refuses nothing | `a_stop_refuses_nothing_a_401_after_it_and_a_401_whose_renewal_it_ended` |
+| a ping answered 401 after a good renewal refuses the login | `a_ping_answered_401_after_a_good_renewal_refuses_the_login` |
+| the end of a first login that the open replaced refuses nothing | `a_renewal_that_works_but_whose_token_the_server_refuses_leads_to_a_new_login_too` |
+| a refused login is not renewed at close, not even for the DELETE | `a_refused_login_is_not_renewed_at_close_a_due_token_sends_nothing_not_even_the_delete`; a good one: `a_legacy_server_gets_the_delete_of_a_login_that_is_good`, `the_delete_of_a_closed_target_does_not_renew_a_due_token` |
+| start: a refused login gives one DOWN line, a down record, later calls refused | the core's; the kind: `refused_reason` and `down_message` above |
+| start: after a refused login nothing is renewed, asked, opened or read | the core's; the kind sends nothing: the refused cases above |
+| a secret header that cannot be sent skips an oauth target first | `a_secret_header_that_cannot_be_sent_skips_the_target_before_anything_is_asked` |
+| the target's headers go with each request, and no text of a secret header is used as a token | `the_headers_of_the_target_go_with_each_request_under_the_header_of_the_login`, `a_token_of_a_server_that_holds_a_secret_header_is_not_used`, `the_secret_headers_of_a_browser_login_are_hidden_as_they_are_trimmed_echoed_and_in_json` |
 
 ## Recorded calls where Node's 100 ms ran out
 

@@ -4,14 +4,15 @@
 mod common {
     pub mod auth;
     pub mod http;
+    pub mod owner;
 }
 
 use common::auth::{AuthServer, McpServer};
 use common::http::Loopback;
+use common::owner::{Terminal, follow};
 use ksp_base::answers;
 use ksp_base::http::{Fetch, FetchError, FetchRequest, Reply};
-use ksp_base::opening_line::Exclusive;
-use ksp_base::traits::{Boxed, Hook, OwnerTerminal, ShowAddress, Stop, Store, StoreRead, Turn, Typed, stopped};
+use ksp_base::traits::{Boxed, Hook, ShowAddress, Stop, Store, StoreRead};
 use ksp_base::{Env, js};
 use ksp_mcpkind::client::STOPPED;
 use ksp_mcpkind::login::{
@@ -206,73 +207,6 @@ impl Store for Memory {
     }
 }
 
-/// A terminal whose questions wait until their stop: the opener answers through the callback.
-#[derive(Default)]
-struct Terminal {
-    cannot_ask: bool,
-    asked: AtomicUsize,
-    notes: Mutex<Vec<String>>,
-    turn: tokio::sync::Mutex<()>,
-}
-
-impl Exclusive for Terminal {
-    fn run<'a>(&'a self, work: Box<dyn FnOnce(bool) + Send + 'a>) -> Boxed<'a, ()> {
-        Box::pin(async move { work(false) })
-    }
-}
-
-struct Held<'a>(&'a Terminal, #[allow(dead_code)] tokio::sync::MutexGuard<'a, ()>);
-
-impl Turn for Held<'_> {
-    fn ask<'a>(&'a mut self, _: &'a str, stop: Option<Stop>) -> Boxed<'a, Typed> {
-        self.0.asked.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async move {
-            match stop {
-                Some(stop) => stopped(stop).await,
-                None => std::future::pending().await,
-            }
-            Typed::Cancelled
-        })
-    }
-
-    fn note(&mut self, text: &str) {
-        self.0.notes.lock().unwrap().push(text.to_owned());
-    }
-
-    fn ended(&self) -> bool {
-        false
-    }
-}
-
-impl OwnerTerminal for Terminal {
-    fn can_ask(&self) -> bool {
-        !self.cannot_ask
-    }
-
-    fn exclusive(&self, _: bool) -> Boxed<'_, Box<dyn Turn + '_>> {
-        Box::pin(async { Box::new(Held(self, self.turn.lock().await)) as Box<dyn Turn + '_> })
-    }
-
-    fn note(&self, _: &str) {}
-
-    fn ctrl_c_cancels<'a>(
-        &'a self,
-        _: Option<Stop>,
-        _: Option<Arc<dyn Fn() + Send + Sync>>,
-        work: Boxed<'a, ()>,
-    ) -> Boxed<'a, ()> {
-        work
-    }
-
-    fn lend_input(&self, _: Arc<dyn Fn() + Send + Sync>, _: Arc<dyn Fn() + Send + Sync>) {}
-
-    fn stop(&self) {}
-
-    fn stopped(&self) -> bool {
-        false
-    }
-}
-
 /// What the token address is answered with in place of the stand-in.
 #[derive(Clone)]
 enum Instead {
@@ -403,32 +337,6 @@ fn limits() -> LoginLimits {
         lock_stale: Duration::from_secs(120),
         login_wait: Duration::from_secs(10),
     }
-}
-
-async fn follow(address: String) {
-    let fetch = Loopback::default();
-    let get = |url: String| async move {
-        let request = FetchRequest {
-            method: "GET",
-            url: &url,
-            headers: &[],
-            body: None,
-        };
-        Loopback::default().fetch(request).await.expect("an answer")
-    };
-    let request = FetchRequest {
-        method: "GET",
-        url: &address,
-        headers: &[],
-        body: None,
-    };
-    let back = fetch
-        .fetch(request)
-        .await
-        .expect("an answer")
-        .header("location")
-        .expect("a redirect");
-    get(back).await;
 }
 
 impl World {
@@ -593,6 +501,7 @@ impl World {
             ignore_remembered: with.ignore_remembered,
             server_headers: &[],
             hidden: &[],
+            shown: Default::default(),
         };
         let got = tokio::time::timeout(Duration::from_secs(60), open_login(&target, &options)).await;
         let got = got.expect("the open did not end").map_err(|e| (e.error, e.reason));

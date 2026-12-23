@@ -18,11 +18,16 @@ const MODERN: &str = "2026-07-28";
 const REMOVED: [&str; 3] = ["ping", "logging/setLevel", "notifications/roots/list_changed"];
 const KNOWN: [&str; 4] = ["initialize", "ping", "tools/list", "tools/call"];
 
+/// Whether a token is taken.
+pub type Accept = Box<dyn Fn(&str) -> bool + Send + Sync>;
+
 /// The bearer tokens that the OAuth mode takes, and those that lack a scope.
 #[derive(Default)]
 pub struct Tokens {
     pub good: HashSet<String>,
     pub short: HashSet<String>,
+    /// Takes a token that `good` does not hold.
+    pub accept: Option<Accept>,
 }
 
 #[derive(Default)]
@@ -257,17 +262,32 @@ fn sends_header(request: &Got, message: &Value, options: &Value) -> Option<Strin
 }
 
 /// The OAuth mode; true when it answered the request itself.
-fn oauth_answer(state: &State, tokens: &Tokens, request: &Got, steps: &UnboundedSender<Step>) -> bool {
+fn oauth_answer(
+    state: &State,
+    tokens: &Tokens,
+    request: &Got,
+    delay: Option<Duration>,
+    steps: &UnboundedSender<Step>,
+) -> bool {
     let oauth = &state.options["oauth"];
+    if !oauth.is_null() && request.path == METADATA_PATH && oauth["authServer"].is_string() {
+        let resource = format!("{}/mcp", state.base);
+        let document = json!({ "resource": resource, "authorization_servers": [oauth["authServer"]] });
+        let json_type = [("content-type", "application/json")];
+        plain(steps, None, 200, &json_type, &js::stringify(&document));
+        return true;
+    }
     if oauth.is_null() || request.path != "/mcp" {
         return false;
     }
+    let accepted =
+        |token: &str| tokens.good.contains(token) || tokens.accept.as_ref().is_some_and(|accept| accept(token));
     let token = request
         .header("authorization")
         .and_then(|header| header.strip_prefix("Bearer "));
     let verdict = match token {
-        Some(token) if tokens.good.contains(token) => return false,
         Some(token) if tokens.short.contains(token) => "insufficient_scope",
+        Some(token) if accepted(token) => return false,
         _ => "refused",
     };
     let mut parts = Vec::new();
@@ -290,7 +310,7 @@ fn oauth_answer(state: &State, tokens: &Tokens, request: &Got, steps: &Unbounded
         format!("Bearer {}", parts.join(", "))
     };
     let status = if verdict == "insufficient_scope" { 403 } else { 401 };
-    plain(steps, None, status, &[("www-authenticate", &bearer)], "");
+    plain(steps, delay, status, &[("www-authenticate", &bearer)], "");
     true
 }
 
@@ -485,7 +505,7 @@ fn handle(state: &mut State, tokens: &Tokens, request: &Got, steps: &UnboundedSe
     } else {
         message["method"].as_str().unwrap_or("answers")
     };
-    if oauth_answer(state, tokens, request, steps) {
+    if oauth_answer(state, tokens, request, delay, steps) {
         return;
     }
     if request.path.split('?').next() != Some("/mcp") {
@@ -526,6 +546,19 @@ fn handle(state: &mut State, tokens: &Tokens, request: &Got, steps: &UnboundedSe
         return rpc_error(steps, delay, 200, id, -32001, &said);
     }
     let json_type = [("content-type", "application/json")];
+    if flag(&mode, "echoAuthResult") {
+        let text = js::stringify(&authorization.into());
+        let text = &text[1..text.len() - 1];
+        let slashed = text.replace('/', "\\/");
+        let signs = text
+            .replace('<', "\\u003c")
+            .replace('>', "\\u003e")
+            .replace('&', "\\u0026");
+        let forms = [authorization, text, &slashed, &signs].join("\n");
+        let content = json!([{ "type": "text", "text": forms }]);
+        let answer = json!({ "jsonrpc": "2.0", "id": id, "result": { "content": content } });
+        return plain(steps, delay, 200, &json_type, &js::stringify(&answer));
+    }
     if flag(&mode, "html") {
         return plain(
             steps,

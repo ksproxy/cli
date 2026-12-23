@@ -31,7 +31,7 @@ fn answer(login: &str, refusal: &Refusal, outcome: &Outcome) -> Performed {
         hidden: &[],
         oauth: false,
     };
-    after_call(&target(login), refusal, outcome, &with)
+    after_call(&target(login), refusal, None, outcome, &with)
 }
 
 fn refused_already() -> Refusal {

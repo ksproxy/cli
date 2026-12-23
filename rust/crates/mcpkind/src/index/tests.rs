@@ -181,3 +181,27 @@ fn the_environment_of_a_server_answers_as_node() {
     let shown: Vec<(&str, &str)> = made.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     assert_eq!(shown, [("A", "1"), ("B", "t"), ("HOME", "/h"), ("UV_CACHE_DIR", "/c")]);
 }
+
+/// The texts a browser login never takes from a server: headerHidden of src/kinds/mcp/index.js, run with Node 24.
+#[test]
+fn the_secret_headers_of_a_browser_login_are_hidden_as_they_are_trimmed_echoed_and_in_json() {
+    let cases = [
+        r#"[["edge key\"9f/3c"],["edge key\"9f/3c","edge%20key%229f%2F3c","edge+key%229f%2F3c","edge%20key%229f%2f3c","edge+key%229f%2f3c","edge key\\\"9f/3c","edge key\\\"9f\\/3c"]]"#,
+        r#"[[" padded value \n","ab<c"],[" padded value \n","ab<c","padded value","%20padded%20value%20%0A","+padded+value+%0A","%20padded%20value%20%0a","+padded+value+%0a","padded%20value","padded+value"," padded value \\n","ab\\u003cc"]]"#,
+        r#"[["héllo","héllo"],["héllo"]]"#,
+        // Under 8 characters and 8 bytes or more inside a JSON text.
+        r#"[["é\"éé"],["é\"éé"]]"#,
+        r#"[["a+b&c=d e"],["a+b&c=d e","a%2Bb%26c%3Dd%20e","a%2Bb%26c%3Dd+e","a%2bb%26c%3dd%20e","a%2bb%26c%3dd+e","a+b\\u0026c=d e"]]"#,
+    ];
+    for case in cases {
+        let case = js::parse(case).expect("a case");
+        let values: Vec<String> = case[0].as_array().unwrap().iter().map(js::to_text).collect();
+        let expected: Vec<String> = case[1].as_array().unwrap().iter().map(js::to_text).collect();
+        let headers: Map<String, Value> = (0..values.len())
+            .map(|i| (format!("X-{i}"), format!("V{i}").into()))
+            .collect();
+        let target = Map::from_iter([("secretHeaders".to_owned(), headers.into())]);
+        let secrets: Vec<(String, String)> = (0..values.len()).map(|i| format!("V{i}")).zip(values).collect();
+        assert_eq!(header_hidden(&target, &secrets), expected);
+    }
+}

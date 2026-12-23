@@ -7,26 +7,27 @@ use crate::activity::activity_of;
 use crate::answer::{AnswerCtx, answer_of};
 use crate::client::{
     CallOptions, Client, ConnectError, End, Headers, Hidden, HttpError, HttpOptions, MAX_LIST_BYTES, MAX_MESSAGE_BYTES,
-    MAX_TOOLS, Outcome, STOPPED, StdioOptions, WaitOptions, connect_http, connect_stdio, end_text,
+    MAX_TOOLS, OnUnauthorized, Outcome, STOPPED, StdioOptions, WaitOptions, connect_http, connect_stdio, end_text,
 };
 use crate::export::{
     Exported, Index, Listed, TOOLS_FILE, ToolsEntry, export_tools, fit_tools, index_tools, tools_file_text,
 };
 use crate::index;
+use crate::login::{Line, Login, LoginLimits, LoginTarget, NOT_LOGGED_IN, OpenLogin, open_login};
 use crate::rules::{allowing_rule, blocked_call, read_call};
 use ksp_base::checks::{Checked, address_hidden};
 use ksp_base::command::{resolve_program, work_root};
 use ksp_base::http::auth::{Auth, auth_header, extra_headers};
 use ksp_base::http::hide::hide_secrets;
 use ksp_base::http::{Fetch, NodeFetch};
-use ksp_base::mcp_names::{TOKEN_REFUSED, refused_text};
+use ksp_base::mcp_names::{LOGIN_ENDED, TOKEN_REFUSED, refused_text};
 use ksp_base::session::process_start_time;
 use ksp_base::text::clip;
 use ksp_base::traits::{
-    Boxed, CallCtx, CheckCtx, Checkup, CloseLimit, Decided, Detail, Hook, Kind, Names, OpenCtx, OpenFailed, Opened,
-    Performed, RecordCtx, Say, Secrets, SessionFile, Tool, ValidateCtx,
+    Boxed, CallCtx, CheckCtx, Checkup, CloseLimit, Decided, Detail, Hook, Kind, LoginCtx, Names, OpenCtx, OpenFailed,
+    Opened, Performed, RecordCtx, Say, Secrets, SessionFile, Stop, Tool, ValidateCtx,
 };
-use ksp_base::{Env, Object, js};
+use ksp_base::{Env, Object, js, time};
 use serde_json::{Value, json};
 use std::ffi::{CString, OsString};
 use std::os::unix::ffi::OsStringExt;
@@ -50,6 +51,8 @@ pub struct Limits {
     pub ping_every: Duration,
     pub max_message_bytes: usize,
     pub max_list_bytes: usize,
+    /// The limits of a browser login.
+    pub login: LoginLimits,
 }
 
 impl Default for Limits {
@@ -61,6 +64,7 @@ impl Default for Limits {
             ping_every: Duration::from_secs(300),
             max_message_bytes: MAX_MESSAGE_BYTES,
             max_list_bytes: MAX_LIST_BYTES,
+            login: LoginLimits::default(),
         }
     }
 }
@@ -150,6 +154,10 @@ struct Live {
     closing: AtomicBool,
     ping: Mutex<Ping>,
     refusal: Arc<Refusal>,
+    /// The browser login of an oauth target.
+    login: Option<Login>,
+    /// The stop of the open.
+    stop: Stop,
 }
 
 fn live_of(opened: &Opened) -> Option<&Live> {
@@ -201,8 +209,8 @@ fn hidden_of(target: &Object, secrets: &Env) -> Vec<String> {
     hidden
 }
 
-/// The headers of one request of a remote target; none once it is refused, so that nothing more leaves the process.
-fn headers_of(target: &Object, secrets: &Env, refusal: Arc<Refusal>) -> Headers {
+/// The target's own headers: `headers`, then `secretHeaders` with the values of their variables.
+fn own_headers(target: &Object, secrets: &Env) -> Vec<(String, String)> {
     let pairs = pairs(target, secrets);
     let of = |key: &str| -> Vec<(String, String)> {
         let fields = target.get(key).and_then(Value::as_object).into_iter().flatten();
@@ -213,10 +221,21 @@ fn headers_of(target: &Object, secrets: &Env, refusal: Arc<Refusal>) -> Headers 
     fn refs(list: &[(String, String)]) -> Vec<(&str, &str)> {
         list.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect()
     }
-    let mut headers = extra_headers(&refs(&of("headers")), &refs(&of("secretHeaders")), &refs(&pairs));
-    for (name, value) in auth_header(auth_of(target).as_ref(), &refs(&pairs)) {
-        headers.retain(|(known, _)| *known != name);
-        headers.push((name, value));
+    extra_headers(&refs(&of("headers")), &refs(&of("secretHeaders")), &refs(&pairs))
+}
+
+fn set_header(headers: &mut Vec<(String, String)>, name: String, value: String) {
+    headers.retain(|(known, _)| !known.eq_ignore_ascii_case(&name));
+    headers.push((name, value));
+}
+
+/// The headers of one request of a remote target; none once it is refused, so that nothing more leaves the process.
+fn headers_of(target: &Object, secrets: &Env, refusal: Arc<Refusal>) -> Headers {
+    let pairs = pairs(target, secrets);
+    let refs: Vec<(&str, &str)> = pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let mut headers = own_headers(target, secrets);
+    for (name, value) in auth_header(auth_of(target).as_ref(), &refs) {
+        set_header(&mut headers, name, value);
     }
     Arc::new(move || {
         let answer = if refusal.get().is_some() {
@@ -228,10 +247,37 @@ fn headers_of(target: &Object, secrets: &Env, refusal: Arc<Refusal>) -> Headers 
     })
 }
 
+/// The headers of one request of an oauth target: its own, and over them the header of the login, which may renew
+/// first. None once the login ended or the target is refused, also when that happened during the renewal.
+fn login_headers(own: Vec<(String, String)>, login: Login, refusal: Arc<Refusal>) -> Headers {
+    Arc::new(move || {
+        let (mut headers, login, refusal) = (own.clone(), login.clone(), refusal.clone());
+        Box::pin(async move {
+            if refusal.get().is_some() {
+                return Err(());
+            }
+            let authorization = login.header().await;
+            if login.ended() || refusal.get().is_some() {
+                return Err(());
+            }
+            set_header(&mut headers, "Authorization".to_owned(), authorization);
+            Ok(headers)
+        })
+    })
+}
+
+/// One renewal on a 401 to a request that carried `sent`; none once the target is refused.
+fn on_unauthorized(login: Login, refusal: Arc<Refusal>) -> OnUnauthorized {
+    Arc::new(move |sent: Option<String>| {
+        let (login, refused) = (login.clone(), refusal.get().is_some());
+        Box::pin(async move { !refused && login.renew(&sent.unwrap_or_default()).await })
+    })
+}
+
 /// A failed start: a fixed text for the SKIPPED line, which goes to the log; the reason and the last lines of stderr,
 /// hidden, go to the terminal only. A stop asked meanwhile says nothing more.
 struct Failure<'a> {
-    stop: &'a ksp_base::traits::Stop,
+    stop: &'a Stop,
     say: &'a Say,
     hidden: &'a [String],
     local: bool,
@@ -264,10 +310,16 @@ impl Failure<'_> {
 /// What `perform` makes of an outcome. The call that meets a refusal gets the fixed text: a 401 that is a refusal
 /// refuses the target, and a request that was not sent once the target is refused had no header made. Every other
 /// outcome keeps its answer, also when another call refused the target meanwhile.
-fn after_call(target: &Object, refusal: &Refusal, outcome: &Outcome, with: &AnswerCtx<'_>) -> Performed {
+fn after_call(
+    target: &Object,
+    refusal: &Refusal,
+    live: Option<&Live>,
+    outcome: &Outcome,
+    with: &AnswerCtx<'_>,
+) -> Performed {
     let refused = || answer_refused(name_of(target));
     let unauthorized = matches!(outcome, Outcome::Http(HttpError { status: Some(status), .. }) if *status == 401.0);
-    if let Some(reason) = unauthorized.then(|| refusal_of(target)).flatten() {
+    if let Some(reason) = unauthorized.then(|| refusal_of(target, live)).flatten() {
         refusal.refuse(reason);
         return refused();
     }
@@ -277,20 +329,28 @@ fn after_call(target: &Object, refusal: &Refusal, outcome: &Outcome, with: &Answ
     answer_of(outcome, with)
 }
 
-/// The reason of a 401 that a call or a ping got after the open, or None when it is not a refusal.
-fn refusal_of(target: &Object) -> Option<&'static str> {
-    matches!(text(target, "login"), "token" | "basic").then_some(TOKEN_REFUSED)
+/// The reason of a 401 that a call or a ping got after the open, or None when it is not a refusal. A token or basic
+/// login is refused. A browser login is refused once it ended, or when no renewal failed and no stop was asked: the
+/// server refuses a login that could not be better.
+fn refusal_of(target: &Object, live: Option<&Live>) -> Option<&'static str> {
+    if matches!(text(target, "login"), "token" | "basic") {
+        return Some(TOKEN_REFUSED);
+    }
+    let live = live?;
+    let login = live.login.as_ref()?;
+    let refused = login.ended() || (login.renewal_error().is_none() && !*live.stop.borrow());
+    refused.then_some(LOGIN_ENDED)
 }
 
 /// The reason of an answer of the health check, or None. With secretHeaders the server may refuse the header itself.
-fn ping_refusal(target: &Object, state: &str) -> Option<&'static str> {
+fn ping_refusal(target: &Object, state: &str, live: Option<&Live>) -> Option<&'static str> {
     let status = match state {
         "refused" => 401,
         "forbidden" => 403,
         _ => return None,
     };
     if status == 401 && text(target, "login") != "none" {
-        return refusal_of(target);
+        return refusal_of(target, live);
     }
     target.contains_key("secretHeaders").then_some(TOKEN_REFUSED)
 }
@@ -376,7 +436,7 @@ impl McpKind {
             Ok(client) => Ok((client, Some(folder), deadline)),
             Err(error) => {
                 drop(folder);
-                Err(failure(ctx, &read(hidden), true, false).error(&error))
+                Err(failure(&ctx.stop, &ctx.say, &read(hidden), true, false).error(&error))
             }
         }
     }
@@ -405,8 +465,151 @@ impl McpKind {
         };
         match connect_http(options).await {
             Ok(client) => Ok((client, None, deadline)),
-            Err(error) => Err(failure(ctx, &read(hidden), false, target.contains_key("secretHeaders")).error(&error)),
+            Err(error) => {
+                let secret = target.contains_key("secretHeaders");
+                Err(failure(&ctx.stop, &ctx.say, &read(hidden), false, secret).error(&error))
+            }
         }
+    }
+
+    /// One login of an oauth target (openLogin with `ctx.login`); a reason of its failure goes to the terminal only.
+    async fn login_of(
+        &self,
+        target: &Object,
+        ctx: &OpenCtx<'_>,
+        with: &LoginCtx,
+        hidden: &Hidden,
+        say: &Say,
+        ignore_remembered: bool,
+    ) -> Result<Login, OpenFailed> {
+        let server_headers = own_headers(target, ctx.secrets);
+        let header_hidden = index::header_hidden(target, &pairs(target, ctx.secrets));
+        let scopes = target.get("scopes").and_then(Value::as_array);
+        let port = target.get("callbackPort").and_then(Value::as_f64);
+        let asked = LoginTarget {
+            name: name_of(target),
+            url: text(target, "url"),
+            scopes: scopes.map(Vec::as_slice),
+            callback_port: port.map(|port| port as u16),
+        };
+        let line: Line = {
+            let say = say.clone();
+            Arc::new(move |text: &str| say(text, false))
+        };
+        let options = OpenLogin {
+            env: ctx.env,
+            store: with.store.clone(),
+            terminal: with.terminal.as_ref(),
+            label: with.label.as_deref().unwrap_or_default(),
+            project: with.project.as_deref(),
+            browser: with.browser,
+            open_browser: with.open_browser.as_ref(),
+            show_address: with.show_address.as_ref(),
+            fetch: self.fetch.clone(),
+            stop: Some(ctx.stop.clone()),
+            say: line,
+            clock: Arc::new(time::now_ms),
+            limits: self.limits.login,
+            local_hosts: OpenLogin::default_local_hosts(),
+            ignore_remembered,
+            server_headers: &server_headers,
+            hidden: &header_hidden,
+            shown: hidden.clone(),
+        };
+        open_login(&asked, &options).await.map_err(|failed| {
+            if let Some(reason) = failed.reason {
+                say(&format!("{}: {reason}", failed.error), false);
+            }
+            failed.error.into()
+        })
+    }
+
+    /// The connect of an oauth target with its login: the header of the login before each request to the server's
+    /// address, one renewal on a 401, and the texts of the login hidden.
+    async fn connect_login(
+        &self,
+        target: &Object,
+        ctx: &OpenCtx<'_>,
+        login: &Login,
+        hidden: &Hidden,
+        say: &Say,
+        refusal: &Arc<Refusal>,
+    ) -> Result<Connected, ConnectError> {
+        let deadline = Instant::now() + self.limits.connect;
+        let shown = hidden.clone();
+        let options = HttpOptions {
+            headers: login_headers(own_headers(target, ctx.secrets), login.clone(), refusal.clone()),
+            on_unauthorized: Some(on_unauthorized(login.clone(), refusal.clone())),
+            stop: Some(ctx.stop.clone()),
+            limit: self.limits.connect,
+            max_message_bytes: self.limits.max_message_bytes,
+            max_list_bytes: self.limits.max_list_bytes,
+            hidden: hidden.clone(),
+            on_activity: activity_of(ctx.verbose, say.clone(), Arc::new(move || read(&shown))),
+            ..HttpOptions::new(text(target, "url").to_owned(), self.fetch.clone())
+        };
+        let client = connect_http(options).await?;
+        Ok((client, None, deadline))
+    }
+
+    /// The open of an oauth target: the login, then the connect with it. A remembered login that the server refuses at
+    /// the connect (a 401 that a renewal did not heal, or a renewal refused) is a login that is not there: one more
+    /// login without the remembered one, and one more connect. A 401, or a connect out of time, after a renewal that
+    /// failed without a refusal is not: the target is skipped, and the remembered login stays. The login is remembered
+    /// once the target is open. Every line said hides the texts of the login. The end of the login the target keeps
+    /// refuses the target.
+    async fn open_oauth(&self, target: &Object, ctx: OpenCtx<'_>) -> Result<Opened, OpenFailed> {
+        if let Some(problem) = index::value_problem(target, &pairs(target, ctx.secrets)) {
+            return Err(problem.into());
+        }
+        let Some(with) = &ctx.login else {
+            return Err(NOT_LOGGED_IN.to_owned().into());
+        };
+        let hidden: Hidden = Arc::new(RwLock::new(hidden_of(target, ctx.secrets)));
+        let say: Say = {
+            let (say, hidden) = (ctx.say.clone(), hidden.clone());
+            Arc::new(move |text: &str, output: bool| say(&hide_secrets(text, &read(&hidden), true), output))
+        };
+        let refusal = Arc::new(Refusal {
+            reason: Mutex::new(None),
+            told: ctx.on_refused.clone(),
+        });
+        let secret = target.contains_key("secretHeaders");
+        let failed = |error: &ConnectError| failure(&ctx.stop, &say, &read(&hidden), false, secret).error(error);
+        let mut login = self.login_of(target, &ctx, with, &hidden, &say, false).await?;
+        let first = self.connect_login(target, &ctx, &login, &hidden, &say, &refusal).await;
+        let connected = match first {
+            Ok(connected) => connected,
+            Err(error) => {
+                let unauthorized = error.status == Some(401.0);
+                // A renewal that failed without a refusal, then a 401 or a connect out of time (its header may never
+                // have been ready, as it waited for the renewal): the login is still good.
+                let renewal = login.renewal_error().filter(|_| !login.fresh() && !login.ended());
+                if let Some(renewal) = renewal.filter(|_| unauthorized || error.timed_out) {
+                    if *ctx.stop.borrow() {
+                        return Err(STOPPED.to_owned().into());
+                    }
+                    return Err(format!("the login could not be renewed: {renewal}").into());
+                }
+                if login.fresh() || (!login.ended() && !unauthorized) {
+                    return Err(failed(&error));
+                }
+                login = self.login_of(target, &ctx, with, &hidden, &say, true).await?;
+                let again = self.connect_login(target, &ctx, &login, &hidden, &say, &refusal).await;
+                again.map_err(|error| failed(&error))?
+            }
+        };
+        let told = Told {
+            stop: &ctx.stop,
+            say: &say,
+        };
+        let held = Some(login.clone());
+        let opened = self
+            .finish_open(target, connected, told, hidden.clone(), refusal.clone(), held)
+            .await?;
+        login.on_ended(Arc::new(move |_: &str| refusal.refuse(LOGIN_ENDED)));
+        login.remember().await;
+        Ok(opened)
     }
 
     /// After the connect: every page of tools/list within what is left of the limit, what is exported, and the live
@@ -414,15 +617,16 @@ impl McpKind {
     async fn finish_open(
         &self,
         target: &Object,
-        ctx: &OpenCtx<'_>,
         (client, folder, deadline): Connected,
+        Told { stop, say }: Told<'_>,
         hidden: Hidden,
         refusal: Arc<Refusal>,
+        login: Option<Login>,
     ) -> Result<Opened, OpenFailed> {
         let local = !target.contains_key("url");
         let left = deadline.saturating_duration_since(Instant::now());
         let wait = WaitOptions {
-            stop: Some(ctx.stop.clone()),
+            stop: Some(stop.clone()),
             limit: Some(left.max(Duration::from_millis(1))),
         };
         let listed = match client.list_tools(wait).await {
@@ -432,7 +636,7 @@ impl McpKind {
                 drop(folder);
                 let secret = target.contains_key("secretHeaders");
                 let tail = client.stderr_tail(TAIL_LINES);
-                return Err(failure(ctx, &read(&hidden), local, secret).of(&error.message, error.status, &tail));
+                return Err(failure(stop, say, &read(&hidden), local, secret).of(&error.message, error.status, &tail));
             }
         };
         let by_name = index_tools(&listed.tools);
@@ -448,7 +652,7 @@ impl McpKind {
         let live = Arc::new(Live {
             client,
             folder: Mutex::new(folder),
-            say: ctx.say.clone(),
+            say: say.clone(),
             hidden,
             listed: by_name,
             listed_count: listed.tools.len(),
@@ -464,6 +668,8 @@ impl McpKind {
                 status: None,
             }),
             refusal,
+            login,
+            stop: stop.clone(),
         });
         let watched = Arc::downgrade(&live);
         live.client.on_end(Box::new(move |end: &End| {
@@ -489,14 +695,20 @@ impl McpKind {
 /// A connected client, the folder of a local server, and when the limit of the open runs out.
 type Connected = (Client, Option<Folder>, Instant);
 
+/// The stop of an open and where its lines go.
+struct Told<'a> {
+    stop: &'a Stop,
+    say: &'a Say,
+}
+
 fn read(hidden: &Hidden) -> Vec<String> {
     hidden.read().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-fn failure<'a>(ctx: &'a OpenCtx<'_>, hidden: &'a [String], local: bool, secret: bool) -> Failure<'a> {
+fn failure<'a>(stop: &'a Stop, say: &'a Say, hidden: &'a [String], local: bool, secret: bool) -> Failure<'a> {
     Failure {
-        stop: &ctx.stop,
-        say: &ctx.say,
+        stop,
+        say,
         hidden,
         local,
         secret,
@@ -592,9 +804,8 @@ impl Kind for McpKind {
 
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
         Box::pin(async move {
-            // A browser login waits for login.rs.
             if text(target, "login") == "oauth" {
-                return Err(FAILED.to_owned().into());
+                return self.open_oauth(target, ctx).await;
             }
             let hidden: Hidden = Arc::new(RwLock::new(hidden_of(target, ctx.secrets)));
             let refusal = Arc::new(Refusal {
@@ -606,7 +817,11 @@ impl Kind for McpKind {
             } else {
                 self.open_local(target, &ctx, &hidden).await?
             };
-            self.finish_open(target, &ctx, connected, hidden, refusal).await
+            let told = Told {
+                stop: &ctx.stop,
+                say: &ctx.say,
+            };
+            self.finish_open(target, connected, told, hidden, refusal, None).await
         })
     }
 
@@ -621,6 +836,9 @@ impl Kind for McpKind {
         Box::pin(async move {
             let Some(live) = live_of(opened) else { return };
             live.closing.store(true, Ordering::SeqCst);
+            if let Some(login) = &live.login {
+                login.close();
+            }
             live.client.close().await;
             lock(&live.folder).take();
         })
@@ -811,9 +1029,9 @@ impl Kind for McpKind {
                 max_bytes: ctx.max_bytes,
                 seconds: limit.as_millis() as f64 / 1000.0,
                 hidden: &hidden,
-                oauth: false,
+                oauth: live.login.is_some(),
             };
-            Ok(after_call(own, &live.refusal, &outcome, &with))
+            Ok(after_call(own, &live.refusal, Some(live), &outcome, &with))
         })
     }
 
@@ -850,7 +1068,7 @@ impl Kind for McpKind {
                 limit: Some(limit),
             };
             let health = live.client.health(wait).await;
-            if let Some(reason) = ping_refusal(target, health.state) {
+            if let Some(reason) = ping_refusal(target, health.state, Some(live)) {
                 live.refusal.refuse(reason);
             }
             let state = if health.state == "up" { "up" } else { "down" };

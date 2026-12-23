@@ -636,6 +636,8 @@ pub struct OpenLogin<'a> {
     pub server_headers: &'a [(String, String)],
     /// The values of the secret headers of the target and their forms.
     pub hidden: &'a [String],
+    /// The list of texts that the caller hides: the login adds each token it holds, with its forms.
+    pub shown: Hidden,
 }
 
 impl OpenLogin<'_> {
@@ -717,7 +719,7 @@ pub async fn open_login(target: &LoginTarget<'_>, with: &OpenLogin<'_>) -> Resul
             limits: with.limits,
             header_hidden: with.hidden.to_vec(),
             fresh,
-            hidden: Hidden::default(),
+            hidden: with.shown.clone(),
             state: Mutex::new(state),
         };
         inner.hide(&current);

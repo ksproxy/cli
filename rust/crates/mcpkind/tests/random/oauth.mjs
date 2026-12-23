@@ -44,6 +44,9 @@ for (let i = 0; i < Number(countText); i += 1) {
     while (!URL.canParse(url)) url = address();
     [name, args, fn] = ['resourceOf', [url], resourceOf];
   }
+  // Node 24 and Node 26, which the program files ship with, read some broken `xn--` labels differently (0x7f and the
+  // like); js::url takes them as Node 26 does, so such hosts are left out.
+  if (/(xn|%58n)--0x7f/i.test(JSON.stringify(args))) continue;
   lines.push(JSON.stringify([name, args, fn(...args)]));
 }
 fs.writeFileSync(out, zlib.gzipSync(`${lines.join('\n')}\n`, { level: 9 }));
