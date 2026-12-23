@@ -133,13 +133,29 @@ async fn derive(passphrase: Cleared, numbers: Numbers, salt: Vec<u8>) -> Option<
         return None;
     }
     let work = move || {
-        let log_n = u8::try_from(numbers.n.ilog2()).ok()?;
-        let params = scrypt::Params::new(log_n, numbers.r, numbers.p).ok()?;
-        let mut key = vec![0; KEY_BYTES];
-        scrypt::scrypt(&passphrase, &salt, &params, &mut key).ok()?;
-        Some(Cleared::new(key))
+        let key = scrypt_key(&passphrase, &salt, numbers);
+        overwrite_stack();
+        key
     };
     tokio::task::spawn_blocking(work).await.ok()?
+}
+
+// Not inlined, so that all it puts on the stack is below the frame of its caller, where `overwrite_stack` writes.
+#[inline(never)]
+fn scrypt_key(passphrase: &[u8], salt: &[u8], numbers: Numbers) -> Option<Cleared> {
+    let log_n = u8::try_from(numbers.n.ilog2()).ok()?;
+    let params = scrypt::Params::new(log_n, numbers.r, numbers.p).ok()?;
+    let mut key = vec![0; KEY_BYTES];
+    scrypt::scrypt(passphrase, salt, &params, &mut key).ok()?;
+    Some(Cleared::new(key))
+}
+
+// The packages of scrypt leave the passphrase on the stack, as the key block of their HMAC, and the thread lives on:
+// this writes zeros over what the calls before it used (tests/wipe.rs looks for it).
+#[inline(never)]
+fn overwrite_stack() {
+    let mut used = [0_u8; 32 * 1024];
+    std::hint::black_box(&mut used);
 }
 
 // What `work` gives, or None as soon as a stop ended the block of questions.
