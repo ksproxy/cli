@@ -12,6 +12,8 @@ mod reconnect;
 #[path = "support/session.rs"]
 mod session;
 mod support;
+#[path = "support/term.rs"]
+mod term;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -29,6 +31,7 @@ use reconnect::tty::Tty;
 use reconnect::*;
 use serde_json::{Value, json};
 use session::{Running, World};
+use term::{Term, env_of, launch_many, plain, project};
 
 const NAME: &str = "CLOUDFLARE_API_TOKEN";
 const BUS: &str = "unix:path=/run/user/1000/bus";
@@ -618,4 +621,148 @@ async fn a_short_value_that_is_refused_gets_no_warning() {
     );
     assert!(!run.err.text().contains("shorter than 8"));
     assert_eq!(run.stop().await.0, Ok(0));
+}
+
+struct Many {
+    set: Set,
+    run: Term,
+    tty: Arc<Tty>,
+    shop: Env,
+    a1: tokio::task::JoinHandle<(Vec<Said>, Asked)>,
+    a3: tokio::task::JoinHandle<(Vec<Said>, Asked)>,
+}
+
+// `manyInBegin`: two projects in one start; shop is up, ops is at the passphrase question of its begin, and two
+// reconnects of shop are asked.
+async fn many_in_begin() -> Many {
+    let set = set(json!([]), json!({}), &[], &[("FAKE_SECRET_OUT", "good-value")]);
+    let command = set.world.folder.script("secret-command", COMMAND);
+    let shop_has = json!({"agn": [needing("a1", NAME), needing("a3", "AGN_VAR_TOKEN")],
+        "secrets": {(NAME): {"command": [command]}}});
+    project(&set.world, "shop", &shop_has);
+    let ops_has = json!({"agn": [target("o1"), needing("o2", "AGN_OTHER_TOKEN")]});
+    project(&set.world, "ops", &ops_has);
+    lock(&set.made.slow).insert("o1".into());
+    let tty = Tty::new(true);
+    *lock(&tty.enter_at) = Some(SECRET_QUESTION);
+    let env = env_of(&set.world, &[]);
+    let mut env_start = set.env.clone();
+    env_start.insert("TERM".into(), env["TERM"].clone());
+    let (kinds, used) = (set.kinds.clone(), tty.clone());
+    let run = launch_many(
+        &env_start,
+        &[Some("shop"), Some("ops")],
+        false,
+        all(),
+        plain(),
+        move |host, _| {
+            host.kinds = kinds;
+            host.limits.follow = Duration::from_millis(50);
+            host.limits.reconnect_stop = Duration::from_secs(20);
+            host.terminal = Some(used.terminal(host.io.stderr.clone(), host.signals.clone()));
+        },
+    );
+    let shop = paths::with_project(&set.env, Some("shop"));
+    let socket = paths::control_socket_path(&shop).expect("the socket");
+    run.until("the control socket of shop", |_| std::fs::metadata(&socket).is_ok())
+        .await;
+    tty.ready.store(true, Ordering::SeqCst);
+    set.remember(false, "AGN_VAR_TOKEN", "good-value").await;
+    set.remember(false, "AGN_OTHER_TOKEN", "good-value").await;
+    until("the open of o1", || set.made.open.waiting() == 1).await;
+    set.made.open.let_go(true);
+    run.until("the passphrase question", |run| run.err.text().contains(T16))
+        .await;
+    let (a1, a3) = (asking(&shop, "a1"), asking(&shop, "a3"));
+    // A request that would begin has begun well within this time: it would be audited, connecting and waiting.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    Many {
+        set,
+        run,
+        tty,
+        shop,
+        a1,
+        a3,
+    }
+}
+
+fn states(env: &Env) -> Vec<(String, String)> {
+    let session = session_of(env);
+    let targets = session["targets"].as_array().expect("targets").iter();
+    targets
+        .map(|t| (js::to_text(&t["name"]), js::to_text(&t["state"])))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reconnect_waits_for_the_begin_of_another_project_and_runs_once_all_are_ready() {
+    let many = many_in_begin().await;
+    let Many {
+        set,
+        run,
+        tty,
+        shop,
+        a1,
+        a3,
+    } = many;
+    assert!(!a1.is_finished() && !a3.is_finished(), "no message");
+    assert!(logged(&shop, "target_reconnect").is_empty());
+    assert_eq!(states(&shop), [("a1".to_owned(), "up".to_owned())]);
+    let nonce = set.made.nonce("a1");
+    let answer = ask(&shop, "a1").await;
+    assert_eq!(answer.text, format!("exit code: 0\n--- stdout ---\na1 reached {nonce}"));
+    // The right passphrase ends the begin of ops; a3 then comes from the store that is open, with no question.
+    tty.types(&format!("{PASSPHRASE}\r"));
+    assert_eq!(a1.await.expect("a1"), up("a1"));
+    assert_eq!(a3.await.expect("a3"), up("a3"));
+    assert_eq!(run.err.text().matches(T16).count(), 1);
+    assert_eq!(logged(&shop, "target_reconnect").len(), 2);
+    let up = |name: &str| (name.to_owned(), "up".to_owned());
+    assert_eq!(states(&shop), [up("a1"), up("a3")]);
+    assert!(!run.err.text().contains("CLOSING"));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+// A Ctrl-C at the question of a begin stops start, and so does SIGTERM: every project closes, the commands get no end,
+// and no reconnect begins.
+async fn stopped_while_it_waits(ctrl_c: bool, why: &str) {
+    let many = many_in_begin().await;
+    let Many {
+        run,
+        tty,
+        shop,
+        a1,
+        a3,
+        set: _set,
+    } = many;
+    let from = std::time::Instant::now();
+    if ctrl_c {
+        tty.types("\u{3}");
+    } else {
+        run.signals.send(Signal::Terminate);
+    }
+    let (code, _, err) = run.ended().await;
+    assert_eq!(code, Ok(0), "{err}");
+    let took = from.elapsed();
+    assert!(took < Duration::from_secs(10), "start ended after {took:?}");
+    assert_eq!(tty.interrupts.load(Ordering::SeqCst), usize::from(ctrl_c));
+    for project in ["shop", "ops"] {
+        let closing = format!("-- {project} CLOSING {why}");
+        assert!(has_row(&err, &closing), "{err}");
+    }
+    for asked in [a1, a3] {
+        assert_eq!(asked.await.expect("asked"), (Vec::new(), Asked::Closed));
+    }
+    assert!(logged(&shop, "target_reconnect").is_empty());
+    raw_off(&tty);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ctrl_c_while_a_reconnect_waits_for_another_project_ends_everything_at_once() {
+    stopped_while_it_waits(true, "Ctrl-C").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sigterm_while_a_reconnect_waits_for_another_project_ends_everything_at_once() {
+    stopped_while_it_waits(false, "terminated").await;
 }
