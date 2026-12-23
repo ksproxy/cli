@@ -15,7 +15,7 @@ mod term;
 
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use again_kind::{Again, Control, REFUSED};
 use ksp_base::broker::Answer;
@@ -882,5 +882,276 @@ async fn the_result_line_is_clipped_to_2000_characters_and_the_end_follows() {
     };
     assert_eq!(line.encode_utf16().count(), 2000);
     assert!(line.starts_with("agn a1 SKIPPED xxx") && line.ends_with('…'), "{line}");
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+const C21: &str = "the reconnect failed inside start";
+const C14: &str = "the target was connected again during the call";
+
+fn failed_in_call(name: &str) -> Answer {
+    Answer {
+        text: format!("REFUSED (agn {name}): the call failed inside the session"),
+        is_error: true,
+    }
+}
+
+// Puts a folder where session.json goes, so that it cannot be written, also by root; gives what undoes it.
+fn block_record(run: &Run) -> impl FnOnce() {
+    let file = run.world.state("session/session.json");
+    let kept = std::fs::read(&file).expect("session.json");
+    std::fs::remove_file(&file).expect("removed");
+    std::fs::create_dir_all(format!("{file}/x")).expect("the folder");
+    move || {
+        std::fs::remove_dir_all(&file).expect("removed");
+        std::fs::write(&file, kept).expect("written");
+    }
+}
+
+fn sorted(entries: &[(String, String)]) -> Vec<String> {
+    let mut nonces: Vec<String> = entries.iter().map(|e| e.1.clone()).collect();
+    nonces.sort();
+    nonces
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reconnect_whose_write_of_the_session_record_fails_ends_skipped_and_closes_its_entries() {
+    let run = ready(vec![target("a1")], &[]).await;
+    let undo = block_record(&run);
+    let answer = run.reconnect("a1").await;
+    undo();
+    assert_eq!(answer, skipped("a1", C21));
+    assert_eq!(run.control.closed_of("a1"), run.control.nonces("a1"));
+    assert_eq!(run.lines(C21), 1);
+    assert!(
+        run.audit()
+            .iter()
+            .any(|e| e["event"] == "target_skipped" && e["target"] == "a1" && e["message"] == C21)
+    );
+    assert_eq!(run.ask("a1").await, not_open("a1"));
+    assert_eq!(run.reconnect("a1").await, up("a1"));
+    let control = run.control.clone();
+    let audit_file = run.world.state("logs/audit.log");
+    let Run {
+        world: _world, term, ..
+    } = run;
+    let (code, out, err) = term.stop().await;
+    assert_eq!(code, Ok(0));
+    let audit = std::fs::read_to_string(audit_file).expect("the log");
+    // The text of the error of the system is shown nowhere.
+    for text in [&out, &err, &audit] {
+        assert!(!text.contains("EISDIR") && !text.contains("directory"), "{text}");
+    }
+    let closed = sorted(&control.get().closed);
+    let opened = sorted(&control.get().opened);
+    assert_eq!(closed, opened, "every entry opened was closed");
+}
+
+fn limits(host: &mut Host) {
+    host.limits.call_wait = Duration::from_millis(200);
+    host.limits.reconnect_stop = Duration::from_millis(5000);
+}
+
+async fn ready_with(targets: Vec<Value>, adjust: impl FnOnce(&mut Host)) -> Run {
+    let (world, env) = world(targets, &[]);
+    let run = begin_with(world, env, Arc::default(), None, adjust);
+    run.ready().await;
+    run
+}
+
+// A call of the target that runs: its answer comes later.
+async fn held_call(run: &Run, name: &str) -> tokio::task::JoinHandle<Answer> {
+    run.control.hold_calls(true);
+    let request = json!({"kind": "agn", "name": name, "input": "ping", "timeoutSeconds": 30});
+    let socket = run.world.state("s/call-sock");
+    let call = tokio::spawn(async move {
+        let options = CallOptions {
+            word: Some("agn"),
+            acks: true,
+            leave: None,
+        };
+        ask_call(&socket, &request, Duration::from_secs(40), options)
+            .await
+            .answer
+    });
+    let control = run.control.clone();
+    let name = name.to_owned();
+    run.wait("a call to run", || control.get().calls.iter().any(|c| c.0 == name))
+        .await;
+    call
+}
+
+fn calls_of(run: &Run, name: &str, event: &str) -> Vec<Value> {
+    run.audit()
+        .into_iter()
+        .filter(|e| e["target"] == name && e["event"] == event)
+        .collect()
+}
+
+fn ended_calls(run: &Run, name: &str) -> Vec<Value> {
+    run.audit()
+        .into_iter()
+        .filter(|e| e["target"] == name && e.get("decision").is_some() && e["event"] != "call_start")
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_call_gets_a_short_wait_then_fails_and_the_close_comes_after_it_ended() {
+    let run = ready_with(vec![target("a1"), target("a2")], limits).await;
+    let first = run.control.nonces("a1")[0].clone();
+    let call = held_call(&run, "a1").await;
+    let from = Instant::now();
+    assert_eq!(run.reconnect("a1").await, up("a1"));
+    assert!(
+        from.elapsed() >= Duration::from_millis(200),
+        "the reconnect waited for the call"
+    );
+    assert_eq!(call.await.expect("no panic"), failed_in_call("a1"));
+    assert_eq!(run.control.get().cut_calls, ["a1"]);
+    assert_eq!(run.control.get().events, ["call a1", "close a1"]);
+    assert_eq!(run.control.closed_of("a1"), [first]);
+    let started = calls_of(&run, "a1", "call_start");
+    let ended = ended_calls(&run, "a1");
+    assert_eq!((started.len(), ended.len()), (1, 1));
+    assert_eq!(ended[0]["callId"], started[0]["callId"]);
+    assert_eq!(ended[0]["decision"], "refused");
+    assert_eq!(ended[0]["reason"], C14);
+    assert_eq!(ended[0]["short"], "target reconnected");
+    run.control.hold_calls(false);
+    let second = run.control.nonces("a1")[1].clone();
+    assert_eq!(run.ask("a1").await, reached("a1", &second));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_call_that_does_not_see_its_stop_is_left_behind_after_two_waits() {
+    let run = ready_with(vec![target("a1")], limits).await;
+    let first = run.control.nonces("a1")[0].clone();
+    run.control.get().faults.insert("deafCall");
+    let call = held_call(&run, "a1").await;
+    let from = Instant::now();
+    assert_eq!(run.reconnect("a1").await, up("a1"));
+    assert!(from.elapsed() >= Duration::from_millis(400), "{:?}", from.elapsed());
+    // The second wait ended at its limit: the old entry was closed while the call still ran.
+    assert_eq!(run.control.closed_of("a1"), [first]);
+    assert_eq!(run.control.get().events, ["close a1"]);
+    assert!(run.control.get().cut_calls.is_empty());
+    run.control.get().faults.remove("deafCall");
+    run.control.hold_calls(false);
+    assert_eq!(call.await.expect("no panic"), failed_in_call("a1"));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reconnect_whose_write_fails_cuts_a_running_call_before_it_closes_the_old_entry() {
+    let run = ready_with(vec![target("a1")], limits).await;
+    let first = run.control.nonces("a1")[0].clone();
+    let call = held_call(&run, "a1").await;
+    let undo = block_record(&run);
+    let answer = run.reconnect("a1").await;
+    undo();
+    assert_eq!(answer, skipped("a1", C21));
+    assert_eq!(run.control.get().events, ["call a1", "close a1"]);
+    assert_eq!(run.control.get().cut_calls, ["a1"]);
+    assert_eq!(run.control.closed_of("a1"), [first]);
+    assert_eq!(call.await.expect("no panic"), failed_in_call("a1"));
+    let ended = ended_calls(&run, "a1");
+    let last = ended.last().expect("an entry");
+    assert_eq!(
+        (last["reason"].as_str(), last["short"].as_str()),
+        (Some(C14), Some("target reconnected"))
+    );
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_ends_within_the_wait_is_answered_and_another_target_is_called_meanwhile() {
+    let run = ready_with(vec![target("a1"), target("a2")], |host| {
+        host.limits.call_wait = Duration::from_secs(20);
+    })
+    .await;
+    let first = run.control.nonces("a1")[0].clone();
+    let call = held_call(&run, "a1").await;
+    let pending = run.reconnecting("a1");
+    run.wait("connecting", || run.record("a1")["state"] == "connecting")
+        .await;
+    assert!(
+        run.control.closed_of("a1").is_empty(),
+        "the old entry stays open while its call runs"
+    );
+    run.control.hold_calls(false);
+    let a2 = run.control.nonces("a2")[0].clone();
+    assert_eq!(run.ask("a2").await, reached("a2", &a2));
+    assert_eq!(call.await.expect("no panic"), reached("a1", &first));
+    assert_eq!(pending.await.expect("no panic"), up("a1"));
+    assert!(run.control.get().cut_calls.is_empty());
+    let of_a1: Vec<String> = run
+        .control
+        .get()
+        .events
+        .iter()
+        .filter(|e| e.ends_with(" a1"))
+        .cloned()
+        .collect();
+    assert_eq!(of_a1, ["call a1", "close a1"]);
+    let ended = ended_calls(&run, "a1");
+    assert_eq!(ended.len(), 1);
+    assert_eq!(
+        (ended[0]["decision"].as_str(), &ended[0]["exitCode"]),
+        (Some("allowed"), &json!(0))
+    );
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_health_check_drops_the_result_of_a_probe_of_the_old_entry() {
+    let run = ready(vec![target("a1"), target("a2")], &[]).await;
+    let control = run.control.clone();
+    let first = control.nonces("a1")[0].clone();
+    let earlier = control.probes_of("a1", Some(&first));
+    control.hold_probes(true);
+    control.get().probe_down = true;
+    run.wait("a held probe of a1", || control.probes_of("a1", Some(&first)) > earlier)
+        .await;
+    let held = control.probes_of("a1", Some(&first));
+    assert_eq!(run.reconnect("a1").await, up("a1"));
+    let second = control.nonces("a1")[1].clone();
+    // The held probe answers down for the old entry; the same round then probes a2.
+    let a2 = control.probes_of("a2", None);
+    control.hold_probes(false);
+    run.wait("the round to go on to a2", || control.probes_of("a2", None) > a2)
+        .await;
+    control.get().probe_down = false;
+    assert_eq!(
+        control.probes_of("a1", Some(&first)),
+        held,
+        "no probe of the old entry after the reconnect"
+    );
+    run.wait("two probes of the new entry", || {
+        control.probes_of("a1", Some(&second)) >= 2
+    })
+    .await;
+    let of_a1 = |term: &Term| -> Vec<String> {
+        term.err
+            .text()
+            .lines()
+            .filter(|l| l.contains("agn   a1 ") || l.contains("agn  a1 "))
+            .filter_map(|l| {
+                l.split(' ')
+                    .filter(|w| !w.is_empty())
+                    .skip(3)
+                    .find(|w| *w == "UP" || *w == "DOWN")
+            })
+            .map(str::to_owned)
+            .collect()
+    };
+    let said: Vec<String> = of_a1(&run.term);
+    assert!(said.iter().all(|w| w == "UP"), "{said:?}");
+    let changed = |e: &Value| e["target"] == "a1" && (e["event"] == "target_down" || e["event"] == "target_recovered");
+    assert!(!run.audit().iter().any(changed));
+    control.get().probe_down = true;
+    run.wait("a DOWN of the new entry", || run.audit().iter().any(changed))
+        .await;
+    assert_eq!(run.audit().iter().filter(|e| changed(e)).count(), 1);
+    control.get().probe_down = false;
     assert_eq!(run.stop().await.0, Ok(0));
 }
