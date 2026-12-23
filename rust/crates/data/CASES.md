@@ -153,7 +153,7 @@ The calls of `command-engine` (the runner is `ksp-base`), `allowlist-named`, `ka
 | a working folder left by a killed run is removed when the next session starts | replay |
 | plain env: a text value beside the secrets, in plainEnv, with the names of the mcp pattern | replay |
 | plain env: every refused name, in three letter cases, and the PAGER exception | replay |
-| plain env: a plain value that looks like a secret is refused, a weak one warns, refused names in fromEnv warn | replay |
+| plain env: a plain value that looks like a secret is refused, a weak one and refused names in fromEnv load with no warning | replay |
 | plain env: the record holds names only, the child gets the values from the opened target | replay |
 | plain env: a session keeps the marker secret of fromEnv out of every place, and the plain names only in the record | replay |
 

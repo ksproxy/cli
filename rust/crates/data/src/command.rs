@@ -168,31 +168,6 @@ fn switches_off_pager(name: &str, value: &str) -> bool {
     value.is_empty() && (upper == "PAGER" || upper.ends_with("_PAGER"))
 }
 
-/// A name that points a program at another host or switches a certificate check off.
-fn warned_name(name: &str, value: &str) -> bool {
-    let upper = js::upper(name);
-    let held = [
-        "_ENDPOINT",
-        "_CA_BUNDLE",
-        "INSECURE",
-        "NO_VERIFY",
-        "SKIP_TLS",
-        "SKIP_VERIFY",
-        "VERIFY_SSL",
-        "SSL_VERIFY",
-        "TLS_VERIFY",
-        "VERIFY_TLS",
-    ];
-    let check_off = ["disable", "allow", "prefer"]
-        .iter()
-        .any(|word| value.eq_ignore_ascii_case(word));
-    upper.ends_with("_PROXY")
-        || upper.ends_with("_HOST")
-        || held.iter().any(|part| upper.contains(part))
-        || ["SSL_CERT_FILE", "SSL_CERT_DIR", "PGHOST", "PGHOSTADDR"].contains(&upper.as_str())
-        || (upper == "PGSSLMODE" && check_off)
-}
-
 fn control(text: &str) -> bool {
     text.contains(|c: char| c.is_control())
 }
@@ -308,42 +283,6 @@ fn check_env(value: Option<&Value>, place: &str) -> Checked<(Object, Object)> {
 
 fn object_of<'a>(target: &'a Object, key: &str) -> Option<&'a Object> {
     target.get(key).and_then(Value::as_object)
-}
-
-/// The warnings for env, by name.
-fn env_warnings(target: &Object) -> Vec<String> {
-    let none = Object::new();
-    let env = object_of(target, "env").unwrap_or(&none);
-    let plain = object_of(target, "plainEnv").unwrap_or(&none);
-    let mut lines: Vec<String> = env
-        .keys()
-        .filter(|name| refused_name(name))
-        .map(|name| {
-            format!(
-                "{}: {name} makes a program run other code, another file or another program; it loads as before, but check it",
-                env_place(name)
-            )
-        })
-        .collect();
-    let names = env.keys().map(|name| (name, "")).chain(
-        plain
-            .iter()
-            .map(|(name, value)| (name, value.as_str().unwrap_or_default())),
-    );
-    lines.extend(names.filter(|(name, value)| warned_name(name, value)).map(|(name, _)| {
-        format!(
-            "{}: {name} may point the program at another server or switch off a check of a certificate; check it",
-            env_place(name)
-        )
-    }));
-    let weak = |(name, value): &(&String, &Value)| checks::secret_strength(name, &js::to_text(value)) == Some("weak");
-    lines.extend(plain.iter().filter(weak).map(|(name, _)| {
-        format!(
-            "{}: holds a plain text that may be a secret; remember it with ksproxy secrets set NAME and write {{ \"from\": \"secret\", \"key\": NAME }}",
-            env_place(name)
-        )
-    }));
-    lines
 }
 
 /// Whether a pattern holds a lookaround: (?= (?! (?<= or (?<! outside an escape and outside a character class.
@@ -894,7 +833,7 @@ impl Kind for CommandKind {
         Box::pin(run(target, decided, ctx))
     }
 
-    /// The warnings of the block list, then those of allow, of the fixed arguments and of env.
+    /// The warnings of the block list, then those of allow.
     fn rule_warnings(&self, target: &Object) -> Option<Vec<String>> {
         let allow = Allow::Rules(rules_of(target, "allow"));
         let block = rules_of(target, "block");
@@ -905,14 +844,6 @@ impl Kind for CommandKind {
         first.sort_by_key(|w| index_of(w));
         first.extend(allow_warnings(&allow));
         first.extend(dead);
-        for (i, arg) in rules_of(target, "args").iter().enumerate() {
-            if checks::text_holds_secret(arg) {
-                first.push(format!(
-                    "args[{i}]: holds a text that looks like a secret; the arguments are written whole to session.json and the log, so put the secret in env with {{ \"from\": \"secret\", \"key\": NAME }}"
-                ));
-            }
-        }
-        first.extend(env_warnings(target));
         Some(first)
     }
 
