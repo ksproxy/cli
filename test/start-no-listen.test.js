@@ -8,15 +8,29 @@ import { cleanupAll, fakeProcess, makeWorld } from './start-helpers.js';
 after(cleanupAll);
 
 const AT = '192.0.2.10:7443';
-const expose = (extra) => `run "ksproxy expose --all --listen HOST:PORT${extra}"`;
+const TLS = ' --tls-cert FILE --tls-key FILE';
+// What was given, the option that the line starts with, and what it says after HOST:PORT: every old option of the line.
 const WAYS = [
-  [['--listen', AT], '--listen', expose('')],
-  [['--listen=192.0.2.10:7443'], '--listen', expose('')],
-  [['--listen'], '--listen', expose('')],
-  [['--new-token'], '--new-token', expose(' --new-token')],
-  [['--tls-cert', 'cert.pem', '--tls-key', 'key.pem'], '--tls-cert', expose(' --tls-cert FILE --tls-key FILE')],
-  [['--tls-key=key.pem'], '--tls-key', expose(' --tls-cert FILE --tls-key FILE')],
+  [['--listen', AT], '--listen', ''],
+  [['--listen=192.0.2.10:7443'], '--listen', ''],
+  [['--listen'], '--listen', ''],
+  [['--new-token'], '--new-token', ' --new-token'],
+  [['--tls-cert', 'cert.pem', '--tls-key', 'key.pem'], '--tls-cert', TLS],
+  [['--tls-key=key.pem'], '--tls-key', TLS],
+  [['--tls-cert', 'cert.pem'], '--tls-cert', TLS],
+  [['--listen', AT, '--tls-cert', 'cert.pem', '--tls-key', 'key.pem'], '--listen', TLS],
+  [['--new-token', '--listen', AT, '--tls-key=key.pem', '--tls-cert=cert.pem'], '--new-token', `${TLS} --new-token`],
+  [['--listen', AT, '--listen', '127.0.0.1:7443', '--new-token'], '--listen', ' --new-token'],
 ];
+// The projects of the line, and what ksproxy expose is told to serve: those and no other.
+const PROJECTS = [
+  [[], 'default'],
+  [['--project', 'shop'], 'shop'],
+  [['--project=shop,ops'], 'shop,ops'],
+  [['--project', 'default,shop'], 'default,shop'],
+  [['--all-projects'], '--all'],
+];
+const line = (command, flag, which, rest) => `${command} has no ${flag} any more: run "ksproxy expose ${which} --listen HOST:PORT${rest}" beside ${command === 'start' ? 'it' : 'ksproxy start'}\n`;
 
 async function answer(args) {
   const world = await makeWorld();
@@ -25,21 +39,27 @@ async function answer(args) {
   return { code, out: proc.stdout.text, err: proc.stderr.text };
 }
 
-test('start with an option of the listener ends with exit code 1 and says how to do it with expose, before anything opens', async () => {
-  for (const [given, flag, way] of WAYS) {
-    for (const before of [['start', '--all'], ['start', '--project', 'shop,ops', '--all'], ['start', '--all-projects', '--all']]) {
-      assert.deepEqual(await answer([...before, ...given]), {
-        code: 1, out: '', err: `start has no ${flag} any more: ${way} beside it\n`,
-      }, `${before.join(' ')} ${given.join(' ')}`);
+for (const command of ['start', 'doctor']) {
+  test(`${command} with options of the listener ends with exit code 1 and one line that serves the same projects with every one of them`, async () => {
+    for (const [given, flag, rest] of WAYS) {
+      assert.deepEqual(await answer([command, '--all', ...given]), { code: 1, out: '', err: line(command, flag, 'default', rest) }, given.join(' '));
     }
-  }
-});
+  });
 
-test('doctor with an option of the listener says the same way, exit code 1, and checks nothing', async () => {
-  for (const [given, flag, way] of WAYS) {
-    assert.deepEqual(await answer(['doctor', ...given]), {
-      code: 1, out: '', err: `doctor has no ${flag} any more: ${way} beside ksproxy start\n`,
-    }, given.join(' '));
+  test(`${command}: the line names the projects of --project wherever it stands, and --all with --all-projects only`, async () => {
+    for (const [projects, which] of PROJECTS) {
+      for (const args of [[command, ...projects, '--all', '--listen', AT], [command, '--listen', AT, ...projects, '--all']]) {
+        assert.deepEqual(await answer(args), { code: 1, out: '', err: line(command, '--listen', which, '') }, args.join(' '));
+      }
+    }
+  });
+}
+
+test('a --project without a value or with a wrong name is the usage error as before', async () => {
+  for (const args of [['start', '--listen', AT, '--project'], ['doctor', '--project', 'Shop', '--listen', AT]]) {
+    const { code, err } = await answer(args);
+    assert.equal(code, 2, args.join(' '));
+    assert.match(err, /^--project/);
   }
 });
 

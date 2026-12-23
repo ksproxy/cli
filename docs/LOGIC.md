@@ -3509,7 +3509,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     M8["parseStartArgs of the arguments left, projectCount, and the command: start or doctor"] --> MV{"moved: an option that was for the listener?"}
-    MV -->|"yes"| MZ["ERROR: stderr the text of movedText, 1, nothing opened"]
+    MV -->|"yes"| MZ["ERROR: stderr the text of movedText of the command, the options and the projects, 1, nothing opened"]
     MV -->|"no"| M9{"error?"}
     M9 -->|"yes"| U1["usageError: message and usage on stderr, 2"]
     M9 -->|"no"| MW{"--view, and standard error is not a terminal?"}
@@ -3677,7 +3677,7 @@ flowchart TD
 
 ### parseStartArgs
 
-`parseStartArgs` takes the arguments left, the number of projects (`projectCount`, more than one for `--all-projects`) and the command, `start` unless `doctor` asks. The options it gives are the object `start` takes, as before; the `extraCaFiles` of `--extra-ca-file` come apart from them. `--listen`, `--new-token`, `--tls-cert` and `--tls-key` were options of the listener and are options of `ksproxy expose` now: `LISTENER_FLAG` matches them, and `movedText` gives the text that says so, with what `EXPOSE_WAY` puts after the command for each. `main` prints it and gives 1. `VALUE_FLAG` matches the two options that take one value, and `VALUE_NEEDS` says what each needs. `--log-format` gives `options.logFormat` only when it is given, through `setLogFormat`, which `parseLogArgs` uses too: `start` then uses `DEFAULT_FORMAT` of `src/log-format.js`.
+`parseStartArgs` takes the arguments left, the number of projects (`projectCount`, more than one for `--all-projects`) and the command, `start` unless `doctor` asks. The options it gives are the object `start` takes, as before; the `extraCaFiles` of `--extra-ca-file` come apart from them. `--listen`, `--new-token`, `--tls-cert` and `--tls-key` were options of the listener and are options of `ksproxy expose` now: `LISTENER_FLAG` matches them: at the first one, `parseStartArgs` gives `moved`, that option and every later one of them on the line. `main` then prints the text of `movedText` and gives 1. The text starts with the first of them. The command that it says to run serves the projects of the line and no other: `default` without `--project`, the names of `--project`, and `--all` only with `--all-projects`. It has the two TLS files when either was given, and `--new-token` when that was. `VALUE_FLAG` matches the two options that take one value, and `VALUE_NEEDS` says what each needs. `--log-format` gives `options.logFormat` only when it is given, through `setLogFormat`, which `parseLogArgs` uses too: `start` then uses `DEFAULT_FORMAT` of `src/log-format.js`.
 
 #### parseStartArgs, one argument
 
@@ -3690,7 +3690,7 @@ flowchart TD
     P4 -->|"no"| PB{"--view exactly, and the command is start?"}
     PB -->|"yes"| PC["web, true"]
     PB -->|"no"| PN{"LISTENER_FLAG: --listen, --new-token, --tls-cert or --tls-key, alone or with an equals sign?"}
-    PN -->|"yes"| PT["moved: movedText of the command and the flag, nothing more is read"]
+    PN -->|"yes"| PT["moved: this option and every later one that LISTENER_FLAG matches, nothing else is read"]
     PN -->|"no"| V1{"--extra-ca-file or --log-format, VALUE_FLAG, alone or with an equals sign and value?"}
     V1 -->|"yes"| V2["continues in: parseStartArgs, a value"]
     V1 -->|"no"| P6{"the flag of a kind that has one, flaggedKinds, or for start only --portforward, alone or with an equals sign and value? A kind without a flag gives no option"}
