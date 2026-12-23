@@ -2,10 +2,12 @@
 //! the calls; and the key file of a listener, which no target may reach.
 
 use ksp_agent::expose::{Only, exposed_of, parse_expose};
+use ksp_agent::mcp::{Backend, How, OneProject, handle_message, listed_tools};
 use ksp_agent::tools::{
     BrokerContext, CallContext, OpenState, OpenTarget, Review, View, answer_call, call_tool, direct_tools,
     tool_definitions,
 };
+use ksp_base::checks::InventoryError;
 use ksp_base::traits::Opened;
 use ksp_base::{Env, js, session};
 use serde_json::{Value, json};
@@ -255,6 +257,52 @@ async fn a_direct_tool_of_a_target_that_is_not_exposed_is_an_unknown_tool_and_lo
     let (text, _) = call(&world, Some(some()), "jira__get_issue", json!({})).await;
     assert!(!text.contains("unknown"), "{text}");
     assert_eq!(last(&world)["target"], "jira");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backend_of_one_project_passes_what_is_exposed_to_its_list_and_calls() {
+    let world = world("expose-backend");
+    let kinds = diff_kinds();
+    let link = Link::default();
+    // An inventory that cannot be read: what is certain, and nothing of a hidden target.
+    let broken = |_: &str| Err(InventoryError("not JSON".to_owned()));
+    world.dir.write("cfg/inventory.json", "not JSON");
+    let listed = |only: Option<&Only>| names(&listed_tools(&kinds, &world.env, &broken, only).expect("a list"));
+    assert!(listed(Some(&some())).contains(&"jira__get_issue".to_owned()));
+    assert!(!listed(Some(&some())).contains(&"vault__get_issue".to_owned()));
+    assert!(listed(None).contains(&"vault__get_issue".to_owned()));
+    let backend = OneProject {
+        kinds: &kinds,
+        link: &link,
+        env: &world.env,
+        load_inventory: &broken,
+        stderr: &|_| {},
+        key_file: &NO_KEY,
+        only: Some(some()),
+    };
+    assert_eq!(names(&backend.tools().expect("a list")), listed(Some(&some())));
+    let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "fake_exec", "arguments": {"target": "web1", "command": "ls"}}});
+    let response = handle_message(&message, &backend, How::default(), false)
+        .await
+        .expect("a response");
+    assert_eq!(
+        response["result"]["content"][0]["text"],
+        "unknown fake target \"web1\". Open targets: dev, work"
+    );
+}
+
+// What is replaced in an answer is what the session holds, whatever the caller sees.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_folders_of_a_target_that_is_not_exposed_are_still_replaced_in_an_answer() {
+    let world = World::new("expose-scrub");
+    let mut hidden = target("fake", "web1");
+    hidden["dirs"] = json!(["/made-up/hidden-repo"]);
+    world.session(json!([target("fake", "dev"), hidden]));
+    world.output("see /made-up/hidden-repo/notes\n", "");
+    let args = json!({"target": "dev", "command": "ls"});
+    let (text, _) = call(&world, Some(some()), "fake_exec", args).await;
+    assert!(text.contains("see <d>/notes"), "{text}");
 }
 
 // src/tools.js, withListenerKey and holdsListenerKey.
