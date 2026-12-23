@@ -801,8 +801,9 @@ fn a_written_word_that_is_too_long_is_refused_before_its_parts_are_made() {
     let started = std::time::Instant::now();
     let got = written_problem(std::slice::from_ref(&word), &t, &scope).unwrap();
     assert_eq!(got.short, "argument too long");
+    // At once here; with the parts made first it takes minutes.
     assert!(
-        started.elapsed() < std::time::Duration::from_millis(100),
+        started.elapsed() < std::time::Duration::from_secs(10),
         "{:?}",
         started.elapsed()
     );

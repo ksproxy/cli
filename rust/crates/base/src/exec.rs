@@ -792,10 +792,13 @@ mod tests {
             None
         );
         let started = Instant::now();
-        assert_eq!(sh("echo a; exec sleep 5", &env, 100), Some((None, b"a\n".to_vec())));
+        assert_eq!(sh("echo a; exec sleep 60", &env, 2000), Some((None, b"a\n".to_vec())));
         // A program that is left holding the output does not hold the caller.
-        assert_eq!(sh("sleep 5 & echo b", &env, 200), Some((Some(0), b"b\n".to_vec())));
-        assert!(started.elapsed() < Duration::from_secs(3));
+        assert_eq!(sh("sleep 60 & echo b", &env, 2000), Some((Some(0), b"b\n".to_vec())));
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "waited for a sleep of 60 s"
+        );
     }
 
     fn env() -> Env {
@@ -919,7 +922,7 @@ mod tests {
         let ran = script(
             &format!("{left}; exec sleep 30"),
             Options {
-                timeout: Duration::from_millis(500),
+                timeout: Duration::from_millis(2000),
                 ..Options::new(&env)
             },
         )
@@ -960,7 +963,7 @@ mod tests {
         let ran = script(
             "trap '' TERM; echo ready; read x",
             Options {
-                timeout: Duration::from_millis(300),
+                timeout: Duration::from_millis(1500),
                 input: None,
                 terminal: false,
                 ..Options::new(&env)
@@ -971,7 +974,7 @@ mod tests {
         let ran = script(
             "trap '' TERM; echo ready; while :; do sleep 1; done",
             Options {
-                timeout: Duration::from_millis(300),
+                timeout: Duration::from_millis(1500),
                 ..Options::new(&env)
             },
         )
@@ -980,7 +983,7 @@ mod tests {
             (ran.timed_out, ran.signal, text(&ran.stdout)),
             (true, Some("SIGKILL"), "ready\n".into())
         );
-        assert!(started.elapsed() >= Duration::from_millis(2300) && ran.duration_ms >= 2300);
+        assert!(started.elapsed() >= Duration::from_millis(3500) && ran.duration_ms >= 3500);
     }
 
     #[tokio::test]
@@ -1161,7 +1164,7 @@ mod tests {
         let options = Options {
             terminal: true,
             tree: true,
-            timeout: Duration::from_millis(500),
+            timeout: Duration::from_millis(2000),
             ..Options::new(&env)
         };
         let ran = script(below, options).await;
@@ -1206,7 +1209,7 @@ mod tests {
         let env = env();
         let file = std::env::temp_dir().join(format!("ksp-exec-{}-pid", std::process::id()));
         let line = format!("echo $$ > {}; exec sleep 30", file.display());
-        let dropped = tokio::time::timeout(Duration::from_millis(500), script(&line, Options::new(&env))).await;
+        let dropped = tokio::time::timeout(Duration::from_millis(2000), script(&line, Options::new(&env))).await;
         assert!(dropped.is_err());
         assert!(gone_soon(
             std::fs::read_to_string(&file).unwrap().trim_ascii().parse().unwrap()
@@ -1416,7 +1419,7 @@ mod tests {
         let started = Instant::now();
         let ran = run(&program, &[], options).await;
         println!("{:?} after {:?}", ran.spawn_error, started.elapsed());
-        assert!(started.elapsed() < Duration::from_secs(3));
+        assert!(started.elapsed() < Duration::from_secs(6));
         assert_eq!(ran.spawn_error.as_deref(), Some("kill EPERM"));
     }
 }

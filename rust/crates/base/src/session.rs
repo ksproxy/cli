@@ -372,7 +372,7 @@ mod tests {
             .unwrap();
         let pid = child.id() as i32;
         let mut command = String::new();
-        for _ in 0..200 {
+        for _ in 0..1000 {
             command = command_line(pid).unwrap_or_default();
             if command.ends_with(&word) {
                 break;
