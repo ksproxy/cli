@@ -434,7 +434,7 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 | a session that cannot open stops the others: exit 1 | rows_many `a_session_that_cannot_open_stops_the_others_with_1` |
 | --portforward of one project: the ports come by the flag, and a cluster that is not picked opens for them only | rows_many `the_ports_of_one_project_come_by_the_flag_and_open_a_cluster_that_is_not_picked` |
 | a session that stops on its own stops the others | `a_session_that_ends_on_its_own_or_cannot_start_stops_the_others` |
-| --tls-cert and --tls-key may come from a process substitution, <(...); a named pipe, a device or a file over 4 MiB is refused at once | with start |
+| --tls-cert and --tls-key may come from a process substitution, <(...); a named pipe, a device or a file over 4 MiB is refused at once | commands: the flags of the listener, read by ksp_wire::listener_lines::read_tls |
 | each pre-check in order: the first failure is printed, exit 1, and nothing opens | `each_pre_check_in_order_stops_before_anything_opens`; rows_many `each_pre_check_stops_before_anything_opens`, `a_project_with_nothing_picked_stops_the_list` |
 | several projects without --all: the picker of each project reads its keys from the terminal | rows_many `several_projects_without_all_each_read_the_keys_of_their_picker_from_the_terminal` |
 | the picker once per project: each session opens what was picked for it, as kind flags | rows_many `the_picker_runs_once_for_each_project_and_each_opens_what_was_picked_for_it` |
@@ -488,8 +488,8 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 
 | Case | Test |
 | --- | --- |
-| the ports of every project are rows of the one table, which stays as it is when a port goes down and comes back; a project with only ports is not left out | with start |
-| --all-projects: a project whose open things are only ports, and that ends on its own, stops the others, as one with a target does | with start |
+| the ports of every project are rows of the one table, which stays as it is when a port goes down and comes back; a project with only ports is not left out | rows_ports `the_ports_of_every_project_are_rows_of_one_table_which_stays_as_it_is` |
+| --all-projects: a project whose open things are only ports, and that ends on its own, stops the others, as one with a target does | rows_ports `a_project_with_only_ports_that_ends_on_its_own_stops_the_others` |
 
 ### test/projects-sessions.test.js
 
