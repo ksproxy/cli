@@ -888,6 +888,7 @@ dependencies = [
  "ksp-base",
  "ksp-inventory",
  "ksp-secrets",
+ "ksp-wire",
  "libc",
  "serde_json",
  "tokio",
