@@ -95,6 +95,7 @@ How to read the diagrams:
 - [src/start-table.js](#srcstart-tablejs)
 - [src/start-many.js](#srcstart-manyjs)
 - [src/listener-lines.js](#srclistener-linesjs)
+- [src/expose-cli.js](#srcexpose-clijs)
 - [src/terminal.js](#srcterminaljs)
 - [src/start-live.js](#srcstart-livejs)
 - [src/start-screen/index.js](#srcstart-screenindexjs)
@@ -2618,7 +2619,7 @@ This diagram shows how a lifecycle event gets its status, kind, target and detai
 
 ```mermaid
 flowchart TD
-    Y0["comes from: entryColumns, a lifecycle event"] --> Y1["status: target_opening OPENING, target_reconnect REOPEN, target_up UP, target_skipped SKIPPED,<br/>target_warn WARN, target_review REVIEW, target_down DOWN, target_recovered UP,<br/>session_start READY, session_closing CLOSING, session_end CLOSED,<br/>doctor_ok OK, doctor_fail FAIL: the lines of ksproxy doctor, never written to a log"]
+    Y0["comes from: entryColumns, a lifecycle event"] --> Y1["status: target_opening OPENING, target_reconnect REOPEN, target_up UP, target_skipped SKIPPED,<br/>target_warn WARN, target_review REVIEW, target_down DOWN, target_recovered UP,<br/>session_start READY, session_closing CLOSING, session_end CLOSED,<br/>session_exposed EXPOSED, session_hidden HIDDEN, both written by ksproxy expose,<br/>doctor_ok OK, doctor_fail FAIL: the lines of ksproxy doctor, never written to a log"]
     Y1 --> Y2{"event starts with session_?"}
     Y2 -->|"yes"| Y3["kind two dashes, target session, the line belongs to no target"]
     Y2 -->|"no"| Y4["lifecycleKind: the label of the first kind in list order that namesKind finds by the entry kind field alone, a tool field plays no part, else fwd when the kind field is PORT_KIND, else two dashes,<br/>target from the entry, the line belongs to a target"]
@@ -3467,7 +3468,7 @@ flowchart TD
 
 ## src/cli.js
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js`; both get the signals of the process, and `main` ends the process with the code they give. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `--view`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--view=anything`, and `--view` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --view` is (`startFlags` of `src/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--view needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --view: openWebPage" in `src/start.js`. `[--view]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `expose` runs `ksproxy expose`: it reads the words with `parseExposeArgs` of `src/expose-cli.js`, asks for `--listen` and then for a list or `--all` (exit 1), refuses both together and a word that `parseExpose` of `src/expose.js` cannot read (a usage error), refuses an old project named `default` when the default is one of them, then runs `exposeCommand` and ends the process with its code. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js`; both get the signals of the process, and `main` ends the process with the code they give. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `--view`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--view=anything`, and `--view` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --view` is (`startFlags` of `src/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--view needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --view: openWebPage" in `src/start.js`. `[--view]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
 
 `secrets` and `reconnect` call `unsafeInventories` first: it checks the default inventory and every project file with `checkAccess` of `src/inventory-access.js`, says a refusal on standard error as `start` says it, and the command gives 1 before it asks or runs anything. `list`, `check` and `mcp` do not check.
 
@@ -3822,7 +3823,7 @@ flowchart TD
     K2 -->|"no word"| K5["tokenState, in src/token.js"]
     K4 --> K6{"unreadable?"}
     K5 --> K6
-    K6 -->|"yes"| K7["print on stderr: cannot read FILE: no request is let in while it cannot be read, start with --new-token to replace it, 1"]
+    K6 -->|"yes"| K7["print on stderr: cannot read FILE: no request is let in while it cannot be read, run expose with --new-token to replace it, 1"]
     K6 -->|"no"| K8{"which?"}
     K8 -->|"revoked"| K9["OK: print the token is revoked and NEW_TOKEN_HINT, 0"]
     K8 -->|"already"| K10["OK: print the token was already revoked and NEW_TOKEN_HINT, 0, the first date stays"]
@@ -3831,7 +3832,7 @@ flowchart TD
     K8 -->|"ok, revoked or expired"| K13["OK: print the lines of tokenLines, 0, never the token"]
 ```
 
-In the real texts a semicolon stands where the diagram has a comma before a new part: `usage: ksproxy token [revoke]; the token serves every project, so it takes no --project`, `cannot read FILE: no request is let in while it cannot be read; start with --new-token to replace it`, and `the token is revoked; ` followed by `NEW_TOKEN_HINT`, which reads `make a new one with new-token in the start terminal, or start with --new-token`. Any process of the user can revoke the token, from any terminal; only `start` can make a new one.
+In the real texts a semicolon stands where the diagram has a comma before a new part: `usage: ksproxy token [revoke]; the token serves every project, so it takes no --project`, `cannot read FILE: no request is let in while it cannot be read; run expose with --new-token to replace it`, and `the token is revoked; ` followed by `NEW_TOKEN_HINT`, which reads `make a new one with new-token in the start terminal, or start with --new-token`. Any process of the user can revoke the token, from any terminal; only `start` can make a new one.
 
 ### status
 
@@ -4197,7 +4198,7 @@ Every line is a line of the log, built by a printer of `src/log-format.js` in it
 | `leftovers`, only after a killed run | each line of `endLeftovers` (a helper line is a `WARN`, not a failure) and of `reapDoctorFolders`, such as `ended 1 program that an earlier run left: node (pid 4120)` | none |
 | `listen`, one per value | the value | the parse error of `start`, or `cannot listen on HOST:PORT: MESSAGE` |
 | `tls`, with the two files | `the certificate and the key work together` | the text of `start` |
-| `listener` | `no other listener is running` | `another ksproxy start is listening (pid N)` |
+| `listener` | `no other listener is running` | `another ksproxy expose is listening (pid N)` |
 | `token` | `start would make a new token`, or `the token can be used` | the texts of `start` |
 | `targets` | none | the error of `chooseTargets`, `unknown target "NAME"; known targets: ...`, or `nothing selected` |
 | `sockets` | none | `socket path too long ...`: a path of `start`, or one in the temporary folder, the socket of a first server of the service tunnels included; or `the shared connections to X and Y would use the same socket; write one of them in another form` |
@@ -4288,11 +4289,11 @@ flowchart TD
     L8 -->|"yes"| L1
     L8 -->|"no"| L9{"--tls-cert and --tls-key given?"}
     L9 -->|"yes"| L10["readTls: OK tls, or FAIL tls with the text of start"]
-    L9 -->|"no"| L11["listenerProblem: OK listener, or FAIL listener: another ksproxy start is listening, pid N"]
+    L9 -->|"no"| L11["listenerProblem: OK listener, or FAIL listener: another ksproxy expose is listening, pid N"]
     L10 --> L11
     L11 --> L12["tokenProblem with plan, so --new-token as start reads it, and terminal: stdout isTTY is true"]
     L12 --> L13{"a problem?"}
-    L13 -->|"yes"| L14["FAIL token: cannot read FILE, start with --new-token to replace it, or a new token is shown only on a terminal"]
+    L13 -->|"yes"| L14["FAIL token: cannot read FILE, run expose with --new-token to replace it, or a new token is shown only on a terminal"]
     L13 -->|"no"| L15{"--new-token, or tokenState is not ok?"}
     L15 -->|"yes"| L16["OK token: start would make a new token, none is made"]
     L15 -->|"no"| L17["OK token: the token can be used"]
@@ -8432,9 +8433,9 @@ flowchart TD
 
 ## src/listen.js
 
-The network listener of `ksproxy start`: MCP over HTTP on loopback or private addresses of this machine, behind the global token of `src/token.js`. `parseListen` checks one `--listen` value, `startListener` starts the servers and gives `close`, `clients` and `bound`, `listenPath` is `listen.json` in `listenDir`, `allowedHosts` gives the Host header values of one address, `clientName` reads the client name of a `clientInfo`, `namedBy` finds it in a message, and `clientBook` keeps the client records, the wrong tokens, the block and the events. `LISTEN_LIMITS` holds the limits below.
+The network listener, of `ksproxy expose`: MCP over HTTP on loopback or private addresses of this machine, behind the global token of `src/token.js`. `parseListen` checks one `--listen` value, `startListener` starts the servers and gives `close`, `clients` and `bound`, `listenPath` is `listen.json` in `listenDir`, `allowedHosts` gives the Host header values of one address, `clientName` reads the client name of a `clientInfo`, `namedBy` finds it in a message, and `clientBook` keeps the client records, the wrong tokens, the block and the events. `LISTEN_LIMITS` holds the limits below.
 
-The helpers: `blockList` builds a `net.BlockList` of address ranges, for the lists `LOOPBACK` (127.0.0.0/8 and ::1), `PRIVATE` and `LINK_LOCAL6` (fe80::/10); `typeOf` gives ipv4 or ipv6 for a family; `normalAddress` writes an IPv6 address in one form, so `::1` and `0:0:0:0:0:0:0:1` are the same; `hostText` puts an IPv6 address in brackets; `withoutZone` drops the `%ZONE` of an address; `ownAddress` looks the address up in the interfaces; `hostKey` reads a Host header; `livePid` reads `listen.json`; `listenText` gives its text; `createListen` makes it with an exclusive create, `claimListen` claims it before anything listens, `refuseLive` refuses a file that names a live listener with the text of `listeningText`, `moveAside` moves a file in the way aside, and `cannotWrite` gives the error of a claim that fails; `writeListen` writes it later, `removeListen` removes a file, and `releaseListen` removes it at the close while it names this process; `reportRefused` runs one tick of the refused events; `servedProject` reads the path; `bearerOf` reads the Authorization header; `mediaType` reads the Content-Type header; `refuse` and `answer` write an answer; `readBody` reads the body; `serve` handles one request; `makeServer` makes one server; `listenOn` starts it; `callsEnded` waits at the close for the messages being handled; `shutDown` stops every server.
+The helpers: `blockList` builds a `net.BlockList` of address ranges, for the lists `LOOPBACK` (127.0.0.0/8 and ::1), `PRIVATE` and `LINK_LOCAL6` (fe80::/10); `typeOf` gives ipv4 or ipv6 for a family; `normalAddress` writes an IPv6 address in one form, so `::1` and `0:0:0:0:0:0:0:1` are the same; `hostText` puts an IPv6 address in brackets; `withoutZone` drops the `%ZONE` of an address; `ownAddress` looks the address up in the interfaces; `hostKey` reads a Host header; `livePid` reads `listen.json`; `listenText` gives its text; `createListen` makes it with an exclusive create, `claimListen` claims it before anything listens, `refuseLive` refuses a file that names a live listener with the text of `listeningText`, `moveAside` moves a file in the way aside, and `cannotWrite` gives the error of a claim that fails; `writeListen` writes it later, `removeListen` removes a file, and `releaseListen` removes it at the close while it names this process; `reportRefused` runs one tick of the refused events; `servedProject` reads the path; `backendOf` gives what answers the messages of one project: `oneProject` of `src/mcp.js` with the project's `only`, so that a caller sees what is exposed, and each call with the options of `stdioCall`, as it runs outside `start`, and with `protect`; `bearerOf` reads the Authorization header; `mediaType` reads the Content-Type header; `refuse` and `answer` write an answer; `readBody` reads the body; `serve` handles one request; `makeServer` makes one server; `listenOn` starts it; `callsEnded` waits at the close for the messages being handled; `shutDown` stops every server.
 
 | `LISTEN_LIMITS` | Default | What it limits |
 |---|---|---|
@@ -8533,7 +8534,7 @@ A request is let through only when `hostKey` of its Host header is one of the `a
 
 ```mermaid
 flowchart TD
-    S1["startListener of addresses, tls, projects, env, onEvent, now, limits"] --> S2["limit: LISTEN_LIMITS with the limits given over them,<br/>and an AbortController, whose signal every message gets and close aborts"]
+    S1["startListener of addresses, tls, projects with env and only for each, counts for listen.json, protect,<br/>env, onEvent, now, limits"] --> S2["limit: LISTEN_LIMITS with the limits given over them,<br/>and an AbortController, whose signal every message gets and close aborts"]
     S2 --> S3["processStartTime of this pid, before anything else"]
     S3 --> S4["clientBook, then claimListen of listenPath, listen.json in listenDir, the root state folder,<br/>with listenText of the record: the addresses still empty, and before anything listens"]
     S4 --> S5{"claimed?"}
@@ -8558,7 +8559,7 @@ flowchart TD
     C3 -->|"yes"| C4["OK: this process holds listen.json"]
     C3 -->|"no, EEXIST: a file is there, or a file in the place of the folder"| C6{"refuseLive: livePid of the file, a live pid?"}
     C3 -->|"no, any other error"| E2["ERROR: cannot write FILE: MESSAGE, the text of cannotWrite"]
-    C6 -->|"yes"| E1["ERROR: another ksproxy start is listening (pid N), the text of listeningText"]
+    C6 -->|"yes"| E1["ERROR: another ksproxy expose is listening (pid N), the text of listeningText"]
     C6 -->|"no"| C7["moveAside of the file, in the next diagram, then createListen once more"]
     C7 --> C8{"made?"}
     C8 -->|"yes"| C4
@@ -8580,7 +8581,7 @@ flowchart TD
     M3 -->|"done"| M4{"livePid of old: what was moved names a live listener?"}
     M3 -->|"fails with ENOENT: another start moved it first"| M5["OK: nothing is left to move, the claim is made again"]
     M3 -->|"fails with another error, such as ENOTDIR for a file in the place of the folder"| E1["ERROR: cannot write FILE: MESSAGE"]
-    M4 -->|"yes: another start made its claim between the check and the rename"| M6["rename old back to the file, then ERROR: another ksproxy start is listening (pid N)"]
+    M4 -->|"yes: another start made its claim between the check and the rename"| M6["rename old back to the file, then ERROR: another ksproxy expose is listening (pid N)"]
     M4 -->|"no"| M7["removeListen of old: removed, an error ignored,<br/>so a folder that was in the place of the file stays under that name"]
     M7 --> M5
 ```
@@ -8619,7 +8620,7 @@ What a client sees at a limit: a connection over `maxConnections`, or over `maxP
 ```mermaid
 flowchart TD
     R1["serve of one request: from, the address of its socket"] --> R2["servedProject of the path, the query left out"]
-    R2 --> R3{"PATH_RE: /mcp or /p/NAME/mcp, and this start runs that project?"}
+    R2 --> R3{"PATH_RE: /mcp or /p/NAME/mcp, and this listener serves that project?"}
     R3 -->|"no"| X1["404 not served here"]
     R3 -->|"yes"| R4{"the method POST?"}
     R4 -->|"no"| X2["405 only POST is served here, with Allow POST"]
@@ -12109,6 +12110,8 @@ The lifecycle events `start` records, each with the status the log prints:
 | `target_review` | REVIEW | a target is reviewed, with the reviewer and the levels it accepts |
 | `session_start` | READY | session.json is written, the line goes to stdout |
 | `session_closing` | CLOSING | a stop was requested, with the reason |
+| `session_exposed` | EXPOSED | written by `ksproxy expose`, not by `start`: it serves targets of this project, with how many and where |
+| `session_hidden` | HIDDEN | written by `ksproxy expose` when it ends |
 | `session_end` | CLOSED | clean-up is done, with the call counts |
 | `target_down` | DOWN | the health check finds a target that was up now down |
 | `target_recovered` | UP | the health check finds a target that was down up again |
@@ -12118,7 +12121,7 @@ The lifecycle events `start` records, each with the status the log prints:
 
 ```mermaid
 flowchart TD
-    E1["the follower delivers an entry"] --> E2{"event list?"}
+    E1["the follower delivers an entry"] --> E2{"event list, session_exposed or session_hidden?"}
     E2 -->|"yes"| E3["print on stdout"]
     E2 -->|"no"| E4{"event set and not call?"}
     E4 -->|"yes"| E5["ignored: lifecycle lines are printed when recorded,<br/>and a call_start is neither printed nor counted, the line of the call follows when it ends"]
@@ -12971,16 +12974,16 @@ flowchart TD
     L10 -->|"yes: not PEM, or a key of another certificate"| X5["ERROR: --tls-cert and --tls-key cannot be used together: MESSAGE"]
     L10 -->|"no"| L7{"5, listenerProblem: liveListener of env, a live pid in listen.json?"}
     L6 --> L7
-    L7 -->|"yes"| X3["ERROR: another ksproxy start is listening, pid N"]
+    L7 -->|"yes"| X3["ERROR: another ksproxy expose is listening, pid N"]
     L7 -->|"no"| L11["tokenProblem: tokenState of env at now"]
     L11 --> L8{"6: no --new-token, and the state is unreadable?"}
-    L8 -->|"yes"| X4["ERROR: cannot read FILE: start with --new-token to replace it"]
+    L8 -->|"yes"| X4["ERROR: cannot read FILE: run expose with --new-token to replace it"]
     L8 -->|"no"| L12{"7: a new token would be made, --new-token or a state that is not ok,<br/>and terminal is false: stdout is a file or a pipe?"}
-    L12 -->|"yes"| X6["ERROR: a new token is shown only on a terminal: run this start once with its output on a terminal"]
+    L12 -->|"yes"| X6["ERROR: a new token is shown only on a terminal: run this expose once with its output on a terminal"]
     L12 -->|"no"| L9["OK: the addresses and tls"]
 ```
 
-The exact text of check 5: `another ksproxy start is listening (pid N)`. Check 5 refuses before anything opens, also with `--new-token`, so the token of the running listener is never replaced from here. Check 4 makes the TLS context the servers will use, so a pair that cannot work together stops the start before any session opens. Check 7 keeps a new token out of a file: with `start ... --listen ... | tee start.log`, the token would be written into `start.log`, so such a start is refused before anything opens, whether the token is missing, revoked or expired, or `--new-token` asks for one.
+The exact text of check 5: `another ksproxy expose is listening (pid N)`. Check 5 refuses before anything opens, also with `--new-token`, so the token of the running listener is never replaced from here. Check 4 makes the TLS context the servers will use, so a pair that cannot work together stops the start before any session opens. Check 7 keeps a new token out of a file: with `start ... --listen ... | tee start.log`, the token would be written into `start.log`, so such a start is refused before anything opens, whether the token is missing, revoked or expired, or `--new-token` asks for one.
 
 ### token of terminalLines: the token of a listener that runs
 
@@ -13041,6 +13044,47 @@ flowchart TD
     U3 --> U5["SCHEME://HOST:PORT then /mcp for the default, /p/NAME/mcp for a project"]
     U4 --> U5
 ```
+
+## src/expose-cli.js
+
+`ksproxy expose`: it serves targets of the running starts to the network. It opens no target and asks for no password: as `ksproxy mcp` it hands each call to the session that runs, but takes the calls from the network. `parseExposeArgs` reads its words, `exposeCommand` runs it until it is stopped, and `TEXTS` holds its own texts. `exposedProjects` finds what it serves.
+
+### exposedProjects: what is served
+
+```mermaid
+flowchart TD
+    P1["projectNames of the env"] --> P2{"the folder of the projects cannot be read, or no inventory file at all?"}
+    P2 -->|"yes"| X1["ERROR: that problem, or no inventory"]
+    P2 -->|"no"| P3["wanted: every project with --all, else those the entries name that have a file"]
+    P3 --> P4{"loadProject of each: an inventory that does not load?"}
+    P4 -->|"yes"| X2["ERROR: the project in brackets and the message"]
+    P4 -->|"no"| P5{"a list, and exposeProblem gives a text?"}
+    P5 -->|"yes"| X3["ERROR: it, cleaned"]
+    P5 -->|"no"| P6["each project with a target of any kind, with its only, exposedOf"]
+    P6 --> P7{"none?"}
+    P7 -->|"yes"| X4["ERROR: no project has anything to open"]
+    P7 -->|"no"| OK["OK: project, inventory and only of each"]
+```
+
+### exposeCommand: before and after it listens
+
+```mermaid
+flowchart TD
+    E1["exposedProjects, then checkListen of src/listener-lines.js"] --> E2{"an error?"}
+    E2 -->|"yes"| X1["print it, 1"]
+    E2 -->|"no"| E3["servedEnvs of the projects, of env less everyCredential: the listener sees no credential"]
+    E3 --> E4["handlers for the signals, a crash and the error of an output, each of which ends the wait"]
+    E4 --> E5{"startListener: it threw?"}
+    E5 -->|"yes"| X2["LISTEN cannot listen: MESSAGE, 1"]
+    E5 -->|"no"| E6["listening, the counts of each project with countText, then a line for each that runningSession says is not running"]
+    E6 --> E7{"token of terminalLines: false?"}
+    E7 -->|"yes"| X3["LISTEN a new token is shown only on a terminal, 1"]
+    E7 -->|"no"| E8["an EXPOSED row in the log of each project, watchExpiry, and with a terminal on stdin the typed new-token"]
+    E8 --> E9["wait: a signal gives 0; a crash, a closed output or a line that cannot be written gives 1"]
+    E9 --> E10["finally: close the reader and the timer, close the listener, which ends the programs of its calls,<br/>a HIDDEN row in each log, remove the handlers"]
+```
+
+The counts go into `listen.json` as `counts`, one `{ project, targets }` each. The two rows are log entries of the events `session_exposed` and `session_hidden`, with the message `N of M targets on HOST:PORT` (or `all M targets on ...`) and `no longer on HOST:PORT`; `start` shows them in its terminal as it reads its log. A row that cannot be written gives a line on standard error, and expose goes on. The TLS key file is given to the listener as `protect`, so that no local target reads it for a caller of the network.
 
 ## src/terminal.js
 
@@ -13610,7 +13654,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of ksproxy mcp, watchSession: true for ksproxy mcp, leave: undefined, or the AbortSignal<br/>that ends the waits for start, view: plainView of env unless one is given, and only: see exposes"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
+    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of ksproxy mcp, protect: files that no local target may read,<br/>those of the listener, watchSession: true for ksproxy mcp and the listener, leave: undefined, or the AbortSignal<br/>that ends the waits for start, view: plainView of env unless one is given, and only: see exposes"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
     C2 -->|"no"| C3["callDirect with the view, below: a tool of the live session, else unknown tool: NAME, isError"]
     C2 -->|"yes"| C4["liveSession of the session folder"]
     C4 --> C5{"none, or targets not a list?"}
@@ -13620,7 +13664,7 @@ flowchart TD
     C8 --> C9["OK: JSON with startedAt and, for each target that exposes gives, its kind, name, description, state from targetState, allow, block when<br/>it is a list that is not empty, review true for a reviewed target, outputLimit N KiB per stream when outputKiB of the target is not 256,<br/>and listFieldsOf: what listFields of its kind adds, when the kind has it, today tools of an mcp target. isError false"]
     C7 -->|"no"| C10{"isPlainObject: args an object, not null and not an array?"}
     C10 -->|"no"| C11["invalid arguments: expected an object, isError"]
-    C10 -->|"yes"| C12["execTool with the origin, the signal, leave, watchSession, the view and only, next diagrams"]
+    C10 -->|"yes"| C12["execTool with the origin, the signal, leave, watchSession, the view, only and protect, next diagrams"]
     C1 -->|"anything throws"| C13["internal error: MESSAGE, isError"]
 ```
 

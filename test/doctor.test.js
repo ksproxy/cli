@@ -30,7 +30,7 @@ const SSH_LOG_KEY = ['KSPROXY', 'FAKE', 'SSH', 'LOG'].join('_');
 const SSH_FAIL_KEY = ['KSPROXY', 'FAKE', 'SSH', 'FAIL', 'HOST'].join('_');
 const VAULT_VAR = 'VAULT_SHOP_TOKEN';
 const VAULT_VALUE = 'Qshop-S3CR3T-doctor-test-value';
-const NO_TERMINAL = 'a new token is shown only on a terminal: run this start once with its output on a terminal';
+const NO_TERMINAL = 'a new token is shown only on a terminal: run this expose once with its output on a terminal';
 
 // What the tests steer and read back of the vault targets: a gate that holds an open, the names that wait at one, that
 // were closed and checked, what each check saw, and the checks that hang.
@@ -354,8 +354,8 @@ test('every pre-check of start fails, one run reports them all, and the targets 
     '-- listen FAIL --listen: 192.0.2.10 is not a loopback or private address of this machine',
     `-- listen FAIL cannot listen on ${busyAt}: listen EADDRINUSE: address already in use ${busyAt}`,
     `-- tls FAIL --tls-cert: cannot read ${cert}`,
-    `-- listener FAIL another ksproxy start is listening (pid ${process.ppid})`,
-    `-- token FAIL cannot read ${tokenPath(w.env)}: start with --new-token to replace it`,
+    `-- listener FAIL another ksproxy expose is listening (pid ${process.ppid})`,
+    `-- token FAIL cannot read ${tokenPath(w.env)}: run expose with --new-token to replace it`,
     'ssh shop/web1 OK connected',
     'loc shop/infra OK folder checks passed',
     'vlt shop/v1 OK read 1 secret',

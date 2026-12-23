@@ -15,7 +15,7 @@ export const LISTEN = '[listen] ';
 export const WARN_MS = 24 * 60 * 60 * 1000;
 // A new token is printed only on a terminal, never into a file or a pipe such as tee.
 const NO_TERMINAL = 'a new token is shown only on a terminal';
-const NO_TERMINAL_START = `${NO_TERMINAL}: run this start once with its output on a terminal`;
+const NO_TERMINAL_START = `${NO_TERMINAL}: run this expose once with its output on a terminal`;
 
 // The URL of a project that the terminal prints: /mcp for the default, /p/NAME/mcp for a project, on the first bound
 // HOST:PORT that has no zone. Only a link-local IPv6 address has one, as parseListen requires; when every address is
@@ -63,14 +63,14 @@ export function readTls(files) {
 // Pre-check 5: the text when another listener is live, else null.
 export function listenerProblem(env) {
   const pid = liveListener(env);
-  return pid === null ? null : `another ksproxy start is listening (pid ${pid})`;
+  return pid === null ? null : `another ksproxy expose is listening (pid ${pid})`;
 }
 
 // Pre-checks 6 and 7: the token file can be read unless --new-token replaces it, and a new token is made only when
 // stdout is a terminal. The text of the first that fails, else null.
 export function tokenProblem(plan, env, now, terminal) {
   const { state } = tokenState(env, now());
-  if (!plan.newToken && state === 'unreadable') return `cannot read ${tokenPath(env)}: start with --new-token to replace it`;
+  if (!plan.newToken && state === 'unreadable') return `cannot read ${tokenPath(env)}: run expose with --new-token to replace it`;
   if ((plan.newToken || state !== 'ok') && !terminal) return NO_TERMINAL_START;
   return null;
 }

@@ -471,7 +471,7 @@ export async function startMany(plan, env, host) {
         listener = await startListener({
           addresses: listening.addresses,
           tls: listening.tls,
-          projects: new Map(opened.map((project) => [project, served.get(project)])),
+          projects: new Map(opened.map((project) => [project, { env: served.get(project) }])),
           env,
           onEvent: said.onEvent,
           now,

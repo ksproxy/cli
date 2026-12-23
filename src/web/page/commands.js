@@ -148,6 +148,17 @@ export const COMMANDS = Object.freeze([
   command('token-revoke', 'Network', 'token revoke', 'token revoke', 'Revokes the network token at once.', {
     examples: ['ksproxy token revoke'],
   }),
+  command('expose', 'Network', 'expose', 'expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]',
+    'Serves targets of the running starts over HTTP on the local network.', {
+      options: [
+        option('--all', 'Every target of every project. In its place, a list of entries such as default/ssh serves only those.'),
+        option('--listen HOST:PORT', 'The IP address of this machine and the port to listen on, such as 127.0.0.1:8443. A program needs the token to use it.'),
+        option('--new-token', 'Make a new token.'),
+        option('--tls-cert FILE', 'The certificate file, for an encrypted address. It goes with --tls-key.'),
+        option('--tls-key FILE', 'The key file of the certificate.'),
+      ],
+      examples: ['ksproxy expose --all --listen 127.0.0.1:8443', 'ksproxy expose default/ssh --listen 127.0.0.1:8443'],
+    }),
   command('start-listen', 'Network', 'start --listen', 'start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]',
     'Serves its projects over HTTP on the local network.', {
       options: [
