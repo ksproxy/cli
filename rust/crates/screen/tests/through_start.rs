@@ -39,7 +39,19 @@ const DEADLINE: Duration = Duration::from_secs(60);
 
 // A stream that keeps what is written, as a terminal of 120 by 24.
 #[derive(Default)]
-struct Kept(Mutex<String>, Stall);
+struct Kept(Mutex<String>, Stall, Fault);
+
+// What the next writes and the size are, for a screen that fails.
+#[derive(Default)]
+struct Fault {
+    // `FAILS` or `PANICS` (once), else 0.
+    next: AtomicUsize,
+    // Columns in place of 120, so that a resize draws again.
+    columns: AtomicUsize,
+}
+
+const FAILS: usize = 1;
+const PANICS: usize = 2;
 
 // While set, a write waits, as to a terminal that nobody reads.
 #[derive(Default)]
@@ -61,6 +73,14 @@ impl Kept {
 
 impl Stream for Kept {
     fn write(&self, text: &str) -> std::io::Result<()> {
+        match self.2.next.load(Ordering::SeqCst) {
+            FAILS => return Err(std::io::Error::other("the terminal takes nothing")),
+            PANICS => {
+                self.2.next.store(0, Ordering::SeqCst);
+                panic!("a fault of the drawing");
+            }
+            _ => {}
+        }
         let mut stalled = self.1.set.lock().unwrap_or_else(PoisonError::into_inner);
         while *stalled {
             stalled = self.1.ended.wait(stalled).unwrap_or_else(PoisonError::into_inner);
@@ -73,7 +93,10 @@ impl Stream for Kept {
         true
     }
     fn columns(&self) -> Option<u64> {
-        Some(120)
+        match self.2.columns.load(Ordering::SeqCst) {
+            0 => Some(120),
+            columns => u64::try_from(columns).ok(),
+        }
     }
     fn rows(&self) -> Option<u64> {
         Some(24)
@@ -603,6 +626,51 @@ mod login {
             let (_, after) = err.rsplit_once(LEAVE).expect("left");
             assert!(!after.contains("cloudflare"), "{after:?}");
             assert!(!vault.exists());
+        }
+    }
+
+    // The end of the screen leaves the question to the stop of start: that stop must come, whichever way the screen ends.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_screen_that_ends_by_its_own_fault_at_that_question_ends_start() {
+        let _one = ONE.lock().await;
+        for fault in ["hang-up", "a write that fails", "a panic in a write"] {
+            let AtTheQuestion {
+                mut running,
+                world,
+                sent,
+                asked,
+                _servers,
+            } = at_the_question().await;
+            let from = Instant::now();
+            match fault {
+                "hang-up" => running.terminal.typing = File::open("/dev/null").expect("nothing"),
+                _ => {
+                    let next = if fault == "a write that fails" { FAILS } else { PANICS };
+                    running.err.2.columns.store(100, Ordering::SeqCst);
+                    running.err.2.next.store(next, Ordering::SeqCst);
+                    running.signals.send(Signal::Resize);
+                }
+            }
+            let ended = tokio::time::timeout(DEADLINE, &mut running.done).await;
+            let ended = ended
+                .unwrap_or_else(|_| panic!("{fault}: start runs on"))
+                .expect("no panic");
+            assert!(
+                from.elapsed() < Duration::from_secs(10),
+                "{fault}: {:?}",
+                from.elapsed()
+            );
+            tokio::time::timeout(DEADLINE, asked)
+                .await
+                .expect("an answer")
+                .expect("no panic");
+            let sent = sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            assert!(
+                !sent.iter().any(|line| line.contains("cloudflare UP")),
+                "{fault}: {sent:?}"
+            );
+            assert!(!world.dir.join("s/vault/key.json").exists(), "{fault}");
+            ended.unwrap_or_else(|error| panic!("{fault}: {error}"));
         }
     }
 }
