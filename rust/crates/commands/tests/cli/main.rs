@@ -6,6 +6,7 @@ mod doctor;
 mod golden;
 mod list;
 mod other;
+mod portforward;
 mod project;
 mod random;
 mod secrets;

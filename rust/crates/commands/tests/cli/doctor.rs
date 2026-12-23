@@ -217,7 +217,7 @@ fn checked(text: &str) -> Vec<String> {
         .collect()
 }
 
-async fn until(what: &str, done: impl Fn() -> bool) {
+pub(crate) async fn until(what: &str, done: impl Fn() -> bool) {
     for _ in 0..2000 {
         if done() {
             return;

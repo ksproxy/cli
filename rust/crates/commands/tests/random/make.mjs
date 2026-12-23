@@ -165,7 +165,7 @@ const START = ['--ssh', '--ssh=web1', '--kube', 'lab', '--local=', '--all', '-v'
 const LOG = ['-n', '1', '2', '7', '0', '5000', '5001', 'abc', '--denied', '--json', '--from', '192.0.2.10', 'agent', '--log-format', '--log-format=json', '--log-format', '{time} {status} {name} {command}', '{id}|{kind}|{project}|{target}|{duration}|{date}|{tool}', '{nope}', '{'];
 
 function line() {
-  const command = pick(['secrets', 'secrets', 'secrets', 'list', 'list', 'check', 'check', 'check', 'check', 'log', 'log', 'log', 'status', 'token', 'init', 'mcp-template', 'start', 'doctor', 'open', 'open', 'validate', 'mcp', '--version', '--help', '-h', 'nope', '']);
+  const command = pick(['secrets', 'secrets', 'secrets', 'list', 'list', 'check', 'check', 'check', 'check', 'log', 'log', 'log', 'status', 'token', 'init', 'mcp-template', 'start', 'doctor', 'open', 'open', 'portforward', 'validate', 'mcp', '--version', '--help', '-h', 'nope', '']);
   const maybe = (list, chance = 0.35) => (random() < chance ? some(list, 2) : []);
   const mix = (...parts) => {
     const words = parts.flat();
@@ -182,6 +182,8 @@ function line() {
     // Only lines that end as a usage error or as the text of the moved options: nothing is opened.
     case 'start': case 'doctor': return [command, ...maybe(PROJECT), ...some(START, 4), '--bogus', '--bogus'];
     case 'open': return ['doctor', ...pick([[], [], ['--project=shop'], ['--project', 'shop,default'], ['--all-projects'], ['--project=live'], ['--project=live,shop'], ['--project=nope']]), ...some(RUN, 3)];
+    // Only lines that end by themselves: with a terminal, one that names a port forward that is none.
+    case 'portforward': return mix(command, maybe(PROJECT), some(['--all', '--ssh', '--kube=x', '--portforward', '-v', '--view', '--all=1', '--extra-ca-file', '--log-format', 'db', 'spare', 'x', '--bogus'], 2), 'nope');
     case 'validate': return mix(command, maybe(PROJECT), maybe(['x', '--all', '\u001b', '--verbose', '--all-projects'], 0.3));
     case 'mcp': return [command, ...maybe(PROJECT), pick(['--all', '--all-project', '--all-projects=x'])];
     case 'secrets': return mix(command, some(['set', 'forget', 'list', 'TOKEN', 'PATH', 'lower', 'KSPROXY_X', 'shop/web1', 'Shop/a', 'shop/', 'a/b/c', 'v', 'sk-live-x', '', '--from-file', '--from-file=', '/nowhere', '--help', '-h', '--project'], 4), maybe(['x', '--from-file'], 0.1));
@@ -247,6 +249,7 @@ for (let i = 0; i < COUNT; i += 1) {
   if (random() < 0.15) extra.NO_COLOR = '1';
   if (random() < 0.1) extra.KSPROXY_PROJECT = pick(['shop', 'Bad Name', 'default']);
   const tty = random() < 0.25;
+  const stdin = args[0] === 'portforward' && random() < 0.8;
   const columns = tty ? pick([undefined, 20, 50, 80, 200]) : undefined;
 
   const base = fs.realpathSync(fs.mkdtempSync('/tmp/ksm-'));
@@ -257,7 +260,7 @@ for (let i = 0; i < COUNT; i += 1) {
   stdout.isTTY = tty;
   stdout.columns = columns;
   const stderr = stream();
-  const proc = { stdout, stderr, stdin: { isTTY: false }, env, execPath: PROGRAM, exit() {}, on() {}, off() {}, removeListener() {} };
+  const proc = { stdout, stderr, stdin: { isTTY: stdin }, env, execPath: PROGRAM, exit() {}, on() {}, off() {}, removeListener() {} };
   stdout.on = () => {};
   stdout.off = () => {};
   const before = snapshot(base);
@@ -276,7 +279,7 @@ for (let i = 0; i < COUNT; i += 1) {
   // The program file of the Node version takes no flag of Node and has no script.
   const own = (text) => text.replaceAll(` --disable-sigusr1 ${BIN_PATH} `, ' ')
     .replaceAll(`"--disable-sigusr1",\n        ${JSON.stringify(BIN_PATH)},\n        `, '');
-  cases.push({ world, args, opens, env: extra, tty, columns, code, out: steady(own(stdout.text), base), err: steady(stderr.text, base), changed });
+  cases.push({ world, args, opens, stdin, env: extra, tty, columns, code, out: steady(own(stdout.text), base), err: steady(stderr.text, base), changed });
   fs.rmSync(base, { recursive: true, force: true });
 }
 

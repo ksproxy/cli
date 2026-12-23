@@ -140,6 +140,7 @@ async fn command_lines_made_at_random_answer_as_node() {
         let screen = Screen {
             tty: case["tty"] == true,
             columns: case["columns"].as_u64(),
+            stdin: case["stdin"] == true,
         };
         let mut before = BTreeMap::new();
         snapshot(Path::new(&world.base), &world.base, &mut before);

@@ -356,11 +356,11 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | start with one project refuses a project file that others can write | waits: `cli`, start and reconnect |
 | doctor says a FAIL line with the same text, opens no target, and gives 1 | `an_inventory_that_others_can_write_is_one_fail_line_and_no_target_is_opened` |
 | doctor says the one WARN line when the owner can change the files, once for every project | `an_inventory_that_others_can_write_is_one_fail_line_and_no_target_is_opened` |
-| portforward refuses before it reads an inventory or asks anything | waits: `portforward_cli` |
+| portforward refuses before it reads an inventory or asks anything | `an_inventory_that_others_can_write_is_refused_before_anything_opens` |
 | init makes a private folder and file, leaves a folder that is there as it is, and says which file it could not write | `init_leaves_a_folder_that_is_there_and_says_which_file_it_could_not_write` |
 | init in a folder of root says that it needs sudo, and never advises sudo ksproxy | `init_in_a_folder_of_root_says_that_it_needs_sudo` |
-| a known hosts file that others can write refuses start, doctor and a start of projects, before anything opens | waits: `cli`, start and reconnect; doctor: `a_known_hosts_file_that_others_can_write_is_refused_before_anything_opens` |
-| the same files that nobody else can write refuse nothing | waits: `cli`, start and reconnect; doctor: `a_known_hosts_file_that_others_can_write_is_refused_before_anything_opens` |
+| a known hosts file that others can write refuses start, doctor and a start of projects, before anything opens | waits: `cli`, start and reconnect; doctor and portforward: `a_known_hosts_file_that_others_can_write_is_refused_before_anything_opens`, `an_inventory_that_others_can_write_is_refused_before_anything_opens` |
+| the same files that nobody else can write refuse nothing | waits: `cli`, start and reconnect; doctor and portforward: `a_known_hosts_file_that_others_can_write_is_refused_before_anything_opens`, `an_inventory_that_others_can_write_is_refused_before_anything_opens` |
 | secrets and reconnect refuse an unsafe inventory with the same text, and list, check and mcp-template do not | `secrets_and_reconnect_refuse_an_inventory_that_others_can_write` |
 
 ## test/secrets-cli.test.js
@@ -565,3 +565,37 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | a doctor folder is cleaned only when its owner record names a process that is gone, and a folder that resists is left | part inventory (its CASES.md) |
 | two clean-ups at once, as the starts of several projects run them: the first takes the folder over, the second leaves it | part inventory (its CASES.md) |
 | the clean-up of leftovers leaves the folder vault of the store and its files alone | part inventory (its CASES.md) |
+
+## test/portforward-cli.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the arguments: names or --all, names with one project only, and every option of start refused with its own text | `the_recorded_answers_of_the_arguments` |
+| through main: a usage error is exit 2 with the usage, and the input must be a terminal, also with names or --all | `a_usage_error_is_2_with_the_usage_and_the_input_must_be_a_terminal` |
+| --all opens each port of the four forms: the rows show name and description only, the log has each open and close, and nothing reaches the agent | `all_opens_each_port_for_yourself_logs_each_open_and_close_and_leaves_nothing`; the four forms and what answers through them: part start |
+| names: only those open; an unknown name, or one without localPort, stops before anything opens, with the texts of start | `names_open_only_those_and_a_wrong_name_stops_before_anything_opens` |
+| the picker asks, as start does, with only the ports for yourself; nothing picked, or a picker that was left, opens nothing | `the_picker_asks_with_the_ports_for_yourself_and_nothing_picked_opens_nothing`; the picker on a terminal: part start |
+| several projects: --all-projects leaves out one without ports; a list stops at it; names of the rows carry the project | `several_projects_name_the_rows_and_one_without_ports_is_left_out_or_stops` |
+| beside a running start of the same project: a port that the start holds is SKIPPED before its route opens; the start and its agent see no change | `a_port_that_something_holds_or_another_project_names_is_skipped`; beside a start: Root |
+| two at once: each its own folder and its own routes; a port that the other holds is SKIPPED; a port of another project too | `a_port_that_something_holds_or_another_project_names_is_skipped` |
+| a route that stops answering is DOWN, says to run again, and UP once it answers; a tunnel port that is taken is SKIPPED | `a_route_that_stops_answering_is_down_and_up_again_once_it_answers`; the taken tunnel port: part kube |
+| what a killed run left, its proxy and its ssh connection, the next run cleans up, and then opens the same port | Root |
+| an error that nothing caught ends the run as a stop does, with exit code 1, and leaves nothing | no Rust form: a panic is DIFFERENCES.md (A fault of the program itself) |
+| Ctrl-C while a route opens: it ends at once with 0, says CLOSING, opens no other project, and leaves nothing | `ctrl_c_while_a_route_opens_ends_at_once_with_0_and_opens_no_other_project` |
+| an output that closes stops the run with 0; a socket path that is too long stops it before anything opens | `an_output_that_is_closed_stops_the_run_with_0`, `a_socket_path_that_is_too_long_stops_before_anything_opens` |
+| two processes that append to one access log at once lose no line and break none | part base: `append_audit` |
+
+## test/portforward-projects.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the files of the new servers and clusters of the port forwards of every other file are kept from local targets, used or not, also where the file is not valid | part inventory (its CASES.md) |
+| the localPort and the tunnel port of the port forwards of another file are used ports (those of a live session: test/projects-ports.test.js) | part inventory (its CASES.md) |
+| ksproxy check warns about each port forward that no target uses and that has no localPort, and decides as before | `check_says_the_warnings_of_the_port_forwards` |
+
+## test/portforward-start.test.js
+
+| Case | Covered by |
+| --- | --- |
+| two postgres targets through one ssh entry open through one shared connection; a call gets the host of "to" and a loopback port | part start |
+| a certificate that does not verify: the way out names the "to" of the portforward, not a "host" that the target does not have, at start and in doctor | part start |
