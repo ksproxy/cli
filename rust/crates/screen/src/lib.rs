@@ -4,6 +4,7 @@
 // Until the part is ported: its bodies are `todo!()`. The session that ports it takes this line out.
 #![allow(unused_variables, dead_code)]
 
+pub mod connect;
 pub mod keys;
 pub mod places;
 pub mod state;

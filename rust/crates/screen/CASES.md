@@ -113,3 +113,11 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | page: back paints every row again, with no resize and no SIGCONT in between | term::tests::back_paints_every_row_again |
 | page: after back, a SIGCONT writes the modes of the full screen and a close leaves it | term::tests::after_back_a_stop_writes_the_modes_and_a_close_leaves |
 | page: a close whose write throws, with the page shown, still turns raw mode off | term::tests::a_close_with_the_page_shown_whose_write_fails_turns_raw_mode_off |
+
+## start-screen-connect.test.js (`src/connect.rs`; recorded: `connectLines`)
+
+| Case | Rust test |
+| --- | --- |
+| connectLines: the web page, this machine, and the command that serves other machines | connect::tests::the_web_page_this_machine_and_other_machines |
+| connectLines: without --view the first line says so, and a page that has ended says ended | connect::tests::without_view_and_after_the_page_ended |
+| connectLines: the command for other machines has the flags of the projects of this start | connect::tests::the_flags_of_the_projects_of_this_start |
