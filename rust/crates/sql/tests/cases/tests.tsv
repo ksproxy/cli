@@ -1,0 +1,274 @@
+connection-string	a password with each special character, raw where a URL allows it and encoded, is read as it is	3
+connection-string	a string of 8 KiB is read, one of a byte more cannot be read	3
+connection-string	channelBinding: require, nothing, or unknown	3
+connection-string	hiddenParts gives the password as written and decoded, their printed forms, and the whole string	3
+connection-string	hiddenParts hides every password that the reader reads, in every string of the table	9
+connection-string	no text of a refusal holds a piece of the string	9
+connection-string	readConnectionString reads each form of section 6	9
+connection-string	readConnectionString refuses each string of section 2 with its text	9
+connection-string	tlsAsked follows the whole table of section 3	4
+connection-string	tlsAsked: the store options of the jdbc drivers are unknown when set; trustServerCertificate asks for TLS without a check	2
+connection-string	unusedOptions and unusedNote: names from the fixed list, the others counted	3
+doctor-hooks-services	mysql on TiDB: a noop implementation answer names tidb_enable_noop_functions and says TiDB then writes all the same	4
+doctor-hooks-services	mysql: a client that cannot be started, a time-out and Ctrl-C fail	2
+doctor-hooks-services	mysql: a wrong password, a refused connection and another exit code fail with a short reason	2
+doctor-hooks-services	mysql: select 1 through the client, the credential only in its environment, the stand-in's echo not shown	2
+doctor-hooks-services	postgres and mysql: the check is the same whether the target is read only or may write	4
+doctor-hooks-services	postgres on CrateDB or QuestDB: doctor advises psql 17 when the psql of this machine is older	4
+doctor-hooks-services	postgres: a client that cannot be started, a time-out and Ctrl-C fail	2
+doctor-hooks-services	postgres: a wrong password, a refused connection and another exit code fail with a short reason	2
+doctor-hooks-services	postgres: select 1 through the client, the credential only in its environment, the stand-in's echo not shown	2
+kinds-contract	every built-in kind meets the contract	14
+kinds-contract	every kind takes block, refuses "any" there, and refuses a blocked call with blocked and no unmatched	54
+portforward-inventory	a target through a cluster: host and port from "to", and a route with the place of the entry (the kinds at the top level)	7
+portforward-inventory	a target through a cluster: host and port from "to", and a route with the place of the entry (the kinds under "targets")	7
+portforward-inventory	an inventory without the section is the same as before: no key, no forward, no warning (the kinds at the top level)	3
+portforward-inventory	an inventory without the section is the same as before: no key, no forward, no warning (the kinds under "targets")	3
+portforward-inventory	every refusal of the field in a target, with its exact text (the kinds at the top level)	4
+portforward-inventory	every refusal of the field in a target, with its exact text (the kinds under "targets")	4
+portforward-inventory	forwardWarnings: an entry without localPort that no target uses, in the order of the section (the kinds at the top level)	3
+portforward-inventory	forwardWarnings: an entry without localPort that no target uses, in the order of the section (the kinds under "targets")	3
+portforward-inventory	host or port beside uriEnv and a portforward is refused with the text of uriEnv (the kinds at the top level)	2
+portforward-inventory	host or port beside uriEnv and a portforward is refused with the text of uriEnv (the kinds under "targets")	2
+portforward-inventory	mysql and redis take host and port from "to" too, also an IPv6 address; two targets may use one entry (the kinds at the top level)	4
+portforward-inventory	mysql and redis take host and port from "to" too, also an IPv6 address; two targets may use one entry (the kinds under "targets")	4
+portforward-inventory	postgres through an entry over ssh: the same target as one with host, port and the tunnel, and the route of the entry (the kinds at the top level)	3
+portforward-inventory	postgres through an entry over ssh: the same target as one with host, port and the tunnel, and the route of the entry (the kinds under "targets")	3
+portforward-inventory	postgres, mysql and redis with uriEnv: the string names the server, so it is compared with "to" when the connection is made (the kinds at the top level)	23
+portforward-inventory	postgres, mysql and redis with uriEnv: the string names the server, so it is compared with "to" when the connection is made (the kinds under "targets")	23
+portforward-inventory	the same-server rule: new servers, targets that an entry uses, and tunnels share one connection per first server (the kinds at the top level)	3
+portforward-inventory	the same-server rule: new servers, targets that an entry uses, and tunnels share one connection per first server (the kinds under "targets")	3
+redis-uri-env	the short check: the user of a string (default) gives no warning, a short password does; the user stays hidden	6
+spans-corpus		7149
+spans-corpus	corpus: every mark lies in the words joined by single spaces, or in the call the reader read	426
+spans-corpus	corpus: the spans of every marked decision lie in the logged call, sorted, at most 32, with known roles	1152
+spans-corpus	corpus: the trace follows the order of the checks: the reader, the block list, then the rules and their checks	600
+spans-corpus	corpus: the word places of each kind give the words of its decision in the call as the log keeps it	1492
+spans-corpus	corpus: wherever a regex rule allowed or blocked by a match, one run with indices finds the match again	47
+sql-block	a slow regex block rule counts as matching, and so does a regex block rule on a statement longer than 1000 characters	68
+sql-block	block wins: over a matching rule, a rule that names a word, a write on a read-write target, and review; never reviewed	255
+sql-block	blockedStatement: null without a list, the refusal of the first rule that matches, a regex rule on the words joined by spaces	5
+sql-block	forms of the words: no empty word, a space only inside a quoted word, letter case and wide characters inside one	146
+sql-block	forms that only one dialect has: a row that REPLACE deletes, a blob value, the comments of mysql	79
+sql-block	forms: * is one value, never a name, a keyword or a bracket; to block whatever follows, end the rule with ...	364
+sql-block	forms: a comment is refused by the reader before any rule; white space between words is not seen at all	69
+sql-block	forms: a quoted name against a bare one, a name with its schema, and the letter case of a name	213
+sql-block	forms: a regex block rule refuses every statement longer than 1000 characters, such as a long insert; a word rule does not	66
+sql-block	forms: a statement inside another, or a function that changes data, is not seen by a rule for its first word	137
+sql-block	forms: an optional or extra word, a list of names, a statement inside another; what regex(.*orders.*) blocks	260
+sql-block	matchStatementRule: the plain matcher of a word rule, which matches exactly when the allow matcher matches	357
+sql-block	only narrower: the rule ... blocks every statement that the reader reads, whatever allow holds	188
+sql-block	only narrower: without block, or with [], every decision, warning and note is as before; with it, blocked or the same	4221
+sql-block	order: the reader, the one line of a sqlite dot command and the guard of a sqlite file come before the block list	42
+sql-block	patternCapitals: a capital letter written outside a quoted part and outside a (?i: group, as a literal or in a class that leaves out its small letter	148
+sql-block	patternNumberName: what the reader refuses as a number that touches a word, written as plain characters outside a quoted part	285
+sql-block	statementTokens: the words of a word rule with * as a value, which only another * covers; null for a regex rule	3
+sql-block	the capitals warning: a regex block rule with DELETE in capitals blocks nothing bare, and start and check warn	124
+sql-block	the cover warning of the pages: the same words, or the first words and ...; a block * blocks a value but warns only for a *	38
+sql-block	the dead-rule warning is never untrue: every statement of up to 4 words that the allow rule matches, the block rule blocks	3000
+sql-block	the example of each page: it is a valid entry, and the statements it names are blocked or allowed as the page says	121
+sql-block	the notes for the agent: one line after the allowed statements, only for a list that is not empty	33
+sql-block	the warning for a name that starts with digits and letters: a regex block rule that writes it without quotes, at start and check	166
+sql-block	the warnings: a slow block rule, a block word rule that can never match, and an allow rule that a block rule makes dead	413
+sql-block	validate: block is a list of rules on the target, [] when left out; a rule the reader refuses is an inventory error	185
+sql-env-open	a pooler that refuses the startup options: a target from uriEnv or userEnv is asked again at open, and its calls and doctor go without them; every run gets the login options of the string	11
+sql-env-open	start and doctor: a target from uriEnv and one from userEnv open through the pooler and answer; the screen names no server, user or database	45
+sql-env-open	the server that open learned sets the time limit of a call, and one that does not hold read-only is warned of before the note on the string	26
+sql-kinds	a read-only target refuses what takes or sets a value of a sequence, which TiDB and Vitess write all the same; reading one passes	419
+sql-kinds	an entry is validated into a target, with read-only on, the default port and the default client	25
+sql-kinds	decide: the reader first, then the rules; an unlisted statement carries its words for the reviewer	101
+sql-kinds	every mistake in an entry is an inventory error; no value can become an option of the client	115
+sql-kinds	mysql: SET STATEMENT ... FOR runs the statement after FOR, which the fixed refusals and read-only judge as a statement of its own	295
+sql-kinds	mysql: the server stops a statement at the time limit too, by the name its version takes; an unknown server gets none	58
+sql-kinds	open asks the server for its version once; a read-only target on a server that does not hold read-only gets a warning	59
+sql-kinds	open: a TLS failure skips the target with a fixed reason and says the way out; any other failure, or a stop, opens it	70
+sql-kinds	open: prefer checks no TLS, and mysql only learns its client family; verify and require learn it and connect once with select 1	25
+sql-kinds	postgres and mysql are brokered kinds appended to the list and meet the contract	11
+sql-kinds	postgres: a pooler that refuses the startup options gets the question again without them, and every call of the open target goes without them	7
+sql-kinds	postgres: no other failure leads to a second try, and the second try is the TLS check when it is the one that answers	8
+sql-kinds	prefer: a call and the session record keep the family that open learned, and the MariaDB client gets TLS without a check	4
+sql-kinds	read-only is on unless the target says readOnly false: the writing first words, and a with or explain that holds one	804
+sql-kinds	secretFiles: the CA file of each target, so that no local target can reach it; raw entries of another file too	8
+sql-kinds	the TLS settings of each client and mode; the statement stays the one argument the agent gives	15
+sql-kinds	the check at open runs select version() with the settings of a call, and the password only in the environment	6
+sql-kinds	the client is called with fixed options, the statement as one argument and the password only in its environment	21
+sql-kinds	the fixed refusals win over rules that name none of their words, in read-only and read-write mode	3193
+sql-kinds	the opening line, the secrets, open, the record and the notes	71
+sql-kinds	the tools are listed when the inventory holds a target of their kind, and AGENT.md lists them for a session	8
+sql-kinds	tls: prefer by default for every host, verify when the entry names a caFile; caFile: a path that only verify uses	101
+sql-kinds	tlsFailure: the fixed reason and way out for each TLS failure of the real clients, and null for any other	32
+sql-kinds	tlsFailure: the names of the target are taken out of the text first, so only the client's own words can match	13
+sql-kinds	what the fixed refusals leave to the rules	404
+sql-named	a named word in one place does not name the same word in another place	44
+sql-named	judgeFindings: the first finding with a word that is not named is the refusal; with nothing named the first one	6
+sql-named	matchSqlWords: the words that a literal rule word took are named, not those of * or ...	25
+sql-named	mysql: --local-infile=1 only in the run of a call whose decision says so	3
+sql-named	mysql: a client word on a later line of another statement is judged as before, for every word of the client	1986
+sql-named	mysql: a statement that starts with a client word is one line, whatever the rules say	222
+sql-named	mysql: the client words and the fixed lists open by name; LOAD DATA LOCAL lets the client read a file only for that call	91
+sql-named	namedStatementWords: a regex rule names a word only through matchNamed	7
+sql-named	never wider: postgres and mysql refuse every fixed refusal under rules that name none of its words	3573
+sql-named	never wider: sqlite refuses every fixed refusal under rules that name none of its words, and keeps -safe	810
+sql-named	postgres: a rule that writes the word out passes the fixed list that tests it	114
+sql-named	read-only stays: a write rule on a read-only target is refused with what it needs, and warned at load	152
+sql-named	sqlite: a dot command is one line, so neither SQL on a second line nor read-only nor -safe is passed by its rule	119
+sql-named	sqlite: a named word passes its list, and only such a call runs without -safe	187
+sql-named	ways: a later way that names the word allows, and the second lock follows that way	30
+sql-named	ways: two words that a list tests together pass only when one alternative writes both	53
+sql-numbers	CREATE and ALTER: the empty brackets of a DEFINER = CURRENT_USER() do not end the part that names the kind of the object	3647
+sql-numbers	CREATE: an as that is the host of a DEFINER is not the AS that ends the kind of the object	69
+sql-numbers	SET STATEMENT: a for that is the name of a variable or a column is not the FOR that ends the settings	89
+sql-numbers	SET STATEMENT: a for that starts a name with a "." is not the FOR that ends the settings either, whatever follows it	1439
+sql-numbers	SET STATEMENT: the statement after FOR begins with a word of letters or with "(", as every statement does, else the FOR is none	322
+sql-numbers	a "." that ends a number with "_" touches no word: MySQL reads a name, a "." and a name	4
+sql-numbers	a letter after a number is no prefix of a quoted text either	24
+sql-numbers	a number with a "." that ends in an unfinished exponent is refused: MySQL, and older MariaDB servers, drop it and read on	21
+sql-numbers	a rule of the inventory with a number that touches a word is an error that names the rule; numbers beside * and ... are not	53
+sql-numbers	a statement of the longest length is read in one pass, whatever its numbers	66
+sql-numbers	a word that a number hid from the fixed refusals, read-only and the block list is refused by the reader, whatever the rules say	1527
+sql-numbers	each text in which a server ends a number and reads a keyword is refused, in all the forms of a number and places	600
+sql-numbers	headWords: no other bracket is passed over, so every other statement keeps the words it had	44
+sql-numbers	sqlite: the number of a parameter ends before the letters after it, so they are refused too	2
+sql-numbers	the refusal says what to write, with the quotes of the dialect, and shows at most 20 characters of the number and of the word	47
+sql-numbers	whole numbers, one letter after a number, and names with digits are read as before	676
+sql-reader	a * hole in a SQL rule matches one value: a number or one single-quoted string, never a name	170
+sql-reader	a * hole where only a name can stand gets a warning, as it can never match	3
+sql-reader	a hole next to rule words that look like part of a number takes the longest number, so it never allows more	13
+sql-reader	a regex rule that can match more than one word gets a warning: a wide part repeated with no upper bound, a [^...] that keeps the quote	49
+sql-reader	a rule is split by the same reader: * one word, \* the SQL star, ... the rest and only last	14
+sql-reader	a rule matches the lower-cased words: the SQL star, one word, the rest, brackets and regex	60
+sql-reader	a sign belongs to a number only after a punctuation mark that is not a closing bracket, or at the start	17
+sql-reader	a sqlite rule: every rule form, a star that takes a blob, and the warnings	86
+sql-reader	every refusal of the reader in sqlite, with its short text	100
+sql-reader	every refusal of the reader, with its short text, in both dialects	127
+sql-reader	mysql: an open square bracket outside quotes is refused, in a statement and in a rule; postgres and sqlite read it as before	54
+sql-reader	plainName and calledFunction read a sqlite name in square brackets, which has no escape	16
+sql-reader	sqlite: a rule that holds a single-quoted text where sqlite reads a name gets a warning, as it can never match	4
+sql-reader	sqlite: a rule with a star where a name stands never matches, as the reader refuses the quoted text there	10
+sql-reader	sqlite: a single-quoted text where sqlite reads a name, or refuses it, is refused; where it reads a value, it is kept	411
+sql-reader	sqlite: a star in the arguments of a virtual table gets its own warning, as the module reads them its own way	9
+sql-reader	the bare star warning, and the warnings of an allow list by index	8
+sql-reader	the helpers of the fixed refusals: plainName, calledFunction, headWords and pairsAt	33
+sql-reader	the reader never throws anything but AllowError, and gives words that are non-empty strings	1200
+sql-reader	the sqlite reader never throws anything but AllowError, and lets no parameter mark or client end line through	1200
+sql-reader	the words of a sqlite statement: every quote form, a name in square brackets and a blob literal	19
+sql-reader	the words of a statement: lower-cased words, quoted words as written, each mark its own word	23
+sql-reader	the words of the mysql client at the start of a statement are left to the fixed list of the mysql kind, in any case	485
+sql-session	a TLS check that fails skips the target at start and fails it in doctor, with the reason and the way out; local targets cannot reach caFile	119
+sql-session	a server that takes read-only and writes all the same: start and doctor warn the owner, the agent never sees it	79
+sql-session	a session with postgres and mysql targets: the exact call, every fixed refusal before any start, limits, notes, no secret anywhere	3040
+sql-session	an unlisted statement goes to the reviewer; a fixed refusal never does; a client that is missing skips the target	77
+sql-session	block: a blocked statement stops in a call of a session and in ksproxy check, never starts a client and never reaches the reviewer	78
+sql-session	ksproxy check: the warning for a bare star, the verdict, the fixed refusals and the reviewer note	108
+sql-tunnel	a real doctor: a TLS failure through a tunnel is named as without one, once, with its way out before SKIPPED and FAIL	43
+sql-tunnel	a real doctor: tunnelled postgres and mysql targets pass, through the same open path	54
+sql-tunnel	a real start: postgres and mysql targets behind a tunnel open (trial, then open); a call gets the tunnel; nothing of the route or the port is shown	106
+sql-tunnel	doctor on an entry without extras (the trial before open) finds the program and the family itself	8
+sql-tunnel	doctor on an entry without extras: a program that is missing, a family that cannot be learned, and the MariaDB client with require	10
+sql-tunnel	mysqlInvocation: without a tunnel it is what it was; with one the client gets --host=127.0.0.1, the tunnel port and --protocol=TCP	7
+sql-tunnel	open and perform: the TLS check and a call get the tunnel; without one nothing changes	8
+sql-tunnel	psqlInvocation: without a tunnel it is what it was; with one only the port and PGHOSTADDR differ, and --host stays the real name	7
+sql-tunnel	the extra CAs through a tunnel: the trial, the TLS check of open and a call of a postgres verify target get the bundle, in start and in doctor	32
+sql-tunnel	the inventory: a route on postgres always validates; on mysql verify is refused with a way out, also the verify of a caFile	27
+sql-tunnel	the trial through a tunnel names a TLS failure as open does: the fixed reason and the way out	14
+sql-tunnel	tunnelChecksCertificate: only postgres with verify, also the verify a caFile gives; never mysql	25
+sql-tunnel	tunnelTo: the target's own host and port, the default port of the kind, an IPv6 host in brackets	13
+sql-uri-env	TLS: an entry that names tls wins, also a weaker one; every TLS option is then named as not used	122
+sql-uri-env	TLS: what the string asks for against the tls of an entry that does not name it, with and without a tunnel	60
+sql-uri-env	certificateWayOut names the variable of the string, never its host	12
+sql-uri-env	channel_binding: require is kept on postgres as channelBinding; prefer and disable are not used; on mysql it is not used	16
+sql-uri-env	connectionOf: a driver after a "+" from the list, never another one; jdbc: strings with the login in the options	24
+sql-uri-env	connectionOf: a missing part needs the entry; an empty password counts as none	22
+sql-uri-env	connectionOf: each refused string gives its text, which holds no piece of the string	29
+sql-uri-env	connectionOf: host, port, database, user and password from the string; the target itself is not changed	16
+sql-uri-env	connectionOf: localhost from a string on mysql is refused without a tunnel, since the mysql client would use the local socket; through a tunnel, on postgres and as a written host it is kept	33
+sql-uri-env	connectionOf: options that are not used give a note; TLS options are not used when the entry names tls	18
+sql-uri-env	connectionOf: the entry wins for a part it names, and the string's own part is checked all the same	18
+sql-uri-env	doctor: the check of the kind hides the hidden parts of the string as well as the secrets	6
+sql-uri-env	doctor: the check of the kind hides the user of the string too, on postgres and mysql; not a user that the entry names	15
+sql-uri-env	gssencmode: require is refused on postgres with a text that holds no part of the string; any other value is not used	21
+sql-uri-env	hiddenForms: the password of the string as written and decoded, the whole string and their printed forms, and the forms of passwordEnv	17
+sql-uri-env	ksproxy check reports a mistake of uriEnv	1
+sql-uri-env	ksproxy doctor: a target with a string passes, and nothing of the string is on the screen	12
+sql-uri-env	open: TLS of the string with both mysql clients, with and without a tunnel; the text of tunnelTo names the tunnel	21
+sql-uri-env	open: a refused string skips the target before any client runs; a good one opens with the note of unused options	16
+sql-uri-env	open: the note of unused options comes after the notes of the kind, and a failed open has none	6
+sql-uri-env	perform and doctor: the client gets the parts of the string, the password only in its environment; perform throws a fixed error	12
+sql-uri-env	require_auth: a list of known methods is kept on postgres as requireAuth and reaches psql as PGREQUIREAUTH; any other value is refused	37
+sql-uri-env	start, a reconnect and doctor: a target with a string and a portforward opens when the string names the server of "to", and no text shows another one	62
+sql-uri-env	start: a mysql target whose string names another server at a reconnect gets the line once	20
+sql-uri-env	start: a reconnect reads the string again, and the new server is used from then on; another server is said once, compared with the last one used	42
+sql-uri-env	start: a target with a string behind a tunnel: the tunnel goes to the host and port of the string, and the client gets the tunnel	103
+sql-uri-env	start: each refused string skips its target with its text, and no piece of it is in any text	61
+sql-uri-env	start: the Neon form, a jdbc password option and a short password: hidden in every answer and in no record; the short one is warned of	69
+sql-uri-env	start: the string from a variable and from a command reaches the client; no part of it is in a record, and the password in no output	56
+sql-uri-env	the filled target gives the client what a written entry with the same parts gives, byte for byte	19
+sql-uri-env	the kinds meet the contract with a uriEnv entry; secrets names uriEnv first, without nulls; the user is shown only from userEnv	13
+sql-uri-env	the opening line names the variable of the string, never a part of it	10
+sql-uri-env	tunnelTo: the host and port of the string, from the secrets; the text of a broken string; a target of today as before	16
+sql-uri-env	validate: uriEnv in place of host and port; user and database may be left out; tls is remembered as named or not	47
+sql-user-env	a call to a local mcp server still works beside a target with a shown user	22
+sql-user-env	a short user and an equal short password: only the password is named as short	4
+sql-user-env	a short user name from a variable gets no warning of a short secret	4
+sql-user-env	an entry of today gives the client the same arguments, byte for byte	18
+sql-user-env	connectionOf: the user from its variable, checked as a written user; the text never holds the value	24
+sql-user-env	ksproxy check reports a mistake of userEnv	1
+sql-user-env	ksproxy doctor hides the user from its variable on the owner's screen	10
+sql-user-env	open: a user that fails its check skips the target before anything runs, and the text holds no value	11
+sql-user-env	perform and doctor give the client the user from its variable; perform throws a fixed error when it cannot	14
+sql-user-env	start: a user from a command and a user from the store	34
+sql-user-env	start: a user name that is part of other words stays visible; a password equal to the user stays hidden	34
+sql-user-env	start: a user with a space or a leading dash skips the target, and its value is in no text	17
+sql-user-env	start: the user from a variable reaches the client and the agent, never the records; the variable is not passed on	43
+sql-user-env	the kinds still meet the contract with a userEnv entry; secrets, users and shownSecrets name userEnv	17
+sql-user-env	the opening line names the variable, never its value	10
+sql-user-env	validate: userEnv in place of user, never both; one of them is needed; the same variable twice is refused	64
+sqlite-extra-ca	check: a file here gets the guard of start, a file on a server none, as start runs it there	77
+sqlite-extra-ca	doctor: the same files FAIL with the guard text, the plain file is OK	55
+sqlite-extra-ca	start: a sqlite file that is, links to or holds an extra CA file of the inventory or of --extra-ca-file is refused; a later swap too	66
+sqlite-extra-ca	the guard list holds kubeconfig, caFile and extra CA paths alike, and fileProblem refuses each	26
+sqlite-kind	decide: ATTACH, DETACH, VACUUM, a PRAGMA with a value and the file functions are refused before the rules	322
+sqlite-kind	decide: a call of optimize writes a full-text index from a select, so a read-only target refuses it	88
+sqlite-kind	decide: a file here is checked again on every call, so a file swapped for a link to a protected path is refused	31
+sqlite-kind	decide: a line that starts with a dot is refused, on any line, after blanks too	81
+sqlite-kind	decide: a read-only target refuses every write, REPLACE and UPSERT included; a read-write one leaves it to the rules	216
+sqlite-kind	decide: a rule with a star where a name stands never lets a single-quoted name through	112
+sqlite-kind	decide: bytecode and tables_used prepare SQL given as text, as calls and as tables, and are refused	87
+sqlite-kind	decide: fsdir and zipfile read files through their hidden columns, with no brackets, and are refused in every form	169
+sqlite-kind	decide: pragma_optimize, which ran ANALYZE from a select, is refused on read-only and read-write targets	142
+sqlite-kind	decide: the fixed refusals come in their order, and before read-only	72
+sqlite-kind	decide: the list of names refused wherever they stand, with their short texts	776
+sqlite-kind	decide: the names judged on the sqlite3 clients of this machine, one test each	193
+sqlite-kind	decide: the rule allows a plain statement, and the reader refuses what it cannot judge	59
+sqlite-kind	doctor on a server, also the trial: sqlite3 -init /dev/null --version, then select 1, both through tunnel.run	4
+sqlite-kind	doctor on this machine: select 1 through the program open found	4
+sqlite-kind	forCheck: ksproxy check marks a file on a server onServer, and gives a file here the protected list that start gives	19
+sqlite-kind	inventory: a file on a server is read-only; the route is kept beside the target, never in it	14
+sqlite-kind	inventory: a valid entry is normalised, and every refusal has its text	51
+sqlite-kind	open on a server: nothing runs here and no guard of this machine applies: the trial checked the server	4
+sqlite-kind	open on this machine: a file that is, or lies inside, a protected path is refused with the local guard's text, and nothing runs	41
+sqlite-kind	open on this machine: the program, then sqlite3 -init /dev/null --version, which must give 3.37 or later	4
+sqlite-kind	perform and probe on this machine guard the file once more, right before sqlite3 runs	7
+sqlite-kind	perform on a server: a run that the time limit stopped reports the time limit and no stderr	5
+sqlite-kind	perform on a server: the kind's words through tunnel.run, the statement as its input only	5
+sqlite-kind	perform on this machine: the exit code, both streams, the output limit and the time limit	5
+sqlite-kind	perform on this machine: the statement goes on standard input only, exactly as written, in an empty folder with HOME in it	10
+sqlite-kind	probe: select 1 on this machine or on the server; anything but exit code 0 is down	11
+sqlite-kind	sqlite is a brokered kind without a flag, right after mysql, that meets the contract with an entry of the test	4
+sqlite-kind	the arguments: fixed words, -readonly for a read-only target, then the file; on a server sqlite3 first	11
+sqlite-kind	the session: record, opening line, rule warnings, the tool and the agent notes	54
+sqlite-start	block: a blocked statement stops in a call here and on a server and in ksproxy check, and sqlite3 never runs for it	88
+sqlite-start	doctor checks each sqlite target as start opens it, and says why one fails	49
+sqlite-start	start opens a file here and a file on a server; each call gives the statement to sqlite3 on its standard input only	77
+sqlite-start	start skips a server without sqlite3, a server with an old one, and a file of this machine inside the state folder	42
+sqlite-start	start: a call on the server that the time limit stops says so first, with no stderr, and its run ends	43
+sqlite-start	start: a file here swapped for a link to a protected path after start is refused at the next call, and nothing runs	43
+sqlite-start	start: the health check says why the guard refuses a file here in the DOWN line, and UP once the file is plain again	39
+trust-sql	a start that ends before READY removes the bundle too; a certificate that does not verify says the way out with the extra CAs	17
+trust-sql	doctor writes the bundle in its temporary folder before the targets open, uses it as start does, and removes it at the end	73
+trust-sql	open: only a verify target without a caFile checks TLS with the bundle and keeps it; the others are what they were	24
+trust-sql	perform and doctor: the bundle that open kept, or for the trial before open the bundle of the context	14
+trust-sql	psqlInvocation and mysqlInvocation take the bundle only where no caFile is named; nothing else changes	15
+trust-sql	start --all writes one bundle in the session folder of each project, and removes each when it stops	42
+trust-sql	start writes the bundle before the targets open, mode 0600, uses it only for verify without a caFile, and removes it when it stops	129
+trust-sql	the opening line and the way out of a certificate that did not verify name the extra CAs only for a target that uses them	29

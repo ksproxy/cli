@@ -59,6 +59,10 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
 
 A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text that `new URL` refuses for another reason counts as a secret in Rust and not in Node when it has a user part, or a query name that looks like a secret (`https://we%b1/?api_key=1`): a plain header with such a value is refused, or a description gets a warning.
 
+## A refusal that points past the last word, in the rule tester
+
+While the rule tester marks, Node throws where a refusal of a SQL target stands on a word that the statement does not have. Rust refuses with the reason and without that mark. Example: the postgres statement `copy t to`, and the sqlite statement `.`. Both refuse the call.
+
 ## A `ts` of the log that is not in ISO form
 
 `Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.
@@ -115,3 +119,6 @@ A program of a command or kafka call can leave a folder in its working folder th
 ## A mongodb target of a session file that was edited, or a call without its secret
 
 As for the other kinds: an `allow` or a `block` that is not a list of texts refuses every call, where Node goes on with what it holds. Where the variable of the connection string is not there, Node fails with `Cannot read properties of undefined`; Rust gives the text of a string that is no connection string.
+## A SQL target of a session file with a rule that is no text
+
+`decide` of postgres and mysql refuses every call when `allow` or `block` of the target is not a list of texts. Node goes on where it does not reach that entry. Example: `"allow": ["select ...", 5]` in a session file that was edited by hand: Node allows `select 1`, Rust refuses it. The inventory never gives such a target.
