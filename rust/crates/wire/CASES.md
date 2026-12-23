@@ -166,7 +166,7 @@ Recorded answers (`the_recorded_answers`): `renamedFile`. Random: `random_logs_a
 
 ## test/review.test.js
 
-Recorded answers (`the_recorded_answers`): `buildRequest`, `parseAnswer`, `judge`. Random: `random_review` (3,000 answers of a model, 500 verdicts, 2,500 requests to the server as raw bytes in pieces, 1,500 replies to `ask_review`). What sends the request (`fetch`) is an argument, `ModelClient`; the one of the program **waits** for `http::send`.
+Recorded answers (`the_recorded_answers`): `buildRequest`, `parseAnswer`, `judge`. Random: `random_review` (3,000 answers of a model, 500 verdicts, 2,500 requests to the server as raw bytes in pieces, 1,500 replies to `ask_review`). What sends the request is an argument, `Fetch` of ksp-base; the program gives `NodeFetch`, which `the_fetch_of_the_program_asks_a_model` runs against a server.
 
 | Case | Covered by |
 | --- | --- |
@@ -174,7 +174,7 @@ Recorded answers (`the_recorded_answers`): `buildRequest`, `parseAnswer`, `judge
 | the instructions say that a word written as ?name=value is the query of an HTTP request | `the_golden_request` |
 | parseAnswer accepts the object alone or wrapped in text, and tidies the reason | `an_answer_is_an_object_in_any_text`, `random_review` |
 | parseAnswer returns null for anything else | `an_answer_is_an_object_in_any_text`, `random_review` |
-| askModel posts to chat/completions with the key and returns the answer | `the_model_gets_the_key_in_a_header_alone`; the URL `chat/completions` under the base and the redirect that is an error **wait** for `http::send` in the trunk |
+| askModel posts to chat/completions with the key and returns the answer | `the_model_gets_the_key_in_a_header_alone`, `the_request_goes_under_the_base`, `the_fetch_of_the_program_asks_a_model`; a redirect is an error: `each_failure_of_a_model_is_a_problem` |
 | askModel sends no authorization header without a key | `the_model_gets_the_key_in_a_header_alone` |
 | askModel reports every failure as a problem without leaking the key | `each_failure_of_a_model_is_a_problem` |
 | askModel stops reading an answer that never ends at the size limit | `each_failure_of_a_model_is_a_problem` |
@@ -260,7 +260,7 @@ Random: `random_broker` (3,000 requests to the server as raw bytes in pieces, wi
 | with acks, askCall asks for the acknowledgement with its own wait, and the handler never sees ackWaitMs | `the_acknowledgement_is_read_in_pieces_and_left_out`, `a_call_reaches_the_handler_and_its_answer_comes_back` |
 | with acks, an older session that answers without an acknowledgement is read as before | `an_answer_without_an_acknowledgement_is_read_as_before` |
 | with acks, an acknowledgement still unread at the time limit gets no GO: the call is marked not sent | `an_acknowledgement_after_the_limit_gets_no_go` |
-| a GO already waiting when the wait of the session ends is read first, so the call runs | `a_go_that_waits_when_the_time_is_over_is_read_first` |
+| a GO already waiting when the wait of the session ends is read first, so the call runs | `a_go_that_waits_when_the_time_is_over_is_read_first`, `a_go_that_comes_as_the_time_ends_is_found_by_one_more_look`, `a_go_within_the_margin_after_the_wait_runs_the_call` |
 | a stop runs a call whose GO was already sent, with the stopped signal, and drops one that gets none | `a_stop_runs_a_call_whose_go_was_sent_and_drops_one_without` |
 | at a stop, a GO that came while the session was busy past STOP_GO_WAIT_MS is read first, so the call runs | `at_a_stop_a_go_that_came_while_the_session_was_busy_is_read_first` |
 | with acks, the acknowledgement does not count toward the answer limit | `the_answer_is_counted_in_bytes_and_the_acknowledgement_does_not_count` |

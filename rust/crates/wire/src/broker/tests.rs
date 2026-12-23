@@ -3,6 +3,7 @@ use crate::testing::{Dir, mode_of, names_in};
 use ksp_base::broker::call_socket_open;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::task::Poll;
 use tokio::net::UnixListener;
 use tokio::sync::{Notify, mpsc};
 
@@ -633,6 +634,31 @@ async fn a_go_that_waits_when_the_time_is_over_is_read_first() {
     stream.write_all(GO_LINE.as_bytes()).await.unwrap();
     // The session stands still until its wait is over: this test and the server share the thread.
     std::thread::sleep(ms(300));
+    assert_eq!(rest_of(&mut stream).await, RAN);
+    assert_eq!(world.ran(), 1);
+}
+
+// The time is over in the same turn of the runtime in which the GO comes: the one more look finds it.
+#[tokio::test]
+async fn a_go_that_comes_as_the_time_ends_is_found_by_one_more_look() {
+    let mut looks = 0;
+    let coming = std::future::poll_fn(|context| {
+        looks += 1;
+        context.waker().wake_by_ref();
+        if looks < 2 { Poll::Pending } else { Poll::Ready(true) }
+    });
+    assert!(until(coming, std::future::ready(())).await);
+    assert!(!until(std::future::pending(), std::future::ready(())).await);
+}
+
+// The caller may write its GO at the very end of its wait: the session waits longer by the margin.
+#[tokio::test]
+async fn a_go_within_the_margin_after_the_wait_runs_the_call() {
+    let world = serve_with(run, REQUEST_TIMEOUT, LONG);
+    let mut stream = connect(&world.socket, &asking(20)).await;
+    read_ack(&mut stream).await;
+    tokio::time::sleep(ms(200)).await;
+    stream.write_all(GO_LINE.as_bytes()).await.unwrap();
     assert_eq!(rest_of(&mut stream).await, RAN);
     assert_eq!(world.ran(), 1);
 }

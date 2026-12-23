@@ -2,15 +2,14 @@
 
 mod common;
 
-use ksp_base::traits::{Certainty, Reviewed};
+use ksp_base::http::{Chunks, Fetch, FetchError, FetchRequest, Reply};
+use ksp_base::traits::{Boxed, Certainty, Reviewed};
 use ksp_base::{js, paths, stand_ins};
 use ksp_wire::review::{
-    Judged, ModelAnswer, ModelClient, ModelReply, NoReply, ReviewOptions, ReviewTarget, ask_review, judge,
-    parse_answer, start_review_server,
+    Judged, ModelAnswer, ReviewOptions, ReviewTarget, ask_review, judge, parse_answer, start_review_server,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -45,32 +44,40 @@ fn judged(line: &Value) -> Value {
     }
 }
 
-fn client() -> ModelClient {
-    Arc::new(|request| {
-        let body = js::parse(&request.body).unwrap();
-        let asked = js::parse(body["messages"][1]["content"].as_str().unwrap()).unwrap();
-        let word = asked["command"][0].as_str().unwrap().to_owned();
-        let reply = |status, body: String| {
-            Ok(ModelReply {
-                status,
-                body: Box::new(Cursor::new(body.into_bytes())),
-            })
-        };
+// A model that answers what the command says.
+struct Said;
+
+struct Whole(Option<Vec<u8>>);
+
+impl Chunks for Whole {
+    fn next(&mut self) -> Boxed<'_, Result<Option<Vec<u8>>, FetchError>> {
+        Box::pin(async { Ok(self.0.take()) })
+    }
+}
+
+impl Fetch for Said {
+    fn fetch<'a>(&'a self, request: FetchRequest<'a>) -> Boxed<'a, Result<Reply, FetchError>> {
         Box::pin(async move {
-            if word == "down" {
-                Err(NoReply::Unreachable)
+            let body = js::parse(std::str::from_utf8(request.body.unwrap()).unwrap()).unwrap();
+            let asked = js::parse(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+            let word = asked["command"][0].as_str().unwrap();
+            let (status, body) = if word == "down" {
+                return Err(FetchError::default());
             } else if let Some(status) = word.strip_prefix("status ") {
-                reply(status.parse().unwrap(), "no".into())
+                (status.parse().unwrap(), "no".into())
             } else if let Some(raw) = word.strip_prefix("raw ") {
-                reply(200, raw.into())
+                (200, raw.into())
             } else {
-                reply(
-                    200,
-                    js::stringify(&json!({"choices": [{"message": {"content": word}}]})),
-                )
-            }
+                let body = json!({"choices": [{"message": {"content": word}}]});
+                (200, js::stringify(&body))
+            };
+            Ok(Reply {
+                status,
+                headers: Vec::new(),
+                body: Box::new(Whole(Some(body.into_bytes()))),
+            })
         })
-    })
+    }
 }
 
 async fn send(socket: String, line: Value) {
@@ -130,7 +137,7 @@ async fn random_reviews_answer_as_node() {
         kinds: &stand_ins::kinds(),
         socket: &socket,
         targets: Arc::new(Mutex::new(targets)),
-        client: client(),
+        client: Arc::new(Said),
         // Longer than the pieces of a request take on a slow machine.
         request_timeout: Duration::from_secs(4),
     };

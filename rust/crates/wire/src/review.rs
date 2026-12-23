@@ -2,15 +2,16 @@
 //! asks the model, and what `ksproxy mcp` asks it with.
 
 use crate::unix::{Decoder, MAX_DEPTH, PIECE, Private, Server, gone};
+use ksp_base::http::{Fetch, FetchRequest, Reply};
 use ksp_base::text::clip;
-use ksp_base::traits::{Boxed, Certainty, Kinds, Reviewed, Stop, stopped};
+use ksp_base::traits::{Certainty, Kinds, Reviewed, Stop, stopped};
 use ksp_base::{Object, js, shared};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -37,7 +38,7 @@ pub const SYSTEM_TEXT: &str = concat!(
     "words\"}",
 );
 
-const MAX_ANSWER_BYTES: u64 = 65_536;
+const MAX_ANSWER_BYTES: usize = 65_536;
 const MAX_REQUEST_BYTES: usize = 16_384;
 const MAX_REPLY_BYTES: usize = 65_536;
 const MAX_CACHED: usize = 500;
@@ -107,38 +108,6 @@ pub fn parse_answer(text: Option<&Value>) -> Option<ModelAnswer> {
     })
 }
 
-/// One request to a model. It holds the key, so `Debug` shows only where it goes.
-pub struct ModelRequest {
-    /// The base of the reviewer; the request goes to `chat/completions` under it.
-    pub base_url: String,
-    pub headers: Vec<(String, String)>,
-    pub body: String,
-}
-
-impl std::fmt::Debug for ModelRequest {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ModelRequest")
-            .field("base_url", &self.base_url)
-            .finish_non_exhaustive()
-    }
-}
-
-/// The start of a reply: its status, and the body as it comes.
-pub struct ModelReply {
-    pub status: u16,
-    pub body: Box<dyn AsyncRead + Send + Unpin>,
-}
-
-/// Why there is no reply.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoReply {
-    TimedOut,
-    Unreachable,
-}
-
-/// What sends a request to a model (`fetch`). A redirect is an error. A drop of the future ends the request.
-pub type ModelClient = Arc<dyn Fn(ModelRequest) -> Boxed<'static, Result<ModelReply, NoReply>> + Send + Sync>;
-
 // The content of the first choice of a reply.
 fn content_of(body: &Value) -> Option<&Value> {
     let choices = body.get("choices")?;
@@ -147,47 +116,61 @@ fn content_of(body: &Value) -> Option<&Value> {
     first.get("message")?.get("content")
 }
 
-async fn call_model(client: &ModelClient, request: ModelRequest) -> Result<ModelAnswer, String> {
-    let unreachable = || "reviewer unreachable".to_owned();
-    let reply = client(request).await.map_err(|error| match error {
-        NoReply::TimedOut => "reviewer timed out".into(),
-        NoReply::Unreachable => unreachable(),
-    })?;
+// `new URL('chat/completions', baseUrl)`.
+fn model_url(reviewer: &Object) -> Option<String> {
+    let base = js::url::parse(reviewer.get("baseUrl")?.as_str()?)?.href();
+    let path = base.split(['?', '#']).next()?;
+    Some(format!("{}/chat/completions", path.rsplit_once('/')?.0))
+}
+
+// The reply, unless it is a redirect: that one is an error, so that the key goes nowhere else.
+async fn fetch_model(client: &dyn Fetch, url: Option<String>, key: Option<&str>, body: &str) -> Option<Reply> {
+    let mut headers = vec![("content-type".to_owned(), "application/json".to_owned())];
+    if let Some(key) = key.filter(|key| !key.is_empty()) {
+        headers.push(("authorization".into(), format!("Bearer {key}")));
+    }
+    let request = FetchRequest {
+        method: "POST",
+        url: &url?,
+        headers: &headers,
+        body: Some(body.as_bytes()),
+    };
+    let reply = client.fetch(request).await.ok()?;
+    (!matches!(reply.status, 301 | 302 | 303 | 307 | 308)).then_some(reply)
+}
+
+async fn call_model(
+    client: &dyn Fetch,
+    url: Option<String>,
+    key: Option<&str>,
+    body: &str,
+) -> Result<ModelAnswer, String> {
+    const UNREACHABLE: &str = "reviewer unreachable";
+    let mut reply = fetch_model(client, url, key, body).await.ok_or(UNREACHABLE)?;
     if !(200..300).contains(&reply.status) {
         return Err(format!("reviewer answered HTTP {}", reply.status));
     }
     let mut bytes = Vec::new();
-    let mut body = reply.body.take(MAX_ANSWER_BYTES + 1);
-    body.read_to_end(&mut bytes).await.map_err(|_| unreachable())?;
-    if bytes.len() as u64 > MAX_ANSWER_BYTES {
-        return Err("reviewer answer too large".into());
+    while let Some(piece) = reply.body.next().await.map_err(|_| UNREACHABLE)? {
+        bytes.extend(piece);
+        if bytes.len() > MAX_ANSWER_BYTES {
+            return Err("reviewer answer too large".into());
+        }
     }
     let body = js::parse(&String::from_utf8_lossy(&bytes)).map_err(|_| "reviewer answer unreadable")?;
     parse_answer(content_of(&body)).ok_or_else(|| "reviewer answer unusable".into())
 }
 
-/// Asks the model, within the time limit of the reviewer. The error is the problem, which never holds the key.
+/// Asks the model with `client`, the `fetch` of the program, within the time limit of the reviewer. The error is the problem, which never holds the key.
 pub async fn ask_model(
     reviewer: &Object,
     key: Option<&str>,
     review: &Object,
     subject: &Object,
-    client: &ModelClient,
+    client: &dyn Fetch,
     stop: Stop,
 ) -> Result<ModelAnswer, String> {
-    let mut headers = vec![("content-type".to_owned(), "application/json".to_owned())];
-    if let Some(key) = key.filter(|key| !key.is_empty()) {
-        headers.push(("authorization".into(), format!("Bearer {key}")));
-    }
-    let request = ModelRequest {
-        base_url: reviewer
-            .get("baseUrl")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .into(),
-        headers,
-        body: js::stringify(&build_request(reviewer, review, subject)),
-    };
+    let body = js::stringify(&build_request(reviewer, review, subject));
     let seconds = reviewer
         .get("timeoutSeconds")
         .and_then(Value::as_f64)
@@ -198,7 +181,7 @@ pub async fn ask_model(
         biased;
         () = stopped(stop) => Err("review stopped".into()),
         () = tokio::time::sleep(limit) => Err("reviewer timed out".into()),
-        answer = call_model(client, request) => answer,
+        answer = call_model(client, model_url(reviewer), key, &body) => answer,
     }
 }
 
@@ -289,7 +272,8 @@ pub struct ReviewOptions<'a> {
     pub kinds: &'a Kinds,
     pub socket: &'a str,
     pub targets: ReviewTargets,
-    pub client: ModelClient,
+    /// `NodeFetch`, but in tests.
+    pub client: Arc<dyn Fetch>,
     /// How long a connection may say nothing before its request is whole.
     pub request_timeout: Duration,
 }
@@ -311,7 +295,7 @@ struct Kept {
 struct Shared {
     kinds: Kinds,
     targets: ReviewTargets,
-    client: ModelClient,
+    client: Arc<dyn Fetch>,
     // Turns true once every connection is closed: then the calls end.
     stop: Stop,
     kept: Mutex<Kept>,
@@ -402,7 +386,15 @@ impl Shared {
         kept.calls.spawn(async move {
             let shared = &pending.shared;
             let stop = shared.stop.clone();
-            let result = ask_model(&reviewer, model_key.as_deref(), &review, &subject, &shared.client, stop).await;
+            let result = ask_model(
+                &reviewer,
+                model_key.as_deref(),
+                &review,
+                &subject,
+                &*shared.client,
+                stop,
+            )
+            .await;
             let reply = match judge(&result, review.get("accept")) {
                 Some(Judged::Approved { certainty, reason }) => Reviewed::Approved { certainty, reason },
                 Some(Judged::Refused { short, .. }) => Reviewed::Not { short },

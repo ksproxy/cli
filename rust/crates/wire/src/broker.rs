@@ -65,6 +65,17 @@ fn answer_line(answer: &Answer) -> String {
 // How long the last look for a GO takes: the runtime then looks at its sockets once more.
 const LAST_TURN: Duration = Duration::from_millis(1);
 
+// Whether a GO comes before the end. One that is there already at the end is still read.
+async fn until(reading: impl Future<Output = bool>, end: impl Future<Output = ()>) -> bool {
+    let mut reading = pin!(reading);
+    tokio::select! {
+        biased;
+        go = &mut reading => return go,
+        () = end => {}
+    }
+    tokio::time::timeout(LAST_TURN, reading).await.unwrap_or_default()
+}
+
 /// What answers a call: `{ kind, name, input, timeoutSeconds, origin? }`, and the signal of the stop of the session.
 pub type Handle = Arc<dyn Fn(Value, Stop) -> Boxed<'static, Answer> + Send + Sync>;
 
@@ -165,20 +176,13 @@ async fn serve(mut stream: UnixStream, shared: Arc<Shared>) {
             };
             // A client that is gone already may have sent its GO before.
             stream.write_all(ACK_LINE.as_bytes()).await.ok();
-            let go = {
-                let mut reading = pin!(read_go(&mut incoming, &mut stream, &mut buffer));
-                let come = tokio::select! {
-                    biased;
-                    go = &mut reading => Some(go),
-                    () = tokio::time::sleep(wait + shared.go_margin) => None,
-                    () = stopped(shared.over.clone()) => None,
-                };
-                match come {
-                    Some(go) => go,
-                    // One more turn of the runtime: a GO that is there already is read.
-                    None => tokio::time::timeout(LAST_TURN, reading).await.unwrap_or_default(),
+            let end = async {
+                tokio::select! {
+                    () = tokio::time::sleep(wait + shared.go_margin) => {}
+                    () = stopped(shared.over.clone()) => {}
                 }
             };
+            let go = until(read_go(&mut incoming, &mut stream, &mut buffer), end).await;
             if !go {
                 return;
             }

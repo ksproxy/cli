@@ -2,8 +2,9 @@ use super::*;
 use crate::testing::{Dir, names_in};
 use ksp_base::answers;
 use ksp_base::checks;
+use ksp_base::http::{Chunks, FetchError};
 use ksp_base::stand_ins;
-use std::io::Cursor;
+use ksp_base::traits::Boxed;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::net::UnixListener;
 use tokio::sync::{Notify, mpsc};
@@ -44,14 +45,63 @@ fn fine() -> Reviewed {
     approved(Certainty::Sure, "fine")
 }
 
-fn reply(status: u16, body: impl Into<Vec<u8>>) -> Result<ModelReply, NoReply> {
-    Ok(ModelReply {
+const REFUSED: FetchError = FetchError { reason: None };
+
+// The pieces of a body, then its end.
+struct Pieces(VecDeque<Result<Vec<u8>, FetchError>>);
+
+impl Chunks for Pieces {
+    fn next(&mut self) -> Boxed<'_, Result<Option<Vec<u8>>, FetchError>> {
+        Box::pin(async { self.0.pop_front().transpose() })
+    }
+}
+
+// A body that never ends, and says how much of it was read.
+struct Endless(Arc<AtomicUsize>);
+
+impl Chunks for Endless {
+    fn next(&mut self) -> Boxed<'_, Result<Option<Vec<u8>>, FetchError>> {
+        self.0.fetch_add(1000, Ordering::SeqCst);
+        Box::pin(async { Ok(Some(vec![b'x'; 1000])) })
+    }
+}
+
+// One request, as it was given.
+struct Asked {
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
+type Answer = Boxed<'static, Result<Reply, FetchError>>;
+
+struct Fake<F>(F);
+
+impl<F: Fn(Asked) -> Answer + Send + Sync> Fetch for Fake<F> {
+    fn fetch<'a>(&'a self, request: FetchRequest<'a>) -> Boxed<'a, Result<Reply, FetchError>> {
+        (self.0)(Asked {
+            method: request.method.into(),
+            url: request.url.into(),
+            headers: request.headers.to_vec(),
+            body: String::from_utf8(request.body.unwrap().to_vec()).unwrap(),
+        })
+    }
+}
+
+fn fetching(answer: impl Fn(Asked) -> Answer + Send + Sync + 'static) -> Arc<dyn Fetch> {
+    Arc::new(Fake(answer))
+}
+
+fn reply(status: u16, body: impl Into<Vec<u8>>) -> Result<Reply, FetchError> {
+    Ok(Reply {
         status,
-        body: Box::new(Cursor::new(body.into())),
+        headers: Vec::new(),
+        body: Box::new(Pieces(vec![Ok(body.into())].into())),
     })
 }
 
-fn content(text: &str) -> Result<ModelReply, NoReply> {
+fn content(text: &str) -> Result<Reply, FetchError> {
     reply(
         200,
         js::stringify(&json!({"choices": [{"message": {"content": text}}]})),
@@ -60,12 +110,12 @@ fn content(text: &str) -> Result<ModelReply, NoReply> {
 
 // A client that answers each call with what `answer` gives for its number, from 1.
 fn client(
-    answer: impl Fn(usize) -> Result<ModelReply, NoReply> + Send + Sync + 'static,
-) -> (ModelClient, Arc<AtomicUsize>) {
+    answer: impl Fn(usize) -> Result<Reply, FetchError> + Send + Sync + 'static,
+) -> (Arc<dyn Fetch>, Arc<AtomicUsize>) {
     let calls = Arc::new(AtomicUsize::new(0));
     let count = calls.clone();
     let answer = Arc::new(answer);
-    let client: ModelClient = Arc::new(move |_| {
+    let client = fetching(move |_| {
         let n = count.fetch_add(1, Ordering::SeqCst) + 1;
         let answer = answer.clone();
         Box::pin(async move { answer(n) })
@@ -87,7 +137,7 @@ struct World {
     server: ReviewServer,
 }
 
-fn serve_with(client: ModelClient, targets: Vec<(&str, ReviewTarget)>, request_timeout: Duration) -> World {
+fn serve_with(client: Arc<dyn Fetch>, targets: Vec<(&str, ReviewTarget)>, request_timeout: Duration) -> World {
     let dir = Dir::new("review");
     let socket = dir.path("review-sock");
     let targets: ReviewTargets = Arc::new(Mutex::new(
@@ -112,7 +162,7 @@ fn serve_with(client: ModelClient, targets: Vec<(&str, ReviewTarget)>, request_t
     }
 }
 
-fn serve(client: ModelClient) -> World {
+fn serve(client: Arc<dyn Fetch>) -> World {
     serve_with(
         client,
         vec![("ssh:web1", target(reviewer(), review()))],
@@ -245,13 +295,18 @@ fn a_review_without_what_it_accepts_approves_nothing() {
     );
 }
 
-async fn ask_with(client: &ModelClient, key: Option<&str>, reviewer: Value, stop: Stop) -> Result<ModelAnswer, String> {
+async fn ask_with(
+    client: &Arc<dyn Fetch>,
+    key: Option<&str>,
+    reviewer: Value,
+    stop: Stop,
+) -> Result<ModelAnswer, String> {
     ask_model(
         &object(reviewer),
         key,
         &object(review()),
         &object(subject(&["uptime"])),
-        client,
+        &**client,
         stop,
     )
     .await
@@ -260,7 +315,7 @@ async fn ask_with(client: &ModelClient, key: Option<&str>, reviewer: Value, stop
 #[tokio::test]
 async fn the_model_gets_the_key_in_a_header_alone() {
     let (send, mut seen) = mpsc::unbounded_channel();
-    let client: ModelClient = Arc::new(move |request| {
+    let client = fetching(move |request| {
         send.send(request).unwrap();
         Box::pin(async { content(ALLOW) })
     });
@@ -268,7 +323,10 @@ async fn the_model_gets_the_key_in_a_header_alone() {
     let answer = ask_with(&client, Some("secret-key"), reviewer(), stop.clone()).await;
     assert_eq!(answer_json(answer.ok()), js::parse(ALLOW).unwrap());
     let request = seen.recv().await.unwrap();
-    assert_eq!(request.base_url, "https://api.example.com/v1/");
+    assert_eq!(
+        (request.method.as_str(), request.url.as_str()),
+        ("POST", "https://api.example.com/v1/chat/completions")
+    );
     let header = |name: &str, value: &str| (name.to_owned(), value.to_owned());
     assert_eq!(
         request.headers,
@@ -279,7 +337,6 @@ async fn the_model_gets_the_key_in_a_header_alone() {
     );
     let body = build_request(&object(reviewer()), &object(review()), &object(subject(&["uptime"])));
     assert_eq!(request.body, js::stringify(&body));
-    assert!(!format!("{request:?}").contains("secret-key"));
     for key in [None, Some("")] {
         ask_with(&client, key, reviewer(), stop.clone()).await.unwrap();
         assert_eq!(
@@ -294,29 +351,23 @@ async fn the_model_gets_the_key_in_a_header_alone() {
     assert!(!format!("{kept:?}").contains("secret-key"));
 }
 
-struct Broken;
-
-impl AsyncRead for Broken {
-    fn poll_read(
-        self: std::pin::Pin<&mut Self>,
-        _: &mut std::task::Context<'_>,
-        _: &mut tokio::io::ReadBuf<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        std::task::Poll::Ready(Err(std::io::ErrorKind::ConnectionReset.into()))
-    }
-}
-
 #[tokio::test]
 async fn each_failure_of_a_model_is_a_problem() {
     let (_hold, stop) = watch::channel(false);
-    let ask = async |make: fn() -> Result<ModelReply, NoReply>| {
+    let ask = async |make: fn() -> Result<Reply, FetchError>| {
         let (client, _) = client(move |_| make());
         ask_with(&client, Some("secret-key"), reviewer(), stop.clone())
             .await
             .unwrap_err()
     };
-    assert_eq!(ask(|| Err(NoReply::TimedOut)).await, "reviewer timed out");
-    assert_eq!(ask(|| Err(NoReply::Unreachable)).await, "reviewer unreachable");
+    assert_eq!(ask(|| Err(REFUSED)).await, "reviewer unreachable");
+    // A redirect is an error, wherever it leads.
+    for status in [301, 302, 303, 307, 308] {
+        let (client, _) = client(move |_| reply(status, "no"));
+        let problem = ask_with(&client, None, reviewer(), stop.clone()).await;
+        assert_eq!(problem, Err("reviewer unreachable".into()), "{status}");
+    }
+    assert_eq!(ask(|| reply(304, "")).await, "reviewer answered HTTP 304");
     assert_eq!(ask(|| reply(401, "no")).await, "reviewer answered HTTP 401");
     assert_eq!(ask(|| reply(300, "no")).await, "reviewer answered HTTP 300");
     assert_eq!(ask(|| reply(200, "not json")).await, "reviewer answer unreadable");
@@ -335,23 +386,115 @@ async fn each_failure_of_a_model_is_a_problem() {
     );
     assert_eq!(ask(|| reply(204, "null")).await, "reviewer answer unusable");
     assert_eq!(ask(|| content("maybe")).await, "reviewer answer unusable");
+    // A break after some of it, and pieces of an answer that come one by one.
+    let pieces = |last: Result<Vec<u8>, FetchError>| Reply {
+        status: 200,
+        headers: Vec::new(),
+        body: Box::new(Pieces([Ok(b"nu".to_vec()), last].into())),
+    };
+    let (broken, _) = client(move |_| Ok(pieces(Err(REFUSED))));
+    let (whole, _) = client(move |_| Ok(pieces(Ok(b"ll".to_vec()))));
+    for (client, problem) in [(broken, "reviewer unreachable"), (whole, "reviewer answer unusable")] {
+        let got = ask_with(&client, None, reviewer(), stop.clone()).await;
+        assert_eq!(got, Err(problem.into()));
+    }
     // An answer that never ends is read to the limit only.
-    assert_eq!(
-        ask(|| Ok(ModelReply {
+    let read = Arc::new(AtomicUsize::new(0));
+    let count = read.clone();
+    let (endless, _) = client(move |_| {
+        Ok(Reply {
             status: 200,
-            body: Box::new(tokio::io::repeat(b'x'))
-        }))
-        .await,
-        "reviewer answer too large"
+            headers: Vec::new(),
+            body: Box::new(Endless(count.clone())),
+        })
+    });
+    let got = ask_with(&endless, None, reviewer(), stop.clone()).await;
+    assert_eq!(got, Err("reviewer answer too large".into()));
+    assert_eq!(read.load(Ordering::SeqCst), 66_000);
+}
+
+// `new URL('chat/completions', baseUrl)`.
+#[tokio::test]
+async fn the_request_goes_under_the_base() {
+    let (send, mut seen) = mpsc::unbounded_channel();
+    let client = fetching(move |request| {
+        send.send(request.url).unwrap();
+        Box::pin(async { content(ALLOW) })
+    });
+    let (_hold, stop) = watch::channel(false);
+    for (base, url) in [
+        ("https://API.example.com", "https://api.example.com/chat/completions"),
+        ("http://127.0.0.1:8080/v1/", "http://127.0.0.1:8080/v1/chat/completions"),
+        ("https://api.example.com/v1", "https://api.example.com/chat/completions"),
+        (
+            "https://api.example.com/a/b/?q=/x/y#/z/",
+            "https://api.example.com/a/b/chat/completions",
+        ),
+    ] {
+        let mut asked = reviewer();
+        asked["baseUrl"] = base.into();
+        ask_with(&client, None, asked, stop.clone()).await.unwrap();
+        assert_eq!(seen.recv().await.as_deref(), Some(url));
+    }
+    let mut none = reviewer();
+    none["baseUrl"] = "no address".into();
+    let got = ask_with(&client, None, none, stop).await;
+    assert_eq!(got, Err("reviewer unreachable".into()));
+    assert!(seen.try_recv().is_err());
+}
+
+// The fetch of the program against a server: what is sent, a redirect that is not followed, and a connection that is
+// closed when the review ends before its answer.
+#[tokio::test]
+async fn the_fetch_of_the_program_asks_a_model() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1/", listener.local_addr().unwrap());
+    let mut asked = reviewer();
+    asked["baseUrl"] = base.as_str().into();
+    let client: Arc<dyn Fetch> = Arc::new(ksp_base::http::NodeFetch);
+    let serve = async |answer: Option<String>| {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = String::new();
+        let mut buffer = [0; 4096];
+        while !request.ends_with("]}") {
+            let read = stream.read(&mut buffer).await.unwrap();
+            request += std::str::from_utf8(&buffer[..read]).unwrap();
+        }
+        match answer {
+            Some(answer) => {
+                stream.write_all(answer.as_bytes()).await.unwrap();
+                stream.shutdown().await.unwrap();
+            }
+            // Until the client closes.
+            None => assert_eq!(stream.read(&mut buffer).await.unwrap_or(0), 0),
+        }
+        request
+    };
+    let (_hold, stop) = watch::channel(false);
+    let body = js::stringify(&json!({"choices": [{"message": {"content": ALLOW}}]}));
+    let good = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+    let (got, request) = tokio::join!(
+        ask_with(&client, Some("secret-key"), asked.clone(), stop.clone()),
+        serve(Some(good))
     );
-    assert_eq!(
-        ask(|| Ok(ModelReply {
-            status: 200,
-            body: Box::new(Broken)
-        }))
-        .await,
-        "reviewer unreachable"
+    assert_eq!(answer_json(got.ok()), js::parse(ALLOW).unwrap());
+    let (head, sent) = request.split_once("\r\n\r\n").unwrap();
+    assert!(head.starts_with("POST /v1/chat/completions HTTP/1.1\r\n"), "{head}");
+    let head = head.to_ascii_lowercase();
+    assert!(head.contains("\r\nauthorization: bearer secret-key"), "{head}");
+    assert!(head.contains("\r\ncontent-type: application/json"), "{head}");
+    let wanted = build_request(&object(asked.clone()), &object(review()), &object(subject(&["uptime"])));
+    assert_eq!(sent, js::stringify(&wanted));
+
+    let away = format!("HTTP/1.1 307 x\r\nLocation: {base}other\r\nContent-Length: 0\r\n\r\n");
+    let (got, _) = tokio::join!(
+        ask_with(&client, Some("secret-key"), asked.clone(), stop.clone()),
+        serve(Some(away))
     );
+    assert_eq!(got, Err("reviewer unreachable".into()));
+    asked["timeoutSeconds"] = 0.3.into();
+    let (got, _) = tokio::join!(ask_with(&client, Some("secret-key"), asked, stop), serve(None));
+    assert_eq!(got, Err("reviewer timed out".into()));
 }
 
 // Says when the request is dropped.
@@ -364,9 +507,9 @@ impl Drop for Gone {
 }
 
 // A client that never answers: it says "asked" at each call, and "gone" when the request is dropped.
-fn silent() -> (ModelClient, mpsc::UnboundedReceiver<&'static str>) {
+fn silent() -> (Arc<dyn Fetch>, mpsc::UnboundedReceiver<&'static str>) {
     let (send, said) = mpsc::unbounded_channel();
-    let client: ModelClient = Arc::new(move |_| {
+    let client = fetching(move |_| {
         let gone = Gone(send.clone());
         send.send("asked").unwrap();
         Box::pin(async move {
@@ -641,12 +784,17 @@ async fn a_request_that_is_broken_too_long_or_too_slow_gets_no_approval() {
 
 // A client that waits for `gate` before it answers, and says "asked" before.
 fn gated(
-    answer: fn(usize) -> Result<ModelReply, NoReply>,
-) -> (ModelClient, Arc<AtomicUsize>, Arc<Notify>, mpsc::UnboundedReceiver<()>) {
+    answer: fn(usize) -> Result<Reply, FetchError>,
+) -> (
+    Arc<dyn Fetch>,
+    Arc<AtomicUsize>,
+    Arc<Notify>,
+    mpsc::UnboundedReceiver<()>,
+) {
     let (calls, gate) = (Arc::new(AtomicUsize::new(0)), Arc::new(Notify::new()));
     let (send, asked) = mpsc::unbounded_channel();
     let (count, wait) = (calls.clone(), gate.clone());
-    let client: ModelClient = Arc::new(move |_| {
+    let client = fetching(move |_| {
         let n = count.fetch_add(1, Ordering::SeqCst) + 1;
         send.send(()).unwrap();
         let wait = wait.clone();
@@ -740,7 +888,7 @@ async fn a_failed_call_that_was_shared_is_not_kept() {
 
 #[tokio::test]
 async fn a_review_that_fails_inside_is_not_available_and_the_server_goes_on() {
-    let panics: ModelClient = Arc::new(|request| {
+    let panics = fetching(|request| {
         assert!(!request.body.contains("boom"), "the client fails");
         Box::pin(async { content(ALLOW) })
     });
