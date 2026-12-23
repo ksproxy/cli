@@ -95,3 +95,23 @@ pub async fn until(what: &str, check: impl Fn() -> bool) {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
 }
+
+/// The fake ssh, with a shell that does not run the words of a call but prints them: a call ends with 0.
+pub fn echo_ssh(world: &mut World) {
+    let script = include_str!("../../../ssh/tests/common/fake-ssh.sh");
+    let run = "exec /bin/sh -c \"$last\"";
+    assert!(script.contains(run), "the fake ssh runs the words of a call");
+    let script = script.replacen(run, "printf 'ran %s\\n' \"$last\"; exit 0", 1);
+    let program = world.folder.script("ssh-echo", &script);
+    world.env.insert("KSPROXY_SSH".into(), program);
+    world.env.insert("KSPROXY_FAKE_SHELL".into(), "1".into());
+}
+
+/// One call of a tool as `ksproxy mcp` makes it: whether it is an error, and its text.
+pub async fn call(env: &Env, kinds: &Kinds, tool: &str, args: Value) -> (bool, String) {
+    let link = ksp_wire::broker::Link;
+    let stderr = |_: &str| {};
+    let ctx = ksp_agent::tools::CallContext::new(kinds, &link, env, &stderr, &ksp_wire::listen_status::key_file);
+    let answer = ksp_agent::tools::call_tool(tool, &args, &ctx).await;
+    (answer.is_error, answer.text)
+}
