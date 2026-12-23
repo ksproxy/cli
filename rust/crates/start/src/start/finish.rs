@@ -1,5 +1,6 @@
 //! The end of a run, in one order (`cleanup` of src/start.js): a time is the most that a step is waited for.
 
+use ksp_base::Env;
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -25,6 +26,10 @@ impl Run {
     }
 
     async fn clean_up(self: &Arc<Self>) {
+        // A stop that was asked, which the page of this run is told of; a project of start_many leaves the page to it.
+        let told = self.stopping.load(Ordering::SeqCst) && self.ended.is_none() && self.page.get().is_some();
+        // Dropped last, also when a step before it panics.
+        let _remains = Remains(self.folders.get().cloned());
         self.request_stop(None, true);
         // A run that ended before its summary: its own table ends without one; its part of a shared table is done, so
         // that no other project waits for it.
@@ -51,7 +56,8 @@ impl Run {
             tokio::time::timeout(self.limits.health_wait, idle).await.ok();
         }
         // The call service takes no new call from here on. Its close also waits a little for the calls that run, and one
-        // that waits for its review ends only with the review service below: so it is waited for after that.
+        // that waits for its review ends only with the review service below: so it is waited for after that, and only
+        // then does the follower of the log read its last.
         let server = lock(&self.call_server).take();
         let calls = server.map(|server| tokio::spawn(bounded(async move { server.close().await }, SERVER_CLOSE)));
         // Every reconnect that runs: its open sees the stop, and it closes what it holds. Past the wait it writes nothing.
@@ -60,17 +66,18 @@ impl Run {
             .await
             .ok();
         self.quiet.store(true, Ordering::SeqCst);
-        let follower = lock(&self.follower).take();
-        if let Some(follower) = follower {
-            // It reads the rest of the log on the thread it blocks.
-            tokio::task::spawn_blocking(move || follower.stop(true)).await.ok();
-        }
         let review = lock(&self.review).take();
         if let Some(review) = review {
             bounded(async move { review.close().await }, SERVER_CLOSE).await;
         }
+        // The calls that the stop cut have ended now and written their entries.
         if let Some(calls) = calls {
             calls.await.ok();
+        }
+        let follower = lock(&self.follower).take();
+        if let Some(follower) = follower {
+            // It reads the rest of the log on the thread it blocks.
+            tokio::task::spawn_blocking(move || follower.stop(true)).await.ok();
         }
         // The proxies of the forwards first, so that no stream outlives the cluster it goes through; then each target's
         // kind, then its tunnel; then the shared connections, before the socket folder is emptied.
@@ -108,14 +115,8 @@ impl Run {
         if let Some(askpass) = askpass {
             askpass.close().await;
         }
-        let Some((session_dir, env)) = self.folders.get() else {
-            return;
-        };
-        session::clear_session(session_dir).ok();
-        // clear_session removes session.json only: the bundle of the extra CAs goes here.
-        trust::remove_bundle(session_dir);
-        if let Ok(sockets) = paths::socket_dir(env) {
-            empty_directory(&sockets);
+        if told {
+            tokio::time::sleep(super::page::LAST_WORD).await;
         }
     }
 
@@ -133,10 +134,8 @@ impl Run {
             return;
         }
         // In start_many, several is shared and the screen is closed by it.
-        if self.ended.is_none()
-            && let Some(screen) = &self.screen
-        {
-            screen.close();
+        if self.ended.is_none() {
+            self.close_screen();
         }
         let mut closing = entry("session_closing", "", "", "");
         closing.shift_remove("kind");
@@ -178,5 +177,50 @@ pub(super) fn empty_directory(dir: &str) {
         } else {
             std::fs::remove_file(path).ok();
         }
+    }
+}
+
+// The session file, the CA bundle and what is in the socket folder of a run that owns them: they go when this does.
+struct Remains(Option<(String, Env)>);
+
+impl Drop for Remains {
+    fn drop(&mut self) {
+        let Some((session_dir, env)) = &self.0 else {
+            return;
+        };
+        session::clear_session(session_dir).ok();
+        // clear_session removes session.json only: the bundle of the extra CAs goes here.
+        trust::remove_bundle(session_dir);
+        if let Ok(sockets) = paths::socket_dir(env) {
+            empty_directory(&sockets);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Remains;
+    use ksp_base::{Env, paths};
+
+    #[test]
+    fn a_panic_in_the_clean_up_still_removes_the_session_file_and_the_sockets() {
+        let folder = std::path::PathBuf::from(format!("/tmp/ksl-{}-remains", std::process::id()));
+        let at = |name: &str| format!("{}/{name}", folder.display());
+        let env: Env = [("KSPROXY_STATE_DIR".to_owned(), at("s"))].into_iter().collect();
+        let sockets = paths::socket_dir(&env).expect("sockets");
+        for dir in [&sockets, &at("s/session")] {
+            std::fs::create_dir_all(dir).expect("made");
+        }
+        std::fs::write(at("s/session/session.json"), "{}").expect("written");
+        std::fs::write(format!("{sockets}/ssh-web1"), "").expect("written");
+        let held = Some((at("s/session"), env.clone()));
+        let done = std::panic::catch_unwind(move || {
+            let _remains = Remains(held);
+            panic!("made to fail");
+        });
+        assert!(done.is_err());
+        assert!(!std::path::Path::new(&at("s/session/session.json")).exists());
+        assert!(!std::path::Path::new(&format!("{sockets}/ssh-web1")).exists());
+        std::fs::remove_dir_all(&folder).ok();
     }
 }

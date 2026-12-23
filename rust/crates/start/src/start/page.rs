@@ -45,6 +45,10 @@ type Say = Arc<dyn Fn(&str) + Send + Sync>;
 /// `onAddress`: the address of the page, and None once it ended by itself.
 type OnAddress = Arc<dyn Fn(Option<&str>) + Send + Sync>;
 
+/// The page is killed when a run drops it, and it passes on what it was told in a process of its own: after the word of a
+/// stop it gets this long.
+pub(crate) const LAST_WORD: std::time::Duration = std::time::Duration::from_millis(200);
+
 const WEB_ENDED: &str = "WARN the web page has ended";
 
 fn web_failed(reason: &str) -> String {

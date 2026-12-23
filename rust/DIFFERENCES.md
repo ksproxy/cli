@@ -360,3 +360,7 @@ The process of `start --view` that answers the browser locks itself before it re
 ## The time limits of a request to the web page
 
 A request to the page of `start --view` that does not arrive whole in 10 s is answered 400 and the connection is closed. Node names the same 10 s but looks only every 30 s, so it can wait up to 40 s. Example: a connection that is opened and says nothing.
+
+## A call that waits for its review at a stop
+
+A call that still waits for its review when `ksproxy start` is stopped is written to the log by both. Rust also shows its row (`DENIED`, `review stopped`) and counts it in `CLOSED`; Node has stopped reading the log by then, and does neither. Example: Ctrl-C while the reviewer of a command has not answered: Node `0 calls: 0 ok, 0 failed, 0 denied`, Rust `1 calls: 0 ok, 0 failed, 1 denied`.

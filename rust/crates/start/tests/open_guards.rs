@@ -394,3 +394,23 @@ fn the_review_and_the_call_socket_are_checked_before_anything_opens() {
     let error = prepare_targets(&kinds, &selection, &env).expect_err("the call socket");
     assert!(error.contains("socket path"), "{error}");
 }
+
+// `{ target, ...extras }` of the JavaScript: the target that a kind has filled counts, else that of the inventory.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_target_that_a_kind_filled_is_the_one_of_the_opened_entry() {
+    let one = One::new();
+    let open = opened(one.open().await);
+    assert_eq!(
+        open.opened().target,
+        target(),
+        "a kind that gives none has that of the inventory"
+    );
+    open.close(&one.folder.env()).await;
+
+    *lock(&one.steer.fills) = Some("a private file".to_owned());
+    let open = opened(one.open().await);
+    assert_eq!(open.opened().target["filled"], "a private file");
+    assert_eq!(open.target(), &target(), "the inventory target stays as it is");
+    open.close(&one.folder.env()).await;
+    assert!(one.steer.said().contains(&"close got a private file".to_owned()));
+}
