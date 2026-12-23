@@ -12,7 +12,6 @@ import { handleMessage } from '../src/mcp.js';
 import { agentMdText } from '../src/agent-md.js';
 import { logLine } from './log-line.js';
 import { main } from '../src/cli.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 import { askCall } from '../src/broker.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
@@ -29,8 +28,6 @@ const PASSWORD = 'pw-S3CR3T-0d9a-unmistakable';
 const KEY = 'key-S3CR3T-55aa-unmistakable';
 const SECRETS = [TOKEN, USER, PASSWORD, KEY, Buffer.from(`${USER}:${PASSWORD}`).toString('base64')];
 const SLOW = 'this pattern can be very slow on some inputs';
-const PLAIN = (field) => `${field}: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it`;
-const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const ALLOW = [
   'GET /api/search', 'GET /api/dashboards/uid/*', 'GET /api/folders/...', 'POST /api/ds/query +body', 'GET /\\*/_search',
   'regex(GET /api /v[12] /users)', 'GET /echo-headers', 'GET /missing', 'GET /redirect',
@@ -268,8 +265,8 @@ test('the opening line, the session record, the secrets and the notes', () => {
   assert.ok(!notes.includes('grafana.example.com'), 'the host is not in the notes');
   // The warnings of start and check: those of the rules, then plain http to a host that is not this machine.
   const slow = ['GET /x', 'regex(GET /(a+)+)'];
-  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://grafana.example.com/', allow: slow })), [`allow[1]: ${SLOW}`, PLAIN('baseUrl')]);
-  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://192.0.2.10:3000/' })), [PLAIN('baseUrl')]);
+  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://grafana.example.com/', allow: slow })), [`allow[1]: ${SLOW}`]);
+  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://192.0.2.10:3000/' })), []);
   assert.deepEqual(httpKind.ruleWarnings(target(null, { allow: slow })), [`allow[1]: ${SLOW}`]);
   for (const baseUrl of ['https://grafana.example.com/', 'http://localhost:3000/', 'http://127.0.0.1:3000/', 'http://[::1]:3000/']) {
     assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl })), [], baseUrl);
@@ -321,12 +318,12 @@ test('ksproxy check http takes the method, the path and +body as words', async (
   assert.deepEqual(httpKind.checkInput(['GET', '/x']), { method: 'GET', path: '/x' });
 });
 
-test('ksproxy check http says the warning for plain http to another host, after the warnings of the rules', async () => {
+test('ksproxy check http says the warnings of the rules and nothing about plain http', async () => {
   const world = await httpWorld({ targets: [{ name: 'far', baseUrl: 'http://grafana.example.com/base', allow: ['GET /x', 'regex(GET /(a+)+)'] }] });
   assert.deepEqual(await cli(['check', 'http', 'far', 'GET', '/x'], world.env), {
     code: 0,
     stdout: 'ALLOWED by rule: GET /x\n',
-    stderr: `WARNING: http "far": allow[1]: ${SLOW}\nWARNING: http "far": ${PLAIN('baseUrl')}\n`,
+    stderr: `WARNING: http "far": allow[1]: ${SLOW}\n`,
   });
 });
 
@@ -398,7 +395,7 @@ test('without a terminal and without a selection start names --http only when th
   const world = await httpWorld();
   const run = launch(world, {});
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `WARN ${CAN_CHANGE}\nno targets selected: use --ssh, --kube, --local, --http or --all when not running in a terminal\n`);
+  assert.equal(run.proc.stderr.text, `no targets selected: use --ssh, --kube, --local, --http or --all when not running in a terminal\n`);
 });
 
 test('a session with an http target: rules on the wire, refusals before the service, every audit once, no secret anywhere', async () => {
@@ -538,12 +535,12 @@ test('a secret that could split a header skips the target at open, and an unlist
   });
   const run = launch(world, { http: ['bad', 'rev', 'far'] });
   await ready(run);
-  // Plain http to another host opens, after a WARN line; plain http to this machine has no warning. Nothing is sent
+  // Plain http to another host opens without a word about it. Nothing is sent
   // to grafana.example.com: open does not call the service.
-  assert.match(run.proc.stderr.text, rowRe('http', 'WARN', 'far', escaped(PLAIN('baseUrl'))));
+  assert.doesNotMatch(run.proc.stderr.text, rowRe('http', 'WARN', 'far', '.*'));
   assert.deepEqual(openingsOf(world.auditLog, 'far'), ['http://grafana.example.com/base/, no auth']);
   assert.match(run.proc.stderr.text, rowRe('http', 'UP', 'far', '1 rule'));
-  assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'only far has the warning');
+  assert.doesNotMatch(run.proc.stderr.text, /plain http/);
   assert.match(run.proc.stderr.text, rowRe('http', 'SKIPPED', 'bad', 'HTTP_TEST_BAD holds a character that is not allowed'));
   assert.match(run.proc.stderr.text, rowRe('http', 'REVIEW', 'rev', 'reviewer r1, accepts sure'));
   const before = seen.length;
@@ -574,7 +571,7 @@ test('a secret that could split a header skips the target at open, and an unlist
   });
 });
 
-test('a secret in the path of the base URL, in a rule and in a description: warned, hidden in the log, session.json, AGENT.md and answers; sent as written', async () => {
+test('a secret in the path of the base URL, in a rule and in a description: not warned of, hidden in the log, session.json, AGENT.md and answers; sent as written', async () => {
   const marker = 'ghp_MARKERbase1234567';
   const world = await httpWorld({
     targets: [{
@@ -584,12 +581,7 @@ test('a secret in the path of the base URL, in a rule and in a description: warn
   const checked = await cli(['check', 'http', 'g4', 'GET', '/echo-headers'], world.env);
   assert.equal(checked.code, 0);
   const told = checked.stderr.split('\n').filter((line) => line !== '');
-  assert.deepEqual(told.map((line) => line.split(': ').slice(0, 2).join(': ')), [
-    'WARNING: http "g4"', 'WARNING: http "g4"', 'WARNING: http "g4"',
-  ]);
-  assert.ok(told[0].startsWith('WARNING: http "g4": baseUrl.path[1]: looks like a secret; '));
-  assert.ok(told[1].startsWith('WARNING: http "g4": description: holds a text that looks like a secret; '));
-  assert.ok(told[2].startsWith('WARNING: http "g4": allow[1]: holds a text that looks like a secret; '));
+  assert.deepEqual(told, []);
   const run = launch(world, { http: ['g4'] });
   await ready(run);
   const agentEnv = { ...world.env };

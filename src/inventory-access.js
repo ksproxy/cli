@@ -132,18 +132,15 @@ function nearestFolder(file, fsModule) {
   }
 }
 
-// Checks inventory files. files: the paths of the files; a file that is not there is left out. Gives { problems, warn }:
+// Checks inventory files. files: the paths of the files; a file that is not there is left out. Gives { problems }:
 // problems, one for each file or folder that fails, once whatever the number of files it stands above: { path, reasons,
-// fixes }, the path as the first file that has it names it; warn, true when the user can change one of the files, that is
-// when this user owns the file or a folder above it. warn is only meaningful with no problem: a file that others can
-// change is refused, not warned about. missing: a file that is not there has its nearest folder checked (for files that the inventory names); fsModule: node:fs unless a test gives its own; uid and gid:
+// fixes }, the path as the first file that has it names it. missing: a file that is not there has its nearest folder checked (for files that the inventory names); fsModule: node:fs unless a test gives its own; uid and gid:
 // the user id, null for no check.
 export function inspectFiles(files, {
   fsModule = fs, uid = ownUid(), gid = ownGid(), missing = false,
 } = {}) {
   const problems = new Map();
-  let warn = false;
-  if (uid === null) return { problems: [], warn };
+  if (uid === null) return { problems: [] };
   const seen = new Set();
   // A node of this user whose group is a private group of this user may be group-writable: no other user is in it.
   let privateGroup;
@@ -207,7 +204,6 @@ export function inspectFiles(files, {
         } else if (reasons.length > 0) {
           refuse(key, name, reasons, fixes);
         }
-        if (st.uid === uid) warn = true;
         if (link) {
           try {
             queue.push({ file: path.resolve(path.dirname(name), fsModule.readlinkSync(name)), strict: strictNode });
@@ -218,7 +214,7 @@ export function inspectFiles(files, {
       }
     }
   }
-  return { problems: [...problems.values()], warn };
+  return { problems: [...problems.values()] };
 }
 
 
@@ -239,19 +235,15 @@ export function refusalText(problems, what = 'the inventory') {
   return `${refused(what)}: ${problems.map(describe).join(' | ')}`;
 }
 
-// The one line of a start that the user can change the inventory of.
-export const CAN_CHANGE = 'you can change the inventory, so an agent that runs as you could change the rules before your next start; see Inventory permissions in the README';
-
 // The inventory files of projects (null is the default inventory), for env.
 export function filesOf(projects, env) {
   return projects.map((project) => inventoryPath(withProject(env, project)));
 }
 
-// The check for projects of env: { refusal, warn }, refusal a list of lines, or null when every file is fine. With a
-// refusal there is no warn.
+// The check for projects of env: { refusal }, refusal a list of lines, or null when every file is fine.
 export function checkAccess(projects, env, options) {
-  const { problems, warn } = inspectFiles(filesOf(projects, env), options);
-  return problems.length > 0 ? { refusal: refusalLines(problems), problems, warn: false } : { refusal: null, problems, warn };
+  const { problems } = inspectFiles(filesOf(projects, env), options);
+  return problems.length > 0 ? { refusal: refusalLines(problems), problems } : { refusal: null, problems };
 }
 
 // The errors of a write that the user may not make.

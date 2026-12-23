@@ -9,9 +9,7 @@ import {
   cleanupAll, escaped, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 
-const WARN = `WARN ${CAN_CHANGE}\n`;
 
 after(() => cleanupAll());
 
@@ -229,23 +227,23 @@ test('--local names are checked against the inventory', async () => {
   const world = await makeWorld({ local: [{}] });
   let run = launch(world, { local: ['nope'] });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${WARN}unknown local target "nope"; known local targets: infra\n`);
+  assert.equal(run.proc.stderr.text, `unknown local target "nope"; known local targets: infra\n`);
 
   const none = await makeWorld();
   run = launch(none, { local: ['x'] });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${WARN}unknown local target "x"; known local targets: none\n`);
+  assert.equal(run.proc.stderr.text, `unknown local target "x"; known local targets: none\n`);
 
   run = launch(world, { local: [] });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${WARN}nothing selected\n`);
+  assert.equal(run.proc.stderr.text, `nothing selected\n`);
 });
 
 test('without a terminal and without a selection start names --local too', async () => {
   const world = await makeWorld({ local: [{}] });
   const run = launch(world, {});
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `${WARN}no targets selected: use --ssh, --kube, --local or --all when not running in a terminal\n`);
+  assert.equal(run.proc.stderr.text, `no targets selected: use --ssh, --kube, --local or --all when not running in a terminal\n`);
 });
 
 test('on a terminal the three kinds are offered, in the order ssh, kubernetes, local', async () => {

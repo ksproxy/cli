@@ -1,6 +1,6 @@
 // The text that the Agents screen gives to copy: the command or the JSON that connects an agent. It is built here, in the
 // browser, from the names of the projects and the addresses of the listener, and mirrors claudeCommand and mcpConfig of
-// src/agent-md.js and the command of src/start-many.js (a test compares them for many inputs, so that they never differ).
+// src/agent-md.js and the command of src/listener-lines.js (a test compares them for many inputs, so that they never differ).
 // The page never has the token: the text holds the word TOKEN.
 
 export const TOKEN = 'TOKEN';
@@ -35,7 +35,7 @@ export function jsonText(options = {}) {
   return JSON.stringify({ mcpServers: { ksproxy: { command, args } } }, null, 2);
 }
 
-// The address of the MCP server of a project on the listener, as projectUrl of src/start-many.js: /mcp for the default
+// The address of the MCP server of a project on the listener, as projectUrl of src/listener-lines.js: /mcp for the default
 // project, /p/NAME/mcp for another, on the first address that has no zone.
 export function projectUrl(tls, addresses, project) {
   const address = addresses.find((text) => !text.includes('%')) ?? addresses[0].replace('%', '%25');

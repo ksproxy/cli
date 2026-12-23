@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { main } from '../src/cli.js';
 import { reconnectCommand } from '../src/reconnect-cli.js';
 import { callTool } from '../src/tools.js';
-import { ownerWarning, sharedWarning } from '../src/owner-ports.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, stopWith, trackDir, waitFor,
@@ -90,7 +89,7 @@ const reconnect = async (w, name) => {
   return { code, out: proc.stdout.text, err: proc.stderr.text };
 };
 
-test('--all opens the ports of the owner below the targets, with their warnings; the port works without a call; the agent never sees it', async () => {
+test('--all opens the ports of the owner below the targets, with no word on the open port; the port works without a call; the agent never sees it', async () => {
   const [adminPort, jumpPort] = [await freePort(), await freePort()];
   const w = await world({
     portforwards: {
@@ -119,9 +118,8 @@ test('--all opens the ports of the owner below the targets, with their warnings;
     // The row of a port: its description and, in the last column, the address that the owner connects to.
     assert.match(err, rowRe('fwd', 'UP', 'admin-ui', `the admin page +127\\.0\\.0\\.1:${adminPort}`));
     assert.match(err, rowRe('fwd', 'UP', 'jump-ui', `127\\.0\\.0\\.1:${jumpPort}`));
-    assert.ok(lines.some((line) => /^fwd +WARN +admin-ui +/.test(line) && line.endsWith(ownerWarning(adminPort))), err);
-    assert.match(err, rowRe('fwd', 'WARN', 'jump-ui', `port ${jumpPort} is open to every program on this machine, also to an agent with a shell\\. No rule and no log of what is sent\\.`));
-    assert.match(err, rowRe('pg', 'WARN', 'billing-db', sharedWarning('admin-ui')));
+    // A port with a localPort is what the owner chose: nothing is said about it.
+    assert.doesNotMatch(err, /open to every program|binds? no agent|bind no agent/);
     assert.ok(err.includes('\n\n1 target: 1 up; 2 ports: 2 up\n\n'), err);
     // Every row of the table keeps its columns: the status and the name begin at the same place in each.
     const table = lines.slice(lines.findIndex((line) => line.startsWith('KIND ')), lines.indexOf('1 target: 1 up; 2 ports: 2 up') - 1);
@@ -129,7 +127,7 @@ test('--all opens the ports of the owner below the targets, with their warnings;
     for (const row of table) assert.match(row.slice(place), /^(NAME|billing-db|admin-ui|jump-ui)( |$)/, row);
     // No row of a port shows its route or its address.
     const rows = lines.filter((l) => /^fwd /.test(l));
-    assert.equal(rows.length, 6, err);
+    assert.equal(rows.length, 4, err);
     for (const line of rows) {
       for (const part of ['bastion1', 'db1', 'app_key', 'opsuser', '192.0.2.10']) assert.ok(!line.includes(part), line);
     }

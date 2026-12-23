@@ -44,7 +44,7 @@ test('Overview: what needs him, a lane for each target, the table, projects, por
   assert.ok(/Token \d{4}-\d{2}-\d{2}/.test(text), 'a token that ends soon');
   assert.equal(nodesWhere(doc.body, (n) => (n.getAttribute('class') ?? '').split(' ')[0] === 'lane').length, 6);
   assert.ok(text.includes('127.0.0.1:3000'));
-  assert.ok(text.includes('Open to every local program'));
+  assert.ok(!text.includes('Open to every local program'));
   assert.ok(text.includes('192.0.2.20:7443'));
   assert.ok(text.includes('running elsewhere'));
   assert.equal(tableRows(doc).length, 6);
@@ -179,9 +179,7 @@ test('Targets: the list by project with the port forwards, one target with its r
   assert.ok(missing.includes('billing/nothing-here'));
   const gone = joined(draw(modelOf(manyProjects(), '#/targets/billing/fwd/nothing-here')));
   assert.ok(gone.includes('billing/nothing-here'));
-  // A forward that is not open has no warning; a rule list that cannot be shown shows only the rules that counted.
-  const closed = modelOf(manyProjects(), '#/targets/billing/fwd/grafana-ui', (ui, data) => { data.forwards.set('billing\u0000grafana-ui', { ...data.forwards.get('billing\u0000grafana-ui'), open: false }); });
-  assert.ok(!joined(draw(closed)).includes('Open to every'));
+  // A rule list that cannot be shown shows only the rules that counted.
   const noRules = joined(draw(modelOf(manyProjects(), '#/targets/billing/http/invoices-api')));
   assert.ok(!noRules.includes('select count(*)'));
   assert.ok(noRules.includes('built-in') || noRules.includes('Rules'));
@@ -575,8 +573,6 @@ test('lines that have not come yet: a project without its line, a target without
     const text = joined(draw(modelOf(lines, hash)));
     assert.ok(text.includes('billing'));
   }
-  const closed = modelOf(oneProject(), '#/overview', (ui, data) => { data.forwards.set('billing\u0000grafana-ui', { ...data.forwards.get('billing\u0000grafana-ui'), open: false }); });
-  assert.ok(!joined(draw(closed)).includes('Open to every local program'));
 });
 
 test('the button of the table says Pause, or Resume with the number of lines that wait', () => {

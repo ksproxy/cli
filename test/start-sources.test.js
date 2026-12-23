@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { liveKind } from './fixtures/kind-live.js';
 import { main } from '../src/cli.js';
 import { run as runProgram } from '../src/exec.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 import { KINDS } from '../src/kinds/index.js';
 import { PROJECT_KEY, sessionDir, withProject } from '../src/paths.js';
 import { start } from '../src/start.js';
@@ -20,7 +19,6 @@ import {
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
 
-const WARN = `WARN ${CAN_CHANGE}\n`;
 
 // start, start of several projects and doctor with the four sources of a secret: a variable, a command of the
 // inventory, the store and one hidden question. The terminal is a fake one, the keychain programs are the stand-ins,
@@ -470,7 +468,7 @@ test('--all-projects: the passphrase is asked once for every project, also when 
   const events = answering(proc, [PASS]);
   const run = runMany(w, proc, ['start', '--all-projects', '--all']);
   await waitFor(() => proc.stdout.text.includes('mcp-template claude --all-projects'), 20000, 'every project');
-  assert.ok(proc.stderr.text.startsWith(`${WARN}[default] nothing to open: left out\n`), proc.stderr.text);
+  assert.ok(proc.stderr.text.startsWith(`[default] nothing to open: left out\n`), proc.stderr.text);
   assert.match(proc.stderr.text, /^\[ops\] nothing could be opened\n(.*\n)*\[ops\] nothing to open: left out$/m);
   for (const p of ['shop', 'jira']) assert.ok(proc.stdout.text.includes(`[${p}] Leave this running`), p);
   assert.doesNotMatch(proc.stderr.text, /CLOSING/);

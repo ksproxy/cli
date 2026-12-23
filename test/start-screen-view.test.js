@@ -86,7 +86,7 @@ test('screenLines: header, table, divider, the last rows of the log, right-hand 
   // The log has the room that is left: the selected row is the newest, with > and reverse video.
   assert.deepEqual(lines.slice(5, 10), [' row 4 uptime', ' row 5 uptime', ' row 6 uptime', ' row 7 uptime', `${REVERSE}>row 8 uptime${RESET}`]);
   assert.equal(lines[10], `${'─'.repeat(80 - ' following'.length)} following`);
-  assert.equal(lines[11], BAR_LOG);
+  assert.equal(lines[11], BAR_LOG.replace(' select', '').replace('t hide table', 't table'), 'the short form at 80 places');
 });
 
 test('screenLines: the table has the focus, its bars and its selected row; the log shows no selected row', () => {
@@ -309,11 +309,19 @@ test('boxOver: a text with a wide sign is cut by places, not by signs; the frame
   for (const line of out.slice(1, 5)) assert.equal(placesIn(line), 20);
 });
 
-test('the keys bars: v view in all three, and the box has its own keys', () => {
-  assert.equal(BAR_TABLE, ' ↑↓ select  r reconnect  v view  tab switch  t hide table  q quit');
-  assert.equal(BAR_TABLE_SECRET, ' ↑↓ select  r reconnect  s secret  v view  tab switch  t hide table  q quit');
-  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  g id  f follow  tab switch  t hide table  q quit');
+test('the keys bars: v view and c connect in all three, and the box has its own keys', () => {
+  assert.equal(BAR_TABLE, ' ↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit');
+  assert.equal(BAR_TABLE_SECRET, ' ↑↓ select  r reconnect  s secret  v view  c connect  tab switch  t hide table  q quit');
+  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit');
   assert.equal(BAR_BOX, ' ↑↓ scroll  v hide  esc hide');
+});
+
+test('a window too narrow for a keys bar gets its short form, so that every key fits in 80 places', () => {
+  assert.equal(barOf(80, { color: false }), ' ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit');
+  assert.equal(barOf(80, { color: false, focus: 'table' }), BAR_TABLE);
+  assert.equal(barOf(80, { color: false, focus: 'table', secret: true }), ' ↑↓  r reconnect  s secret  v view  c connect  tab switch  t table  q quit');
+  assert.equal(barOf(placesIn(BAR_LOG), { color: false }), BAR_LOG);
+  assert.ok(barOf(80).endsWith(`${cyan('t')} table  ${red('q')} quit`));
 });
 
 const cyan = (key) => `${KEY}${key}${RESET}`;
@@ -328,9 +336,9 @@ function barOf(columns, { color = true, focus = 'log', secret = false, mode = nu
 test('screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text', () => {
   assert.equal(KEY, '\u001b[1;36m');
   assert.equal(QUIT_KEY, '\u001b[1;31m');
-  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('g')} id  ${cyan('f')} follow  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
-  assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('v')} view  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
-  assert.equal(barOf(100, { focus: 'table', secret: true }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('s')} secret  ${cyan('v')} view  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('g')} id  ${cyan('f')} follow  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('v')} view  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100, { focus: 'table', secret: true }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('s')} secret  ${cyan('v')} view  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
   assert.equal(barOf(100, { mode: { type: 'box' } }), ` ${cyan('↑↓')} scroll  ${cyan('v')} hide  ${cyan('esc')} hide`);
   assert.equal(barOf(100, { color: false }), BAR_LOG);
   assert.equal(barOf(100, { color: false, mode: { type: 'box' } }), BAR_BOX);
@@ -346,10 +354,10 @@ test('screenLines: a cut bar is the cut plain text, and a key that the cut touch
       assert.equal(line.split(KEY).length + line.split(QUIT_KEY).length - 2, line.split(RESET).length - 1, `${columns}`);
     }
   }
-  // ' ↑↓ select …' cut in the key, and right after it.
+  // The short form cut in its first key, and right after it.
   assert.equal(barOf(3), ' ↑…');
   assert.equal(barOf(4), ` ${cyan('↑↓')}…`);
-  const tab = BAR_LOG.indexOf('tab');
+  const tab = barOf(80, { color: false }).indexOf('tab');
   assert.ok(barOf(tab + 3).endsWith('  ta…'));
   assert.ok(barOf(tab + 4).endsWith(`  ${cyan('tab')}…`));
 });

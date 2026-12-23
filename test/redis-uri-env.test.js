@@ -12,7 +12,6 @@ import { InventoryError, validateInventory } from '../src/inventory.js';
 import { askControl } from '../src/control.js';
 import { callTool } from '../src/tools.js';
 import { main } from '../src/cli.js';
-import { readSecrets } from '../src/start.js';
 import postgres from '../src/kinds/postgres/index.js';
 import { checkKind } from './kind-contract.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';
@@ -140,7 +139,6 @@ test('the kind meets the contract with a uriEnv entry; secrets names uriEnv firs
   assert.deepEqual(record, {
     kind: 'redis', name: 'cache', description: '', allow: ['GET *'], host: null, port: null, tls: true, db: null, userEnv: null, passwordEnv: null, state: 'up', review: true, uriEnv: 'SHOP_CACHE_URI', tlsNamed: true,
   });
-  assert.equal(redisKind.tunnelChecksCertificate(one({ tls: true })), true);
 });
 
 // ---------- redisConnection ----------
@@ -184,10 +182,10 @@ test('redisConnection: each missing part, and the parts of the entry that win', 
   // A password without a user: the user is left out, not sent as an empty one.
   const noUser = made(one(), S(`redis://:${ENCODED}@${HOST}`));
   assert.deepEqual([noUser.target.userEnv, noUser.target.passwordEnv, noUser.values], [null, 'SHOP_CACHE_URI', { SHOP_CACHE_URI: PASSWORD }]);
-  // No login at all: a server without one, with a note.
+  // No login at all: a server without one, with no note.
   for (const uri of [`redis://${HOST}`, `redis://:@${HOST}`, `redis://@${HOST}`]) {
     const none = made(one(), S(uri));
-    assert.deepEqual([none.target.userEnv, none.target.passwordEnv, none.values, none.notes], [null, null, {}, ['SHOP_CACHE_URI holds no login']], uri);
+    assert.deepEqual([none.target.userEnv, none.target.passwordEnv, none.values, none.notes], [null, null, {}, []], uri);
   }
   // passwordEnv alone, for a string with a user and no password.
   const user = made(one({ passwordEnv: 'P' }), S(`redis://${USER}@${HOST}`, { P: 'pw-entry' }));
@@ -262,7 +260,7 @@ test('TLS: rediss:// or an asking option needs "tls": true; an entry that names 
 test('redisConnection: options that are not used give a note that names the known ones and counts the rest', () => {
   const got = made(one(), S(`${URI}?connect_timeout=5&x-5b2e=1&protocol_version=3`));
   assert.deepEqual(got.notes, ['SHOP_CACHE_URI: not used: connect_timeout and 2 more']);
-  assert.deepEqual(made(one(), S(`redis://${HOST}?x=1`)).notes, ['SHOP_CACHE_URI: not used: 1 option', 'SHOP_CACHE_URI holds no login']);
+  assert.deepEqual(made(one(), S(`redis://${HOST}?x=1`)).notes, ['SHOP_CACHE_URI: not used: 1 option']);
 });
 
 test('hiddenForms: the password of the string as written, decoded and escaped, the user, the whole string; never throws', () => {
@@ -283,30 +281,6 @@ test('hiddenForms: the password of the string as written, decoded and escaped, t
   assert.deepEqual(redisKind.hiddenForms(one(), {}), []);
 });
 
-test('the short check: the user of a string (default) gives no warning, a short password does; the user stays hidden', async () => {
-  const LONG = 'pw-long-enough-5b2e';
-  const lookup = (secrets) => async (name) => ({ value: secrets[name] });
-  const shortOf = async (kind, target, secrets) => (await readSecrets(kind, target, lookup(secrets))).shortForms;
-  assert.deepEqual(await shortOf(redisKind, one(), S(`redis://default:${LONG}@${HOST}`)), []);
-  assert.ok(redisKind.hiddenForms(one(), S(`redis://default:${LONG}@${HOST}`)).includes('default'), 'the user is hidden all the same');
-  assert.deepEqual(redisKind.userForms(one(), S(`redis://default:${LONG}@${HOST}`)), ['default']);
-  assert.deepEqual(await shortOf(redisKind, one(), S(`redis://default:q7z@${HOST}`)), ['SHOP_CACHE_URI']);
-  // A password equal to the user is a password: still warned of.
-  assert.deepEqual(redisKind.userForms(one(), S(`redis://default:default@${HOST}`)), []);
-  assert.deepEqual(await shortOf(redisKind, one(), S(`redis://default:default@${HOST}`)), ['SHOP_CACHE_URI']);
-  // An escaped user: both forms are user forms.
-  assert.deepEqual(redisKind.userForms(one(), S(`redis://a%22b:${LONG}@${HOST}`)), ['a"b', 'a\\"b']);
-  // No user of the string: with userEnv, without a user, a target of today, a string that cannot be read.
-  assert.deepEqual(redisKind.userForms(one({ userEnv: 'U', passwordEnv: 'P' }), S(URI, { U: 'u', P: 'p' })), []);
-  assert.deepEqual(redisKind.userForms(one(), S(`redis://:${LONG}@${HOST}`)), []);
-  assert.deepEqual(redisKind.userForms(redisKind.validate({ name: 'c', host: 'h' }, 'redis "c"', {}), {}), []);
-  assert.deepEqual(redisKind.userForms(one(), S('redis://u:pw%zz@h')), []);
-  // postgres shows its user and does not hide it: a short user and a long password give no warning.
-  const pg = validateInventory({ postgres: [{ name: 'shop', uriEnv: 'SHOP_DB_URI', allow: ['select ...'] }] }).postgres[0];
-  assert.deepEqual(await shortOf(postgres, pg, { SHOP_DB_URI: `postgres://ab:${LONG}@${HOST}/shop` }), []);
-  assert.deepEqual(await shortOf(postgres, pg, { SHOP_DB_URI: `postgres://ab:q7z@${HOST}/shop` }), ['SHOP_DB_URI']);
-});
-
 // ---------- open, perform and doctor ----------
 
 const ctxOf = (secrets, extra = {}) => ({
@@ -322,7 +296,7 @@ test('open: a refused string fails before anything; a good one opens with its no
     assert.deepEqual(await redisKind.open(one(), { secrets: S(uri) }), { ok: false, error: `SHOP_CACHE_URI${text}` }, why);
   }
   assert.deepEqual(await redisKind.open(one(), { secrets: S(URI) }), { ok: true, extras: {} });
-  assert.deepEqual(await redisKind.open(one(), { secrets: S(`redis://${HOST}?schema=x`) }), { ok: true, extras: {}, notes: ['SHOP_CACHE_URI: not used: schema', 'SHOP_CACHE_URI holds no login'] });
+  assert.deepEqual(await redisKind.open(one(), { secrets: S(`redis://${HOST}?schema=x`) }), { ok: true, extras: {}, notes: ['SHOP_CACHE_URI: not used: schema'] });
   assert.equal(plain.commands.length, sent);
 });
 

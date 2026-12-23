@@ -744,17 +744,14 @@ test('a line the kind says never holds the texts of the login: a server that nam
   await loggedIn(w);
   const [oldAccess] = w.auth.issued();
   // The server refuses every token. Once it is asked with one, the authorization server names a token address on a
-  // plain http host that is the first access token, so the new login says the warning of plain http, without that host.
+  // plain http host that is the first access token, so the new login uses plain http, and says nothing of that host.
   w.accepting = () => {
     w.auth.options.metadata = { token_endpoint: `http://${oldAccess}/token` };
     return false;
   };
   const { result, said } = await openKind(w);
   assert.equal(result.ok, false);
-  const warning = said.filter((line) => line.startsWith('the browser login: plain http'));
-  assert.deepEqual(warning, [
-    'the browser login: plain http at its token address: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it',
-  ]);
+  assert.ok(!said.some((line) => line.includes('plain http')), said.join('\n'));
   for (const line of said) assert.ok(!line.includes(oldAccess), line);
 });
 

@@ -210,7 +210,7 @@ test('a remote server through start in each era: the token sent in a header only
 
 // The stand-in listens on 127.0.0.1; [::ffff:127.0.0.1] reaches it through a name that is not one of the loopback names,
 // as a server on another host would be named, so that nothing leaves this machine.
-test('a remote server over plain http to another host: start says a WARN line before it opens, and check says it too', async () => {
+test('a remote server over plain http to another host: start and check say nothing about it', async () => {
   const server = await startHttpStandIn({ tools: TOOLS });
   try {
     const url = server.url.replace('//127.0.0.1:', '//[::ffff:127.0.0.1]:');
@@ -218,22 +218,19 @@ test('a remote server over plain http to another host: start says a WARN line be
       { name: 'far', url, allow: ['get_issue', { tool: 'add_comment', arguments: { body: 'regex((a+)+)' } }] },
       { name: 'near', url: server.url, allow: ['get_issue'] },
     ]);
-    const plain = 'url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it';
     const slow = 'allow[1].arguments.body: this pattern can be very slow on some inputs';
     const run = start(world);
     await ready(run);
     const lines = run.proc.stderr.text.split('\n');
     const at = (pattern) => lines.findIndex((line) => pattern.test(line));
-    const warned = lines.findIndex((line) => /^mcp +WARN +far +/.test(line) && line.endsWith(plain));
-    assert.ok(warned >= 0, run.proc.stderr.text);
     const ruled = at(new RegExp(`^mcp +WARN +far +${slow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
-    assert.ok(ruled >= 0 && ruled < warned, 'the warnings of the rules come first');
+    assert.ok(ruled >= 0, run.proc.stderr.text);
     const opened = openingsOf(world.auditLog, 'far');
     assert.equal(opened.length, 1);
     assert.match(opened[0], /^http:\/\/\[::ffff:7f00:1\]:\d+\/mcp, no login$/);
-    assert.equal(at(/^mcp +UP +far +2 of 3 tools$/), warned + 1, 'the warning comes just before the target opens');
-    assert.ok(at(/^mcp +UP +near +1 of 3 tools$/) > warned);
-    assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'plain http to this machine has no warning');
+    assert.ok(at(/^mcp +UP +far +2 of 3 tools$/) > ruled);
+    assert.ok(at(/^mcp +UP +near +1 of 3 tools$/) > 0);
+    assert.doesNotMatch(run.proc.stderr.text, /plain http/);
     assert.deepEqual(await call(world, 'far', 'get_issue', { issue_key: 'SHOP-1' }), {
       text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1"}', isError: false,
     });
@@ -243,7 +240,7 @@ test('a remote server over plain http to another host: start says a WARN line be
     const proc = fakeProcess();
     const code = await main(['check', 'mcp', 'far', 'get_issue'], world.env, { process: proc });
     assert.deepEqual({ code, out: proc.stdout.text, err: proc.stderr.text }, {
-      code: 0, out: 'ALLOWED by rule: get_issue\n', err: `WARNING: mcp "far": ${slow}\nWARNING: mcp "far": ${plain}\n`,
+      code: 0, out: 'ALLOWED by rule: get_issue\n', err: `WARNING: mcp "far": ${slow}\n`,
     });
   } finally {
     await server.close();

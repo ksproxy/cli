@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 import { fakeProcess, listenerTotal } from './start-helpers.js';
 import { tempDir } from './temp.js';
 
@@ -70,10 +69,10 @@ test('--portforward lists are joined, trimmed and checked against the section: a
   const { env } = world(INVENTORY);
   let r = await run(['start', '--portforward', 'admin-ui, nope', '--portforward=other'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.err, `WARN ${CAN_CHANGE}\nunknown portforward target "nope"; known portforward targets: admin-ui\n`);
+  assert.equal(r.err, `unknown portforward target "nope"; known portforward targets: admin-ui\n`);
   r = await run(['start', '--portforward=admin-ui', '--portforward', ' billing-pg '], env);
   assert.equal(r.code, 1);
-  assert.equal(r.err, `WARN ${CAN_CHANGE}\nportforward "billing-pg" has no localPort, so it opens with the target that uses it\n`);
+  assert.equal(r.err, `portforward "billing-pg" has no localPort, so it opens with the target that uses it\n`);
   assert.equal(listenerTotal(r.proc), 0);
   assert.equal(fs.existsSync(path.join(env.KSPROXY_STATE_DIR, 'session')), false, 'no session was made');
 });

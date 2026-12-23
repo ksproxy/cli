@@ -93,12 +93,12 @@ Each target has exactly one of `command` and `url`.
 | `timeoutSeconds` | 1 to 600, default 60. The time limit of one call. A tool argument named `timeout_seconds` goes to the server unchanged. |
 | `review` | Not available for `mcp`: it is an inventory error. |
 
-- **`start` warns** when a plain `env` value looks like a secret (a name with `TOKEN`, `PASSWORD`, `KEY` or `SECRET`, or such a value): use a source object. The warning writes it as `{"fromEnv": NAME}`, the old form.
+- **A plain `env` value** is not hidden: for a secret use a source object.
 - **Short secret header values.** A value shorter than 8 characters is matched as a whole piece of an address (a host label in any letter case, the port, a query name or value, a path part) or as a whole scope word, client id or token, not inside a longer word, and fails the login. A shorter value that holds `.`, `/`, `=`, `&`, `?` or `:` is matched anywhere. Such an address ends the login with `an address of the login holds the value of a secret header`.
-- **`headers` and `credentials.headers`** follow the rules, the weak-match warning and the refused names of the [http kind](http.md#the-fields), and also refuse `Mcp-*`, `Last-Event-ID` and `Accept`. They go only to the address of the server itself, also with the first request that looks for its login, and never to an address of the login (metadata, issuer, token, registration, revocation), to the browser or to a redirect. ksproxy's own headers and the `Authorization` of the login win. A header such as `X-Gitlab-Mcp-Server-Read-Only: true` is a help, not the lock: the lock is the `allow` list.
+- **`headers` and `credentials.headers`** follow the rules and the refused names of the [http kind](http.md#the-fields), and also refuse `Mcp-*`, `Last-Event-ID` and `Accept`. They go only to the address of the server itself, also with the first request that looks for its login, and never to an address of the login (metadata, issuer, token, registration, revocation), to the browser or to a redirect. ksproxy's own headers and the `Authorization` of the login win. A header such as `X-Gitlab-Mcp-Server-Read-Only: true` is a help, not the lock: the lock is the `allow` list.
 
 <details>
-<summary>More on secret headers, and the warnings about secrets</summary>
+<summary>More on secret headers</summary>
 
 - **A browser login** drops a scope word of its servers that holds a secret header value, and uses no address, client id or token that holds one. Such an address ends the login with `an address of the login holds the value of a secret header`.
 - **Matching.** Values of 8 or more characters are hidden everywhere. A shorter value is matched as a whole piece of an address (a host label in any letter case, the port, a query name or value, a path part) or as a whole scope word, client id or token, not inside a longer word, and fails the login. A shorter value that holds `.`, `/`, `=`, `&`, `?` or `:` is matched anywhere.
@@ -131,9 +131,6 @@ Old fields: `tokenEnv`, `userEnv`, `secretHeaders` and `env.NAME.fromEnv` still 
 - **Extra CAs** are not passed on: give a local server the CA through its own setting in `env`.
 
 ### `command` and `url` are not secret fields
-
-> [!WARNING]
-> `start` and `check` warn when a part of the path of `url`, a query name or a query value looks like a secret, and when a word of `command` does: an option such as `--token`, a setting such as `-e GH_TOKEN=...` (write `-e GH_TOKEN` and set it in `env` instead), a header such as `Authorization: Bearer ...`, or a URL with a password.
 
 - **Shown:** `session.json` and the `OPENING` entry of the log show the command. For a remote server they show the origin and the path of the URL only, never its query; a part of the path that looks like a secret shows as `[hidden]`. The terminal shows neither: its `OPENING` row has the description.
 - **Put keys elsewhere:** a source object in `env` for a local server; `credentials` for a remote one. `session.json` and the log hold the names of the headers only.
@@ -238,11 +235,11 @@ mcp   UP       jira  Jira of jira.example.com  3 of 41 tools
 <summary>Waiting time and warnings</summary>
 
 - **Waiting.** Up to 120 seconds for a local server, 30 for a remote one. Ctrl-C ends the wait. A server whose tool list takes more than 16 MiB over all its pages is skipped.
-- **Warnings.** A rule (also a block rule) names a tool the server does not list; a tool is not exported; a plain `env` value looks like a secret; a secret is shorter than 8 characters (or, for a local server, a part of it is once its end spaces are cut): hiding it can give it away.
+- **Warnings.** A rule (also a block rule) names a tool the server does not list; a tool is not exported.
 
 </details>
 
-- **A short secret** (under 8 characters, or for a local server a part of it once its end spaces are cut) gives a `WARN` at `start`: hiding it can give it away.
+- **A short secret** (under 8 characters, or for a local server a part of it once its end spaces are cut) is hidden like any other. Hiding it can give it away.
 - **A server that stops** makes its target `down`. It is not restarted.
 - **A remote server that cannot be reached** is explained from a fixed list chosen by the error's code only, never its message, which could hold a secret.
 - **A token refused while `start` runs** (`401` to a call or a ping after the target opened): ksproxy gets no new token and sends nothing more to that server for the target, not even the end of its session at the stop. The full texts are in the fold below.
@@ -366,7 +363,7 @@ mcp   UP       cloudflare  1 of 12 tools
 
 **When the login fails.** A remembered login whose renewal could not be done is skipped with `the login could not be renewed: REASON` and kept. Any other failure skips the target with `the browser login failed: REASON`, for example `the authorization server does not offer S256` or `no answer from the browser within 5 minutes`. A server that needs a client secret refuses the registration (`the registration was refused (HTTP N)`) or the code (`the token address refused the code (HTTP N)`).
 
-**Plain http.** The warning reads `the browser login: plain http at its ADDRESSES: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it`. ADDRESSES names the addresses that use plain http, such as `issuer and token address`; the host is not named, as `ksproxy start` shows no connection.
+**Plain http.** A login address may be plain http. Its tokens then travel without TLS, and anyone on the way to the login server can read them: use https when the server has it.
 
 </details>
 

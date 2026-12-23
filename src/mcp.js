@@ -45,10 +45,10 @@ export function inventoryForTools(env) {
 export const mayHaveMcp = (inventory) => inventory === null || (inventory.mcp ?? []).length > 0;
 
 // The tool list of tools/list: the fixed tools for the inventory, then the tools of the live session, see directTools,
-// when the inventory may have them.
-export function listedTools(env) {
+// when the inventory may have them. only: the targets that the caller may see, as callTool takes it.
+export function listedTools(env, only = undefined) {
   const inventory = inventoryForTools(env);
-  return toolDefinitions(inventory, mayHaveMcp(inventory) ? directTools(env) : []);
+  return toolDefinitions(inventory, mayHaveMcp(inventory) ? directTools(env, only) : [], only);
 }
 
 // How often, once its client is initialized, serve checks whether the tool list changed.
@@ -124,10 +124,11 @@ function validId(id) {
 
 // What answers initialize, tools/list and tools/call in handleMessage: the instructions, the tool list, and one call as
 // { text, isError }. This one serves the project of env only. serveAll of src/mcp-all.js makes one for every project.
-export const oneProject = (env) => ({
+// only, a function (kind, name) => boolean, keeps the list and the calls to the targets that it gives.
+export const oneProject = (env, { only } = {}) => ({
   instructions: () => instructionsFor(env),
-  tools: () => listedTools(env),
-  call: (name, args, options) => callTool(name, args, env, options),
+  tools: () => listedTools(env, only),
+  call: (name, args, options) => callTool(name, args, env, { ...options, only }),
 });
 
 // origin is { from, client } for a message that came over the network, and is passed on to callTool for its audit

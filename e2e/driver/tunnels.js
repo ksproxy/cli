@@ -8,8 +8,7 @@
 // tunnelled target, the server logs show the connections coming from app1's address, and start holds one shared
 // connection and one loopback port per target with a client program. esTunnelScenario does the same for the
 // elasticsearch target of group b. tunnelProjectScenario runs once that session
-// has stopped, with a project of its own: the OPENING lines name the route, the WARN line is there only for the targets
-// that do not check a certificate, and the routes that cannot work are SKIPPED with their reason.
+// has stopped, with a project of its own: the OPENING lines name the route, and the routes that cannot work are SKIPPED with their reason.
 //
 // The expected SKIPPED reasons, from the code (src/start.js openTunnel, src/kinds/engines/tunnel.js openStream):
 // a reason "the route failed: ..." needs a stream ssh that exited with a code that is not 0. Without jumps, web1's
@@ -42,18 +41,17 @@ const GRAFANA_LOG = '/httplog/requests.log';
 const MQ_LOG = '/mqlog';
 const ES_LOG = '/eslog/requests.log';
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
-export const NO_CERTIFICATE = 'the servers on the route can read and change the traffic: this target does not check the certificate of the service';
-// Each tunnelled target of the session: kind, label, name, whether it checks the certificate, whether it has a loopback
+// Each tunnelled target of the session: kind, label, name, whether it has a loopback
 // port (the kinds with a client program).
 const TUNNELLED = [
-  ['postgres', 'pg', 'pg-tunnel', true, true],
-  ['postgres', 'pg', 'pg-tunnel-uri', true, true],
-  ['mysql', 'my', 'my-tunnel', false, true],
-  ['mongodb', 'mgo', 'mgo-tunnel', false, true],
-  ['redis', 'rds', 'rds-tunnel', true, false],
-  ['http', 'http', 'gf-tunnel', true, false],
-  ['http', 'http', 'gf-plain', false, false],
-  ['rabbitmq', 'mq', 'mq-tunnel', true, false],
+  ['postgres', 'pg', 'pg-tunnel', true],
+  ['postgres', 'pg', 'pg-tunnel-uri', true],
+  ['mysql', 'my', 'my-tunnel', true],
+  ['mongodb', 'mgo', 'mgo-tunnel', true],
+  ['redis', 'rds', 'rds-tunnel', false],
+  ['http', 'http', 'gf-tunnel', false],
+  ['http', 'http', 'gf-plain', false],
+  ['rabbitmq', 'mq', 'mq-tunnel', false],
 ];
 // The targets through the keys limited on web1 (docs/TUNNELS.md, "Keys limited on the servers"): label, name, and
 // what the OPENING line says of the route.
@@ -563,7 +561,6 @@ export async function esTunnelScenario(context) {
   checks.check('es-tunnel: the OPENING entry of the log names the route (through web1, then 1 jump), the terminal shows OPENING without it, then UP',
     openingMatches('es-tunnel', '.*, through web1, then 1 jump') && lineRe('es', 'es-tunnel', 'OPENING').test(text)
     && !/, through web1/.test(text) && lineRe('es', 'es-tunnel', 'UP').test(text), text);
-  checks.check('es-tunnel: no WARN, as it checks the certificate of the service', !lineRe('es', 'es-tunnel', 'WARN', escaped(NO_CERTIFICATE)).test(text), text);
 
   const health = await call('elasticsearch_request', { target: 'es-tunnel', method: 'GET', path: '/_cluster/health' });
   checks.check('es-tunnel: GET /_cluster/health over https checked against the name es', !health.isError && health.text.startsWith('exit code: 0\n--- stdout ---\nHTTP 200')
@@ -608,18 +605,17 @@ export async function tunnelProjectScenario({ checks, env }) {
   checks.begin('tunnels: start, the project tunnels');
   const started = await startPlain(env, ['--project', PROJECT]);
   const text = started.output();
-  for (const [, label, name, checksCertificate] of TUNNELLED) {
+  for (const [, label, name] of TUNNELLED) {
     checks.check(`${name}: the OPENING entry of the log names the route (through web1, then 1 jump), the terminal shows OPENING, then UP`,
       openingMatches(name, '.*, through web1, then 1 jump', PROJECT) && lineRe(label, name, 'OPENING').test(text)
       && lineRe(label, name, 'UP').test(text), text);
-    const warned = lineRe(label, name, 'WARN', escaped(NO_CERTIFICATE)).test(text);
-    checks.check(`${name}: ${checksCertificate ? 'no WARN, as it checks the certificate of the service' : 'one WARN: the servers on the route can read the traffic'}`, warned === !checksCertificate, text);
   }
+  checks.check('no line about a certificate that a client does not check', !text.includes('does not check the certificate'), text);
   checks.check('the terminal names no route', !/, through web1/.test(text), text);
   checks.check('pg-nofwd: the OPENING entry of the log names the route without jumps (through web1)', openingMatches('pg-nofwd', '.*, through web1', PROJECT), text);
   for (const [label, name, route] of LIMITED) {
-    checks.check(`${name}: the OPENING entry of the log names the route (${route}), then UP, and no WARN`, openingMatches(name, `.*, ${escaped(route)}`, PROJECT)
-      && lineRe(label, name, 'UP').test(text) && !lineRe(label, name, 'WARN', escaped(NO_CERTIFICATE)).test(text), text);
+    checks.check(`${name}: the OPENING entry of the log names the route (${route}), then UP`, openingMatches(name, `.*, ${escaped(route)}`, PROJECT)
+      && lineRe(label, name, 'UP').test(text), text);
   }
   checks.check('gf-fwd80: the OPENING entry of the log names the route without jumps (through web1-fwd)', openingMatches('gf-fwd80', '.*, through web1-fwd', PROJECT), text);
   checks.check('mq-forced: the OPENING entry of the log names the route (through web1-jmp, then 1 jump)', openingMatches('mq-forced', '.*, through web1-jmp, then 1 jump', PROJECT), text);

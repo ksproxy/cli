@@ -185,7 +185,11 @@ The main commands: `init`, `start` (add `--view` for a page in your browser, or 
 ## Projects, network and model review
 
 - **Projects:** a set of targets for one agent, in `~/.config/ksproxy/projects/NAME.json`. `ksproxy init --project shop`, then `ksproxy start --project shop --all`. One entry for every project: `claude mcp add -s user ksproxy -- ksproxy mcp --all-projects` ([docs/PROJECTS.md](docs/PROJECTS.md#one-mcp-entry-for-every-project)). **Not a wall between your own agents:** any process of your user can reach every project.
-- **Network:** `ksproxy start --project shop --all --listen 192.168.1.20:7443` serves projects to agents on your local network, on loopback or private addresses only. One token for every project, shown once and valid one year: keep it as you keep a password. Plain HTTP is the default; on a shared network add `--tls-cert FILE --tls-key FILE` ([docs/NETWORK-ACCESS.md](docs/NETWORK-ACCESS.md)).
+- **Network:** `ksproxy start` opens the targets. In a second terminal, `ksproxy expose --all --listen 192.0.2.20:7443` serves the targets of the default project to agents on your local network, on loopback or private addresses only.
+  - **The flags of `start`:** `--all-projects --all`, `--project shop --all`, or `--ssh web1 --pg db1`.
+  - **Name less:** `ksproxy expose default/local,staging --listen 192.0.2.20:7443` serves only those.
+  - **One token** for everything that is served, shown once and valid one year: keep it as you keep a password.
+  - **Plain HTTP is the default.** On a shared network add `--tls-cert FILE --tls-key FILE` ([docs/NETWORK-ACCESS.md](docs/NETWORK-ACCESS.md)).
 - **Model review (optional):** when no rule matches, a model you choose (any OpenAI-compatible API) can approve a call that fits a policy you wrote. Off by default, set per target. Rules and fixed refusals come first, and only an approval with a certainty you accept (`sure` by default) runs. The model judges words, not effects, and the agent writes the words: keep write commands on the allow list. The call, the policy and the target name go to the provider; output and credentials do not ([docs/MODEL-REVIEW.md](docs/MODEL-REVIEW.md)).
 
 ## Inventory permissions
@@ -194,7 +198,7 @@ The inventory decides what ksproxy runs, so ksproxy checks who can change it bef
 
 - **The rule:** the file and every folder above it belong to you or to root, and others do not write them (a group may, only if it is your own private group; a root folder with the sticky bit, such as `/tmp`, may stand above). The extra CA files and known hosts files that the inventory names are held to the same rule.
 - **A bad file** refuses the command, and the message names the file and the fix.
-- **When you can change the file yourself,** as in `~/.config/ksproxy`, `start` and `doctor` say one `WARN` line: an agent that runs as you could change the rules before your next start.
+- **When you can change the file yourself,** as in `~/.config/ksproxy`, an agent that runs as you could change the rules before your next start.
 - **To need sudo for a change,** keep the inventory in a folder that root owns and set `KSPROXY_CONFIG_DIR`. The commands for Linux and macOS: [SECURITY.md](SECURITY.md#inventory-permissions).
 
 > [!WARNING]

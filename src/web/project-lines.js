@@ -115,7 +115,6 @@ export function forwardLines(w) {
       description: f.description,
       port: f.localPort,
       state: shown.state,
-      open: shown.state === 'up' && w.tally.open.has(key),
     });
   });
 }

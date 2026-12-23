@@ -11,7 +11,8 @@ import {
 } from '../src/web/page/agent-text.js';
 import { allWords, WORDS } from '../src/web/page/words.js';
 import { claudeCommand, mcpConfig } from '../src/agent-md.js';
-import { nameOf, projectUrl as startProjectUrl } from '../src/start-many.js';
+import { projectUrl as startProjectUrl } from '../src/listener-lines.js';
+import { nameOf } from '../src/start-many.js';
 import { manyProjects, noProject } from './page-world.js';
 
 const log = (n, ms = n * 1000, project = 'shop') => ({

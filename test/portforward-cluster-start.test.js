@@ -93,7 +93,7 @@ test('a redis target through a cluster: the trial and the calls go over pod stre
     // quick open has no OPENING row, and the table never shows the address or the route.
     assert.match(openingsOf(w.auditLog, 'cache').join('\n'), /^.*cache\.billing\.svc:6379.*, through portforward cache-k8s$/);
     assert.doesNotMatch(err, /rds +OPENING|through|billing\.svc|6379/);
-    assert.match(err, rowRe('rds', 'WARN', 'cache', 'the servers on the route can read and change the traffic.*'));
+    assert.doesNotMatch(err, /the servers on the route can read/);
     assert.match(err, rowRe('rds', 'UP', 'cache', '2 rules'));
     assert.doesNotMatch(err, /move the service/);
     assert.deepEqual(w.service.commands, [['AUTH', PASSWORD], ['PING']]);
@@ -147,7 +147,7 @@ test('a way through a cluster that opens slowly: the OPENING row of its target s
   assert.deepEqual(leftovers(w), []);
 });
 
-test('a cluster whose rules write: the warning of a moved service, for a target and a port of the owner, only while the cluster is picked; a login that fails skips the target', async () => {
+test('a cluster whose rules write: nothing about a moved service, for a target or a port of the owner; a login that fails skips the target', async () => {
   const w = await world({ allow: ['get pods', 'delete pod *'] });
   const [port] = await freePorts(1);
   const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
@@ -156,18 +156,11 @@ test('a cluster whose rules write: the warning of a moved service, for a target 
     name: 'cache-ui', to: 'cache.billing.svc:6379', target: 'k8s-dev', localPort: port,
   });
   fs.writeFileSync(file, JSON.stringify(raw));
-  const moved = (forward) => `the rules of k8s-dev let an agent move the service of portforward ${forward} to a pod of its own, which then gets the password`;
   const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'], portforward: ['cache-ui'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('rds', 'WARN', 'cache', moved('cache-k8s')));
-  assert.match(run.proc.stderr.text, rowRe('fwd', 'WARN', 'cache-ui', moved('cache-ui')));
+  assert.match(run.proc.stderr.text, rowRe('rds', 'UP', 'cache', '.*'));
+  assert.doesNotMatch(run.proc.stderr.text, /let an agent move/);
   assert.equal(await stopWith(run), 0);
-  // Not picked, the cluster is open for the port forwards only: no agent reaches it, so there is no such warning.
-  const alone = launch(w, { redis: ['cache'], portforward: ['cache-ui'] });
-  await ready(alone);
-  assert.match(alone.proc.stderr.text, rowRe('rds', 'UP', 'cache', '.*'));
-  assert.doesNotMatch(alone.proc.stderr.text, /let an agent move/);
-  assert.equal(await stopWith(alone), 0);
 
   const login = await world({ objects: { [`${NS}/services/cache`]: [401, { kind: 'Status' }] } });
   const denied = launch(login, { kube: ['k8s-dev'], redis: ['cache'] });
@@ -177,33 +170,6 @@ test('a cluster whose rules write: the warning of a moved service, for a target 
   assert.deepEqual(leftovers(login), []);
 });
 
-test('a picked target on the same kubeconfig as a cluster that reads only: the warning of a moved service names it', async () => {
-  const w = await world();
-  const [port, proxyPort] = await freePorts(2);
-  const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
-  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const [dev] = raw.kubernetes;
-  raw.kubernetes.push({
-    ...dev, name: 'k8s-admin', proxyPort, allow: ['get pods', 'delete pod *'],
-  });
-  raw.portforwards.kubernetes.push({
-    name: 'cache-ui', to: 'cache.billing.svc:6379', target: 'k8s-dev', localPort: port,
-  });
-  fs.writeFileSync(file, JSON.stringify(raw));
-  const moved = (forward) => `the rules of k8s-admin let an agent move the service of portforward ${forward} to a pod of its own, which then gets the password`;
-  // k8s-dev is open for the port forwards only, and an agent reaches its cluster through k8s-admin.
-  const run = launch(w, { kube: ['k8s-admin'], redis: ['cache'], portforward: ['cache-ui'] });
-  await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('rds', 'WARN', 'cache', moved('cache-k8s')));
-  assert.match(run.proc.stderr.text, rowRe('fwd', 'WARN', 'cache-ui', moved('cache-ui')));
-  assert.equal(await stopWith(run), 0);
-  // k8s-dev reads only, and k8s-admin is not picked: no warning.
-  const reads = launch(w, { kube: ['k8s-dev'], redis: ['cache'], portforward: ['cache-ui'] });
-  await ready(reads);
-  assert.match(reads.proc.stderr.text, rowRe('rds', 'UP', 'cache', '.*'));
-  assert.doesNotMatch(reads.proc.stderr.text, /let an agent move/);
-  assert.equal(await stopWith(reads), 0);
-});
 
 test('the proxy of the forwards goes: the target is down; a reconnect of the cluster opens it again, and the target comes back', async () => {
   const w = await world();
@@ -290,19 +256,6 @@ test('a cluster that does not open skips its targets; a reconnect of a cluster t
   }
 });
 
-test('ksproxy check warns at a target through a cluster on which an agent may move its service, not at one that checks the certificate', async () => {
-  const w = await world({ allow: ['get pods', 'label pods *'] });
-  const proc = fakeProcess();
-  await main(['check', 'redis', 'cache', 'GET', 'k1'], w.env, { process: proc });
-  assert.match(proc.stderr.text, /^WARNING: redis "cache": the rules of k8s-dev let an agent move the service of portforward cache-k8s to a pod of its own, which then gets the password$/m);
-  const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
-  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  raw.redis[0].tls = true;
-  fs.writeFileSync(file, JSON.stringify(raw));
-  const checked = fakeProcess();
-  await main(['check', 'redis', 'cache', 'GET', 'k1'], w.env, { process: checked });
-  assert.doesNotMatch(checked.stderr.text, /move the service/);
-});
 
 // Two ports of the owner through one cluster, each in a namespace of its own: the login may not read the second one.
 async function portsWorld() {

@@ -1,9 +1,9 @@
-import { isObject, LOCAL_HOSTS } from '../../checks.js';
+import { isObject } from '../../checks.js';
 import { reachReason } from '../engines/http.js';
 
 // Every request of the browser login of a remote MCP server: the metadata, the registration, the token address and
 // the revocation. None follows a redirect, each has a time limit and a size limit, and none throws. TLS is the owner's
-// choice: an address of the login may be http or https, and plainLoginHosts names the hosts that the login warns of.
+// choice: an address of the login may be http or https.
 
 export const LOGIN_REQUEST_MS = 30000;
 export const MAX_LOGIN_ANSWER_BYTES = 1048576;
@@ -90,19 +90,6 @@ export function loginUrlProblem(text) {
   if (url === null || (url.protocol !== 'https:' && url.protocol !== 'http:')) return NOT_HTTP;
   if (url.username !== '' || url.password !== '' || url.href.includes('#')) return NOT_HTTP;
   return null;
-}
-
-// The host names of the addresses that are plain http to a host that is not this machine, each once and in order. A
-// null (an address the server does not have), and anything that is not a URL, is passed over.
-export function plainLoginHosts(addresses, localHosts = LOCAL_HOSTS) {
-  const hosts = [];
-  for (const address of addresses) {
-    const url = parsed(address);
-    if (url === null) continue;
-    const { protocol, hostname } = url;
-    if (protocol === 'http:' && !localHosts.includes(hostname) && !hosts.includes(hostname)) hosts.push(hostname);
-  }
-  return hosts;
 }
 
 // The text of a body, or null when it is larger than MAX_LOGIN_ANSWER_BYTES (the rest is not read). A failed read

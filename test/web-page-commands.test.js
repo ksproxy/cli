@@ -93,7 +93,7 @@ test('the groups: the order of the screen and what each holds', () => {
   assert.deepEqual(by('Run').filter((n) => !n.startsWith('start ')), ['start', 'doctor', 'validate', 'portforward', 'status', 'list', 'reconnect', 'check']);
   assert.deepEqual(by('Log'), ['log', 'log --log-format']);
   assert.deepEqual(by('Agents'), ['mcp', 'mcp-template']);
-  assert.deepEqual(by('Network'), ['token', 'token revoke', 'start --listen']);
+  assert.deepEqual(by('Network'), ['token', 'token revoke', 'expose']);
   assert.deepEqual(by('Secrets'), ['secrets', 'secrets set', 'secrets set --from-file', 'secrets forget']);
   assert.deepEqual(by('Global options'), ['--help', '--version', '--project']);
   assert.ok(COMMANDS.every((one) => GROUPS.includes(one.group)));
@@ -170,7 +170,7 @@ test('the filter: plain text, any case, in the name, the syntax, the flags and t
   assert.deepEqual(ids('token revoke'), ['token-revoke']);
   assert.deepEqual(ids('TOKEN REVOKE'), ['token-revoke']);
   // The flags of an option and of a kind, the text of a sentence, an example and a field.
-  assert.ok(ids('--tls-key').includes('start-listen'));
+  assert.ok(ids('--tls-key').includes('expose'));
   assert.ok(ids('--denied').includes('log'));
   assert.ok(ids('rabbitmq').includes('start') && ids('rabbitmq').includes('check'));
   assert.ok(ids('hidden').includes('secrets-set'));

@@ -539,7 +539,7 @@ test('kubernetes with fileRoots: a reconnect keeps the record, and --from-file g
   assert.ok(first[0].text.includes(JSON.stringify(fromFile(roots.paths[0])).slice(1)), first[0].text);
   assert.deepEqual(first.slice(1), [
     refusedLab('--from-file is refused: id_rsa looks like a file that holds secrets'),
-    refusedLab('--from-file is refused: the fileRoots folder that holds this path cannot be used: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)'),
+    refusedLab('--from-file is refused: the fileRoots folder that holds this path cannot be used: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)'),
     refusedLab('--from-file path is outside the configured fileRoots'),
   ]);
 

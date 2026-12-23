@@ -248,11 +248,11 @@ test('ruleWarnings: the slow block rules, the dead allow rules, and every block 
     // "any" gives no cover warning.
     assert.deepEqual(warn('any', ['* /...', 'regex(.*)']), []);
   }
-  // The plain http warning comes after them.
+  // Plain http adds nothing to them.
   assert.deepEqual(httpKind.ruleWarnings(one('http', { baseUrl: 'http://web1.example.com', allow: ['GET /x'], block: ['GET /x'] })), [
-    DEAD(0, 0), 'baseUrl: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it',
+    DEAD(0, 0),
   ]);
-  assert.deepEqual(rabbitmq.ruleWarnings(one('rabbitmq', { url: 'http://web1.example.com:15672', allow: ['GET /api/queues/%2f/x'], block: ['GET /api/queues/%2F/x'] })).length, 2);
+  assert.deepEqual(rabbitmq.ruleWarnings(one('rabbitmq', { url: 'http://web1.example.com:15672', allow: ['GET /api/queues/%2f/x'], block: ['GET /api/queues/%2F/x'] })).length, 1);
 });
 
 test('a regex block rule that looks for +key: or +query: is accepted and warned about: those are never words of a request', () => {

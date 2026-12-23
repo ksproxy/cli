@@ -57,15 +57,13 @@ const GOT = { exitCode: 0, stdout: '"value-of-k"\n', stderr: '' };
 const REACH = 'the server could not be reached\n';
 const TLS_FAILED = 'the server could not be reached over TLS, or its certificate is not trusted for this host\n';
 
-test('tunnelTo gives the target\'s own host and port, an IPv6 host in brackets; tls with a certificate check is the only checked case', () => {
+test('tunnelTo gives the target\'s own host and port, an IPv6 host in brackets', () => {
   assert.equal(redisKind.tunnelTo(target()), 'cache.internal:6379');
   assert.equal(redisKind.tunnelTo(target({ host: '192.0.2.7', port: 7000 })), '192.0.2.7:7000');
   assert.equal(redisKind.tunnelTo(target({ host: '2001:db8::5' })), '[2001:db8::5]:6379');
   assert.equal(redisKind.tunnelTo(target(), { [PASSWORD_VAR]: PASSWORD }), 'cache.internal:6379');
   assert.equal(redisKind.tunnelListener, undefined);
   assert.equal(redisKind.tunnelProblem, undefined);
-  assert.equal(redisKind.tunnelChecksCertificate(target({ tls: true })), true);
-  assert.equal(redisKind.tunnelChecksCertificate(target({ tls: false })), false);
 });
 
 test('a call through a tunnel sends what a direct call sends: AUTH, SELECT, the command; the stream is the socket', async () => {

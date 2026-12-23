@@ -361,7 +361,7 @@ test('a missing or empty variable, or an unreadable or empty token file, skips t
   assert.ok(!run3.proc.stderr.text.includes(FILE_TOKEN) && !run3.proc.stdout.text.includes(FILE_TOKEN));
 });
 
-test('a secret shorter than 8 characters gives a warning that names its variable or file, never the value or its length', async () => {
+test('a secret shorter than 8 characters gets no warning, and neither its value nor its length shows', async () => {
   const SHORT = 'Q%x';
   const SHORT_FILE = 'W%k~';
   const world = await vaultWorld({
@@ -384,20 +384,10 @@ test('a secret shorter than 8 characters gives a warning that names its variable
   const run = launch(world, { vault: ['v1', 'v2', 'v3'] });
   await ready(run);
   delete vault.hiddenForms;
-  const why = 'holds a secret shorter than 8 characters: hiding it in output can give it away';
-  const formWhy = 'holds a secret with a part shorter than 8 characters: hiding it in output can give it away';
   const err = run.proc.stderr.text;
   assert.match(err, rowRe('vlt', 'UP', 'v1', 'test vault +12 rules'));
-  assert.match(err, rowRe('vlt', 'WARN', 'v1', `VAULT_SHORT_TOKEN ${why}`));
-  assert.match(err, rowRe('vlt', 'WARN', 'v2', `${escapeRe(shortFile)} ${why}`));
-  assert.ok(!err.includes(`VAULT_EIGHT_TOKEN ${why}`), 'a secret of 8 characters is long enough');
-  assert.ok(!/vlt +v3 +WARN/.test(err), 'a skipped target gets no warning');
-  const warnings = auditOf(world).filter((e) => e.event === 'target_warn' && e.kind === 'vlt');
-  assert.deepEqual(warnings.map((e) => [e.target, e.message]), [
-    ['v1', `VAULT_SHORT_TOKEN ${why}`],
-    ['v2', `${shortFile} ${why}`],
-    ['v2', `VAULT_EIGHT_TOKEN ${formWhy}`],
-  ]);
+  assert.doesNotMatch(err, /shorter than 8/);
+  assert.deepEqual(auditOf(world).filter((e) => e.event === 'target_warn' && e.kind === 'vlt'), []);
   assert.equal(await stopWith(run), 0);
   for (const text of [err, run.proc.stdout.text, fs.readFileSync(world.auditLog, 'utf8')]) {
     assert.ok(!text.includes(SHORT_FILE) && !text.includes(SHORT) && !/\b[34] characters/.test(text));

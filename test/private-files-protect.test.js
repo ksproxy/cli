@@ -254,3 +254,164 @@ test('a long JSON patch of a kubectl call is no path, and passes', () => {
     assert.equal(got.allowed, true, `${count}: ${got.short}`);
   }
 });
+
+// A Mac opens the same folder under several names: in other letters, with an accent in one or two parts, through
+// /System/Volumes/Data, and behind /.nofollow. On another system the look-ups of fs are those of such a volume.
+function macVolume(t, base) {
+  const here = process.platform;
+  if (here === 'darwin') return;
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  t.after(() => Object.defineProperty(process, 'platform', { value: here }));
+  const { lstatSync, readlinkSync, realpathSync } = fs;
+  const { native } = realpathSync;
+  const same = (a, b) => a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase();
+  const system = path.join(base, 'system');
+  // etc is a folder of its own there, another one than /etc, and dev is not there.
+  const data = path.join(system, 'Volumes', 'Data');
+  fs.mkdirSync(path.join(data, 'etc'), { recursive: true });
+  const found = (file) => {
+    let at = '/';
+    let names = file.replace(/^\/\.nofollow(?=\/)/, '').split('/').filter((name) => name !== '');
+    if (names.length > 3 && same(names.slice(0, 3).join('/'), 'System/Volumes/Data')) {
+      names = names.slice(3);
+      if (['etc', 'dev'].includes(names[0])) at = data;
+    }
+    if (at === '/' && same(names[0] ?? '', 'System')) [at, names] = [system, names.slice(1)];
+    for (const name of names) {
+      const listed = fs.readdirSync(at).find((one) => same(one, name));
+      at = path.join(at, listed ?? name);
+      if (listed === undefined) break;
+    }
+    return at;
+  };
+  t.mock.method(fs, 'lstatSync', (file, options) => lstatSync(found(file), options));
+  t.mock.method(fs, 'readlinkSync', (file) => readlinkSync(found(file)));
+  // This one keeps the start of a second path of the same file.
+  t.mock.method(realpathSync, 'native', (file) => `${/^(\/\.nofollow|\/System\/Volumes\/Data)(?=\/)/.exec(file)?.[0] ?? ''}${native(found(file))}`);
+  // This one gives the letters as they were written.
+  t.mock.method(fs, 'realpathSync', (file) => {
+    const real = native(found(file));
+    return same(real, file) ? file : real;
+  });
+}
+
+function macWorld(t, name = 'Stàte') {
+  const base = fs.realpathSync(tempDir('ksp-'));
+  const state = path.join(base, name);
+  const key = path.join(state, 'session', 'private', 'web1.identityFile');
+  fs.mkdirSync(path.dirname(key), { recursive: true });
+  fs.writeFileSync(key, 'made-up\n');
+  const proj = path.join(base, 'proj');
+  fs.mkdirSync(path.join(base, `${name}2`));
+  fs.mkdirSync(proj);
+  fs.writeFileSync(path.join(proj, 'plain.txt'), 'a\n');
+  fs.symlinkSync(key.replace(name, name.toUpperCase()), path.join(proj, 'link'));
+  fs.symlinkSync(state, path.join(base, 'to-state'));
+  macVolume(t, base);
+  return {
+    base, state, key, proj, env: { ...process.env, KSPROXY_STATE_DIR: state, KSPROXY_CONFIG_DIR: path.join(base, 'cfg') },
+  };
+}
+
+test('a Mac finds the state folder under every name that the system takes for it', (t) => {
+  const w = macWorld(t);
+  const reach = (word, options) => offLimits(word, { from: w.proj, env: w.env, platform: 'darwin', ...options });
+  const names = [
+    w.key,
+    w.key.replace('Stàte', 'stàte'),
+    w.key.replace('Stàte', 'Sta\u0300te'),
+    w.key.toUpperCase(),
+    `/System/Volumes/Data${w.key}`,
+    `/system/volumes/data${w.key.toLowerCase()}`,
+    path.join(w.proj, 'link'),
+    `${w.proj}/../STÀTE/session`,
+    '../sta\u0300te/session/private',
+  ];
+  for (const word of names) {
+    for (const given of [word, `--file=${word}`, `k:${word}`]) assert.equal(reach(given), 'state', given);
+  }
+  for (const word of [`file://${w.key.toUpperCase()}`, `file://${encodeURI(w.key.replace('à', 'a\u0300'))}`]) assert.equal(reach(word), 'state', word);
+  const from = path.join(w.state, 'work', 'call');
+  for (const word of ['../../SESSION/private', '../../../STÀTE/session/private', '../..', '../../../stàte']) {
+    assert.equal(reach(word, { from }), 'state', word);
+  }
+  for (const word of [path.join(w.base, 'STÀTE2', 'x'), path.join(w.proj, 'PLAIN.txt'), '../PROJ/plain.txt', '/System/Library', w.base.toUpperCase()]) {
+    assert.equal(reach(word), null, word);
+  }
+  // The state folder as the owner may write it.
+  for (const dir of [w.state.toUpperCase(), `/System/Volumes/Data${w.state}`, `/system/volumes/DATA${w.state}`, path.join(w.base, 'TO-state')]) {
+    const env = { ...w.env, KSPROXY_STATE_DIR: dir };
+    for (const word of [w.key, w.key.toLowerCase(), `/System/Volumes/Data${w.key}`]) assert.equal(reach(word, { env }), 'state', `${dir} ${word}`);
+  }
+  assert.equal(reach(w.key, { env: { ...w.env, KSPROXY_STATE_DIR: path.join(w.base, 'not', 'there') } }), null);
+});
+
+test('a Mac finds it behind the starts that the system takes off a path, and by a number', (t) => {
+  const w = macWorld(t);
+  const reach = (word, platform = 'darwin') => offLimits(word, { from: w.proj, env: w.env, platform });
+  const { dev, ino } = fs.lstatSync(w.key);
+  for (const word of [`/.nofollow${w.key}`, `/.resolve/1${w.key}`, `/.vol/${dev}/2${w.key}`, `/.vol/${dev}/${ino}`, '/.nofollow/dev/fd/3']) {
+    for (const given of [word, `--file=${word}`, `file://${word}`, `/dev/..${word}`]) {
+      assert.equal(reach(given), 'system', given);
+      assert.equal(reach(given, 'linux'), null, given);
+    }
+  }
+  assert.equal(reach('/.nofollower/x'), null);
+  assert.equal(reach(`/System/Volumes/Data${w.key}`, 'linux'), null);
+});
+
+test('a Mac leaves a folder of its second path to the parent of the first', (t) => {
+  const w = macWorld(t);
+  const reach = (word, dir = w.state) => offLimits(word, { from: w.proj, env: { ...w.env, KSPROXY_STATE_DIR: dir }, platform: 'darwin' });
+  // A folder that the disk has, and that is not above the state folder.
+  const other = `/System/Volumes/Data${fs.existsSync('/Library') ? '/Library' : '/usr'}`;
+  assert.equal(reach(`${other}/../dev/fd/3`), 'system');
+  assert.equal(reach(`${other}/..${w.key}`), 'state');
+  assert.equal(reach(`${other}/../dev/fd/3`, `/system/volumes/data${w.state}`), 'system');
+  assert.equal(reach(`${other}/../System/Volumes/Data${w.key}`), 'state');
+  assert.equal(reach(`${other}/x`), null);
+  for (const word of ['/System/Volumes/Data/not-there/x', '/System/Volumes/Data/etc/../dev/fd/3']) assert.equal(reach(word), null, word);
+});
+
+test('a Mac finds the folders above the state folder, and those of the system, under every name too', (t) => {
+  const w = macWorld(t);
+  const reach = (word, parents = true) => offLimits(word, {
+    from: w.proj, env: w.env, platform: 'darwin', parents,
+  });
+  for (const word of ['/', w.base, w.base.toUpperCase(), '..', '/System', '/system', '/System/Volumes', '/SYSTEM/volumes', '/System/Volumes/Data', `/System/Volumes/Data${w.base}`]) {
+    assert.equal(reach(word), 'state', word);
+    assert.equal(reach(word, false), null, word);
+  }
+  for (const word of [w.proj.toUpperCase(), '/System/Library']) assert.equal(reach(word), null, word);
+  for (const word of ['/dev/fd/3', '/DEV/fd/3', 'x=/Dev/fd', ...(fs.existsSync('/proc') ? ['/PROC/version'] : [])]) assert.equal(reach(word), 'system', word);
+});
+
+test('the rules of command and kubernetes keep every such name out', (t) => {
+  const w = macWorld(t, 'State');
+  const short = (kind, target, args) => {
+    const decided = kindByKey(kind).decide(target, args, w.env);
+    return decided.allowed ? 'yes' : decided.short;
+  };
+  for (const [word, wanted] of [
+    [w.key.replace('State', 'STATE'), 'ksproxy files'],
+    [`/System/Volumes/Data${w.key}`, 'ksproxy files'],
+    [`/.nofollow${w.key}`, 'system path'],
+    [path.join(w.proj, 'plain.txt'), 'yes'],
+  ]) {
+    assert.equal(short('command', everyWord(), word), wanted, word);
+    assert.equal(short('kubernetes', envFile(), kubeArgs(word)), wanted, word);
+  }
+  // A program may read a whole folder.
+  assert.equal(short('command', everyWord(), w.base.toUpperCase()), 'ksproxy files');
+});
+
+test('a manifest is never one of them, also when a rule writes it under another name', (t) => {
+  const w = macWorld(t);
+  const plain = path.join(w.proj, 'PLAIN.txt');
+  const words = [w.key.replace('Stàte', 'STÀTE'), w.key.replace('Stàte', 'Sta\u0300te'), `/System/Volumes/Data${w.key}`, plain, `/.nofollow${w.key}`];
+  const target = one('kubernetes', {
+    name: 'k', kubeconfig: '/k', proxyPort: 18001, manifestRoots: ['/'], allow: words.map((word) => `apply -f ${word}`),
+  });
+  const decided = words.map((word) => kindByKey('kubernetes').decide(target, ['apply', '-f', word], w.env));
+  assert.deepEqual(decided.map(({ allowed: yes, short }) => (yes ? 'yes' : short)), ['-f: ksproxy files', '-f: ksproxy files', '-f: ksproxy files', 'yes', '-f: file not found']);
+});

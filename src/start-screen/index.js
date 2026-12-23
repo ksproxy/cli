@@ -1,13 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { notSetName } from '../secret-sources.js';
 import { sanitizeForTerminal } from '../audit.js';
-import { ID_WIDTH, idOf } from '../log-format.js';
+import { ID_WIDTH } from '../log-format.js';
 import { makeRows } from '../start-live.js';
 import { rowBox, targetBox } from './boxes.js';
+import { connectLines } from './connect.js';
 import { makeState } from './state.js';
 import { makeTerm } from './term.js';
 import {
-  boxOver, screenLines, wrapText,
+  boxOver, KEY, RESET, screenLines, wrapText,
 } from './view.js';
 
 // The screen of ksproxy start --interactive: it opens once start is ready (everything that start asks before it serves is
@@ -51,18 +52,21 @@ export function secretVarOf(target) {
   return found !== null && !found.env && !found.file && NAME.test(found.name) ? found.name : null;
 }
 
-// The controller of the screen. proc is the real process; label what the header says of the projects; several says that
-// the names are PROJECT/TARGET; makeTerminal makes the real terminal of the questions before the screen opens;
-// term and clock are given by a test. Gives { rows, terminal, targets, register, open, close }, which start and startMany take as host.rows,
-// host.terminal and host.screen.
+// The controller of the screen. proc is the real process; label what the header says of the projects; several says
+// that the names are PROJECT/TARGET; serves the flags with which expose serves those projects; makeTerminal makes the
+// real terminal of the questions before the screen opens; term and clock are given by a test. Gives { rows, terminal,
+// targets, register, connect, open, close }, which start and startMany take as host.rows, host.terminal and
+// host.screen.
 export function makeScreen({
-  process: proc, env, label, several = false, clock = realClock, makeTerminal, term: given,
+  process: proc, env, label, several = false, serves = '--all', clock = realClock, makeTerminal, term: given,
 }) {
   const state = makeState({ label, color: env.NO_COLOR === undefined && env.TERM !== 'dumb' });
   const { s } = state;
   const registry = new Map();
   const calls = new Map();
   const buffers = { stdout: '', stderr: '' };
+  // What the page of the key c shows: see connectLines.
+  const connection = { web: null, local: null, serves };
   let seen = null;
   let opened = false;
   let closed = false;
@@ -181,9 +185,23 @@ export function makeScreen({
 
   real = makeTerminal?.(rows) ?? null;
 
-  // The question on the bottom line, typed hidden: { value } or { cancelled: true }.
+  // The page of the key c: plain lines on the normal screen, to copy them whole.
+  function openConnect() {
+    s.mode = { type: 'page' };
+    const enter = s.color ? `${KEY}enter${RESET}` : 'enter';
+    term.page(['', ...connectLines(connection), '', ` ${enter}  back to the screen`]);
+  }
+  function closeConnect() {
+    s.mode = null;
+    term.back();
+  }
+
+  // The question on the bottom line, typed hidden: { value } or { cancelled: true }. It ends the page of the key c.
   function askBottom(prompt, stop) {
     if (stop?.aborted) return Promise.resolve({ cancelled: true });
+    if (s.mode?.type === 'page') closeConnect();
+    // The way back can end the screen: then no question can be shown.
+    if (closed) return Promise.resolve({ cancelled: true });
     return new Promise((resolve) => {
       const previous = s.mode;
       const finish = (result) => {
@@ -249,9 +267,6 @@ export function makeScreen({
         stop: options?.stop, beforeBlock: options?.beforeBlock, told: false, active: true,
       };
       return Promise.resolve(scopes.run(scope, fn)).finally(() => { scope.active = false; });
-    },
-    lendInput(holder) {
-      real?.lendInput(holder);
     },
     stop() {
       real?.stop();
@@ -393,6 +408,10 @@ export function makeScreen({
       mode.key(key);
       return;
     }
+    if (mode.type === 'page') {
+      if (key === 'enter' || key === 'esc' || key === 'c') closeConnect();
+      return;
+    }
     if (mode.type === 'confirm') {
       s.mode = null;
       if (key === 'y') mode.yes();
@@ -437,6 +456,7 @@ export function makeScreen({
     if (typeof key !== 'string') s.mode?.paste?.(key.paste);
     else if (s.mode !== null) inMode(s.mode, key);
     else if (key === 'q') s.mode = { type: 'confirm', bottom: ` ${QUIT}`, yes: stopNow };
+    else if (key === 'c') openConnect();
     else if (key === 't') state.toggleTable();
     else if (key === 'tab') state.focusNext();
     else if (s.focus === 'table') inTable(key);
@@ -474,6 +494,10 @@ export function makeScreen({
     targets: (list) => state.setTargets(list),
     register(info) {
       registry.set(JSON.stringify(info.project ?? null), info);
+    },
+    // A part of what the page of the key c shows: web or local, as connectLines takes them.
+    connect(part) {
+      Object.assign(connection, part);
     },
     // A line that a program wrote on its own (the ssh of a connection): a row of the log while the screen shows, else a line
     // on the normal screen, cleaned either way.

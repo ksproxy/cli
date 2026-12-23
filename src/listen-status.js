@@ -68,6 +68,12 @@ function clientLine(client) {
   return parts.join('  ');
 }
 
+// What ksproxy expose serves of each project, when the record has it in the shape it writes, else no line.
+function countLines({ counts }) {
+  const shaped = Array.isArray(counts) && counts.every((c) => isObject(c) && isText(c.project) && isText(c.targets));
+  return shaped ? counts.map((c) => `exposed ${clean(c.project)}: ${clean(c.targets)}`) : [];
+}
+
 // The lines of status for the listener, or none when no live listener has written a file of the right shape.
 export function listenerLines(env, now = new Date()) {
   const record = readListener(env);
@@ -75,6 +81,7 @@ export function listenerLines(env, now = new Date()) {
   return [
     `listening on ${record.addresses.map(clean).join(', ')} (${record.tls ? 'https' : 'http'})`,
     tokenLine(env, now),
+    ...countLines(record),
     ...record.clients.map(clientLine),
     ...record.clients.filter((c) => c.wrong > 0).map((c) => `  refused ${c.wrong} wrong ${c.wrong === 1 ? 'token' : 'tokens'} from ${clean(c.from)}`),
   ];

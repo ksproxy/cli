@@ -94,7 +94,7 @@ test('takeProject for check only looks before the kind', () => {
   assert.deepEqual(takeProject(['--project', 'a', '--project', 'b', 'ssh'], beforeKind), { error: '--project given twice' });
 });
 
-const ALL_ONLY = '--all-projects works only with start, doctor, validate, portforward, mcp and mcp-template';
+const ALL_ONLY = '--all-projects works only with start, doctor, validate, portforward, expose, mcp and mcp-template';
 const ALL_TOGETHER = '--all-projects and --project cannot be given together';
 const ALL_TWICE = '--all-projects given twice';
 const everyProject = (rest) => ({
@@ -222,7 +222,6 @@ test('start and doctor with --all-projects: a wrong line of arguments is the usa
     [['start', '--all-projects', '--all-projects'], ALL_TWICE],
     [['start', '--all-project', '--all'], 'unknown option for start: --all-project'],
     [['doctor', '--all-projects=shop'], 'unknown option for doctor: --all-projects=shop'],
-    [['start', '--all-projects', '--new-token'], '--new-token, --tls-cert and --tls-key work only with --listen'],
   ];
   for (const [args, message] of cases) {
     const r = await cli(args, env);
