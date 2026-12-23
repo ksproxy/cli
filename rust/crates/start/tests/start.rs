@@ -361,3 +361,38 @@ async fn the_summary_comes_before_the_line_of_a_control_socket_that_cannot_open(
     let off = err.find("reconnect is off").expect("the line");
     assert!(summary < off, "{err}");
 }
+
+// A call that waits for its review ends with the review service: the end does not wait for it before that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_that_is_waited_for_does_not_hold_up_the_end() {
+    let mut best = std::time::Duration::MAX;
+    // The best of three, so that a busy machine does not fail it.
+    for _ in 0..3 {
+        // A reviewer that never answers.
+        let silent = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+        let port = silent.local_addr().expect("a port").port();
+        let world = World::new(&json!({
+            "reviewers": { "r1": { "baseUrl": format!("http://127.0.0.1:{port}/v1"), "model": "made-up",
+                "timeoutSeconds": 30 } },
+            "targets": { "command": [{ "name": "tool", "program": "/bin/echo", "allow": ["hello"],
+                "review": { "reviewer": "r1", "policy": "read only" } }] },
+        }));
+        let running = run(&world.env, all(), |_| {});
+        running.ready().await;
+        let socket = ksp_base::paths::call_socket_path(&world.env).expect("a socket");
+        let call = tokio::spawn(async move {
+            let request = json!({ "kind": "command", "name": "tool", "input": "goodbye", "timeoutSeconds": 30 });
+            let wait = std::time::Duration::from_secs(60);
+            ksp_wire::broker::ask_call(&socket, &request, wait, Default::default()).await
+        });
+        // The reviewer is asked: the call waits.
+        let asked = tokio::task::spawn_blocking(move || silent.accept().map(|got| (got, silent)));
+        let _held = asked.await.expect("a task").expect("the request of the review");
+        let began = std::time::Instant::now();
+        let (code, _, err) = running.stop().await;
+        best = best.min(began.elapsed());
+        assert_eq!(code, Ok(0), "{err}");
+        call.await.expect("answered");
+    }
+    assert!(best < std::time::Duration::from_millis(900), "{best:?}");
+}

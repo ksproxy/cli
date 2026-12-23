@@ -47,6 +47,7 @@ use crate::screen_host::Connect;
 use crate::table::StartTable;
 use crate::targets::{Selection, choose_targets, chosen_names, picker, without_variables};
 
+const KIND_FAILED: &str = "an error stopped the open of this kind";
 const CONTROL_OFF: &str = "reconnect is off: the control socket could not be opened";
 const CALLS_OFF_TEXT: &str = super::CALLS_OFF;
 
@@ -217,6 +218,22 @@ impl Run {
             open_browser: Some(open_browser),
             show_address: None,
             store,
+        }
+    }
+
+    // The slot at `at` and each later one of its kind are said to be skipped by the error of its open; one that is
+    // open keeps its row.
+    fn skip_kind(&self, at: usize, kind: &Arc<dyn Kind>) {
+        let names: Vec<String> = lock(&self.slots)
+            .iter()
+            .enumerate()
+            .skip(at)
+            .filter(|(i, slot)| slot.kind.names().key == kind.names().key && (*i != at || slot.opened.is_none()))
+            .map(|(_, slot)| slot.name().to_owned())
+            .collect();
+        for name in names {
+            self.out
+                .lifecycle(entry("target_skipped", kind.names().label, &name, KIND_FAILED));
         }
     }
 
@@ -886,7 +903,17 @@ async fn opened(
             reconnect: false,
             ports: None,
         };
-        match run.open_slot(at, with).await {
+        // A kind whose open panics: a SKIPPED row with a fixed text for this target and each later one of its kind, so
+        // that each has its row and is counted; the error itself ends the run, and only CLOSING says it.
+        let result = super::state::caught(Box::pin(run.open_slot(at, with))).await;
+        let result = match result {
+            Ok(result) => result,
+            Err(panic) => {
+                run.skip_kind(at, &kind);
+                return Err(panic);
+            }
+        };
+        match result {
             OpenResult::Late => break,
             OpenResult::Skipped { .. } => {}
             OpenResult::Open(open) => {
