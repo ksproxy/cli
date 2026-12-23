@@ -204,7 +204,7 @@ pub fn rules_at(kinds: &Kinds, env: &Env, kind: &str, name: &str, v: &str) -> Op
 
 // The text of a rule, as `describeRule` of src/kinds/mcp/rules.js writes it, with what it throws on as None. A text
 // rule is itself.
-fn rule_text(rule: &Value) -> Option<String> {
+pub(crate) fn rule_text(rule: &Value) -> Option<String> {
     let rule = match rule {
         Value::String(text) => return Some(text.clone()),
         other => other.as_object()?,

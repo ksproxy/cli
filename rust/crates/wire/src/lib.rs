@@ -3,6 +3,7 @@
 
 pub mod broker;
 pub mod control;
+pub mod http;
 pub mod listen;
 pub mod listen_status;
 pub mod listener_lines;

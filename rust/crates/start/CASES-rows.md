@@ -363,18 +363,18 @@ The cases under `passphrase::` are Linux only: they are about a store that a pas
 
 | Case | Test |
 | --- | --- |
-| kubernetes: a reconnect keeps the proxy port, in kubeconfig and in the record, and the old proxy process is gone | with start |
-| kubernetes: a port that another project took meanwhile skips the target at its reconnect, with the text of start | with start |
-| mcp: after a reconnect the tools file holds the new tool list, the session keeps its pid, and ksproxy mcp is told once | with start |
-| mcp: when the budget of a session runs out at a reconnect, only the list of the target connected again is cut, and each UP count is what the file gives | with start |
+| kubernetes: a reconnect keeps the proxy port, in kubeconfig and in the record, and the old proxy process is gone | rows_reconnect_kinds `a_reconnect_keeps_the_proxy_port_and_the_old_proxy_is_gone` |
+| kubernetes: a port that another project took meanwhile skips the target at its reconnect, with the text of start | rows_reconnect_kinds `a_port_that_another_project_took_meanwhile_skips_the_cluster_with_the_text_of_start` |
+| mcp: after a reconnect the tools file holds the new tool list, the session keeps its pid, and ksproxy mcp is told once | rows_reconnect_kinds `after_a_reconnect_the_tools_file_holds_the_new_list_and_the_session_keeps_its_pid` |
+| mcp: when the budget of a session runs out at a reconnect, only the list of the target connected again is cut, and each UP count is what the file gives | with start: rows_reconnect_kinds `a_reconnect_over_the_budget_of_the_session_cuts_only_its_own_list` (ignored: session.json still names the tools that were cut) |
 | closeCluster: a proxy that ignores SIGTERM gets SIGKILL, and its exit is waited for before closeCluster ends | with start |
-| kubernetes: a reconnect of a target whose proxy ignores SIGTERM ends UP, and the old proxy is gone | with start |
+| kubernetes: a reconnect of a target whose proxy ignores SIGTERM ends UP, and the old proxy is gone | rows_reconnect_kinds `a_reconnect_keeps_the_proxy_port_and_the_old_proxy_is_gone` |
 | kubernetes behind a jump host: a reconnect closes its own ssh connection, so its local port is free for the new one, with the same ports and nothing left | with start |
 | kubernetes behind a jump host: a stop during the ssh of its reconnect ends that ssh at once, and nothing is left | with start |
 | kubernetes behind a jump host: the ssh of a reconnect cannot ask a question, and the ssh at the begin of start is as before | with start |
-| kubernetes with fileRoots: a reconnect keeps the record, and --from-file gets the same four answers after it | with start |
-| kubernetes with fileRoots: an inventory file that could not be read when start began keeps --from-file refused after a reconnect that follows its fix | with start |
-| kubernetes with fileRoots: while lab is connecting, --from-file is refused as every call, and the record keeps fileRoots and protected | with start |
+| kubernetes with fileRoots: a reconnect keeps the record, and --from-file gets the same four answers after it | rows_reconnect_kinds `from_file_gets_the_same_four_answers_after_a_reconnect` |
+| kubernetes with fileRoots: an inventory file that could not be read when start began keeps --from-file refused after a reconnect that follows its fix | rows_reconnect_kinds `an_inventory_that_could_not_be_read_at_the_begin_keeps_from_file_refused_after_its_fix` |
+| kubernetes with fileRoots: while lab is connecting, --from-file is refused as every call, and the record keeps fileRoots and protected | rows_reconnect_kinds `while_the_cluster_is_connecting_from_file_is_refused_as_every_call` |
 
 ### test/reconnect-tunnel.test.js
 
@@ -395,9 +395,9 @@ The cases under `passphrase::` are Linux only: they are about a store that a pas
 
 | Case | Test |
 | --- | --- |
-| a reconnect whose credential is refused leaves the kept server as it was: the next one compares with the server last used | with start |
-| a target skipped at start has no server to compare with: its first reconnect gives no line, the next one to another server does | with start |
-| mongodb, which has uriEnv too, never gets the line, and its tunnelTo is not called for it | with start |
+| a reconnect whose credential is refused leaves the kept server as it was: the next one compares with the server last used | rows_server_change `a_reconnect_that_fails_leaves_the_server_last_used` (the reconnect fails for an unusable value: no kind of redis refuses a credential after its open, and no test kind stands for redis here, so a refusal is not tried) |
+| a target skipped at start has no server to compare with: its first reconnect gives no line, the next one to another server does | rows_server_change `a_target_skipped_at_start_has_no_server_to_compare_with` |
+| mongodb, which has uriEnv too, never gets the line, and its tunnelTo is not called for it | rows_server_change `mongodb_which_has_uri_env_too_never_gets_the_line` |
 
 ## Lines without a test
 

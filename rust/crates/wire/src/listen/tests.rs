@@ -474,7 +474,7 @@ fn a_claim_removes_only_its_own_file_and_writes_nothing_after_its_release() {
 #[test]
 fn the_words_of_a_chunked_body() {
     let read = |text: String| {
-        let (mut parser, mut rest, mut parts) = (super::http::Parser::new(), text.as_bytes(), Vec::new());
+        let (mut parser, mut rest, mut parts) = (crate::http::Parser::new(), text.as_bytes(), Vec::new());
         // The end of a body may need no byte.
         while let Ok((used, part)) = parser.next(rest) {
             rest = &rest[used..];
@@ -483,8 +483,8 @@ fn the_words_of_a_chunked_body() {
                 None => break,
             }
         }
-        let head = matches!(parts.first(), Some(super::http::Part::Head(_)));
-        (head, matches!(parts.last(), Some(super::http::Part::End)))
+        let head = matches!(parts.first(), Some(crate::http::Part::Head(_)));
+        (head, matches!(parts.last(), Some(crate::http::Part::End)))
     };
     let (mut taken, mut count) = (0, 0);
     for line in crate::common::random_lines("listen-words") {
@@ -509,16 +509,16 @@ fn the_words_of_a_chunked_body() {
 #[test]
 fn the_size_of_a_chunk_has_64_bits() {
     let read = |size: &str| {
-        let mut parser = super::http::Parser::new();
+        let mut parser = crate::http::Parser::new();
         let head = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
-        assert!(matches!(parser.next(head), Ok((_, Some(super::http::Part::Head(_))))));
+        assert!(matches!(parser.next(head), Ok((_, Some(crate::http::Part::Head(_))))));
         parser.next(format!("{size}\r\nab").as_bytes()).map(|(used, _)| used)
     };
     for size in ["2", "1000000000000028", "ffffffffffffffff", "0000000000000000002"] {
         assert_eq!(read(size), Ok(size.len() + 4), "{size}");
     }
     for size in ["10000000000000028", "10000000000000002", "fffffffffffffffff"] {
-        assert_eq!(read(size), Err(super::http::Bad::Request), "{size}");
+        assert_eq!(read(size), Err(crate::http::Bad::Request), "{size}");
     }
 }
 
@@ -526,7 +526,7 @@ fn the_size_of_a_chunk_has_64_bits() {
 #[test]
 fn heads_at_the_edge_of_the_grammar() {
     let read = |text: &str| {
-        super::http::Parser::new()
+        crate::http::Parser::new()
             .next(text.as_bytes())
             .map(|(_, part)| part.is_some())
     };
@@ -550,7 +550,7 @@ fn heads_at_the_edge_of_the_grammar() {
         "POST mcp HTTP/1.1\r\n\r\n",
         "\u{16}\u{3}\u{1}",
     ] {
-        assert_eq!(read(text), Err(super::http::Bad::Request), "{text:?}");
+        assert_eq!(read(text), Err(crate::http::Bad::Request), "{text:?}");
     }
     for text in [
         "\r\n\n\rPOST / HTTP/1.1\r\n\r\n",

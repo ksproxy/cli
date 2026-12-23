@@ -1,0 +1,401 @@
+//! The lock of the page process. What the page may read is named here and nowhere else.
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::os::unix::fs::DirBuilderExt;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use ksp_base::Env;
+use ksp_base::js::path;
+use ksp_base::local_folder::{is_inside, realish};
+use ksp_base::paths::{self, PLATFORM};
+
+/// What the page may do, as paths of the system.
+pub(crate) struct Wish {
+    /// Folders that may be read, with all in them, a folder made later too.
+    pub folders: Vec<String>,
+    /// Single files that may be read.
+    pub files: Vec<String>,
+    /// The folders of the control sockets of the running starts.
+    pub sockets: Vec<String>,
+}
+
+// What Node takes no escape for in a flag of its permissions. The lock takes any name, but the page is refused as there.
+fn unsafe_name(path: &str) -> bool {
+    path.contains([',', '*'])
+}
+
+/// The wish of the page for this environment; None where a folder of it cannot be said.
+pub(crate) fn wish(env: &Env) -> Option<Wish> {
+    let config = path::resolve(&[&paths::config_dir(env).ok()?]).ok()?;
+    let state = path::resolve(&[&paths::root_state_dir(env).ok()?]).ok()?;
+    let mut folders = vec![path::join(&[&config, "projects"])];
+    folders.extend(["session", "logs", "p", "listen"].map(|name| path::join(&[&state, name])));
+    Some(Wish {
+        folders,
+        files: vec![path::join(&[&config, "inventory.json"])],
+        sockets: ["s", "p"].map(|name| path::join(&[&state, name])).into(),
+    })
+}
+
+/// Why the page may not have this wish, or None: the reasons of src/web/process.js. `code` is the folder of the code of a
+/// Node of which `src` and `package.json` were read, None for a program file.
+pub(crate) fn refusal(env: &Env, code: Option<&str>) -> Option<&'static str> {
+    const STORE: &str = "the store would be readable";
+    let vault = paths::vault_dir(env).ok().and_then(|dir| path::resolve(&[&dir]).ok());
+    let (Some(wish), Some(vault)) = (wish(env), vault) else {
+        // A folder that cannot be said is a folder that cannot be kept out.
+        return Some(STORE);
+    };
+    let in_code = |name: &str| code.map(|code| path::join(&[code, name]));
+    let folders: Vec<String> = in_code("src").into_iter().chain(wish.folders).collect();
+    let files: Vec<String> = in_code("package.json").into_iter().chain(wish.files).collect();
+    if folders.iter().chain(&files).any(|path| unsafe_name(path)) {
+        return Some("a folder name holds a comma or a star");
+    }
+    // Each path as written and as it really is.
+    let spell = |p: &str| -> Vec<String> { std::iter::once(p.to_owned()).chain(realish(p, PLATFORM)).collect() };
+    let store = spell(&vault);
+    let folded = paths::is_case_insensitive(PLATFORM);
+    let near = |p: &str, folder: bool| {
+        spell(p).iter().any(|one| {
+            store
+                .iter()
+                .any(|s| is_inside(one, s, folded) || (folder && is_inside(s, one, folded)))
+        })
+    };
+    let readable = folders.iter().any(|dir| near(dir, true)) || files.iter().any(|file| near(file, false));
+    readable.then_some(STORE)
+}
+
+/// Makes the folders of the wish that are not there, in a configuration and a state folder that are: the lock of Linux
+/// knows what is there, not a name, so one that is made later could not be read. The side of `start` calls it before it
+/// starts the page, which writes nothing itself. What cannot be made is left.
+pub(crate) fn prepare(env: &Env) {
+    let Some(wish) = wish(env) else {
+        return;
+    };
+    for folder in wish.folders.iter().chain(&wish.sockets) {
+        let mut builder = std::fs::DirBuilder::new();
+        builder.mode(0o700).create(folder).ok();
+    }
+}
+
+/// Locks this process for good: from here on it reads what the wish of `env` names, takes connections at `port`, which
+/// it listens on already, and asks the control sockets; it writes nothing, starts no program and no process, and
+/// connects nowhere else. The error says why the system cannot do it; then there is no page. **No thread but the calling
+/// one may exist:** the lock of Linux binds the calling thread and those that it starts.
+pub(crate) fn lock(env: &Env, port: u16) -> Result<(), String> {
+    let wish = wish(env).ok_or("a folder that cannot be said")?;
+    // The zone of the local time is in files that the lock does not allow.
+    ksp_base::time::local(ksp_base::time::now_ms());
+    system::lock(&wish, port)
+}
+
+#[cfg(target_os = "linux")]
+mod system {
+    use std::collections::BTreeMap;
+
+    use landlock::{
+        ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, LandlockStatus, PathBeneath, PathFd, Ruleset,
+        RulesetAttr, RulesetCreatedAttr, Scope,
+    };
+    use seccompiler::{
+        BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule,
+    };
+
+    use super::Wish;
+
+    // The newest version of Landlock that is asked for; what a kernel does not know of it is left out.
+    const NEWEST: ABI = ABI::V9;
+
+    pub(super) fn lock(wish: &Wish, _port: u16) -> Result<(), String> {
+        files(wish).map_err(|error| format!("landlock: {error}"))?;
+        calls().map_err(|error| format!("seccomp: {error}"))
+    }
+
+    // Landlock: files, network and the sockets without a file. The files, which Linux 5.13 knows, must work.
+    fn files(wish: &Wish) -> Result<(), Box<dyn std::error::Error>> {
+        let mut rules = Ruleset::default()
+            .set_compatibility(CompatLevel::HardRequirement)
+            .handle_access(AccessFs::from_all(ABI::V1))?
+            .set_compatibility(CompatLevel::BestEffort)
+            .handle_access(AccessFs::from_all(NEWEST))?
+            .handle_access(AccessNet::from_all(NEWEST))?
+            // Not Scope::Signal: it refuses signal 0 too, which asks whether another start lives. seccomp has the signals.
+            .scope(Scope::AbstractUnixSocket)?
+            .create()?;
+        let folders = wish
+            .folders
+            .iter()
+            .map(|path| (path, AccessFs::ReadFile | AccessFs::ReadDir));
+        let files = wish.files.iter().map(|path| (path, AccessFs::ReadFile.into()));
+        // Since Linux 7.1 Landlock also names the sockets that may be asked; an older kernel leaves this out.
+        let sockets = wish.sockets.iter().map(|path| (path, AccessFs::ResolveUnix.into()));
+        for (path, access) in folders.chain(files).chain(sockets) {
+            // What is not there cannot be named.
+            let Ok(found) = PathFd::new(path) else {
+                continue;
+            };
+            rules = rules.add_rule(PathBeneath::new(found, access))?;
+        }
+        match rules.restrict_self()?.landlock {
+            LandlockStatus::Available { .. } => Ok(()),
+            other => Err(format!("{other:?}").into()),
+        }
+    }
+
+    // seccomp: the system calls that the page never needs answer EPERM.
+    fn calls() -> Result<(), Box<dyn std::error::Error>> {
+        let condition = |arg, len, op, value| SeccompCondition::new(arg, len, op, value);
+        let one = |condition| SeccompRule::new(vec![condition]);
+        let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
+        let whole = [
+            libc::SYS_execve,
+            libc::SYS_execveat,
+            libc::SYS_ptrace,
+            libc::SYS_process_vm_readv,
+            libc::SYS_process_vm_writev,
+            libc::SYS_io_uring_setup,
+            libc::SYS_bpf,
+            libc::SYS_openat2,
+            libc::SYS_memfd_create,
+            libc::SYS_bind,
+            libc::SYS_listen,
+            libc::SYS_truncate,
+            libc::SYS_ftruncate,
+            libc::SYS_mkdirat,
+            libc::SYS_unlinkat,
+            libc::SYS_renameat2,
+            libc::SYS_linkat,
+            libc::SYS_symlinkat,
+            libc::SYS_mknodat,
+            libc::SYS_fchmod,
+            libc::SYS_fchmodat,
+            libc::SYS_fchownat,
+            libc::SYS_fchown,
+            libc::SYS_utimensat,
+            libc::SYS_setxattr,
+            libc::SYS_lsetxattr,
+            libc::SYS_fsetxattr,
+            libc::SYS_removexattr,
+            libc::SYS_lremovexattr,
+            libc::SYS_fremovexattr,
+            libc::SYS_tkill,
+            libc::SYS_rt_sigqueueinfo,
+            libc::SYS_rt_tgsigqueueinfo,
+            libc::SYS_pidfd_send_signal,
+            libc::SYS_renameat,
+            // fchmodat2, setxattrat, removexattrat: not in every libc crate.
+            452,
+            463,
+            466,
+        ];
+        for call in whole {
+            rules.insert(call, Vec::new());
+        }
+        // The older calls, which arm64 does not have.
+        #[cfg(target_arch = "x86_64")]
+        for call in [
+            libc::SYS_fork,
+            libc::SYS_vfork,
+            libc::SYS_creat,
+            libc::SYS_mkdir,
+            libc::SYS_rmdir,
+            libc::SYS_unlink,
+            libc::SYS_rename,
+            libc::SYS_link,
+            libc::SYS_symlink,
+            libc::SYS_mknod,
+            libc::SYS_chmod,
+            libc::SYS_chown,
+            libc::SYS_lchown,
+            libc::SYS_utime,
+            libc::SYS_utimes,
+            libc::SYS_futimesat,
+        ] {
+            rules.insert(call, Vec::new());
+        }
+        // Opened for reading only.
+        for bits in [libc::O_WRONLY, libc::O_RDWR, libc::O_CREAT, libc::O_TRUNC] {
+            let bits = u64::from(bits.unsigned_abs());
+            let set = |arg| condition(arg, SeccompCmpArgLen::Dword, SeccompCmpOp::MaskedEq(bits), bits);
+            rules.entry(libc::SYS_openat).or_default().push(one(set(2)?)?);
+            #[cfg(target_arch = "x86_64")]
+            rules.entry(libc::SYS_open).or_default().push(one(set(1)?)?);
+        }
+        // Threads, but no process.
+        let thread = u64::from(libc::CLONE_THREAD.unsigned_abs());
+        let no_thread = condition(0, SeccompCmpArgLen::Qword, SeccompCmpOp::MaskedEq(thread), 0)?;
+        rules.insert(libc::SYS_clone, vec![one(no_thread)?]);
+        // Sockets of this machine's files only: the control socket of another start is asked whether it lives.
+        let local = u64::from(libc::AF_UNIX.unsigned_abs());
+        for call in [libc::SYS_socket, libc::SYS_socketpair] {
+            let other = condition(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, local)?;
+            rules.insert(call, vec![one(other)?]);
+        }
+        // Signal 0 asks whether a process lives; every other one is refused.
+        rules.insert(
+            libc::SYS_kill,
+            vec![one(condition(1, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, 0)?)?],
+        );
+        // And a signal to a thread only of this process, which ends itself that way.
+        let own = u64::from(std::process::id());
+        rules.insert(
+            libc::SYS_tgkill,
+            vec![one(condition(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, own)?)?],
+        );
+        // clone3 hides its flags behind a pointer. ENOSYS makes the C library use clone.
+        apply(BTreeMap::from([(libc::SYS_clone3, Vec::new())]), libc::ENOSYS)?;
+        apply(rules, libc::EPERM)
+    }
+
+    // From now on the calls of the rules answer with the error.
+    fn apply(rules: BTreeMap<i64, Vec<SeccompRule>>, error: i32) -> Result<(), Box<dyn std::error::Error>> {
+        let answer = SeccompAction::Errno(error.unsigned_abs());
+        let arch = std::env::consts::ARCH.try_into()?;
+        let filter = SeccompFilter::new(rules, SeccompAction::Allow, answer, arch)?;
+        let program: BpfProgram = filter.try_into()?;
+        seccompiler::apply_filter(&program)?;
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod system {
+    use std::ffi::{CStr, CString, c_char, c_int};
+
+    use ksp_base::js::path;
+    use ksp_base::local_folder::realish;
+
+    use super::{PLATFORM, Wish};
+
+    // Apple marks both as deprecated since macOS 10.8 (sandbox.h). They are in libSystem.
+    unsafe extern "C" {
+        fn sandbox_init(profile: *const c_char, flags: u64, error: *mut *mut c_char) -> c_int;
+        fn sandbox_free_error(error: *mut c_char);
+    }
+
+    // A path in the profile, as it really is: the sandbox compares those.
+    fn quoted(path: &str) -> String {
+        format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""))
+    }
+
+    fn real(path: &str) -> String {
+        quoted(&realish(path, PLATFORM).unwrap_or_else(|| path.to_owned()))
+    }
+
+    fn profile(wish: &Wish, port: u16) -> String {
+        let mut profile = String::from("(version 1)\n(deny default)\n(allow signal (target self))\n");
+        for folder in &wish.folders {
+            profile += &format!("(allow file-read* (subpath {}))\n", real(folder));
+        }
+        for file in &wish.files {
+            profile += &format!("(allow file-read* (literal {}))\n", real(file));
+            // Also under its own name, for a link that is replaced by a file.
+            let folder = path::dirname(file);
+            let folder = realish(&folder, PLATFORM).unwrap_or(folder);
+            let own = path::join(&[&folder, &path::basename(file, None)]);
+            profile += &format!("(allow file-read* (literal {}))\n", quoted(&own));
+        }
+        for folder in &wish.sockets {
+            profile += &format!(
+                "(allow network-outbound (remote unix-socket (subpath {})))\n",
+                real(folder)
+            );
+        }
+        profile + &format!("(allow network-inbound (local tcp \"localhost:{port}\"))\n")
+    }
+
+    pub(super) fn lock(wish: &Wish, port: u16) -> Result<(), String> {
+        let profile = CString::new(profile(wish, port)).map_err(|_| "sandbox: a path with a byte 0")?;
+        let mut error = std::ptr::null_mut();
+        // SAFETY: both pointers live through the call.
+        if unsafe { sandbox_init(profile.as_ptr(), 0, &raw mut error) } == 0 {
+            return Ok(());
+        }
+        if error.is_null() {
+            return Err("sandbox_init: no reason".into());
+        }
+        // SAFETY: the text is a C string until it is freed, and it is freed once, as the header says.
+        let said = unsafe {
+            let said = CStr::from_ptr(error).to_string_lossy().into_owned();
+            sandbox_free_error(error);
+            said
+        };
+        Err(format!("sandbox_init: {said}"))
+    }
+}
+
+// The counter of the heap: the allocator of the system, which says no above the limit. It counts in every process of
+// ksproxy and limits only the page.
+struct Counted;
+
+static HELD: AtomicUsize = AtomicUsize::new(0);
+static MOST: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+#[global_allocator]
+static ALLOCATOR: Counted = Counted;
+
+// Whether `more` bytes may be held; they are counted then.
+fn take(more: usize) -> bool {
+    let held = HELD.fetch_add(more, Ordering::Relaxed).saturating_add(more);
+    let fits = held <= MOST.load(Ordering::Relaxed);
+    if !fits {
+        HELD.fetch_sub(more, Ordering::Relaxed);
+    }
+    fits
+}
+
+fn give(back: usize) {
+    HELD.fetch_sub(back, Ordering::Relaxed);
+}
+
+// SAFETY: every call goes to the allocator of the system with the arguments it came with; a null answer is one that
+// GlobalAlloc allows.
+unsafe impl GlobalAlloc for Counted {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if !take(layout.size()) {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: the layout is that of the caller.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if !take(layout.size()) {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: the layout is that of the caller.
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        let more = size.saturating_sub(layout.size());
+        if !take(more) {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: the block and the sizes are those of the caller.
+        let moved = unsafe { System.realloc(at, layout, size) };
+        if moved.is_null() {
+            give(more);
+        } else {
+            give(layout.size().saturating_sub(size));
+        }
+        moved
+    }
+
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        give(layout.size());
+        // SAFETY: the block and its layout are those of the caller.
+        unsafe { System.dealloc(at, layout) }
+    }
+}
+
+/// The most bytes that the heap of this process may hold from here on: more ends it, as --max-old-space-size of Node.
+pub(crate) fn limit_heap(bytes: usize) {
+    MOST.store(bytes, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+#[path = "lock_tests.rs"]
+mod tests;

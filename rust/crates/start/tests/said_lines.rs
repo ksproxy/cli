@@ -275,7 +275,6 @@ async fn the_summary_counts_a_target_that_opened_with_only_a_warn_row_as_with_a_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "a find for rust-start: no SKIPPED row and no target_skipped entry for the targets of a kind whose open panics"]
 async fn a_kind_whose_open_panics_skips_each_of_its_targets_with_a_fixed_text_and_the_run_ends() {
     let world = world(json!({
         "live": [{"name": "l1", "description": "shop live", "allow": ["ping"]}],
@@ -569,4 +568,36 @@ async fn all_projects_with_one_project_that_opens_give_the_one_hint_for_every_pr
     let hint = "Connect your agent (once): ksproxy mcp-template claude --all-projects\n";
     assert!(out.contains(hint), "{out}");
     assert_eq!(run.stop().await.0, Ok(0));
+}
+
+// A panic in one project of several: its own log says it and ends, the others stop for it, and nothing stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_in_one_project_closes_it_and_stops_the_others() {
+    let world = world(json!({}));
+    project(
+        &world,
+        "shop",
+        &json!({"live": [{"name": "l1", "description": "shop live", "allow": ["ping"]}]}),
+    );
+    project(&world, "ops", &json!({"thr": [{"name": "t1", "allow": ["ping"]}]}));
+    let kinds = made().kinds;
+    let projects = [Some("shop"), Some("ops")];
+    let run = launch_many(&world.env, &projects, false, all(), plain(), move |host, _| {
+        host.kinds = kinds
+    });
+    let (code, _, err) = run.ended().await;
+    assert_eq!(code, Ok(1), "{err}");
+    let closing = |name: &str, reason: &str| {
+        err.lines()
+            .any(|line| line.contains(name) && line.contains("CLOSING") && line.contains(reason))
+    };
+    assert!(closing("ops", "error: boom inside the kind"), "{err}");
+    assert!(closing("shop", "another project stopped"), "{err}");
+    for name in ["shop", "ops"] {
+        assert!(!std::path::Path::new(&world.state(&format!("p/{name}/session/session.json"))).exists());
+        let log = std::fs::read_to_string(world.state(&format!("p/{name}/logs/audit.log"))).expect("the log");
+        assert!(log.contains("\"session_end\""), "{name}: {log}");
+        let sockets = std::fs::read_dir(world.state(&format!("p/{name}/s"))).map_or(0, |found| found.count());
+        assert_eq!(sockets, 0, "{name}");
+    }
 }

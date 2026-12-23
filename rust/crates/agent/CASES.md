@@ -70,6 +70,25 @@ The tests are in `tests/expose_filter.rs`. Random calls with `only` against Node
 
 `test/expose-command.test.js` and `test/expose-run.test.js` are runs of `ksproxy expose`: the part commands. The key file of a listener: the_key_file_of_a_listener_is_off_limits_to_every_target.
 
+## test/review-hook-order.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the kind's word check is asked before its own notForReview | `tools_answers`: the_word_check_of_a_kind_comes_after_those_of_every_kind_and_before_its_own |
+| the checks every kind gets come before the kind's word check | `tools_answers`: the_word_check_of_a_kind_comes_after_those_of_every_kind_and_before_its_own |
+
+## test/hidden-forms.test.js
+
+| Case | Covered by |
+| --- | --- |
+| http: the base64 credential that the read limit cuts is never shown in part | `tools_broker`: no_piece_of_a_form_gets_out_wherever_the_stream_is_cut; the form itself: the part of the kind |
+| http: the base64 credential that crosses the visible limit is hidden whole before the cut | `tools_broker`: no_piece_of_a_form_gets_out_wherever_the_stream_is_cut; the form itself: the part of the kind |
+| http kinds: a credential with spaces at its ends is hidden in the form the server shows back | the forms: `http::auth` of `ksp-base` (the_forms_to_hide_hold_the_secret_as_it_is_sent_and_as_a_body_shows_it); hiding them: `tools_broker`: no_piece_of_a_form |
+| http kinds: a basic user name and password with spaces at their ends are hidden when a server trims them | the forms: `http::auth` of `ksp-base` (the_forms_to_hide_hold_the_secret_as_it_is_sent_and_as_a_body_shows_it); hiding them: `tools_broker`: no_piece_of_a_form |
+| redis: a reply over the read limit gives the same answer whatever the length of the password | `tools_broker`: a_reply_that_the_kind_cut_off_reads_the_same_whatever_the_length_of_the_password |
+| redis: the escaped password past the read limit or across the visible limit is never shown in part | `tools_broker`: no_piece_of_a_form_gets_out_wherever_the_stream_is_cut; the form itself: the part of the kind |
+| mongodb: the decoded password past the read limit or across the visible limit is never shown in part | `tools_broker`: no_piece_of_a_form_gets_out_wherever_the_stream_is_cut; the form itself: the part of the kind |
+
 ## Beyond the JavaScript tests
 
 | Case | Covered by |
