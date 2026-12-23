@@ -72,9 +72,7 @@ ALLOWED by rule: ls
 | `--project NAME` | One name or a list (`--project shop,ops`). |
 | `--all-projects` | Instead of `--project`: the default inventory, when `inventory.json` exists, and each project file. A project that runs is skipped. A project without any target is a `FAIL` (`nothing selected`). The kind flags and plain names need a single project, so they cannot be given with it. |
 | `--all`, the kind flags, `-v` | As in `ksproxy start`. |
-| `--listen`, `--tls-cert`, `--tls-key` | As in `ksproxy start`. |
 | `--extra-ca-file FILE` | Once for each file. |
-| `--new-token` | Accepted with `--listen` only, and then changes nothing. |
 | `NAME...` | Target names as plain words: `ksproxy doctor web1 shop-db`. A name means one target; the same name in two projects is told apart by `--project`. |
 
 > [!NOTE]
@@ -92,8 +90,6 @@ ksproxy doctor --ssh web1 --extra-ca-file ~/certs/proxy-root.pem
 ```text
 $ ksproxy doctor --portforward x
 unknown option for doctor: --portforward
-$ ksproxy doctor --new-token
---new-token, --tls-cert and --tls-key work only with --listen
 $ ksproxy doctor --project a --all-projects
 --all-projects and --project cannot be given together
 ```
@@ -115,21 +111,8 @@ Doctor runs them in the order of `start`. A failed one is a `FAIL` with the mess
 1. The inventory of each project loads.
 2. No session of the project runs.
 3. The extra CA files are checked only when some are named (by `extraCaFiles` or `--extra-ca-file`). They are readable regular files of at most 4 MiB that hold certificates.
-4. The `--listen` values are valid.
-5. The TLS files are readable regular files of at most 4 MiB, or the pipes of a process substitution such as `<(pass show ksproxy/tls-key)`, and belong together.
-6. No other program listens on the address.
-7. The token file can be read.
 
-With `--listen`, doctor also opens each address for a moment and closes it again, without making a token.
-
-```text
-$ ksproxy doctor tools --listen 127.0.0.1:0
-17:08:17  --    listen      FAIL              --listen: PORT must be a number from 1 to 65535
-17:08:17  --    listener    OK                no other listener is running
-17:08:17  --    token       FAIL              a new token is shown only on a terminal: run this start once with its output on a terminal
-17:08:17  cmd   tools       OK                program found
-1 of 1 targets OK
-```
+Doctor checks nothing of the network: [`ksproxy expose`](NETWORK-ACCESS.md) checks its address, its TLS files and its token before it listens.
 
 ## Each target
 
@@ -302,7 +285,7 @@ With several projects, and with `--all-projects`, every line has the columns of 
 |---|---|---|
 | A target | `PROJECT/TARGET` | `shop/web1` |
 | A check of one project (`inventory`, `session`, `targets`, `sockets`) | the project, a space and the check | `shop session` |
-| A check of the whole run (`extra CAs`, `leftovers`, `listen`, `tls`, `listener`, `token`, `doctor`) | the check alone | `extra CAs` |
+| A check of the whole run (`extra CAs`, `leftovers`, `doctor`) | the check alone | `extra CAs` |
 
 The name column is as wide as the longest name, and a name is never cut, also when it is longer than 40 characters. A real run:
 
