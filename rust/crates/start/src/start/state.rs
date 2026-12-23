@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::task::Poll;
 
 use ksp_agent::agent_md::agent_md_text;
 use ksp_agent::tools::{OpenState, OpenTarget, Running};
@@ -520,6 +521,24 @@ impl Run {
         held.as_ref()
             .map_or_else(|| json!({}), |held| held.session.clone().into())
     }
+}
+
+/// What `work` gives, or the text of the panic that ended it at any step; after that it is not looked at again. What
+/// `work` held is dropped with it.
+pub(super) async fn caught<F: std::future::Future>(work: F) -> Result<F::Output, String> {
+    let mut work = std::pin::pin!(work);
+    std::future::poll_fn(
+        |cx| match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work.as_mut().poll(cx))) {
+            Ok(Poll::Ready(done)) => Poll::Ready(Ok(done)),
+            Ok(Poll::Pending) => Poll::Pending,
+            Err(panic) => {
+                let text = panic.downcast_ref::<&str>().map(|text| (*text).to_owned());
+                let text = text.or_else(|| panic.downcast_ref::<String>().cloned());
+                Poll::Ready(Err(text.unwrap_or_else(|| "internal error".to_owned())))
+            }
+        },
+    )
+    .await
 }
 
 /// The record of a refused target in session.json: state down and the reason; no other field changes.

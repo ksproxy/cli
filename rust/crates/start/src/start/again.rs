@@ -586,7 +586,9 @@ impl Run {
             RECONNECT_FAILED,
         ));
         // The record again, with the files of the kind, or without them when that write fails too.
-        if self.write_session_files(std::slice::from_ref(&begun.kind)).is_err() {
+        let kinds = std::slice::from_ref(&begun.kind);
+        let written = super::state::caught(async { self.write_session_files(kinds) }).await;
+        if !matches!(written, Ok(Ok(()))) {
             self.write_session_files(&[]).ok();
         }
         format!("SKIPPED {RECONNECT_FAILED}")
@@ -594,9 +596,10 @@ impl Run {
 
     async fn reconnect_target(self: Arc<Self>, begun: Begun, send: Reply) -> Done {
         let mut unended = true;
-        let said = match self.steps(&begun, &send, &mut unended).await {
-            Ok(said) => said,
-            Err(_) => self.failed_inside(&begun, unended).await,
+        // A step that fails or panics: its text goes nowhere.
+        let said = match super::state::caught(Box::pin(self.steps(&begun, &send, &mut unended))).await {
+            Ok(Ok(said)) => said,
+            Ok(Err(_)) | Err(_) => self.failed_inside(&begun, unended).await,
         };
         let (open, earlier) = match lock(&self.slots).get(begun.at) {
             Some(slot) if slot.state == SlotState::Open => (true, slot.earlier.clone()),
@@ -661,6 +664,10 @@ pub(super) struct Adapter {
 }
 
 impl Reconnects for Adapter {
+    fn stopping(&self) -> bool {
+        self.run.upgrade().is_none_or(|run| run.is_stopping())
+    }
+
     fn ready(&self) -> Boxed<'_, bool> {
         Box::pin(async move {
             let Some(run) = self.run.upgrade() else {
