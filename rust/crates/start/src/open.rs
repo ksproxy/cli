@@ -535,7 +535,10 @@ pub async fn open_target(request: OpenRequest<'_>) -> OpenResult {
     drop(held);
     let opened = match result {
         Ok(mut opened) => {
-            opened.target = target.clone();
+            // `{ target, ...extras }`: the target that the kind filled counts, else that of the inventory.
+            if opened.target.is_empty() {
+                opened.target = target.clone();
+            }
             opened.tunnel = made_tunnel.as_ref().map(TunnelGuard::object);
             Arc::new(opened)
         }
