@@ -90,7 +90,7 @@ Tests named alone are in `src/select/tests.rs`; `terminal::` is `tests/terminal.
 
 `replay` is `tests/replay.rs`: each inventory that the JavaScript tests give (`tests/cases/record.sh`, written down with the name of the test), with what Node answers for every function of the inventory and of its port forwards, text for text; the kinds are stand-ins that give back what the kinds of Node answered, and a call that is not written down fails. So a rule that a kind has is checked here only as far as the inventory hands the entry to it; the rule itself is a test of the kind (the node rust-node-kinds). A reviewer's address is checked by `ksp_base::checks::check_service_url`, as in every run of the program.
 
-The recorded answers of `validateInventory` (4,895 calls) need the kinds, so they are in `replay::the_recorded_answers_of_validate` and not in `tests/answers.rs`: `tests/cases/make.mjs answers` writes down what the kinds answer on each call, and the test compares what Rust gives with rust/answers/ itself. 4,796 are compared; 99 have an input that JSON cannot hold (`undefined` and the like), which no inventory file can give.
+The recorded answers of `validateInventory` (4,896 calls) need the kinds, so they are in `replay::the_recorded_answers_of_validate` and not in `tests/answers.rs`: `tests/cases/make.mjs answers` writes down what the kinds answer on each call, and the test compares what Rust gives with rust/answers/ itself. 4,797 are compared; 99 have an input that JSON cannot hold (`undefined` and the like), which no inventory file can give.
 
 Beside the tests: 240,000 inventories with one random change, one case in eight with random addresses in every field that takes one (`tests/cases/mutate.mjs`), of which 1,200 are kept and run.
 
@@ -364,14 +364,14 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 
 ## Lines without a test
 
-2,401 lines; 14 are not run by the tests when they run as root (`llvm-cov`, as INTERFACES.md says).
+2,386 lines; 11 are not run by the tests when they run as root (`llvm-cov`, as INTERFACES.md says).
 
 | Where | Lines | Why |
 | --- | --- | --- |
-| `doctor_folder.rs`, `remove` | 2 | a removal that fails: root can remove everything. `a_folder_is_cleaned_only_when_its_owner_is_gone_and_a_folder_that_resists_is_left` runs them as an ordinary user |
 | `inventory_access.rs`, `realpath` | 4 | the bound of the walk of links, so that it ends |
 | `inventory_access.rs`, `inspect_files` | 3 | a relative path while the folder that the program runs in is gone |
 | `portforward.rs`, `check_section` | 1 | `check_common` has refused what is no object; the types need the branch |
+| `select.rs`, `wait_for_input` | 1 | the closing brace of the `if`, which llvm-cov counts apart; the signal itself is tested |
 | `select.rs`, `checkbox` | 2 | the end of a future that never ends |
 
 ## Not covered here
