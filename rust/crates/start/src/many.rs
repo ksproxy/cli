@@ -458,8 +458,12 @@ impl Running {
         let mut heard = lock(&self.heard);
         loop {
             match heard.try_recv() {
+                // As the handler of Node, which runs inside the write that the signal comes in: the table ends here.
                 Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => {
                     self.stopping.store(true, Ordering::SeqCst);
+                    if let Some(table) = &self.table {
+                        table.close();
+                    }
                 }
                 Ok(_) | Err(TryRecvError::Lagged(_)) => {}
                 Err(TryRecvError::Empty | TryRecvError::Closed) => break,
@@ -536,6 +540,8 @@ async fn session(
     let _ = err.flush();
     if part.leaving() {
         run.announce(&run.says.err, &left_out_line(&run.says, project.as_deref()));
+        // A signal that came in that line ends the table before the part of this project finishes it.
+        run.stopping();
         if let Some(table) = &table {
             table.release();
         }
@@ -750,7 +756,8 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         let ended = {
             let (run, part) = (Arc::downgrade(&run), part.clone());
             Arc::new(move |any_open: bool| {
-                if every && !any_open {
+                // After a stop no project is left out: it did not end on its own.
+                if every && !any_open && !run.upgrade().is_some_and(|run| run.stopping()) {
                     // It stops nobody: it was never ready, and it is left out once it is over.
                     part.leave();
                 } else if let Some(run) = run.upgrade() {

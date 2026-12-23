@@ -21,6 +21,7 @@ use ksp_base::traits::Boxed;
 use ksp_base::traits::Kinds;
 use ksp_base::{Env, js};
 use ksp_inventory::select::Item;
+use ksp_start::signals::Signal;
 use ksp_start::start::{Host, StartOptions};
 use ksp_start::targets::{Named, Picker};
 use ksp_wire::log_format::parse_log_format;
@@ -83,6 +84,10 @@ fn all() -> StartOptions {
 fn many(env: &Env, names: &[&str], options: StartOptions, shape: Shape) -> Term {
     let projects: Vec<Option<&str>> = names.iter().map(|name| (*name != "default").then_some(*name)).collect();
     launch_many(env, &projects, false, options, shape, with_echo)
+}
+
+fn every(env: &Env, options: StartOptions, shape: Shape) -> Term {
+    launch_many(env, &[None, Some("ops"), Some("shop")], true, options, shape, with_echo)
 }
 
 fn tag(name: &str) -> String {
@@ -921,4 +926,745 @@ async fn several_projects_without_all_each_read_the_keys_of_their_picker_from_th
     }
     all_ready(&run, &["solo", "duo"]).await;
     assert_eq!(run.stop().await.0, Ok(0));
+}
+
+const NOTHING: &str = "no project has anything to open";
+
+fn left_out(name: &str) -> String {
+    format!("[{name}] nothing to open: left out")
+}
+
+fn skipped(name: &str) -> String {
+    format!("[{name}] already running (pid {}): skipped", std::process::id())
+}
+
+fn lines_of(text: &str) -> Vec<&str> {
+    text.lines().filter(|line| !line.is_empty()).collect()
+}
+
+// The lines of a project on stderr: those with its prefix, and its log lines, whose name column names it.
+fn lines_with<'a>(err: &'a str, name: &str) -> Vec<&'a str> {
+    let named = format!("{name}/");
+    err.lines()
+        .filter(|line| {
+            line.starts_with(&tag(name))
+                || words_of(line).is_some_and(|w| w.len() > 1 && (w[1] == name || w[1].starts_with(&named)))
+        })
+        .collect()
+}
+
+fn state_of(world: &World, name: Option<&str>) -> String {
+    match name {
+        Some(name) => world.state(&format!("p/{name}")),
+        None => world.folder.at("s"),
+    }
+}
+
+fn files_in(world: &World, name: Option<&str>, folder: &str) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(format!("{}/{folder}", state_of(world, name))) else {
+        return Vec::new();
+    };
+    entries
+        .map(|e| e.expect("an entry").file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+// A project that was ready and stopped: no session file and no socket.
+fn assert_stopped(world: &World, name: Option<&str>) {
+    assert!(
+        !files_in(world, name, "session").contains(&"session.json".to_owned()),
+        "{name:?}"
+    );
+    assert_eq!(files_in(world, name, "s"), Vec::<String>::new(), "{name:?}");
+}
+
+fn assert_nothing_left(world: &World, name: &str) {
+    assert_eq!(files_in(world, Some(name), "session"), Vec::<String>::new());
+    assert_eq!(files_in(world, Some(name), "s"), Vec::<String>::new());
+}
+
+// The only target of ops is an ssh server that cannot be reached.
+fn without_ops() -> (World, Env) {
+    let world = world_of(false);
+    project(
+        &world,
+        "ops",
+        &json!({"ssh": [{"name": "web1", "host": "web1.ops.example", "allow": ["uptime"]}]}),
+    );
+    let mut env = environment(&world);
+    env.insert("KSPROXY_FAKE_FAIL".into(), "web1.ops.example".into());
+    (world, env)
+}
+
+fn default_file(world: &World) -> String {
+    world.folder.at("c/inventory.json")
+}
+
+fn remove_project(world: &World, name: &str) {
+    std::fs::remove_file(world.folder.at(&format!("c/projects/{name}.json"))).expect("removed");
+}
+
+async fn entry_line(term: &Term) {
+    term.shows(&format!("{ADD_EVERY}\n")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_projects_opens_each_whatever_the_environment_names_and_says_the_one_entry_once() {
+    let world = world_of(false);
+    let mut env = environment(&world);
+    env.insert("KSPROXY_PROJECT".into(), "ops".into());
+    let run = every(&env, all(), plain());
+    entry_line(&run).await;
+    for name in [None, Some("shop"), Some("ops")] {
+        let session = session_of(&world, name).expect("a session");
+        assert_eq!(session.get("project").and_then(Value::as_str), name);
+    }
+    let (out, err) = (run.out.text(), run.err.text());
+    assert_eq!(own_lines(&out), [ADD_EVERY]);
+    assert_eq!(own_lines(&err), Vec::<&str>::new());
+    // The sessions of the projects print no hint of their own.
+    assert_eq!(out.matches("mcp-template").count(), 1);
+    // It comes after the lines of every project.
+    let lines = lines_of(&out);
+    let at = lines.iter().position(|l| *l == ADD_EVERY).expect("the line");
+    for name in ["default", "shop", "ops"] {
+        let last = lines.iter().rposition(|l| {
+            (l.starts_with(&tag(name)) && l.contains("Leave this running"))
+                || words_of(l).is_some_and(|w| w.starts_with(&["--", name, "READY"]))
+        });
+        assert!(last.is_some_and(|last| last < at), "{name}: {out}");
+    }
+    // The files of a session name their own project only.
+    for name in ["mcp.json", "AGENT.md"] {
+        let file = std::fs::read_to_string(world.state(&format!("p/shop/session/{name}"))).expect("the file");
+        assert!(!file.contains("--all-projects"), "{name}");
+    }
+    assert_eq!(run.stop().await.0, Ok(0));
+    for name in [None, Some("shop"), Some("ops")] {
+        assert_stopped(&world, name);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_projects_with_one_project_names_it_and_says_the_hint() {
+    let world = world_of(false);
+    std::fs::remove_file(default_file(&world)).expect("removed");
+    remove_project(&world, "ops");
+    let env = environment(&world);
+    let run = launch_many(&env, &[Some("shop")], true, all(), plain(), with_echo);
+    entry_line(&run).await;
+    run.signals.send(Signal::Terminate);
+    let (code, out, err) = run.ended().await;
+    assert_eq!(code, Ok(0));
+    assert!(!err.contains("can change the inventory"), "{err}");
+    let both = format!("{out}{err}");
+    for line in lines_of(&both) {
+        let w: Vec<&str> = words(line).collect();
+        assert!(
+            line.starts_with("[shop] ")
+                || line == ADD_EVERY
+                || words_of(line).is_some_and(|w| w[1] == "shop" || w[1].starts_with("shop/"))
+                || is_table_line(line)
+                    && w.get(2)
+                        .is_none_or(|name| w[0] == "KIND" || name.starts_with("shop/") || w[1].starts_with("target")),
+            "{line:?}"
+        );
+    }
+    assert!(!logged(&both, "--", "shop", "READY").is_empty(), "{both}");
+    assert!(
+        lines_of(&out)
+            .iter()
+            .any(|l| l.starts_with("[shop] Leave this running")),
+        "{out}"
+    );
+    assert_eq!(out.matches("--all-projects").count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_says_the_one_entry_once_and_one_project_does_not() {
+    let world = world_of(false);
+    let env = environment(&world);
+    let run = many(&env, &["shop", "ops"], all(), plain());
+    entry_line(&run).await;
+    let (code, out, _) = run.stop().await;
+    assert_eq!(code, Ok(0));
+    assert_eq!(own_lines(&out), [ADD_EVERY]);
+    let one = many(&env, &["shop"], all(), plain());
+    one.shows("Leave this running").await;
+    let (code, out, _) = one.stop().await;
+    assert_eq!(code, Ok(0));
+    assert!(!out.contains("--all-projects"), "{out}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_projects_skips_a_project_that_runs_and_loads_nothing_of_it() {
+    let world = world_of(false);
+    // Not valid: it is not loaded.
+    project(&world, "ops", &json!({"ssh": [{"name": "web1"}]}));
+    let file = running_elsewhere(&world, Some("ops"));
+    let before = std::fs::read_to_string(&file).expect("the session");
+    let run = every(&environment(&world), all(), Shape::default());
+    entry_line(&run).await;
+    let (out, err) = (run.out.text(), run.err.text());
+    assert!(err.starts_with(&format!("{}\n", skipped("ops"))), "{err}");
+    assert!(!err.contains("can change the inventory"), "{err}");
+    assert_eq!(lines_with(&err, "ops"), [skipped("ops")]);
+    assert_eq!(own_lines(&out), [ADD_EVERY]);
+    assert_eq!(
+        run.stop().await.0,
+        Ok(0),
+        "a project that was skipped does not change the exit code"
+    );
+    assert_eq!(std::fs::read_to_string(&file).expect("the session"), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_inventory_of_a_running_project_that_is_not_json_still_protects_the_others() {
+    let world = world_of(false);
+    let file = world.folder.at("c/projects/ops.json");
+    std::fs::write(&file, "{ not JSON").expect("written");
+    running_elsewhere(&world, Some("ops"));
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("a port")
+        .local_addr()
+        .expect("its address")
+        .port();
+    let kubeconfig = world.folder.at("kube.yaml");
+    std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("written");
+    let mut shop = inventory_of(&world, "shop", false);
+    shop["kubernetes"] = json!([{"name": "lab", "kubeconfig": kubeconfig, "proxyPort": port, "allow": ["get ..."]}]);
+    project(&world, "shop", &shop);
+    let env = environment(&world);
+    // What start skips of shop: the last run only, as the log goes on from run to run.
+    let skipped_of = || -> Vec<String> {
+        let log = std::fs::read_to_string(world.state("p/shop/logs/audit.log")).expect("the log");
+        let mut all: Vec<String> = log
+            .lines()
+            .filter_map(|line| js::parse(line).ok())
+            .filter(|entry| entry["event"] == "target_skipped")
+            .map(|entry| format!("{} {}", js::to_text(&entry["target"]), js::to_text(&entry["message"])))
+            .collect();
+        all.split_off(all.len().saturating_sub(2))
+    };
+    let names = || -> Vec<String> {
+        let session = session_of(&world, Some("shop")).expect("a session");
+        session["targets"]
+            .as_array()
+            .expect("targets")
+            .iter()
+            .map(|t| js::to_text(&t["name"]))
+            .collect()
+    };
+    let protects = [
+        format!("lab cannot read {file} to check its ports"),
+        format!("infra cannot read {file} to protect the files it names"),
+    ];
+    let run = every(&env, all(), plain());
+    entry_line(&run).await;
+    assert_eq!(lines_with(&run.err.text(), "ops"), [skipped("ops")]);
+    assert_eq!(skipped_of(), protects);
+    assert_eq!(names(), ["web1"], "the ssh target opens");
+    assert_eq!(run.stop().await.0, Ok(0));
+    // The same protection as in a list that does not name ops.
+    let list = many(&env, &["default", "shop"], all(), plain());
+    entry_line(&list).await;
+    assert_eq!(skipped_of(), protects);
+    assert_eq!(names(), ["web1"]);
+    assert_eq!(list.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_projects_with_every_project_running_opens_nothing() {
+    let world = world_of(false);
+    for name in [None, Some("shop"), Some("ops")] {
+        running_elsewhere(&world, name);
+    }
+    let (code, out, err) = every(&environment(&world), all(), Shape::default()).ended().await;
+    assert_eq!(code, Ok(1));
+    let wanted = [
+        skipped("default"),
+        skipped("ops"),
+        skipped("shop"),
+        "every project is already running".into(),
+    ];
+    assert_eq!(lines_of(&err), wanted);
+    assert_eq!(out, "");
+    for name in [None, Some("shop"), Some("ops")] {
+        assert!(!exists(&format!("{}/s", state_of(&world, name))));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_projects_with_a_wrong_inventory_says_its_project_and_opens_nothing() {
+    let world = world_of(false);
+    running_elsewhere(&world, Some("shop"));
+    project(&world, "ops", &json!({"ssh": [{"name": "web1"}]}));
+    let env = environment(&world);
+    let (code, _, err) = many(&env, &["default", "ops"], all(), plain()).ended().await;
+    assert_eq!(code, Ok(1));
+    let wrong = lines_of(&err);
+    assert!(
+        wrong.len() == 1 && wrong[0].contains("ssh") && wrong[0].contains("host"),
+        "{err}"
+    );
+    let wrong = wrong[0].to_owned();
+    let (code, out, err) = every(&env, all(), plain()).ended().await;
+    assert_eq!(code, Ok(1));
+    assert_eq!(lines_of(&err), [skipped("shop"), format!("[ops] {wrong}")]);
+    assert_eq!(out, "");
+    for name in [None, Some("ops")] {
+        assert!(!exists(&format!("{}/s", state_of(&world, name))));
+    }
+    // The default inventory has its name too, and is the first that is looked at.
+    std::fs::write(default_file(&world), js::stringify(&json!({"ssh": [{"name": "web1"}]}))).expect("written");
+    let (code, _, err) = every(&env, all(), plain()).ended().await;
+    assert_eq!(code, Ok(1));
+    assert_eq!(lines_of(&err), [skipped("shop"), format!("[default] {wrong}")]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_projects_needs_all_without_a_terminal_also_with_one_left() {
+    let world = world_of(false);
+    let env = environment(&world);
+    let needs = "several projects need --all when not running in a terminal";
+    let (code, _, err) = every(&env, StartOptions::default(), plain()).ended().await;
+    assert_eq!((code, lines_of(&err)), (Ok(1), vec![needs]));
+    for name in [None, Some("shop")] {
+        running_elsewhere(&world, name);
+    }
+    let (code, _, err) = every(&env, StartOptions::default(), plain()).ended().await;
+    assert_eq!(code, Ok(1));
+    assert_eq!(lines_of(&err), [&skipped("default"), &skipped("shop"), needs]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_projects_leaves_out_a_project_with_no_target_before_anything_opens() {
+    let world = world_of(false);
+    let gone = world.folder.at("gone.pem");
+    project(&world, "ops", &json!({"ssh": [], "extraCaFiles": [gone]}));
+    let env = environment(&world);
+    let run = every(&env, all(), plain());
+    entry_line(&run).await;
+    let err = run.err.text();
+    assert!(err.starts_with(&format!("{}\n", left_out("ops"))), "{err}");
+    assert_eq!(lines_with(&err, "ops"), [left_out("ops")]);
+    assert!(!exists(&world.state("p/ops")), "nothing is made for ops");
+    assert_eq!(run.stop().await.0, Ok(0));
+    // With a list the same project stops the start.
+    project(&world, "ops", &json!({"ssh": []}));
+    let (code, out, err) = many(&env, &["shop", "ops"], all(), plain()).ended().await;
+    assert_eq!(code, Ok(1));
+    assert_eq!(lines_with(&err, "ops"), ["[ops] nothing selected"]);
+    has_log(&err, "--", "shop", "CLOSING", "another project stopped");
+    assert!(!out.contains("--all-projects"), "{out}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_projects_leaves_out_a_project_whose_only_target_cannot_open() {
+    let (world, env) = without_ops();
+    let run = every(&env, all(), Shape::default());
+    entry_line(&run).await;
+    run.until("the left out line", |term| term.err.text().contains(&left_out("ops")))
+        .await;
+    let err = run.err.text();
+    has_row(&err, "ssh", "OPENING", "ops/web1", "");
+    has_row(&err, "ssh", "SKIPPED", "ops/web1", "ssh exited with code 255");
+    assert_eq!(
+        lines_with(&err, "ops"),
+        ["[ops] nothing could be opened".to_owned(), left_out("ops")]
+    );
+    assert_nothing_left(&world, "ops");
+    assert_eq!(own_lines(&run.out.text()), [ADD_EVERY]);
+    let answer = call(
+        &env,
+        Some("shop"),
+        "ssh_exec",
+        json!({"server": "web1", "command": "cat /dev/null"}),
+    )
+    .await;
+    assert!(!answer.is_error, "{}", answer.text);
+    // ops can be started by itself while this start runs.
+    let mut reachable = env.clone();
+    reachable.remove("KSPROXY_FAKE_FAIL");
+    let alone = many(&reachable, &["ops"], all(), plain());
+    alone.shows("Leave this running").await;
+    assert_eq!(alone.stop().await.0, Ok(0));
+    assert!(!run.err.text().contains("CLOSING"), "the others stayed up");
+    assert_eq!(
+        run.stop().await.0,
+        Ok(0),
+        "a project that was left out does not change the exit code"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_projects_with_nothing_to_open_anywhere_says_so() {
+    let (world, env) = without_ops();
+    std::fs::remove_file(default_file(&world)).expect("removed");
+    let none = async || {
+        let projects = [Some("ops"), Some("shop")];
+        let (code, out, err) = launch_many(&env, &projects, true, all(), Shape::default(), with_echo)
+            .ended()
+            .await;
+        assert_eq!((code, out.as_str()), (Ok(1), ""));
+        err
+    };
+    for who in ["shop", "ops"] {
+        project(&world, who, &json!({}));
+    }
+    assert_eq!(
+        lines_of(&none().await),
+        [left_out("ops"), left_out("shop"), NOTHING.into()]
+    );
+    assert!(!exists(&world.state("p")), "nothing was made");
+    for who in ["shop", "ops"] {
+        project(
+            &world,
+            who,
+            &json!({"ssh": [{"name": "web1", "host": "web1.ops.example", "allow": ["uptime"]}]}),
+        );
+    }
+    let err = none().await;
+    let lines = lines_of(&err);
+    assert_eq!(lines.last(), Some(&NOTHING), "{err}");
+    assert!(!err.contains("can change the inventory"), "{err}");
+    for who in ["shop", "ops"] {
+        assert_eq!(lines.iter().filter(|l| **l == left_out(who)).count(), 1, "{err}");
+        assert_nothing_left(&world, who);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_projects_once_every_one_left_is_ready_one_that_ends_stops_all() {
+    let (_world, env) = without_ops();
+    let run = every(&env, all(), plain());
+    entry_line(&run).await;
+    assert!(run.err.text().contains(&left_out("ops")));
+    run.out.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+    call(
+        &env,
+        Some("shop"),
+        "ssh_exec",
+        json!({"server": "web1", "command": "cat /dev/null"}),
+    )
+    .await;
+    let (code, _, err) = run.ended().await;
+    assert_eq!(code, Ok(1));
+    has_log(&err, "--", "shop", "CLOSING", "output closed");
+    has_log(&err, "--", "default", "CLOSING", "output closed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_that_fails_after_a_target_opened_stops_all() {
+    let world = world_of(false);
+    let run = every(&environment(&world), all(), plain());
+    // A folder that is not empty where mcp.json goes: the targets open, then the session folder cannot be written.
+    let blocked = world.state("p/ops/session/mcp.json/x");
+    run.err.on_write(Box::new(move |text, _| {
+        let up = |line: &str| {
+            let w: Vec<&str> = words(line).collect();
+            w.len() > 2 && w[1] == "UP" && w[2].starts_with("ops/")
+        };
+        if text.lines().any(up) {
+            std::fs::create_dir_all(&blocked).expect("the folder");
+        }
+        Ok(())
+    }));
+    let (code, out, err) = run.ended().await;
+    assert_eq!(code, Ok(1));
+    assert!(
+        logged(&err, "--", "ops", "CLOSING")
+            .iter()
+            .any(|l| l.contains(" error: E")),
+        "{err}"
+    );
+    has_log(&err, "--", "shop", "CLOSING", "another project stopped");
+    assert!(!err.contains("left out"), "{err}");
+    assert!(!out.contains(ADD_EVERY), "{out}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_rejects_before_any_target_opened_is_left_out() {
+    let world = world_of(false);
+    ksp_base::paths::ensure_dir(&world.state("p")).expect("the folder");
+    std::fs::write(world.state("p/ops"), "").expect("written");
+    let env = environment(&world);
+    let run = every(&env, all(), plain());
+    entry_line(&run).await;
+    let err = run.err.text();
+    let own = lines_with(&err, "ops");
+    assert!(
+        own.len() == 2 && own[0].starts_with("[ops] ksproxy: ENOTDIR") && own[1] == left_out("ops"),
+        "{err}"
+    );
+    assert!(!err.contains("CLOSING"), "{err}");
+    assert_eq!(run.stop().await.0, Ok(0));
+    // In a list its error stops the others.
+    let (code, _, err) = many(&env, &["shop", "ops"], all(), plain()).ended().await;
+    assert_eq!(code, Ok(1));
+    assert!(err.lines().any(|l| l.starts_with("[ops] ksproxy: ENOTDIR")), "{err}");
+    has_log(&err, "--", "shop", "CLOSING", "another project stopped");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_projects_picks_once_for_each_leaves_out_one_with_nothing_and_stops_when_cancelled() {
+    let world = world_of(false);
+    let env = environment(&world);
+    let projects = [None, Some("ops"), Some("shop")];
+    // default has one kind, so one question: nothing. ops: ssh, then nothing. shop: local, then infra.
+    let none: &[usize] = &[];
+    let picker = Scripted::new(&[Some(none), Some(&[0]), Some(none), Some(&[1]), Some(&[0])]);
+    let run = picking(&env, &projects, true, &picker);
+    run.shows("Leave this running").await;
+    entry_line(&run).await;
+    let wanted = [
+        "[default] Which ssh targets?",
+        "[ops] Which kinds of proxy?",
+        "[ops] Which ssh targets?",
+        "[shop] Which kinds of proxy?",
+        "[shop] Which local targets?",
+    ];
+    assert_eq!(picker.titles(), wanted);
+    let err = run.err.text();
+    assert!(
+        err.starts_with(&format!("{}\n{}\n", left_out("default"), left_out("ops"))),
+        "{err}"
+    );
+    let session = session_of(&world, Some("shop")).expect("a session");
+    let names: Vec<String> = session["targets"]
+        .as_array()
+        .expect("targets")
+        .iter()
+        .map(|t| js::to_text(&t["name"]))
+        .collect();
+    assert_eq!(names, ["infra"]);
+    assert!(!exists(&world.state("p/ops")));
+    let (code, out, _) = run.stop().await;
+    assert_eq!(code, Ok(0));
+    assert_eq!(out.matches("--all-projects").count(), 1, "one project opened");
+
+    let picker = Scripted::new(&[Some(none), Some(none), Some(none)]);
+    let (code, _, err) = picking(&env, &projects, true, &picker).ended().await;
+    assert_eq!(code, Ok(1));
+    assert_eq!(
+        lines_of(&err),
+        [left_out("default"), left_out("ops"), left_out("shop"), NOTHING.into()]
+    );
+
+    // A cancelled picker: no other project is asked about.
+    let picker = Scripted::new(&[Some(&[0]), None]);
+    let (code, _, err) = picking(&env, &projects, true, &picker).ended().await;
+    assert_eq!(code, Ok(1));
+    assert_eq!(lines_of(&err), ["[ops] nothing selected"]);
+    assert_eq!(
+        picker.titles(),
+        ["[default] Which ssh targets?", "[ops] Which kinds of proxy?"]
+    );
+}
+
+// Picks the first entry each time; at the questions about shop, ops is started by another program.
+struct Meanwhile(String);
+
+impl Picker for Meanwhile {
+    fn pick<'a>(&'a self, title: &'a str, _: &'a [Item]) -> Boxed<'a, Result<Option<Vec<usize>>, String>> {
+        if title.starts_with("[shop]") && !exists(&self.0) {
+            let folder = self.0.rsplit_once('/').expect("a folder").0;
+            ksp_base::paths::ensure_dir(folder).expect("the folder");
+            let session = json!({"version": 1, "pid": std::process::id(), "targets": []});
+            std::fs::write(&self.0, js::stringify(&session)).expect("written");
+        }
+        Box::pin(async { Ok(Some(vec![0])) })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_that_another_start_opened_meanwhile_is_left_out() {
+    let world = world_of(false);
+    let env = environment(&world);
+    let file = session_file(&world, Some("ops"));
+    let picker = Arc::new(Meanwhile(file.clone()));
+    let projects = [None, Some("ops"), Some("shop")];
+    let run = launch_many(
+        &env,
+        &projects,
+        true,
+        StartOptions::default(),
+        plain(),
+        move |host, env| {
+            with_echo(host, env);
+            host.hooks.picker = Some(picker);
+        },
+    );
+    entry_line(&run).await;
+    let running = format!(
+        "[ops] a session is already running (pid {}); stop it with Ctrl-C in its terminal",
+        std::process::id()
+    );
+    assert_eq!(lines_with(&run.err.text(), "ops"), [running, left_out("ops")]);
+    assert_eq!(run.stop().await.0, Ok(0));
+    assert!(exists(&file), "the session of the other start is left");
+}
+
+fn alive(pid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the process is there.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_c_while_one_project_still_opens_ends_every_one_with_0() {
+    let world = world_of(false);
+    std::fs::remove_file(default_file(&world)).expect("removed");
+    let (wait, pids) = (world.folder.at("ssh-waits"), world.folder.at("pids"));
+    std::fs::write(&wait, "").expect("written");
+    let mut env = environment(&world);
+    env.insert("KSPROXY_FAKE_MASTERWAIT".into(), wait.clone());
+    env.insert("KSPROXY_FAKE_PIDLOG".into(), pids.clone());
+    project(
+        &world,
+        "shop",
+        &json!({"local": inventory_of(&world, "shop", false)["local"]}),
+    );
+    project(
+        &world,
+        "ops",
+        &json!({"ssh": [{"name": "web1", "host": "web1.ops.example", "allow": ["uptime"]}]}),
+    );
+    let run = launch_many(
+        &env,
+        &[Some("ops"), Some("shop")],
+        true,
+        all(),
+        Shape::default(),
+        with_echo,
+    );
+    // shop has its session; its last lines wait until ops has opened too.
+    run.until("shop and the waiting ssh", |_| {
+        exists(&session_file(&world, Some("shop"))) && std::fs::read_to_string(&pids).is_ok_and(|p| p.ends_with('\n'))
+    })
+    .await;
+    let pid: i32 = std::fs::read_to_string(&pids)
+        .expect("the pids")
+        .lines()
+        .next()
+        .expect("one")
+        .parse()
+        .expect("a pid");
+    assert!(alive(pid), "ops is still opening");
+    run.signals.send(Signal::Interrupt);
+    std::fs::remove_file(&wait).expect("removed");
+    let (code, out, err) = run.ended().await;
+    assert_eq!(code, Ok(0));
+    for name in ["shop", "ops"] {
+        has_log(&err, "--", name, "CLOSING", "Ctrl-C");
+    }
+    assert!(!err.contains("left out"), "{err}");
+    assert!(own_lines(&out).is_empty(), "no line for one entry: {out}");
+    assert_stopped(&world, Some("shop"));
+    assert_nothing_left(&world, "ops");
+    let started = std::time::Instant::now();
+    while alive(pid) {
+        assert!(started.elapsed().as_secs() < 30, "the ssh of ops ends");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_name_column_is_as_wide_as_the_longest_chosen_target_of_the_projects_that_start() {
+    let world = world_of(false);
+    // Each project has a local target with a name of 20 characters beside web1 and infra.
+    let long = "a-name-of-20-letters";
+    for who in ["shop", "ops"] {
+        let mut inventory = inventory_of(&world, who, false);
+        let mut more = inventory["local"][0].clone();
+        more["name"] = long.into();
+        inventory["local"].as_array_mut().expect("a list").push(more);
+        project(&world, who, &inventory);
+    }
+    let env = environment(&world);
+    let projects = [None, Some("ops"), Some("shop")];
+    // The width that every log line of a run has, from the place of the status: 18 characters stand beside the name.
+    let width_of = async |run: Term| -> usize {
+        run.shows(" READY ").await;
+        let (code, out, err) = run.stop().await;
+        assert_eq!(code, Ok(0));
+        let lines: Vec<&str> = out
+            .lines()
+            .chain(err.lines())
+            .filter(|l| words_of(l).is_some())
+            .collect();
+        assert!(lines.len() >= 3, "{lines:?}");
+        let widths: std::collections::BTreeSet<usize> = lines
+            .iter()
+            .map(|line| {
+                let at = ["OPENING", "UP", "WARN", "READY", "CLOSING", "CLOSED"]
+                    .iter()
+                    .filter_map(|status| {
+                        line.find(&format!(" {status} ")).or_else(|| {
+                            line.ends_with(&format!(" {status}"))
+                                .then(|| line.len() - status.len() - 1)
+                        })
+                    })
+                    .min()
+                    .expect("a status");
+                // The column of the id is no part of it.
+                let id = if line.as_bytes()[2] == b':' { 0 } else { 10 };
+                at + 1 - 18 - id
+            })
+            .collect();
+        assert_eq!(widths.len(), 1, "{widths:?}\n{lines:?}");
+        let width = *widths.first().expect("one");
+        let header = err
+            .lines()
+            .find(|l| l.starts_with("KIND  STATUS   NAME"))
+            .expect("the header");
+        let name = &header["KIND  STATUS   ".len()..];
+        let end = name
+            .find("DESCRIPTION")
+            .or_else(|| name.find("ALLOWED"))
+            .expect("a column");
+        // A log line has at least 10 characters for the name; the table is as wide as its longest name.
+        if width > 10 {
+            assert_eq!(end - 2, width, "{err}");
+        } else {
+            assert!(end - 2 <= 10, "{err}");
+        }
+        width
+    };
+    let flags = |kind: &str, name: &str| StartOptions {
+        named: Named {
+            kinds: BTreeMap::from([(kind.to_owned(), vec![name.to_owned()])]),
+            ports: None,
+        },
+        ..StartOptions::default()
+    };
+    let picked = |answers: &[&[usize]]| {
+        let answers: Vec<Option<&[usize]>> = answers.iter().map(|a| Some(*a)).collect();
+        picking(&env, &projects, true, &Scripted::new(&answers))
+    };
+    assert_eq!(
+        width_of(many(&env, &["shop", "ops"], all(), plain())).await,
+        format!("shop/{long}").len()
+    );
+    // One project: start sets the names itself.
+    let mut ops = env.clone();
+    ops.insert("KSPROXY_PROJECT".into(), "ops".into());
+    assert_eq!(
+        width_of(term::launch(&ops, flags("local", long), plain(), with_echo)).await,
+        long.len()
+    );
+    assert_eq!(
+        width_of(term::launch(&ops, flags("ssh", "web1"), plain(), with_echo)).await,
+        10
+    );
+    // The picker: default/web1 is left out as nothing is picked, and web1 alone is picked of ops and of shop.
+    assert_eq!(width_of(picked(&[&[], &[0], &[0], &[0], &[0]])).await, 10);
+    assert_eq!(
+        width_of(picked(&[&[], &[1], &[1], &[1], &[0]])).await,
+        format!("ops/{long}").len()
+    );
+    // A project that runs already does not count, with --all: only default/web1 is left.
+    for who in ["shop", "ops"] {
+        running_elsewhere(&world, Some(who));
+    }
+    assert_eq!(width_of(every(&env, all(), plain())).await, "default/web1".len());
 }

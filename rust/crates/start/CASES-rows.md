@@ -84,10 +84,10 @@ Whole starts against the stand-in ssh; the part that `Rows` does alone is tested
 | Case | Test |
 | --- | --- |
 | ownerForwards gives the entries with localPort | `owner_forwards_are_the_entries_with_a_local_port_and_their_route` |
-| the selection: --all, the flags, startMany, the picker | with start (`choose_targets`, `routes_of`, of the other half); `without_local_port`: `a_name_without_a_local_port_is_refused_and_an_unknown_one_left` |
-| --portforward names ports of the owner | with start |
-| --portforward refuses a wrong name | `a_name_without_a_local_port_is_refused_and_an_unknown_one_left`; the whole refusal: with start |
-| without a terminal the text names --portforward | with start |
+| the selection: --all, the flags, startMany, the picker | rows_ports `all_takes_the_ports_the_flags_none_and_the_picker_has_a_group_of_them` |
+| --portforward names ports of the owner | rows_ports `named_ports_open_alone_or_beside_the_flags_and_all_takes_every_one` |
+| --portforward refuses a wrong name | `a_name_without_a_local_port_is_refused_and_an_unknown_one_left`; rows_ports `a_wrong_name_is_refused_and_a_start_without_a_terminal_names_the_flag` |
+| without a terminal the text names --portforward | rows_ports `a_wrong_name_is_refused_and_a_start_without_a_terminal_names_the_flag` |
 | listenOwner: at most max, a connect that throws, each end told | `a_port_takes_at_most_max_connections_and_tells_each_end` |
 | portAnswers: a try that met itself is no answer | `ksp_kube::cluster::port_listening` and its tests (ksp-kube) |
 | listenOwner first binds the port for a moment | `a_port_that_another_holds_is_taken_and_no_connection_reaches_it` |
@@ -119,17 +119,17 @@ Whole starts against the stand-in ssh; the part that `Rows` does alone is tested
 
 | Case | Test |
 | --- | --- |
-| --all opens the ports of the owner below the targets, with no word on the open port; the port works without a call; the agent never sees it | with start |
-| a project with only ports of the owner starts; a port that is taken is skipped, and then nothing could be opened | with start |
-| ksproxy start --portforward NAME opens only that port, with no picker and no target; with a kind flag both open | with start |
+| --all opens the ports of the owner below the targets, with no word on the open port; the port works without a call; the agent never sees it | rows_ports `all_opens_the_ports_below_the_targets_and_the_agent_never_sees_them` |
+| a project with only ports of the owner starts; a port that is taken is skipped, and then nothing could be opened | rows_ports `a_project_with_only_ports_starts_and_one_taken_is_skipped` |
+| ksproxy start --portforward NAME opens only that port, with no picker and no target; with a kind flag both open | rows_ports `a_named_port_opens_alone_with_no_target_and_beside_the_flag_of_a_kind` |
 
 ### test/portforward-flag.test.js
 
 | Case | Test |
 | --- | --- |
-| --portforward without a value, with several projects, or on doctor is a usage error before anything is read | with start |
-| --portforward lists are joined, trimmed and checked against the section: a wrong name or one without localPort stops start | with start |
-| the usage names --portforward on the start lines | with start |
+| --portforward without a value, with several projects, or on doctor is a usage error before anything is read | commands |
+| --portforward lists are joined, trimmed and checked against the section: a wrong name or one without localPort stops start | rows_ports `a_wrong_port_name_or_one_without_a_local_port_stops_start_before_a_session`; joining and trimming the flag: commands |
+| the usage names --portforward on the start lines | commands |
 
 ### test/portforwards-start.test.js
 
@@ -224,18 +224,18 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 | Case | Test |
 | --- | --- |
-| session.json lists the whole selection in selected, in selection order, and a skipped target is in no record | with start |
-| the call service starts when a brokered target is selected, also when none of them opened | with start |
-| a refusal writes session.json and AGENT.md again through the one writer, and not the files of the kinds | with start |
-| nothing is written once a stop began: a stop while the session is written leaves no record behind | with start |
-| reconnect: the target is closed and opened again, one result line, and the record, the files and the calls follow | with start |
-| reconnect: the WARN of an open replaces UP in the result line | with start |
-| reconnect: a target skipped at start opens, in selection order; a failed reconnect leaves it out again | with start |
-| reconnect: an open target whose reconnect fails leaves the record, the files of its kind, the calls and the health loop | with start |
-| reconnect: a target that left the record after a failed reconnect is passed over by the health loop | with start |
-| reconnect: a name that is not selected is refused, and nothing is opened or closed | with start |
-| a name is one target: an inventory with ssh web1 and agn web1 does not load, so start never has two slots of one name | with start |
-| a call during a reconnect is refused at once | with start |
+| session.json lists the whole selection in selected, in selection order, and a skipped target is in no record | rows_reconnect `session_json_lists_the_whole_selection_and_a_skipped_target_is_in_no_record` |
+| the call service starts when a brokered target is selected, also when none of them opened | rows_reconnect `the_call_service_starts_when_a_brokered_target_is_selected_also_when_none_opened` |
+| a refusal writes session.json and AGENT.md again through the one writer, and not the files of the kinds | rows_reconnect `a_refusal_writes_the_session_and_agent_md_again_and_not_the_files_of_the_kinds` |
+| nothing is written once a stop began: a stop while the session is written leaves no record behind | rows_reconnect `a_stop_while_the_session_is_written_leaves_no_record` |
+| reconnect: the target is closed and opened again, one result line, and the record, the files and the calls follow | rows_reconnect `reconnect_closes_and_opens_the_target_and_the_record_the_files_and_the_calls_follow` |
+| reconnect: the WARN of an open replaces UP in the result line | rows_reconnect `the_warn_of_an_open_replaces_up_in_the_result_line` |
+| reconnect: a target skipped at start opens, in selection order; a failed reconnect leaves it out again | rows_reconnect `a_target_skipped_at_start_opens_and_a_failed_reconnect_leaves_it_out_again` |
+| reconnect: an open target whose reconnect fails leaves the record, the files of its kind, the calls and the health loop | rows_reconnect `an_open_target_whose_reconnect_fails_leaves_the_record_the_files_the_calls_and_the_health_loop` |
+| reconnect: a target that left the record after a failed reconnect is passed over by the health loop | rows_reconnect `an_open_target_whose_reconnect_fails_leaves_the_record_the_files_the_calls_and_the_health_loop` |
+| reconnect: a name that is not selected is refused, and nothing is opened or closed | rows_reconnect `a_name_that_is_not_selected_is_refused_and_nothing_is_opened_or_closed` |
+| a name is one target: an inventory with ssh web1 and agn web1 does not load, so start never has two slots of one name | rows_reconnect `an_inventory_with_two_targets_of_one_name_does_not_load` |
+| a call during a reconnect is refused at once | rows_reconnect `a_call_during_a_reconnect_is_refused_at_once` |
 | the health check leaves a reconnecting target alone, then checks its new entry | with start |
 | a second reconnect of the same target is refused; a reconnect of another target runs at the same time | with start |
 | no other target is touched by a reconnect | with start |
@@ -439,27 +439,27 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 | the picker once per project: each session opens what was picked for it, as kind flags | rows_many `the_picker_runs_once_for_each_project_and_each_opens_what_was_picked_for_it` |
 | a session whose start rejects: its error with its project, the others stop, exit 1 | `a_session_that_ends_on_its_own_or_cannot_start_stops_the_others` |
 | a project name that breaks the rule rejects before anything opens | `each_pre_check_in_order_stops_before_anything_opens` |
-| startMany with one project: its own errors carry no project prefix, and a port flag reaches its start | with start |
+| startMany with one project: its own errors carry no project prefix, and a port flag reaches its start | `one_project_has_no_prefix_and_no_hint_of_every_project`; rows_many `all_projects_leaves_out_a_project_with_no_target_before_anything_opens` |
 | an error of the real output reaches every session, and so does a fatal error | rows_many `an_error_of_the_real_output_reaches_every_session`; a fatal error is a panic in Rust, which is no event of the process |
-| --all-projects opens the default and every project by name, whatever project the environment names, and says the one entry once | with start |
-| --all-projects with one project: its prefix is shown, its name in the log lines, and the hint for every project is said once | with start |
-| a list of projects says the one entry too, once, and one project does not | `every_line_carries_its_project_and_ctrl_c_stops_all_with_0`, `one_project_has_no_prefix_and_no_hint_of_every_project` |
-| --all-projects skips a project that runs, with its line, loads nothing of it, and opens the others | `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing` |
-| --all-projects: an inventory of a running project that is not JSON stops nobody, but no local target and no target with a port of the others opens | with start |
-| --all-projects with every project running: a line for each, one that says so, exit 1, and nothing opens | `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing` |
-| --all-projects: a wrong inventory of a project that does not run stops the start before anything opens, with the name of the project | `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing` |
-| --all-projects needs --all without a terminal, also when one project is left | with start |
-| --all-projects leaves out a project without any target before anything opens, its extra CA files too, and opens the others | with start |
-| --all-projects leaves out a project whose only target cannot open: the others are up and stay up | with start |
-| --all-projects with nothing to open anywhere: a line for each project, one that says so, exit 1, nothing left | `nothing_opened_anywhere_is_1`, `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing`; with start |
-| --all-projects: once every project that is left is ready, one that ends stops all | with start |
-| --all-projects: a project that fails after a target opened and before it is ready stops all, as with a list | with start |
-| --all-projects: a start that rejects before any target opened is left out after its error, the others go on | with start |
-| --all-projects: the picker once per project, one with nothing picked is left out, and a cancelled picker stops the start | `the_picker_runs_once_for_each_project_and_what_was_picked_goes_by_kind_key` |
-| --all-projects: a project that another start opened meanwhile is left out, and its session is not touched | with start |
-| --all-projects: Ctrl-C while one project still opens ends every project with 0, and none is left out | with start |
-| the name column is as wide as the longest chosen target of the projects that start, not of one that runs, is left out or is not chosen | with start |
-| a line of startMany itself that cannot be written stops every session: output closed, exit 1 | `a_line_of_start_many_that_cannot_be_written_stops_every_session` |
+| --all-projects opens the default and every project by name, whatever project the environment names, and says the one entry once | rows_many `all_projects_opens_each_whatever_the_environment_names_and_says_the_one_entry_once` |
+| --all-projects with one project: its prefix is shown, its name in the log lines, and the hint for every project is said once | rows_many `all_projects_with_one_project_names_it_and_says_the_hint` |
+| a list of projects says the one entry too, once, and one project does not | rows_many `a_list_says_the_one_entry_once_and_one_project_does_not` |
+| --all-projects skips a project that runs, with its line, loads nothing of it, and opens the others | rows_many `all_projects_skips_a_project_that_runs_and_loads_nothing_of_it` |
+| --all-projects: an inventory of a running project that is not JSON stops nobody, but no local target and no target with a port of the others opens | rows_many `an_inventory_of_a_running_project_that_is_not_json_still_protects_the_others` |
+| --all-projects with every project running: a line for each, one that says so, exit 1, and nothing opens | rows_many `all_projects_with_every_project_running_opens_nothing` |
+| --all-projects: a wrong inventory of a project that does not run stops the start before anything opens, with the name of the project | rows_many `all_projects_with_a_wrong_inventory_says_its_project_and_opens_nothing` |
+| --all-projects needs --all without a terminal, also when one project is left | rows_many `all_projects_needs_all_without_a_terminal_also_with_one_left` |
+| --all-projects leaves out a project without any target before anything opens, its extra CA files too, and opens the others | rows_many `all_projects_leaves_out_a_project_with_no_target_before_anything_opens` |
+| --all-projects leaves out a project whose only target cannot open: the others are up and stay up | rows_many `all_projects_leaves_out_a_project_whose_only_target_cannot_open` |
+| --all-projects with nothing to open anywhere: a line for each project, one that says so, exit 1, nothing left | rows_many `all_projects_with_nothing_to_open_anywhere_says_so` |
+| --all-projects: once every project that is left is ready, one that ends stops all | rows_many `all_projects_once_every_one_left_is_ready_one_that_ends_stops_all` |
+| --all-projects: a project that fails after a target opened and before it is ready stops all, as with a list | rows_many `a_project_that_fails_after_a_target_opened_stops_all` |
+| --all-projects: a start that rejects before any target opened is left out after its error, the others go on | rows_many `a_start_that_rejects_before_any_target_opened_is_left_out` |
+| --all-projects: the picker once per project, one with nothing picked is left out, and a cancelled picker stops the start | rows_many `all_projects_picks_once_for_each_leaves_out_one_with_nothing_and_stops_when_cancelled` |
+| --all-projects: a project that another start opened meanwhile is left out, and its session is not touched | rows_many `a_project_that_another_start_opened_meanwhile_is_left_out` |
+| --all-projects: Ctrl-C while one project still opens ends every project with 0, and none is left out | rows_many `ctrl_c_while_one_project_still_opens_ends_every_one_with_0` |
+| the name column is as wide as the longest chosen target of the projects that start, not of one that runs, is left out or is not chosen | rows_many `the_name_column_is_as_wide_as_the_longest_chosen_target_of_the_projects_that_start` |
+| a line of startMany itself that cannot be written stops every session: output closed, exit 1 | rows_many `a_line_of_start_many_itself_that_cannot_be_written_stops_every_session` |
 | the real program with --all-projects: one project runs elsewhere, one cannot open, the others are up until SIGINT | Root |
 | a screen that cannot open stops every project and ends the start with an error, nothing left running | `the_screen_opens_once_every_project_is_ready_and_one_that_cannot_stops_all` |
 
@@ -467,21 +467,21 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 
 | Case | Test |
 | --- | --- |
-| --all-projects: the count line comes after the left out line of a project whose open fails last | `a_project_whose_only_target_does_not_open_is_left_out_and_its_count_line_comes_after`; with start |
-| --all-projects: a Ctrl-C after the left out line, while the part of that project is held, ends the table without a count line | `a_ctrl_c_while_the_part_of_a_left_out_project_is_held_ends_the_table_without_a_count`; with start |
-| --all-projects: a Ctrl-C before the project that opened nothing ends on its own ends the table without a count line | with start |
-| --all-projects with --view: the page is told {ended} of a project that is left out after it began, and of no other | `the_one_page_hears_of_a_left_out_project_one_stop_and_the_remembered_names`; with start |
+| --all-projects: the count line comes after the left out line of a project whose open fails last | `a_project_whose_only_target_does_not_open_is_left_out_and_its_count_line_comes_after`; rows_many_live `the_count_line_comes_after_the_left_out_line_of_a_project_that_fails_last` |
+| --all-projects: a Ctrl-C after the left out line, while the part of that project is held, ends the table without a count line | `a_ctrl_c_while_the_part_of_a_left_out_project_is_held_ends_the_table_without_a_count`; rows_many_live `a_ctrl_c_after_the_left_out_line_ends_the_table_without_a_count_line` |
+| --all-projects: a Ctrl-C before the project that opened nothing ends on its own ends the table without a count line | rows_many_live `a_ctrl_c_before_the_project_that_opened_nothing_ends_leaves_it_in` |
+| --all-projects with --view: the page is told {ended} of a project that is left out after it began, and of no other | `the_one_page_hears_of_a_left_out_project_one_stop_and_the_remembered_names` |
 
 ### test/kind-live-projects.test.js
 
 | Case | Test |
 | --- | --- |
-| two projects in one start, each with a target of the same name: each call, probe and DOWN line reaches its own live object, which no file holds | with start |
-| the picker of several projects offers the kinds without a flag, and each start opens what was picked, by kind key | with start |
-| another project that stops ends an open that waits for ctx.signal | with start |
-| a project that ends on its own tells the others before its own clean-up takes its first step | with start |
-| doctor: a target name finds a kind without a flag, --all takes it, and its open gets ctx.say, hidden, and ctx.signal | with start |
-| doctor with several projects: a line that a target says is named PROJECT/TARGET, lines up with the others, and has its secrets hidden | with start |
+| two projects in one start, each with a target of the same name: each call, probe and DOWN line reaches its own live object, which no file holds | rows_many_live `each_call_probe_and_down_line_of_two_projects_reaches_its_own_live_object` |
+| the picker of several projects offers the kinds without a flag, and each start opens what was picked, by kind key | rows_many_live `the_picker_of_several_projects_offers_the_kinds_without_a_flag_and_opens_by_kind_key` |
+| another project that stops ends an open that waits for ctx.signal | rows_many_live `another_project_that_stops_ends_an_open_that_waits_to_be_stopped` |
+| a project that ends on its own tells the others before its own clean-up takes its first step | rows_many_live `a_project_that_ends_on_its_own_tells_the_others_before_its_clean_up_closes_anything` (seen while the close of its target waits, a later step than that of the JavaScript) |
+| doctor: a target name finds a kind without a flag, --all takes it, and its open gets ctx.say, hidden, and ctx.signal | commands |
+| doctor with several projects: a line that a target says is named PROJECT/TARGET, lines up with the others, and has its secrets hidden | commands |
 
 ### test/owner-ports-projects.test.js
 
@@ -494,12 +494,12 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 
 | Case | Test |
 | --- | --- |
-| 1. two projects run side by side, each with its files in its own folder, marked with its project, the folders on the way private | with start |
-| 2. each project lists and reaches only its own targets, sockets, secrets, reviewer, working folder and log | with start |
-| 3. the default start, and the calls of the default, leave every project folder exactly as it was | with start |
-| 4. a second start of a running project, or of the running default, is refused and changes nothing | with start |
-| 5. stopping one project leaves the other project and the default running and untouched | with start |
-| 6. with no live session of a project, every answer and the instructions name that project; the default keeps its texts | with start |
-| 7. the stale-proxy cleanup of a project start only looks at its own folder, never at the proxy of another running project | with start |
-| 8. a project whose cluster names the port of another project's running proxy opens its other targets and is told which project uses it | with start |
-| 9. a start given a project value that breaks the rule rejects, removes its handlers and makes no folder | with start |
+| 1. two projects run side by side, each with its files in its own folder, marked with its project, the folders on the way private | rows_projects `projects_side_by_side_each_keep_to_their_own_folders_targets_and_log` |
+| 2. each project lists and reaches only its own targets, sockets, secrets, reviewer, working folder and log | rows_projects `projects_side_by_side_each_keep_to_their_own_folders_targets_and_log` |
+| 3. the default start, and the calls of the default, leave every project folder exactly as it was | rows_projects `projects_side_by_side_each_keep_to_their_own_folders_targets_and_log` |
+| 4. a second start of a running project, or of the running default, is refused and changes nothing | rows_projects `projects_side_by_side_each_keep_to_their_own_folders_targets_and_log` |
+| 5. stopping one project leaves the other project and the default running and untouched | rows_projects `projects_side_by_side_each_keep_to_their_own_folders_targets_and_log` |
+| 6. with no live session of a project, every answer and the instructions name that project; the default keeps its texts | rows_projects `with_no_session_of_a_project_each_answer_names_it`; the instructions, the tool list, `mcp.json` and `AGENT.md` texts have no start in them: part agent |
+| 7. the stale-proxy cleanup of a project start only looks at its own folder, never at the proxy of another running project | rows_projects `the_cleanup_of_old_proxies_of_a_project_only_looks_at_its_own_folder` |
+| 8. a project whose cluster names the port of another project's running proxy opens its other targets and is told which project uses it | rows_projects `a_cluster_on_the_port_of_the_proxy_of_another_project_is_skipped_and_says_which` |
+| 9. a start given a project value that breaks the rule rejects, removes its handlers and makes no folder | rows_projects `a_start_given_a_project_that_breaks_the_rule_rejects_and_makes_no_folder` |
