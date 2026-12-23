@@ -172,6 +172,8 @@ pub struct AgainKind {
     pub names: &'static Names,
     pub tool: &'static Tool,
     pub control: Arc<Control>,
+    /// A second variable that each target of the kind asks for.
+    pub also: Option<&'static str>,
 }
 
 /// The kind with the key `agn` (`againKind('agn')`).
@@ -192,6 +194,29 @@ pub fn agn(control: Arc<Control>) -> AgainKind {
             detail: Detail::Text,
         },
         control,
+        also: None,
+    }
+}
+
+/// `agt`: the same kind with the second secret name `AGN_OTHER_TOKEN`, besides `tokenEnv`.
+pub fn agt(control: Arc<Control>) -> AgainKind {
+    AgainKind {
+        names: &Names {
+            key: "agt",
+            flag: None,
+            label: "agt",
+            word: "agt",
+            noun: "agt target",
+            count_noun: "agt target(s)",
+        },
+        tool: &Tool {
+            name: "agt_call",
+            name_key: "target",
+            detail_key: "command",
+            detail: Detail::Text,
+        },
+        control,
+        also: Some("AGN_OTHER_TOKEN"),
     }
 }
 
@@ -224,7 +249,12 @@ impl Kind for AgainKind {
     }
     fn secrets(&self, target: &Object) -> Secrets {
         Secrets {
-            env: target.get("tokenEnv").map(js::to_text).into_iter().collect(),
+            env: target
+                .get("tokenEnv")
+                .map(js::to_text)
+                .into_iter()
+                .chain(self.also.map(str::to_owned))
+                .collect(),
             ..Secrets::default()
         }
     }

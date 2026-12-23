@@ -94,7 +94,7 @@ async fn two_projects_in_one_start_each_have_their_socket_and_a_reconnect_touche
     assert_eq!(reconnects(), (1, 0));
     run.until("the REOPEN line", |term| {
         term.err.text().lines().any(|line| {
-            let words: Vec<&str> = line.split_whitespace().collect();
+            let words: Vec<&str> = line.split(' ').filter(|word| !word.is_empty()).collect();
             words.len() > 4
                 && words[1..4] == ["agn", "shop/web1", "REOPEN"]
                 && line.ends_with("the owner asked to connect this target again")

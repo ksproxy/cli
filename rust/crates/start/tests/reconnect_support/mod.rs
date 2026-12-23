@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod again;
+pub mod tty;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::{Arc, Mutex};
@@ -24,6 +25,7 @@ use crate::support::kept;
 pub fn kinds(control: &Arc<again::Control>) -> Arc<Kinds> {
     let mut kinds = ksp_kinds::all();
     kinds.0.push(Arc::new(again::agn(control.clone())));
+    kinds.0.push(Arc::new(again::agt(control.clone())));
     Arc::new(kinds)
 }
 
@@ -214,12 +216,14 @@ pub fn warned(name: &str, texts: &[&str]) -> (Vec<Said>, Asked) {
     (said, Asked::End(true))
 }
 
+/// The Authorization header and the body of each request of the reviewer.
+pub type Sent = Arc<Mutex<Vec<(Option<String>, Value)>>>;
+
 /// The reviewer stand-in on 127.0.0.1: it answers each request with its verdict, and keeps what it was sent.
 pub struct Reviewer {
     pub base_url: String,
     pub verdict: Arc<Mutex<&'static str>>,
-    /// The Authorization header and the body of each request.
-    pub seen: Arc<Mutex<Vec<(Option<String>, Value)>>>,
+    pub seen: Sent,
 }
 
 pub fn reviewer() -> Reviewer {
@@ -256,13 +260,13 @@ fn answer_review(
         if reader.read_line(&mut header).unwrap_or(0) == 0 {
             return;
         }
-        if header.trim_end().is_empty() {
+        if js::trim_end(&header).is_empty() {
             break;
         }
-        if let Some((name, value)) = header.trim_end().split_once(':') {
+        if let Some((name, value)) = js::trim_end(&header).split_once(':') {
             match name.to_ascii_lowercase().as_str() {
-                "content-length" => length = value.trim().parse().unwrap_or(0),
-                "authorization" => authorization = Some(value.trim().to_owned()),
+                "content-length" => length = js::trim(value).parse().unwrap_or(0),
+                "authorization" => authorization = Some(js::trim(value).to_owned()),
                 _ => {}
             }
         }
