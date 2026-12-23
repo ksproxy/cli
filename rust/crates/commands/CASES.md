@@ -271,11 +271,11 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 
 | Case | Covered by |
 | --- | --- |
-| every kind has its page in docs/kinds, and there is no page for a kind that does not exist | `every_example_of_a_kind_page_gets_the_verdicts_of_the_page` |
-| docs/EXAMPLES.md has a table of the kinds, in the order of the kinds, each with a link to its examples | stays JavaScript: it tests only the document |
-| every kind page has one Examples section that opens with a read-only and a read-and-write example | stays JavaScript: it tests only the document |
+| every kind has its page in docs/kinds, and there is no page for a kind that does not exist | `every_kind_has_its_page_and_no_page_names_a_kind_that_does_not_exist` |
+| docs/EXAMPLES.md has a table of the kinds, in the order of the kinds, each with a link to its examples | `the_table_of_examples_has_the_kinds_in_order_each_with_a_link` |
+| every kind page has one Examples section that opens with a read-only and a read-and-write example | `every_kind_page_has_one_examples_section_that_opens_with_a_read_only_and_a_read_and_write_example` |
 | every example is one valid inventory entry of its kind, with a sample call allowed and one refused | `every_example_of_a_kind_page_gets_the_verdicts_of_the_page` |
-| the examples of a kind have different names | stays JavaScript: it tests only the document |
+| the examples of a kind have different names | `every_kind_page_has_one_examples_section_that_opens_with_a_read_only_and_a_read_and_write_example` |
 | ${kind.key}, ${label}: ksproxy check decides each sample call as the page says | `every_example_of_a_kind_page_gets_the_verdicts_of_the_page` |
 
 ## test/agent-setup-doc.test.js
@@ -283,17 +283,17 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | Case | Covered by |
 | --- | --- |
 | ${heading}: the entry is valid and ksproxy check gives the verdicts of the page | `the_examples_of_the_setup_page_get_the_verdicts_of_the_page` |
-| every doctor and start command uses real flags, takes values only after a flag and names the entries of the page | stays JavaScript: it tests only the document |
-| the prompt keeps its rules of what the agent never does, and the rules section keeps the agent from start and doctor | stays JavaScript: it tests only the document |
-| the prompt names pages that exist: the page of every kind, as the list of the inventory names it, and RULES.md | stays JavaScript: it tests only the document |
-| the prompt lists the kind words and the inventory lists exactly | stays JavaScript: it tests only the document |
-| the table of every kind has one row for each kind, in order, with the real key and flag | stays JavaScript: it tests only the document |
-| the tunnel column says yes exactly for the kinds that have a tunnel route, and its own for kubernetes | stays JavaScript: it tests only the document |
-| the secret column names the secret fields of each kind | stays JavaScript: it tests only the document |
-| the word classes that item 2 of the prompt advises hold no dot and no slash | stays JavaScript: it tests only the document |
-| the prompt says that each kind without a flag has none | stays JavaScript: it tests only the document |
-| in each worked example the stop-the-session sentence comes before the first doctor line | stays JavaScript: it tests only the document |
-| the rules section names the three variables that move the folders | stays JavaScript: it tests only the document |
+| every doctor and start command uses real flags, takes values only after a flag and names the entries of the page | `every_doctor_and_start_command_of_the_setup_page_uses_real_flags_and_the_names_of_the_page` |
+| the prompt keeps its rules of what the agent never does, and the rules section keeps the agent from start and doctor | `the_prompt_keeps_its_rules_and_the_rules_section_keeps_the_agent_from_start_and_doctor` |
+| the prompt names pages that exist: the page of every kind, as the list of the inventory names it, and RULES.md | `the_prompt_names_pages_that_exist` |
+| the prompt lists the kind words and the inventory lists exactly | `the_prompt_lists_the_kind_words_and_the_inventory_lists` |
+| the table of every kind has one row for each kind, in order, with the real key and flag | `the_table_of_every_kind_has_the_real_key_flag_and_tunnel_of_each` |
+| the tunnel column says yes exactly for the kinds that have a tunnel route, and its own for kubernetes | `the_table_of_every_kind_has_the_real_key_flag_and_tunnel_of_each` |
+| the secret column names the secret fields of each kind | `the_secret_column_names_the_secret_fields_of_each_kind` |
+| the word classes that item 2 of the prompt advises hold no dot and no slash | `the_setup_page_says_how_to_stop_the_session_and_what_a_kind_without_a_flag_has` |
+| the prompt says that each kind without a flag has none | `the_setup_page_says_how_to_stop_the_session_and_what_a_kind_without_a_flag_has` |
+| in each worked example the stop-the-session sentence comes before the first doctor line | `the_setup_page_says_how_to_stop_the_session_and_what_a_kind_without_a_flag_has` |
+| the rules section names the three variables that move the folders | `the_prompt_keeps_its_rules_and_the_rules_section_keeps_the_agent_from_start_and_doctor` |
 
 ## test/protect-cli.test.js
 

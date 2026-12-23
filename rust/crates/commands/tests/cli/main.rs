@@ -2,6 +2,7 @@
 
 mod check;
 mod common;
+mod docs;
 mod doctor;
 mod expose;
 mod golden;
