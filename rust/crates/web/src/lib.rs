@@ -9,6 +9,7 @@ pub mod fields;
 mod lines;
 mod lock;
 pub mod page;
+mod page_files;
 pub mod process;
 mod project_lines;
 mod read;
