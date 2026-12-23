@@ -23,10 +23,11 @@ export function dice(seed) {
 
 export const temp = (name) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), name)));
 
-// One JSON line for each answer; the text is written with \u for all that is not ASCII, so that it is the same bytes for
-// every reader.
+// One JSON line for each answer, without those that hold half of a surrogate pair, which Rust text cannot hold. What is
+// not ASCII is written with \u, so that it is the same bytes for every reader.
 export function pack(name, lines) {
-  const text = lines.map((line) => `${JSON.stringify(line).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n`).join('');
+  const whole = lines.map((line) => JSON.stringify(line)).filter((line) => !/(?<!\\)\\ud[89a-f][0-9a-f]{2}/.test(line));
+  const text = whole.map((line) => `${line.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n`).join('');
   fs.writeFileSync(path.join(process.env.KSP_OUT, `${name}.jsonl.gz`), zlib.gzipSync(text, { level: 9 }));
-  console.log(`${name}: ${lines.length} lines`);
+  console.log(`${name}: ${whole.length} of ${lines.length} lines`);
 }
