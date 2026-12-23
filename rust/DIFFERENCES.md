@@ -88,7 +88,6 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 - **A terminal that fails at a question** (the window is closed while a passphrase is asked): Node ends with the error of the system, Rust takes the question as cancelled.
 - **A terminal that refuses raw mode when `start -i` opens its screen** (no working terminal does): Node ends the screen as at a hang-up, Rust says `error:` and `start` ends with 1.
 - **The window is resized, with output and errors on two terminals.** `start` rewrites a STARTED row in place only while its window was not resized. Rust cannot tell which window was, so it writes the result as a new row on both.
-- **The `-v` line when a server never sends the body of its first answer:** Node writes `answer cut off`, Rust `no answer within N s`.
 - **A stop while several projects fail.** When two projects fail at the same moment, Rust can stop the second before it wrote the `SKIPPED` row of its target, so its reason is not shown. The `CLOSING` rows of the projects come in any order. Example: `start --project shop,ops --all` with both servers down.
 - **A port of your own with no free file descriptor:** a new connection waits and is served once one is free; Node closes it at once. Example: `ulimit -n 64` with every descriptor taken.
 
