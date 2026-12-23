@@ -393,9 +393,9 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 | Case | Test |
 | --- | --- |
-| a reconnect whose credential is refused leaves the kept server as it was: the next one compares with the server last used | with start |
-| a target skipped at start has no server to compare with: its first reconnect gives no line, the next one to another server does | with start |
-| mongodb, which has uriEnv too, never gets the line, and its tunnelTo is not called for it | with start |
+| a reconnect whose credential is refused leaves the kept server as it was: the next one compares with the server last used | rows_server_change `a_reconnect_that_fails_leaves_the_server_last_used` (the reconnect fails for an unusable value: no kind of redis refuses a credential after its open, and no test kind stands for redis here, so a refusal is not tried) |
+| a target skipped at start has no server to compare with: its first reconnect gives no line, the next one to another server does | rows_server_change `a_target_skipped_at_start_has_no_server_to_compare_with` |
+| mongodb, which has uriEnv too, never gets the line, and its tunnelTo is not called for it | rows_server_change `mongodb_which_has_uri_env_too_never_gets_the_line` |
 
 ## Lines without a test
 
