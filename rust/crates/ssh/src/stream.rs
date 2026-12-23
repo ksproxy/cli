@@ -1,7 +1,7 @@
 //! One stream of a tunnel (`openStream` of src/kinds/engines/tunnel.js): one ssh as a stream both ways.
 
 use ksp_base::js::{self, error_code};
-use ksp_base::session::end_group;
+use ksp_base::session::{kill_again, signal_group};
 use ksp_base::started::{self, Noted, Program};
 use ksp_base::{Env, exec, paths};
 use std::io;
@@ -51,6 +51,7 @@ struct State {
     destroyed: bool,
     /// Killed by the stream itself: that is no failure.
     killed: bool,
+    /// The ssh was waited for: until then its number is taken, so its group can be signalled.
     gone: bool,
     reason: Option<String>,
     place: Option<Place>,
@@ -91,8 +92,8 @@ impl Shared {
     }
 
     fn kill(&self) {
-        let group = to_kill(&mut self.state());
-        end(group);
+        let group = kill_group(&mut self.state());
+        kill_rest(group);
     }
 
     fn destroy(&self) {
@@ -105,29 +106,29 @@ impl Shared {
             self.leave(&mut state);
         } else {
             // Its user went away.
-            group = to_kill(&mut state);
+            group = kill_group(&mut state);
         }
         if let Some(writer) = state.writer.take() {
             writer.wake();
         }
         self.settle(&mut state);
         drop(state);
-        end(group);
+        kill_rest(group);
     }
 }
 
-/// The group of an ssh that is not gone yet, noted as killed by the stream. `end` ends it once the lock of the state is
-/// free: on macOS that can take a few ms.
-fn to_kill(state: &mut State) -> Option<i32> {
-    let group = state.pid.filter(|_| !state.gone);
-    state.killed |= group.is_some();
-    group
+/// SIGKILL to the group of an ssh that is not gone yet: with the lock of the state its number is surely still taken.
+/// Gives the group when the signal reached it, for `kill_rest`.
+fn kill_group(state: &mut State) -> Option<i32> {
+    let group = state.pid.filter(|_| !state.gone)?;
+    state.killed = true;
+    signal_group(group, libc::SIGKILL).ok().map(|()| group)
 }
 
-fn end(group: Option<i32>) {
+/// Ends what the first signal missed. It can take a few ms on macOS, so the lock of the state is free by then.
+fn kill_rest(group: Option<i32>) {
     if let Some(group) = group {
-        // It can be gone already.
-        end_group(group).ok();
+        kill_again(&[group]);
     }
 }
 
@@ -321,31 +322,42 @@ fn failure(status: io::Result<ExitStatus>, wrote: &[u8]) -> Option<String> {
 async fn watch_over(mut child: Child, stderr: ChildStderr, mut watched: Watched) {
     let shared = watched.shared.clone();
     let mut leaving = shared.leaving.subscribe();
-    let kill_late = async {
+    let mut kill_late = std::pin::pin!(async {
         leaving.wait_for(|leaving| *leaving).await.ok();
         tokio::time::sleep(EXIT_GRACE).await;
         shared.kill();
         std::future::pending::<()>().await;
+    });
+    // Its standard error ends with the last program that has it, so the ssh is waited for after that.
+    let wrote = tokio::select! {
+        wrote = first_bytes(stderr) => wrote,
+        () = &mut kill_late => return,
     };
-    let ended = async { tokio::join!(child.wait(), first_bytes(stderr)) };
-    let (status, wrote) = tokio::select! {
-        ended = ended => ended,
-        () = kill_late => return,
-    };
+    let mut waiting = std::pin::pin!(child.wait());
+    let ended = std::future::poll_fn(|cx| {
+        // The wait takes the number from the ssh: under the lock, so that no signal is sent in between.
+        let mut state = shared.state();
+        let status = ready!(waiting.as_mut().poll(cx));
+        state.gone = true;
+        state.stdin = None;
+        if !state.killed {
+            state.reason = failure(status, &wrote);
+        }
+        if let Some(writer) = state.writer.take() {
+            writer.wake();
+        }
+        Poll::Ready(())
+    });
+    tokio::select! {
+        () = ended => {}
+        () = &mut kill_late => return,
+    }
+    // Before anybody hears of the end.
     if let Some(listed) = watched.listed.take() {
         listed.forget();
     }
-    let mut state = shared.state();
-    state.gone = true;
-    state.stdin = None;
-    if !state.killed {
-        state.reason = failure(status, &wrote);
-    }
-    if let Some(writer) = state.writer.take() {
-        writer.wake();
-    }
     shared.gone.send_replace(true);
-    shared.settle(&mut state);
+    shared.settle(&mut shared.state());
 }
 
 fn failed(why: impl Into<String>) -> Poll<io::Result<()>> {

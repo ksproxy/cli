@@ -757,3 +757,27 @@ async fn a_stream_that_its_owner_ends_gives_its_place_back() {
     drop(hold);
     listener.close().soon().await;
 }
+
+// The number of the ssh stays taken as long as the stream can still end its group: it is waited for last, after what it
+// started let go of its standard error.
+#[tokio::test]
+async fn what_an_ssh_leaves_is_ended_while_its_number_is_taken() {
+    let fake = streams(
+        None,
+        &[("STREAM", "sleep 60 >&- & echo $! >> \"$KSPROXY_FAKE_PIDLOG\"; exit 0")],
+    );
+    let mut stream = open(&fake);
+    let handle = stream.handle();
+    // The output ended, so the ssh is ending or ended.
+    assert_eq!(stream.read(&mut [0; 8]).soon().await.unwrap(), 0);
+    until("both programs", || pids(&fake).len() == 2).await;
+    sleep(Duration::from_millis(200)).await;
+    let [ssh, left] = pids(&fake)[..] else {
+        panic!("two programs");
+    };
+    assert!(!pid_gone(ssh) && !pid_gone(left));
+    handle.destroy();
+    handle.closed().soon().await;
+    until("the end of both", || pid_gone(ssh) && pid_gone(left)).await;
+    assert_eq!(handle.exited().soon().await, None);
+}

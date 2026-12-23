@@ -428,7 +428,7 @@ A row that names another part is a case of that part's own files: its tests star
 | openStream: a child that fails gives its stderr as the reason, capped, and is never blocked by it | `stream::an_ssh_that_fails_gives_its_standard_error_which_never_blocks_it`, `stream::what_came_before_a_failure_is_read_first` |
 | openStream: a child that fails without a word, by a signal, or that cannot start, says so | `stream::an_ssh_that_fails_without_a_word_by_a_signal_or_that_cannot_start_says_so` |
 | openStream: after a child that ended well, what is written is dropped and the stream ends when its user ends it | `stream::after_an_ssh_that_ended_well_what_is_written_is_dropped`, `stream::what_an_ssh_reads_no_more_is_dropped` |
-| openStream: destroying the stream kills the child at once, and close comes after it is gone | `stream::a_stream_that_is_dropped_kills_its_ssh_at_once_and_what_it_started`, `stream::a_stream_that_its_owner_ends_fails_for_its_user` |
+| openStream: destroying the stream kills the child at once, and close comes after it is gone | `stream::a_stream_that_is_dropped_kills_its_ssh_at_once_and_what_it_started`, `stream::what_an_ssh_leaves_is_ended_while_its_number_is_taken`, `stream::a_stream_that_its_owner_ends_fails_for_its_user` |
 | openStream: a child whose output ended is told that its input ended, and goes before the time is up | `stream::an_ssh_whose_output_ended_is_told_that_its_input_ended` |
 | openStream: a child whose output ended is given a moment to exit, then killed | `stream::an_ssh_whose_output_ended_is_killed_after_a_moment` |
 | openListener: closed while nobody holds it, and connect is never called then | `stream::the_port_is_open_on_the_loopback_address_only`, `stream::the_port_is_closed_while_nobody_holds_it` |
