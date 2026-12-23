@@ -239,6 +239,24 @@ No case of Node of their own: they drive `Screen::new` with `ksp_start::start` a
 | the end while a box is open | the_end_while_a_box_is_open_gives_the_terminal_back |
 | `Screen::new`, open, drop | the_screen_closes_and_drops_without_a_start |
 
+## Beside Node 0.28.0 (`tests/beside_node.rs`)
+
+Each version on a real terminal of its own, with the same keys; the screens are compared cell by cell with their colours, and at the end the normal screen, the modes and settings of the terminal and the exit code. Times and process ids are masked. Nothing is compared without Node 24 or without `src/`.
+
+| What | Rust test |
+| --- | --- |
+| reconnect with `r` | a_reconnect_with_r |
+| a secret and a new passphrase asked over the screen, `q` `y` | a_password_question_over_the_screen |
+| the end with a box open | a_box_open_at_the_end |
+| a stop (Ctrl-C, SIGINT, SIGHUP) at the log, table, search, id, row box, question, page of `c`, hidden table | a_stop_at_each_view |
+| resizes, down to 20 by 8, while calls run | a_resize_while_calls_run |
+| two projects (the order of the starts is not compared) | two_projects |
+| the page of `c` | the_page_of_c |
+| the box of a call with the text of its rule | the_box_of_a_call_with_its_rule |
+| a terminal that is closed: exit code and log | a_terminal_that_is_closed |
+
+The page of `c` with `--view` waits for `ksp_web::page`: the Root tests have it.
+
 ## Lines that no test runs
 
 | Lines | Why |
