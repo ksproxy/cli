@@ -35,6 +35,11 @@ const C12: &str = "the owner asked to connect this target again";
 const C13: &str = "this target is being connected again by the owner; try again in a moment";
 const TWO: &str = "AGN_TWO_VALUE";
 
+// The file of a socket is there a moment before it takes a connection.
+fn listens(socket: &str) -> bool {
+    std::os::unix::net::UnixStream::connect(socket).is_ok()
+}
+
 fn target(name: &str) -> Value {
     json!({"name": name, "description": format!("the {name} box"), "allow": ["ping"]})
 }
@@ -115,7 +120,7 @@ impl Run {
     async fn ready(&self) {
         let socket = self.world.state("s/ctl-sock");
         self.term.shows("Leave this running").await;
-        self.term.until("the control socket", |_| exists(&socket)).await;
+        self.term.until("the control socket", |_| listens(&socket)).await;
     }
 
     async fn wait(&self, what: &str, check: impl Fn() -> bool) {
@@ -337,11 +342,10 @@ async fn a_stop_while_the_session_is_written_leaves_no_record() {
 #[tokio::test(flavor = "multi_thread")]
 async fn reconnect_closes_and_opens_the_target_and_the_record_the_files_and_the_calls_follow() {
     let run = ready(vec![target("a1"), target("a2")], &[]).await;
-    let mode = std::fs::metadata(run.world.state("s/ctl-sock"))
-        .expect("the socket")
-        .permissions()
-        .mode();
-    assert_eq!(mode & 0o777, 0o600);
+    // Its mode is set right after it listens; the folder around it is private from the start.
+    let socket = run.world.state("s/ctl-sock");
+    let private = |_: &Term| std::fs::metadata(&socket).is_ok_and(|m| m.permissions().mode() & 0o777 == 0o600);
+    run.term.until("the mode of the control socket", private).await;
     let first = run.control.nonces("a1")[0].clone();
     let before = run.session();
     let ssh = run.inode("ssh_config");
@@ -1125,10 +1129,10 @@ async fn the_health_check_drops_the_result_of_a_probe_of_the_old_entry() {
     let second = control.nonces("a1")[1].clone();
     // The held probe answers down for the old entry; the same round then probes a2.
     let a2 = control.probes_of("a2", None);
+    control.get().probe_down = false;
     control.hold_probes(false);
     run.wait("the round to go on to a2", || control.probes_of("a2", None) > a2)
         .await;
-    control.get().probe_down = false;
     assert_eq!(
         control.probes_of("a1", Some(&first)),
         held,
@@ -1216,7 +1220,6 @@ fn closed_without_an_answer() -> (Vec<Message>, Asked) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "with start: the run has to say that it is stopping (Run::stopping)"]
 async fn a_stop_during_the_open_of_a_reconnect_ends_it_and_leaves_nothing_open() {
     let run = ready_with(vec![target("a1"), target("a2")], limits).await;
     run.control.get().slow.insert("a1".into());
@@ -1655,7 +1658,7 @@ async fn each_project_has_its_own_control_socket_and_a_name_of_both_needs_the_pr
     for name in ["shop", "ops"] {
         run.shows(&format!("[{name}] Leave this running")).await;
         let socket = socket_of(&world, name, "ctl-sock");
-        run.until("the control socket", |_| exists(&socket)).await;
+        run.until("the control socket", |_| listens(&socket)).await;
     }
     let before = [
         nonce_behind(&world, "shop", "web1").await,
@@ -1701,7 +1704,7 @@ async fn a_reconnect_that_waits_for_every_project_goes_on_once_the_one_that_cann
     control.get().slow.insert("o1".into());
     let run = many(&env, &control, true);
     let socket = socket_of(&world, "shop", "ctl-sock");
-    run.until("the control socket of shop", |_| exists(&socket)).await;
+    run.until("the control socket of shop", |_| listens(&socket)).await;
     let asked = socket.clone();
     let going = tokio::spawn(async move {
         let mut messages = Vec::new();
@@ -1745,7 +1748,7 @@ async fn two_starts_on_one_state_folder_have_their_own_control_sockets() {
     for (name, run) in [("shop", &shop_run), ("ops", &ops_run)] {
         run.shows("Leave this running").await;
         let socket = socket_of(&world, name, "ctl-sock");
-        run.until("a control socket", |_| exists(&socket)).await;
+        run.until("a control socket", |_| listens(&socket)).await;
     }
     let ask = async |name: &str, target: &str| {
         let mut messages = Vec::new();

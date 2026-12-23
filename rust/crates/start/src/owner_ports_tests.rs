@@ -475,6 +475,8 @@ struct Listens {
     during: Mutex<VecDeque<oneshot::Receiver<()>>>,
     at_listen: Notify,
     ended: Mutex<Option<Ended>>,
+    // The next close waits for this.
+    close_waits: Mutex<Option<oneshot::Receiver<()>>>,
 }
 
 impl Listens {
@@ -502,7 +504,12 @@ struct Listening(Arc<Listens>);
 impl Open for Listening {
     fn close(self: Box<Self>) -> Boxed<'static, ()> {
         self.0.closed.fetch_add(1, Ordering::SeqCst);
-        Box::pin(ready(()))
+        let held = self.0.close_waits.lock().unwrap().take();
+        Box::pin(async move {
+            if let Some(held) = held {
+                let _ = held.await;
+            }
+        })
     }
 }
 
@@ -1217,4 +1224,137 @@ async fn a_port_that_may_not_open_is_skipped_at_the_start() {
     assert_eq!(w.texts()[1], "fwd admin-ui target_skipped port 15433 is taken");
     assert_eq!(w.ports.count(), 1);
     assert!(!w.masters.calls().iter().any(|call| call.contains("admin-ui")));
+}
+
+// A connect that throws closes its own connection only, as in Node.
+#[tokio::test]
+async fn a_connect_that_panics_closes_its_connection_and_the_port_goes_on() {
+    let port = free_port().await;
+    let (_, ended) = ends();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let connect = connect_with(move || match count.fetch_add(1, Ordering::SeqCst) {
+        0 => panic!("made-up fault"),
+        _ => Ok(echo(None)),
+    });
+    let listener = listening(port, 2, connect, ended).await;
+    let mut first = connected(port).await;
+    closed(&mut first).await;
+    let mut second = connected(port).await;
+    asked(&mut second, b"x").await;
+    within("the close", listener.close()).await;
+}
+
+// The sizes go the way that each names: what came from the program that connected, and what went to it.
+#[tokio::test]
+async fn the_bytes_in_are_what_was_sent_to_the_port_and_the_bytes_out_what_came_back() {
+    let port = free_port().await;
+    let (seen, ended) = ends();
+    let other = Arc::new(Mutex::new(None));
+    let keep = other.clone();
+    let connect = connect_with(move || {
+        let (inner, far) = tokio::io::duplex(64);
+        *keep.lock().unwrap() = Some(far);
+        let end = Arc::new(EchoEnd {
+            reason: Mutex::default(),
+            broken: watch::Sender::new(false),
+            destroyed: AtomicBool::new(false),
+        });
+        Ok(Box::new(Echo { inner, end }) as Box<dyn RouteStream>)
+    });
+    let listener = listening(port, 2, connect, ended).await;
+    let mut socket = connected(port).await;
+    socket.write_all(b"12345").await.unwrap();
+    until("the stream", || other.lock().unwrap().is_some()).await;
+    let mut far: DuplexStream = other.lock().unwrap().take().unwrap();
+    let mut got = [0; 5];
+    within("what was sent", far.read_exact(&mut got)).await.unwrap();
+    far.write_all(b"abc").await.unwrap();
+    let mut back = [0; 3];
+    within("what came back", socket.read_exact(&mut back)).await.unwrap();
+    // The close is done once every connection has told its end.
+    within("the close", listener.close()).await;
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1, "close waits for the connections");
+    assert_eq!((seen[0].0.bytes_in, seen[0].0.bytes_out), (5, 3));
+}
+
+// The route's own words, which may name a host or a path, are not shown.
+#[tokio::test]
+async fn a_connector_that_fails_gives_a_skipped_line_without_its_words() {
+    let w = made(owners(), Extra::default());
+    *w.masters.connector.lock().unwrap() = Some("cannot read /home/alice/key for bastion1.example.com".into());
+    w.open_all().await;
+    let lines = format!("{:?}", w.lines.lock().unwrap());
+    assert!(lines.contains("target_skipped"), "{lines}");
+    assert!(
+        !lines.contains("alice") && !lines.contains("bastion1.example.com"),
+        "{lines}"
+    );
+}
+
+// A reconnect that is dropped while the old port closes leaves no port that says it is up.
+#[tokio::test]
+async fn a_reconnect_dropped_while_the_old_port_closes_leaves_the_port_skipped() {
+    let w = made(owners(), Extra::default());
+    w.open_all().await;
+    assert_eq!(w.ports.list()[0]["state"], "up");
+    let (release, held) = oneshot::channel();
+    *w.listen.close_waits.lock().unwrap() = Some(held);
+    let mut reconnect = Box::pin(w.ports.reconnect("admin-ui", w.stop.subscribe(), None));
+    let waited = tokio::time::timeout(Duration::from_millis(50), &mut reconnect).await;
+    assert!(waited.is_err(), "the close is held");
+    // Node lists it as up while the old port closes.
+    assert_eq!(w.ports.list()[0]["state"], "up");
+    drop(reconnect);
+    assert_eq!(w.ports.list()[0]["state"], "skipped");
+    // The record of the session is told.
+    assert_eq!(w.states.lock().unwrap().last().map(String::as_str), Some("skipped,up"));
+    drop(release);
+}
+
+const NO_DESCRIPTOR: &str = "KSP_TEST_NO_DESCRIPTOR";
+
+// The limit of open files counts for the whole process, so this runs in one of its own.
+#[tokio::test]
+async fn a_port_with_no_descriptor_for_a_connection_takes_it_once_there_is_one() {
+    if std::env::var_os(NO_DESCRIPTOR).is_none() {
+        let program = std::env::current_exe().unwrap();
+        let name = "owner_ports::tests::a_port_with_no_descriptor_for_a_connection_takes_it_once_there_is_one";
+        let mut command = ksp_base::exec::command(program.to_str().unwrap(), &ksp_base::Env::from_process());
+        command.args(["--exact", name, "--nocapture"]).env(NO_DESCRIPTOR, "1");
+        let output = started::spawn_alone(|| command.stdout(std::process::Stdio::piped()).spawn())
+            .unwrap()
+            .wait_with_output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
+    let port = free_port().await;
+    let (_, ended) = ends();
+    let listener = listening(port, 2, echoes(), ended).await;
+    // Its descriptor is made before there is no other.
+    let client = tokio::net::TcpSocket::new_v4().unwrap();
+    // SAFETY: getrlimit writes one rlimit, and setrlimit reads it.
+    unsafe {
+        let mut limit: libc::rlimit = std::mem::zeroed();
+        assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit), 0);
+        limit.rlim_cur = limit.rlim_cur.min(256);
+        assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit), 0);
+    }
+    let mut held = Vec::new();
+    while let Ok(file) = std::fs::File::open("/dev/null") {
+        held.push(file);
+    }
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let mut socket = within("a connection", client.connect(address)).await.unwrap();
+    socket.write_all(b"x").await.unwrap();
+    let mut back = [0; 1];
+    let early = tokio::time::timeout(Duration::from_millis(300), socket.read(&mut back)).await;
+    assert!(early.is_err(), "the connection waits: {early:?}");
+    held.clear();
+    within("the answer", socket.read_exact(&mut back)).await.unwrap();
+    assert_eq!(&back, b"x");
+    within("the close", listener.close()).await;
 }

@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -227,8 +228,8 @@ async fn accept(
                 if pairs.len() >= max {
                     continue;
                 }
-                // A connect that fails closes this connection alone.
-                let Ok(stream) = connect() else {
+                // A connect that fails or panics closes this connection alone, as a throw of Node.
+                let Ok(Ok(stream)) = catch_unwind(AssertUnwindSafe(|| connect())) else {
                     continue;
                 };
                 pairs.spawn(join(socket, stream, end.clone(), ended.clone()));
@@ -457,6 +458,29 @@ struct Busy<'a>(&'a Port);
 impl Drop for Busy<'_> {
     fn drop(&mut self) {
         self.0.one().busy = false;
+    }
+}
+
+// A reconnect dropped while the old port closes would leave `up` with no listener. Node lists `up` during the close,
+// so only the drop changes it.
+struct Dropped<'a> {
+    port: &'a Port,
+    changed: &'a Arc<dyn Fn() + Send + Sync>,
+    closed: bool,
+}
+
+impl Dropped<'_> {
+    fn disarm(mut self) {
+        self.closed = true;
+    }
+}
+
+impl Drop for Dropped<'_> {
+    fn drop(&mut self) {
+        if !self.closed {
+            self.port.one().state = State::Skipped;
+            (self.changed)();
+        }
     }
 }
 
@@ -704,7 +728,13 @@ impl OwnerPorts {
         port.told
             .line("target_reconnect", Some("the owner asked to connect this port again"));
         port.one().round += 1;
+        let dropped = Dropped {
+            port,
+            changed: &self.changed,
+            closed: false,
+        };
         port.close().await;
+        dropped.disarm();
         port.one().state = State::Skipped;
         (self.changed)();
         let left = || self.shut() || *stop.borrow();
