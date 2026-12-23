@@ -220,6 +220,17 @@ impl Run {
         }
     }
 
+    // The run ended by an error of its own: it is the reason, also after a stop, while CLOSING is not said yet.
+    pub(super) async fn ended_by_error(self: &Arc<Self>, error: &str) -> i32 {
+        if !self.closing_shown.load(Ordering::SeqCst) {
+            *lock(&self.reason) = Some(format!("error: {error}"));
+        }
+        self.announce_closing();
+        self.cleanup().await;
+        self.announce_closed();
+        1
+    }
+
     // The run ended by its own stop: the lines of the end, the clean-up, and the exit code.
     async fn ended_by_stop(self: &Arc<Self>) -> i32 {
         self.announce_closing();
@@ -622,13 +633,7 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
 
     match opened(run, &mut begin, held, forward_ports, &audit_file).await {
         Ok(code) => Ok(code),
-        Err(error) => {
-            lock(&run.reason).get_or_insert_with(|| format!("error: {error}"));
-            run.announce_closing();
-            run.cleanup().await;
-            run.announce_closed();
-            Ok(1)
-        }
+        Err(error) => Ok(run.ended_by_error(&error).await),
     }
 }
 
@@ -1032,12 +1037,9 @@ async fn reviews_and_session(
     // The page hears the sources of the secrets before they are cleared, and the names of the store once, after the
     // last project: null while the store is locked, never a question.
     if run.page.get().is_some() {
-        {
-            let slots = lock(&run.slots);
-            let mut names = lock(&run.user_names);
-            for slot in slots.iter() {
-                names.extend(slot.kind.secrets(&slot.target).users);
-            }
+        for (kind, target) in &facts.selection.targets {
+            let users = kind.secrets(target).users;
+            lock(&run.user_names).extend(users);
         }
         let names: Vec<String> = lock(&run.user_names).iter().cloned().collect();
         run.tell_secrets(sources.origins(&names));
@@ -1060,7 +1062,7 @@ async fn reviews_and_session(
             let tunnel = cluster.get("tunnel").and_then(Value::as_object);
             tunnel.cloned().unwrap_or_default()
         }));
-        let kept = kept_values(&lock(&run.slots), held, &connections);
+        let kept = kept_values(&facts.selection.targets, held, &connections);
         *lock(&run.kept) = kept;
     }
     sources.clear();
@@ -1103,14 +1105,17 @@ async fn reviews_and_session(
         let text = format!("reviewer {}, accepts {}", one.reviewer, one.accept);
         run.out.lifecycle(entry("target_review", one.label, &one.name, &text));
     }
-    {
-        let mut slots = lock(&run.slots);
-        for at in open {
-            let Some(slot) = slots.get_mut(*at) else {
-                continue;
-            };
-            let is_reviewed = reviewed.iter().any(|one| one.key == slot.key);
-            slot.record = super::record_of(facts, slot, is_reviewed);
+    for at in open {
+        let found = lock(&run.slots)
+            .get(*at)
+            .map(|slot| (slot.key.clone(), super::Recorded::of(slot)));
+        let Some((key, Some(of))) = found else {
+            continue;
+        };
+        let is_reviewed = reviewed.iter().any(|one| one.key == key);
+        let record = super::record_of(facts, &of, is_reviewed);
+        if let Some(slot) = lock(&run.slots).get_mut(*at) {
+            slot.record = Some(record);
         }
     }
     session_part(run, begin, open, forward_ports, audit_file).await
@@ -1268,7 +1273,17 @@ async fn session_part(
     run.out.done_with_table();
     // The summary of the table comes before the last lines. Only these lines wait: the session works meanwhile.
     let (release, released) = watch::channel(None::<(Object, Vec<Object>)>);
+    // The wait for the table begins here, not when the task does: the table writes its summary at that call, before
+    // any line that follows.
+    let holder = run.clone();
+    let mut finished: Boxed<'static, ()> = Box::pin(async move { holder.finish_table().await });
+    let waits = {
+        let mut at_once = std::task::Context::from_waker(std::task::Waker::noop());
+        finished.as_mut().poll(&mut at_once).is_pending()
+    };
+    let finished = waits.then_some(finished);
     let last_lines = tokio::spawn(last_lines(
+        finished,
         Arc::downgrade(run),
         run.stopped(),
         released,
@@ -1336,6 +1351,7 @@ async fn session_part(
 }
 
 async fn last_lines(
+    finished: Option<Boxed<'static, ()>>,
     run: Weak<Run>,
     mut stopped: Stop,
     mut released: watch::Receiver<Option<(Object, Vec<Object>)>>,
@@ -1343,14 +1359,13 @@ async fn last_lines(
     project: Option<String>,
     several: bool,
 ) {
-    let Some(holder) = run.upgrade() else {
-        return;
-    };
-    tokio::select! {
-        () = holder.finish_table() => {}
-        _ = stopped.wait_for(|stopped| *stopped) => {}
+    if let Some(finished) = finished {
+        // It holds the run, and goes with this block.
+        tokio::select! {
+            () = finished => {}
+            _ = stopped.wait_for(|stopped| *stopped) => {}
+        }
     }
-    drop(holder);
     let Ok(said) = released.wait_for(Option::is_some).await.map(|said| said.clone()) else {
         return;
     };

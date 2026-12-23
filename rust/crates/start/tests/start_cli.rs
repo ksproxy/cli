@@ -310,8 +310,10 @@ async fn one_session_prints_its_lines_reports_down_and_up_and_closes_with_counts
     let world = &two.world;
     let running = run(&world.env, all(), |_| {});
     running.ready().await;
-    let (out, err) = (running.out.text(), running.err.text());
     let ready = format!("-- session READY 2 targets, pid {}", std::process::id());
+    // It comes after the last lines.
+    row(&running, &ready).await;
+    let (out, err) = (running.out.text(), running.err.text());
     assert!(out.starts_with("Session folder: "), "{out}");
     let at = |text: &str, wanted: &str| rows(text).iter().position(|line| line == wanted);
     assert!(at(&out, &ready).is_some(), "{out}");

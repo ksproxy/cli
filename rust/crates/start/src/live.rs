@@ -16,6 +16,7 @@ use ksp_base::traits::{Boxed, OwnerTerminal, Stop, Turn, Typed};
 use ksp_base::{Env, Object};
 use ksp_wire::log_format::places_of;
 use tokio::sync::broadcast::{self, error::TryRecvError};
+use tokio::sync::watch;
 
 use crate::io::{Io, Stream};
 use crate::signals::{ProcessSignals, Signal};
@@ -159,6 +160,8 @@ struct State {
     busy: u32,
     signals: broadcast::Receiver<Signal>,
     failed: [bool; 2],
+    // True once a write to a real stream failed.
+    broken: watch::Sender<bool>,
 }
 
 impl State {
@@ -209,6 +212,7 @@ impl Shared {
         let result = self.stream(name).write(text);
         if result.is_err() {
             state.failed[name as usize] = true;
+            state.broken.send_replace(true);
         }
         result
     }
@@ -259,6 +263,7 @@ impl Rows {
                 busy: 0,
                 signals,
                 failed: [false; 2],
+                broken: watch::Sender::new(false),
             }),
         }))
     }
@@ -266,6 +271,11 @@ impl Rows {
     /// Whether a write to this stream failed: the output is closed.
     pub(crate) fn failed(&self, name: Which) -> bool {
         self.0.lock().failed[name as usize]
+    }
+
+    /// Comes true once a write to either stream failed, as the `error` of a stream of Node: it is for every project.
+    pub(crate) fn broken(&self) -> watch::Receiver<bool> {
+        self.0.lock().broken.subscribe()
     }
 
     /// Whether rows can be rewritten and ids shown on this stream.

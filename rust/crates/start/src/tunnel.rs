@@ -136,6 +136,22 @@ pub(crate) struct TunnelState {
 }
 
 impl TunnelState {
+    /// The state of a tunnel through `host`, with nothing open.
+    #[cfg(test)]
+    pub(crate) fn through(host: &str, masters: &Arc<Routes>) -> Arc<TunnelState> {
+        let mut route = Object::new();
+        route.insert("host".into(), host.into());
+        Arc::new(TunnelState {
+            route,
+            masters: Arc::downgrade(masters),
+            down: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            listener: Mutex::default(),
+            streams: Arc::default(),
+            runs: Arc::default(),
+        })
+    }
+
     fn host(&self) -> &str {
         self.route.get("host").and_then(Value::as_str).unwrap_or_default()
     }
