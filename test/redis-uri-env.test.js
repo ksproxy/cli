@@ -182,10 +182,10 @@ test('redisConnection: each missing part, and the parts of the entry that win', 
   // A password without a user: the user is left out, not sent as an empty one.
   const noUser = made(one(), S(`redis://:${ENCODED}@${HOST}`));
   assert.deepEqual([noUser.target.userEnv, noUser.target.passwordEnv, noUser.values], [null, 'SHOP_CACHE_URI', { SHOP_CACHE_URI: PASSWORD }]);
-  // No login at all: a server without one, with a note.
+  // No login at all: a server without one, with no note.
   for (const uri of [`redis://${HOST}`, `redis://:@${HOST}`, `redis://@${HOST}`]) {
     const none = made(one(), S(uri));
-    assert.deepEqual([none.target.userEnv, none.target.passwordEnv, none.values, none.notes], [null, null, {}, ['SHOP_CACHE_URI holds no login']], uri);
+    assert.deepEqual([none.target.userEnv, none.target.passwordEnv, none.values, none.notes], [null, null, {}, []], uri);
   }
   // passwordEnv alone, for a string with a user and no password.
   const user = made(one({ passwordEnv: 'P' }), S(`redis://${USER}@${HOST}`, { P: 'pw-entry' }));
@@ -260,7 +260,7 @@ test('TLS: rediss:// or an asking option needs "tls": true; an entry that names 
 test('redisConnection: options that are not used give a note that names the known ones and counts the rest', () => {
   const got = made(one(), S(`${URI}?connect_timeout=5&x-5b2e=1&protocol_version=3`));
   assert.deepEqual(got.notes, ['SHOP_CACHE_URI: not used: connect_timeout and 2 more']);
-  assert.deepEqual(made(one(), S(`redis://${HOST}?x=1`)).notes, ['SHOP_CACHE_URI: not used: 1 option', 'SHOP_CACHE_URI holds no login']);
+  assert.deepEqual(made(one(), S(`redis://${HOST}?x=1`)).notes, ['SHOP_CACHE_URI: not used: 1 option']);
 });
 
 test('hiddenForms: the password of the string as written, decoded and escaped, the user, the whole string; never throws', () => {
@@ -296,7 +296,7 @@ test('open: a refused string fails before anything; a good one opens with its no
     assert.deepEqual(await redisKind.open(one(), { secrets: S(uri) }), { ok: false, error: `SHOP_CACHE_URI${text}` }, why);
   }
   assert.deepEqual(await redisKind.open(one(), { secrets: S(URI) }), { ok: true, extras: {} });
-  assert.deepEqual(await redisKind.open(one(), { secrets: S(`redis://${HOST}?schema=x`) }), { ok: true, extras: {}, notes: ['SHOP_CACHE_URI: not used: schema', 'SHOP_CACHE_URI holds no login'] });
+  assert.deepEqual(await redisKind.open(one(), { secrets: S(`redis://${HOST}?schema=x`) }), { ok: true, extras: {}, notes: ['SHOP_CACHE_URI: not used: schema'] });
   assert.equal(plain.commands.length, sent);
 });
 

@@ -67,7 +67,7 @@ export function redisConnection(target, secrets, checkHost) {
     values[userEnv] = read.user;
   }
   const note = unusedNote(withRediss(unusedOptions(read, { tls: !target.tlsNamed }), read, target));
-  const notes = [...(note === null ? [] : [describe(name, note)]), ...(passwordEnv === null ? [describe(name, STRING_TEXTS.noLogin)] : [])];
+  const notes = note === null ? [] : [describe(name, note)];
   return {
     target: {
       ...target,

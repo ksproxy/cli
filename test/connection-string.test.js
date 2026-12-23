@@ -350,7 +350,6 @@ test('describe and the texts: each follows the name of the variable', () => {
   assert.equal(describe(NAME, STRING_TEXTS.noPassword), `${NAME} holds no password; add credentials.password to the target`);
   assert.equal(describe(NAME, STRING_TEXTS.noDatabase), `${NAME} names no database; add "database" to the target`);
   assert.equal(describe('SHOP_CACHE_URI', STRING_TEXTS.userWithoutPassword), 'SHOP_CACHE_URI names a user without a password; add credentials.password to the target');
-  assert.equal(describe('SHOP_CACHE_URI', STRING_TEXTS.noLogin), 'SHOP_CACHE_URI holds no login');
   assert.equal(describe(NAME, STRING_TEXTS.tlsUnknown), `${NAME} sets a TLS option that ksproxy cannot read; name "tls" on the target`);
   assert.equal(describe(NAME, otherScheme(['redis'])), `${NAME} does not hold a connection string that starts with redis://`);
   assert.equal(describe(NAME, optionRefused('host')), option('host'));
