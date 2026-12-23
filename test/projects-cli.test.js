@@ -222,7 +222,6 @@ test('start and doctor with --all-projects: a wrong line of arguments is the usa
     [['start', '--all-projects', '--all-projects'], ALL_TWICE],
     [['start', '--all-project', '--all'], 'unknown option for start: --all-project'],
     [['doctor', '--all-projects=shop'], 'unknown option for doctor: --all-projects=shop'],
-    [['start', '--all-projects', '--new-token'], '--new-token, --tls-cert and --tls-key work only with --listen'],
   ];
   for (const [args, message] of cases) {
     const r = await cli(args, env);

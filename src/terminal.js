@@ -154,16 +154,11 @@ export async function readHidden({
 // background.
 // Raw mode has one owner only when every question goes through exclusive: every ask must hold exclusive, since an
 // ask outside it, between two questions of a block, would turn raw mode off in the middle of that block.
-// lendInput({ stop, again }): the holder of the input, such as the reader of new-token, is told to stop reading
-// before a question, or a block, takes the input and to read again after it gave it back: once per block. readHidden
-// and the block pause the input at their end, so again must resume it. A second lendInput takes the place of the
-// first. again must not throw: a throw of it rejects the question, and its answer is lost.
 export function makeTerminal({ input, output, signals }) {
   let tail = Promise.resolve();
   const stopped = new AbortController();
   const cancelling = new AsyncLocalStorage();
   const blocks = new AsyncLocalStorage();
-  let lender = null;
 
   // The scope of ctrlCCancels that this call runs in, while its fn still runs.
   const liveScope = () => {
@@ -196,17 +191,10 @@ export function makeTerminal({ input, output, signals }) {
   async function single(prompt, stop, scope) {
     const end = ending(stop, scope);
     try {
-      // A question that takes no input gives nothing to lend back.
       if (end.signal.aborted) return { cancelled: true };
-      const holder = lender;
-      holder?.stop();
-      try {
-        return await readHidden({
-          prompt, input, output, signals, stop: end.signal, quietCtrlC: () => scope?.active === true,
-        });
-      } finally {
-        holder?.again();
-      }
+      return await readHidden({
+        prompt, input, output, signals, stop: end.signal, quietCtrlC: () => scope?.active === true,
+      });
     } finally {
       end.release();
     }
@@ -224,9 +212,6 @@ export function makeTerminal({ input, output, signals }) {
       } else {
         // A block inside a live scope tells its beforeBlock first, before any prompt of the block.
         scope?.beforeBlock?.();
-        const holder = lender;
-        holder?.stop();
-        block.holder = holder;
         block.taken = true;
         input.setRawMode(true);
         input.resume();
@@ -258,13 +243,12 @@ export function makeTerminal({ input, output, signals }) {
     try { input.setRawMode(false); } catch { /* terminal already gone */ }
     try { input.pause(); } catch { /* ignore */ }
     if (block.ctrlC || (typedCtrlC && scope?.active !== true)) signals.emit('SIGINT');
-    block.holder?.again();
   }
 
   async function hidden(fn) {
     const scope = liveScope();
     const block = {
-      typed: [], ended: false, ctrlC: false, taken: false, done: false, holder: undefined, asking: null,
+      typed: [], ended: false, ctrlC: false, taken: false, done: false, asking: null,
     };
     block.keep = (chunk) => block.typed.push(chunk);
     block.markEnded = () => { block.ended = true; };
@@ -308,9 +292,6 @@ export function makeTerminal({ input, output, signals }) {
       } finally {
         scope.active = false;
       }
-    },
-    lendInput({ stop, again }) {
-      lender = { stop, again };
     },
     stop() { stopped.abort(); },
     get stopped() { return stopped.signal.aborted; },

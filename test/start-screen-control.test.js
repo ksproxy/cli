@@ -58,7 +58,6 @@ function fakeReal() {
     exclusive(fn, options) { log.push(['exclusive', options]); return fn(); },
     ask(prompt) { log.push(['ask', prompt]); return Promise.resolve({ value: 'before' }); },
     ctrlCCancels(fn) { log.push(['ctrlCCancels']); return fn(); },
-    lendInput(holder) { log.push(['lend', holder]); },
     stop() { log.push(['stop']); },
     stopped: false,
     note(text) { log.push(['note', text]); },
@@ -588,11 +587,10 @@ test('the terminal of the questions: the real one before the screen opens, the b
   assert.deepEqual(await terminal.ask('before: '), { value: 'before' });
   assert.equal(await terminal.exclusive(() => 'ran', { hidden: true }), 'ran');
   assert.equal(await terminal.ctrlCCancels(() => 'c'), 'c');
-  terminal.lendInput({});
   terminal.note('a note');
   terminal.stop();
   assert.equal(terminal.stopped, false);
-  assert.deepEqual(world.real.log.map(([name]) => name), ['ask', 'exclusive', 'ctrlCCancels', 'lend', 'note', 'stop']);
+  assert.deepEqual(world.real.log.map(([name]) => name), ['ask', 'exclusive', 'ctrlCCancels', 'note', 'stop']);
   ready(world);
   const answered = terminal.exclusive(() => terminal.ask('passphrase: '));
   await new Promise((resolve) => { setImmediate(resolve); });
@@ -624,7 +622,6 @@ test('a question that no real terminal can ask: canAsk is false and stopped too'
   });
   assert.equal(screen.terminal.canAsk, false);
   assert.equal(screen.terminal.stopped, false);
-  screen.terminal.lendInput({});
   screen.terminal.stop();
 });
 

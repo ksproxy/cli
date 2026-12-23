@@ -64,10 +64,10 @@ test('--all-projects checks every project file first and refuses the whole start
   assert.equal(stateText(w), '');
 });
 
-test('start with a list of projects and --listen refuse the same way', async () => {
+test('start with a list of projects and with every project refuses the same way', async () => {
   const w = await worldWithBadProject();
   const proc = fakeProcess();
-  assert.equal(await main(['start', '--project', 'shop', '--listen', '127.0.0.1:0'], w.env, { process: proc }), 1);
+  assert.equal(await main(['start', '--all-projects', '--all'], w.env, { process: proc }), 1);
   assert.match(proc.stderr.text, /shop\.json: writable by others/);
   const other = fakeProcess();
   assert.equal(await main(['start', '--project', 'shop,default', '--all'], w.env, { process: other }), 1);
@@ -184,7 +184,7 @@ test('a known hosts file that others can write refuses start, doctor and a start
   assert.equal(await main(['start', '--all'], w.env, { process: one }), 1);
   assert.deepEqual(one.stderr.text.split('\n').filter(Boolean), [`WARN ${CAN_CHANGE}`, NAMED, line]);
   const many = fakeProcess();
-  assert.equal(await main(['start', '--project', 'default', '--all', '--listen', '127.0.0.1:0'], w.env, { process: many }), 1);
+  assert.equal(await main(['start', '--all-projects', '--all'], w.env, { process: many }), 1);
   assert.deepEqual(many.stderr.text.split('\n').filter(Boolean), [`WARN ${CAN_CHANGE}`, NAMED, line]);
   const doctor = fakeProcess();
   assert.equal(await main(['doctor'], w.env, { process: doctor }), 1);

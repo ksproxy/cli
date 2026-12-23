@@ -267,9 +267,6 @@ export function makeScreen({
       };
       return Promise.resolve(scopes.run(scope, fn)).finally(() => { scope.active = false; });
     },
-    lendInput(holder) {
-      real?.lendInput(holder);
-    },
     stop() {
       real?.stop();
     },

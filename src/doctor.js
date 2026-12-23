@@ -1,6 +1,4 @@
 import fs from 'node:fs';
-import net from 'node:net';
-import path from 'node:path';
 import { logOptionsFor } from './audit.js';
 import { makeDoctorFolder, reapDoctorFolders } from './doctor-folder.js';
 import { endLeftovers } from './started.js';
@@ -20,9 +18,6 @@ import {
   STATE_FOLDER, ensureDir, inventoryPath, projectOf, sessionDir, socketDir, withProject,
 } from './paths.js';
 import {
-  listenerProblem, parseAddresses, readTls, tokenProblem,
-} from './listener-lines.js';
-import {
   everyCredential, everySecretFile, otherInventories, portTaken, usedPorts,
 } from './projects.js';
 import {
@@ -41,7 +36,6 @@ import {
 import { makeTerminal } from './terminal.js';
 import { holdTunnel } from './tools.js';
 import { clip } from './text.js';
-import { tokenState } from './token.js';
 import { hasExpired, writeBundle } from './trust.js';
 import { vaultAccess } from './vault-access.js';
 
@@ -68,16 +62,6 @@ const PERMISSIONS = 'inventory';
 const LEFT_PRIVATE = 'private files of an earlier ksproxy start are left in its session folder; the next ksproxy start removes them';
 
 const runningText = (project, pid) => `a session of project ${nameOf(project)} is running (pid ${pid}): start would stop here; see ksproxy status`;
-
-// Binds one parsed --listen address for a moment and closes it again, serving nothing: null once that worked, else
-// why it could not listen. A connection that arrives meanwhile is closed at once, so that close does not wait for it.
-function bindOnce(address, text) {
-  return new Promise((resolve) => {
-    const server = net.createServer((socket) => socket.destroy());
-    server.once('error', (err) => resolve(`cannot listen on ${text}: ${err.message}`));
-    server.listen({ host: address.host, port: address.port }, () => server.close(() => resolve(null)));
-  });
-}
 
 // The port forwards that doctor tests: each one with a new server or a new cluster, as { name, description, route }. One
 // that goes through a target is tested with that target.
@@ -146,15 +130,13 @@ async function runCheck(kind, opened, ctx, ms, stopped) {
   }
 }
 
-// Runs ksproxy doctor. plan is what parseStartArgs gave, with the projects: options, listen, newToken, tls, the
+// Runs ksproxy doctor. plan is what parseStartArgs gave, with the projects: options, the
 // plain target names and the extraCaFiles of --extra-ca-file; everyProject is true with --all-projects: then a project
 // that runs is skipped, as start skips it, which is no failure. env is the root env, without a project. host.process is
 // the real process; host.limits may name checkMs and the close limits of the kinds; host.now is the clock of the token
 // check and of the extra CA lines; host.tlsModule is the tls module of a test. Gives 0 when every line is OK, else 1.
 export async function doctor(plan, env, host) {
-  const {
-    options, listen, names, everyProject = false,
-  } = plan;
+  const { options, names, everyProject = false } = plan;
   const { process: proc } = host;
   const now = host.now ?? (() => new Date());
   const limits = { checkMs: CHECK_MS, ...host.limits };
@@ -173,9 +155,7 @@ export async function doctor(plan, env, host) {
   // The name of a check: the check alone for the whole run and for one project; with several projects a check of a
   // project is the project, a space and the check, which keeps it apart from a target of the same name.
   const checkName = (who, check) => (who === RUN || !several ? check : `${nameOf(who)} ${check}`);
-  // startMany protects the TLS key file of its listener from every local target: so does doctor, and the files of
-  // --extra-ca-file as start does.
-  const tlsKey = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
+  // The files of --extra-ca-file are kept from every local target, as start keeps them.
   const flagCas = plan.extraCaFiles.map((entry) => entry.path);
   // forwardsOk, forwards: the port forwards that doctor tests, which are no targets.
   const counts = {
@@ -229,21 +209,6 @@ export async function doctor(plan, env, host) {
   const onOutputError = () => {
     alive = false;
     requestStop('output closed');
-  };
-
-  // Pre-checks 3 to 7 of start with --listen, each reported: every address parses and can be bound, the TLS files,
-  // no other listener, the token. No token is made and none is changed.
-  const checkListener = async () => {
-    for (const text of listen) {
-      const parsed = parseAddresses([text]);
-      const problem = parsed.error ?? await bindOnce(parsed.addresses[0], text);
-      precheck(RUN, 'listen', problem, text);
-    }
-    if (plan.tls !== null) precheck(RUN, 'tls', readTls(plan.tls).error ?? null, 'the certificate and the key work together');
-    precheck(RUN, 'listener', listenerProblem(env), 'no other listener is running');
-    const { state } = tokenState(env, now());
-    const fine = plan.newToken || state !== 'ok' ? 'start would make a new token' : 'the token can be used';
-    precheck(RUN, 'token', tokenProblem(plan, env, now, proc.stdout.isTTY === true), fine);
   };
 
   // One target: opened as start opens it, with start's WARN and SKIPPED lines, then its check, OK or FAIL, then closed.
@@ -443,7 +408,7 @@ export async function doctor(plan, env, host) {
           env: openEnv,
           sessionDir: sessionDir(openEnv),
           privateFiles,
-          secretFiles: [...files, ...tlsKey, ...flagCas],
+          secretFiles: [...files, ...flagCas],
           secretFilesProblem,
           extraCaBundle,
           prepared: prepared.get(kind.key).get(t.name),
@@ -555,7 +520,6 @@ export async function doctor(plan, env, host) {
     }
     // What a killed doctor left, before anything opens: its proxies and ssh masters are stopped, its folder removed.
     for (const line of await reapDoctorFolders(withoutVariables(env, credentials), proc.pid)) precheck(RUN, 'leftovers', null, line);
-    if (listen.length > 0) await checkListener();
     for (const [i, project] of projects.entries()) {
       if (stopping) break;
       if (inventories[i] !== null && !live[i] && trusted.error === undefined) {

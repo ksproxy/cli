@@ -6,9 +6,8 @@ import path from 'node:path';
 import { fakeSsh } from './start-helpers.js';
 import { main } from '../src/cli.js';
 import { appendAudit } from '../src/audit.js';
-import { newToken } from '../src/token.js';
 import {
-  cleanupAll, fakeProcess, freePorts, makeWorld, waitFor,
+  cleanupAll, fakeProcess, makeWorld, waitFor,
 } from './start-helpers.js';
 
 after(cleanupAll);
@@ -93,11 +92,10 @@ test('start --interactive: the normal screen first, the full screen once ready, 
   assert.ok(!proc.stderr.text.includes('tail'));
 });
 
-test('start --interactive through startMany: one listener, the screen opens once, q then y stops it', async () => {
+test('start --interactive through startMany: the screen opens once, q then y stops it', async () => {
   const world = await makeWorld();
-  const [port] = await freePorts(1);
   const proc = terminalProcess();
-  const done = main(['start', '--all', '--interactive', '--listen', `127.0.0.1:${port}`], world.env, { process: proc });
+  const done = main(['start', '--all-projects', '--all', '--interactive'], world.env, { process: proc });
   await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
   assert.equal(proc.stderr.text.split(FULL).length, 2);
   proc.stdin.emit('data', Buffer.from('q'));
@@ -140,22 +138,6 @@ test('what start tells the screen: the validated target of a name it has, nothin
   assert.ok(seen.closed >= 1);
 });
 
-test('--listen with --interactive: no reader of typed lines exists, so Enter, a search and the keys of the screen never reach new-token', async () => {
-  const world = await makeWorld();
-  const [port] = await freePorts(1);
-  const proc = terminalProcess();
-  const done = main(['start', '--all', '--interactive', '--listen', `127.0.0.1:${port}`], world.env, { process: proc });
-  await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
-  for (const key of ['/', 'n', 'e', 'w', '\r', '\u001b', 'g', '1', '\r', '\r', 'new-token\r']) proc.stdin.emit('data', Buffer.from(key));
-  await new Promise((resolve) => { setTimeout(resolve, 300); });
-  const all = `${proc.stdout.text}${proc.stderr.text}`;
-  assert.ok(!all.includes('type new-token to replace the token'));
-  assert.ok(!all.includes('a new token was made', all.indexOf(FULL)));
-  assert.equal(proc.stdin.listenerCount('data'), 1);
-  proc.stdin.emit('data', Buffer.from('\u0003'));
-  assert.equal(await done, 0);
-});
-
 const OTHERS = ' Other machines: ksproxy expose --all --listen HOST:PORT   in a second terminal\n';
 
 test('start -i --view of a named project: c shows the address of its page, the command for this project and the expose line, and ended once the page has ended', async () => {
@@ -190,20 +172,17 @@ test('start -i --view of a named project: c shows the address of its page, the c
   }
 });
 
-test('start -i --all-projects --view --listen: c shows the page of every project with no token; the warning of a token names --new-token', async () => {
+test('start -i --all-projects --view: c shows the page of every project, and no token', async () => {
   const world = await makeWorld();
-  const [port] = await freePorts(1);
-  newToken(world.env, new Date(Date.now() - 340 * 24 * 60 * 60 * 1000));
   const proc = terminalProcess();
   let ended = null;
   const openPage = async ({ onEnd }) => {
     ended = onEnd;
     return { address: 'http://127.0.0.1:52144/#k=4fa9', send() {}, close() {} };
   };
-  const done = main(['start', '--all-projects', '--all', '-i', '--view', '--listen', `127.0.0.1:${port}`], world.env, { process: proc, openPage });
+  const done = main(['start', '--all-projects', '--all', '-i', '--view'], world.env, { process: proc, openPage });
   try {
     await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
-    assert.match(proc.stdout.text, /\[listen\] the token expires on \d{4}-\d\d-\d\d; start again with --new-token to replace it\n/);
     const page = () => proc.stderr.text.slice(proc.stderr.text.lastIndexOf(LEAVE));
     proc.stdin.emit('data', Buffer.from('c'));
     assert.ok(page().includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page());

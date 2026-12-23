@@ -316,7 +316,7 @@ test('makeTerminal: the stop of the terminal still ends a question that has its 
   noListenersLeft(f);
 });
 
-// ctrlCCancels and lendInput, for a question that start asks at a reconnect.
+// ctrlCCancels, for a question that start asks at a reconnect.
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 // Waits until check gives true, for at most ms: then it throws with what it waited for, so that a broken rule makes
@@ -448,7 +448,7 @@ test('ctrlCCancels: a throw of fn reaches the caller, and Ctrl-C stops the proce
   assert.deepEqual(f.signals.seen, ['SIGINT']);
 });
 
-test('lendInput: ask calls stop before it takes the input and again after it gave it back', { timeout: 5000 }, async () => {
+test('ask: raw mode goes off and the input is paused after the answer, and after an error of the input', { timeout: 5000 }, async () => {
   const f = fakes();
   const order = [];
   const setRawMode = f.input.setRawMode;
@@ -462,57 +462,40 @@ test('lendInput: ask calls stop before it takes the input and again after it gav
     pause();
   };
   const terminal = makeTerminal(f);
-  terminal.lendInput({
-    stop() { order.push('stop'); },
-    again() {
-      order.push('again');
-      f.input.resume();
-    },
-  });
   const pending = terminal.ask(PROMPT);
   await listening(f);
-  f.input.emit('data', 'new-token\r');
-  assert.deepEqual(await pending, { value: 'new-token' });
-  assert.deepEqual(order, ['stop', 'raw true', 'raw false', 'pause', 'again']);
-  assert.equal(f.input.paused, false, 'the reader takes the input again');
+  f.input.emit('data', 'secret\r');
+  assert.deepEqual(await pending, { value: 'secret' });
+  assert.deepEqual(order, ['raw true', 'raw false', 'pause']);
   // An ask that ends with an error of the input gives it back too.
   order.length = 0;
   const failing = terminal.ask(PROMPT);
   await listening(f);
   f.input.emit('error', new Error('gone'));
   await assert.rejects(failing, /gone/);
-  assert.deepEqual(order, ['stop', 'raw true', 'raw false', 'pause', 'again']);
+  assert.deepEqual(order, ['raw true', 'raw false', 'pause']);
 });
 
-test('lendInput: an ask that takes no input calls neither, and a second lender takes the place of the first', { timeout: 5000 }, async () => {
+test('ask: a stop that fired before, or the stop of the terminal, cancels the question', { timeout: 5000 }, async () => {
   const f = fakes();
   const terminal = makeTerminal(f);
-  const calls = [];
-  terminal.lendInput({ stop() { calls.push('first stop'); }, again() { calls.push('first again'); } });
   assert.deepEqual(await terminal.ask(PROMPT, { stop: AbortSignal.abort() }), { cancelled: true });
   assert.deepEqual(await terminal.ctrlCCancels(() => terminal.ask(PROMPT), { stop: AbortSignal.abort() }), { cancelled: true });
-  assert.deepEqual(calls, []);
-  terminal.lendInput({ stop() { calls.push('second stop'); }, again() { calls.push('second again'); } });
   const pending = terminal.ask(PROMPT);
   await listening(f);
   f.input.emit('data', 'v\r');
   await pending;
-  assert.deepEqual(calls, ['second stop', 'second again']);
   terminal.stop();
   assert.deepEqual(await terminal.ask(PROMPT), { cancelled: true });
-  assert.deepEqual(calls, ['second stop', 'second again'], 'after the stop of the terminal nothing is lent');
 });
 
-test('lendInput and ctrlCCancels: a Ctrl-C inside fn gives the input back and emits no SIGINT', { timeout: 5000 }, async () => {
+test('ctrlCCancels: a Ctrl-C inside fn cancels the question and emits no SIGINT', { timeout: 5000 }, async () => {
   const f = fakes();
   const terminal = makeTerminal(f);
-  const calls = [];
-  terminal.lendInput({ stop() { calls.push('stop'); }, again() { calls.push('again'); } });
   const outcome = terminal.ctrlCCancels(() => terminal.ask(PROMPT));
   await listening(f);
   f.input.emit('data', '\u0003');
   assert.deepEqual(await outcome, { cancelled: true });
-  assert.deepEqual(calls, ['stop', 'again']);
   assert.deepEqual(f.signals.seen, []);
 });
 
@@ -800,15 +783,12 @@ test('a block: a stop in a question ends the question first, then raw mode goes 
 test('a block: a stop that fired before takes no input, and a block that asks nothing takes none either', { timeout: 5000 }, async () => {
   const f = recorded();
   const terminal = makeTerminal(f);
-  const calls = [];
-  terminal.lendInput({ stop() { calls.push('stop'); }, again() { calls.push('again'); } });
   assert.equal(await terminal.exclusive(async () => 'nothing asked', { hidden: true }), 'nothing asked');
   assert.equal(await terminal.exclusive(() => 'at once', { hidden: true }), 'at once');
   terminal.stop();
   assert.equal(QUESTIONS_STOPPED, 'the questions were stopped');
   await assert.rejects(tries(terminal, [gate()]), { message: QUESTIONS_STOPPED });
   assert.deepEqual(f.events, []);
-  assert.deepEqual(calls, []);
 });
 
 test('a block: the end of input between two tries cancels the next question quietly', { timeout: 5000 }, async () => {
@@ -847,30 +827,13 @@ test('a block: a throw while the key is computed, or a raw mode that cannot be s
     if (on) throw new Error('not a terminal any more');
   };
   const broken = makeTerminal(g);
-  const calls = [];
-  broken.lendInput({ stop() { calls.push('stop'); }, again() { calls.push('again'); } });
   await assert.rejects(broken.exclusive(() => broken.ask(PROMPT), { hidden: true }), /not a terminal any more/);
   assert.deepEqual(g.events, ['raw true', 'raw false', 'pause']);
-  assert.deepEqual(calls, ['stop', 'again']);
 });
 
-test('a block: a lender whose stop throws: no input is taken and nothing is given back', { timeout: 5000 }, async () => {
+test('a block: raw mode goes on once and off once, however many questions it asks', { timeout: 5000 }, async () => {
   const f = recorded();
   const terminal = makeTerminal(f);
-  const calls = [];
-  terminal.lendInput({ stop() { throw new Error('reader broke'); }, again() { calls.push('again'); } });
-  await assert.rejects(terminal.exclusive(() => terminal.ask(PROMPT), { hidden: true }), /reader broke/);
-  assert.deepEqual(f.events, []);
-  assert.deepEqual(calls, []);
-});
-
-test('a block: the lender is told once per block, before raw mode goes on and after it went off', { timeout: 5000 }, async () => {
-  const f = recorded();
-  const terminal = makeTerminal(f);
-  terminal.lendInput({
-    stop() { f.events.push('lender stop'); },
-    again() { f.events.push('lender again'); },
-  });
   const steps = [gate(), gate()];
   const outcome = tries(terminal, steps);
   await waitFor(() => f.prompts() === 1, 'the first question');
@@ -881,24 +844,20 @@ test('a block: the lender is told once per block, before raw mode goes on and af
   f.input.emit('data', 'pw\r');
   steps[1].open();
   assert.equal(await outcome, 'key');
-  assert.deepEqual(f.events, ['lender stop', 'raw true', 'resume', P, 'new line', WRONG, P, 'new line', 'raw false', 'pause', 'lender again']);
+  assert.deepEqual(f.events, ['raw true', 'resume', P, 'new line', WRONG, P, 'new line', 'raw false', 'pause']);
 });
 
-test('a single question keeps the events of before, and its lender is told around it', { timeout: 5000 }, async () => {
+test('a single question keeps the events of before', { timeout: 5000 }, async () => {
   const f = recorded();
   const terminal = makeTerminal(f);
-  terminal.lendInput({
-    stop() { f.events.push('lender stop'); },
-    again() { f.events.push('lender again'); },
-  });
   const pending = terminal.exclusive(() => terminal.ask(PROMPT));
   await listening(f);
   f.input.emit('data', 'v\r');
   assert.deepEqual(await pending, { value: 'v' });
-  assert.deepEqual(f.events, ['lender stop', 'raw true', 'resume', P, 'raw false', 'pause', 'new line', 'lender again']);
+  assert.deepEqual(f.events, ['raw true', 'resume', P, 'raw false', 'pause', 'new line']);
 });
 
-test('a block: a terminal already gone at the end does not hide the answer, and the lender is told', { timeout: 5000 }, async () => {
+test('a block: a terminal already gone at the end does not hide the answer', { timeout: 5000 }, async () => {
   const f = recorded();
   const setRawMode = f.input.setRawMode;
   f.input.setRawMode = (on) => {
@@ -907,8 +866,6 @@ test('a block: a terminal already gone at the end does not hide the answer, and 
   };
   f.input.pause = () => { throw new Error('gone'); };
   const terminal = makeTerminal(f);
-  const calls = [];
-  terminal.lendInput({ stop() { calls.push('stop'); }, again() { calls.push('again'); } });
   const steps = [gate()];
   const outcome = tries(terminal, steps);
   await waitFor(() => f.prompts() === 1, 'the question');
@@ -916,7 +873,6 @@ test('a block: a terminal already gone at the end does not hide the answer, and 
   steps[0].open();
   assert.equal(await outcome, 'key');
   assert.deepEqual(f.events, ['raw true', 'resume', P, 'new line', 'raw false']);
-  assert.deepEqual(calls, ['stop', 'again']);
 });
 
 // beforeBlock of ctrlCCancels: start tells ksproxy reconnect that it waits for the passphrase just before the store
