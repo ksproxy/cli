@@ -6,7 +6,12 @@ mod fake;
 mod session;
 mod support;
 
+use std::sync::Arc;
+
+use ksp_base::traits::Boxed;
+use ksp_inventory::select::Item;
 use ksp_start::start::StartOptions;
+use ksp_start::targets::Picker;
 use serde_json::{Value, json};
 use session::{World, run};
 
@@ -146,4 +151,197 @@ async fn a_second_start_of_the_same_folder_is_refused_and_a_signal_names_the_rea
     let (code, _, err) = running.ended().await;
     assert_eq!(code, Ok(0));
     assert!(err.contains("terminated"), "{err}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hang_up_stops_with_its_own_reason() {
+    let world = World::new(&two_servers());
+    let running = run(&world.env, all(), |_| {});
+    running.ready().await;
+    running.signals.send(ksp_start::signals::Signal::HangUp);
+    let (code, _, err) = running.ended().await;
+    assert_eq!(code, Ok(0));
+    assert!(err.contains("terminal closed"), "{err}");
+    assert_eq!(
+        world.log().iter().rev().nth(1).expect("closing")["message"],
+        "terminal closed"
+    );
+}
+
+/// Answers each question of the picker with the next of its answers, and keeps what it was asked.
+struct Answers(std::sync::Mutex<Vec<Option<Vec<usize>>>>);
+
+impl Picker for Answers {
+    fn pick<'a>(&'a self, _: &'a str, _: &'a [Item]) -> Boxed<'a, Result<Option<Vec<usize>>, String>> {
+        let answer = self.0.lock().expect("a lock").remove(0);
+        Box::pin(async move { Ok(answer) })
+    }
+}
+
+fn answers(given: Vec<Option<Vec<usize>>>) -> Arc<Answers> {
+    Arc::new(Answers(std::sync::Mutex::new(given)))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_answers_of_the_picker_decide_what_opens_and_a_cancel_selects_nothing() {
+    let world = World::new(&two_servers());
+    let picker = answers(vec![Some(vec![1])]);
+    let running = run(&world.env, StartOptions::default(), |host| {
+        host.hooks.picker = Some(picker)
+    });
+    running.ready().await;
+    let session = world.session().expect("a session");
+    assert_eq!(session["selected"], json!([{ "kind": "ssh", "name": "web2" }]));
+    running.stop().await.0.expect("ended");
+
+    let world = World::new(&two_servers());
+    let (code, _, err) = run(&world.env, StartOptions::default(), |host| {
+        host.hooks.picker = Some(answers(vec![None]));
+    })
+    .ended()
+    .await;
+    assert_eq!((code, err.as_str()), (Ok(1), "nothing selected\n"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_inventory_is_reported_and_a_state_folder_that_is_too_long_before_anything_opens() {
+    let world = World::new(&two_servers());
+    std::fs::remove_file(world.folder.at("c/inventory.json")).expect("removed");
+    let (code, _, err) = run(&world.env, all(), |_| {}).ended().await;
+    assert_eq!(code, Ok(1));
+    assert!(err.contains("inventory") && err.ends_with('\n'), "{err}");
+
+    let world = World::new(&two_servers());
+    let mut env = world.env.clone();
+    env.insert("KSPROXY_STATE_DIR".into(), world.folder.at(&"x".repeat(120)));
+    let (code, _, err) = run(&env, all(), |_| {}).ended().await;
+    assert_eq!(code, Ok(1), "{err}");
+    assert!(err.contains("socket path"), "{err}");
+    assert_eq!(world.folder.read("ssh.log"), "", "nothing opened");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_output_that_fails_stops_the_session() {
+    let world = World::new(&two_servers());
+    let broken = Arc::new(support::Broken::default());
+    let switch = broken.clone();
+    let running = run(&world.env, all(), |host| host.io.stdout = broken);
+    let started = std::time::Instant::now();
+    while world.session().is_none() {
+        assert!(started.elapsed().as_secs() < 60, "no session");
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    switch.fail();
+    // The next line for stdout, the row of a call, finds it closed.
+    let entry = "{\"ts\":\"2026-01-02T03:04:05.000Z\",\"event\":\"call\",\"kind\":\"ssh\",\"target\":\"web1\",\"command\":\"uptime\",\"exitCode\":0}\n";
+    while world.log().iter().all(|entry| entry["event"] != "session_start") {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let mut log = std::fs::OpenOptions::new()
+        .append(true)
+        .open(world.state("logs/audit.log"))
+        .expect("the log");
+    std::io::Write::write_all(&mut log, entry.as_bytes()).expect("written");
+    let (code, _, err) = running.ended().await;
+    assert_eq!(code, Ok(0), "{err}");
+    let log = world.log();
+    let closing = log
+        .iter()
+        .find(|entry| entry["event"] == "session_closing")
+        .expect("closing");
+    assert_eq!(closing["message"], "output closed");
+    assert!(world.session().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_connection_is_reported_down_and_its_return_up() {
+    let mut world = World::new(&two_servers());
+    world.env.insert("KSPROXY_HEALTH_MS".into(), "200".into());
+    let running = run(&world.env, all(), |_| {});
+    running.ready().await;
+    let socket = std::fs::read_dir(world.state("s"))
+        .expect("the sockets")
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("ssh-"))
+        })
+        .expect("a socket");
+    let kept = socket.with_extension("kept");
+    std::fs::rename(&socket, &kept).expect("lost");
+    running.said("DOWN").await;
+    std::fs::rename(&kept, &socket).expect("back");
+    running.said("back").await;
+    let (code, _, err) = running.stop().await;
+    assert_eq!(code, Ok(0), "{err}");
+    let downs = events(&world.log());
+    assert!(
+        downs.iter().any(|line| line.starts_with("target_down web")),
+        "{downs:?}"
+    );
+    assert!(
+        downs.iter().any(|line| line.starts_with("target_recovered web")),
+        "{downs:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_while_a_target_opens_closes_it_again_and_opens_no_other() {
+    let mut world = World::new(&two_servers());
+    let wait = world.folder.at("masterwait");
+    std::fs::write(&wait, "").expect("the switch");
+    world.env.insert("KSPROXY_FAKE_MASTERWAIT".into(), wait.clone());
+    world.env.insert("KSPROXY_FAKE_PIDLOG".into(), world.folder.at("pids"));
+    let running = run(&world.env, all(), |_| {});
+    let started = std::time::Instant::now();
+    while world.folder.pids().is_empty() {
+        assert!(started.elapsed().as_secs() < 60, "no ssh");
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    running.signals.send(ksp_start::signals::Signal::Interrupt);
+    std::fs::remove_file(&wait).expect("the switch");
+    let (code, _, err) = running.ended().await;
+    assert_eq!(code, Ok(0), "{err}");
+    assert!(world.session().is_none());
+    let masters = world.folder.read("ssh.log");
+    assert_eq!(
+        masters.lines().filter(|line| line.starts_with("-M|")).count(),
+        1,
+        "{masters}"
+    );
+    let log = events(&world.log());
+    assert!(!log.iter().any(|line| line.starts_with("target_up")), "{log:?}");
+    assert_eq!(log.last().map(String::as_str), Some("session_end"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_calls_that_others_write_in_the_log_are_shown_and_counted() {
+    let world = World::new(&two_servers());
+    let running = run(&world.env, all(), |_| {});
+    running.ready().await;
+    let file = world.state("logs/audit.log");
+    for entry in [
+        r#"{"ts":"2026-01-02T03:04:05.000Z","event":"call","kind":"ssh","target":"web1","command":"uptime","exitCode":0,"durationMs":5}"#,
+        r#"{"ts":"2026-01-02T03:04:06.000Z","event":"call","kind":"ssh","target":"web1","command":"fail","exitCode":3,"durationMs":5}"#,
+        r#"{"ts":"2026-01-02T03:04:07.000Z","event":"call","kind":"ssh","target":"web1","command":"rm x","decision":"refused","reason":"not on allowlist"}"#,
+    ] {
+        let mut log = std::fs::OpenOptions::new().append(true).open(&file).expect("the log");
+        std::io::Write::write_all(&mut log, format!("{entry}\n").as_bytes()).expect("written");
+    }
+    running.said("DENIED").await;
+    let (code, out, err) = running.stop().await;
+    assert_eq!(code, Ok(0), "{err}");
+    assert!(out.contains("exit 3"), "{out}");
+    assert!(err.contains("3 calls: 1 ok, 1 failed, 1 denied"), "{err}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_folder_that_is_a_file_is_reported_at_the_file_that_cannot_be_cleared() {
+    let world = World::new(&two_servers());
+    std::fs::create_dir_all(world.folder.at("s")).expect("the state folder");
+    std::fs::write(world.state("session"), "").expect("a file");
+    let (code, _, _) = run(&world.env, all(), |_| {}).ended().await;
+    let file = world.state("session/session.json");
+    assert_eq!(code, Err(format!("ENOTDIR: not a directory, lstat '{file}'")));
 }

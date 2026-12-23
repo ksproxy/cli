@@ -138,9 +138,17 @@ impl TunnelState {
             Some(masters) => masters.check(self.host()).await,
             None => false,
         };
-        let down = self.closed.load(Ordering::SeqCst) || !ok;
-        self.down.store(down, Ordering::SeqCst);
-        down
+        self.marked(ok)
+    }
+
+    // A close between the look at `closed` and the store would leave a closed tunnel up: it is looked at again.
+    fn marked(&self, ok: bool) -> bool {
+        self.down
+            .store(self.closed.load(Ordering::SeqCst) || !ok, Ordering::SeqCst);
+        if self.closed.load(Ordering::SeqCst) {
+            self.down.store(true, Ordering::SeqCst);
+        }
+        self.down.load(Ordering::SeqCst)
     }
 
     /// The DOWN text of the target `name`.

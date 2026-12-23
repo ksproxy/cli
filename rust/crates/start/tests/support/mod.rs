@@ -100,3 +100,34 @@ pub fn pipe() -> (OwnedFd, File) {
 pub fn type_into(to: &mut File, text: &str) {
     to.write_all(text.as_bytes()).expect("written");
 }
+
+/// A stream that keeps nothing and fails once it is told to.
+#[derive(Default)]
+pub struct Broken(std::sync::atomic::AtomicBool);
+
+impl Broken {
+    pub fn fail(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Stream for Broken {
+    fn write(&self, _: &str) -> std::io::Result<()> {
+        if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+        }
+        Ok(())
+    }
+    fn is_tty(&self) -> bool {
+        false
+    }
+    fn columns(&self) -> Option<u64> {
+        None
+    }
+    fn rows(&self) -> Option<u64> {
+        None
+    }
+    fn device(&self) -> Option<u64> {
+        None
+    }
+}
