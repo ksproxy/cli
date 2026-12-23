@@ -226,3 +226,86 @@ fn a_schema_with_a_replacement_character_is_not_exported() {
     );
     assert_eq!(got.notes.len(), 2);
 }
+
+fn tool(name: &str, schema: Value) -> Value {
+    json!({ "name": name, "inputSchema": schema })
+}
+
+/// The export of one tool `t` with this schema for a target that allows it.
+fn one(target: Value, schema: Value, hidden: &[&str]) -> Export {
+    let hidden: Vec<String> = hidden.iter().map(|value| (*value).to_owned()).collect();
+    let by_name = index_tools(&[tool("t", schema)]);
+    export_tools(target.as_object().expect("a target"), &by_name, &hidden).expect("an export")
+}
+
+fn allowing() -> Value {
+    json!({ "name": "s", "allow": ["t"] })
+}
+
+#[test]
+fn a_schema_with_oneof_anyof_or_allof_at_the_top_is_not_exported() {
+    for key in ["oneOf", "anyOf", "allOf"] {
+        let mut schema = json!({ "type": "object" });
+        schema[key] = json!([]);
+        let got = one(allowing(), schema, &[]);
+        assert!(got.exported.is_empty(), "{key}");
+        assert_eq!(
+            got.notes,
+            ["tool t is not exported: its input schema has oneOf, anyOf or allOf at the top"]
+        );
+    }
+}
+
+#[test]
+fn a_secret_in_a_key_of_a_schema_is_hidden() {
+    let schema = json!({ "type": "object", "properties": { "key-9f3c2a7b": { "type": "string" } } });
+    let got = one(allowing(), schema, &["key-9f3c2a7b"]);
+    let written = js::stringify(&got.exported[0].definition);
+    assert!(
+        !written.contains("9f3c2a7b") && written.contains("[hidden]"),
+        "{written}"
+    );
+}
+
+#[test]
+fn a_pinned_argument_is_in_neither_properties_nor_required() {
+    let target = json!({ "name": "s", "allow": ["t"], "arguments": { "site": "x" } });
+    let schema = json!({
+        "type": "object",
+        "properties": { "site": {}, "key": {} },
+        "required": ["site", "key"],
+    });
+    let got = one(target, schema, &[]);
+    let schema = &got.exported[0].definition["inputSchema"];
+    assert_eq!(schema["required"], json!(["key"]));
+    assert_eq!(schema["properties"], json!({ "key": {} }));
+}
+
+#[test]
+fn a_tool_that_two_rules_name_is_exported_once() {
+    let target = json!({ "name": "s", "allow": ["t", { "tool": "t" }] });
+    let got = one(target, json!({ "type": "object" }), &[]);
+    assert_eq!((got.exported.len(), got.notes.len()), (1, 0));
+}
+
+#[test]
+fn a_full_name_of_50_signs_is_exported_and_one_of_51_is_not() {
+    for (length, exported) in [(47, 1), (48, 0)] {
+        let name = "a".repeat(length);
+        let by_name = index_tools(&[tool(&name, json!({ "type": "object" }))]);
+        let target = json!({ "name": "s", "allow": [name] });
+        let got = export_tools(target.as_object().unwrap(), &by_name, &[]).unwrap();
+        assert_eq!(got.exported.len(), exported, "{length}");
+    }
+}
+
+#[test]
+fn the_size_of_a_schema_is_counted_in_bytes() {
+    // 40,000 characters of two bytes each: under 64 KiB as characters, over it as bytes.
+    let schema = json!({ "type": "object", "description": "é".repeat(40_000) });
+    let got = one(allowing(), schema, &[]);
+    assert_eq!(
+        got.notes,
+        ["tool t is not exported: its input schema is larger than 64 KiB"]
+    );
+}

@@ -52,3 +52,18 @@ fn random_texts_are_read_as_node_reads_them() {
     );
     assert!(count >= 5_000, "{count}");
 }
+
+/// What Node answers for these (holdsHidden of src/kinds/mcp/oauth-http.js, Node 24).
+#[test]
+fn a_hidden_text_of_under_eight_characters_is_matched_as_a_piece_and_in_any_case_in_a_host() {
+    for (text, value, holds) in [
+        // 4 characters and 8 bytes: a whole piece only.
+        ("https://a.example.com/xééééx", "éééé", false),
+        ("https://a.example.com/éééé", "éééé", true),
+        ("https://x.abc.example.com/", "Abc", true),
+        ("https://ABC.example.com/", "abc", true),
+        ("https://xabc.example.com/", "abc", false),
+    ] {
+        assert_eq!(holds_hidden(text, &[value.to_owned()]), holds, "{text} {value}");
+    }
+}

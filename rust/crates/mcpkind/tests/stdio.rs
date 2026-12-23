@@ -1271,3 +1271,24 @@ async fn the_lines_of_the_requests_open_when_the_server_dies_are_in_the_order_th
         client.close().await;
     }
 }
+
+#[tokio::test]
+async fn a_protocol_version_that_is_no_date_is_none() {
+    for version in ["latest", "2025-11-2x", "2025/11/25", "2025-11-250"] {
+        let server = StandIn::new(json!({ "era": "legacy", "version": version }));
+        let error = refused(options(&server)).await;
+        assert_eq!(
+            error.message, "the MCP server answered initialize without a protocol version",
+            "{version}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_stream_that_another_program_keeps_open_holds_the_end_for_a_moment_only() {
+    // The program of the server's group keeps its stdout and its stderr open for 60 seconds.
+    let (_server, client) = open(json!({ "era": "legacy", "child": true, "exitAt": 2 })).await;
+    let started = Instant::now();
+    assert_eq!(call(&client, "tool_1", json!({})).await, Outcome::Ended(exited(3)));
+    assert!(started.elapsed() < Duration::from_secs(15), "{:?}", started.elapsed());
+}

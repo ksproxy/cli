@@ -7,10 +7,13 @@ mod common {
 
 use common::auth::*;
 use common::http::*;
-use ksp_base::traits::Stop;
-use ksp_mcpkind::discover::{DiscoverOptions, Found, discover, scopes_for};
+use ksp_base::http::{Fetch, FetchError, FetchRequest, Reply};
+use ksp_base::traits::{Boxed, Stop};
+use ksp_mcpkind::discover::{DiscoverOptions, Found, HOLDS_HIDDEN, discover, scopes_for};
 use ksp_mcpkind::oauth_http::{AskError, AskOptions, MAX_LOGIN_ANSWER_BYTES, ask_json};
 use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
@@ -747,4 +750,181 @@ async fn the_time_limit_ends_a_server_that_sends_nothing_stops_or_trickles() {
             "{path}: {took:?}"
         );
     }
+}
+
+const HIDDEN_VALUE: &str = "edge-key-9f3c2a7b";
+
+async fn run_hiding(url: &str, fetch: &dyn Fetch, server_headers: &[(String, String)]) -> Result<Found, AskError> {
+    let hidden = [HIDDEN_VALUE.to_owned()];
+    discover(
+        url,
+        &DiscoverOptions {
+            fetch,
+            stop: None,
+            server_headers,
+            hidden: &hidden,
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn the_headers_of_the_target_go_with_the_first_request_only_and_those_of_ksproxy_win() {
+    let (auth, mcp) = pair(json!({}), json!({})).await;
+    let own = [
+        ("x-team", "shop"),
+        ("accept", "text/evil"),
+        ("mcp-method", "evil/method"),
+    ];
+    let own = own.map(|(name, value)| (name.to_owned(), value.to_owned()));
+    run_hiding(&mcp.url, &Loopback::default(), &own).await.unwrap();
+    let got = mcp.server.got();
+    assert_eq!(got[0].header("x-team"), Some("shop"));
+    assert_eq!(got[0].header("accept"), Some("application/json, text/event-stream"));
+    assert_eq!(got[0].header("mcp-method"), Some("server/discover"));
+    let later = got[1..].iter().chain(&auth.server.got()).cloned().collect::<Vec<_>>();
+    assert!(later.len() >= 2, "both documents were asked");
+    assert!(later.iter().all(|request| request.header("x-team").is_none()));
+}
+
+#[tokio::test]
+async fn a_pointer_that_holds_a_secret_header_is_not_followed() {
+    let (auth, mcp) = pair(json!({}), json!({})).await;
+    let path = format!("/meta/{HIDDEN_VALUE}");
+    mcp.oauth(
+        "challenge",
+        json!({ "resourceMetadata": format!("{}{path}", mcp.base) }),
+    );
+    mcp.oauth("metadataPaths", json!([path, RESOURCE_METADATA_PATH]));
+    let fetch = Loopback::default();
+    run_hiding(&mcp.url, &fetch, &[]).await.unwrap();
+    assert_eq!(asked(&fetch)[1], format!("{}{RESOURCE_METADATA_PATH}", mcp.base));
+    drop(auth);
+}
+
+#[tokio::test]
+async fn an_issuer_that_holds_a_secret_header_is_not_asked() {
+    let (auth, mcp) = pair(json!({ "path": format!("/{HIDDEN_VALUE}") }), json!({})).await;
+    assert!(auth.issuer.contains(HIDDEN_VALUE));
+    let error = error_of(run_hiding(&mcp.url, &Loopback::default(), &[]).await);
+    assert_eq!(error, HOLDS_HIDDEN);
+    assert_eq!(auth.server.got().len(), 0);
+}
+
+#[tokio::test]
+async fn an_endpoint_that_holds_a_secret_header_is_refused() {
+    for key in [
+        "authorization_endpoint",
+        "token_endpoint",
+        "registration_endpoint",
+        "revocation_endpoint",
+    ] {
+        let (auth, mcp) = pair(json!({}), json!({})).await;
+        let mut metadata = json!({});
+        metadata[key] = format!("{}/at?key={HIDDEN_VALUE}", auth.base).into();
+        auth.set("metadata", metadata);
+        let error = error_of(run_hiding(&mcp.url, &Loopback::default(), &[]).await);
+        assert_eq!(error, HOLDS_HIDDEN, "{key}");
+    }
+}
+
+#[tokio::test]
+async fn a_scope_that_holds_a_secret_header_is_left_out_wherever_it_comes_from() {
+    let scopes = json!([HIDDEN_VALUE, "read"]);
+    let oauth = json!({
+        "challenge": { "scope": format!("{HIDDEN_VALUE} write") },
+        "resourceMetadata": { "scopes_supported": scopes },
+    });
+    let (auth, mcp) = pair(json!({ "scopes": scopes }), oauth).await;
+    let found = run_hiding(&mcp.url, &Loopback::default(), &[]).await.unwrap();
+    assert_eq!(found.asked_scopes, names(&["write"]));
+    assert_eq!(found.listed_scopes, names(&["read"]));
+    assert_eq!(found.server_scopes, names(&["read"]));
+    drop(auth);
+}
+
+#[tokio::test]
+async fn the_challenge_is_read_from_a_401_only() {
+    // A 403 that names a place of the metadata: the well-known place is asked all the same.
+    let server = common::http::Server::new(|got, steps| {
+        let pointer = format!(
+            "Bearer resource_metadata=\"http://{}/meta/here\"",
+            got.header("host").unwrap_or_default()
+        );
+        let status = if got.method == "POST" { 403 } else { 404 };
+        for step in common::http::reply(status, &[("www-authenticate", &pointer)], "") {
+            steps.send(step).ok();
+        }
+    })
+    .await;
+    let fetch = Loopback::default();
+    let url = format!("{}/mcp", server.base);
+    assert_eq!(error_of(run(&url, &fetch).await), NO_METADATA);
+    assert_eq!(asked(&fetch)[1], format!("{}{PLAIN_PLACE}/mcp", server.base));
+}
+
+/// Loopback, and a stop once the first answer is there.
+struct StopsAfterOne {
+    loopback: Loopback,
+    stop: watch::Sender<bool>,
+}
+
+impl Fetch for StopsAfterOne {
+    fn fetch<'a>(&'a self, request: FetchRequest<'a>) -> Boxed<'a, Result<Reply, FetchError>> {
+        Box::pin(async move {
+            let reply = self.loopback.fetch(request).await;
+            self.stop.send_replace(true);
+            reply
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_stop_ends_every_request_of_the_discovery() {
+    let (auth, mcp) = pair(json!({}), json!({})).await;
+    let fetch = StopsAfterOne {
+        loopback: Loopback::default(),
+        stop: watch::channel(false).0,
+    };
+    let options = DiscoverOptions {
+        fetch: &fetch,
+        stop: Some(fetch.stop.subscribe()),
+        server_headers: &[],
+        hidden: &[],
+    };
+    assert_eq!(error_of(discover(&mcp.url, &options).await), UNREACHABLE);
+    assert_eq!(asked(&fetch.loopback).len(), 1);
+    drop(auth);
+}
+
+/// A body of 64 KiB pieces that counts how many were read.
+struct Endless(Arc<AtomicUsize>);
+
+impl ksp_base::http::Chunks for Endless {
+    fn next(&mut self) -> Boxed<'_, Result<Option<Vec<u8>>, FetchError>> {
+        let read = self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move { Ok((read < 1000).then(|| vec![b' '; 65536])) })
+    }
+}
+
+struct Large(Arc<AtomicUsize>);
+
+impl Fetch for Large {
+    fn fetch<'a>(&'a self, _: FetchRequest<'a>) -> Boxed<'a, Result<Reply, FetchError>> {
+        let reply = Reply {
+            status: 200,
+            headers: Vec::new(),
+            body: Box::new(Endless(self.0.clone())),
+        };
+        Box::pin(async move { Ok(reply) })
+    }
+}
+
+#[tokio::test]
+async fn an_answer_past_the_limit_is_not_read_to_its_end() {
+    let read = Arc::new(AtomicUsize::new(0));
+    let fetch = Large(read.clone());
+    let answer = ask_json("https://auth.example.com/x", AskOptions::new(&fetch)).await;
+    assert!(answer.unwrap().body.is_none());
+    assert!(read.load(Ordering::SeqCst) < 100, "{read:?}");
 }

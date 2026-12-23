@@ -76,3 +76,46 @@ fn an_http_date_is_read_as_node_reads_it() {
         assert_eq!(super::http::http_date(text), expected, "{text}");
     }
 }
+
+/// What is on the way to the writer.
+fn written(lines: &mut tokio::sync::mpsc::UnboundedReceiver<super::session::Write>) -> Vec<String> {
+    let mut out = Vec::new();
+    while let Ok(super::session::Write::Line(line)) = lines.try_recv() {
+        out.push(line);
+    }
+    out
+}
+
+#[tokio::test]
+async fn an_answer_counts_for_a_request_that_was_sent_and_with_a_whole_number_as_its_id() {
+    use super::session::{RequestOptions, Session};
+    let (out, mut lines) = tokio::sync::mpsc::unbounded_channel();
+    let session = Session::new(out, None);
+    let answer = |id: Value, text: &str| json!({ "jsonrpc": "2.0", "id": id, "result": { "said": text } });
+    let said = |outcome: Outcome| match outcome {
+        Outcome::Result { result, .. } => result["said"].clone(),
+        other => panic!("{other:?}"),
+    };
+    let first = session.request("one", json!({}), RequestOptions::default());
+    let second = session.request("two", json!({}), RequestOptions::default());
+    let server = async {
+        tokio::task::yield_now().await;
+        assert_eq!(written(&mut lines).len(), 1, "the second waits its turn");
+        // Neither an id as a text, nor the id of a request that was not sent.
+        session.receive(&answer(json!("1"), "as a text"), 10);
+        session.receive(&answer(json!(2), "too early"), 10);
+        session.receive(&answer(json!(1), "one"), 10);
+        assert_eq!(written(&mut lines).len(), 1);
+        session.receive(&answer(json!(2), "two"), 10);
+    };
+    let (first, second, ()) = tokio::join!(biased; first, second, server);
+    assert_eq!((said(first), said(second)), (json!("one"), json!("two")));
+}
+
+#[test]
+fn a_line_of_the_limit_is_read_and_one_byte_more_is_left_out() {
+    let mut lines = super::lines::Lines::new(4);
+    let (mut read, mut skipped) = (Vec::new(), 0);
+    lines.push(b"abcd\nabcde\nab\n", |line| read.push(line.to_vec()), || skipped += 1);
+    assert_eq!((read, skipped), (vec![b"abcd".to_vec(), b"ab".to_vec()], 1));
+}
