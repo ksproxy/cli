@@ -848,6 +848,8 @@ async fn on_a_real_terminal() {
         assert!(!all.contains(typed), "{typed}");
     }
 
+    after_a_panic_and_a_lost_terminal().await;
+
     // What is no terminal cannot ask, and is not read when it is asked all the same.
     let (pipe, _writer) = io::pipe().unwrap();
     let none = Terminal::with(Arc::new(own(pipe.as_raw_fd())));
@@ -856,6 +858,44 @@ async fn on_a_real_terminal() {
     let of_process = Terminal::new(Arc::new(|| {}));
     // SAFETY: isatty only asks about a descriptor.
     assert_eq!(of_process.can_ask(), unsafe { libc::isatty(0) == 1 });
+}
+
+// Runs work that is asked something, and which then panics or loses its terminal, on a terminal of its own.
+async fn left_behind(panics: bool) {
+    let (mut screen, side) = open_terminal();
+    let terminal = Arc::new(Terminal::with(Arc::new(Own {
+        input: side.as_raw_fd(),
+        output: side.as_raw_fd(),
+        interrupt: Arc::new(|| {}),
+    })));
+    let asks = terminal.clone();
+    let work = tokio::spawn(async move {
+        let mut turn = asks.exclusive(true).await;
+        let answer = turn.ask("asked: ", None).await;
+        assert!(!panics, "the work fails while the block has raw mode");
+        answer
+    });
+    // Its own thread: a read of the screen waits.
+    let mut shown = [0; 64];
+    let length = tokio::task::block_in_place(|| screen.read(&mut shown).unwrap());
+    assert!(length > 0 && !echoes(&side));
+    if panics {
+        screen.write_all(b"v\r").unwrap();
+        assert!(work.await.unwrap_err().is_panic());
+        assert!(echoes(&side));
+    } else {
+        drop(screen);
+        assert_eq!(work.await.unwrap(), Typed::Cancelled);
+    }
+    assert!(terminal.turn.try_lock().is_ok(), "the next one may ask");
+}
+
+// Raw mode is one for the whole process, so these come after each other in `on_a_real_terminal`.
+async fn after_a_panic_and_a_lost_terminal() {
+    for panics in [true, false] {
+        let done = tokio::time::timeout(Duration::from_secs(60), left_behind(panics)).await;
+        assert!(done.is_ok(), "it waited, panics {panics}");
+    }
 }
 
 // The end of the input, which no terminal in raw mode gives while it is there: a pipe.
