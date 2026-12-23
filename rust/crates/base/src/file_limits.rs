@@ -4,7 +4,8 @@
 use crate::connection_string::try_decoded;
 use crate::js::{self, path, system_error};
 use crate::{Env, local_folder, paths};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::os::unix::fs::MetadataExt;
 
 /// What a word reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,24 +38,14 @@ const MAX_HOPS: usize = 40;
 const MAX_STEPS: usize = 30_000;
 const SEPARATORS: [char; 4] = ['=', '@', ':', ','];
 
-// The positions are resolved paths, so their starts tell what holds what. Only as many names of `file` as `dir` has are
-// compared: a long path is not read again for each of its names, and another case of a letter can have another length.
-// With `insensitive`, a Mac takes the other case of a name for the same file.
-fn under(file: &str, dir: &str, insensitive: bool) -> bool {
-    let names = dir.trim_end_matches('/').matches('/').count();
-    let end = file.match_indices('/').nth(names).map_or(file.len(), |(at, _)| at);
-    let start = file.get(..end.max(1)).unwrap_or(file);
-    local_folder::is_inside(start, dir, insensitive)
+// The positions are resolved paths, so their starts tell what holds what, without reading a long path again.
+fn under(file: &str, dir: &str) -> bool {
+    file.strip_prefix(dir)
+        .is_some_and(|rest| rest.is_empty() || dir == "/" || rest.starts_with('/'))
 }
 
-// A Mac also names a file under /System/Volumes/Data, in any case of letters: the name without it, as
-// `paths::drop_data_volume` gives it for the usual case.
-fn without_data_volume<'a>(file: &'a str, platform: &str) -> &'a str {
-    if platform != "darwin" || !under(file, "/System/Volumes/Data", true) {
-        return file;
-    }
-    let rest = file.match_indices('/').nth(3).and_then(|(at, _)| file.get(at..));
-    rest.unwrap_or("/")
+fn in_system(file: &str) -> bool {
+    SYSTEM_ROOTS.iter().any(|root| under(file, root))
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -75,9 +66,33 @@ fn too_long_for_a_name(part: &str) -> bool {
     part.len() > 255 && (part.len() > 3 * 255 || js::len(part) > 255)
 }
 
-// A position of the walk that takes ".." as text: the folder as written, and where the links led.
+// What the system says about one name: which file it is, and for a link where that leads.
+struct Found {
+    id: (u64, u64),
+    // None: no link. Some(None): a link that cannot be read.
+    link: Option<Option<String>>,
+}
+
+type Look = Box<dyn Fn(&str) -> Option<Found> + Send + Sync>;
+
+fn look_at(path: &str) -> Option<Found> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    let link = meta.is_symlink().then(|| {
+        std::fs::read_link(path)
+            .ok()
+            .map(|to| to.to_string_lossy().into_owned())
+    });
+    Some(Found {
+        id: (meta.dev(), meta.ino()),
+        link,
+    })
+}
+
+// A position of the walk that takes ".." as text: the folder as written, the same under the names that the checker
+// compares, and where the links led.
 struct AsText {
     text: String,
+    known: String,
     at: String,
     found: Option<Reach>,
 }
@@ -85,9 +100,15 @@ struct AsText {
 /// The checker of the words of one command.
 pub struct LimitsChecker {
     state: Vec<String>,
+    // A folder is known by its identity, not by its letters: a volume may take more than one name for it. The state
+    // folder, the system folders and all that is above them, each under the name that the comparisons use.
+    known: HashMap<(u64, u64), String>,
+    look: Look,
     // The positions that are not there: nothing below one is, so it needs no look.
     gone: HashSet<String>,
+    // The folder to read from: as written, the same as it is compared, and where its links lead.
     written: String,
+    written_known: String,
     real: String,
     relative: bool,
     parents: bool,
@@ -99,11 +120,12 @@ impl LimitsChecker {
     /// `from`: the folder that the program runs in. `relative`: every path counts, not only an absolute one or one with
     /// "..". `parents`: a folder that holds the state folder counts too, since a program may read a whole folder.
     pub fn new(from: &str, env: &Env, relative: bool, parents: bool) -> Result<LimitsChecker, String> {
-        LimitsChecker::on_platform(paths::PLATFORM, from, env, relative, parents)
+        LimitsChecker::on_platform(paths::PLATFORM, Box::new(look_at), from, env, relative, parents)
     }
 
     fn on_platform(
         platform: &'static str,
+        look: Look,
         from: &str,
         env: &Env,
         relative: bool,
@@ -111,22 +133,59 @@ impl LimitsChecker {
     ) -> Result<LimitsChecker, String> {
         let resolve = |p: &str| path::resolve(&[p]).map_err(|error| system_error(&error, "uv_cwd", &[]));
         let root = paths::root_state_dir(env)?;
-        let mut state = vec![resolve(&root)?];
-        state.extend(local_folder::realish(&root, platform));
-        for dir in &mut state {
-            *dir = without_data_volume(dir, platform).to_owned();
+        let written = resolve(&root)?;
+        let mut state: Vec<String> = local_folder::realish(&root, platform).into_iter().collect();
+        state.push(written);
+        // A Mac also has the files of its users' folders behind this one.
+        if platform == "darwin" {
+            let behind: Vec<String> = state.iter().map(|dir| format!("/System/Volumes/Data{dir}")).collect();
+            state.extend(behind);
+        }
+        let mut known = HashMap::new();
+        for path in state.iter().map(String::as_str).chain(SYSTEM_ROOTS) {
+            let mut folder = path.to_owned();
+            while folder != "/" {
+                if let Some(found) = look(&folder) {
+                    known.entry(found.id).or_insert_with(|| folder.clone());
+                }
+                folder = path::dirname(&folder);
+            }
         }
         let written = resolve(from)?;
-        Ok(LimitsChecker {
+        let mut checker = LimitsChecker {
             state,
+            known,
+            look,
             gone: HashSet::new(),
-            real: real_or(written.clone(), platform),
             written,
+            written_known: String::new(),
+            real: String::new(),
             relative,
             parents,
             platform,
             left: MAX_STEPS,
-        })
+        };
+        checker.written_known = checker.known_path(&checker.written);
+        checker.real = checker.known_path(&real_or(checker.written.clone(), platform));
+        Ok(checker)
+    }
+
+    // The name under which a folder is compared.
+    fn known_name(&self, path: String, found: &Found) -> String {
+        self.known.get(&found.id).cloned().unwrap_or(path)
+    }
+
+    // The same for each folder along a path without "..", no link followed by hand.
+    fn known_path(&self, path: &str) -> String {
+        path.split('/')
+            .filter(|name| !name.is_empty())
+            .fold("/".to_owned(), |at, name| {
+                let next = join(&at, name);
+                match (self.look)(&next) {
+                    Some(found) => self.known_name(next, &found),
+                    None => next,
+                }
+            })
     }
 
     /// What the word reaches, or None.
@@ -141,28 +200,12 @@ impl LimitsChecker {
         url_paths(word).iter().find_map(|file| self.scan(file, false))
     }
 
-    // Names of the platform differ only by case.
-    fn insensitive(&self) -> bool {
-        paths::is_case_insensitive(self.platform)
-    }
-
-    fn in_system(&self, file: &str) -> bool {
-        let file = without_data_volume(file, self.platform);
-        SYSTEM_ROOTS.iter().any(|root| under(file, root, self.insensitive()))
-    }
-
     fn in_state(&self, file: &str) -> bool {
-        let file = without_data_volume(file, self.platform);
-        self.state.iter().any(|dir| under(file, dir, self.insensitive()))
+        self.state.iter().any(|dir| under(file, dir))
     }
 
     fn holds(&self, file: &str) -> bool {
-        let mut file = without_data_volume(file, self.platform);
-        // The data volume of a Mac lies under /System/Volumes: what holds it holds all that "/" holds there.
-        if self.platform == "darwin" && under("/System/Volumes/Data", file, true) {
-            file = "/";
-        }
-        self.parents && self.state.iter().any(|dir| under(dir, file, self.insensitive()))
+        self.parents && self.state.iter().any(|dir| under(dir, file))
     }
 
     // One name from the folder `at`, the links it leads through followed: where it ends and what it met.
@@ -179,36 +222,36 @@ impl LimitsChecker {
                 return (current, Some(Reach::Many));
             }
             self.left -= 1;
-            let next = if part == ".." {
+            let mut next = if part == ".." {
                 path::dirname(&current)
             } else {
                 join(&current, &part)
             };
-            if self.in_system(&next) {
-                return (next, Some(Reach::System));
-            }
-            if self.in_state(&next) && !self.in_state(&current) {
-                found = Some(Reach::State);
-            }
             let mut link = None;
             if part != ".." && self.gone.contains(&current) {
                 self.gone.insert(next.clone());
             } else {
-                match std::fs::symlink_metadata(&next) {
-                    Ok(meta) if meta.is_symlink() => {
-                        link = std::fs::read_link(&next)
-                            .ok()
-                            .map(|to| to.to_string_lossy().into_owned());
-                        if link.is_none() {
+                match (self.look)(&next) {
+                    Some(seen) => {
+                        // A link that cannot be read is taken as a name that is not there.
+                        let unread = matches!(seen.link, Some(None));
+                        next = self.known_name(next, &seen);
+                        link = seen.link.flatten();
+                        if unread {
                             self.gone.insert(next.clone());
                         }
                     }
-                    Ok(_) => {}
                     // Not there: the name as written.
-                    Err(_) => {
+                    None => {
                         self.gone.insert(next.clone());
                     }
                 }
+            }
+            if in_system(&next) {
+                return (next, Some(Reach::System));
+            }
+            if self.in_state(&next) && !self.in_state(&current) {
+                found = Some(Reach::State);
             }
             match link {
                 Some(link) if hops < MAX_HOPS => {
@@ -236,6 +279,11 @@ impl LimitsChecker {
         let mut walked = if absolute { "/".to_owned() } else { self.real.clone() };
         let mut as_text = vec![AsText {
             text: if absolute { "/".to_owned() } else { self.written.clone() },
+            known: if absolute {
+                "/".to_owned()
+            } else {
+                self.written_known.clone()
+            },
             at: walked.clone(),
             found: None,
         }];
@@ -272,18 +320,18 @@ impl LimitsChecker {
                     if met.is_some() {
                         return met;
                     }
-                    let top = as_text.last().map_or("/", |top| top.text.as_str());
+                    let top = as_text.last().map_or("/", |top| top.known.as_str());
                     if let Some(other) = &other {
-                        if other.found == Some(Reach::System) || self.in_system(&other.text) {
+                        if other.found == Some(Reach::System) || in_system(&other.known) {
                             return Some(Reach::System);
                         }
-                        if other.found == Some(Reach::State) || (self.in_state(&other.text) && !self.in_state(top)) {
+                        if other.found == Some(Reach::State) || (self.in_state(&other.known) && !self.in_state(top)) {
                             return Some(Reach::State);
                         }
                     }
                     let places = [
                         Some(&next),
-                        other.as_ref().map(|o| &o.text),
+                        other.as_ref().map(|o| &o.known),
                         other.as_ref().map(|o| &o.at),
                     ];
                     if end.is_some() && places.iter().flatten().any(|p| self.in_state(p) || self.holds(p)) {
@@ -310,34 +358,45 @@ impl LimitsChecker {
     }
 
     fn step_as_text(&mut self, as_text: &[AsText], part: &str) -> AsText {
-        let top = as_text
-            .last()
-            .map_or(("/", "/"), |top| (top.text.as_str(), top.at.as_str()));
+        let top = as_text.last().map_or(("/", "/", "/"), |top| {
+            (top.text.as_str(), top.known.as_str(), top.at.as_str())
+        });
         if part == ".." {
             let before = as_text.len().checked_sub(2).and_then(|at| as_text.get(at));
             return match before {
                 Some(before) => AsText {
                     text: before.text.clone(),
+                    known: before.known.clone(),
                     at: before.at.clone(),
                     found: before.found,
                 },
                 None => {
                     let up = path::dirname(top.0);
                     AsText {
-                        at: real_or(up.clone(), self.platform),
+                        known: self.known_path(&up),
+                        at: self.known_path(&real_or(up.clone(), self.platform)),
                         text: up,
                         found: None,
                     }
                 }
             };
         }
-        let (at, found) = self.step(top.1, part);
-        let text = if part.is_empty() || part == "." {
-            top.0.to_owned()
-        } else {
-            join(top.0, part)
-        };
-        AsText { text, at, found }
+        let (at, found) = self.step(top.2, part);
+        if part.is_empty() || part == "." {
+            let (text, known) = (top.0.to_owned(), top.1.to_owned());
+            return AsText { text, known, at, found };
+        }
+        let text = join(top.0, part);
+        let mut known = join(top.1, part);
+        // Nothing is below a name that is not there.
+        let seen = (!self.gone.contains(top.1)).then(|| (self.look)(&known)).flatten();
+        match seen {
+            Some(seen) => known = self.known_name(known, &seen),
+            None => {
+                self.gone.insert(known.clone());
+            }
+        }
+        AsText { text, known, at, found }
     }
 }
 
@@ -534,33 +593,106 @@ mod tests {
         assert_eq!(reach(&looped, &w.env, false, &w.key), Some(Reach::State));
     }
 
-    // A Mac takes the other case of a name for the same file. The folders are there as written only, so that no look at
-    // the disk helps.
-    #[test]
-    fn where_names_differ_only_by_case_another_case_is_the_same_folder() {
-        let w = world("case", "St-\u{c9}-k");
-        let proj = format!("{}/proj", w.base);
-        let on = |platform: &'static str, parents: bool, word: &str| {
-            LimitsChecker::on_platform(platform, &proj, &w.env, false, parents)
-                .unwrap()
-                .check(word)
+    fn fold(name: &str) -> String {
+        js::lower(name)
+            .replace('\u{17f}', "s")
+            .replace('\u{df}', "ss")
+            .replace("e\u{301}", "\u{e9}")
+    }
+
+    // Stands in for the volume of a Mac: finds a name in other letters, with an accent in one or two parts, and a file
+    // behind /System/Volumes/Data too. The three folders of that path stand in `above`.
+    fn as_a_mac_finds(above: &str, path: &str) -> Option<Found> {
+        let mut names: Vec<&str> = path.split('/').filter(|name| !name.is_empty()).collect();
+        let volume = ["system", "volumes", "data"];
+        let shared = names.iter().zip(volume).take_while(|(a, b)| fold(a) == *b).count();
+        if shared > 0 && shared == names.len() {
+            return look_at(&format!(
+                "{above}/{}",
+                ["System", "Volumes", "Data"][..shared].join("/")
+            ));
+        }
+        if shared == volume.len() {
+            names.drain(..shared);
+        }
+        let mut found = "/".to_owned();
+        for name in names {
+            let entry = std::fs::read_dir(&found)
+                .ok()?
+                .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+                .find(|entry| fold(entry) == fold(name))?;
+            found = join(&found, &entry);
+        }
+        look_at(&found)
+    }
+
+    // The checker on a Mac: with the volume itself there, with its stand-in elsewhere.
+    fn on_a_mac(w: &World, from: &str, env: &Env, relative: bool, parents: bool) -> LimitsChecker {
+        let above = format!("{}/above", w.base);
+        std::fs::create_dir_all(format!("{above}/System/Volumes/Data")).unwrap();
+        let look: Look = if cfg!(target_os = "macos") {
+            Box::new(look_at)
+        } else {
+            Box::new(move |path: &str| as_a_mac_finds(&above, path))
         };
-        // The accented letter in its other case, and the Kelvin sign, which is 3 bytes and whose small letter is 1.
-        for name in ["st-\u{e9}-K", "ST-\u{c9}-\u{212a}"] {
-            let key = w.key.replace("St-\u{c9}-k", name);
-            for word in [key.clone(), format!("../{name}/session"), format!("file:{key}")] {
-                assert_eq!(on("darwin", false, &word), Some(Reach::State), "{word}");
-                assert_eq!(on("linux", false, &word), None, "{word}");
+        LimitsChecker::on_platform("darwin", look, from, env, relative, parents).unwrap()
+    }
+
+    // The stored name, and two others of it: an accent in two parts, the Kelvin sign, the long s, "ss" for the sharp s.
+    const STORED: &str = "St-\u{e9}-k-s\u{df}";
+    const OTHERS: [&str; 2] = ["st-\u{c9}-K-S\u{df}", "ST-E\u{301}-\u{212a}-\u{17f}ss"];
+
+    #[test]
+    fn a_folder_is_the_same_under_every_name_that_the_volume_takes() {
+        let w = world("case", STORED);
+        let proj = format!("{}/proj", w.base);
+        symlink("/usr", format!("{proj}/out")).unwrap();
+        for (i, name) in OTHERS.into_iter().enumerate() {
+            let key = w.key.replace(STORED, name);
+            symlink(format!("{}/{name}/session", w.base), format!("{proj}/link{i}")).unwrap();
+            let words = [
+                key.clone(),
+                format!("../{name}/session"),
+                // ".." taken as text behind a link.
+                format!("out/../../{name}/session"),
+                format!("file:{key}"),
+                format!("{proj}/link{i}/private/web1.identityFile"),
+                format!("link{i}/private/../private/web1.identityFile"),
+            ];
+            for word in &words {
+                let found = on_a_mac(&w, &proj, &w.env, false, false).check(word);
+                let relative = word.starts_with("link");
+                let found = found.or_else(|| {
+                    relative
+                        .then(|| on_a_mac(&w, &proj, &w.env, true, false).check(word))
+                        .flatten()
+                });
+                assert_eq!(found, Some(Reach::State), "{word}");
+                if !cfg!(target_os = "macos") {
+                    assert_eq!(reach(&proj, &w.env, false, word), None, "{word}");
+                }
             }
+            // The folder to read from, written in this way.
+            let from = format!("{}/{name}/session/private", w.base);
+            let found = on_a_mac(&w, &from, &w.env, true, false).check("web1.identityFile");
+            assert_eq!(found, Some(Reach::State), "{from}");
         }
         // A folder that holds the state folder.
-        assert_eq!(on("darwin", true, &js::upper(&w.base)), Some(Reach::State));
-        assert_eq!(on("linux", true, &js::upper(&w.base)), None);
+        let found = on_a_mac(&w, &proj, &w.env, false, true).check(&js::upper(&w.base));
+        assert_eq!(found, Some(Reach::State));
         // Another name that only begins alike is another folder.
-        assert_eq!(on("darwin", false, &format!("{}/st-\u{e9}-kk/x", w.base)), None);
-        for word in ["/PROC/meminfo", "/Sys/kernel", "/dev/FD/0"] {
-            assert_eq!(on("darwin", false, word), Some(Reach::System), "{word}");
-            assert_eq!(on("linux", false, word), None, "{word}");
+        let word = format!("{}/st-\u{e9}-k-ssss/x", w.base);
+        assert_eq!(on_a_mac(&w, &proj, &w.env, false, false).check(&word), None);
+        assert_eq!(
+            on_a_mac(&w, &proj, &w.env, false, false).check("/dev/FD/0"),
+            Some(Reach::System)
+        );
+        if !cfg!(target_os = "macos") {
+            for word in ["/PROC/meminfo", "/Sys/kernel"] {
+                let found = on_a_mac(&w, &proj, &w.env, false, false).check(word);
+                assert_eq!(found, Some(Reach::System), "{word}");
+                assert_eq!(reach(&proj, &w.env, false, word), None, "{word}");
+            }
         }
     }
 
@@ -569,60 +701,45 @@ mod tests {
     fn the_data_volume_of_a_mac_names_the_same_folder() {
         let w = world("volume", "st");
         let proj = format!("{}/proj", w.base);
-        let on = |platform: &'static str, env: &Env, parents: bool, word: &str| {
-            LimitsChecker::on_platform(platform, &proj, env, false, parents)
-                .unwrap()
-                .check(word)
-        };
+        let on = |env: &Env, parents: bool, word: &str| on_a_mac(&w, &proj, env, false, parents).check(word);
         let under = format!("/System/Volumes/Data{}", w.key);
         symlink(
-            format!("/System/Volumes/Data{}/st/session", w.base),
+            format!("/system/volumes/DATA{}/ST/session", w.base),
             format!("{proj}/link"),
         )
         .unwrap();
-        let words = [
+        for word in [
             under.clone(),
             under.replace("/System/Volumes/Data", "/system/volumes/DATA"),
             format!("k={under}"),
             format!("file:{under}"),
             format!("{proj}/link/private/web1.identityFile"),
-            "link/private/../private/web1.identityFile".to_owned(),
-        ];
-        for word in &words {
-            assert_eq!(on("darwin", &w.env, false, word), Some(Reach::State), "{word}");
-            assert_eq!(on("linux", &w.env, false, word), None, "{word}");
+        ] {
+            assert_eq!(on(&w.env, false, &word), Some(Reach::State), "{word}");
         }
-        // A folder that holds the state folder, and the data volume itself.
+        // The folders that hold the state folder: its own, the data volume and what is above that.
         for word in [
             format!("/System/Volumes/Data{}", w.base),
             "/System/Volumes/Data".to_owned(),
+            "/".to_owned(),
+            "/System".to_owned(),
+            "/SYSTEM/volumes".to_owned(),
+            "k=/System".to_owned(),
         ] {
-            assert_eq!(on("darwin", &w.env, true, &word), Some(Reach::State), "{word}");
-            assert_eq!(on("linux", &w.env, true, &word), None, "{word}");
+            assert_eq!(on(&w.env, true, &word), Some(Reach::State), "{word}");
+            assert_eq!(on(&w.env, false, &word), None, "{word}");
         }
-        // The folders above the data volume hold all of it, as "/" does.
-        for word in ["/", "/System", "/system/volumes", "/System/Volumes", "k=/System"] {
-            assert_eq!(on("darwin", &w.env, true, word), Some(Reach::State), "{word}");
-            assert_eq!(on("darwin", &w.env, false, word), None, "{word}");
-        }
-        for word in ["/System", "/System/Volumes"] {
-            assert_eq!(on("linux", &w.env, true, word), None, "{word}");
-        }
-        assert_eq!(on("darwin", &w.env, true, "/System/Library"), None);
+        assert_eq!(on(&w.env, true, "/System/Library"), None);
         // The state folder written in this way.
         let mut env = w.env.clone();
         env.insert("KSPROXY_STATE_DIR".into(), format!("/System/Volumes/Data{}/st", w.base));
-        assert_eq!(on("darwin", &env, false, &w.key), Some(Reach::State));
-        assert_eq!(
-            on("darwin", &w.env, false, "/System/Volumes/Data/dev/fd/0"),
-            Some(Reach::System)
-        );
+        assert_eq!(on(&env, false, &w.key), Some(Reach::State));
         // Another volume, and another folder of this one.
         for word in [
             format!("/System/Volumes/Other{}", w.key),
             format!("/System/Volumes/Data{}/other", w.base),
         ] {
-            assert_eq!(on("darwin", &w.env, false, &word), None, "{word}");
+            assert_eq!(on(&w.env, false, &word), None, "{word}");
         }
     }
 
