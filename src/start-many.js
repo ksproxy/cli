@@ -1,13 +1,15 @@
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import readline from 'node:readline';
-import { createSecureContext } from 'node:tls';
 import { connectCommand, connectHint } from './agent-md.js';
 import { sanitizeForTerminal } from './audit.js';
 import { CAN_CHANGE, checkAccess, checkNamed } from './inventory-access.js';
 import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
 import { KINDS } from './kinds/index.js';
-import { liveListener, parseListen, startListener } from './listen.js';
+import {
+  LISTEN, WARN_MS, checkListen, terminalLines,
+} from './listener-lines.js';
+import { startListener } from './listen.js';
 import { ownerForwards } from './owner-ports.js';
 import {
   PROJECT_DEFAULT, initCommand, inventoryPath, sessionDir, withProject,
@@ -18,16 +20,12 @@ import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
 import { makeTestRouter } from './rule-tester.js';
 import { makeRows } from './start-live.js';
-import { addCommand } from './start-screen/connect.js';
 import { makeStartTable } from './start-table.js';
 import {
   chooseTargets, chosenNames, namesByKind, openWebPage, start, trustCas, withoutVariables,
 } from './start.js';
 import { makeTerminal } from './terminal.js';
-import {
-  checkToken, expiryWarning, newToken, tokenPath, tokenState,
-} from './token.js';
-import { FileProblem, readLimitedFile } from './trust.js';
+import { checkToken, newToken, tokenState } from './token.js';
 import { vaultAccess } from './vault-access.js';
 
 // Several projects in one ksproxy start, and the network listener that serves them. Each project runs the start of
@@ -37,7 +35,6 @@ import { vaultAccess } from './vault-access.js';
 // skipped and one with nothing to open is left out, each with its line, and the others go on; with a list both stop
 // the start.
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 // The events of the real process that go to every session: startMany closes the listener first.
 const RELAYED = ['SIGINT', 'SIGTERM', 'SIGHUP', 'uncaughtException', 'unhandledRejection'];
 const ANOTHER_STOPPED = 'another project stopped';
@@ -46,11 +43,6 @@ const OUTPUT_CLOSED = 'output closed';
 // With --all-projects: every project runs already, and no project is left that opened anything.
 export const EVERY_RUNNING = 'every project is already running';
 const NOTHING_ANYWHERE = 'no project has anything to open';
-const LISTEN = '[listen] ';
-// A new token is printed only on a terminal, never into a file or a pipe such as tee.
-const NO_TERMINAL = 'a new token is shown only on a terminal';
-const NO_TERMINAL_START = `${NO_TERMINAL}: run this start once with its output on a terminal`;
-
 // One output stream of a session: each whole line goes to the real stream with the prefix in front, and a line without
 // its end waits for the rest. A log line goes through writeWhole instead, without the prefix. isTTY and columns are
 // those of the real stream: only a log line is cut at the width, and it has no prefix. fail passes an error of the
@@ -116,14 +108,6 @@ export function wrapProcess(real, prefix) {
 }
 
 export const nameOf = (project) => project ?? PROJECT_DEFAULT;
-
-// The URL of a project that the terminal prints: /mcp for the default, /p/NAME/mcp for a project, on the first bound
-// HOST:PORT that has no zone. Only a link-local IPv6 address has one, as parseListen requires; when every address is
-// link-local, the first is used, its % written %25 as a URL needs it.
-export function projectUrl(scheme, bound, project) {
-  const address = bound.find((text) => !text.includes('%')) ?? bound[0].replace('%', '%25');
-  return `${scheme}://${address}${project === null ? '/mcp' : `/p/${project}/mcp`}`;
-}
 
 // The env the listener serves each project with: the env of start less every credential variable of every listed
 // project, for that project. The listener never sees a credential; the sessions hold them.
@@ -206,66 +190,6 @@ function checkEveryProject(projects, env, { label, skip, leaveOut }) {
   return entries.length === 0 ? { error: NOTHING_ANYWHERE } : { entries, loaded };
 }
 
-// Pre-check 3: each --listen value parses. Gives { addresses } or { error } for the first that does not.
-export function parseAddresses(listen) {
-  const addresses = [];
-  for (const text of listen) {
-    try {
-      addresses.push(parseListen(text));
-    } catch (err) {
-      return { error: err.message };
-    }
-  }
-  return { addresses };
-}
-
-// Pre-check 4: the TLS files, null or the two file names, are read into memory and make a TLS context together.
-// Each is read by readLimitedFile with pipes, so that it may come from a process substitution such as
-// <(pass show ...), and a named pipe, a device or a file over 4 MiB is refused with its reason.
-// Gives { tls }, null without files, or { error }.
-export function readTls(files) {
-  if (files === null) return { tls: null };
-  const tls = {};
-  for (const [key, flag] of [['cert', '--tls-cert'], ['key', '--tls-key']]) {
-    try {
-      tls[key] = readLimitedFile(files[key], { pipes: true });
-    } catch (err) {
-      return { error: `${flag}: cannot read ${files[key]}${err instanceof FileProblem ? `: ${err.message}` : ''}` };
-    }
-  }
-  try {
-    createSecureContext({ cert: tls.cert, key: tls.key });
-  } catch (err) {
-    return { error: `--tls-cert and --tls-key cannot be used together: ${err.message}` };
-  }
-  return { tls };
-}
-
-// Pre-check 5: the text when another listener is live, else null.
-export function listenerProblem(env) {
-  const pid = liveListener(env);
-  return pid === null ? null : `another ksproxy start is listening (pid ${pid})`;
-}
-
-// Pre-checks 6 and 7: the token file can be read unless --new-token replaces it, and a new token is made only when
-// stdout is a terminal. The text of the first that fails, else null.
-export function tokenProblem(plan, env, now, terminal) {
-  const { state } = tokenState(env, now());
-  if (!plan.newToken && state === 'unreadable') return `cannot read ${tokenPath(env)}: start with --new-token to replace it`;
-  if ((plan.newToken || state !== 'ok') && !terminal) return NO_TERMINAL_START;
-  return null;
-}
-
-// Pre-checks 3 to 7, with --listen only, in order; the first failure stops. Gives the addresses and TLS, or { error }.
-function checkListen(plan, env, now, terminal) {
-  const parsed = parseAddresses(plan.listen);
-  if (parsed.error !== undefined) return parsed;
-  const read = readTls(plan.tls);
-  if (read.error !== undefined) return read;
-  const problem = listenerProblem(env) ?? tokenProblem(plan, env, now, terminal);
-  return problem === null ? { addresses: parsed.addresses, tls: read.tls } : { error: problem };
-}
-
 // Pre-check 7: the options each start gets, added to its entry of loadProjects with names, the chosen targets of the
 // project as chosenNames of src/start.js gives them: { chosen }, or { error }. --all, kind flags or --portforward go
 // to every start as given, and chooseTargets finds the names they choose without a picker; a name that the inventory
@@ -333,7 +257,7 @@ export async function startMany(plan, env, host) {
     emit: (...args) => real.emit(...args),
   };
   const now = host.now ?? (() => new Date());
-  const limits = { warnMs: DAY_MS, ...host.limits };
+  const limits = { warnMs: WARN_MS, ...host.limits };
   const pick = host.checkbox ?? ((request) => checkbox({
     ...request, input: proc.stdin, output: proc.stderr, signals: proc,
   }));
@@ -529,15 +453,22 @@ export async function startMany(plan, env, host) {
       if (host.screen !== undefined) made = token;
       return token;
     };
-    const serversOf = (bound) => opened.map((project) => ({ name: nameOf(project), url: projectUrl(scheme, bound, project) }));
-    const showNewToken = (bound) => {
-      const token = makeToken();
-      show(`${LISTEN}a new token was made; it is shown only now`);
-      for (const server of serversOf(bound)) show(addCommand(server, token));
-    };
+    // The lines of the listener in this terminal, made once the projects that opened are known.
+    let said = null;
+    const sayOf = () => terminalLines({
+      env,
+      now,
+      terminal,
+      scheme,
+      projects: opened,
+      show,
+      complain,
+      make: makeToken,
+      how: host.screen === undefined ? undefined : 'press c, then n,',
+    });
     // What the page of the key c needs of the listener.
     const connectable = (bound) => ({
-      servers: serversOf(bound),
+      servers: said.serversOf(bound),
       token: () => {
         const at = now();
         if (made !== null && checkToken(env, made, at) !== 'ok') made = null;
@@ -545,33 +476,6 @@ export async function startMany(plan, env, host) {
       },
       renew: () => { makeToken(); },
     });
-    const warn = () => {
-      const at = now();
-      const { record } = tokenState(env, at);
-      const text = record === null ? null : expiryWarning(record, at, host.screen === undefined ? undefined : 'press c, then n,');
-      if (text !== null) show(`${LISTEN}${text}`);
-    };
-    const onLine = (bound) => (line) => {
-      const word = line.trim();
-      if (word === '') return;
-      if (word !== 'new-token') {
-        show(`${LISTEN}type new-token to replace the token`);
-        return;
-      }
-      if (!terminal) {
-        complain(`${LISTEN}${NO_TERMINAL}`);
-        return;
-      }
-      try {
-        showNewToken(bound);
-      } catch (err) {
-        complain(`${LISTEN}cannot make a new token: ${err.message}`);
-      }
-    };
-    const onEvent = (event) => {
-      if (event.type === 'connected') show(`${LISTEN}${event.from} ${event.client} connected`);
-      else show(`${LISTEN}refused ${event.count} wrong ${event.count === 1 ? 'token' : 'tokens'} from ${event.from}`);
-    };
 
     // The listener, its lines, the daily warning and the typed lines; null when it could not start, its line on stderr
     // said why, and the listener is closed again when it had started.
@@ -583,34 +487,25 @@ export async function startMany(plan, env, host) {
         return null;
       };
       try {
+        said = sayOf();
         listener = await startListener({
           addresses: listening.addresses,
           tls: listening.tls,
           projects: new Map(opened.map((project) => [project, served.get(project)])),
           env,
-          onEvent,
+          onEvent: said.onEvent,
           now,
         });
         const { bound } = listener;
-        show(`${LISTEN}listening on ${bound.join(', ')} (${scheme})`);
+        said.listening(bound);
         // The token is read, and a new one made, only once this listener runs: a start whose listener is refused never
-        // touches the token of the one that runs. The pre-check refused a new token without a terminal; the token can
-        // have been revoked or removed since, and then none is made.
-        const { state, record } = tokenState(env, now());
-        if (plan.newToken || state !== 'ok') {
-          if (!terminal) return await fail(NO_TERMINAL);
-          showNewToken(bound);
-        } else {
-          show(`${LISTEN}token from ${record.created.slice(0, 10)}, expires ${record.expires.slice(0, 10)}`);
-          for (const { name, url } of serversOf(bound)) show(`${LISTEN}${name}: ${url}`);
-        }
+        // touches the token of the one that runs.
+        if (!said.token(bound, plan.newToken)) return await fail(said.NO_TERMINAL);
         host.screen?.connect({ listener: connectable(bound) });
-        warn();
-        warnTimer = setInterval(warn, limits.warnMs);
-        warnTimer.unref();
+        warnTimer = said.watchExpiry(limits.warnMs);
         // Under --interactive the screen owns the input: no line of it may reach this reader, so there is none.
         if (proc.stdin.isTTY && options.interactive !== true) {
-          const onTyped = onLine(bound);
+          const onTyped = said.typed(bound);
           const read = () => {
             typed = readline.createInterface({ input: proc.stdin, terminal: false });
             typed.on('line', onTyped);
