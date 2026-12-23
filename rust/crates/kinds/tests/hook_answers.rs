@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 /// The hooks that are replayed here, by their names in the JavaScript. `every_hook_of_every_kind_answers_as_node` asks
 /// for each one that a kind writes and that is recorded.
-const HOOKS: [&str; 32] = [
+const HOOKS: [&str; 30] = [
     "agentSection",
     "checkInput",
     "count",
@@ -32,10 +32,8 @@ const HOOKS: [&str; 32] = [
     "sshMayAsk",
     "tool.auditedDetail",
     "tool.detailText",
-    "tunnelChecksCertificate",
     "tunnelProblem",
     "tunnelTo",
-    "userForms",
     "valueProblem",
     "wordsNotForReview",
     "checkExtra",
@@ -46,7 +44,7 @@ const HOOKS: [&str; 32] = [
 ];
 
 /// Lists whose order is that of an object in Node and by name in `Env`.
-const ANY_ORDER: [&str; 2] = ["hiddenForms", "userForms"];
+const ANY_ORDER: [&str; 1] = ["hiddenForms"];
 
 fn object(value: &Value) -> Option<Object> {
     value.as_object().cloned()
@@ -170,7 +168,6 @@ fn answer(kind: &dyn Kind, hook: &str, a: &[Value]) -> Option<Value> {
                 .into()
         }
         "hiddenForms" => kind.hidden_forms(&target()?, &env(second)?).into(),
-        "userForms" => kind.user_forms(&target()?, &env(second)?).into(),
         "hiddenNow" => kind.hidden_now(&opened(&first["target"])?).into(),
         "listFields" => Value::Object(kind.list_fields(&target()?)),
         "notForReview" => json!(kind.not_for_review(&words(first)?)),
@@ -203,7 +200,6 @@ fn answer(kind: &dyn Kind, hook: &str, a: &[Value]) -> Option<Value> {
         "sshMayAsk" => kind.ssh_may_ask(&target()?).into(),
         "tool.auditedDetail" => json!(kind.audited_detail(first)),
         "tool.detailText" => json!(kind.detail_text(&target()?)),
-        "tunnelChecksCertificate" => kind.tunnel_checks_certificate(&target()?).into(),
         "tunnelProblem" => json!(kind.tunnel_problem(&target()?)),
         "tunnelTo" => match kind.tunnel_to(&target()?, &env(second).unwrap_or_default()) {
             Ok(address) => address.into(),
