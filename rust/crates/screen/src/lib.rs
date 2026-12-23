@@ -220,10 +220,9 @@ fn secret_var_of(target: &Target) -> Option<String> {
     if target.status != Some("SKIPPED") {
         return None;
     }
+    // `not_set_name` takes a plain name only, a letter or _ first, which is the check of the name of Node.
     let found = not_set_name(&target.reason).filter(|found| !found.env && !found.file)?;
-    let word = |sign: char| sign.is_ascii_alphanumeric() || sign == '_';
-    let plain = !found.name.starts_with(|sign: char| sign.is_ascii_digit()) && found.name.chars().all(word);
-    (plain && !found.name.is_empty()).then_some(found.name)
+    Some(found.name)
 }
 
 fn offers_secret(state: &State) -> bool {

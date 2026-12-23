@@ -1977,23 +1977,33 @@ async fn a_box_is_100_wide_has_its_room_and_stops_at_its_end() {
     }
     .make(Vec::new());
     w.open();
-    // 7 lines of 96 places and a rest.
     let command: String = (0..700).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
-    w.row(1, call(json!({ "command": command })), "a long call");
+    w.row(1, call(json!({ "command": command, "stdoutBytes": 5 })), "a long call");
     w.typed("v");
-    let inside: Vec<&str> = w
-        .lines
-        .iter()
-        .filter_map(|line| ksp_base::js::trim_start(line).strip_prefix("│ "))
-        .collect();
+    // What shows inside the frame, without the frame and the spaces after the text.
+    let inside = |w: &Fixture| -> Vec<String> {
+        let rows = w
+            .lines
+            .iter()
+            .filter_map(|line| ksp_base::js::trim_start(line).strip_prefix("│ "));
+        rows.map(|row| ksp_base::js::trim_end(row.trim_end_matches('│')).to_owned())
+            .collect()
+    };
     // 10 rows: the header and the keys stay, the frame takes two, so 6 lines of the box show.
-    assert_eq!(inside.len(), 6, "{:?}", w.lines);
+    assert_eq!(inside(&w).len(), 6, "{:?}", w.lines);
     assert!(w.lines.iter().any(|line| places_in(line) == 20 + 100), "{:?}", w.lines);
-    let top = w.line(|line| line.contains("status: ok"));
-    assert!(top);
+    // The command is wrapped at the room inside a box of 100: no sign of it is lost at the frame.
+    let shown = inside(&w)[1..].concat();
+    assert!(
+        shown.starts_with("command: ") && command.starts_with(&shown["command: ".len()..]),
+        "{shown}"
+    );
+    assert_eq!(inside(&w)[1].len(), 96);
     for _ in 0..40 {
         w.keys(&[Key::Down]);
     }
+    // At the end the last line of the box is the last that shows.
+    assert_eq!(inside(&w).last().map(String::as_str), Some("size: out 5B"));
     let end = box_scroll(&w);
     let last = w.lines.clone();
     w.keys(&[Key::Down]);
