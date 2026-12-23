@@ -1,7 +1,7 @@
 //! One stream of a tunnel (`openStream` of src/kinds/engines/tunnel.js): one ssh as a stream both ways.
 
 use ksp_base::js::{self, error_code};
-use ksp_base::session::signal_group;
+use ksp_base::session::end_group;
 use ksp_base::started::{self, Noted, Program};
 use ksp_base::{Env, exec, paths};
 use std::io;
@@ -91,7 +91,8 @@ impl Shared {
     }
 
     fn kill(&self) {
-        kill(&mut self.state());
+        let group = to_kill(&mut self.state());
+        end(group);
     }
 
     fn destroy(&self) {
@@ -99,24 +100,34 @@ impl Shared {
         if std::mem::replace(&mut state.destroyed, true) {
             return;
         }
+        let mut group = None;
         if state.output_ended && !state.gone {
             self.leave(&mut state);
         } else {
             // Its user went away.
-            kill(&mut state);
+            group = to_kill(&mut state);
         }
         if let Some(writer) = state.writer.take() {
             writer.wake();
         }
         self.settle(&mut state);
+        drop(state);
+        end(group);
     }
 }
 
-fn kill(state: &mut State) {
-    if let Some(pid) = state.pid.filter(|_| !state.gone) {
-        state.killed = true;
+/// The group of an ssh that is not gone yet, noted as killed by the stream. `end` ends it once the lock of the state is
+/// free: on macOS that can take a few ms.
+fn to_kill(state: &mut State) -> Option<i32> {
+    let group = state.pid.filter(|_| !state.gone);
+    state.killed |= group.is_some();
+    group
+}
+
+fn end(group: Option<i32>) {
+    if let Some(group) = group {
         // It can be gone already.
-        signal_group(pid, libc::SIGKILL).ok();
+        end_group(group).ok();
     }
 }
 
