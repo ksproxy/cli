@@ -185,6 +185,8 @@ async fn an_ssh_that_fails_without_a_word_by_a_signal_or_that_cannot_start_says_
     let mut fake = streams(Some(&service), &[]);
     let stream = open(&fake);
     let pid = pid_of(&fake).soon().await;
+    // The relay runs by then: a signal in the middle of its exec is another case.
+    until("the connection", || service.open() == 1).await;
     session::signal(pid, libc::SIGTERM).unwrap();
     let ended = "ssh ended with signal SIGTERM";
     assert_eq!(stream.handle().exited().soon().await.as_deref(), Some(ended));
@@ -428,6 +430,17 @@ async fn is_closed(socket: &mut TcpStream) {
         .expect("the end of the connection");
 }
 
+/// Waits until nothing answers at the port: another program can have it for a moment, and a drop closes it a little later.
+async fn is_shut(port: u16) {
+    for _ in 0..1000 {
+        if TcpStream::connect((HOST, port)).soon().await.is_err() {
+            return;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    panic!("port {port} still answers");
+}
+
 async fn says(socket: &mut TcpStream, text: &str) {
     socket.write_all(text.as_bytes()).soon().await.unwrap();
     let mut got = vec![0; text.len()];
@@ -494,7 +507,7 @@ async fn a_mebibyte_passes_through_the_port_and_nothing_is_left_after_the_close(
     for other in &mut others {
         is_closed(other).soon().await;
     }
-    assert!(TcpStream::connect((HOST, listener.port())).soon().await.is_err());
+    is_shut(listener.port()).await;
     listener.close().soon().await;
 }
 
@@ -663,7 +676,7 @@ async fn a_port_that_is_dropped_leaves_nothing() {
     drop(listener);
     is_closed(&mut socket).soon().await;
     until("the end of the ssh", || all_gone(&fake)).await;
-    assert!(TcpStream::connect((HOST, port)).soon().await.is_err());
+    is_shut(port).await;
     drop(hold);
 }
 
@@ -756,4 +769,28 @@ async fn a_stream_that_its_owner_ends_gives_its_place_back() {
     .await;
     drop(hold);
     listener.close().soon().await;
+}
+
+// The number of the ssh stays taken as long as the stream can still end its group: it is waited for last, after what it
+// started let go of its standard error.
+#[tokio::test]
+async fn what_an_ssh_leaves_is_ended_while_its_number_is_taken() {
+    let fake = streams(
+        None,
+        &[("STREAM", "sleep 60 >&- & echo $! >> \"$KSPROXY_FAKE_PIDLOG\"; exit 0")],
+    );
+    let mut stream = open(&fake);
+    let handle = stream.handle();
+    // The output ended, so the ssh is ending or ended.
+    assert_eq!(stream.read(&mut [0; 8]).soon().await.unwrap(), 0);
+    until("both programs", || pids(&fake).len() == 2).await;
+    sleep(Duration::from_millis(200)).await;
+    let [ssh, left] = pids(&fake)[..] else {
+        panic!("two programs");
+    };
+    assert!(!pid_gone(ssh) && !pid_gone(left));
+    handle.destroy();
+    handle.closed().soon().await;
+    until("the end of both", || pid_gone(ssh) && pid_gone(left)).await;
+    assert_eq!(handle.exited().soon().await, None);
 }

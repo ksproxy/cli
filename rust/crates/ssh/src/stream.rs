@@ -1,5 +1,6 @@
 //! One stream of a tunnel (`openStream` of src/kinds/engines/tunnel.js): one ssh as a stream both ways.
 
+use crate::repeat::{self, Repeats};
 use ksp_base::js::{self, error_code};
 use ksp_base::session::signal_group;
 use ksp_base::started::{self, Noted, Program};
@@ -11,7 +12,7 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker, ready};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::watch;
@@ -20,6 +21,8 @@ use tokio::sync::watch;
 pub const STDERR_CAP: usize = 4096;
 /// After its output ended, an ssh is given this long to exit by itself before it is killed.
 const EXIT_GRACE: Duration = Duration::from_millis(1000);
+/// How long a runtime that ends waits for repeats that run: `kill_again` takes at most 100 ms, and one can be before.
+const REPEATS_LIMIT: Duration = Duration::from_millis(300);
 
 /// A place among the sessions that may be open at once: given back when it is dropped.
 pub(crate) struct Place(Vec<Arc<AtomicUsize>>);
@@ -51,10 +54,14 @@ struct State {
     destroyed: bool,
     /// Killed by the stream itself: that is no failure.
     killed: bool,
+    /// The ssh was waited for: until then its number is taken, so its group can be signalled.
     gone: bool,
     reason: Option<String>,
     place: Option<Place>,
     writer: Option<Waker>,
+    /// Signals whose repeats are not done yet: the ssh is not waited for before.
+    repeating: usize,
+    waiter: Option<Waker>,
 }
 
 struct Shared {
@@ -63,6 +70,7 @@ struct Shared {
     leaving: watch::Sender<bool>,
     gone: watch::Sender<bool>,
     closed: watch::Sender<bool>,
+    repeats: Option<&'static Repeats>,
 }
 
 impl Shared {
@@ -90,33 +98,56 @@ impl Shared {
         self.leaving.send_replace(true);
     }
 
-    fn kill(&self) {
-        kill(&mut self.state());
+    /// SIGKILL to the group of an ssh that is not gone yet: with the lock of the state its number is surely still
+    /// taken. Gives the group when the signal has to be repeated.
+    fn kill_group(&self, state: &mut State) -> Option<i32> {
+        let group = state.pid.filter(|_| !state.gone)?;
+        state.killed = true;
+        signal_group(group, libc::SIGKILL).ok()?;
+        self.repeats?;
+        state.repeating += 1;
+        Some(group)
     }
 
-    fn destroy(&self) {
+    /// Has the signal repeated, away from this worker. The lock of the state is free by then.
+    fn repeat(self: &Arc<Self>, group: Option<i32>) {
+        if let Some((group, repeats)) = group.zip(self.repeats) {
+            let shared = self.clone();
+            repeats.add(group, move || shared.repeated());
+        }
+    }
+
+    fn repeated(&self) {
+        let mut state = self.state();
+        state.repeating -= 1;
+        if let Some(waiter) = state.waiter.take() {
+            waiter.wake();
+        }
+    }
+
+    fn kill(self: &Arc<Self>) {
+        let group = self.kill_group(&mut self.state());
+        self.repeat(group);
+    }
+
+    fn destroy(self: &Arc<Self>) {
         let mut state = self.state();
         if std::mem::replace(&mut state.destroyed, true) {
             return;
         }
+        let mut group = None;
         if state.output_ended && !state.gone {
             self.leave(&mut state);
         } else {
             // Its user went away.
-            kill(&mut state);
+            group = self.kill_group(&mut state);
         }
         if let Some(writer) = state.writer.take() {
             writer.wake();
         }
         self.settle(&mut state);
-    }
-}
-
-fn kill(state: &mut State) {
-    if let Some(pid) = state.pid.filter(|_| !state.gone) {
-        state.killed = true;
-        // It can be gone already.
-        signal_group(pid, libc::SIGKILL).ok();
+        drop(state);
+        self.repeat(group);
     }
 }
 
@@ -134,16 +165,38 @@ pub struct TunnelStream {
 pub struct StreamHandle(Arc<Shared>);
 
 /// The end of the watch over an ssh, also of one that is given up with its runtime.
+///
+/// It owns the ssh, so that the ssh is let go last: tokio waits for a child that is dropped, and its number is free then.
 struct Watched {
+    child: Child,
     shared: Arc<Shared>,
     listed: Option<Noted>,
 }
 
 impl Drop for Watched {
     fn drop(&mut self) {
-        self.shared.kill();
+        let group = self.shared.kill_group(&mut self.shared.state());
+        if let Some((group, repeats)) = group.zip(self.shared.repeats) {
+            // The runtime is going, and with it the ssh that nobody waits for: before that, and here.
+            repeats.here(group);
+            self.shared.repeated();
+        }
+        // Repeats that another thread has begun: the ssh is let go right after this, and its number with it.
+        let limit = Instant::now() + REPEATS_LIMIT;
+        while self.shared.state().repeating > 0 && Instant::now() < limit {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         if let Some(listed) = self.listed.take() {
             listed.forget();
+        }
+        let mut state = self.shared.state();
+        if !std::mem::replace(&mut state.gone, true) {
+            state.stdin = None;
+            if let Some(writer) = state.writer.take() {
+                writer.wake();
+            }
+            self.shared.gone.send_replace(true);
+            self.shared.settle(&mut state);
         }
     }
 }
@@ -186,6 +239,10 @@ impl TunnelStream {
     }
 
     pub(crate) fn with_place(args: &[String], env: &Env, place: Option<Place>) -> TunnelStream {
+        Self::start(args, env, place, repeat::of_this_system())
+    }
+
+    fn start(args: &[String], env: &Env, place: Option<Place>, repeats: Option<&'static Repeats>) -> TunnelStream {
         let (child, listed, reason) = match started_ssh(args, env) {
             Ok((child, listed)) => (Some(child), Some(listed), None),
             Err(why) => (None, None, Some(why)),
@@ -205,6 +262,8 @@ impl TunnelStream {
             reason,
             place,
             writer: None,
+            repeating: 0,
+            waiter: None,
         };
         let mut stdout = None;
         let mut running = None;
@@ -218,14 +277,16 @@ impl TunnelStream {
             leaving: watch::channel(false).0,
             gone: watch::channel(failed).0,
             closed: watch::channel(false).0,
+            repeats,
         });
         shared.settle(&mut shared.state());
-        let watched = Watched {
-            shared: shared.clone(),
-            listed,
-        };
         if let Some((child, stderr)) = running {
-            tokio::spawn(watch_over(child, stderr, watched));
+            let watched = Watched {
+                child,
+                shared: shared.clone(),
+                listed,
+            };
+            tokio::spawn(watch_over(stderr, watched));
         }
         TunnelStream { stdout, shared }
     }
@@ -307,34 +368,49 @@ fn failure(status: io::Result<ExitStatus>, wrote: &[u8]) -> Option<String> {
     })
 }
 
-async fn watch_over(mut child: Child, stderr: ChildStderr, mut watched: Watched) {
+async fn watch_over(stderr: ChildStderr, mut watched: Watched) {
     let shared = watched.shared.clone();
     let mut leaving = shared.leaving.subscribe();
-    let kill_late = async {
+    let mut kill_late = std::pin::pin!(async {
         leaving.wait_for(|leaving| *leaving).await.ok();
         tokio::time::sleep(EXIT_GRACE).await;
         shared.kill();
         std::future::pending::<()>().await;
+    });
+    // Its standard error ends with the last program that has it, so the ssh is waited for after that.
+    let wrote = tokio::select! {
+        wrote = first_bytes(stderr) => wrote,
+        () = &mut kill_late => return,
     };
-    let ended = async { tokio::join!(child.wait(), first_bytes(stderr)) };
-    let (status, wrote) = tokio::select! {
-        ended = ended => ended,
-        () = kill_late => return,
-    };
+    let mut waiting = std::pin::pin!(watched.child.wait());
+    let ended = std::future::poll_fn(|cx| {
+        // The wait takes the number from the ssh: under the lock, so that no signal is sent in between.
+        let mut state = shared.state();
+        if state.repeating > 0 {
+            state.waiter = Some(cx.waker().clone());
+            return Poll::Pending;
+        }
+        let status = ready!(waiting.as_mut().poll(cx));
+        state.gone = true;
+        state.stdin = None;
+        if !state.killed {
+            state.reason = failure(status, &wrote);
+        }
+        if let Some(writer) = state.writer.take() {
+            writer.wake();
+        }
+        Poll::Ready(())
+    });
+    tokio::select! {
+        () = ended => {}
+        () = &mut kill_late => return,
+    }
+    // Before anybody hears of the end.
     if let Some(listed) = watched.listed.take() {
         listed.forget();
     }
-    let mut state = shared.state();
-    state.gone = true;
-    state.stdin = None;
-    if !state.killed {
-        state.reason = failure(status, &wrote);
-    }
-    if let Some(writer) = state.writer.take() {
-        writer.wake();
-    }
     shared.gone.send_replace(true);
-    shared.settle(&mut state);
+    shared.settle(&mut shared.state());
 }
 
 fn failed(why: impl Into<String>) -> Poll<io::Result<()>> {
@@ -409,6 +485,217 @@ impl AsyncWrite for TunnelStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ksp_base::session::pid_gone;
+    use std::sync::atomic::AtomicBool;
+    use tokio::runtime::Builder;
+
+    // The tests of the repeats use a slow stand-in, as Linux repeats nothing. They take turns: it keeps its calls here.
+    static TURN: Mutex<()> = Mutex::new(());
+    static CALLS: Mutex<Vec<Vec<i32>>> = Mutex::new(Vec::new());
+    static EARLY: AtomicBool = AtomicBool::new(false);
+    /// The repeats wait, at most 5 s, while it is true.
+    static HELD: AtomicBool = AtomicBool::new(false);
+    /// How many calls ran at once, and the most of them.
+    static AT_ONCE: AtomicUsize = AtomicUsize::new(0);
+    static MOST: AtomicUsize = AtomicUsize::new(0);
+    static SLOW: Repeats = Repeats::new(slow);
+
+    fn slow(groups: &[i32]) {
+        MOST.fetch_max(AT_ONCE.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        let limit = Instant::now() + Duration::from_secs(5);
+        while HELD.load(Ordering::SeqCst) && Instant::now() < limit {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::thread::sleep(Duration::from_millis(40));
+        // The number of each is taken until its repeats are done.
+        let early = groups.iter().any(|group| pid_gone(*group));
+        EARLY.fetch_or(early, Ordering::SeqCst);
+        CALLS.lock().unwrap().push(groups.to_vec());
+        AT_ONCE.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    fn calls() -> Vec<Vec<i32>> {
+        CALLS.lock().unwrap().clone()
+    }
+
+    fn turn() -> MutexGuard<'static, ()> {
+        let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        CALLS.lock().unwrap().clear();
+        EARLY.store(false, Ordering::SeqCst);
+        MOST.store(0, Ordering::SeqCst);
+        turn
+    }
+
+    /// `/bin/sh -c SCRIPT` in place of ssh.
+    fn sh(script: &str) -> TunnelStream {
+        let mut env = Env::from_process();
+        env.insert("KSPROXY_SSH".into(), "/bin/sh".into());
+        TunnelStream::start(&["-c".into(), script.into()], &env, None, Some(&SLOW))
+    }
+
+    fn pid(stream: &TunnelStream) -> i32 {
+        stream.shared.state().pid.unwrap()
+    }
+
+    #[test]
+    fn the_repeats_of_many_streams_are_few_calls_and_hold_no_worker() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let streams: Vec<_> = (0..16).map(|_| sh("exec sleep 60")).collect();
+            let mut pids: Vec<i32> = streams.iter().map(pid).collect();
+            let handles: Vec<_> = streams.iter().map(TunnelStream::handle).collect();
+            HELD.store(true, Ordering::SeqCst);
+            drop(streams);
+            let waited = calls().len();
+            HELD.store(false, Ordering::SeqCst);
+            assert_eq!(waited, 0, "the drop waited");
+            handles[0].closed().await;
+            assert!(
+                calls().iter().flatten().any(|group| *group == pids[0]),
+                "closed before its repeats"
+            );
+            for handle in &handles {
+                handle.closed().await;
+                assert_eq!(handle.exited().await, None);
+            }
+            assert!(calls().len() <= 2, "{:?}", calls());
+            assert_eq!(MOST.load(Ordering::SeqCst), 1, "one thread is enough");
+            let mut seen: Vec<i32> = calls().concat();
+            seen.sort_unstable();
+            pids.sort_unstable();
+            assert_eq!(seen, pids);
+        });
+        assert!(
+            !EARLY.load(Ordering::SeqCst),
+            "an ssh was waited for before its repeats were done"
+        );
+    }
+
+    #[test]
+    fn the_kill_after_the_grace_is_repeated_too() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let mut stream = sh("exec >&-; exec sleep 60");
+            assert_eq!(stream.read(&mut [0; 8]).await.unwrap(), 0);
+            let (pid, handle) = (pid(&stream), stream.handle());
+            drop(stream);
+            handle.closed().await;
+            assert_eq!(calls(), [[pid]]);
+        });
+        assert!(!EARLY.load(Ordering::SeqCst));
+    }
+
+    // A runtime that is ending runs no new task: the repeats are done all the same before the stream is let go.
+    #[test]
+    fn a_runtime_that_ends_does_the_repeats_first() {
+        let _turn = turn();
+        // Dropped with the runtime: by a task of it, and by its own end.
+        for dropped_first in [true, false] {
+            CALLS.lock().unwrap().clear();
+            let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+            let (group, handle) = runtime.block_on(async {
+                let stream = sh("exec sleep 60");
+                let (group, handle) = (pid(&stream), stream.handle());
+                if dropped_first {
+                    drop(stream);
+                } else {
+                    tokio::spawn(async move {
+                        let _stream = stream;
+                        std::future::pending::<()>().await;
+                    });
+                    tokio::task::yield_now().await;
+                }
+                (group, handle)
+            });
+            drop(runtime);
+            assert!(calls().concat().contains(&group), "{dropped_first}");
+            let state = handle.0.state();
+            assert!(state.gone && state.killed, "nothing is sent to its number any more");
+        }
+        assert!(!EARLY.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_stream_that_outlives_its_runtime_signals_nothing() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        let mut stream = Some(runtime.block_on(async { sh("exec sleep 60") }));
+        let group = stream.as_ref().map(pid).unwrap();
+        drop(runtime);
+        assert_eq!(calls().concat(), [group]);
+        drop(stream.take());
+        assert_eq!(calls().concat(), [group]);
+    }
+
+    #[test]
+    fn nothing_is_sent_to_the_number_of_an_ssh_that_is_gone() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let stream = sh("exit 3");
+            assert_eq!(
+                stream.handle().exited().await.as_deref(),
+                Some("ssh exited with code 3")
+            );
+            let shared = &stream.shared;
+            assert_eq!(shared.kill_group(&mut shared.state()), None);
+            assert!(!shared.state().killed && shared.state().repeating == 0);
+            drop(stream);
+        });
+        assert_eq!(calls().len(), 0);
+    }
+
+    /// Whether the process ended: it is gone, or nobody waited for it yet.
+    fn has_ended(pid: i32) -> bool {
+        let env = ksp_base::session::ps_env(&Env::from_process());
+        let args = ["-o", "stat=", "-p", &pid.to_string()];
+        let stat = exec::run_sync("ps", &args, &env, Duration::from_secs(5)).unwrap().1;
+        stat.is_empty() || stat.trim_ascii_start().starts_with(b"Z")
+    }
+
+    // Without a list of the started programs, which else would end the ssh, and as on Linux, without repeats.
+    #[test]
+    fn a_runtime_that_ends_ends_the_ssh_of_an_open_stream() {
+        for ran in [false, true] {
+            let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+            let stream = runtime.block_on(async {
+                let mut env = Env::from_process();
+                env.insert("KSPROXY_SSH".into(), "/bin/sh".into());
+                let stream = TunnelStream::start(&["-c".into(), "exec sleep 60".into()], &env, None, None);
+                if ran {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                stream
+            });
+            let ssh = pid(&stream);
+            assert!(!has_ended(ssh));
+            drop(runtime);
+            let limit = Instant::now() + Duration::from_secs(10);
+            while !has_ended(ssh) {
+                assert!(Instant::now() < limit, "the ssh lives on: {ran}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            drop(stream);
+        }
+    }
+
+    #[test]
+    fn without_a_runtime_the_repeats_are_done_here() {
+        let _turn = turn();
+        let done = Arc::new(AtomicBool::new(false));
+        let told = done.clone();
+        let own = i32::try_from(std::process::id()).unwrap();
+        SLOW.add(own, move || told.store(true, Ordering::SeqCst));
+        assert!(done.load(Ordering::SeqCst) && calls() == [[own]]);
+    }
+
+    // On Linux nothing is repeated, and nothing costs a thread.
+    #[test]
+    fn only_macos_repeats() {
+        assert_eq!(crate::repeat::of_this_system().is_some(), cfg!(target_os = "macos"));
+    }
 
     #[test]
     fn an_ssh_that_failed_says_how() {
