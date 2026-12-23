@@ -19,6 +19,7 @@ use ksp_base::http::Fetch;
 use ksp_base::shared::json_body_forms;
 use ksp_base::traits::{Hook, OwnerTerminal, ShowAddress, Stop, Store, StoreRead};
 use ksp_base::{Env, time};
+use ksp_secrets::terminal::spawn_within;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -513,9 +514,9 @@ impl Login {
                     state.running = Some(running.clone());
                     let inner = self.0.clone();
                     let remembering = state.remembering.clone();
-                    tokio::spawn(async move {
+                    spawn_within(async move {
                         // A task of its own, so that a mistake of the store is caught.
-                        let renewal = tokio::spawn(inner.clone().renewal(remembering));
+                        let renewal = spawn_within(inner.clone().renewal(remembering));
                         let done = renewal.await.unwrap_or_else(|_| inner.fail(RENEWAL_FAILED));
                         inner.state().running = None;
                         over.send_replace(Some(done));
@@ -537,7 +538,7 @@ impl Login {
             (over, state.running.clone())
         };
         let inner = self.0.clone();
-        let written = tokio::spawn(async move {
+        let written = spawn_within(async move {
             if let Some(mut before) = before {
                 before.wait_for(Option::is_some).await.ok();
             }
