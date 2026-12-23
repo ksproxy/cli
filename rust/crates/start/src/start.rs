@@ -22,11 +22,12 @@ use tokio::sync::{broadcast, watch};
 use crate::input::Input;
 use crate::io::Io;
 use crate::live::Rows;
+use crate::many::{Session, SharedPage};
 use crate::screen_host::{Reconnect, Registered, ScreenHost};
 use crate::signals::{ProcessSignals, Signal};
-use crate::table::{ChosenName, StartTable};
 use crate::targets::{Named, Picker, Selection};
 
+pub(crate) use page::open_web_page;
 pub use state::Limits;
 
 use output::{Output, OutputSetup, lock};
@@ -80,27 +81,6 @@ pub struct Hooks {
     pub review_client: Option<Arc<dyn Fetch>>,
 }
 
-/// What `start_many` shares with each of its starts.
-#[derive(Default)]
-pub(crate) struct Shared {
-    pub several: bool,
-    pub log_names: Option<Vec<ChosenName>>,
-    pub table: Option<StartTable>,
-    /// `host.stop`: a close reason of `start_many`.
-    pub stop: Option<watch::Receiver<Option<String>>>,
-    pub ended: Option<Arc<dyn Fn(bool) + Send + Sync>>,
-    pub every_ready: Option<watch::Receiver<bool>>,
-    pub ready: Option<Arc<dyn Fn() + Send + Sync>>,
-    pub permissions_checked: bool,
-    /// The extra CAs that are trusted already.
-    pub trusted: Option<Option<Arc<Trusted>>>,
-    pub vault: Option<Arc<VaultAccess>>,
-    pub all_credentials: Vec<String>,
-    pub terminal_label: String,
-    /// The streams of `io` already write through the rows.
-    pub line_streams: bool,
-}
-
 /// `host` of `start` and `startMany`, as the command line gives it. The part adds what its own tests replace.
 #[non_exhaustive]
 pub struct Host {
@@ -115,7 +95,6 @@ pub struct Host {
     pub extra_ca_files: Vec<CaFile>,
     pub limits: Limits,
     pub hooks: Hooks,
-    pub(crate) shared: Shared,
 }
 
 impl Host {
@@ -131,7 +110,6 @@ impl Host {
             extra_ca_files: Vec::new(),
             limits: Limits::default(),
             hooks: Hooks::default(),
-            shared: Shared::default(),
         }
     }
 }
@@ -163,6 +141,10 @@ pub(crate) struct Begin {
     review_client: Option<Arc<dyn Fetch>>,
     every_ready: Option<watch::Receiver<bool>>,
     ready: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// `--view`.
+    web: bool,
+    /// For a session of `start_many`: its page, None when it has none.
+    shared_page: Option<Option<SharedPage>>,
 }
 
 // A task that ends with its guard.
@@ -179,11 +161,12 @@ fn heed(run: Weak<Run>, mut signals: broadcast::Receiver<Signal>) -> Ends {
     Ends(tokio::spawn(async move {
         loop {
             let reason = match signals.recv().await {
-                Ok(Signal::Interrupt) => "Ctrl-C",
-                Ok(Signal::Terminate) => "terminated",
-                Ok(Signal::HangUp) => "terminal closed",
-                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Ok(signal) => state::reason_of(signal),
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => return,
+            };
+            let Some(reason) = reason else {
+                continue;
             };
             let Some(run) = run.upgrade() else {
                 return;
@@ -300,8 +283,22 @@ fn reconnect_handle(run: &Arc<Run>, every_ready: Option<watch::Receiver<bool>>) 
 /// tunnel; `close_all`; the private files; the askpass helper; then the session file, the CA bundle and the socket
 /// folder.
 pub async fn start(options: StartOptions, env: Env, host: Host) -> Result<i32, String> {
-    // Before anything else, so that no signal is lost.
-    let heard = host.signals.subscribe();
+    start_in(options, env, host, None).await
+}
+
+/// `start` of a project of `start_many`, with what that shares with it in `session`.
+pub(crate) async fn start_in(
+    options: StartOptions,
+    env: Env,
+    host: Host,
+    session: Option<Session>,
+) -> Result<i32, String> {
+    // Before anything else, so that no signal is lost. One subscriber lives to the end, so that the claim on the stop
+    // signals always has someone who hears them.
+    let (heard, pending) = match &session {
+        Some(session) => (session.signals.resubscribe(), session.signals.resubscribe()),
+        None => (host.signals.subscribe(), host.signals.subscribe()),
+    };
     let project = paths::project_of(&env)?.map(str::to_owned);
     let Host {
         kinds,
@@ -314,8 +311,8 @@ pub async fn start(options: StartOptions, env: Env, host: Host) -> Result<i32, S
         extra_ca_files,
         limits,
         hooks,
-        shared,
     } = host;
+    let line_streams = session.is_some();
     let rows = rows.unwrap_or_else(|| Rows::new(&io, &env, &signals, None));
     // The run, which what is made before it reaches.
     let link: Arc<OnceLock<Weak<Run>>> = Arc::default();
@@ -335,15 +332,14 @@ pub async fn start(options: StartOptions, env: Env, host: Host) -> Result<i32, S
         PrinterOptions {
             format: options.log_format.clone().unwrap_or(Format::Default),
             project: project.as_deref(),
-            several: shared.several,
+            several: session.as_ref().is_some_and(|session| session.several),
             verbose: options.verbose,
             max_name: MAX_NAME,
             rule_text: Some(ksp_web::rules_history::rule_lookup(kinds.clone(), &env)),
         },
     );
-    let names_given = shared.log_names.is_some();
-    if let Some(names) = &shared.log_names {
-        printer.set_names(names.iter().map(|one| ksp_wire::log_format::Named::Target {
+    if let Some(session) = &session {
+        printer.set_names(session.log_names.iter().map(|one| ksp_wire::log_format::Named::Target {
             project: one.project.as_deref(),
             target: &one.target,
         }));
@@ -351,11 +347,14 @@ pub async fn start(options: StartOptions, env: Env, host: Host) -> Result<i32, S
     let tabled = options.log_format.is_none();
     let out = Arc::new(Output::new(OutputSetup {
         io: io.clone(),
-        line_streams: shared.line_streams,
+        line_streams,
         env: env.clone(),
         rows,
         printer,
-        table: shared.table.clone().filter(|_| tabled),
+        table: session
+            .as_ref()
+            .and_then(|session| session.table.clone())
+            .filter(|_| tabled),
         project,
         format: options.log_format.clone(),
         closed: {
@@ -373,13 +372,15 @@ pub async fn start(options: StartOptions, env: Env, host: Host) -> Result<i32, S
         limits,
         screen,
         terminal,
-        shared.ended.clone(),
+        session.as_ref().map(|session| session.ended.clone()),
         hooks.open_browser.clone(),
     ));
+    *lock(&run.pending) = Some(pending);
     let _ = link.set(Arc::downgrade(&run));
     let _signals = heed(Arc::downgrade(&run), heard);
     // start_many stops a session with a close reason of its own, such as another project stopped.
-    let _stop = shared.stop.clone().map(|mut asked| {
+    let _stop = session.as_ref().map(|session| {
+        let mut asked = session.stop.clone();
         let run = Arc::downgrade(&run);
         Ends(tokio::spawn(async move {
             let Ok(reason) = asked.wait_for(Option::is_some).await.map(|reason| reason.clone()) else {
@@ -390,7 +391,7 @@ pub async fn start(options: StartOptions, env: Env, host: Host) -> Result<i32, S
             }
         }))
     });
-    let begin = Begin {
+    let mut begin = Begin {
         env,
         io,
         input,
@@ -399,23 +400,37 @@ pub async fn start(options: StartOptions, env: Env, host: Host) -> Result<i32, S
         named: options.named,
         verbose: options.verbose,
         tabled,
-        names_given,
-        several: shared.several,
-        terminal_label: shared.terminal_label,
+        web: options.web,
+        names_given: false,
+        several: false,
+        terminal_label: String::new(),
         extra_ca_files,
-        trusted: shared.trusted,
-        permissions_checked: shared.permissions_checked,
-        all_credentials: shared.all_credentials,
-        vault: shared.vault,
+        trusted: None,
+        permissions_checked: false,
+        all_credentials: Vec::new(),
+        vault: None,
         picker: hooks.picker,
         open_browser: hooks.open_browser,
         fail_review: hooks.fail_review,
         fail_calls: hooks.fail_calls,
         control: hooks.control,
         review_client: hooks.review_client,
-        every_ready: shared.every_ready,
-        ready: shared.ready,
+        every_ready: None,
+        ready: None,
+        shared_page: None,
     };
+    if let Some(session) = session {
+        begin.names_given = true;
+        begin.several = session.several;
+        begin.terminal_label = session.label;
+        begin.trusted = Some(session.extra_cas.map(Arc::new));
+        begin.permissions_checked = true;
+        begin.all_credentials = session.all_credentials;
+        begin.vault = session.vault;
+        begin.every_ready = Some(session.every_ready);
+        begin.ready = Some(session.ready);
+        begin.shared_page = Some(session.web);
+    }
     let result = opens::run(&run, begin).await;
     lock(&run.kept).clear();
     lock(&run.reviewer_keys).clear();

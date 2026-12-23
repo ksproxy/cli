@@ -14,25 +14,38 @@ use ksp_inventory::projects::UsedPorts;
 use ksp_secrets::secret_file::PrivateFiles;
 use ksp_secrets::secret_sources::SecretSources;
 use ksp_secrets::vault_access::VaultAccess;
-use ksp_web::process::Page;
 use ksp_wire::broker::CallServer;
 use ksp_wire::control::ControlServer;
 use ksp_wire::log_follow::Follower;
 use ksp_wire::review::{ReviewServer, ReviewTargets};
 use serde_json::{Value, json};
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 
 use super::output::{Output, lock};
 use crate::askpass::AskpassRun;
 use crate::open::OpenedTarget;
 use crate::owner_ports::OwnerPorts;
 use crate::routes::{RouteList, Routes};
+use crate::rule_tester::Registration;
 use crate::screen_host::ScreenHost;
+use crate::signals::Signal;
 use crate::targets::Selection;
 use crate::tunnel::TunnelState;
 
 /// The reason of a tunnel whose shared connection does not answer; it has a DOWN text of its own.
 pub(super) const TUNNEL_GONE: &str = "tunnel gone";
+
+pub(super) type SendLine = Arc<dyn Fn(&Value) + Send + Sync>;
+
+/// The close reason of a signal that stops a run.
+pub(super) fn reason_of(signal: Signal) -> Option<&'static str> {
+    match signal {
+        Signal::Interrupt => Some("Ctrl-C"),
+        Signal::Terminate => Some("terminated"),
+        Signal::HangUp => Some("terminal closed"),
+        Signal::Resize | Signal::Continue => None,
+    }
+}
 
 /// `host.limits`, which the tests shorten.
 #[derive(Clone)]
@@ -201,8 +214,12 @@ pub(super) struct Run {
     pub kept: Mutex<Env>,
     /// What the begin of `start` gave for the key of each reviewer it looked up.
     pub reviewer_keys: Mutex<HashMap<String, Result<String, String>>>,
-    /// The page of `--view`.
-    pub page: OnceLock<Arc<Page>>,
+    /// What sends a line to the page of `--view`.
+    pub page: OnceLock<SendLine>,
+    /// The rule tester of this project, taken away when the run ends.
+    pub tester: OnceLock<Registration>,
+    /// The signals that have come and that nothing has looked at yet.
+    pub pending: Mutex<Option<broadcast::Receiver<Signal>>>,
     pub told_origins: Mutex<serde_json::Map<String, Value>>,
     /// The variables that hold only a user name, of the targets that were selected.
     pub user_names: Mutex<BTreeSet<String>>,
@@ -274,13 +291,29 @@ impl Run {
             kept: Mutex::default(),
             reviewer_keys: Mutex::default(),
             page: OnceLock::new(),
+            pending: Mutex::default(),
+            tester: OnceLock::new(),
             told_origins: Mutex::default(),
             user_names: Mutex::default(),
             open_browser,
         }
     }
 
+    /// Whether a stop was asked. A signal that has come counts at once, before its task has run: a question that ends
+    /// at a Ctrl-C returns as soon as the signal is sent.
     pub fn is_stopping(&self) -> bool {
+        loop {
+            let heard = lock(&self.pending).as_mut().map(broadcast::Receiver::try_recv);
+            match heard {
+                Some(Ok(signal)) => {
+                    if let Some(reason) = reason_of(signal) {
+                        self.request_stop(Some(reason), false);
+                    }
+                }
+                Some(Err(broadcast::error::TryRecvError::Lagged(_))) => {}
+                _ => break,
+            }
+        }
         self.stopping.load(Ordering::SeqCst)
     }
 

@@ -123,12 +123,24 @@ struct Hooks {
 
 impl Hooks {
     fn own() -> Hooks {
-        // Until `start.rs` takes a session, this is its start of one project.
         Hooks {
-            start: Arc::new(|options, env, host, _session| Box::pin(crate::start::start(options, env, host))),
+            start: Arc::new(|options, env, host, session| {
+                Box::pin(crate::start::start_in(options, env, host, session))
+            }),
             picker: None,
-            // Until `start.rs` has `open_web_page`.
-            page: Arc::new(|_| Box::pin(async { todo!("open_web_page of start.rs") })),
+            page: Arc::new(|ask: PageAsk| {
+                Box::pin(async move {
+                    let PageAsk {
+                        env,
+                        say,
+                        stopped,
+                        on_line,
+                        on_address,
+                    } = ask;
+                    let page = crate::start::open_web_page(&env, say, stopped, None, on_line, on_address).await;
+                    page.map(|page| page as Arc<dyn PageSend>)
+                })
+            }),
         }
     }
 }
