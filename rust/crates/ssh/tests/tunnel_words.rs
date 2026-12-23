@@ -2,7 +2,7 @@
 //! (random/make-tunnels.mjs), and what the tests of the JavaScript say about them beyond the recorded answers.
 
 use ksp_base::{Env, exec, js};
-use ksp_ssh::shared::TunnelRoute;
+use ksp_ssh::shared::{SharedMasters, TunnelRoute};
 use ksp_ssh::tunnel::{TUNNEL_DESTINATION, isolation_args, run_args, stream_args};
 use serde_json::{Value, json};
 
@@ -17,6 +17,11 @@ fn random_routes_answer_as_node() {
         let raw = js::parse(text(&case["raw"])).expect("JSON");
         let got = if case["f"] == "runArgs" {
             run_words(&raw)
+        } else if case["f"] == "socketFor" {
+            let env = Env::from([("KSPROXY_STATE_DIR".to_owned(), "/state".to_owned())]);
+            SharedMasters::new(env, None)
+                .socket_for(text(&raw["host"]))
+                .map(Value::from)
         } else {
             stream_words(&raw)
         };

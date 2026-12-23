@@ -6,7 +6,7 @@ Random calls: `tests/random/make-*.mjs` makes them with the answers of Node, a s
 
 Lines without a test: in `src/askpass.rs` the wait after a connection that the system could not give (no free file descriptor), and a second try of a write that the system did not take at once (an answer is far shorter than its buffer); in `src/listener.rs` the same wait after a connection that the system could not give; in `src/master.rs` a connection whose start `ps` does not give (it ended just then; its entry stays as it is), and a clean-up whose socket already has another open or close; in `src/shared.rs` the way without an entry in `begin` (no entry is ever taken out of the table). The lines of `src/stream.rs` between the fork and the exec of ssh run in the child, where nothing counts them; `stream::an_ssh_gets_the_small_environment_and_a_session_of_its_own` tests them.
 
-What Node always runs to its end can be dropped half way in Rust. The tests of that have no case in the JavaScript: `askpass::a_login_that_is_dropped_without_its_end_gives_the_value_to_nobody`, `askpass::a_login_that_ended_and_says_that_nothing_was_given_gives_nothing_later`, `askpass::a_helper_that_is_dropped_without_its_close_leaves_nothing`, `master::an_open_that_is_dropped_leaves_no_ssh`, `master::an_open_that_is_dropped_after_its_ssh_leaves_no_connection`, `master::an_open_right_after_one_that_was_dropped_keeps_its_connection`, `route::an_open_that_is_dropped_ends_its_reader`, `open::an_open_that_is_dropped_during_the_check_of_init_leaves_no_connection`, `open::an_open_that_is_dropped_after_a_failed_init_leaves_no_connection`, `shared::connections_that_are_dropped_without_their_close_are_closed`, `stream::a_port_that_is_dropped_leaves_nothing`. The repeats of a SIGKILL, which only macOS needs, are tested on every system with a slow stand-in: the unit tests of `src/stream.rs`.
+What Node always runs to its end can be dropped half way in Rust. The tests of that have no case in the JavaScript: `askpass::a_login_that_is_dropped_without_its_end_gives_the_value_to_nobody`, `askpass::a_login_that_ended_and_says_that_nothing_was_given_gives_nothing_later`, `askpass::a_helper_that_is_dropped_without_its_close_leaves_nothing`, `master::an_open_that_is_dropped_leaves_no_ssh`, `master::an_open_that_is_dropped_after_its_ssh_leaves_no_connection`, `master::an_open_right_after_one_that_was_dropped_keeps_its_connection`, `route::an_open_that_is_dropped_ends_its_reader`, `open::an_open_that_is_dropped_during_the_check_of_init_leaves_no_connection`, `open::an_open_that_is_dropped_after_a_failed_init_leaves_no_connection`, `shared::connections_that_are_dropped_without_their_close_are_closed`, `stream::a_port_that_is_dropped_leaves_nothing`. A stream that is no ssh, as one through a cluster, goes through the port in `stream::the_port_takes_a_stream_that_is_no_ssh`, `stream::a_failure_or_a_destroy_of_a_stream_that_is_no_ssh_closes_its_client` and `stream::the_release_of_the_port_ends_a_stream_that_is_no_ssh`. A panic in the code of a route, and a runtime that ends under the port: `stream::a_panic_in_a_route_closes_its_client_only`, `stream::a_port_whose_runtime_ended_closes`, `stream::a_client_at_the_end_of_the_runtime_does_not_block_the_port`. A panic in the code that asks the owner, gives a saved password, removes a key or shows a line: `askpass::a_question_that_panics_ends_its_login_only`, `shared::an_open_that_panics_can_be_tried_again`, `shared::an_open_that_panics_after_its_login_leaves_no_ssh`, `shared::a_panic_at_the_removal_of_a_key_leaves_no_connection_open`, `route::a_panic_at_one_line_loses_that_line_only`. The repeats of a SIGKILL, which only macOS needs, are tested on every system with a slow stand-in: the unit tests of `src/stream.rs`.
 
 A row that names another part is a case of that part's own files: its tests start the whole program, or read an inventory. What such a case needs of this crate is tested here with the functions themselves. The tunnels of `sql`, `mongodb`, `redis` and `http` are cases of those kinds.
 
@@ -440,7 +440,7 @@ A row that names another part is a case of that part's own files: its tests star
 | openListener: at most 16 connections at once | `stream::at_most_sixteen_connections_are_open` |
 | openListener: a client that leaves kills its child, and a failing child closes its client | `stream::a_client_that_leaves_ends_its_ssh_and_an_ssh_that_fails_closes_its_client`, `stream::an_ssh_that_fails_gives_its_place_back_though_its_client_stays` |
 | openListener: when connect throws, the connection is closed; two listeners get two ports | `stream::the_port_is_closed_while_nobody_holds_it` |
-| sharedMasters: one connection per first server, its socket named by a hash of the host | `shared::one_connection_per_first_server`, `shared::the_socket_is_named_by_a_hash_of_the_host` (the name itself waits for the package of SHA-256; the test then compares it by itself) |
+| sharedMasters: one connection per first server, its socket named by a hash of the host | `shared::one_connection_per_first_server`, `shared::the_socket_is_named_by_a_hash_of_the_host`, `tunnel_words::random_routes_answer_as_node` |
 | sharedMasters: a server that fails stays failed, a dead connection stays down, and connect refuses both | `shared::a_server_that_fails_stays_failed_and_a_dead_connection_stays_down` |
 | sharedMasters: a check that fails once does not end the connection; a later check brings it back | `shared::a_check_that_fails_once_is_undone_by_a_later_one` |
 | sharedMasters: after closeAll, and for a connection that never opened, check and answers stay false and run no ssh | `shared::a_connection_that_never_opened_or_is_closed_is_not_asked` |
@@ -453,7 +453,7 @@ A row that names another part is a case of that part's own files: its tests star
 | sharedMasters: at most 8 connections with jumps at once over one shared connection, without a limit for the others | `shared::at_most_eight_streams_with_jumps_and_six_for_one_target`, `shared::a_stream_keeps_its_place_until_it_is_closed` |
 | sharedMasters: one target holds at most 6 of the 8 connections with jumps, so another still connects | `shared::at_most_eight_streams_with_jumps_and_six_for_one_target` |
 | sharedMasters: a socket path that is too long is an error before anything opens | `shared::a_socket_path_that_is_too_long_or_taken_is_an_error_before_anything_opens` |
-| sharedMasters: two hosts whose hashes would give the same socket are refused | `shared::a_socket_path_that_is_too_long_or_taken_is_an_error_before_anything_opens` (with a stand-in for the hash) |
+| sharedMasters: two hosts whose hashes would give the same socket are refused | `shared::a_socket_path_that_is_too_long_or_taken_is_an_error_before_anything_opens` |
 
 ## test/tunnel-run.test.js
 
@@ -830,7 +830,7 @@ A row that names another part is a case of that part's own files: its tests star
 
 ## test/credentials.test.js
 
-32 of its tests make no call to the kind ssh that is replayed: they are of other kinds and parts.
+33 of its tests make no call to the kind ssh that is replayed: they are of other kinds and parts.
 
 | Case | Covered by |
 | --- | --- |

@@ -1,14 +1,15 @@
 //! The shared connections of one start, of one doctor run of a project or of `ksproxy portforward` (`sharedMasters` of
 //! src/kinds/engines/tunnel.js): at most one per first server, for the tunnels of the targets.
 
-use crate::master::{CloseTimes, GivenUp, OPEN_LIMIT, check_master, close_master, open_master_within};
+use crate::fault::{Panicked, caught, caught_call};
+use crate::master::{CloseTimes, GivenUp, OPEN_LIMIT, check_master, close_master, listed_pid, open_master_within};
 use crate::stream::{Place, TunnelStream};
 use crate::tunnel::{jumps_of, not_looked_up, run_args, stream_args};
 use ksp_base::command::{Client, Output, run_client};
 use ksp_base::login_texts::{key_alone_text, not_needed, way_out_of};
 use ksp_base::password_login::{Found, LookUp, Next, NotFound, look_up_login};
-use ksp_base::refs::{is_secret_ref, secret_name_of};
-use ksp_base::traits::{Askpass, Boxed, MasterOpen, PasswordLogin, PlaceFile, SecretFiles, Stop};
+use ksp_base::refs::is_secret_ref;
+use ksp_base::traits::{Askpass, Boxed, MasterOpen, PasswordLogin, SecretFiles, Stop, fetch_private};
 use ksp_base::{Env, Object, exec, js, paths, rules_id};
 use serde_json::{Value, json};
 use std::io;
@@ -23,6 +24,7 @@ pub const MAX_JUMP_CONNECTIONS: usize = 8;
 pub const MAX_TARGET_JUMP_CONNECTIONS: usize = 6;
 
 const NOT_OPEN: &str = "the shared connection is not open";
+const OPEN_FAILED: &str = "the open of the shared connection failed";
 
 /// The route of a target to its service: the checked field `tunnel` (`checks::check_tunnel`), or a port forward.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -127,9 +129,6 @@ impl Opening {
 /// An open that runs, or what it gave.
 type Running = watch::Receiver<Option<Opening>>;
 
-/// `rules_id::sha256`, or its stand-in of a test.
-pub type Hash = fn(&[u8]) -> Result<[u8; 32], &'static str>;
-
 struct Entry {
     host: String,
     socket: String,
@@ -166,7 +165,6 @@ impl Table {
 struct Inner {
     env: Env,
     passwords: Option<Arc<dyn Passwords>>,
-    hash: Hash,
     table: Mutex<Table>,
 }
 
@@ -224,7 +222,7 @@ impl Inner {
         if let Some(at) = table.known(host) {
             return Ok(at);
         }
-        let hash = (self.hash)(host.as_bytes())?;
+        let hash = rules_id::sha256(host.as_bytes())?;
         let name: String = hash.iter().take(4).map(|byte| format!("{byte:02x}")).collect();
         let socket = paths::socket_path("tnl", &name, &self.env)?;
         if let Some(other) = table.entries.iter().find(|entry| entry.socket == socket) {
@@ -256,33 +254,26 @@ impl Inner {
     }
 
     fn remove_key(&self, one: &One) {
-        if let Some(files) = self.private_files() {
-            files.remove_target(&one.key_target());
-        }
+        // A panic there must not keep the connection itself, or the next ones, from their close.
+        let _ = caught_call(|| {
+            if let Some(files) = self.private_files() {
+                files.remove_target(&one.key_target());
+            }
+        });
     }
 
     /// The path of the key: that of its private file for a key from a source, written from the value that is looked up,
     /// before each open and reconnect.
     async fn key_path(&self, one: &One, file: &str, how: &How) -> Result<String, String> {
-        if !is_secret_ref(&file.into()) {
-            return Ok(file.into());
-        }
-        let (Some(files), Some(access)) = (self.private_files(), &how.access) else {
-            return Err(not_looked_up(secret_name_of(file).unwrap_or(file)));
-        };
-        let found = access.lookup(file, &how.label).await.map_err(|missing| missing.error)?;
-        if how.stop.as_ref().is_some_and(|stop| *stop.borrow()) {
-            return Err("stopped".into());
-        }
-        let secrets = Env::from([(file.to_owned(), found.value)]);
-        let place = PlaceFile {
-            target: &one.key_target(),
-            key: "tunnel.identityFile",
-            value: file,
-            secrets: &secrets,
-            stop: how.stop.clone(),
-        };
-        files.place(place).await
+        let files = self.private_files();
+        let lookup = how.access.as_ref().map(|access| {
+            move |reference: String| async move {
+                let found = access.lookup(&reference, &how.label).await;
+                found.map(|found| found.value).map_err(|missing| missing.error)
+            }
+        });
+        let (target, stop) = (one.key_target(), how.stop.clone());
+        fetch_private(files.as_deref(), &target, "tunnel.identityFile", file, lookup, stop).await
     }
 
     async fn open_with(
@@ -432,6 +423,19 @@ impl Inner {
         self.opened(one, route, how).await
     }
 
+    /// The end of an open that panicked: whatever it made goes, so that the next one begins anew.
+    async fn broken(&self, one: &One) -> Opening {
+        self.remove_key(one);
+        // The pid went with the panic; an ssh that does not hear `-O exit` is ended by the one in the list.
+        let pid = listed_pid(&one.socket);
+        close_master(&one.socket, &one.host, pid, &self.env, CloseTimes::default()).await;
+        if let Some(entry) = self.table().entries.get_mut(one.at) {
+            (entry.ok, entry.opened, entry.pid) = (false, false, None);
+            entry.round += 1;
+        }
+        Opening::failed(OPEN_FAILED)
+    }
+
     /// Waits for an open that runs, or gives what the last one gave.
     async fn wait(mut opening: Running) -> Opening {
         let ended = opening.wait_for(Option::is_some).await;
@@ -453,10 +457,16 @@ impl Inner {
             };
             let (inner, route) = (self.clone(), route.clone());
             tokio::spawn(async move {
-                let opening = if again {
-                    inner.reopened(&one, &route, &how).await
-                } else {
-                    inner.opened(&one, &route, &how).await
+                let work = async {
+                    if again {
+                        inner.reopened(&one, &route, &how).await
+                    } else {
+                        inner.opened(&one, &route, &how).await
+                    }
+                };
+                let opening = match caught(work).await {
+                    Ok(opening) => opening,
+                    Err(Panicked) => inner.broken(&one).await,
                 };
                 if let Some(entry) = inner.table().entries.get_mut(at) {
                     entry.busy = false;
@@ -470,16 +480,9 @@ impl Inner {
 
 impl SharedMasters {
     pub fn new(env: Env, passwords: Option<Arc<dyn Passwords>>) -> Self {
-        Self::with_hash(env, passwords, rules_id::sha256)
-    }
-
-    /// Only a test gives another hash.
-    #[doc(hidden)]
-    pub fn with_hash(env: Env, passwords: Option<Arc<dyn Passwords>>, hash: Hash) -> Self {
         SharedMasters(Arc::new(Inner {
             env,
             passwords,
-            hash,
             table: Mutex::default(),
         }))
     }

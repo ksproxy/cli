@@ -28,7 +28,7 @@ mod common;
 mod tunnels;
 #[path = "common/world.rs"]
 mod world;
-use tunnels::{Service, all_gone, last_call, pids, stand_in_hash, streams};
+use tunnels::{Service, all_gone, last_call, pids, streams};
 use world::{Fake, Helper, NAME, Soon, VALUE, helper_process as helper, until};
 
 #[test]
@@ -90,7 +90,7 @@ impl World {
             fake.set(name, &fake.dir.at(&js::lower(name)));
         }
         paths::ensure_dir(&paths::socket_dir(&fake.env).unwrap()).unwrap();
-        let masters = SharedMasters::with_hash(fake.env.clone(), passwords, stand_in_hash);
+        let masters = SharedMasters::new(fake.env.clone(), passwords);
         World { fake, masters }
     }
 
@@ -167,20 +167,24 @@ async fn drop_all(streams: Vec<TunnelStream>) {
 
 // ---- the connections ----
 
-// The name of the socket: the first 8 hex digits of the SHA-256 of the host. It waits for the package of the hash: until
-// then the path is an error and nothing opens.
+// The name of the socket: the first 8 hex digits of the SHA-256 of the host. The names are those of Node.
 #[tokio::test]
 async fn the_socket_is_named_by_a_hash_of_the_host() {
     let fake = streams(None, &[]);
     let masters = SharedMasters::new(fake.env.clone(), None);
-    let got = masters.socket_for("bastion1");
-    match sha256(b"bastion1") {
-        Ok(_) => assert_eq!(got, paths::socket_path("tnl", "fd65cf69", &fake.env)),
-        Err(why) => {
-            assert_eq!(got, Err(why.into()));
-            assert_eq!(masters.open(&first(), None).soon().await, failed(why));
-            assert_eq!(fake.calls().len(), 0);
-        }
+    for (host, name) in [
+        ("bastion1", "fd65cf69"),
+        ("ops@bastion1.example.com", "2ea04bd5"),
+        ("192.0.2.10", "6d99cbd0"),
+        ("ssh.bücher.example", "5211fe8a"),
+        ("Bastion1", "6239293f"),
+        ("h", "aaa94026"),
+    ] {
+        assert_eq!(
+            masters.socket_for(host),
+            paths::socket_path("tnl", name, &fake.env),
+            "{host}"
+        );
     }
 }
 
@@ -431,19 +435,32 @@ async fn a_socket_path_that_is_too_long_or_taken_is_an_error_before_anything_ope
     let mut fake = streams(None, &[]);
     let long = fake.dir.at(&"d".repeat(80));
     fake.env.insert("KSPROXY_STATE_DIR".into(), long);
-    let masters = SharedMasters::with_hash(fake.env.clone(), None, stand_in_hash);
+    let masters = SharedMasters::new(fake.env.clone(), None);
     let why = masters.socket_for("bastion1").unwrap_err();
     assert!(why.starts_with("socket path too long (") && why.ends_with("set KSPROXY_STATE_DIR to a shorter directory"));
     assert_eq!(masters.open(&first(), None).soon().await, failed(&why));
     masters.close_all().soon().await;
     let w = World::new(None, &[]);
-    let same = SharedMasters::with_hash(w.fake.env.clone(), None, |_| Ok([7; 32]));
-    assert!(same.socket_for("h1").unwrap().ends_with("/tnl-07070707"));
-    let why = "the shared connections to h1 and h2 would use the same socket; write one of them in another form";
-    assert_eq!(same.socket_for("h2"), Err(why.into()));
-    assert_eq!(same.open_again(&route("h2", &[]), None, None).soon().await, failed(why));
-    assert_eq!(same.connector(&route("h2", &[]), "db1:1").err(), Some(why.into()));
-    assert_eq!(same.runner(&route("h2", &[])).err(), Some(why.into()));
+    // Two hosts whose hashes begin alike, looked for as in the JavaScript.
+    let mut seen = std::collections::HashMap::new();
+    let (one, two) = (0..)
+        .find_map(|i| {
+            let host = format!("h{i}");
+            let hash = sha256(host.as_bytes()).unwrap();
+            let earlier = seen.insert([hash[0], hash[1], hash[2], hash[3]], host.clone());
+            earlier.map(|earlier| (earlier, host))
+        })
+        .unwrap();
+    let why = format!(
+        "the shared connections to {one} and {two} would use the same socket; write one of them in another form"
+    );
+    assert!(w.masters.socket_for(&one).is_ok());
+    let taken = route(&two, &[]);
+    assert_eq!(w.masters.socket_for(&two), Err(why.clone()));
+    assert_eq!(w.masters.open(&taken, None).soon().await, failed(&why));
+    assert_eq!(w.masters.open_again(&taken, None, None).soon().await, failed(&why));
+    assert_eq!(w.masters.connector(&taken, "db1:1").err(), Some(why.clone()));
+    assert_eq!(w.masters.runner(&taken).err(), Some(why));
     assert_eq!(fake.calls().len() + w.fake.calls().len(), 0);
 }
 
@@ -1079,6 +1096,8 @@ struct Run {
     /// What was asked, said, remembered and removed.
     told: Arc<Mutex<Vec<String>>>,
     on_lookup: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The call that panics, once.
+    fault: Mutex<Option<&'static str>>,
 }
 
 impl Run {
@@ -1088,6 +1107,7 @@ impl Run {
             folder: "/no/folder".into(),
             fails: true,
             told: told.clone(),
+            faulty: Arc::default(),
         };
         Arc::new(Run {
             askpass,
@@ -1096,6 +1116,7 @@ impl Run {
             told,
             stopped: AtomicBool::new(false),
             on_lookup: Mutex::default(),
+            fault: Mutex::default(),
         })
     }
 
@@ -1104,6 +1125,14 @@ impl Run {
         files.told = run.told.clone();
         run.files = Some(Arc::new(files));
         Arc::new(run)
+    }
+
+    fn fault(&self, here: &str) {
+        let hit = {
+            let mut fault = self.fault.lock().unwrap();
+            fault.take_if(|fault| *fault == here).is_some()
+        };
+        assert!(!hit, "a planted fault in {here}");
     }
 
     fn tell(&self, what: String) {
@@ -1143,17 +1172,22 @@ impl Access for Run {
     }
 
     fn say(&self, line: &str, label: &str) {
+        self.fault("say");
         self.tell(format!("say {line} ({label})"));
     }
 }
 
 impl Passwords for Run {
     fn askpass(&self) -> Option<Arc<dyn Askpass>> {
+        self.fault("askpass");
         self.askpass.clone()
     }
 
     fn remember<'a>(&'a self, names: &'a [String]) -> Boxed<'a, ()> {
-        Box::pin(async move { self.tell(format!("remember {}", names.join(","))) })
+        Box::pin(async move {
+            self.fault("remember");
+            self.tell(format!("remember {}", names.join(",")));
+        })
     }
 
     fn stopped(&self) -> bool {
@@ -1329,6 +1363,7 @@ struct Files {
     folder: String,
     fails: bool,
     told: Arc<Mutex<Vec<String>>>,
+    faulty: Arc<AtomicBool>,
 }
 
 impl SecretFiles for Files {
@@ -1352,6 +1387,7 @@ impl SecretFiles for Files {
     }
     fn remove_target(&self, target: &str) -> bool {
         self.told.lock().unwrap().push(format!("remove {target}"));
+        assert!(!self.faulty.load(Ordering::SeqCst), "a planted fault in remove_target");
         true
     }
 }
@@ -1361,6 +1397,7 @@ fn files(fake: &Fake, fails: bool) -> Files {
         folder: fake.dir.path.clone(),
         fails,
         told: Arc::default(),
+        faulty: Arc::default(),
     }
 }
 
@@ -1456,4 +1493,67 @@ async fn a_close_during_the_lookup_of_a_key_opens_nothing() {
     *run.on_lookup.lock().unwrap() = Some(Box::new(move || drop(masters.close_all())));
     assert_eq!(w.masters.open(&key_from_source(), None).soon().await, closed());
     assert_eq!(w.fake.calls().len(), 0);
+}
+
+// A fault in the code of the run fails that open only: a reconnect tries again, and a connection that was up already
+// does not stay behind.
+#[tokio::test]
+async fn an_open_that_panics_can_be_tried_again() {
+    let (w, run, _helper) = asking(Ok((VALUE, "store")));
+    let why = failed("the open of the shared connection failed");
+    for fault in ["askpass", "remember"] {
+        *run.fault.lock().unwrap() = Some(fault);
+        let host = route(fault, &[]).host;
+        let to = TunnelRoute {
+            host: host.clone(),
+            ..with_password()
+        };
+        assert_eq!(w.masters.open(&to, None).soon().await, why, "{fault}");
+        w.refuses(&route(&host, &[]), NOT_OPEN);
+        until("the end of what it made", || fs::metadata(w.socket(&host)).is_err()).await;
+        let again = w.masters.open_again(&to, None, run.again()).soon().await;
+        assert!(again.is_ok(), "{fault}: {again:?}");
+        assert!(w.masters.check(&host).soon().await);
+    }
+    w.masters.close_all().soon().await;
+    assert_eq!(w.fake.steps().iter().filter(|step| *step == "-M").count(), 3);
+}
+
+// The ssh of such an open can be deaf to `-O exit`: it is ended by its pid, before the open says that it failed.
+#[tokio::test]
+async fn an_open_that_panics_after_its_login_leaves_no_ssh() {
+    for (fault, ask) in [("remember", "password"), ("say", "")] {
+        let mut fake = streams(None, &[("DEAF", "1")]);
+        let own = fake.dir.at("own");
+        fake.set("PROCESS", &format!("echo $$ >'{own}'; {STAYS}"));
+        fake.set("ASK", ask);
+        let helper = Arc::new(Helper::new(&mut fake, None));
+        let run = Run::new(Some(helper), Ok((VALUE, "store")));
+        *run.fault.lock().unwrap() = Some(fault);
+        let w = World::with(fake, Some(run));
+        let why = failed("the open of the shared connection failed");
+        assert_eq!(w.masters.open(&with_password(), None).soon().await, why, "{fault}");
+        let pid: i32 = js::trim(&fs::read_to_string(&own).unwrap()).parse().unwrap();
+        until("the end of the ssh", || pid_gone(pid)).await;
+        w.masters.close_all().soon().await;
+    }
+}
+
+#[tokio::test]
+async fn a_panic_at_the_removal_of_a_key_leaves_no_connection_open() {
+    let fake = streams(None, &[("PROCESS", STAYS)]);
+    let keys = files(&fake, false);
+    let faulty = keys.faulty.clone();
+    let run = Run::with_files(keys, Ok(("", "")));
+    let w = World::with(fake, Some(run));
+    let hosts = ["bastion1", "bastion2"].map(|host| route(host, &[]));
+    let mut pids = Vec::new();
+    for host in &hosts {
+        assert_eq!(w.masters.open(host, None).soon().await, ok());
+        let pid: i32 = fs::read_to_string(w.socket(&host.host)).unwrap().parse().unwrap();
+        pids.push(pid);
+    }
+    faulty.store(true, Ordering::SeqCst);
+    w.masters.close_all().soon().await;
+    until("the end of both", || pids.iter().all(|pid| pid_gone(*pid))).await;
 }

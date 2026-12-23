@@ -3,6 +3,7 @@
 //! that ssh asks the helper (`ssh_askpass`). The value is only ever written to the helper's connection: never to an
 //! argument, a variable or a file.
 
+use crate::fault::{Panicked, caught};
 use crate::ssh_askpass::{MAX_ASK_LINE_BYTES, fits_one_line, whole_line};
 use ksp_base::js::{self, system_error};
 use ksp_base::login_texts::{CANNOT_SHOW, HELPER_NO_ANSWER, NO_TERMINAL, NOT_ANSWERED, RECONNECT_CANNOT, refused_text};
@@ -716,7 +717,7 @@ async fn serve(mut connection: Connection, mut serving: Serving) {
     // A question is open from its line until it was answered or refused.
     lock(&login.state).open += 1;
     let (gone, is_gone) = watch::channel(false);
-    let mut answering = std::pin::pin!(login.answer(&request, is_gone));
+    let mut answering = std::pin::pin!(caught(login.answer(&request, is_gone)));
     let mut connection = Some(connection);
     let answer = loop {
         let Some(open) = &mut connection else {
@@ -734,9 +735,11 @@ async fn serve(mut connection: Connection, mut serving: Serving) {
     };
     lock(&login.state).open -= 1;
     let reply = match answer {
-        None => return,
-        Some(Err(why)) => return login.fail(why),
-        Some(Ok(reply)) => reply,
+        // The question itself is at fault: this login ends, and the next one is answered.
+        Err(Panicked) => return login.fail(HELPER_NO_ANSWER),
+        Ok(None) => return,
+        Ok(Some(Err(why))) => return login.fail(why),
+        Ok(Some(Ok(reply))) => reply,
     };
     let line = format!("{}\n", js::stringify(&json!({ "answer": reply.text })));
     let Some(mut connection) = connection else {

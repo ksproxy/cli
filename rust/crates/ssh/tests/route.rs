@@ -253,3 +253,24 @@ async fn an_open_that_is_dropped_ends_its_reader() {
     sleep(Duration::from_millis(900)).await;
     assert_eq!(lines.all(), ["first"]);
 }
+
+// A fault in the code that hides or shows a line costs that line, not the open and not the lines after it.
+#[tokio::test]
+async fn a_panic_at_one_line_loses_that_line_only() {
+    let lines = Lines::new().soon().await;
+    let fake = Fake::new(&[
+        ("SAY", "one\\nbad\\ntwo\\n"),
+        ("LATE", "bad\\nTimeout, server not responding\\n"),
+    ]);
+    let faulty = MasterOpen {
+        hide: Arc::new(|text: &str| {
+            assert!(!text.contains("bad"), "a planted fault at a line");
+            text.to_owned()
+        }),
+        ..plain(&fake.socket)
+    };
+    assert!(Masters.open_master(faulty, &fake.env).soon().await.is_ok());
+    until("the late line", || lines.count(LATE) == 1).await;
+    assert_eq!(lines.all(), ["one", "two", LATE]);
+    close(&fake).soon().await;
+}

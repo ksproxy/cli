@@ -142,6 +142,7 @@ pub async fn helper_process() {
         Some("0") => Vec::new(),
         Some(_) => vec![env["KSP_TEST_PID"].clone(), env["KSP_TEST_PROMPT"].clone()],
     };
+    exec::at_start();
     let part = ksp_base::self_part::take_part(&mut env);
     assert_eq!(part, Some(ksp_base::self_part::Part::Askpass));
     let code = ksp_ssh::ssh_askpass::main(&words, &env, |text| {

@@ -5,6 +5,7 @@
 //! a file next to its socket, never the terminal. The file is read again every half second while the socket is there.
 
 use crate::connection_words::ConnectionMask;
+use crate::fault::caught_call;
 use ksp_base::js;
 use ksp_base::traits::MasterOpen;
 use std::collections::HashMap;
@@ -70,7 +71,10 @@ impl ErrorLines {
         let mask = ConnectionMask::new(open.host, open.extra, open.options);
         // Asked for each line: a line of ssh can hold any private path, and one that was made later.
         let hide = open.hide.clone();
-        let say = move |line: &str| route(&mask.apply(&hide(line)));
+        // A panic there costs this line: it is shown to nobody, and the next ones come.
+        let say = move |line: &str| {
+            let _ = caught_call(|| route(&mask.apply(&hide(line))));
+        };
         let reader = Arc::new(ErrorLines {
             file: file.into(),
             socket: open.socket.into(),
