@@ -15,6 +15,7 @@ JavaScript text can hold half of a pair (`"\ud800"`); Rust text cannot, and `ser
 
 ## A local target without a folder
 
+A target whose `cwd` is missing or empty allows no word: `the argument a.txt points outside this target's folder`. Node takes the folder that ksproxy runs in for an empty `cwd`. The inventory never gives such a target.
 A target whose `cwd` is missing or empty is refused, by the folder rule (`folder cannot be resolved`) and for each word. Node refuses a missing `cwd` too, but judges the folder that ksproxy runs in for an empty one. The inventory never gives such a target.
 
 ## The words for a program that cannot be run with such an argument
@@ -90,4 +91,30 @@ A run ends with `kill EPERM` when its program refuses a signal, as one that beca
 Node writes into the bundle its own built-in CAs (Mozilla's), those of `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Rust has the built-in ones only as trust anchors, not as certificates (the package that holds them, `webpki-root-certs`, is not on the list), so its bundle holds `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Example: a server with a public certificate on a machine whose own store has no such root: psql trusts it through the bundle of Node, not through that of Rust. ksproxy's own TLS connections trust the built-in CAs in both.
 
 A certificate that OpenSSL reads and that is no strict DER (a BER form) is refused by Rust with `holds a certificate that cannot be read`.
+## TLS connections of the engines (http, redis)
+
+The TLS library is rustls, with checks beside it for what Node asks and it does not. Rust refuses these, which Node takes:
+
+- A certificate that names the host only in its common name (CN), and one of version 1.
+- A part of a label as wildcard, such as `w*.example.com` for `web1.example.com`.
+- An RSA key of fewer than 2048 bits.
+- A certificate that says it is a CA and is shown as the server's own, under another CA.
+- TLS 1.2 with only CBC ciphers, RSA key exchange or DHE; key exchange with P-521, X448 or ffdhe only; a certificate with an RSA-PSS or Ed448 key, or signed with SHA-224 or RSA-PSS (rust/trials/lock/RESULT.md on the branch rust-lock).
+- Six CAs that Node trusts are not in the built-in list: DigiCert Trusted Root G4, QuoVadis Root CA 1 G3 and 3 G3, Buypass Class 2 and Class 3, Certigna Root CA. `extraCaFiles` helps.
+- `NODE_TLS_REJECT_UNAUTHORIZED=0` turns no check off, and `NODE_OPTIONS` such as `--tls-min-v1.0` change nothing.
+
+A server that offers only old ciphers gives a handshake failure with no code, where Node connects.
+
+## The head of a reply, and proxies (send)
+
+- Node keeps the first 1,000 headers of a reply and drops the rest; Rust takes no reply with more than 2,000 (`the service could not be reached`).
+- Node counts the blanks behind a header value in its limit of 16 KiB; Rust does not see them.
+- A proxy address that Node cannot read makes Node fail at its start; in Rust each request that would use it fails.
+- The proxy variables are read by Rust as Node 26 reads them when the first request is sent.
+
+## br and zstd replies (send)
+
+- Some damaged zstd replies are read in Rust where Node says `the reply was cut off`: the library checks the content size and the check sum, not all of what libzstd checks inside a block. 121 of 20,000 random bodies with a flipped bit or other damage, all of them of the flipped kind.
+- A reply that does not decode can show more or less of the text before the damage than Node shows.
+- A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
 

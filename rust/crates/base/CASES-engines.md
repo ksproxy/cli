@@ -20,7 +20,7 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | resp-engine | a server that cannot be reached, closes early or breaks the connection | `resp::tests::a_server_that_cannot_be_reached_closes_early_or_resets_fails_with_a_fixed_text` |
 | resp-engine | a reply over the output limit is truncated; a malformed one fails | `resp::tests::a_reply_over_the_limit_is_cut_and_marked_and_a_malformed_one_fails` |
 | resp-engine | the time limit and the signal end a call and destroy the socket | `resp::tests::the_time_limit_and_the_stop_signal_end_a_call_and_close_the_socket` |
-| resp-engine | TLS checks the certificate against the host name | part: `resp::tests::a_tls_target_that_does_not_shake_hands_gets_the_tls_text_and_no_password`; the handshake waits (rustls) |
+| resp-engine | TLS checks the certificate against the host name | `resp::tests::tls_checks_the_certificate_against_the_host_name_and_nothing_goes_without_that`, `a_tls_target_that_does_not_shake_hands_gets_no_password` |
 | review | several replies in one packet skip no command | `resp::tests::replies_that_come_at_once_skip_no_command` |
 
 ## connection_string (test/connection-string.test.js)
@@ -159,7 +159,6 @@ The cases that need the request itself wait for `send`.
 
 | What | State |
 | --- | --- |
-| `http::tls::connect` fails every TLS connection. It must not ship so | open: waits for `rustls` |
 | A reply with more than 5 content codings is refused as `the service could not be reached`, as Node does: in `send`, which reads the header before it makes a `BodyReader` | open: waits for `send` |
 
 ## http, the reason of a request that got no reply (test/http-transport.test.js)
@@ -195,3 +194,19 @@ The cases through the redis and SQL kinds belong to those parts. `withTarget`: `
 | http-named | a rule that names what is refused; the body reason; the rule that matched | `a_rule_that_names_what_is_refused_passes_it_and_the_refusal_says_what_keeps_a_request_out` |
 | http-named | the trace of a refusal of a check | `a_marked_decision_keeps_the_marks_of_the_check_that_refused` |
 | http-named | the cases of elasticsearch and rabbitmq | belong to their part |
+
+## http::tls
+
+Tests: `http::tls::tests`: 46 certificate cases, each with what Node says to it (tests/data/make-tls-cases.mjs), the refusals before and during a handshake, the drop of a stream. `tls::name` is the check of the server's name that Node makes; `http::tls::name::tests`, with 4,000 random cases from Node (tests/data/make-tls-name-cases.mjs).
+
+Open: the CAs of `extraCaFiles` reach the connection through `add_extra_cas`, which `trust` has to call; the reading of `NODE_EXTRA_CA_CERTS` and of the system's CAs has no test with a real handshake; nothing was run against the servers of e2e/.
+
+## http::send
+
+Test: `http::send::tests`: the request on the wire (from test/http-transport.test.js), the forms of a reply, the limits, the time and the stop, a tunnel, and `buildUrl` and `urlAddress` as recorded.
+
+Proxies: `http::proxy::tests` (4,000 random cases from Node 26, tests/data/make-http-proxy-cases.mjs) and the bytes on the wire in `http::send::tests`, as recorded from Node 26. Not tried: a proxy that is asked over TLS.
+
+br and zstd: `http::decode::tests`, with 28 bodies and what Node 26 gives for them (tests/data/make-http-decode-cases.mjs, which also makes random ones).
+
+Open: `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).
