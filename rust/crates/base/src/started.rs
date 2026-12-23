@@ -234,8 +234,6 @@ pub fn starting() -> Option<Starting> {
 impl Starting {
     /// Notes the program that was just spawned, and lets others start.
     pub fn noted(self, pid: Option<u32>, program: &Program) -> Noted {
-        #[cfg(all(target_os = "macos", debug_assertions))]
-        note_spawn(pid);
         noted(pid, program)
     }
 }
@@ -250,48 +248,8 @@ static SPAWNING: Mutex<()> = Mutex::new(());
 /// hangs before that, as with a program or a folder on a dead network share, holds up every other start and
 /// `port_is_held`, and no time limit runs yet: each counts from the end of its own spawn.
 pub fn spawn_alone<T>(spawn: impl FnOnce() -> T) -> T {
-    let started = {
-        let _no_other = lock(&SPAWNING);
-        spawn()
-    };
-    #[cfg(any(test, all(target_os = "macos", debug_assertions)))]
-    note_spawn(None);
-    started
-}
-
-// The last starts of a test run, for what is said of a pipe that did not end: when each `spawn_alone` returned, and the
-// process numbers of the programs where they are known.
-#[cfg(any(test, all(target_os = "macos", debug_assertions)))]
-static SPAWNS: Mutex<std::collections::VecDeque<(Instant, Option<u32>)>> =
-    Mutex::new(std::collections::VecDeque::new());
-#[cfg(any(test, all(target_os = "macos", debug_assertions)))]
-const SPAWNS_KEPT: usize = 32;
-
-#[cfg(any(test, all(target_os = "macos", debug_assertions)))]
-pub(crate) fn note_spawn(pid: Option<u32>) {
-    let mut spawns = lock(&SPAWNS);
-    if spawns.len() == SPAWNS_KEPT {
-        spawns.pop_front();
-    }
-    spawns.push_back((Instant::now(), pid));
-}
-
-// Each as the time after `since`, with the process number where it is known.
-#[cfg(any(test, all(target_os = "macos", debug_assertions)))]
-pub(crate) fn spawns_since(since: Instant) -> Vec<String> {
-    let spawns = lock(&SPAWNS);
-    let after = spawns.iter().filter(|(at, _)| *at >= since);
-    after
-        .map(|(at, pid)| match pid {
-            Some(pid) => format!("{:?} program {pid}", at.duration_since(since)),
-            None => format!("{:?} a spawn returned", at.duration_since(since)),
-        })
-        .collect()
-}
-
-#[cfg(all(target_os = "macos", debug_assertions))]
-pub(crate) fn spawning() -> bool {
-    matches!(SPAWNING.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+    let _no_other = lock(&SPAWNING);
+    spawn()
 }
 
 /// Whether a bind of 127.0.0.1 at the port fails because something holds it. It makes no connection. The calling thread
@@ -1444,8 +1402,20 @@ mod tests {
         assert_eq!(unsafe { libc::tcsetpgrp(0, other.id() as i32) }, 0);
     }
 
-    /// A pseudo terminal: the side that the test reads, and the side that is a terminal for a program.
-    fn pty() -> (std::fs::File, std::fs::File) {
+    // macOS waits about 600 ms at the close of a terminal with output that nobody read, and a program started meanwhile
+    // keeps its pipes open as long: so what is unread is dropped before the terminal closes, also in a test that fails.
+    struct Quiet(std::fs::File);
+
+    impl Drop for Quiet {
+        fn drop(&mut self) {
+            // SAFETY: tcflush only drops what a terminal has queued; for one that is gone it answers -1.
+            unsafe { libc::tcflush(std::os::fd::AsRawFd::as_raw_fd(&self.0), libc::TCIOFLUSH) };
+        }
+    }
+
+    /// A pseudo terminal: the side that the test reads, and the side that is a terminal for a program. The third is bound
+    /// with them, so that it goes first.
+    fn pty() -> (std::fs::File, std::fs::File, Quiet) {
         use std::os::fd::FromRawFd;
         let (mut master, mut slave) = (0, 0);
         // SAFETY: openpty writes two new file descriptors, which the two files then own.
@@ -1453,8 +1423,24 @@ mod tests {
             // Null for the name, the settings and the size. macOS declares the last two as `*mut`, which these fit too.
             let (name, termios, size) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
             assert_eq!(libc::openpty(&raw mut master, &raw mut slave, name, termios, size), 0);
-            (std::fs::File::from_raw_fd(master), std::fs::File::from_raw_fd(slave))
+            let slave = std::fs::File::from_raw_fd(slave);
+            let quiet = Quiet(slave.try_clone().unwrap());
+            (std::fs::File::from_raw_fd(master), slave, quiet)
         }
+    }
+
+    #[test]
+    fn a_terminal_of_a_test_closes_with_nothing_unread() {
+        let (master, mut slave, quiet) = pty();
+        std::io::Write::write_all(&mut slave, b"never read\n").unwrap();
+        drop(quiet);
+        let mut asked = libc::pollfd {
+            fd: std::os::fd::AsRawFd::as_raw_fd(&master),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: poll reads and writes the one entry, and with a time of 0 it returns at once.
+        assert_eq!(unsafe { libc::poll(&raw mut asked, 1, 0) }, 0, "output is left");
     }
 
     fn settings(terminal: &std::fs::File) -> libc::termios {
@@ -1631,7 +1617,7 @@ mod tests {
     // A program that ksproxy starts has no terminal: it cannot ask on it, nor type into the shell of the owner.
     #[test]
     fn a_listed_program_cannot_reach_the_terminal() {
-        let (_master, slave) = pty();
+        let (_master, slave, _quiet) = pty();
         let (mut child, reached) = helper_on(&new_env("tty"), "tty", Some(&slave));
         child.wait().unwrap();
         assert_eq!(reached, 0, "the program wrote to /dev/tty");
@@ -1700,7 +1686,7 @@ mod tests {
     #[test]
     fn the_raw_mode_that_ksproxy_set_is_taken_back_however_it_ends() {
         for how in ["exit-raw", "return-raw", "panic-raw", "wait-raw"] {
-            let (_master, slave) = pty();
+            let (_master, slave, _quiet) = pty();
             let (mut child, pid) = helper_on(&new_env(how), how, Some(&slave));
             if how == "wait-raw" {
                 assert!(is_raw(&slave));
@@ -1714,7 +1700,7 @@ mod tests {
 
     #[test]
     fn a_raw_mode_of_another_program_is_left_as_it_is() {
-        let (_master, slave) = pty();
+        let (_master, slave, _quiet) = pty();
         let mut raw = settings(&slave);
         raw.c_lflag &= !(libc::ICANON | libc::ECHO);
         // SAFETY: tcsetattr reads the struct that was just filled.
@@ -1728,7 +1714,7 @@ mod tests {
 
     #[test]
     fn a_process_in_the_background_of_its_terminal_still_ends() {
-        let (_master, slave) = pty();
+        let (_master, slave, _quiet) = pty();
         let (mut child, pid) = helper_on(&new_env("background"), "background", Some(&slave));
         let status = (0..500).find_map(|_| {
             std::thread::sleep(Duration::from_millis(10));
@@ -1742,7 +1728,7 @@ mod tests {
 
     #[test]
     fn a_raw_mode_is_that_of_node_and_ends_with_its_guard() {
-        let (_master, slave) = pty();
+        let (_master, slave, _quiet) = pty();
         let before = settings(&slave);
         let raw = RawMode::enter(std::os::fd::AsRawFd::as_raw_fd(&slave)).unwrap();
         let now = settings(&slave);
@@ -1758,22 +1744,5 @@ mod tests {
         assert_eq!(settings(&slave).c_lflag & !libc::PENDIN, before.c_lflag & !libc::PENDIN);
         assert_eq!(settings(&slave).c_iflag, before.c_iflag);
         assert!(RawMode::enter(-1).is_err());
-    }
-
-    #[test]
-    fn the_starts_since_a_moment_are_said_with_their_numbers_where_known() {
-        let since = Instant::now();
-        for pid in 0..40 {
-            note_spawn((pid % 2 == 0).then_some(900_000 + pid));
-        }
-        let said = spawns_since(since);
-        // The last ones are kept; other tests of this process start programs too.
-        assert!(
-            said.len() <= SPAWNS_KEPT && said.iter().any(|one| one.ends_with("program 900038")),
-            "{said:?}"
-        );
-        assert!(!said.iter().any(|one| one.ends_with("program 900000")), "{said:?}");
-        assert!(said.iter().any(|one| one.ends_with("a spawn returned")), "{said:?}");
-        assert!(spawns_since(Instant::now() + Duration::from_secs(60)).is_empty());
     }
 }
