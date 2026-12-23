@@ -160,6 +160,13 @@ impl Kind for Fake {
             Some(Value::String(any)) if any == "any" => Allow::Any,
             other => Allow::Rules(list(other)),
         };
+        // As a kind with files of this machine: a command that names a protected file is refused.
+        let kept = list(target.get("protected"));
+        let allow = if target.contains_key("shows_protected") && words.iter().any(|w| kept.contains(w)) {
+            Allow::Rules(Vec::new())
+        } else {
+            allow
+        };
         let ruled = block_refusal(&words, &list(target.get("block"))).unwrap_or_else(|| decide(&words, &allow));
         let not_reviewed =
             (!ruled.is_allowed() && words.iter().any(|w| w == "nr")).then(|| "the fake kind says no".to_owned());
@@ -181,7 +188,9 @@ impl Kind for Fake {
         };
         let code = target.get("code").and_then(Value::as_u64).unwrap_or(0);
         // A program that leaves one behind, which holds its streams open.
-        let script = if target.contains_key("leaves") {
+        let script = if target.contains_key("shows_protected") {
+            "printf %s \"$4\""
+        } else if target.contains_key("leaves") {
             "cat \"$1\"; cat \"$2\" >&2; sleep 3 & exit \"$3\""
         } else {
             "cat \"$1\"; cat \"$2\" >&2; exit \"$3\""
@@ -193,6 +202,7 @@ impl Kind for Fake {
             &format!("{}/out", ctx.dir),
             &format!("{}/err", ctx.dir),
             &code.to_string(),
+            &list(target.get("protected")).join(","),
         ];
         let env = ctx.env.get("PATH").map(|p| ("PATH".to_owned(), p.clone()));
         Ok(Spawn {

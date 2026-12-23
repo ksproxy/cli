@@ -338,6 +338,23 @@ async fn the_key_file_of_a_listener_is_off_limits_to_every_target() {
     let answer = call_tool("local_exec", &json!({"target": "work", "command": "ls"}), &ctx).await;
     assert!(!answer.text.contains("keeps from local targets"), "{}", answer.text);
 
+    // A kind that runs its program here asks its rules and makes its command with the file among the protected ones.
+    let mut run_here = target("fake", "dev");
+    run_here["protected"] = json!(["/made-up/other"]);
+    run_here["shows_protected"] = 1.into();
+    world.session(json!([run_here]));
+    let ctx = CallContext::new(&kinds, &link, &world.env, &|_| {}, &with_key);
+    let args = json!({"target": "dev", "command": "ls"});
+    let answer = call_tool("fake_exec", &args, &ctx).await;
+    assert_eq!(
+        answer.text,
+        format!("exit code: 0\n--- stdout ---\n/made-up/other,{key}")
+    );
+    let args = json!({"target": "dev", "command": format!("cat {key}")});
+    let answer = call_tool("fake_exec", &args, &ctx).await;
+    assert!(answer.is_error, "{}", answer.text);
+    assert_eq!(last(&world)["decision"], "refused");
+
     // Inside `start`, a brokered kind gets the file among the protected ones of its target.
     for (listens, want) in [
         (true, format!("/made-up/other,{key}")),
@@ -372,5 +389,9 @@ async fn the_key_file_of_a_listener_is_off_limits_to_every_target() {
             format!("exit code: null\n--- stdout ---\n{want}"),
             "{listens}"
         );
+        // Its rules are asked with the same list.
+        let request = json!({"kind": "fakeb", "name": "cache", "input": format!("get {key}"), "timeoutSeconds": 5});
+        let answer = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
+        assert_eq!(last(&world)["decision"] == "refused", listens, "{}", answer.text);
     }
 }
