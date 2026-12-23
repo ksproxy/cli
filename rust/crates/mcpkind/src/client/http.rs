@@ -576,7 +576,7 @@ impl Session {
         let params = json!({ "requestId": id, "reason": CANCEL_REASON });
         let cancel = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": params });
         let session = self.clone();
-        tokio::spawn(async move { session.note(&cancel, Some(NOTE_LIMIT)).await })
+        spawn_within(async move { session.note(&cancel, Some(NOTE_LIMIT)).await })
     }
 
     /// A request from the server inside a stream gets its answer, at most `MAX_ANSWERS` on their way at once.
@@ -586,7 +586,7 @@ impl Session {
             return;
         }
         let place = AnswerPlace(self.clone());
-        tokio::spawn(async move {
+        spawn_within(async move {
             place.0.note(&answer, Some(NOTE_LIMIT)).await;
         });
     }
@@ -776,7 +776,7 @@ impl Session {
                 let (done, renewing) = watch::channel(false);
                 state.renewing = Some(renewing);
                 let session = self.clone();
-                tokio::spawn(async move {
+                spawn_within(async move {
                     let options = RequestOptions {
                         deadline: Some(Instant::now() + session.settings.limit),
                         ..RequestOptions::default()
