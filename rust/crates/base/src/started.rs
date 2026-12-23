@@ -651,6 +651,30 @@ extern "C" fn heard(signal: libc::c_int) {
     unsafe { libc::write(PIPE.load(Ordering::Relaxed), (&raw const byte).cast(), 1) };
 }
 
+// Every signal that was handed over ignored gets its default back, as Node sets it at its own start: after `nohup`, or
+// from a shell without job control, the stop signals are heard all the same, and what ksproxy starts does not inherit
+// them ignored. A handler stays, and SIGPIPE stays ignored (a write to a reader that is gone fails instead). SIGXFSZ gets
+// a handler that does nothing, so that a write over the size limit of files fails as well, while a program that is
+// started has the default again.
+pub(crate) fn take_signals_back() {
+    extern "C" fn nothing(_: libc::c_int) {}
+    for number in (1..32).filter(|&number| number != libc::SIGPIPE && number != libc::SIGXFSZ) {
+        // SAFETY: with no new action, sigaction only writes the current one into a struct of zeros. SIGKILL and SIGSTOP
+        // answer as they are: not ignored.
+        let ignored = unsafe {
+            let mut current: libc::sigaction = std::mem::zeroed();
+            libc::sigaction(number, std::ptr::null(), &raw mut current) == 0 && current.sa_sigaction == libc::SIG_IGN
+        };
+        if ignored {
+            set_handler(number, libc::SIG_DFL);
+        }
+    }
+    set_handler(
+        libc::SIGXFSZ,
+        nothing as extern "C" fn(libc::c_int) as libc::sighandler_t,
+    );
+}
+
 // A stop signal that no part claims ends the programs and the raw mode of the
 // terminal, and is then sent again, so that the process ends by it. A signal that has a handler or is ignored already
 // is left as it is.
@@ -690,7 +714,8 @@ fn watch_signals() {
 }
 
 fn set_handler(signal: i32, handler: libc::sighandler_t) {
-    // SAFETY: a struct of zeros is an empty sigaction; its handler is SIG_DFL or `heard`, which only writes a byte.
+    // SAFETY: a struct of zeros is an empty sigaction; its handler is SIG_DFL or one of this module, which does nothing
+    // or only writes a byte.
     unsafe {
         let mut action: libc::sigaction = std::mem::zeroed();
         action.sa_sigaction = handler;
@@ -1198,6 +1223,8 @@ mod tests {
         let Ok(how) = std::env::var("KSP_STARTED_HELPER") else {
             return;
         };
+        // As `main` does before anything else.
+        crate::exec::at_start();
         let env: Env = std::env::vars_os()
             .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
             .collect();
@@ -1369,6 +1396,25 @@ mod tests {
         settings(terminal).c_lflag & libc::ICANON == 0
     }
 
+    const HELPER: [&str; 4] = [
+        "started::tests::helper_with_a_list",
+        "--exact",
+        "--nocapture",
+        "--test-threads=1",
+    ];
+
+    // The pid of the program that the helper says it started. Its output is read to the end on a thread of its own.
+    fn told_pid(child: &mut Child) -> i32 {
+        let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+        let pid = lines
+            .by_ref()
+            .map(Result::unwrap)
+            .find_map(|line| line.strip_prefix("pid ").map(|p| p.parse().unwrap()))
+            .unwrap();
+        std::thread::spawn(move || lines.for_each(drop));
+        pid
+    }
+
     fn helper(env: &Env, how: &str) -> (Child, i32) {
         helper_on(env, how, None)
     }
@@ -1377,25 +1423,13 @@ mod tests {
         let stdin = terminal.map_or_else(Stdio::null, |t| t.try_clone().unwrap().into());
         let mut child = Command::new(std::env::current_exe().unwrap())
             .stdin(stdin)
-            .args([
-                "started::tests::helper_with_a_list",
-                "--exact",
-                "--nocapture",
-                "--test-threads=1",
-            ])
+            .args(HELPER)
             .envs(env)
             .env("KSP_STARTED_HELPER", how)
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
-        let pid = lines
-            .by_ref()
-            .map(Result::unwrap)
-            .find_map(|line| line.strip_prefix("pid ").map(|p| p.parse().unwrap()))
-            .unwrap();
-        // The rest is read too: the helper would fail at a write into a closed pipe.
-        std::thread::spawn(move || lines.count());
+        let pid = told_pid(&mut child);
         (child, pid)
     }
 
@@ -1423,6 +1457,36 @@ mod tests {
             assert_eq!(child.wait().unwrap().signal(), Some(signal));
             assert!(gone_soon(pid), "{signal}");
             assert!(files(&env).is_empty());
+        }
+    }
+
+    // `nohup`, and a shell without job control for what it starts in the background, hand a signal over ignored. Node
+    // takes it all the same, and so does what it starts.
+    #[test]
+    fn a_signal_that_was_ignored_at_the_start_still_ends_the_process() {
+        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            let env = new_env(&format!("ignored-{signal}"));
+            let test = std::env::current_exe().unwrap();
+            let mut shell = crate::exec::command("/bin/sh", &env);
+            let script = r#"trap '' INT TERM HUP QUIT; exec "$0" "$@""#;
+            shell.args(["-c", script]).arg(test).args(HELPER);
+            shell.env("KSP_STARTED_HELPER", "wait").stdout(Stdio::piped());
+            let mut child = shell.spawn().unwrap();
+            let pid = told_pid(&mut child);
+            // What it starts has the signal as a program gets it, not ignored.
+            let ignored = std::fs::read_to_string(format!("/proc/{pid}/status"));
+            session::signal(child.id() as i32, signal).unwrap();
+            let ended = (0..1000).any(|_| {
+                std::thread::sleep(Duration::from_millis(10));
+                child.try_wait().unwrap().is_some()
+            });
+            child.kill().ok();
+            let status = child.wait().unwrap();
+            assert!(ended && status.signal() == Some(signal), "{signal}: {status:?}");
+            assert!(gone_soon(pid), "{signal}");
+            if let Ok(status) = ignored {
+                assert!(status.contains("SigIgn:\t0000000000000000"), "{status}");
+            }
         }
     }
 
