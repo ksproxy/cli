@@ -326,3 +326,7 @@ Where the Node program ends on an error that nothing caught, it prints the messa
 ## A resize, with standard output and standard error on two terminals
 
 `ksproxy start` rewrites a STARTED row in place only while the window was not resized since. Node learns of a resize for each stream. Rust has the one signal of the window, which makes the rows of both terminals final. Example: stdout and stderr on two windows, the one of stderr is resized; Node still rewrites a row of stdout, Rust prints the result as a new row with the same call id.
+
+## A port of the owner with no free file descriptor
+
+A new connection to a port of the owner, when the process has no file descriptor left, waits and is served once one is free. Node closes it at once. Example: `ulimit -n 64` and every descriptor taken; a client connects to `127.0.0.1:15433`.

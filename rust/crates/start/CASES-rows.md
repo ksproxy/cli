@@ -262,7 +262,7 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 | a reconnect whose first write of the session record throws cuts a running call before it closes the old entry | rows_reconnect `a_reconnect_whose_write_fails_cuts_a_running_call_before_it_closes_the_old_entry` |
 | a call that ends within the wait is answered as usual, and a call to another target runs meanwhile | rows_reconnect `a_call_that_ends_within_the_wait_is_answered_and_another_target_is_called_meanwhile` |
 | the health check drops the result of a probe of the old entry that was running when the reconnect began | rows_reconnect `the_health_check_drops_the_result_of_a_probe_of_the_old_entry` |
-| a stop during a reconnect waits for it and leaves nothing open: a stop during its open | with start: rows_reconnect `a_stop_during_the_open_of_a_reconnect_ends_it_and_leaves_nothing_open` (ignored until the run says that it is stopping) |
+| a stop during a reconnect waits for it and leaves nothing open: a stop during its open | rows_reconnect `a_stop_during_the_open_of_a_reconnect_ends_it_and_leaves_nothing_open` |
 | at the begin of start, an open that fails at a stop is SKIPPED stopped, as before | rows_reconnect `at_the_begin_an_open_that_a_stop_ends_is_skipped_stopped` |
 | a stop during the close of the old entry of a reconnect waits for that close, and a request after it finds nothing listening | rows_reconnect `a_stop_during_the_close_of_the_old_entry_waits_for_it_and_nothing_listens_any_more` |
 | a stop during the wait for a running call ends the wait at once and leaves nothing open | rows_reconnect `a_stop_during_the_wait_for_a_running_call_ends_the_wait_at_once` |
@@ -406,7 +406,7 @@ Measured with `-C instrument-coverage` over the six modules: 1771 lines, 53 with
 | `Rows::new` (live) | `ProcessSignals` is of the other half; tested with a receiver through `with_signals`. With start |
 | `OwnerPorts::new` and `Ways` for `Routes` (owner_ports) | a `Routes` needs `SshHosts`, of the other half. With start |
 | `reconnect_cli::Hooks::own`, the opener | it opens a real browser, and uses `without_variables` of the other half. Root: `ksproxy/tests/reconnect.rs` |
-| the waits after a failed `accept` (owner_ports) | no test can make `accept` fail |
+| the waits after a failed `accept` (owner_ports) | covered: `a_port_with_no_descriptor_for_a_connection_takes_it_once_there_is_one`, in a process of its own |
 | a said line without fields (table), an input that is no list after `input_typed` (rule_tester), a checked address that is no URL and `Message::End` in the closure of `ask_control` (reconnect_cli) | no input reaches them |
 
 ## `startMany` (`src/many_tests.rs`, with a stand-in for the start of one project)
@@ -434,7 +434,7 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 | a session that cannot open stops the others: exit 1 | rows_many `a_session_that_cannot_open_stops_the_others_with_1` |
 | --portforward of one project: the ports come by the flag, and a cluster that is not picked opens for them only | rows_many `the_ports_of_one_project_come_by_the_flag_and_open_a_cluster_that_is_not_picked` |
 | a session that stops on its own stops the others | `a_session_that_ends_on_its_own_or_cannot_start_stops_the_others` |
-| --tls-cert and --tls-key may come from a process substitution, <(...); a named pipe, a device or a file over 4 MiB is refused at once | with start |
+| --tls-cert and --tls-key may come from a process substitution, <(...); a named pipe, a device or a file over 4 MiB is refused at once | commands: the flags of the listener, read by ksp_wire::listener_lines::read_tls |
 | each pre-check in order: the first failure is printed, exit 1, and nothing opens | `each_pre_check_in_order_stops_before_anything_opens`; rows_many `each_pre_check_stops_before_anything_opens`, `a_project_with_nothing_picked_stops_the_list` |
 | several projects without --all: the picker of each project reads its keys from the terminal | rows_many `several_projects_without_all_each_read_the_keys_of_their_picker_from_the_terminal` |
 | the picker once per project: each session opens what was picked for it, as kind flags | rows_many `the_picker_runs_once_for_each_project_and_each_opens_what_was_picked_for_it` |
@@ -488,8 +488,8 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 
 | Case | Test |
 | --- | --- |
-| the ports of every project are rows of the one table, which stays as it is when a port goes down and comes back; a project with only ports is not left out | with start |
-| --all-projects: a project whose open things are only ports, and that ends on its own, stops the others, as one with a target does | with start |
+| the ports of every project are rows of the one table, which stays as it is when a port goes down and comes back; a project with only ports is not left out | rows_ports `the_ports_of_every_project_are_rows_of_one_table_which_stays_as_it_is` |
+| --all-projects: a project whose open things are only ports, and that ends on its own, stops the others, as one with a target does | rows_ports `a_project_with_only_ports_that_ends_on_its_own_stops_the_others` |
 
 ### test/projects-sessions.test.js
 
