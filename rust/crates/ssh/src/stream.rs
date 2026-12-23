@@ -630,6 +630,58 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_sent_to_the_number_of_an_ssh_that_is_gone() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let stream = sh("exit 3");
+            assert_eq!(
+                stream.handle().exited().await.as_deref(),
+                Some("ssh exited with code 3")
+            );
+            let shared = &stream.shared;
+            assert_eq!(shared.kill_group(&mut shared.state()), None);
+            assert!(!shared.state().killed && shared.state().repeating == 0);
+            drop(stream);
+        });
+        assert_eq!(calls().len(), 0);
+    }
+
+    /// Whether the process ended: it is gone, or nobody waited for it yet.
+    fn has_ended(pid: i32) -> bool {
+        let env = ksp_base::session::ps_env(&Env::from_process());
+        let args = ["-o", "stat=", "-p", &pid.to_string()];
+        let stat = exec::run_sync("ps", &args, &env, Duration::from_secs(5)).unwrap().1;
+        stat.is_empty() || stat.trim_ascii_start().starts_with(b"Z")
+    }
+
+    // Without a list of the started programs, which else would end the ssh, and as on Linux, without repeats.
+    #[test]
+    fn a_runtime_that_ends_ends_the_ssh_of_an_open_stream() {
+        for ran in [false, true] {
+            let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+            let stream = runtime.block_on(async {
+                let mut env = Env::from_process();
+                env.insert("KSPROXY_SSH".into(), "/bin/sh".into());
+                let stream = TunnelStream::start(&["-c".into(), "exec sleep 60".into()], &env, None, None);
+                if ran {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                stream
+            });
+            let ssh = pid(&stream);
+            assert!(!has_ended(ssh));
+            drop(runtime);
+            let limit = Instant::now() + Duration::from_secs(10);
+            while !has_ended(ssh) {
+                assert!(Instant::now() < limit, "the ssh lives on: {ran}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            drop(stream);
+        }
+    }
+
+    #[test]
     fn without_a_runtime_the_repeats_are_done_here() {
         let _turn = turn();
         let done = Arc::new(AtomicBool::new(false));

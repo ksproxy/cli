@@ -185,6 +185,8 @@ async fn an_ssh_that_fails_without_a_word_by_a_signal_or_that_cannot_start_says_
     let mut fake = streams(Some(&service), &[]);
     let stream = open(&fake);
     let pid = pid_of(&fake).soon().await;
+    // The relay runs by then: a signal in the middle of its exec is another case.
+    until("the connection", || service.open() == 1).await;
     session::signal(pid, libc::SIGTERM).unwrap();
     let ended = "ssh ended with signal SIGTERM";
     assert_eq!(stream.handle().exited().soon().await.as_deref(), Some(ended));
