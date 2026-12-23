@@ -202,10 +202,99 @@ fn bytes_that_are_no_utf_8_become_the_replacement_character() {
     assert_eq!(read("", b"a\xffb\xc3"), body("a\u{fffd}b\u{fffd}"));
 }
 
+/// A case of a body that only stops too early: it keeps its text, also where it counts as failed.
+fn stops(name: &str) -> bool {
+    name.contains(" cut") || name.contains("check sum gone") || name.contains("next frame")
+}
+
+/// br and zstd bodies with what Node gives for them: tests/data/make-http-decode-cases.mjs.
 #[test]
-fn br_and_zstd_wait_for_their_packages_and_count_as_broken() {
-    for codings in ["br", "zstd", "gzip, br"] {
-        assert_eq!(read(codings, b"x"), broken(""), "{codings}");
+fn br_and_zstd_replies_are_read_as_node_reads_them() {
+    let file = std::env::var("KSP_HTTP_DECODE_CASES")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/http-decode-cases.json").to_owned());
+    let cases = crate::js::parse(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let text = "hello hello hello ".repeat(70_000);
+    let mut odd = Vec::new();
+    for case in cases.as_array().unwrap() {
+        let name = case[0].as_str().unwrap();
+        let codings: Vec<&str> = case[1]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_str().unwrap())
+            .collect();
+        let data = crate::js::base64_decode(case[2].as_str().unwrap());
+        // No length: the damaged body decodes to another text in Node, and only failure is compared.
+        let (length, failed) = (case[3].as_u64().map(|n| n as usize), case[4] == true);
+        for piece in [data.len().max(1), 7] {
+            let got = read_in(&codings.join(","), &data, 1 << 20, piece);
+            if !failed && length.is_some() && !text.starts_with(&got.text) {
+                odd.push(format!("{name}: other text"));
+            }
+            // Where the reply does not decode, how much came before that depends on the pieces.
+            // The library of zstd checks less of a damaged block than libzstd does (DIFFERENCES.md): some random bodies
+            // with a flipped bit are read where Node says that they are damaged.
+            // Random bodies only: what Node 22, which records, does not say of zstd (that a frame is not over, also after
+            // a flipped bit or junk that can begin a frame).
+            // And the library of zstd reads some damaged bodies that libzstd does not (DIFFERENCES.md).
+            let damaged_read = name.ends_with(": 1") && failed && !got.failed;
+            if codings == ["zstd"] && name.contains(": ") && (damaged_read || (got.failed && !failed)) {
+                continue;
+            }
+            if got.failed != failed
+                || ((!failed || stops(name)) && length.is_some_and(|length| got.text.len() != length))
+                || got.truncated
+            {
+                odd.push(format!(
+                    "{name}, in pieces of {piece}: {} bytes, failed {}",
+                    got.text.len(),
+                    got.failed
+                ));
+            }
+        }
+    }
+    assert!(odd.is_empty(), "{} differ: {:#?}", odd.len(), &odd[..odd.len().min(8)]);
+}
+
+/// A frame of zstd of `blocks` blocks of 128 KiB of the letter a: a few bytes each.
+fn zstd_bomb(blocks: usize) -> Vec<u8> {
+    let mut data = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x38];
+    for at in 0..blocks {
+        let header: u32 = u32::from(at + 1 == blocks) | (1 << 1) | ((128 * 1024) << 3);
+        data.extend_from_slice(&header.to_le_bytes()[..3]);
+        data.push(b'a');
+    }
+    data
+}
+
+#[test]
+fn a_small_br_or_zstd_reply_that_unpacks_to_very_much_ends_at_the_limit() {
+    // 1 GiB of zstd in 32 KiB, and 64 MiB of br that Node's encoder made a few dozen bytes of.
+    let zstd = zstd_bomb(8192);
+    for piece in [zstd.len(), 1000] {
+        let got = read_in("zstd", &zstd, 1000, piece);
+        assert_eq!(
+            (got.text.len(), got.truncated, got.failed),
+            (1000, true, false),
+            "{piece}"
+        );
+    }
+    let br = crate::js::base64_decode(BR_OF_64_MB);
+    let got = read_in("br", &br, 1000, br.len());
+    assert_eq!((got.text.len(), got.truncated, got.failed), (1000, true, false));
+    // Two layers of it: the work of one reply has a limit of its own.
+    let got = read_in("zstd,br", &br, 1000, br.len());
+    assert!(got.failed || got.truncated);
+}
+
+#[test]
+fn a_zstd_frame_with_a_block_or_window_that_is_too_large_is_broken() {
+    let head = [0x28, 0xb5, 0x2f, 0xfd, 0x00];
+    // A block of more than 128 KiB, and a window of 2 GiB.
+    let big_block = [&head[..], &[0x38, 0xfb, 0xff, 0xff, b'a']].concat();
+    let big_window = [&head[..], &[0xa8, 0x19, 0, 0, b'a', b'b', b'c']].concat();
+    for data in [big_block, big_window] {
+        assert_eq!(read("zstd", &data), broken(""));
     }
 }
 
@@ -371,4 +460,34 @@ fn a_wrong_check_sum_is_seen_before_the_length_has_come() {
 fn a_reply_that_stops_before_a_stream_gave_anything_is_no_error() {
     assert_eq!(read("deflate", &zlib(b"one")[..2]), body(""));
     assert_eq!(read("gzip", &gz(b"one")[..10]), body(""));
+}
+
+const BR_OF_64_MB: &str = "y///P/glwuKxQCD3/o///3/wSwDEYRGA7v0f////4JcAiMMCAN37P/7//8EvARCHBQC693/8//+DXwIgDgsAdO//+P//B78EQBwWAOje//H//w9+CYA4LADQvf/L//8//BIAcVgAoHv/Bw==";
+
+// Review 41d: a frame holds its text back up to its window; past the limit it is not waited for.
+#[test]
+fn a_zstd_reply_that_stays_open_ends_once_it_is_past_the_limit() {
+    // A window of 128 MB, blocks of one repeated byte, and no last block.
+    let mut data = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x88];
+    for _ in 0..1000 {
+        data.extend_from_slice(&((1u32 << 1) | ((128 * 1024) << 3)).to_le_bytes()[..3]);
+        data.push(b'a');
+    }
+    let mut reader = BodyReader::new(&["zstd"], 1000);
+    assert!(!reader.push(&data[..6 + 4 * 3], &never), "past the limit");
+    let got = reader.finish();
+    assert_eq!((got.text.len(), got.truncated, got.failed), (1000, true, false));
+    // Compressed blocks, as an encoder makes them: 262144 bytes are held, of which 200000 pass the limit.
+    let cases = crate::js::parse(include_str!("../../../tests/data/http-decode-cases.json")).unwrap();
+    let case = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case[0] == "zstd, cut")
+        .unwrap();
+    let data = crate::js::base64_decode(case[2].as_str().unwrap());
+    for (limit, over) in [(200_000, true), (262_143, true), (262_144, false)] {
+        let mut reader = BodyReader::new(&["zstd"], limit);
+        assert_eq!(!reader.push(&data, &never), over, "{limit}");
+    }
 }

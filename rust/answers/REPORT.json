@@ -244,8 +244,7 @@
   "audit.js appendAudit": {
    "kept": 0,
    "dropped": 130,
-   "notRecorded": [],
-   "droppedElsewhere": 1
+   "notRecorded": []
   },
   "audit.js clipEntry": {
    "kept": 1,
@@ -313,7 +312,7 @@
   },
   "block.js blockRefusal": {
    "kept": 92,
-   "dropped": 0,
+   "dropped": 1,
    "notRecorded": [
     "args"
    ]
@@ -687,7 +686,7 @@
   },
   "inventory.js referencesOf": {
    "kept": 1,
-   "dropped": 3,
+   "dropped": 4,
    "notRecorded": []
   },
   "inventory.js routeKeyFiles": {
@@ -711,7 +710,7 @@
    "notRecorded": []
   },
   "inventory.js validateInventory": {
-   "kept": 4895,
+   "kept": 4896,
    "dropped": 127,
    "notRecorded": [
     "args"
@@ -1375,6 +1374,11 @@
    "dropped": 0,
    "notRecorded": []
   },
+  "kinds/engines/sql.js calledFunctions": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
   "kinds/engines/sql.js headWords": {
    "kept": 19,
    "dropped": 0,
@@ -1386,7 +1390,7 @@
    "notRecorded": []
   },
   "kinds/engines/sql.js judgeFindings": {
-   "kept": 80,
+   "kept": 83,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1437,10 +1441,10 @@
    "notRecorded": []
   },
   "kinds/engines/sql.js readStatement": {
-   "kept": 12247,
+   "kept": 12262,
    "dropped": 0,
    "notRecorded": [],
-   "overLimit": 24580
+   "overLimit": 24615
   },
   "kinds/engines/sql.js ruleStatement": {
    "kept": 37,
@@ -1526,7 +1530,7 @@
    "notRecorded": []
   },
   "kinds/http/index.js default.agentSection": {
-   "kept": 41,
+   "kept": 43,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1536,7 +1540,7 @@
    "notRecorded": []
   },
   "kinds/http/index.js default.decide": {
-   "kept": 2727,
+   "kept": 2729,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1554,12 +1558,12 @@
    "notRecorded": []
   },
   "kinds/http/index.js default.hiddenForms": {
-   "kept": 54,
+   "kept": 58,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/http/index.js default.hiddenNow": {
-   "kept": 18,
+   "kept": 20,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1585,27 +1589,27 @@
    ]
   },
   "kinds/http/index.js default.record": {
-   "kept": 43,
+   "kept": 45,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/http/index.js default.ruleWarnings": {
-   "kept": 70,
+   "kept": 72,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/http/index.js default.secrets": {
-   "kept": 265,
+   "kept": 270,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/http/index.js default.tool.auditedDetail": {
-   "kept": 253,
+   "kept": 254,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/http/index.js default.tool.detailText": {
-   "kept": 205,
+   "kept": 206,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1620,7 +1624,7 @@
    "notRecorded": []
   },
   "kinds/http/index.js default.validate": {
-   "kept": 662,
+   "kept": 667,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2006,7 +2010,7 @@
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.scrubText": {
-   "kept": 606,
+   "kept": 608,
    "dropped": 0,
    "notRecorded": [],
    "tooLong": 655
@@ -2728,7 +2732,7 @@
    "notRecorded": []
   },
   "kinds/mongodb/document.js judgeCommand": {
-   "kept": 40,
+   "kept": 46,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2738,7 +2742,7 @@
    "notRecorded": []
   },
   "kinds/mongodb/document.js readCommand": {
-   "kept": 70,
+   "kept": 76,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -2770,7 +2774,7 @@
    "notRecorded": []
   },
   "kinds/mongodb/index.js default.decide": {
-   "kept": 4782,
+   "kept": 5014,
    "dropped": 0,
    "notRecorded": [],
    "overLimit": 1104
@@ -2872,7 +2876,7 @@
    "notRecorded": []
   },
   "kinds/mysql/index.js default.decide": {
-   "kept": 9813,
+   "kept": 9873,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2962,7 +2966,7 @@
    "notRecorded": []
   },
   "kinds/mysql/index.js mysqlFindings": {
-   "kept": 3019,
+   "kept": 3023,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2992,7 +2996,7 @@
    "notRecorded": []
   },
   "kinds/postgres/index.js default.decide": {
-   "kept": 9320,
+   "kept": 9575,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3086,7 +3090,7 @@
    "notRecorded": []
   },
   "kinds/postgres/index.js postgresFindings": {
-   "kept": 53,
+   "kept": 63,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3269,7 +3273,7 @@
    "notRecorded": []
   },
   "kinds/redis/index.js default.secrets": {
-   "kept": 115,
+   "kept": 117,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3289,7 +3293,7 @@
    "notRecorded": []
   },
   "kinds/redis/index.js default.validate": {
-   "kept": 177,
+   "kept": 179,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4028,7 +4032,7 @@
    "notRecorded": []
   },
   "paths.js callSocketPath": {
-   "kept": 12,
+   "kept": 13,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4744,8 +4748,7 @@
   "session.js readSession": {
    "kept": 2,
    "dropped": 2,
-   "notRecorded": [],
-   "droppedElsewhere": 1
+   "notRecorded": []
   },
   "session.js writeSession": {
    "kept": 166,
@@ -5197,8 +5200,7 @@
    "dropped": 3,
    "notRecorded": [
     "args"
-   ],
-   "droppedElsewhere": 1
+   ]
   },
   "token.js expiryWarning": {
    "kept": 1,
@@ -5412,7 +5414,7 @@
    ]
   },
   "vault.js itemFile": {
-   "kept": 63,
+   "kept": 52,
    "dropped": 0,
    "notRecorded": [
     "args"

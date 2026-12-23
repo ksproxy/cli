@@ -162,6 +162,9 @@ test('postgres: a rule that writes the word out passes the fixed list that tests
   allowed('begin', 'begin');
   allowed('select pg_catalog.pg_sleep(*)', 'select pg_catalog.pg_sleep(1)');
   allowed('select cron.schedule(*)', "select cron.schedule('x')");
+  allowed('select (a).pg_read_file', 'select (a).pg_read_file');
+  allowed('select x.pg_sleep ...', 'select x.pg_sleep from t as x');
+  assert.equal(steady(() => postgres.decide(pgTarget(['select ...', 'regex(select .*)']), 'select (a).pg_read_file')).short, 'server function');
   // cron. is listed only with its schema: a rule that names the function and not the schema does not pass it.
   assert.equal(steady(() => postgres.decide(pgTarget(['regex(select \\S+ \\. anything \\( 1 \\))']), 'select cron.anything(1)')).short, 'server function');
   assert.equal(postgresRefusal(pg('select pg_sleep(1)'), [true, true]), null);
@@ -323,7 +326,7 @@ const LATER_LINES = [
   ['insert into t\nW values (1)', ['read-only target', 'A', 'read-only target', 'not on allowlist', 'read-only target', 'A']],
 ];
 
-test('mysql: a client word on a later line of another statement is judged as before, for every word of the client', () => {
+test('mysql: a client word on a later line of another statement is judged as before, for every word of the client, but delimiter at the start of a line is refused', () => {
   for (const word of MYSQL_CLIENT_WORDS) {
     for (const [template, expected, upper] of LATER_LINES) {
       const text = template.replace('W', upper ? word.toUpperCase() : word);
@@ -331,7 +334,8 @@ test('mysql: a client word on a later line of another statement is judged as bef
         const decision = steady(() => mysql.decide({ allow: [rule], readOnly }, text));
         return decision.allowed ? 'A' : decision.short;
       }));
-      assert.deepEqual(got, expected, JSON.stringify(text));
+      const joined = word === 'delimiter' && template.includes('\nW');
+      assert.deepEqual(got, joined ? expected.map(() => 'client command line') : expected, JSON.stringify(text));
     }
   }
 });
