@@ -1379,7 +1379,8 @@ export async function start(options, startEnv = process.env, host = {}) {
     if (alive.stdout && !attempt('stdout', () => slot.replace(text))) show(entry, 'stdout', slot.id);
   };
   const onEntry = (entry) => {
-    if (entry.event === 'list') {
+    // The rows that ksproxy expose writes, beside the lists that an agent asked for.
+    if (['list', 'session_exposed', 'session_hidden'].includes(entry.event)) {
       show(entry, 'stdout');
       return;
     }

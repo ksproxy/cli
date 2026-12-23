@@ -148,5 +148,5 @@ test('checkListen: the address, the TLS files, the other listener and the token,
   revokeToken(env, T0);
   assert.match(checkListen(plan, env, () => T0, false).error, /^a new token is shown only on a terminal/);
   fs.writeFileSync(tokenPath(env), 'not json');
-  assert.equal(checkListen(plan, env, () => T0, true).error, `cannot read ${tokenPath(env)}: start with --new-token to replace it`);
+  assert.equal(checkListen(plan, env, () => T0, true).error, `cannot read ${tokenPath(env)}: run expose with --new-token to replace it`);
 });

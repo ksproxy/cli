@@ -5,6 +5,8 @@ import {
 } from './audit.js';
 import { absolutePath, checkSecretVariable, targetWarnings } from './checks.js';
 import { claudeCommand, mcpConfig } from './agent-md.js';
+import { parseExpose } from './expose.js';
+import { TEXTS as EXPOSE_TEXTS, exposeCommand, parseExposeArgs } from './expose-cli.js';
 import { doctor } from './doctor.js';
 import { checkAccess, unwritableText } from './inventory-access.js';
 import {
@@ -70,6 +72,10 @@ const VALIDATE_USAGE = `  validate [--project NAME | ${ALL_PROJECTS}]
 ${DESCRIPTION_INDENT}check the inventory, secrets and variables; connect and run nothing`;
 // The commands that take a list of projects and --all-projects, as start does.
 const START_LIKE = ['start', 'doctor', 'portforward'];
+// The expose lines of the usage.
+const EXPOSE_USAGE = `  expose (--all | ENTRY[,ENTRY...]) --listen HOST:PORT
+${START_INDENT}[--new-token] [--tls-cert FILE --tls-key FILE]
+${DESCRIPTION_INDENT}serve targets of the running starts over HTTP on the local network`;
 // The portforward line of the usage: the ports for yourself alone, without a start and without anything for an agent.
 const PORTFORWARD_USAGE = `  portforward [--project a,b | ${ALL_PROJECTS}] [--all | NAME...]
 ${DESCRIPTION_INDENT}open your own ports, without targets; stay in the foreground`;
@@ -117,6 +123,7 @@ ${START_FORMAT_USAGE}
 ${DOCTOR_USAGE}
 ${VALIDATE_USAGE}
 ${PORTFORWARD_USAGE}
+${EXPOSE_USAGE}
   status ${PROJECT_USAGE}                   show every live session and each target's state
   list ${PROJECT_USAGE} [KIND]              list every target the inventory files define, by project and kind
 ${RECONNECT_USAGE_LINE}
@@ -682,6 +689,32 @@ function unsafeInventories(env, { err }, host) {
   return true;
 }
 
+// ksproxy expose: the words are read, then what it needs is asked for, before any inventory is.
+async function expose(args, env, ctx, host) {
+  const parsed = parseExposeArgs(args);
+  if (parsed.error !== undefined) return usageError(ctx, parsed.error);
+  const { plan } = parsed;
+  if (plan.listen.length === 0) {
+    ctx.err(EXPOSE_TEXTS.needsListen);
+    return 1;
+  }
+  if (!plan.all && plan.words.length === 0) {
+    ctx.err(EXPOSE_TEXTS.needsList);
+    return 1;
+  }
+  if (plan.all && plan.words.length > 0) return usageError(ctx, EXPOSE_TEXTS.allAndList);
+  const list = plan.all ? { entries: null } : parseExpose(plan.words);
+  if (list.error !== undefined) return usageError(ctx, sanitizeForTerminal(list.error));
+  // The default is inventory.json, as for every command, unless an old project of that name is still there.
+  const hasDefault = list.entries === null ? projectNames(env).names.includes(null) : list.entries.some((entry) => entry.project === null);
+  const old = hasDefault ? oldDefaultRefusal(env) : null;
+  if (old !== null) return usageError(ctx, old);
+  const code = await exposeCommand(list.entries, plan, env, { ...host, process: ctx.proc });
+  // A program that a call did not leave in time would keep the process alive: what is still listed ends at the exit.
+  ctx.proc.exit(code);
+  return code;
+}
+
 export async function main(argv, env = process.env, host = {}) {
   const { process: proc = process } = host;
   const ctx = makeContext(proc);
@@ -695,6 +728,7 @@ export async function main(argv, env = process.env, host = {}) {
     return 0;
   }
   if (command === 'token') return token(args, withProject(env, null), ctx);
+  if (command === 'expose') return expose(args, withProject(env, null), ctx, host);
   if (command === 'secrets') {
     const secretsEnv = withProject(env, null);
     if (unsafeInventories(secretsEnv, ctx, host)) return 1;

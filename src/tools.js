@@ -708,7 +708,7 @@ function sessionLook(dir, session) {
 // session ends it when it stops. leave: undefined, or the AbortSignal that ends the two waits for ksproxy start, for its
 // reviewer and for a brokered call. view is for the answer for an unknown target.
 async function execTool(tool, args, session, dir, env, {
-  stderr, review, origin, signal, leave, view, watchSession,
+  stderr, review, origin, signal, leave, view, watchSession, protect,
 }) {
   const kindObject = kindByTool(tool);
   const {
@@ -779,7 +779,9 @@ async function execTool(tool, args, session, dir, env, {
     return answer;
   }
 
-  const first = decideMarked(kindObject, target, detail, env);
+  // A local target keeps the files of protect from its commands, beside those that its start protects.
+  const guarded = protect?.length > 0 && Array.isArray(target.protected) ? { ...target, protected: [...target.protected, ...protect] } : target;
+  const first = decideMarked(kindObject, guarded, detail, env);
   const step = await reviewStep(
     kindObject,
     name,
@@ -794,7 +796,7 @@ async function execTool(tool, args, session, dir, env, {
   // The limit comes from the session file, which start wrote from the inventory; outputKiB never gives more than 4 MiB.
   const visible = visibleLimit(target);
   const limits = { timeoutMs: timeoutSeconds * 1000, maxBytes: readLimit(visible, []), tailBytes: END_RING };
-  const spec = kindObject.command(target, decision, {
+  const spec = kindObject.command(guarded, decision, {
     dir, env, session, input: detail,
   });
   auditStart(env, entry, reviewed, stderr);
@@ -1080,10 +1082,10 @@ async function callDirect(name, args, env, options) {
 // watchSession: true for a call that ksproxy mcp runs. A program that runs in this process is then killed once the
 // session of the call runs no more, and the call is refused.
 export async function callTool(name, args, env = process.env, {
-  stderr = process.stderr, review = askReview, origin, signal, leave, view = plainView(env), watchSession = false,
+  stderr = process.stderr, review = askReview, origin, signal, leave, view = plainView(env), watchSession = false, protect,
 } = {}) {
   const options = {
-    stderr, review, origin, signal, leave, view, watchSession,
+    stderr, review, origin, signal, leave, view, watchSession, protect,
   };
   try {
     if (name !== LIST_TARGETS.name && kindByTool(name) === undefined) {

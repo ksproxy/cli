@@ -865,18 +865,18 @@ test('each pre-check in order: the first failure is printed, exit 1, and nothing
   fs.mkdirSync(listenDir(w.env), { recursive: true });
   fs.writeFileSync(listenPath(w.env), JSON.stringify({ version: 1, pid: process.ppid }));
   for (const extra of [[], ['--new-token']]) {
-    await check(['--project', 'shop,ops', '--all', '--listen', at, ...extra], `another ksproxy start is listening (pid ${process.ppid})`);
+    await check(['--project', 'shop,ops', '--all', '--listen', at, ...extra], `another ksproxy expose is listening (pid ${process.ppid})`);
     assert.equal(fs.readFileSync(tokenPath(w.env), 'utf8'), tokenText, 'the token of the running listener is unchanged');
   }
   fs.rmSync(listenPath(w.env));
   assert.equal(fs.readFileSync(tokenPath(w.env), 'utf8'), tokenText);
 
   fs.writeFileSync(tokenPath(w.env), 'not a token file');
-  await check(['--project', 'shop,ops', '--all', '--listen', at], `cannot read ${tokenPath(w.env)}: start with --new-token to replace it`);
+  await check(['--project', 'shop,ops', '--all', '--listen', at], `cannot read ${tokenPath(w.env)}: run expose with --new-token to replace it`);
   fs.writeFileSync(tokenPath(w.env), tokenText);
 
   // A new token would be made while stdout is not a terminal: refused before the picker, and the token stays.
-  const noTerminal = 'a new token is shown only on a terminal: run this start once with its output on a terminal';
+  const noTerminal = 'a new token is shown only on a terminal: run this expose once with its output on a terminal';
   await check(['--project', 'shop,ops', '--listen', at, '--new-token'], noTerminal);
   await check(['--project', 'ops', '--all', '--listen', at, '--new-token'], noTerminal);
   assert.equal(fs.readFileSync(tokenPath(w.env), 'utf8'), tokenText);

@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { isObject } from './checks.js';
-import { handleMessage } from './mcp.js';
+import { handleMessage, oneProject, stdioCall } from './mcp.js';
 import {
   PROJECT_DEFAULT, ensureDir, listenDir, writeFileAtomic,
 } from './paths.js';
@@ -341,7 +341,7 @@ function createListen(file, text) {
 }
 
 const cannotWrite = (file, err) => new Error(`cannot write ${file}: ${err.message}`);
-const listeningText = (pid) => `another ksproxy start is listening (pid ${pid})`;
+const listeningText = (pid) => `another ksproxy expose is listening (pid ${pid})`;
 
 // Throws when the file names a live listener.
 function refuseLive(file) {
@@ -421,13 +421,13 @@ function reportRefused(book) {
   }
 }
 
-// The project a path names, with the env to serve it: /mcp and /p/default/mcp are the default, /p/NAME/mcp is NAME,
-// only when this start runs it; else null. A query is ignored.
+// The project a path names, with what serves it: /mcp and /p/default/mcp are the default, /p/NAME/mcp is NAME, only when
+// this listener serves it; else null. A query is ignored.
 function servedProject(url, projects) {
   const match = PATH_RE.exec(url.split('?')[0]);
   if (match === null) return null;
   const key = match[1] === undefined || match[1] === PROJECT_DEFAULT ? null : match[1];
-  return projects.has(key) ? { name: key ?? PROJECT_DEFAULT, env: projects.get(key) } : null;
+  return projects.has(key) ? { name: key ?? PROJECT_DEFAULT, ...projects.get(key) } : null;
 }
 
 const bearerOf = (header) => {
@@ -484,6 +484,14 @@ function readBody(req, maxBody) {
 // counted among the running calls from the moment it is handed to handleMessage until that settles, even when its
 // client has gone: the call goes on in its session, so the limit is what bounds such calls. The message gets the signal
 // of the listener, which close aborts, so a call that runs a program here ends at once.
+// What answers the messages of one project: only its targets that only allows, everything without one. A call runs as one
+// of ksproxy mcp does, outside start: its waits for the session end at the close, and a program that runs here ends with
+// its session. protect names files that no local target of such a call may read.
+function backendOf({ env, only }, protect) {
+  const project = oneProject(env, { only });
+  return { ...project, call: (name, args, options) => project.call(name, args, { ...stdioCall(options), protect }) };
+}
+
 async function serve(context, req, res, continued) {
   const {
     book, limit, now, env,
@@ -528,7 +536,9 @@ async function serve(context, req, res, continued) {
   context.running += 1;
   let reply;
   try {
-    reply = await handleMessage(message, project.env, { origin: { from, client }, signal: context.signal });
+    reply = await handleMessage(message, project.env, {
+      origin: { from, client }, signal: context.signal, backend: backendOf(project, context.protect),
+    });
   } finally {
     context.running -= 1;
     if (context.running === 0) context.idle();
@@ -586,12 +596,13 @@ function shutDown(servers, sockets) {
 }
 
 // Starts the listener on every address. addresses: values of parseListen; tls: null or { cert, key }; projects: a Map
-// of project name, null for the default, to the env that serves it; env: the root env, for the token and listen.json;
-// onEvent: the connected and refused events. Gives { close, clients, bound }, bound being HOST:PORT as listened on.
+// of project name, null for the default, to { env, only }, the env that serves it and what of it is exposed (exposedOf
+// of src/expose.js), everything without only; counts: what listen.json says of that; protect: files that no local target
+// may read; env: the root env, for the token and listen.json; onEvent: the connected and refused events. Gives { close, clients, bound }, bound being HOST:PORT as listened on.
 // listen.json is claimed before anything listens; when that fails, the start fails and nothing listens. Any failure
 // after the claim, such as TLS material that cannot make a server, releases it before the error is thrown.
 export async function startListener({
-  addresses, tls, projects, env, onEvent, now = () => new Date(), limits = {},
+  addresses, tls, projects, counts, protect = [], env, onEvent, now = () => new Date(), limits = {},
 }) {
   const limit = { ...LISTEN_LIMITS, ...limits };
   const started = processStartTime(process.pid);
@@ -608,6 +619,7 @@ export async function startListener({
     ...(started === null ? {} : { processStartedAt: started }),
     addresses: bound,
     tls: Boolean(tls),
+    ...(counts === undefined ? {} : { counts }),
     clients: book.list(),
   });
   const write = () => {
@@ -628,6 +640,7 @@ export async function startListener({
     now,
     env,
     projects,
+    protect,
     hosts: new Set(),
     defaultPort: tls ? 443 : 80,
     running: 0,

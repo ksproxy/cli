@@ -1,0 +1,367 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+import path from 'node:path';
+import { main } from '../src/cli.js';
+import { listenPath } from '../src/listen.js';
+import { readListener } from '../src/listen-status.js';
+import { PROJECT_KEY } from '../src/paths.js';
+import { revokeToken } from '../src/token.js';
+import { selfSigned } from './fixtures/self-signed.js';
+import {
+  cleanupAll, fakeProcess, freePorts, listenerTotal, makeWorld, stillRuns, waitFor,
+} from './start-helpers.js';
+
+const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
+const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
+const SSH_PID_KEY = ['KSPROXY', 'FAKE', 'SSH', 'PID', 'LOG'].join('_');
+
+const active = new Set();
+const servers = [];
+after(async () => {
+  for (const run of active) run.proc.emit('SIGINT');
+  await Promise.allSettled([...active].map((run) => run.done));
+  for (const server of servers) await new Promise((resolve) => { server.close(resolve); });
+  cleanupAll();
+});
+
+function writeInventory(w, project, inventory) {
+  const dir = path.join(w.env[CONFIG_KEY], 'projects');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(dir, `${project}.json`), JSON.stringify(inventory));
+}
+
+const sshTarget = (name) => ({
+  name, host: `${name}.example.com`, description: 'a box', allow: ['uptime', 'slow', 'cat *'],
+});
+
+// The default inventory with ssh web1 and db1 and the local folder infra, and staging with ssh web1.
+async function world({ extraEnv = {} } = {}) {
+  const w = await makeWorld({
+    ssh: [sshTarget('web1'), sshTarget('db1')], local: [{ allow: ['cat *'] }], extraEnv: { NO_COLOR: '1', ...extraEnv },
+  });
+  delete w.env[PROJECT_KEY];
+  writeInventory(w, 'staging', { ssh: [sshTarget('web1')] });
+  [w.port] = await freePorts(1);
+  return w;
+}
+
+function ttyProcess(extra = {}) {
+  const proc = fakeProcess(extra);
+  proc.stdout.isTTY = true;
+  proc.stdout.columns = 240;
+  proc.exit = () => {};
+  return proc;
+}
+
+function run(args, w, { proc = ttyProcess(), ...host } = {}) {
+  proc.exit ??= () => {};
+  const started = { proc, done: main(args, w.env, { limits: { followMs: 50 }, ...host, process: proc }) };
+  active.add(started);
+  started.done.then(() => active.delete(started), () => active.delete(started));
+  return started;
+}
+
+const stop = (started, signal = 'SIGINT') => {
+  started.proc.emit(signal);
+  return started.done;
+};
+
+async function startOf(w, args = ['--all']) {
+  const started = run(['start', ...args], w, { proc: fakeProcess() });
+  await waitFor(() => started.proc.stdout.text.includes('Leave this running'), 20000, 'the session to be ready');
+  return started;
+}
+
+async function exposeOf(w, words, options = {}) {
+  const started = run(['expose', ...words, '--listen', `127.0.0.1:${w.port}`], w, options);
+  await waitFor(() => {
+    assert.equal(started.proc.stderr.text, '');
+    return /^\[listen\] (?:token from .*\n.*|a new token was made; it is shown only now\nclaude)/m.test(started.proc.stdout.text);
+  }, 20000, 'the listener lines');
+  started.token = /Bearer (ksp_[A-Za-z0-9_-]{43})"/.exec(started.proc.stdout.text)?.[1];
+  return started;
+}
+
+function send(port, {
+  target = '/mcp', headers = {}, body, tls,
+} = {}) {
+  return new Promise((resolve, reject) => {
+    const lib = tls === undefined ? http : https;
+    const req = lib.request({
+      host: '127.0.0.1', port, method: 'POST', path: target, headers, agent: false, ...tls,
+    }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { text += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, body: text }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+const rpc = (port, token, message, { target = '/mcp', tls } = {}) => send(port, {
+  target, tls, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(message),
+});
+
+async function call(port, token, name, args, options) {
+  const answer = await rpc(port, token, {
+    jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args },
+  }, options);
+  assert.equal(answer.status, 200, answer.body);
+  return JSON.parse(answer.body).result.content[0].text;
+}
+
+const logOf = (w, project) => path.join(w.env[STATE_KEY], ...(project === null ? [] : ['p', project]), 'logs', 'audit.log');
+const entriesOf = (w, project) => fs.readFileSync(logOf(w, project), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+const exposure = (w, project) => entriesOf(w, project).filter((e) => e.event.startsWith('session_') && /expose|hidden/.test(e.event));
+
+async function refusedRun(w, args, proc = ttyProcess()) {
+  const code = await main(args, w.env, { process: proc });
+  return { code, out: proc.stdout.text, err: proc.stderr.text };
+}
+
+test('expose: what it needs, and each word that cannot be read, before anything listens', async () => {
+  const w = await world();
+  const listen = ['--listen', '127.0.0.1:1'];
+  const plain = async (args) => {
+    const { code, out, err } = await refusedRun(w, ['expose', ...args]);
+    assert.equal(out, '');
+    return { code, line: err.split('\n')[0], usage: err.includes('Usage: ksproxy') };
+  };
+  assert.deepEqual(await plain([]), { code: 1, line: 'expose needs --listen HOST:PORT', usage: false });
+  assert.deepEqual(await plain(listen), { code: 1, line: 'expose needs a list, such as default/ssh/dev, or --all', usage: false });
+  assert.deepEqual(await plain(['--all', 'staging', ...listen]), { code: 2, line: '--all and a list cannot be given together', usage: true });
+  assert.deepEqual(await plain(['staging/dns', ...listen]), { code: 2, line: 'staging/dns: dns is no kind of target', usage: true });
+  assert.deepEqual(await plain(['--view', ...listen]), { code: 2, line: 'unknown option for expose: --view', usage: true });
+  assert.deepEqual(await plain(['--all-projects', ...listen]), { code: 2, line: 'unknown option for expose: --all-projects', usage: true });
+  assert.deepEqual(await plain(['--project', 'staging', ...listen]), { code: 2, line: 'unknown option for expose: --project', usage: true });
+  assert.deepEqual(await plain(['--all', '--listen']), { code: 2, line: '--listen needs HOST:PORT', usage: true });
+  assert.deepEqual(await plain(['--all', '--listen=', '--new-token']), { code: 2, line: '--listen needs HOST:PORT', usage: true });
+  assert.deepEqual(await plain(['--all', ...listen, '--tls-cert', 'c']), { code: 2, line: '--tls-cert and --tls-key go together', usage: true });
+  assert.deepEqual(await plain(['--all', ...listen, '--tls-key=a', '--tls-key=b']), { code: 2, line: '--tls-key given twice', usage: true });
+  assert.deepEqual(await plain(['nope', ...listen]), { code: 1, line: 'nope: there is no project nope', usage: false });
+  assert.deepEqual(await plain(['staging/local', ...listen]), { code: 1, line: 'staging/local: the project staging has no local target', usage: false });
+  assert.deepEqual(await plain(['--all', '--listen=web1:1']), {
+    code: 1, line: '--listen: HOST must be an IP address, IPv6 in brackets; a name is not accepted', usage: false,
+  });
+  assert.equal((await plain(['staging/ssh/\u001b[31m', ...listen])).line, 'staging/ssh/\\u001b[31m: write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME');
+  assert.equal(fs.existsSync(listenPath(w.env)), false);
+});
+
+test('expose: an inventory that does not load, no inventory at all, nothing to serve, an old project named default', async () => {
+  const w = await world();
+  const listen = ['--listen', '127.0.0.1:1'];
+  writeInventory(w, 'broken', { ssh: 5 });
+  for (const words of [['--all'], ['broken']]) {
+    const { code, err } = await refusedRun(w, ['expose', ...words, ...listen]);
+    assert.equal(code, 1);
+    assert.match(err, /^\[broken\] /);
+  }
+  fs.rmSync(path.join(w.env[CONFIG_KEY], 'projects'), { recursive: true });
+  fs.writeFileSync(path.join(w.env[CONFIG_KEY], 'inventory.json'), '{}');
+  assert.deepEqual(await refusedRun(w, ['expose', '--all', ...listen]), { code: 1, out: '', err: 'no project has anything to open\n' });
+  writeInventory(w, 'default', { ssh: [sshTarget('web1')] });
+  for (const words of [['--all'], ['default/ssh']]) {
+    const { code, err } = await refusedRun(w, ['expose', ...words, ...listen]);
+    assert.equal(code, 2);
+    assert.match(err, /an old project named default is still here/);
+  }
+  fs.chmodSync(path.join(w.env[CONFIG_KEY], 'projects'), 0o000);
+  assert.match((await refusedRun(w, ['expose', '--all', ...listen])).err, /^cannot read .*projects: /);
+  fs.chmodSync(path.join(w.env[CONFIG_KEY], 'projects'), 0o700);
+  fs.rmSync(path.join(w.env[CONFIG_KEY], 'projects'), { recursive: true });
+  const sample = path.join(w.env[CONFIG_KEY], 'inventory.json');
+  const good = fs.readFileSync(sample);
+  fs.writeFileSync(sample, 'no json');
+  assert.match((await refusedRun(w, ['expose', 'default', ...listen])).err, /^\[default\] /);
+  fs.writeFileSync(sample, good);
+  fs.rmSync(path.join(w.env[CONFIG_KEY], 'inventory.json'));
+  assert.deepEqual(await refusedRun(w, ['expose', '--all', ...listen]), { code: 1, out: '', err: 'no inventory — run: ksproxy init\n' });
+});
+
+test('a list: the lines of the preview, the counts, the log rows, calls through the running start, and Ctrl-C', async () => {
+  const w = await world();
+  const session = await startOf(w);
+  const served = await exposeOf(w, ['default/local,default/ssh/db1', 'staging']);
+  const lines = served.proc.stdout.text.split('\n');
+  assert.deepEqual(lines.slice(0, 5), [
+    `[listen] listening on 127.0.0.1:${w.port} (http)`,
+    '[listen] default: 2 of 3 targets: local/infra, ssh/db1',
+    '[listen] staging: all 1 target',
+    '[listen] staging is not running: its calls are refused until you start it',
+    '[listen] a new token was made; it is shown only now',
+  ]);
+  assert.equal(lines[5], `claude mcp add --transport http ksproxy-default http://127.0.0.1:${w.port}/mcp --header "Authorization: Bearer ${served.token}"`);
+  assert.equal(lines[6], `claude mcp add --transport http ksproxy-staging http://127.0.0.1:${w.port}/p/staging/mcp --header "Authorization: Bearer ${served.token}"`);
+
+  assert.deepEqual(readListener(w.env).counts, [
+    { project: 'default', targets: '2 of 3 targets: local/infra, ssh/db1' }, { project: 'staging', targets: 'all 1 target' },
+  ]);
+  assert.deepEqual(exposure(w, null).map((e) => [e.event, e.message]), [['session_exposed', `2 of 3 targets on 127.0.0.1:${w.port}`]]);
+  assert.deepEqual(exposure(w, 'staging').map((e) => [e.event, e.message]), [['session_exposed', `all 1 target on 127.0.0.1:${w.port}`]]);
+  await waitFor(() => /--\s+session +EXPOSED +2 of 3 targets on 127/.test(session.proc.stdout.text), 5000, 'the row in the terminal of start');
+
+  assert.match(await call(w.port, served.token, 'local_exec', { target: 'infra', command: 'cat a.txt' }), /hello a/);
+  assert.match(await call(w.port, served.token, 'ssh_exec', { server: 'db1', command: 'uptime' }), /ran db1\.example\.com uptime|ran db1 uptime/);
+  assert.match(await call(w.port, served.token, 'ssh_exec', { server: 'web1', command: 'uptime' }, { target: '/p/staging/mcp' }), /ksproxy start --project staging/);
+  await waitFor(() => /^\[listen\] 127\.0\.0\.1 \S.* connected$/m.test(served.proc.stdout.text), 5000, 'the connected line');
+
+  assert.equal(await stop(served), 0);
+  assert.deepEqual(exposure(w, null).map((e) => [e.event, e.message]).slice(1), [['session_hidden', `no longer on 127.0.0.1:${w.port}`]]);
+  assert.equal(exposure(w, 'staging').length, 2);
+  await waitFor(() => /--\s+session +HIDDEN +no longer on 127/.test(session.proc.stdout.text), 5000, 'the end row in the terminal of start');
+  assert.equal(fs.existsSync(listenPath(w.env)), false);
+  assert.equal(listenerTotal(served.proc), 0);
+  assert.equal(await stop(session), 0);
+});
+
+test('--all: every project with a target; a project without one is not served, and a start that begins later is', async () => {
+  const w = await world();
+  writeInventory(w, 'empty', {});
+  const served = await exposeOf(w, ['--all']);
+  assert.deepEqual(served.proc.stdout.text.split('\n').slice(1, 5), [
+    '[listen] default: all 3 targets',
+    '[listen] staging: all 1 target',
+    '[listen] default is not running: its calls are refused until you start it',
+    '[listen] staging is not running: its calls are refused until you start it',
+  ]);
+  assert.equal((await rpc(w.port, served.token, { jsonrpc: '2.0', id: 1, method: 'ping' }, { target: '/p/empty/mcp' })).status, 404);
+  const cat = { target: 'infra', command: 'cat a.txt' };
+  assert.match(await call(w.port, served.token, 'local_exec', cat), /no active session|ksproxy start/);
+  const session = await startOf(w);
+  assert.match(await call(w.port, served.token, 'local_exec', cat), /hello a/);
+  assert.equal(await stop(session), 0);
+  assert.match(await call(w.port, served.token, 'local_exec', cat), /ksproxy start/);
+  assert.equal(await stop(served, 'SIGTERM'), 0);
+});
+
+test('a token that is there: its dates and the addresses; --new-token and a typed new-token; without a terminal no token', async () => {
+  const w = await world();
+  const piped = () => {
+    const proc = fakeProcess();
+    proc.exit = () => {};
+    return proc;
+  };
+  assert.match((await refusedRun(w, ['expose', '--all', '--listen', `127.0.0.1:${w.port}`], piped())).err,
+    /^a new token is shown only on a terminal: run this expose once with its output on a terminal\n$/);
+  const first = await exposeOf(w, ['staging']);
+  assert.equal(await stop(first), 0);
+
+  const again = await exposeOf(w, ['staging'], { proc: piped() });
+  assert.match(again.proc.stdout.text, /^\[listen\] token from \d{4}-\d\d-\d\d, expires \d{4}-\d\d-\d\d\n\[listen\] staging: http:\/\/127\.0\.0\.1:\d+\/p\/staging\/mcp\n/m);
+  assert.equal(await stop(again, 'SIGHUP'), 0);
+
+  const { PassThrough } = await import('node:stream');
+  const stdin = new PassThrough();
+  stdin.isTTY = true;
+  const typed = await exposeOf(w, ['staging', '--new-token'], { proc: ttyProcess({ stdin }) });
+  assert.notEqual(typed.token, first.token);
+  stdin.write('new-token\n');
+  await waitFor(() => typed.proc.stdout.text.split('a new token was made').length === 3, 5000, 'the second token');
+  assert.equal(await stop(typed), 0);
+
+  // The token is revoked between the check before it listens and the token lines: none is made without a terminal.
+  let calls = 0;
+  const now = () => {
+    calls += 1;
+    if (calls === 2) revokeToken(w.env);
+    return new Date();
+  };
+  const proc = piped();
+  assert.equal(await main(['expose', 'staging', '--listen', `127.0.0.1:${w.port}`], w.env, { process: proc, now }), 1);
+  assert.equal(proc.stderr.text, '[listen] a new token is shown only on a terminal\n');
+  assert.equal(fs.existsSync(listenPath(w.env)), false);
+  assert.equal(listenerTotal(proc), 0);
+});
+
+test('a port that is taken, a second expose, and a log that cannot be written', async () => {
+  const w = await world();
+  const taken = net.createServer();
+  servers.push(taken);
+  await new Promise((resolve) => { taken.listen(w.port, '127.0.0.1', resolve); });
+  const failed = await refusedRun(w, ['expose', 'staging', '--listen', `127.0.0.1:${w.port}`]);
+  assert.equal(failed.code, 1);
+  assert.match(failed.err, /^\[listen\] cannot listen: .*EADDRINUSE/);
+
+  [w.port] = await freePorts(1);
+  fs.mkdirSync(logOf(w, 'staging'), { recursive: true });
+  const proc = ttyProcess();
+  const served = run(['expose', 'staging', '--listen', `127.0.0.1:${w.port}`], w, { proc });
+  await waitFor(() => proc.stdout.text.includes('claude mcp add'), 10000, 'the listener lines');
+  assert.match(proc.stderr.text, /^ksproxy: could not write audit log: /);
+  const [other] = await freePorts(1);
+  const second = await refusedRun(w, ['expose', 'staging', '--listen', `127.0.0.1:${other}`]);
+  assert.equal(second.err, `another ksproxy expose is listening (pid ${process.pid})\n`);
+  assert.equal(await stop(served), 0);
+});
+
+test('a closed output and a crash end it with 1, and the program of a call that runs does not stay', async () => {
+  const w = await world();
+  const pids = path.join(w.base, 'pids.log');
+  // The stand-in ssh reads it from the environment of this process, which its programs inherit.
+  process.env[SSH_PID_KEY] = pids;
+  w.env[SSH_PID_KEY] = pids;
+  const session = await startOf(w);
+  const ends = [
+    ['error', (proc) => proc.stdout.emit('error', new Error('gone')), ''],
+    ['crash', (proc) => proc.emit('uncaughtException', new Error('boom')), '[listen] error: boom\n'],
+    ['rejection', (proc) => proc.emit('unhandledRejection', 'nope'), '[listen] error: nope\n'],
+  ];
+  for (const [, end, said] of ends) {
+    const served = await exposeOf(w, ['default/ssh']);
+    end(served.proc);
+    assert.equal(await served.done, 1);
+    assert.equal(served.proc.stderr.text, said);
+    assert.equal(listenerTotal(served.proc), 0);
+    assert.equal(fs.existsSync(listenPath(w.env)), false);
+    [w.port] = await freePorts(1);
+  }
+  const broken = await exposeOf(w, ['default/ssh', '--new-token']);
+  broken.proc.stdout.write = () => { throw new Error('closed'); };
+  await rpc(w.port, broken.token, { jsonrpc: '2.0', id: 1, method: 'ping' });
+  await rpc(w.port, broken.token, {
+    jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'ssh_exec', arguments: { server: 'web1', command: 'uptime' } },
+  }).catch(() => {});
+  assert.equal(await broken.done, 1);
+
+  [w.port] = await freePorts(1);
+  const served = await exposeOf(w, ['default/ssh', '--new-token']);
+  fs.rmSync(pids, { force: true });
+  const slow = call(w.port, served.token, 'ssh_exec', { server: 'web1', command: 'slow' }).catch(() => 'cut');
+  await waitFor(() => fs.existsSync(pids) && fs.readFileSync(pids, 'utf8').trim() !== '', 10000, 'the program of the call');
+  const pid = Number(fs.readFileSync(pids, 'utf8').trim().split('\n')[0].split(' ')[0]);
+  assert.equal(await stop(served), 0);
+  await waitFor(() => !stillRuns(pid), 5000, 'the program to end');
+  await slow;
+  delete process.env[SSH_PID_KEY];
+  assert.equal(await stop(session), 0);
+});
+
+test('TLS: https, and the key file of expose refused to a local target of the network caller', async () => {
+  const w = await world();
+  const pair = selfSigned('localhost');
+  const crt = path.join(w.base, 'server.crt');
+  const key = path.join(w.proj, 'server.txt');
+  fs.writeFileSync(crt, pair.cert);
+  fs.writeFileSync(key, pair.key);
+  const session = await startOf(w);
+  const served = await exposeOf(w, ['default/local', '--tls-cert', crt, '--tls-key', key]);
+  assert.match(served.proc.stdout.text, /^\[listen\] listening on 127\.0\.0\.1:\d+ \(https\)$/m);
+  const tls = { ca: pair.cert, servername: 'localhost', checkServerIdentity: () => undefined };
+  const text = await call(w.port, served.token, 'local_exec', { target: 'infra', command: 'cat server.txt' }, { tls });
+  // The key lies in the folder of the target, so a call of the network reads nothing of it.
+  assert.doesNotMatch(text, /PRIVATE KEY/);
+  assert.match(text, /REFUSED \(local infra\): this target's folder is not acceptable/);
+  assert.equal(await stop(served), 0);
+  fs.renameSync(key, path.join(w.base, 'server.txt'));
+  [w.port] = await freePorts(1);
+  const outside = await exposeOf(w, ['default/local', '--tls-cert', crt, '--tls-key', path.join(w.base, 'server.txt')]);
+  assert.match(await call(w.port, served.token, 'local_exec', { target: 'infra', command: 'cat a.txt' }, { tls }), /hello a/);
+  assert.equal(await stop(outside), 0);
+  assert.equal(await stop(session), 0);
+});

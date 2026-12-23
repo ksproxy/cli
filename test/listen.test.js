@@ -62,7 +62,7 @@ function plainWorld() {
 async function listen(env, options = {}) {
   const events = [];
   const listener = await startListener({
-    addresses: [LOOP], tls: null, projects: new Map([[null, env]]), env, onEvent: (event) => events.push(event), ...options,
+    addresses: [LOOP], tls: null, projects: new Map([[null, { env }]]), env, onEvent: (event) => events.push(event), ...options,
   });
   listeners.push(listener);
   const ports = listener.bound.map((text) => Number(text.slice(text.lastIndexOf(':') + 1)));
@@ -546,7 +546,7 @@ test('the client record, the connected event and listen.json: its contents, its 
   const kept = fs.readFileSync(file, 'utf8');
   await assert.rejects(startListener({
     addresses: [{ host: '127.0.0.1', port, family: 4 }], tls: null, projects: new Map(), env, onEvent: () => {},
-  }), { message: `another ksproxy start is listening (pid ${process.pid})` });
+  }), { message: `another ksproxy expose is listening (pid ${process.pid})` });
   assert.equal(fs.readFileSync(file, 'utf8'), kept);
 
   await listener.close();
@@ -697,7 +697,7 @@ test('an aborted body or an onEvent that throws cuts only that request', async (
   const listener = await startListener({
     addresses: [LOOP],
     tls: null,
-    projects: new Map([[null, env]]),
+    projects: new Map([[null, { env }]]),
     env,
     onEvent: () => {
       if (throwing) throw new Error('the terminal is gone');
@@ -813,7 +813,7 @@ test('tools/list and tools/call through /p/shop/mcp reach shop\'s ssh and broker
       return env;
     };
     const token = newToken(w.env);
-    const { listener, port, events } = await listen(w.env, { projects: new Map([['shop', served('shop')], ['ops', served('ops')]]) });
+    const { listener, port, events } = await listen(w.env, { projects: new Map([['shop', { env: served('shop') }], ['ops', { env: served('ops') }]]) });
     const call = (project, name, args) => rpcResult(port, token, {
       jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args },
     }, { target: `/p/${project}/mcp` });
