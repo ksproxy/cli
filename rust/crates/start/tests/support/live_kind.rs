@@ -47,6 +47,8 @@ pub struct LiveKind {
     pub fails_once: Option<tokio::sync::watch::Receiver<bool>>,
     /// The open of each target waits until a target holds its open.
     pub waits_for_a_hold: bool,
+    /// As test/fixtures/kind-brokered.js: a call is answered with the length of the token of the target.
+    pub tokens: bool,
 }
 
 macro_rules! kind_of {
@@ -69,6 +71,7 @@ macro_rules! kind_of {
             control: $control,
             fails_once: None,
             waits_for_a_hold: false,
+            tokens: false,
         }
     };
 }
@@ -206,10 +209,20 @@ impl Kind for LiveKind {
     fn perform<'a>(
         &'a self,
         target: &'a Object,
-        _: &'a Decided,
+        decided: &'a Decided,
         ctx: CallCtx<'a>,
     ) -> Boxed<'a, Result<Performed, String>> {
-        let stdout = format!("{} reached {}\n", text(target, "name"), live_of(ctx.opened).nonce);
+        let name = text(target, "name");
+        let stdout = if self.tokens {
+            let length: usize = ctx.secrets.values().map(|value| value.len()).sum();
+            let words = decided.argv.clone().unwrap_or_default().join(" ");
+            format!(
+                "{} {name}: {words} with a token of {length} characters\n",
+                self.names.key
+            )
+        } else {
+            format!("{name} reached {}\n", live_of(ctx.opened).nonce)
+        };
         Box::pin(async move {
             Ok(Performed {
                 exit_code: Some(0),

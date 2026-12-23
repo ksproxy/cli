@@ -349,7 +349,17 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
         }
     };
     let _ = run.folders.set((session_dir.clone(), env.clone()));
-    session::clear_session(&session_dir).ok();
+    // What cannot be cleared is the error of the start, at the call that fails first.
+    session::clear_session(&session_dir).map_err(|error| {
+        let file = format!("{session_dir}/session.json");
+        let found = std::fs::symlink_metadata(&file);
+        let call = if found.is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound) {
+            "lstat"
+        } else {
+            "unlink"
+        };
+        js::system_error(&error, call, &[&file])
+    })?;
     // The private files that a killed start left.
     remove_secret_files(&session_dir);
     // The programs that a killed ksproxy of any project left are ended first.

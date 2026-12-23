@@ -211,6 +211,8 @@ pub struct OpenedTarget {
     secrets: Env,
     closing: Closing,
     tunnel: Option<TunnelGuard>,
+    // How far the close came, for one that is dropped half way.
+    kind_closed: bool,
     closed: bool,
 }
 
@@ -244,21 +246,38 @@ impl OpenedTarget {
 
     /// `closeTarget`: the kind within its limit, its tunnel, its private files. **Await it to its end.**
     pub async fn close(mut self, env: &Env) {
-        self.closed = true;
         self.closing.close_kind(&self.opened, env).await;
+        self.kind_closed = true;
         if let Some(tunnel) = self.tunnel.take() {
             tunnel.close(self.closing.tunnel_close.unwrap_or(TUNNEL_CLOSE)).await;
         }
         self.closing.remove_files(name_of(&self.target));
+        self.closed = true;
     }
 }
 
 impl Drop for OpenedTarget {
     fn drop(&mut self) {
         if !self.closed {
-            self.closing.kind.on_close_timeout(&self.opened);
+            if !self.kind_closed {
+                self.closing.kind.on_close_timeout(&self.opened);
+            }
             self.tunnel = None;
             self.closing.remove_files(name_of(&self.target));
+        }
+    }
+}
+
+// Removes the private files of a target whose open did not end with it open.
+struct Unfinished<'a> {
+    files: Option<Arc<PrivateFiles>>,
+    name: &'a str,
+}
+
+impl Drop for Unfinished<'_> {
+    fn drop(&mut self) {
+        if let Some(files) = &self.files {
+            files.remove_target(self.name);
         }
     }
 }
@@ -482,6 +501,11 @@ pub async fn open_target(request: OpenRequest<'_>) -> OpenResult {
         Some(files) => files.clone(),
         None => Arc::new(NoFiles),
     };
+    // The private files of a target that does not end up open go with its open, also when that is dropped half way.
+    let mut unfinished = Unfinished {
+        files: closing.private_files.clone(),
+        name: &name,
+    };
     // The result of open is always awaited; the listener of a tunnel accepts connections while it runs.
     let result = {
         let ctx = OpenCtx {
@@ -517,7 +541,6 @@ pub async fn open_target(request: OpenRequest<'_>) -> OpenResult {
         }
         Err(failed) => {
             shut(made_tunnel).await;
-            closing.remove_files(&name);
             // At a reconnect, an open that failed once the stop fired ended at the stop.
             if reconnect && *context.stop.borrow() {
                 return OpenResult::Late;
@@ -535,15 +558,16 @@ pub async fn open_target(request: OpenRequest<'_>) -> OpenResult {
     if *stopping.borrow() && kind.close_limit().is_some() {
         closing.close_kind(&opened, &context.env).await;
         shut(made_tunnel).await;
-        closing.remove_files(&name);
         return OpenResult::Late;
     }
+    unfinished.files = None;
     let open = OpenedTarget {
         target: target.clone(),
         opened,
         secrets: secrets.values,
         closing,
         tunnel: made_tunnel,
+        kind_closed: false,
         closed: false,
     };
     let opened = open.opened.clone();

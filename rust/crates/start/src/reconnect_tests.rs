@@ -45,6 +45,9 @@ struct Stand {
     // What `target` answers: None for a name that is not selected.
     said: Option<(String, Vec<String>, bool)>,
     fails: bool,
+    // A stop comes while the target or the port is connected again.
+    stops: bool,
+    stopped: std::sync::atomic::AtomicBool,
     asked: Mutex<Vec<String>>,
 }
 
@@ -53,8 +56,13 @@ impl Run for Stand {
         Box::pin(async move { !self.stopping })
     }
 
+    fn stopping(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
     fn port(&self, name: &str, send: Reply) -> Option<Boxed<'static, Vec<Message>>> {
         self.asked.lock().unwrap().push(format!("port {name}"));
+        self.stopped.store(self.stops, Ordering::SeqCst);
         (name == "admin-ui").then(|| {
             Box::pin(async move {
                 send(&Message::Wait);
@@ -72,6 +80,7 @@ impl Run for Stand {
             return Err(format!("{name} is not part of the running session"));
         };
         let fails = self.fails;
+        self.stopped.store(self.stops, Ordering::SeqCst);
         Ok(Box::pin(async move {
             send(&Message::Wait);
             assert!(!fails, "a step failed");
@@ -191,4 +200,13 @@ async fn a_reconnect_that_fails_inside_ends_with_1() {
 async fn a_control_socket_that_cannot_be_made_is_an_error() {
     let handle = reconnect(Arc::new(up()));
     assert!(control_server("/nowhere/at/all/s", handle).is_err());
+}
+
+#[tokio::test]
+async fn a_reconnect_that_a_stop_cut_sends_nothing_and_the_command_sees_the_connection_close() {
+    for name in ["web1", "admin-ui"] {
+        let stand = Stand { stops: true, ..up() };
+        let (got, result) = asked(stand, name).await;
+        assert_eq!((got, result), (vec![Message::Wait], Asked::Closed), "{name}");
+    }
 }

@@ -3,7 +3,7 @@
 
 #[path = "support/fake.rs"]
 mod fake;
-#[path = "support/kubectl.rs"]
+#[path = "support/kubectl_rows.rs"]
 mod kubectl;
 #[path = "support/session.rs"]
 mod session;
@@ -1393,9 +1393,8 @@ async fn a_start_that_rejects_before_any_target_opened_is_left_out() {
     entry_line(&run).await;
     let err = run.err.text();
     let own = lines_with(&err, "ops");
-    // Which error of the system it is, is for start itself.
     assert!(
-        own.len() == 2 && own[0].starts_with("[ops] ksproxy: E") && own[1] == left_out("ops"),
+        own.len() == 2 && own[0].starts_with("[ops] ksproxy: ENOTDIR") && own[1] == left_out("ops"),
         "{err}"
     );
     assert!(!err.contains("CLOSING"), "{err}");
@@ -1403,7 +1402,7 @@ async fn a_start_that_rejects_before_any_target_opened_is_left_out() {
     // In a list its error stops the others.
     let (code, _, err) = many(&env, &["shop", "ops"], all(), plain()).ended().await;
     assert_eq!(code, Ok(1));
-    assert!(err.lines().any(|l| l.starts_with("[ops] ksproxy: E")), "{err}");
+    assert!(err.lines().any(|l| l.starts_with("[ops] ksproxy: ENOTDIR")), "{err}");
     has_log(&err, "--", "shop", "CLOSING", "another project stopped");
 }
 

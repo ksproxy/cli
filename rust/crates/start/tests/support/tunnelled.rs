@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use ksp_base::checks::Checked;
 use ksp_base::stand_ins::EchoKind;
+use ksp_base::traits::PlaceFile;
 use ksp_base::traits::{
-    Boxed, CheckCtx, Checkup, CloseLimit, Decided, Kind, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Secrets, Tool,
-    Tunnel, TunnelWay, ValidateCtx,
+    Boxed, CheckCtx, Checkup, CloseLimit, Decided, Duplex, Kind, Names, OpenCtx, OpenFailed, Opened, RecordCtx,
+    Secrets, Tool, Tunnel, TunnelWay, ValidateCtx,
 };
 use ksp_base::{Env, Object, js};
 use serde_json::Value;
@@ -46,6 +47,18 @@ pub struct Steer {
     pub tunnels: Mutex<Vec<Arc<dyn Tunnel>>>,
     pub closes_after: Mutex<Duration>,
     pub ssh_may_ask: Mutex<bool>,
+    /// What the context of `open` had.
+    pub context: Mutex<Vec<String>>,
+    /// The ports of an entry, for a kind that listens.
+    pub ports: Mutex<Option<Vec<i64>>>,
+    /// `open` writes the key of this reference into a private file, and names its path in its lines.
+    pub places: Mutex<Option<String>>,
+    /// `open` waits this long, and says `open began` first.
+    pub open_waits: Mutex<Duration>,
+    /// The doctor hook makes a connection that stays open after it, and keeps it here.
+    pub keeps: Mutex<Option<Vec<Box<dyn Duplex>>>>,
+    /// Run inside `open`, before it answers.
+    pub in_open: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl Default for Steer {
@@ -65,6 +78,12 @@ impl Default for Steer {
             tunnels: Mutex::default(),
             closes_after: Mutex::default(),
             ssh_may_ask: Mutex::default(),
+            context: Mutex::default(),
+            ports: Mutex::default(),
+            places: Mutex::default(),
+            open_waits: Mutex::default(),
+            in_open: Mutex::default(),
+            keeps: Mutex::default(),
         }
     }
 }
@@ -136,8 +155,9 @@ impl Kind for Tunnelled {
     fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
         EchoKind.validate(entry, place, ctx)
     }
-    fn ports(&self, _: &[Object]) -> Option<Vec<i64>> {
-        None
+    fn ports(&self, entries: &[Object]) -> Option<Vec<i64>> {
+        let ports = lock(&self.steer.ports).clone()?;
+        Some(if entries.is_empty() { Vec::new() } else { ports })
     }
     fn prepare(&self, targets: &[Object], _: &Env) -> Result<std::collections::BTreeMap<String, Value>, String> {
         let mut prepared = std::collections::BTreeMap::new();
@@ -174,6 +194,46 @@ impl Kind for Tunnelled {
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
         Box::pin(async move {
             self.steer.say("open");
+            {
+                let mut seen = lock(&self.steer.context);
+                seen.clear();
+                if ctx.login.is_some() {
+                    seen.push("login".to_owned());
+                }
+                if ctx.askpass.is_some() {
+                    seen.push("askpass".to_owned());
+                }
+                if ctx.on_refused.is_some() {
+                    seen.push("on_refused".to_owned());
+                }
+                if ctx.reconnect {
+                    seen.push("reconnect".to_owned());
+                }
+                seen.extend(ctx.prepared.and_then(Value::as_str).map(str::to_owned));
+                seen.extend(ctx.secret_files.iter().cloned());
+                seen.extend(ctx.secret_files_problem.map(str::to_owned));
+                seen.extend(ctx.extra_ca_bundle.map(str::to_owned));
+            }
+            let mut path = None;
+            let places = lock(&self.steer.places).clone();
+            if let Some(reference) = places {
+                let secrets = Env::from([(reference.clone(), "made-up key".to_owned())]);
+                let file = PlaceFile {
+                    target: target.get("name").and_then(Value::as_str).unwrap_or_default(),
+                    key: "identityFile",
+                    value: &reference,
+                    secrets: &secrets,
+                    stop: None,
+                };
+                path = ctx.files.place(file).await.ok();
+                self.steer.say(&format!("placed {}", path.clone().unwrap_or_default()));
+            }
+            let waits = *lock(&self.steer.open_waits);
+            tokio::time::sleep(waits).await;
+            let hook = lock(&self.steer.in_open).clone();
+            if let Some(hook) = hook {
+                hook();
+            }
             let missing = ctx.missing_secrets.into_iter().flatten();
             let missing = missing.map(|(name, why)| (name.clone(), why.clone())).collect();
             lock(&self.steer.got).push((ctx.secrets.clone(), missing));
@@ -186,12 +246,20 @@ impl Kind for Tunnelled {
                 }
             }
             if let Some((error, gave_secret)) = lock(&self.steer.open_fails).clone() {
+                let error = match &path {
+                    Some(path) => format!("{error} {path}"),
+                    None => error,
+                };
                 return Err(OpenFailed { error, gave_secret });
             }
+            let named = |text: String| match &path {
+                Some(path) => format!("{text} {path}"),
+                None => text,
+            };
             Ok(Opened {
                 target: target.clone(),
-                warn: lock(&self.steer.warn).clone(),
-                notes: lock(&self.steer.notes).clone(),
+                warn: lock(&self.steer.warn).clone().map(named),
+                notes: lock(&self.steer.notes).clone().into_iter().map(named).collect(),
                 ..Opened::default()
             })
         })
@@ -230,6 +298,13 @@ impl Kind for Tunnelled {
             }
             let wait = *lock(&self.steer.doctor_waits);
             tokio::time::sleep(wait).await;
+            if lock(&self.steer.keeps).is_some()
+                && let Some(tunnel) = ctx.opened.tunnel.clone()
+                && let Ok(stream) = tunnel.connect().await
+                && let Some(kept) = lock(&self.steer.keeps).as_mut()
+            {
+                kept.push(stream);
+            }
             if let Some((ok, detail, way_out)) = lock(&self.steer.doctor_answer).clone() {
                 return Checkup { ok, detail, way_out };
             }

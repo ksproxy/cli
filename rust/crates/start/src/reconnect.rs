@@ -26,6 +26,11 @@ pub(crate) trait Run: Send + Sync {
     /// Waits until every session of the start is ready; false: a stop came, and nothing is done or sent.
     fn ready(&self) -> Boxed<'_, bool>;
 
+    /// Whether a stop came: the result of a reconnect that a stop cut reaches no command.
+    fn stopping(&self) -> bool {
+        false
+    }
+
     /// The whole reconnect of a port of the owner, with its credentials and the session file: what to send, its end
     /// too. None: `name` is no port.
     fn port(&self, name: &str, send: Reply) -> Option<Boxed<'static, Vec<Message>>>;
@@ -46,7 +51,12 @@ async fn answer(run: Arc<dyn Run>, name: String, send: Reply) -> bool {
         return true;
     }
     if let Some(port) = run.port(&name, send.clone()) {
-        for message in port.await {
+        let messages = port.await;
+        // At a stop the connection of Node is gone by now, so nothing of the result reaches the command.
+        if run.stopping() {
+            return true;
+        }
+        for message in messages {
             send(&message);
         }
         return true;
@@ -60,6 +70,9 @@ async fn answer(run: Arc<dyn Run>, name: String, send: Reply) -> bool {
         }
     };
     let done = target.await;
+    if run.stopping() {
+        return true;
+    }
     let label = done.label;
     // A target left open: each WARN line of its open but the result goes first, so that none is kept from the command.
     if done.open {
