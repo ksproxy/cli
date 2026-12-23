@@ -608,10 +608,13 @@ async fn a_stop_does_not_wait_for_a_model_call_in_flight_and_that_call_is_cut_of
         text.starts_with("REFUSED (ssh web1): ") && text.ends_with("The reviewer did not approve it."),
         "{text}"
     );
+    // Well before the time limit of the model call, which is 60 s here.
+    let asked = Instant::now();
     until("the model call to be cut off", || {
         made.provider.model.stopped.load(Ordering::SeqCst)
     })
     .await;
+    assert!(asked.elapsed() < Duration::from_secs(10), "{:?}", asked.elapsed());
     assert!(!made.socket_there());
 }
 
