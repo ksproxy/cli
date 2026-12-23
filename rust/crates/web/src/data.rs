@@ -781,3 +781,50 @@ pub(crate) fn session_targets(kinds: &Kinds, env: &Env, project: &Project) -> Ve
 #[cfg(test)]
 #[path = "data_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+impl Project {
+    /// This project as a copy of the JavaScript object holds it: the same targets, and no inventory.
+    pub(crate) fn copied(&self, error: &str) -> Project {
+        let targets = self.targets.iter().map(|t| Target {
+            name: t.name.clone(),
+            item: t.item.clone(),
+            tunnel: t.tunnel,
+            written: None,
+        });
+        Project {
+            name: self.name.clone(),
+            file: String::new(),
+            log_file: String::new(),
+            stamp: None,
+            error: Some(error.into()),
+            targets: targets.collect(),
+            inventory: None,
+        }
+    }
+
+    /// A project of a recorded call: its targets as written there, and no inventory, as in the replay of Node.
+    pub(crate) fn recorded(value: &Value) -> Project {
+        let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+        let targets = value["targets"].as_array().unwrap().iter().map(|t| Target {
+            name: text(t, "name"),
+            item: Item {
+                kind: text(t, "kind").unwrap(),
+                target: t["target"].as_object().cloned(),
+                raw: t["raw"].as_object().cloned(),
+                forward: text(t, "forward"),
+            },
+            tunnel: t["tunnel"] == true,
+            written: None,
+        });
+        Project {
+            name: text(value, "name"),
+            file: String::new(),
+            log_file: String::new(),
+            stamp: None,
+            error: text(value, "error"),
+            targets: targets.collect(),
+            inventory: None,
+        }
+    }
+}
