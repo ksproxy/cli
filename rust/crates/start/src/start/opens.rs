@@ -1273,7 +1273,17 @@ async fn session_part(
     run.out.done_with_table();
     // The summary of the table comes before the last lines. Only these lines wait: the session works meanwhile.
     let (release, released) = watch::channel(None::<(Object, Vec<Object>)>);
+    // The wait for the table begins here, not when the task does: the table writes its summary at that call, before
+    // any line that follows.
+    let holder = run.clone();
+    let mut finished: Boxed<'static, ()> = Box::pin(async move { holder.finish_table().await });
+    let waits = {
+        let mut at_once = std::task::Context::from_waker(std::task::Waker::noop());
+        finished.as_mut().poll(&mut at_once).is_pending()
+    };
+    let finished = waits.then_some(finished);
     let last_lines = tokio::spawn(last_lines(
+        finished,
         Arc::downgrade(run),
         run.stopped(),
         released,
@@ -1341,6 +1351,7 @@ async fn session_part(
 }
 
 async fn last_lines(
+    finished: Option<Boxed<'static, ()>>,
     run: Weak<Run>,
     mut stopped: Stop,
     mut released: watch::Receiver<Option<(Object, Vec<Object>)>>,
@@ -1348,14 +1359,13 @@ async fn last_lines(
     project: Option<String>,
     several: bool,
 ) {
-    let Some(holder) = run.upgrade() else {
-        return;
-    };
-    tokio::select! {
-        () = holder.finish_table() => {}
-        _ = stopped.wait_for(|stopped| *stopped) => {}
+    if let Some(finished) = finished {
+        // It holds the run, and goes with this block.
+        tokio::select! {
+            () = finished => {}
+            _ = stopped.wait_for(|stopped| *stopped) => {}
+        }
     }
-    drop(holder);
     let Ok(said) = released.wait_for(Option::is_some).await.map(|said| said.clone()) else {
         return;
     };
