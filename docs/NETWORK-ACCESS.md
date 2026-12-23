@@ -40,10 +40,11 @@ It prints what it serves and, when it makes a token, the line for the other mach
 
 ```
 [listen] listening on 192.0.2.20:7443 (http)
-[listen] default: 2 of 6 targets: local/work, ssh/dev
+[listen] default: all 6 targets
 [listen] staging: all 3 targets
 [listen] a new token was made; it is shown only now
 claude mcp add --transport http ksproxy-default http://192.0.2.20:7443/mcp --header "Authorization: Bearer ksp_..."
+claude mcp add --transport http ksproxy-staging http://192.0.2.20:7443/p/staging/mcp --header "Authorization: Bearer ksp_..."
 ```
 
 - **Agents on this machine** keep everything: `ksproxy mcp` is not changed.

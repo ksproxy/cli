@@ -458,7 +458,8 @@ The token file (mode 0600, folder mode 0700) keeps the dates it was made, expire
 <details>
 <summary>More detail</summary>
 
-- **Same user, same rules.** `expose` runs as the user, like `ksproxy mcp`. It opens no target: brokered calls go to each session's call socket, and `ssh`, `kubectl` and `local` calls run as they do under `ksproxy mcp`. Every rule, refusal, review and limit applies unchanged.
+- **Same user, same rules.** `expose` runs as the user, like `ksproxy mcp`. It opens no target: brokered calls go to each session's call socket, and `ssh`, `kubectl` and `local` calls run in the `expose` process. Each call gets an environment without the credential variables of every inventory that `expose` serves. Every rule, refusal, review and limit applies unchanged.
+- **Where the separation lies.** The passwords that you typed into `start` are in another process. A variable that is set in the shell of `expose` is in the memory of `expose`, but not in the environment of a call.
 - **Checks and limits.** A request passes the address block, the `Origin` and `Host` checks and the token before its body is read.
 
 </details>

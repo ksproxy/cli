@@ -78,7 +78,7 @@ ksproxy start --project shop,ops --all
 
 - The other lines of one project start with `[NAME] `, such as `[shop] Session folder: ...`, a question for a secret, or `[shop] already running (pid N): skipped`.
 - A line that belongs to no target, such as `READY`, shows the project alone in the name column.
-- Lines of the whole run have no name: `[trust] ...`, `[listen] ...`, the one hint `Connect your agent (once): ksproxy mcp-template claude --all-projects`, the `claude mcp add` lines of the listener, the passphrase question of the store, and an error such as `no project has anything to open`. The address of a browser login stands alone on its line.
+- Lines of the whole run have no name: `[trust] ...`, the one hint `Connect your agent (once): ksproxy mcp-template claude --all-projects`, the passphrase question of the store, and an error such as `no project has anything to open`. The address of a browser login stands alone on its line.
 - **Log names:** each log line names `PROJECT/TARGET`, such as `shop/web1` (`default/web1` for the default project). `--log-format` changes these lines: [SESSION-AND-LOG.md](SESSION-AND-LOG.md).
 - **Picker:** without `--all`, it runs once per project in a terminal.
 - **Ports without a start:** `ksproxy portforward --project shop,ops` opens your own ports of several projects, and `--all-projects` those of every project: [TUNNELS.md](PORTFORWARDS.md#ksproxy-portforward-your-ports-without-a-start).
