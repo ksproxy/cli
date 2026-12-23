@@ -7,6 +7,7 @@ use ksp_base::checks::CLUSTER_HOST;
 use ksp_base::password_login::{Found, NotFound};
 use ksp_base::traits::{Askpass, Boxed, RouteStream, SecretFiles, Stop, stopped};
 use ksp_base::{Env, Object, js, login_texts, paths};
+use ksp_secrets::terminal::spawn_within;
 use serde_json::Value;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -70,10 +71,12 @@ pub trait Passwords: Access {
     fn private_files(&self) -> Option<Arc<dyn SecretFiles>>;
 }
 
-/// What a reconnect opens with.
+/// What a reconnect opens with: `lookup` and `say` of its own, and the name of what is opened, which the ssh
+/// connections say and log in for. The proxy of a cluster takes its name from the cluster.
 #[derive(Clone)]
 pub struct Again {
     pub access: Arc<dyn Access>,
+    pub name: Option<String>,
 }
 
 /// The result of an open: `{ ok, version? }` or `{ ok: false, error }`.
@@ -428,9 +431,10 @@ impl ClusterForwards {
             Err(there) => return there,
         };
         let (inner, name) = (self.0.clone(), name.to_owned());
-        tokio::spawn(async move {
+        // Within the scope of a reconnect: the start looks up what its tunnel logs in with.
+        spawn_within(async move {
             // In a task inside: a start that panics still ends, and the cluster can be opened again.
-            let proxy = tokio::spawn(work)
+            let proxy = spawn_within(work)
                 .await
                 .unwrap_or_else(|_| Err(format!("the forwards of {name}: the start failed")));
             let problems = inner.entry(&name, |entry| {

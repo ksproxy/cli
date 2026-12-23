@@ -2,7 +2,7 @@
 
 What a session that writes one part needs. It may change only its own crate and add lines to `DIFFERENCES.md`; a change here, in `ksp-base`, in a `Cargo.toml` or a package it needs, it asks of the main session.
 
-**Contents:** [Rules for a part](#rules-for-a-part) · [Where the shared functions go](#where-the-shared-functions-go) · [A kind of target](#a-kind-of-target) · [The tests of a part](#the-tests-of-a-part) · [Broken targets](#what-the-shared-functions-do-with-a-broken-target) · [Not there yet](#not-there-yet) · [ksp-base](#ksp-base) · [The engines](#the-engines)
+**Contents:** [Rules for a part](#rules-for-a-part) · [Where the shared functions go](#where-the-shared-functions-go) · [A kind of target](#a-kind-of-target) · [The tests of a part](#the-tests-of-a-part) · [Broken targets](#what-the-shared-functions-do-with-a-broken-target) · [Not there yet](#not-there-yet) · [ksp-base](#ksp-base) · [The engines](#the-engines) · [Wave 2](#wave-2)
 
 ## Rules for a part
 
@@ -44,6 +44,7 @@ What a session that writes one part needs. It may change only its own crate and 
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`.
 - `./mac-check.sh`: clippy for both Mac targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`; no Mac is needed). A plain `cargo check --target ...-apple-darwin` stops in the C code of `aws-lc-sys`.
+- `./tools/node-tests.sh PROGRAM [REF]`: the test files of Node that start ksproxy, against a built program; the root runs it at every merge.
 - Author and committer are those of the last commit of `origin/main`, for merges too (`git config user.name` and `user.email` from `git log -1 origin/main`). No attribution line, no real host, login or name.
 - Recorded files hold no home folder, no path and no user name of your machine; the tests also run with another `HOME` and not as root.
 - **The Mac.** What differs there: `stat -c` and other GNU options are missing (`ls -ld`); there is no `/proc` (`/dev/fd`); `/tmp` is a link to `/private/tmp`, so compare real paths, and replay recorded `/tmp` folders with `answers::check_in_real_tmp` (`check_marked_in_real_tmp` for calls with a mark), which keeps the length of the recorded paths; `./mac-tmp.sh cargo test --workspace --no-fail-fast` shows on Linux what such a link breaks, so no Mac run is needed for it; a terminal sets `PENDIN` in its flags by itself; `ps` and the machine are slow, so wait for the whole of what you expect, not for its first sign, and test how a time grows, not how many seconds it takes.
@@ -57,6 +58,7 @@ What a session that writes one part needs. It may change only its own crate and 
 - `OpenCtx::ssh` and `OpenCtx::files` are `Arc<dyn ...>` (were borrowed): keep a clone in `held` for `close`, or for a `hide` that lives on.
 - `MasterOpen::hide` is a `traits::Hide` (an `Arc`): `Arc::new(move |text: &str| files.hide(text))` with a clone of `ctx.files`.
 - `login_texts::end_text` and `after_it_got_text` take the exit code as `Option<i32>`; None is written "null", a program that a signal ended.
+- `ksp_kube::routes::Again` has `name: Option<String>`, as `ksp_ssh::shared::Again`: what builds it fills the name of what is opened again (`firstServerLabel(key)` of start.js), else the lines and the login of an ssh route say "a tunnel".
 
 ## Where the shared functions go
 
@@ -68,7 +70,7 @@ Crates cannot import each other in a circle. In `src/`, `start` and `commands` d
 | start ↔ commands | `start.js`, `start-many.js` use `rule-tester.js` (`answerTest`, `makeTestRouter`) | the whole file into `ksp-start` |
 | start ↔ commands, web → commands | `start.js` (`recordRules`, `ruleLookup`), `web/state.js` (`ruleLookup`, `ruleTextAt`) and `rule-tester.js` (`rulesAt`) use `rules-history.js` | the whole file into `ksp-web` |
 
-One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `portforward-cli.js`, `validate.js`: `start`, `startMany`, `loadProject`, `openTarget`, `makeStartTable` and the like), `commands` → `screen` (`makeScreen`), `screen` → `start` (`makeRows`), `screen` → `web` (`fieldsOf`, `rulesOf`), `start` → `web` (`openPage`). `entry.js` is the program crate `ksproxy`; `kinds/index.js` is the crate `ksp-kinds` (`ksp_kinds::all() -> Kinds`), which `ksproxy`, `start` and `commands` take; the other parts get the list as an argument.
+One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `portforward-cli.js`, `validate.js`: `start`, `startMany`, `loadProject`, `openTarget`, `makeStartTable` and the like), `commands` → `screen` (`makeScreen`), `screen` → `start` (`makeRows`), `screen` → `web` (`fieldsOf`, `rulesOf`), `start` → `web` (`openPage`). `entry.js` is the program crate `ksproxy`; `kinds/index.js` is the crate `ksp-kinds` (`ksp_kinds::all() -> Kinds`), which `ksproxy` takes; every other part gets the list as an argument.
 
 ## A kind of target
 
@@ -1168,6 +1170,23 @@ pub trait StreamEnd: Send + Sync {
 
 `traits::Store` is what the sources of secrets and the browser login see of the store: `read`, `write`, `item_path` (`StoreRead::{Missing, Value { value, written }, Failed { error, damaged }}`). `ksp-secrets` implements it for `VaultAccess`; a reconnect may put its own `Store` around the `VaultAccess`. `list`, `remove` and `names_if_open` stay on `VaultAccess`, for commands and start. A browser login gets it as `ctx.login.store`; `stand_ins::StandInStore` keeps one in memory for tests.
 
+`ksp_secrets::terminal::spawn_within(work) -> JoinHandle` is `tokio::spawn` for a task that is begun inside an open and can ask a question or reach the store: it takes the scope of `ctrl_c_cancels` along, as the AsyncLocalStorage of Node does; a plain spawn loses it.
+
+The scope of `ctrl_c_cancels` is one for every terminal of the process. A terminal that asks its questions itself (the screen) takes it from the same place:
+
+```rust
+// What `ctrl_c_cancels` of `Terminal` does: `work` in a scope of this stop and hook, while it runs.
+pub fn within_cancel_scope<'a>(stop: Option<Stop>, before_block: Option<Arc<dyn Fn() + Send + Sync>>, work: Boxed<'a, ()>) -> Boxed<'a, ()>;
+// The live scope of the caller: None outside one, and once its work is over (also in a task of `spawn_within`).
+pub fn cancel_scope() -> Option<CancelScope>;
+impl CancelScope {
+    pub fn stop(&self) -> Option<Stop>;
+    pub fn tell_before_block(&self); // calls `before_block`, the first time only
+}
+```
+
+`Terminal` calls `before_block` itself before each block of hidden questions, as Node's terminal does; `tell_before_block` is for the screen, which tells once for the scope, at its first question.
+
 ```rust
 pub trait Store: Send + Sync {
     fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead>;
@@ -1175,6 +1194,8 @@ pub trait Store: Send + Sync {
     fn item_path<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>>;
 }
 ```
+
+- `ksp_secrets::secret_sources::SecretSources::forget_held(&self)`: forgets the values of the variables (`Sources::held`); `start` calls it once its targets are open, then `clear`.
 
 ## `fetch`
 
@@ -1198,6 +1219,42 @@ pub trait Fetch: Send + Sync { fn fetch<'a>(&'a self, request: FetchRequest<'a>)
 - A redirect (3xx) is given as it is; nothing follows it.
 - There is no time limit: drop the future, or the `Reply`, and its connection is closed. No task is spawned.
 - `Reply::header(name)` and `header_of(headers, name)` are `headers.get(name)`.
+
+## The picker (`ksp-inventory`, `select`)
+
+```rust
+pub trait Source: Send { fn next(&mut self) -> Boxed<'_, Option<std::io::Result<Vec<u8>>>>; }
+impl Chunks { pub fn from_source(source: Box<dyn Source>) -> Chunks; }
+impl From<tokio::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>> for Chunks
+```
+
+- The program has one reader of the terminal for the picker, the questions and the screen: it gives the picker a `Source` of it. `next` is called only when the picker takes the piece, and is cancel safe: a future dropped before it is ready has taken nothing. None is the end of the input.
+- The source is dropped by the drop of `Chunks`, and by `raw_checkbox` as it ends, before raw mode is taken back.
+
+## The requests of a server (`ksp-wire`, `http`)
+
+The parser of the network listener, for the page server too: the requests of one connection, byte by byte as the parser of Node 24 reads them.
+
+```rust
+pub struct Parser;  // Clone
+impl Parser {
+    pub fn new() -> Parser;                                             // the limits of the listener: 16 KiB, 1000 headers
+    pub fn with_limits(head_bytes: usize, headers: usize) -> Parser;    // maxHeaderSize and maxHeadersCount of a server of Node
+    pub fn at_rest(&self) -> bool;                                      // no request has begun
+    pub fn next(&mut self, input: &[u8]) -> Result<(usize, Option<Part>), Bad>;  // the bytes used, and the part that they end
+    pub fn look_ahead(&self, input: &[u8]) -> Result<(), Bad>;          // what came with the end of a request
+}
+pub enum Part { Head(Box<Head>), Data(usize), End }   // Data: the last bytes that were used are of the body
+pub enum Bad { Request, Extensions, Head }            // status(): 400, 413, 431
+pub enum Expect { Nothing, Continue, Other }
+pub struct Head { pub method, url: String, pub host, authorization, content_type, origin: Option<String>,
+                  pub content_length: Option<u64>, pub keep_alive: bool }     // no Debug: it holds a token
+impl Head { pub fn expect(&self) -> Expect; }
+```
+
+- The page server takes `Parser::with_limits(8192, 50)`. The address, the names and the values of the headers must stay under `head_bytes`. A request with more headers than `headers` is refused, as Node 24.24 refuses it: none is dropped. The trailers are held to both.
+- Of `Host`, `Authorization` and `Content-Type` the first counts. `origin` and `Expect` hold every value, joined with ", ", as `req.headers` of Node does: two `Origin` headers match no allowed origin.
+- What Node does after its parser is the server's: a request of HTTP/1.1 without a `Host` gets 400, and `src/web/server.js` answers every error of the parser with 400, not with `status()`, by its `clientError` handler.
 
 ## Not there yet
 
@@ -2083,3 +2140,847 @@ The lookup before a login with a saved password, for a connection that `start` d
 - `async fn look_up_login(with: LookUp<'_>, value: impl Future<Output = Result<Found, NotFound>>) -> Next`: First the memory of the run (a server that refused the value, an ssh too old), then the value, whose error is the failure as it is, then a stop.
 
 - `exec::signal_name(signal: i32) -> Option<&'static str>`: the name of a signal that can end a program.
+
+## Wave 2
+
+The four parts `web`, `start`, `screen` and `commands`, and the program. Each may use those before it (`web` < `start` < `screen` < `commands` < `ksproxy`) and all of wave 1. What one part takes from another is below, and stands in the code with `todo!()` bodies. A part fills its bodies, adds what it needs inside its crate, and takes out the `#![allow(unused_variables, dead_code)]` of its `lib.rs`. **A signature that another part uses changes only through the main session.** Adding a private field, a method or a module is the part's own business.
+
+Each part may add to its crate what its tests replace (the `host.*` of the JavaScript tests), beside these signatures, never in place of them.
+
+### Where each file of `src/` is
+
+The files of wave 1:
+
+| Crate | Files of `src/` |
+| --- | --- |
+| `ksp-base` | allowlist, audit, block, checks, exec, json-place, opening-line, paths, rules-id, self, server-change, session, spans, started, text, trust; `kinds/command/block-words.js`, `kinds/engines/` (command, connection-string, doctor, file-roots, http, resp, string-target), `kinds/local/folder.js`, `kinds/shared.js` |
+| `ksp-ssh`, `ksp-kube`, `ksp-http`, `ksp-sql`, `ksp-data`, `ksp-mcpkind`, `ksp-local` | the other files of `kinds/`, and `ssh-askpass.js` (ssh) |
+| `ksp-secrets` | credentials, keychain, secret-command, secret-file, secret-sources, terminal, vault-access, vault |
+| `ksp-inventory` | doctor-folder, inventory-access, inventory, portforward, projects, raw-inventory, select |
+| `ksp-wire` | broker, control, listen-status, listen, listener-lines, log-follow, log-format, log-read, review, token |
+| `ksp-agent` | agent-md, all-projects, expose, mcp-all, mcp, session-tools, tools |
+
+The others:
+
+| File of `src/` | Crate and module |
+| --- | --- |
+| `web/main.js`, `web/page-process.js` | `ksp_web::page` |
+| `web/process.js` | `ksp_web::process` |
+| `web/data.js`, `fields.js`, `lines.js`, `project-lines.js`, `read.js`, `server.js`, `state.js`, `tally.js`, `tester-route.js` | `ksp_web`, a module of the same name (`project_lines`, `tester_route`) |
+| the lock of the page (no file of its own in Node) | `ksp_web::lock` |
+| `web/page/` | not ported: its files go into the program unchanged (`include_bytes!`) |
+| `rules-history.js` | `ksp_web::rules_history` |
+| `start.js` | `ksp_start`: `start`; `open`, `targets`, `routes`, `askpass` for what others take from it; the control socket and the order of a reconnect in `reconnect` |
+| `start-many.js` | `ksp_start::many`; `loadProject`, `runningSession`, `notRunning`, `servedEnvs`, `nameOf` in `targets` |
+| `start-live.js`, `start-table.js` | `ksp_start::live`, `ksp_start::table` |
+| `reconnect-cli.js` | `ksp_start::reconnect_cli` |
+| `owner-ports.js` | `ksp_start::owner_ports`: `start.js` and `start-many.js` use it, and `start` cannot use `commands` |
+| `rule-tester.js` | `ksp_start::rule_tester` |
+| `start-screen/boxes.js`, `connect.js`, `keys.js`, `places.js`, `state.js`, `term.js`, `view.js` | `ksp_screen`, a module of the same name |
+| `start-screen/index.js` | `ksp_screen` (`lib.rs`) |
+| `cli.js` (with `namesFlag`, `manyProjectsProblem` of `start.js`, which only the command line uses) | `ksp_commands::cli` |
+| `doctor.js`, `portforward-cli.js`, `validate.js`, `secrets-cli.js`, `expose-cli.js` | `ksp_commands`, a module of the same name (`portforward_cli`, `secrets_cli`, `expose_cli`) |
+| `entry.js`, `bin/ksproxy.js` | the crate `ksproxy` |
+| `kinds/index.js` | `ksp_kinds::all()`, which `ksproxy` calls; the parts get `Kinds` as an argument (`ksp-kinds` is a dev-dependency of theirs) |
+| `self.js` | `ksp_base::self_part`, and `ksproxy` |
+
+`trustCas` of `start.js` is `ksp_base::trust::apply_extra_cas`. `tlsModule`, `BIN_PATH` and `ownFile` have no form: the program is one file (`std::env::current_exe`).
+
+### What all four hold to
+
+- **`start` serves the program's own socket alone.** There is no `start --listen`; `ksproxy expose` is a process of its own that reaches the running starts through their sockets.
+- **The call socket.** The handler that `start` gives to `ksp_wire::broker::start_call_server` only calls `ksp_agent::tools::answer_call`; the list of open targets and the reviewer go in as its two functions (`open`, `BrokerContext::review`).
+- **The reviewed targets** are one `ksp_wire::review::ReviewTargets` (`Arc<Mutex<HashMap<"kind:name", ReviewTarget>>>`), which a reconnect changes.
+- **The runtime** has several threads: `decide` runs in `block_in_place`. At the end it goes by `shutdown_timeout`: scrypt can run up to about 2 s after a stop on a blocking thread.
+- **Before the runtime ends** every `Routes` is closed with an awaited `close_all`: a dropped task closes nothing. The handlers of the call server are tasks of their own and `CallServer::close` does not wait for them (as Node): `start` waits for its calls itself (`ksp_agent::tools::Running`). `close` ends the connections first, then the calls.
+- **`every_credential` gives an error** (a file waits, or cannot be read): `start`, `doctor`, `portforward`, `validate` and `reconnect` make no `SecretSources` and no `VaultAccess`, so no credential command and no keychain program runs.
+- **`beforeStore`** of the secrets is the caller's: once, before the first read of the store, and its failure stops that read. Private files of secrets stay after a kill until the next start removes them (`ksp_secrets::secret_file::remove_secret_files`).
+- **The routes.** `ksp_start::routes::SshHosts` is `ksp_ssh::shared::SharedMasters` (made with what `start` gives in Node: `Access`, `Passwords`) behind `ksp_kube::routes::Masters`; `ksp_kube::routes::KubeForwards` serves the clusters.
+- **The terminal.** `interrupt` of `Input::terminal` is what a Ctrl-C at a question does to the program: there is no SIGINT by itself while a question is open. `turn.ended()` tells a hidden block that a stop came. One `Input` per process (above).
+- **`ksp_wire`:** `ask_control` takes a closure that gives false to stop, and answers `Asked::End(well)`, `Refused` or `Closed`. A `Follower` has its own thread; `stop()` blocks (`spawn_blocking` or `block_in_place`), is never called from `on_entry`, and its drop does not wait. `Listener::start`: the handle gets `Handed { message, env, origin, stop, .. }`, `on_event` gives a `Result`; Node gives the close 2 s.
+- **An mcp call that is out of time** answers up to 0.5 s after its limit: a limit around it leaves room.
+- **Programs and ports.** Every child process is started by `started::spawn_alone`, and every look whether a port is free goes through `started::port_is_held`. Who holds that lock takes no other one and awaits nothing.
+- **No cycle of `Arc` keeps a run alive.** `ClusterOf` holds the slots, the slots their tunnels, those an `Arc<Routes>`, and that its `ClusterOf`; `PortsSetup::changed` and `OwnerPorts`; `Registered::reconnect`, which the screen holds, and `Host::screen`. Each would keep secrets, the store or programs after a dropped `start`. So a closure given to `Routes`, `OwnerPorts` or the screen holds the state of `start` by `Weak`; `ScreenHost::close` also forgets every `Registered`; `commands` calls `ksp_ssh::route_master_stderr(None)` on every way out. A `TunnelControl` that `ksp_agent::tools::keep_tunnel` keeps stays until the next `keep_tunnel`: it holds the `Routes` by `Weak`.
+- **Drop.** Every type that holds a program, a socket, a file, a secret or a place in a list cleans up when it is dropped: a future can be dropped half way (an early `?`, a `select!`, a stop).
+- **One log entry for each call,** in every way a call can end. No profile sets `panic = "abort"`: `answer_call` catches a panic and still writes it. The program's panic hook prints a fixed text, never the payload.
+- **JSON and text:** `js::parse`, `js::stringify` and the other helpers of `js`; no derived `Debug` on a type with a secret.
+- **`expose`:** `CallContext`, `BrokerContext`, `OneProject` and `AllProjects` get `key_file` (`ksp_wire::listen_status::key_file`); the handler of its listener uses `How::listener(origin, stop)` and `Served { env, only }`. `--all-projects --all` gives `only: None`, as `filterOf` does in Node, not `exposed_of(None, ..)`.
+
+### `ksp-web`
+
+| Type or function | Owner, caller | When it is dropped |
+| --- | --- | --- |
+| `rules_history::*` | `start` writes and reads (rule test), `screen` and `commands` read through `rule_lookup` | nothing held |
+| `fields::{Item, fields_of, rules_of}` | the box of a target of `screen`, the lines of the page | nothing held |
+| `process::{open_page, Page, PageEvent}` | `start` (`--view`), one page per start process | `Page` kills the process and closes its pipes, without waiting; a dropped `open_page` does too |
+| `page::run_page` | `ksproxy`, in the page process | ends with its standard input |
+
+**The lock of the page** (`ksp_web::lock`; the trial on the branch `rust-lock`, `rust/trials/lock/page/`, has a working form). The page listens first, then locks itself, then reads. Under the lock it reads only `inventory.json` and `projects/` of the configuration folder and `session/`, `logs/`, `p/` and `listen/` of the state folder, a folder made later too; it writes nothing and starts no program and no process; of the network it keeps its own port; it asks the control sockets of the running starts (`s/`, `p/NAME/s/`), but can reach every unix socket of the owner's user (before Linux 7.1; from 7.1 every one in `s/` and `p/`); and it can ask whether a process lives (signal 0). Linux: `landlock` for files, network and signals, `seccompiler` for no new process or program, nothing opened for writing and no socket but a local one. macOS: `sandbox_init` with a profile of its own that begins with `(deny default)`, declared as an `extern` function (no package). The 64 MB of Node's heap limit are a counter in the allocator, which `run_page` switches on. Without the lock there is no page: the reasons are those of `src/web/process.js`. What Linux does with an `inventory.json` that an editor replaced is decided in `ksp_web::lock` alone, so no signature hangs on it.
+
+The lines between `start` and the page are the JSON of Node: `{project}`, `{ended}`, `{secrets}`, `{remembered}`, `{stopping}`, `{tested}` to it, `{ready}` (inside `open_page`) and `{test}` from it.
+
+```rust
+// ksp_web::rules_history
+pub struct RuleSet {
+    pub allow: Value,
+    pub block: Value,
+    pub ts: String,
+    pub version: String,
+}
+
+pub fn record_rules(kinds: &Kinds, env: &Env, inventory: &Inventory, version: &str) -> Result<usize, String>;
+
+pub fn rules_at(kinds: &Kinds, env: &Env, kind: &str, name: &str, v: &str) -> Option<RuleSet>;
+
+pub fn rule_text_at(kinds: &Kinds, env: &Env, kind: &str, name: &str, v: &str, rule_at: &str) -> Option<String>;
+
+pub fn rule_lookup(kinds: Arc<Kinds>, env: &Env) -> RuleFinder;
+
+// ksp_web::fields
+pub struct Item {
+    pub kind: String,
+    pub target: Option<Object>,
+    pub raw: Option<Object>,
+    pub forward: Option<String>,
+}
+
+pub struct Field {
+    pub name: String,
+    pub value: String,
+}
+
+pub struct RuleLines {
+    pub allow: Vec<String>,
+    pub block: Vec<String>,
+}
+
+pub fn fields_of(item: &Item) -> Vec<Field>;
+
+pub fn rules_of(item: &Item) -> Option<RuleLines>;
+
+// ksp_web::process
+pub enum PageEvent {
+    Line(Object),
+    Ended,
+}
+
+pub struct Page(());
+
+impl Page {
+    pub fn address(&self) -> &str;
+
+    pub fn send(&self, line: &Value);
+}
+
+pub async fn open_page(env: &Env, stop: Option<Stop>) -> Result<(Page, mpsc::Receiver<PageEvent>), String>;
+
+// ksp_web::page
+pub fn run_page(env: Env, kinds: Kinds) -> i32;
+```
+
+### `ksp-start`
+
+| Type or function | Owner, caller | When it is dropped |
+| --- | --- | --- |
+| `start`, `start_many`, `Host`, `StartOptions`, `Plan` | `commands` (`cli`) | a dropped `start` closes what it opened as far as it can without waiting; the command line always awaits it |
+| `reconnect_command` | `commands` | nothing held |
+| `Io`, `Stream` | made by the program or a test; everyone who writes | nothing held |
+| `ProcessSignals` | one per command; `screen` and the terminal send into it | the last clone gives the `started::Claim` back |
+| `Input` | one per process; `start`, `screen`, `commands` | each reader ends its own reading; see below |
+| `Rows`, `Sink` | `start` writes; `screen` attaches its sink; `commands` passes `screen.rows()` on | `Rows` keeps the sink until `detach` |
+| `ScreenHost`, `Registered` | `screen` implements, `start` calls | `close` gives the terminal back |
+| `StartTable` | `start`, `portforward` | `close` frees every wait |
+| `Reply` | `start` calls it, `screen` or the control socket takes it | nothing held |
+| `choose_targets`, `Picker`, `load_project` and the other functions of `targets` | `start`, `doctor`, `portforward`, `expose`, `validate` | the picker takes its raw mode back |
+| `route_masters`, `Routes`, `Logins` | `start`, `doctor`, `portforward` | **nothing is closed by a drop of a task: await `close_all`** |
+| `open_askpass`, `AskpassRun` | `start`, `doctor`, `portforward` | the socket and the program file of the helper go, its connections end |
+| `open_target`, `OpenedTarget` | `start`, `doctor` | `OpenedTarget` without `close`: the forced close (`on_close_timeout`, the tunnel, the private files). It alone closes; calls hold `Arc<Opened>` |
+| `OwnerPorts` | `start`, `portforward` | every listener and joined connection ends |
+
+```rust
+// ksp_start::start
+pub struct StartOptions {
+    pub all: bool,
+    pub verbose: bool,
+    pub web: bool,
+    pub named: Named,
+    pub log_format: Option<Format>,
+}
+
+#[non_exhaustive]
+pub struct Host {
+    pub kinds: Arc<Kinds>,
+    pub io: Io,
+    pub input: Input,
+    pub signals: ProcessSignals,
+    pub screen: Option<Arc<dyn ScreenHost>>,
+    pub rows: Option<Rows>,
+    pub terminal: Option<Arc<dyn OwnerTerminal>>,
+    pub extra_ca_files: Vec<CaFile>,
+}
+
+impl Host {
+    pub fn new(kinds: Arc<Kinds>, io: Io, input: Input, signals: ProcessSignals) -> Host;
+}
+
+pub async fn start(options: StartOptions, env: Env, host: Host) -> Result<i32, String>;
+
+// ksp_start::many
+pub struct Plan {
+    pub projects: Vec<Option<String>>,
+    pub every_project: bool,
+    pub options: StartOptions,
+}
+
+pub async fn start_many(plan: Plan, env: Env, host: Host) -> Result<i32, String>;
+
+// ksp_start::reconnect_cli
+pub const RECONNECT_USAGE: &str = "usage: ksproxy reconnect [--project NAME] TARGET";
+
+pub struct Reconnect<'a> {
+    pub project: Option<&'a str>,
+    pub named: bool,
+    pub rest: &'a [String],
+}
+
+pub async fn reconnect_command(kinds: &Kinds, taken: Reconnect<'_>, env: &Env, io: &Io) -> Result<i32, String>;
+
+// ksp_start::io
+pub trait Stream: Send + Sync {
+    fn write(&self, text: &str) -> std::io::Result<()>;
+    fn is_tty(&self) -> bool;
+    fn columns(&self) -> Option<u64>;
+    fn rows(&self) -> Option<u64>;
+    fn device(&self) -> Option<u64>;
+}
+
+pub struct Io {
+    pub stdout: Arc<dyn Stream>,
+    pub stderr: Arc<dyn Stream>,
+}
+
+impl Io {
+    pub fn own() -> Io;
+}
+
+// ksp_start::signals
+pub enum Signal {
+    Interrupt,
+    Terminate,
+    HangUp,
+    Resize,
+    Continue,
+}
+
+pub struct ProcessSignals(Arc<()>);
+
+impl ProcessSignals {
+    pub fn listen() -> std::io::Result<ProcessSignals>;
+
+    pub fn subscribe(&self) -> broadcast::Receiver<Signal>;
+
+    pub fn send(&self, signal: Signal);
+
+    pub fn interrupt(&self) -> Interrupt;
+}
+
+// ksp_start::input
+pub type Interrupt = Arc<dyn Fn() + Send + Sync>;
+
+pub struct Input(Arc<()>);
+
+impl Input {
+    pub fn own() -> Input;
+
+    pub fn from_fd(fd: RawFd) -> Input;
+
+    pub fn is_tty(&self) -> bool;
+
+    pub fn console(&self, io: &Io, interrupt: Interrupt) -> Arc<dyn Console>;
+
+    pub fn terminal(&self, io: &Io, interrupt: Interrupt) -> Arc<dyn OwnerTerminal>;
+
+    pub fn chunks(&self) -> Chunks;
+
+    pub fn keys(&self) -> std::io::Result<Box<dyn Keys>>;
+}
+
+// ksp_start::live
+pub enum Which {
+    Stdout,
+    Stderr,
+}
+
+pub struct RowInfo {
+    pub id: Option<u64>,
+    pub entry: Option<Object>,
+    pub said: Option<Object>,
+    pub project: Option<String>,
+    pub stream: Which,
+}
+
+pub struct Started {
+    pub call_id: String,
+    pub id: u64,
+    pub text: String,
+    pub ts: Option<String>,
+}
+
+pub struct Slot {
+    pub id: u64,
+    pub ts: Option<String>,
+    pub replace: Box<dyn FnOnce(&str) -> bool + Send>,
+}
+
+pub trait Sink: Send + Sync {
+    fn text(&self, name: Which, text: &str, whole: bool);
+    fn started(&self, row: Started);
+    fn take(&self, call_id: &str) -> Option<Slot>;
+}
+
+pub type Observe = Arc<dyn Fn(RowInfo) + Send + Sync>;
+
+pub struct Rows(Arc<()>);
+
+impl Rows {
+    pub fn new(io: &Io, env: &Env, signals: &ProcessSignals, observe: Option<Observe>) -> Rows;
+
+    pub(crate) fn is_terminal(&self, name: Which) -> bool;
+
+    pub(crate) fn record(&self, row: RowInfo);
+
+    pub(crate) fn text(&self, name: Which, text: &str);
+
+    pub(crate) fn started(&self, name: Which, row: Started);
+
+    pub(crate) fn take(&self, call_id: &str) -> Option<Slot>;
+
+    pub fn id(&self) -> u64;
+
+    pub fn attach(&self, sink: Arc<dyn Sink>);
+
+    pub fn detach(&self);
+
+    pub fn guard(&self, terminal: Arc<dyn OwnerTerminal>) -> Arc<dyn OwnerTerminal>;
+
+    pub fn stream(&self, name: Which) -> Arc<dyn Stream>;
+}
+
+// ksp_start::screen_host
+pub type Reply = Arc<dyn Fn(&Message) -> bool + Send + Sync>;
+
+pub type Reconnect = Arc<dyn Fn(String, Reply) -> Boxed<'static, bool> + Send + Sync>;
+
+pub type ItemOf = Arc<dyn Fn(&str) -> Option<Item> + Send + Sync>;
+
+pub struct Registered {
+    pub project: Option<String>,
+    pub reconnect: Reconnect,
+    pub vault: Arc<VaultAccess>,
+    pub rule_text: RuleFinder,
+    pub item: ItemOf,
+}
+
+pub enum Connect {
+    Web(String),
+    WebEnded,
+    Local(String),
+}
+
+pub trait ScreenHost: Send + Sync {
+    fn targets(&self, chosen: &[ChosenName]);
+    fn register(&self, project: Registered);
+    fn connect(&self, part: Connect);
+    fn open(&self) -> Result<(), String>;
+    fn close(&self);
+}
+
+// ksp_start::table
+pub struct ChosenName {
+    pub project: Option<String>,
+    pub target: String,
+    pub kind: String,
+    pub description: Option<String>,
+}
+
+pub fn shown_description(description: Option<&str>) -> String;
+
+pub struct StartTable(Arc<()>);
+
+impl StartTable {
+    pub fn new(targets: &[ChosenName], projects: &[Option<String>], several: bool) -> StartTable;
+
+    pub fn running(&self) -> bool;
+
+    pub fn header(&self, width: Option<usize>) -> Option<String>;
+
+    pub fn row(&self, entry: &Object, project: Option<&str>, width: Option<usize>, color: bool) -> String;
+
+    pub(crate) fn said(
+        &self,
+        kind: &str,
+        target: &str,
+        text: &str,
+        project: Option<&str>,
+        width: Option<usize>,
+    ) -> String;
+
+    pub fn finish<'a>(&'a self, project: Option<&'a str>, write: &'a (dyn Fn(&str) + Send + Sync)) -> Boxed<'a, ()>;
+
+    pub fn close(&self);
+}
+
+// ksp_start::targets
+pub struct Named {
+    pub kinds: BTreeMap<String, Vec<String>>,
+    pub ports: Option<Vec<String>>,
+}
+
+pub struct Selection {
+    pub targets: Vec<(Arc<dyn Kind>, Object)>,
+    pub ports: Vec<OwnerForward>,
+}
+
+pub trait Picker: Send + Sync {
+    fn pick<'a>(&'a self, title: &'a str, items: &'a [Item]) -> Boxed<'a, Result<Option<Vec<usize>>, String>>;
+}
+
+pub fn picker(input: &Input, io: &Io, signals: &ProcessSignals) -> Arc<dyn Picker>;
+
+pub async fn choose_targets(
+    kinds: &Kinds,
+    inventory: &Inventory,
+    all: bool,
+    named: &Named,
+    picker: Option<&dyn Picker>,
+) -> Result<Selection, String>;
+
+pub fn chosen_names(project: Option<&str>, selection: &Selection) -> Vec<ChosenName>;
+
+pub enum NotLoaded {
+    Inventory(String),
+    Other(String),
+}
+
+pub fn load_project(kinds: &Kinds, project: Option<&str>, env: &Env) -> Result<Inventory, NotLoaded>;
+
+pub fn running_session(project: Option<&str>, env: &Env) -> Option<Value>;
+
+pub fn not_running(
+    projects: &[Option<String>],
+    env: &Env,
+    on_running: &mut dyn FnMut(Option<&str>, i64),
+) -> Vec<Option<String>>;
+
+pub fn served_envs(
+    kinds: &Kinds,
+    projects: &[Option<String>],
+    inventories: &[&Inventory],
+    env: &Env,
+) -> HashMap<Option<String>, Env>;
+
+pub fn name_of(project: Option<&str>) -> &str;
+
+pub fn without_variables(env: &Env, names: &[String]) -> Env;
+
+pub const EVERY_RUNNING: &str = "every project is already running";
+
+// ksp_start::routes
+pub type RouteList = Vec<(String, Object)>;
+
+pub struct SshHosts(SharedMasters);
+
+impl Masters for SshHosts;
+
+pub type Routes = RouteMasters<SshHosts>;
+
+pub type SayLabelled = Arc<dyn Fn(&str, &str) + Send + Sync>;
+
+pub type LoginLookup = Arc<dyn Fn(&str, &str) -> Boxed<'static, Result<Found, NotFound>> + Send + Sync>;
+
+pub struct Logins {
+    pub lookup: Option<LoginLookup>,
+    pub remember: Option<Arc<SecretSources>>,
+    pub private_files: Option<Arc<dyn SecretFiles>>,
+    pub askpass: Arc<dyn Fn() -> Option<Arc<dyn Askpass>> + Send + Sync>,
+    pub say: SayLabelled,
+    pub stopped: Arc<dyn Fn() -> bool + Send + Sync>,
+}
+
+impl ksp_ssh::shared::Access for Logins;
+
+impl ksp_ssh::shared::Passwords for Logins;
+
+impl ksp_kube::routes::Access for Logins;
+
+impl ksp_kube::routes::Passwords for Logins;
+
+pub struct RoutesSetup {
+    pub env: Env,
+    pub session_dir: String,
+    pub logins: Option<Arc<Logins>>,
+    pub routes: RouteList,
+    pub cluster: ksp_kube::routes::ClusterOf,
+    pub stop: Option<Stop>,
+    pub own_tunnel: bool,
+    pub start_ms: Option<u64>,
+}
+
+pub fn route_masters(setup: RoutesSetup) -> Routes;
+
+pub fn routes_of(kinds: &Kinds, inventory: &Inventory, selection: &Selection) -> RouteList;
+
+pub fn clusters_of(inventory: &Inventory, routes: &RouteList) -> Vec<Object>;
+
+pub fn check_route_sockets(routes: &RouteList, masters: &Routes) -> Result<(), String>;
+
+pub async fn open_first_servers(routes: &RouteList, masters: &Routes, stopped: &(dyn Fn() -> bool + Send + Sync));
+
+// ksp_start::askpass
+pub struct AskpassWanted<'a> {
+    pub env: &'a Env,
+    pub session_dir: &'a str,
+    pub terminal: Arc<dyn OwnerTerminal>,
+    pub selection: &'a Selection,
+    pub routes: &'a RouteList,
+    pub clusters: &'a [Object],
+}
+
+pub struct AskpassRun(());
+
+impl AskpassRun {
+    pub fn askpass(&self) -> Arc<dyn Askpass>;
+
+    pub async fn close(&self);
+}
+
+pub async fn open_askpass(wanted: AskpassWanted<'_>) -> Result<Option<AskpassRun>, String>;
+
+// ksp_start::open
+pub type Lookup = Arc<dyn Fn(&str) -> Boxed<'static, Result<Found, NotFound>> + Send + Sync>;
+
+pub type Prepared = BTreeMap<String, Value>;
+
+pub fn prepare_targets(kinds: &Kinds, selection: &Selection, env: &Env) -> Result<Prepared, String>;
+
+pub type CountEntries = dyn Fn(&Arc<Opened>) -> Vec<Arc<Opened>> + Send + Sync;
+
+#[non_exhaustive]
+pub struct TargetContext {
+    pub env: Env,
+    pub session_dir: String,
+    pub private_files: Option<Arc<PrivateFiles>>,
+    pub secret_files: Vec<String>,
+    pub secret_files_problem: Option<String>,
+    pub extra_ca_bundle: Option<String>,
+    pub prepared: Option<Value>,
+    pub stop: Stop,
+    pub say: Say,
+    pub login: Option<LoginCtx>,
+    pub askpass: Option<Arc<dyn Askpass>>,
+    pub on_refused: Option<Hook>,
+    pub reconnect: bool,
+    pub verbose: bool,
+    pub in_screen: bool,
+}
+
+impl TargetContext {
+    pub fn new(env: Env, session_dir: String, stop: Stop, say: Say) -> TargetContext;
+}
+
+pub struct TunnelWanted {
+    pub route: Object,
+    pub masters: Arc<Routes>,
+    pub step: Option<Duration>,
+}
+
+#[non_exhaustive]
+pub struct OpenRequest<'a> {
+    pub kind: Arc<dyn Kind>,
+    pub target: &'a Object,
+    pub context: TargetContext,
+    pub lookup: Lookup,
+    pub on_secrets: Option<&'a (dyn Fn(&Env) + Send + Sync)>,
+    pub ports: &'a UsedPorts,
+    pub tunnel: Option<TunnelWanted>,
+    pub opening: Option<&'a Opening>,
+    pub old_fields: &'a [String],
+    pub count_entries: Option<&'a CountEntries>,
+    pub lifecycle: &'a (dyn Fn(Object) + Send + Sync),
+    pub stopping: Stop,
+}
+
+impl<'a> OpenRequest<'a> {
+    pub fn new(
+        kind: Arc<dyn Kind>,
+        target: &'a Object,
+        context: TargetContext,
+        lookup: Lookup,
+        ports: &'a UsedPorts,
+        lifecycle: &'a (dyn Fn(Object) + Send + Sync),
+        stopping: Stop,
+    ) -> OpenRequest<'a>;
+}
+
+pub struct OpenedTarget(());
+
+impl OpenedTarget {
+    pub fn kind(&self) -> &Arc<dyn Kind>;
+    pub fn target(&self) -> &Object;
+    pub fn opened(&self) -> &Arc<Opened>;
+    pub fn secrets(&self) -> &Env;
+    pub fn warn(&self) -> Option<&str>;
+    pub fn unused_secrets(&self) -> &[String];
+
+    pub async fn close(self, env: &Env);
+}
+
+pub enum OpenResult {
+    Open(Box<OpenedTarget>),
+    Skipped {
+        message: String,
+        first_failed: bool,
+    },
+    Late,
+}
+
+pub async fn open_target(request: OpenRequest<'_>) -> OpenResult;
+
+pub fn health_every(env: &Env) -> Duration;
+
+// ksp_start::owner_ports
+pub const OWNER_LABEL: &str = audit::PORT_KIND;
+
+pub struct OwnerForward {
+    pub name: String,
+    pub description: String,
+    pub local_port: Option<u16>,
+    pub route: Object,
+}
+
+pub fn owner_forwards(inventory: &Inventory) -> Vec<OwnerForward>;
+
+pub(crate) fn without_local_port(inventory: &Inventory, names: &[String]) -> Option<String>;
+
+pub async fn port_busy(port: u16) -> bool;
+
+pub type Taken = Arc<dyn Fn(u16, bool) -> Boxed<'static, Option<String>> + Send + Sync>;
+
+pub type Entry = Arc<dyn Fn(Object) + Send + Sync>;
+
+pub struct PortsSetup {
+    pub masters: Arc<Routes>,
+    pub lifecycle: Entry,
+    pub record: Entry,
+    pub changed: Arc<dyn Fn() + Send + Sync>,
+    pub opening: Option<Opening>,
+    pub stop: Stop,
+    pub taken: Taken,
+    pub gone: Option<String>,
+}
+
+pub struct OwnerPorts(());
+
+impl OwnerPorts {
+    pub fn new(forwards: Vec<OwnerForward>, setup: PortsSetup) -> OwnerPorts;
+
+    pub async fn open_all(&self, stopped: &(dyn Fn() -> bool + Send + Sync));
+
+    pub async fn check(&self);
+
+    pub fn count(&self) -> usize;
+
+    pub(crate) fn has(&self, name: &str) -> bool;
+
+    pub(crate) fn list(&self) -> Vec<Value>;
+
+    pub(crate) async fn reconnect(&self, name: &str, stop: Stop, again: Option<Again>) -> Vec<Message>;
+
+    pub async fn close_all(&self);
+}
+```
+
+**The end of `start`** is in one order (`cleanup` of src/start.js); a time is the most that a step is waited for. The stop first: the screen closes, then the stop signals of the opens fire, the page is told, the table closes, the terminal stops. Then: the control server (2 s); the health round (6 s); the call server (2 s); the reconnects (30 s, after which they write nothing more); the follower of the log; the review server (2 s); the owner ports; `close_forwards`; the targets, all at once, each with its tunnel; `close_all`; the private files; the askpass helper; and, when this run owned the folders, the session file, the CA bundle and the socket folder.
+
+Inside `start` and for no other part: the health loop, the reconnects, the control server, the call server, the review server, the follower of the log, the session files, `rule_tester`, the page of `--view`, `startMany`'s line streams with the prefix of a project.
+
+**The one reader of standard input.** It is read only while a `Chunks` or a `Keys` lives, else it takes the keys of an ssh or of a credential command that asks on the same terminal. `chunks()` is a `Chunks` that pulls one piece at a time from the `Input` (`Chunks::from_source` of `ksp-inventory`, with a `select::Source`), and what a reader leaves goes back to the `Input`. What is still unread is taken from the terminal at the end of a reader only: what is typed while none lives is the shell's, as with Node.
+
+**The seams** that compile now are in `crates/start/tests/seams.rs` and `crates/screen/tests/seams.rs`.
+
+### `ksp-screen`
+
+`Screen` is owned by `ksp_commands` (`ksproxy start --interactive`), which hands it to `start` as `host.screen`, with `screen.rows()` and `screen.terminal()`, and gives `screen.say` to `ksp_ssh::route_master_stderr`. Drop and `close` give the terminal back.
+
+```rust
+// ksp_screen
+pub struct ScreenOptions {
+    pub io: Io,
+    pub env: Env,
+    pub input: Input,
+    pub signals: ProcessSignals,
+    pub label: String,
+    pub several: bool,
+    pub serves: String,
+}
+
+pub struct Screen(Arc<()>);
+
+impl Screen {
+    pub fn new(options: ScreenOptions) -> Screen;
+
+    pub fn rows(&self) -> Rows;
+
+    pub fn terminal(&self) -> Arc<dyn OwnerTerminal>;
+
+    pub fn say(&self, line: &str);
+}
+
+impl ScreenHost for Screen;
+```
+
+### `ksp-commands` and the program
+
+`ksproxy` calls one function. Its own helper for the tests of the part, with an `Io`, an `Input` and hooks, is the part's to add.
+
+```rust
+// ksp_commands
+pub async fn run(args: Vec<String>, env: Env, kinds: Arc<Kinds>) -> i32;
+```
+
+`ksproxy` (`crates/ksproxy/src/main.rs`, written): `exec::at_start`, the panic hook, `take_part`; the page without a runtime (`run_page`), the askpass helper on a runtime of one thread, else `started::open_list` before a runtime of several threads, `ksp_commands::run`, `shutdown_timeout`.
+
+### The order of work
+
+Test first, as in wave 1: recorded answers, then the cases of the JavaScript tests in `CASES.md`. A test of Node that calls `main` of `cli.js` to reach `start` is a test of `ksp-start`: it calls `start` or `start_many` with a `Host`, an `Io` that keeps the text and an `Input::from_fd`. **"Root"** marks what needs the program file as a process of its own: it goes into `crates/ksproxy/tests/`, is written by the part, and passes only when all four are in. The other parts are `todo!()` until then: a test that would reach one waits too.
+
+**web** — each step ends with a commit:
+
+| Files, in this order | Tests of `test/` | Root |
+| --- | --- | --- |
+| `rules_history` (first: `start` and `screen` wait for it) | rules-history, rules-history-boundary | |
+| `read`, `data`, `fields` | web-data, web-fields, warn-message; the `web/` parts of credentials, secret-texts, inventory-targets | |
+| `tally`, `lines`, `project_lines`, `state` | web-state, web-state-parts, web-page-safety | where they run the page |
+| `server`, `tester_route` | web-server, web-tester-route | |
+| `page`, `lock`, `process` | web-page-process, web-process, build-binary (the page files) | web-process-real, web-page-run, the lock itself |
+
+The other `web-page-*` tests test the JavaScript of the page and stay as they are.
+
+**start** is written by two sessions, since it is the longest; no file is edited by both.
+
+- `rust-start`: `lib.rs`, `io`, `signals`, `input`, `targets`, `routes`, `askpass`, `open`, `start`, `many`, `screen_host`.
+- `rust-start-rows`: `live`, `table`, `owner_ports`, `rule_tester`, `reconnect` (the control socket and the order of a reconnect), `reconnect_cli`.
+
+`rust-start`:
+
+| Files, in this order | Tests of `test/` | Root |
+| --- | --- | --- |
+| `io`, `signals`, `input` | | |
+| `targets`, `routes`, `askpass`, `open` (then `commands` can go on with `doctor`) | start-units, tunnel-open, tunnel-run-open, ssh-password, ssh-password-routes | |
+| `start`: the opens, the session files, the log lines | start-inproc, start-inproc2, start-lines, start-said, start-sources, start-logs, start-no-connection, stale-order, cli-inproc (its start parts), tunnel-start, tunnel-run-start, ssh-password-start, ssh-password-tunnels, ssh-init-start, private-files-start, identity-file-start, credentials-start, call-start, broker-start, local-start, protect-start, review-start, refused-start, output-limit-start, rules-history-start, mcp-start, mcp-verbose-start, mcp-oauth-start, mcp-wide, the `*-kind`, `*-tunnel` and `sql-*` tests as far as they start a session, trust-start, kube-from-file, local-programs, kinds-echo, kind-live, refused-many, projects-hints, projects-secrets, projects-ports | e2e-processes, started, free-ports |
+| `start`: `--view` | start-web, start-web-secrets | |
+| `many` | start-many, start-many-order, kind-live-projects, projects-sessions | start-many and projects-sessions, where they start the program |
+
+`rust-start-rows`:
+
+| Files, in this order | Tests of `test/` | Root |
+| --- | --- | --- |
+| `live`, `table` (first: `rust-start` waits for them) | start-live, start-table, start-ids | |
+| `owner_ports` | owner-ports, owner-ports-start, owner-ports-projects, portforward-flag, portforwards-start, portforward-cluster-start, portforward-texts | |
+| `rule_tester` | rule-tester, start-rule-tester | |
+| `reconnect`, `reconnect_cli` | reconnect-cli, reconnect-start, reconnect-login, reconnect-secrets, reconnect-projects, reconnect-review, reconnect-kinds, reconnect-tunnel, server-change-start | reconnect-cli (where it starts the program) |
+
+A test of `rust-start-rows` that starts a session passes once `rust-start` is in.
+
+**screen:**
+
+| Files, in this order | Tests of `test/` | Root |
+| --- | --- | --- |
+| `places`, `keys`, `state` | start-screen-places, start-screen-keys, start-screen-state | |
+| `view`, `term` (with the grid of `test/start-screen-grid.js`) | start-screen-view, start-screen-term | |
+| `connect`, `boxes` (after `web`'s `fields`) | start-screen-connect, start-screen-boxes | |
+| `lib` (the controller) | start-screen, start-screen-control, secret-texts (its screen part) | start-interactive-cli |
+
+**commands** — `cli` first as far as it needs no other part:
+
+| Files, in this order | Tests of `test/` | Root |
+| --- | --- | --- |
+| `cli`: the words, the usage (test/golden/usage.txt), `init`, `list`, `check`, `token`, `status`, `log`, `mcp`, `mcp-template` | cli, local-cli, refused-status, golden, list-command, log-format-cli, log-files, rules-cli, review-cli, token, listen-status, unknown-kind, unique-names-cli, jumps-cli, json-place-cli, mcp-template, examples-doc, agent-setup-doc, protect-cli, projects-cli, inventory-access-run | self |
+| `secrets_cli`, `validate` | secrets-cli, secrets-from-file, validate | secrets-cli (where it starts the program) |
+| `doctor` (after `targets` to `open` of `start`) | doctor, trust-doctor, trust-cli, identity-file-protect | doctor-leftovers |
+| `portforward_cli` (after `owner_ports`) | portforward-cli, portforward-projects, portforward-start | |
+| `expose_cli` | expose-command, listen-origin | expose-run, extra-ca-env-proxy |
+| `cli`: `start` and `reconnect` | the usage and argument cases of start, start-no-listen | |
+
+### The test files that stand in no table above
+
+Every other file of `test/` is named by a `CASES.md` of wave 1, or here.
+
+**Checked by the recorded answers:** local-audit, review-audit (the fields of a log line: `rust/answers/audit.jsonl.gz`, `log-format.jsonl.gz`).
+
+**Stay JavaScript,** since they test no file of `src/` that is ported:
+
+| Tests | What they test |
+| --- | --- |
+| guard, steady, mcp-server-tools-file | the harness and a stand-in server of the JavaScript tests themselves |
+| e2e-host-values, e2e-stream-leaks | the driver of e2e/ |
+| install-script, release-workflow | install.sh, the workflow and scripts/build-binary.mjs |
+| site, docs-contents | the site and the documents |
+| logic-docs | docs/LOGIC.md against `src/`, until that document names the Rust modules |
+| web-page-commands, web-page-dom, web-page-dropdown, web-page-json, web-page-marks, web-page-pager, web-page-panels, web-page-pretty, web-page-rules, web-page-run, web-page-store, web-page-test-parts, web-page-test-popup, web-page-test-views, web-page-theme, web-page-views | the JavaScript of the page, which goes into the program unchanged |
+
+Three of the page's tests compare it with the program, by importing `src/`. Once `src/` is gone each reads a file in `test/golden/` in place of the import, and a Rust test holds the crate to the same file:
+
+| Test | Imports now | Reads then | Rust side |
+| --- | --- | --- | --- |
+| web-page-store | `claudeCommand`, `mcpConfig`, `projectUrl`, `nameOf` | agent-text.json: inputs and texts | `ksp_agent::agent_md`, `ksp_wire::listener_lines::project_url`, `ksp_start::targets::name_of` |
+| web-page-views | `claudeCommand`, `mcpConfig`, `logFields` | agent-text.json, and log-fields.json: entries and cells | `ksp_agent::agent_md`, `ksp_base::audit::log_fields` |
+| web-page-commands | the fields of `--log-format`, the kinds and their flags | program-words.json (usage.txt it reads already) | `ksp_wire::log_format::FIELDS`, `ksp_kinds::all` |
+
+The files are written from the Node functions while they are there, by the session that removes `src/`.
+
+## Between the two sessions of `start`
+
+Inside the crate, so that the two never edit one file. `Rows`, `StartTable` and `OwnerPorts` have their `pub(crate)` functions above; the others:
+
+```rust
+// ksp_start::reconnect
+pub(crate) struct Done {
+    pub label: String,
+    pub said: String,
+    pub earlier: Vec<String>,
+    pub open: bool,
+}
+
+pub(crate) trait Run: Send + Sync {
+    fn ready(&self) -> Boxed<'_, bool>;
+
+    fn port(&self, name: &str, send: Reply) -> Option<Boxed<'static, Vec<Message>>>;
+
+    fn target(&self, name: &str, send: Reply) -> Result<Boxed<'static, Done>, String>;
+}
+
+pub(crate) fn reconnect(run: Arc<dyn Run>) -> Reconnect;
+
+pub(crate) fn control_server(socket: &str, handle: Reconnect) -> Result<ControlServer, String>;
+
+// ksp_start::rule_tester
+pub(crate) enum Tested {
+    Open(Object),
+    NotOpen(String),
+}
+
+pub(crate) type TargetOf = Arc<dyn Fn(&str, &str) -> Option<Tested> + Send + Sync>;
+
+pub(crate) struct TestRouter(Arc<()>);
+
+impl TestRouter {
+    pub(crate) fn new(send: Arc<dyn Fn(Value) + Send + Sync>) -> TestRouter;
+
+    pub(crate) fn on_line(&self, line: &Object);
+
+    pub(crate) fn register(&self, project: &str, kinds: Arc<Kinds>, env: Env, target_of: TargetOf) -> Registration;
+}
+
+pub(crate) struct Registration(());
+```

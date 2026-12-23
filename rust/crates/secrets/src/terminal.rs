@@ -12,6 +12,7 @@ use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{OwnedMutexGuard, watch};
+use tokio::task::JoinHandle;
 
 const ESC: char = '\u{1b}';
 const CTRL_C: char = '\u{3}';
@@ -193,6 +194,8 @@ impl Drop for Typing {
 struct Scope {
     stop: Option<Stop>,
     before_block: Option<Call>,
+    // `tell_before_block` called it.
+    told: AtomicBool,
     // While its work runs.
     active: AtomicBool,
 }
@@ -208,7 +211,7 @@ impl Scope {
 }
 
 tokio::task_local! {
-    // It follows the calls of the work itself, not a task that it spawns.
+    // It follows the calls of the work itself, not a task that it spawns: that takes `spawn_within`.
     static SCOPE: Arc<Scope>;
 }
 
@@ -225,6 +228,67 @@ async fn scope_stopped(scope: Option<&Arc<Scope>>) {
 
 fn live_scope() -> Option<Arc<Scope>> {
     SCOPE.try_with(Arc::clone).ok().filter(|scope| scope.is_active())
+}
+
+/// `tokio::spawn` that takes the scope of `ctrl_c_cancels` of the caller into the task, as the AsyncLocalStorage of Node
+/// follows the work that is begun inside it. The scope still ends with its own work. Without a scope, a plain spawn.
+pub fn spawn_within<F>(work: F) -> JoinHandle<F::Output>
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    match SCOPE.try_with(Arc::clone) {
+        Ok(scope) => tokio::spawn(SCOPE.scope(scope, work)),
+        Err(_) => tokio::spawn(work),
+    }
+}
+
+/// Runs `work` in a scope of `ctrl_c_cancels` made of `stop` and `before_block`: `Terminal` does that, and so does a
+/// terminal that asks its questions itself (the screen), so that there is one scope for both. It counts while `work`
+/// runs.
+pub fn within_cancel_scope<'a>(stop: Option<Stop>, before_block: Option<Call>, work: Boxed<'a, ()>) -> Boxed<'a, ()> {
+    // The scope ends with its work, also with one that is dropped.
+    struct Ends(Arc<Scope>);
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            self.0.active.store(false, Ordering::SeqCst);
+        }
+    }
+    Box::pin(async move {
+        let scope = Arc::new(Scope {
+            stop,
+            before_block,
+            told: AtomicBool::new(false),
+            active: AtomicBool::new(true),
+        });
+        let _ends = Ends(scope.clone());
+        SCOPE.scope(scope, work).await;
+    })
+}
+
+/// The live scope of the caller: None outside one, and once its work is over.
+pub fn cancel_scope() -> Option<CancelScope> {
+    live_scope().map(CancelScope)
+}
+
+/// What a terminal that asks its questions itself reads of the scope.
+#[derive(Clone)]
+pub struct CancelScope(Arc<Scope>);
+
+impl CancelScope {
+    /// The stop of the scope: it ends a question of its work.
+    pub fn stop(&self) -> Option<Stop> {
+        self.0.stop.clone()
+    }
+
+    /// Calls `before_block` of the scope, the first time only.
+    pub fn tell_before_block(&self) {
+        if !self.0.told.swap(true, Ordering::SeqCst)
+            && let Some(before_block) = &self.0.before_block
+        {
+            before_block();
+        }
+    }
 }
 
 fn quiet(scope: Option<&Arc<Scope>>) -> bool {
@@ -564,22 +628,7 @@ impl OwnerTerminal for Terminal {
         before_block: Option<Call>,
         work: Boxed<'a, ()>,
     ) -> Boxed<'a, ()> {
-        // The scope ends with its work, also with one that is dropped.
-        struct Ends(Arc<Scope>);
-        impl Drop for Ends {
-            fn drop(&mut self) {
-                self.0.active.store(false, Ordering::SeqCst);
-            }
-        }
-        Box::pin(async move {
-            let scope = Arc::new(Scope {
-                stop,
-                before_block,
-                active: AtomicBool::new(true),
-            });
-            let _ends = Ends(scope.clone());
-            SCOPE.scope(scope, work).await;
-        })
+        within_cancel_scope(stop, before_block, work)
     }
 
     fn stop(&self) {

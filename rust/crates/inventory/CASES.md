@@ -41,6 +41,7 @@ Tests named alone are in `src/select/tests.rs`; `terminal::` is `tests/terminal.
 | test/select-extra.test.js | numbered mode shows items without a hint as the label alone | `without_a_terminal_a_numbered_answer_is_read` |
 | review | the picker reads nothing after its answer: what is typed next is the next question's, at once or much later | `terminal::what_is_typed_after_the_picker_is_the_next_question_s` |
 | new | a choice is digits alone | `select::tests::a_choice_is_digits_alone` |
+| new | the picker pulls its input: what is behind the piece that ends it stays in the source; one dropped or stopped takes nothing | `select::tests::a_piece_behind_the_one_that_ends_the_picker_stays_in_the_source`, `a_picker_that_is_dropped_or_stopped_takes_nothing`, `an_error_and_an_end_of_a_source_are_as_those_of_a_channel` |
 | new | CR and LF in two pieces; a last line without an end | `select::tests::a_line_feed_of_its_own_piece_ends_the_line_of_the_carriage_return_only`, `a_last_line_without_an_end_is_read_once` |
 | new | a signal during the wait for input | `select::tests::a_signal_does_not_end_the_wait_for_input`, `the_end_of_the_picker_ends_the_wait_also_with_input_there` |
 | new | rows are cut to the width of the real terminal | `terminal::the_rows_are_cut_to_the_width_of_the_terminal` |

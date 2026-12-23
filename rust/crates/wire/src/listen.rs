@@ -6,7 +6,6 @@
 mod address;
 mod book;
 mod claim;
-mod http;
 mod serve;
 #[cfg(test)]
 mod tests;

@@ -516,9 +516,11 @@ mod tests {
 
     #[test]
     fn off_limits_answers_as_node() {
+        // Under the real /tmp: on a Mac it is a link, and a recorded path behind /System/Volumes/Data would there name
+        // another folder than the one without it.
         // The recording ran in folders that are gone: a link loop there is a missing folder here, and both are taken as
         // written.
-        answers::check("secret-file", "offLimits", |a| {
+        answers::check_in_real_tmp("secret-file", "offLimits", |a| {
             let options = a[1].as_object().ok_or("no options")?;
             let env: Env = options["env"]
                 .as_object()

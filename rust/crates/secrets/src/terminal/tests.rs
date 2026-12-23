@@ -1256,3 +1256,225 @@ async fn the_reader_tells_the_end_of_the_input() {
     let mut keys = none.keys().unwrap();
     assert!(keys.next().await.is_err());
 }
+
+// The reader of `Own` beside another reader of the same terminal: who gets a key is by chance, so each case runs many
+// times. No end of a reader waits for a key that another one took.
+mod rounds {
+    use super::*;
+    use std::os::fd::RawFd;
+    use std::process::Stdio;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    const ROUNDS: usize = 200;
+    /// Far longer than any step takes.
+    const LIMIT: Duration = Duration::from_secs(10);
+
+    fn keys_of(side: &OwnedFd) -> Box<dyn Keys> {
+        let own = Own {
+            input: side.as_raw_fd(),
+            output: libc::STDERR_FILENO,
+            interrupt: Arc::new(|| {}),
+        };
+        own.keys().expect("keys")
+    }
+
+    /// `end` of each, on a thread of its own, within the limit.
+    fn end(mut readers: Vec<Box<dyn Keys>>, what: &str) {
+        let (done, over) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for keys in &mut readers {
+                keys.end();
+            }
+            drop(readers);
+            done.send(()).ok();
+        });
+        assert!(over.recv_timeout(LIMIT).is_ok(), "{what}: the end of a reader hangs");
+    }
+
+    /// Another program that reads the same descriptor, until it is told to go.
+    fn thief(fd: RawFd) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+        let over = Arc::new(AtomicBool::new(false));
+        let told = over.clone();
+        let thread = std::thread::spawn(move || {
+            let mut piece = [0_u8; 64];
+            while !told.load(Ordering::SeqCst) {
+                let mut wait = libc::pollfd {
+                    fd,
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                // SAFETY: poll reads and writes the one entry; read writes into the piece, of the length given.
+                unsafe {
+                    if libc::poll(&raw mut wait, 1, 1) == 1 {
+                        libc::read(fd, piece.as_mut_ptr().cast(), piece.len());
+                    }
+                }
+            }
+        });
+        (over, thread)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_terminal_that_is_not_blocking_is_never_deaf_after_another_reader_took_a_key() {
+        let (mut screen, side, _quiet) = open_terminal();
+        // SAFETY: fcntl with these two commands takes and gives flags only.
+        unsafe {
+            let flags = libc::fcntl(side.as_raw_fd(), libc::F_GETFL);
+            assert_eq!(
+                libc::fcntl(side.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK),
+                0
+            );
+        }
+        for round in 0..ROUNDS {
+            let mut keys = keys_of(&side);
+            let (over, other) = thief(side.as_raw_fd());
+            screen.write_all(b"a\n").unwrap();
+            tokio::time::sleep(Duration::from_millis(3)).await;
+            over.store(true, Ordering::SeqCst);
+            other.join().expect("the other reader");
+            screen.write_all(b"b\n").unwrap();
+            let got = tokio::time::timeout(LIMIT, keys.next()).await;
+            let piece = got.unwrap_or_else(|_| panic!("round {round}: deaf"));
+            assert!(!piece.expect("never an error").is_empty(), "round {round}");
+            end(vec![keys], &format!("round {round}"));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn two_readers_of_one_terminal_both_end() {
+        let (mut screen, side, _quiet) = open_terminal();
+        for round in 0..ROUNDS {
+            let (mut one, mut two) = (keys_of(&side), keys_of(&side));
+            screen.write_all(b"x\n").unwrap();
+            let got = tokio::time::timeout(LIMIT, async {
+                tokio::select! {
+                    piece = one.next() => piece,
+                    piece = two.next() => piece,
+                }
+            })
+            .await;
+            got.unwrap_or_else(|_| panic!("round {round}: deaf")).expect("a piece");
+            end(vec![one, two], &format!("round {round}"));
+        }
+    }
+
+    /// A child of a test, which goes also when the test fails.
+    struct Ended(std::process::Child);
+
+    impl Drop for Ended {
+        fn drop(&mut self) {
+            self.0.kill().ok();
+            self.0.wait().ok();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reader_ends_beside_a_child_that_reads_the_terminal() {
+        let (mut screen, side, _quiet) = open_terminal();
+        let _child = Ended(
+            ksp_base::exec::command("cat", &ksp_base::Env::from_process())
+                .stdin(Stdio::from(side.try_clone().expect("the terminal")))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("cat"),
+        );
+        for round in 0..ROUNDS {
+            let keys = keys_of(&side);
+            screen.write_all(b"x\n").unwrap();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            end(vec![keys], &format!("round {round}"));
+        }
+    }
+}
+
+// `spawn_within` is what the AsyncLocalStorage of Node does: the task counts for the scope while its work runs.
+#[tokio::test]
+async fn a_task_that_is_spawned_within_a_scope_counts_for_it_until_its_work_ends() {
+    let fake = Fake::new();
+    let (send, stop) = watch::channel(false);
+    fake.put("\u{3}");
+    let terminal = fake.terminal.clone();
+    let work = async move { spawn_within(async move { ask(&terminal, None).await }).await.unwrap() };
+    let got = in_scope(&fake.terminal, Some(stop.clone()), None, work).await;
+    assert_eq!((got, fake.count("SIGINT")), (Typed::Cancelled, 0));
+    // A task that lives longer than the work of the scope: neither its stop nor its rule for Ctrl-C holds any more.
+    let terminal = fake.terminal.clone();
+    let (ask_now, asked) = tokio::sync::oneshot::channel::<()>();
+    let mut spawned = None;
+    let work = async {
+        spawned = Some(spawn_within(async move {
+            asked.await.unwrap();
+            ask(&terminal, None).await
+        }));
+    };
+    in_scope(&fake.terminal, Some(stop), None, work).await;
+    send.send_replace(true);
+    ask_now.send(()).unwrap();
+    fake.seen(&prompt(), 2).await;
+    fake.put("\u{3}");
+    assert_eq!(
+        (spawned.unwrap().await.unwrap(), fake.count("SIGINT")),
+        (Typed::Cancelled, 1)
+    );
+    // Without a scope it is a plain spawn.
+    let terminal = fake.terminal.clone();
+    fake.put("v\r");
+    let got = spawn_within(async move { ask(&terminal, None).await }).await.unwrap();
+    assert_eq!(got, text("v"));
+}
+
+// The screen asks its questions itself: it reads the same scope as the terminal.
+#[tokio::test]
+async fn the_live_scope_gives_its_stop_and_tells_before_block_once() {
+    let told = Arc::new(AtomicUsize::new(0));
+    let count = told.clone();
+    let before: Call = Arc::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    });
+    let (send, stop) = watch::channel(false);
+    assert!(cancel_scope().is_none());
+    let (ask_later, asked) = tokio::sync::oneshot::channel::<()>();
+    let mut later = None;
+    let work = Box::pin(async {
+        let scope = cancel_scope().expect("a scope");
+        let own = scope.stop().expect("its stop");
+        send.send_replace(true);
+        assert!(*own.borrow());
+        scope.tell_before_block();
+        cancel_scope().expect("a scope").tell_before_block();
+        spawn_within(async { cancel_scope().expect("the same scope").tell_before_block() })
+            .await
+            .unwrap();
+        later = Some(spawn_within(async move {
+            asked.await.unwrap();
+            cancel_scope().is_none()
+        }));
+    });
+    within_cancel_scope(Some(stop), Some(before), work).await;
+    assert_eq!(told.load(Ordering::SeqCst), 1);
+    assert!(cancel_scope().is_none());
+    ask_later.send(()).unwrap();
+    assert!(later.expect("a task").await.unwrap(), "the work of the scope is over");
+}
+
+// One scope: that of `ctrl_c_cancels` is read by `cancel_scope`, and that of `within_cancel_scope` ends a question of
+// the terminal.
+#[tokio::test]
+async fn the_terminal_and_the_screen_share_one_scope() {
+    let fake = Fake::new();
+    let (_send, stop) = watch::channel(false);
+    let work = async move {
+        let scope = cancel_scope().expect("the scope of the terminal");
+        // Without a before_block there is nothing to tell.
+        scope.tell_before_block();
+        scope.stop().is_some()
+    };
+    assert!(in_scope(&fake.terminal, Some(stop), None, work).await);
+    fake.put("\u{3}");
+    let terminal = fake.terminal.clone();
+    let mut got = None;
+    let work = Box::pin(async { got = Some(ask(&terminal, None).await) });
+    within_cancel_scope(None, None, work).await;
+    assert_eq!((got, fake.count("SIGINT")), (Some(Typed::Cancelled), 0));
+}

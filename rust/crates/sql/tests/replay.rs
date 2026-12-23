@@ -68,7 +68,7 @@ fn calls(kind: &dyn Kind, file: &std::path::Path, count: &mut u64, wrong: &mut V
         if line.is_empty() {
             continue;
         }
-        let case = js::parse(&line).expect("JSON");
+        let case = js::parse(&ksp_base::answers::reworded(&line)).expect("JSON");
         // A call with links on disk is played in a folder of its own, where they are made again.
         let mut case = case.clone();
         // The calls of sqlite look at files: each is played under the real temporary folder, since /tmp is a link on

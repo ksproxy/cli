@@ -17,6 +17,7 @@ use ksp_base::http::hide::hide_secrets;
 use ksp_base::http::{Fetch, FetchRequest, Reply};
 use ksp_base::traits::{Boxed, stopped};
 use ksp_base::{Object, js};
+use ksp_secrets::terminal::spawn_within;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -511,7 +512,7 @@ impl Session {
             }),
             authorization,
         };
-        let asked = tokio::spawn((self.settings.headers)());
+        let asked = spawn_within((self.settings.headers)());
         let Some(mut headers) = asked.await.ok().and_then(Result::ok).and_then(headers_of) else {
             return unmade(None);
         };
@@ -575,7 +576,7 @@ impl Session {
         let params = json!({ "requestId": id, "reason": CANCEL_REASON });
         let cancel = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": params });
         let session = self.clone();
-        tokio::spawn(async move { session.note(&cancel, Some(NOTE_LIMIT)).await })
+        spawn_within(async move { session.note(&cancel, Some(NOTE_LIMIT)).await })
     }
 
     /// A request from the server inside a stream gets its answer, at most `MAX_ANSWERS` on their way at once.
@@ -585,7 +586,7 @@ impl Session {
             return;
         }
         let place = AnswerPlace(self.clone());
-        tokio::spawn(async move {
+        spawn_within(async move {
             place.0.note(&answer, Some(NOTE_LIMIT)).await;
         });
     }
@@ -682,7 +683,7 @@ impl Session {
             return first;
         };
         // A task of its own: a renewal under way is not ended with this request.
-        let renewed = tokio::spawn(on_unauthorized(first.authorization.clone())).await;
+        let renewed = spawn_within(on_unauthorized(first.authorization.clone())).await;
         if !renewed.unwrap_or(false) {
             return first;
         }
@@ -775,7 +776,7 @@ impl Session {
                 let (done, renewing) = watch::channel(false);
                 state.renewing = Some(renewing);
                 let session = self.clone();
-                tokio::spawn(async move {
+                spawn_within(async move {
                     let options = RequestOptions {
                         deadline: Some(Instant::now() + session.settings.limit),
                         ..RequestOptions::default()
