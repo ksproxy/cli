@@ -154,3 +154,8 @@ Rust follows `fetch` of Node 24.24 (undici 7), and of Node 26 where the two diff
 - A piece of a compressed body that unpacks to more than 128 MB is a failure.
 
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
+
+## A SOCKS proxy
+
+On purpose, and no difference for `send`: with a `socks://` proxy variable the `http` engines go direct, as `http` of Node does. `fetch` refuses such a request and says why, where Node speaks SOCKS with the proxy.
+
