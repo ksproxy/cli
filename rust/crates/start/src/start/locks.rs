@@ -49,25 +49,26 @@ impl Looks {
         let Some(run) = self.run.get().and_then(Weak::upgrade) else {
             return;
         };
-        macro_rules! free {
-            ($($name:ident),*) => {
-                $(if matches!(run.$name.try_lock(), Err(TryLockError::WouldBlock)) {
-                    lock(&self.found).push(format!("{call} under {}", stringify!($name)));
-                })*
-            };
-        }
-        free!(slots, calls, review_targets, record, kept, user_names, reviewer_keys);
-        // The follower of the log writes on a thread of its own: its hold ends, one of the caller never does.
-        let held = || {
+        // Another thread (the follower of the log, a connection) may hold a lock for a moment: its hold ends, one of
+        // the caller never does.
+        let held = |is_held: &dyn Fn() -> bool| {
             (0..400).all(|_| {
-                let held = run.out.writing_held();
+                let held = is_held();
                 if held {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 held
             })
         };
-        if writing && held() {
+        macro_rules! free {
+            ($($name:ident),*) => {
+                $(if held(&|| matches!(run.$name.try_lock(), Err(TryLockError::WouldBlock))) {
+                    lock(&self.found).push(format!("{call} under {}", stringify!($name)));
+                })*
+            };
+        }
+        free!(slots, calls, review_targets, record, kept, user_names, reviewer_keys);
+        if writing && held(&|| run.out.writing_held()) {
             lock(&self.found).push(format!("{call} under writing"));
         }
     }
@@ -82,6 +83,10 @@ struct Prying {
     down: AtomicBool,
     /// The next call of this hook for this target panics.
     boom: Mutex<Option<(&'static str, &'static str)>>,
+    /// `ctx.on_refused` of each open, by the name of its target.
+    refuse: Mutex<std::collections::BTreeMap<String, ksp_base::traits::Hook>>,
+    /// The target whose server refuses while its session file is made.
+    refused_in_files: Mutex<Option<&'static str>>,
     /// A Ctrl-C that comes before the panic of an open.
     stop_first: Mutex<Option<ProcessSignals>>,
 }
@@ -135,8 +140,12 @@ impl Kind for Prying {
         self.looks.at("kind.opening_message", true);
         "echo".to_owned()
     }
-    fn open<'a>(&'a self, target: &'a Object, _: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
+    fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
         self.looks.at("kind.open", true);
+        if let Some(refuse) = ctx.on_refused.clone() {
+            let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
+            lock(&self.refuse).insert(name.to_owned(), refuse);
+        }
         Box::pin(async move {
             let stop = lock(&self.stop_first).take();
             if let Some(signals) = stop {
@@ -197,12 +206,22 @@ impl Kind for Prying {
     }
     fn agent_section(&self, session_target: &Object) -> String {
         self.looks.at("kind.agent_section", true);
+        let refused = lock(&self.refused_in_files).take();
+        if let Some(name) = refused {
+            // From another thread, as a connection of the target would tell it: it shows its line at once.
+            if let Some(refuse) = lock(&self.refuse).get(name).cloned() {
+                std::thread::spawn(move || refuse(ksp_base::mcp_names::TOKEN_REFUSED));
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
         EchoKind.agent_section(session_target)
     }
 }
 
 struct Screen {
     looks: Arc<Looks>,
+    /// Turns true when the work of the screen fails.
+    broken: tokio::sync::watch::Sender<bool>,
     registered: Mutex<Option<Registered>>,
 }
 
@@ -224,12 +243,25 @@ impl ScreenHost for Screen {
     fn close(&self) {
         self.looks.at("screen.close", true);
     }
+    fn failed(&self) -> Boxed<'static, String> {
+        let mut broken = self.broken.subscribe();
+        Box::pin(async move {
+            if broken.wait_for(|broken| *broken).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            "internal error".to_owned()
+        })
+    }
 }
+
+// A text and what runs at the first write that holds it.
+type Once = (&'static str, Box<dyn FnOnce() + Send>);
 
 struct Lines {
     looks: Arc<Looks>,
     text: Mutex<String>,
     broken: AtomicBool,
+    once: Mutex<Option<Once>>,
 }
 
 impl Stream for Lines {
@@ -237,6 +269,14 @@ impl Stream for Lines {
         // A line is written under `writing`, which is what that lock is for.
         self.looks.at("stream.write", false);
         lock(&self.text).push_str(text);
+        let due = {
+            let mut once = lock(&self.once);
+            let due = once.as_ref().is_some_and(|(wanted, _)| text.contains(wanted));
+            if due { once.take() } else { None }
+        };
+        if let Some((_, then)) = due {
+            then();
+        }
         if self.broken.load(Ordering::SeqCst) {
             return Err(io::Error::from(io::ErrorKind::BrokenPipe));
         }
@@ -298,7 +338,7 @@ impl Session {
             .map(|name| json!({ "name": name, "allow": ["say *"], "review": { "reviewer": "r1" } }))
             .collect();
         let inventory = json!({
-            "reviewers": { "r1": { "baseUrl": "https://example.com/v1", "model": "made-up" } },
+            "reviewers": { "r1": { "baseUrl": "https://example.com/v1", "model": "made-up", "keyEnv": "RKEY" } },
             "targets": { "echo": targets },
         });
         std::fs::write(at("c/inventory.json"), js::stringify(&inventory)).expect("written");
@@ -309,7 +349,10 @@ impl Session {
         ]
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value))
-        .chain([("KSPROXY_HEALTH_MS".to_owned(), "200".to_owned())])
+        .chain([
+            ("KSPROXY_HEALTH_MS".to_owned(), "200".to_owned()),
+            ("RKEY".to_owned(), "made-up-key".to_owned()),
+        ])
         .collect();
 
         let looks = Arc::new(Looks::default());
@@ -318,9 +361,12 @@ impl Session {
             down: AtomicBool::new(false),
             boom: Mutex::new(boom),
             stop_first: Mutex::default(),
+            refuse: Mutex::default(),
+            refused_in_files: Mutex::default(),
         });
         let screen = Arc::new(Screen {
             looks: looks.clone(),
+            broken: Default::default(),
             registered: Mutex::default(),
         });
         let stream = || {
@@ -328,6 +374,7 @@ impl Session {
                 looks: looks.clone(),
                 text: Mutex::default(),
                 broken: AtomicBool::new(false),
+                once: Mutex::default(),
             })
         };
         let (out, err) = (stream(), stream());
@@ -543,6 +590,70 @@ async fn a_panic_in_one_health_round_leaves_the_later_rounds() {
     session.kind.down.store(true, Ordering::SeqCst);
     let err = session.err.clone();
     until("the DOWN of a later round", || said(&err, "DOWN")).await;
+    session.signals.send(crate::signals::Signal::Interrupt);
+    assert_eq!(session.ended().await, Ok(0));
+}
+
+// A refusal that comes while the last files of the start are written shows its DOWN line once.
+#[tokio::test(flavor = "current_thread")]
+async fn a_refusal_while_the_session_becomes_live_is_shown_once() {
+    let session = Session::begin("twice", &["say1", "say2"], None);
+    // At the summary of the table say1 is refused, so that the session file is written again; while that is made, say2.
+    let kind = session.kind.clone();
+    *lock(&session.err.once) = Some((
+        "2 targets",
+        Box::new(move || {
+            let refuse = lock(&kind.refuse).get("say1").cloned();
+            refuse.expect("say1 is open")(ksp_base::mcp_names::TOKEN_REFUSED);
+            *lock(&kind.refused_in_files) = Some("say2");
+        }),
+    ));
+    session.ready().await;
+    let err = session.err.clone();
+    until("both DOWN lines", || lock(&err.text).matches("DOWN").count() >= 2).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let text = lock(&err.text).clone();
+    let downs = |name: &str| {
+        text.lines()
+            .filter(|line| line.contains("DOWN") && line.contains(name))
+            .count()
+    };
+    assert_eq!((downs("say1"), downs("say2")), (1, 1), "{text}");
+    session.signals.send(crate::signals::Signal::Interrupt);
+    assert_eq!(session.ended().await, Ok(0));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_screen_whose_work_fails_ends_the_start_as_an_error_does() {
+    let session = Session::begin("screen", &["say1"], None);
+    session.ready().await;
+    let (err, file) = (session.err.clone(), session.at("s/session/session.json"));
+    session.screen.broken.send_replace(true);
+    assert_eq!(session.ended().await, Ok(1));
+    let text = lock(&err.text).clone();
+    assert!(
+        text.contains("error: internal error") && text.contains("CLOSED"),
+        "{text}"
+    );
+    assert!(!std::path::Path::new(&file).exists());
+}
+
+// `held.clear()`: the values of the variables are gone once the targets are open, and a reconnect has its own.
+#[tokio::test(flavor = "current_thread")]
+async fn the_values_of_the_variables_are_forgotten_after_the_opens() {
+    let session = Session::begin("held", &["say1"], None);
+    session.ready().await;
+    let run = session.looks.run.get().and_then(Weak::upgrade).expect("the run");
+    let sources = run.sources.get().expect("the sources");
+    assert!(sources.lookup("RKEY", "the reviewer r1").await.is_err());
+    lock(&session.err.text).clear();
+    assert!(session.reconnect()("say1".to_owned(), Arc::new(|_| true)).await);
+    let text = lock(&session.err.text).clone();
+    assert!(
+        text.contains("reviewer r1, accepts") && !text.contains("review is off"),
+        "{text}"
+    );
+    drop(run);
     session.signals.send(crate::signals::Signal::Interrupt);
     assert_eq!(session.ended().await, Ok(0));
 }

@@ -926,7 +926,7 @@ async fn opened(
         run.out.say("nothing could be opened");
         return Ok(1);
     }
-    reviews_and_session(run, begin, &held, &open, forward_ports, audit_file).await
+    reviews_and_session(run, begin, held, &open, forward_ports, audit_file).await
 }
 
 /// What the server of a target with `uriEnv` is, only in memory.
@@ -966,7 +966,7 @@ pub(super) fn review_text(target: &Object) -> (String, String) {
 async fn reviews_and_session(
     run: &Arc<Run>,
     begin: &mut Begin,
-    held: &Env,
+    held: Env,
     open: &[usize],
     forward_ports: Vec<i64>,
     audit_file: &str,
@@ -1062,9 +1062,12 @@ async fn reviews_and_session(
             let tunnel = cluster.get("tunnel").and_then(Value::as_object);
             tunnel.cloned().unwrap_or_default()
         }));
-        let kept = kept_values(&facts.selection.targets, held, &connections);
+        let kept = kept_values(&facts.selection.targets, &held, &connections);
         *lock(&run.kept) = kept;
     }
+    // The values of the variables are held no longer: a reconnect has what was kept of them.
+    drop(held);
+    sources.forget_held();
     sources.clear();
     if run.is_stopping() {
         return Ok(run.ended_by_stop().await);
@@ -1309,25 +1312,24 @@ async fn session_part(
     };
     *lock(&run.follower) = Some(Arc::new(follower));
     run.start_health(health_every(&facts.env), facts.env.clone());
-    run.session_live.store(true, Ordering::SeqCst);
+    // The session is live and the refusals kept from the open are taken in one step: a later one shows its own line.
+    let kept: Vec<(&'static str, String, String)> = {
+        let slots = lock(&run.slots);
+        run.session_live.store(true, Ordering::SeqCst);
+        open.iter()
+            .filter_map(|at| slots.get(*at)?.refusal.as_ref())
+            .filter_map(|r| Some((r.label, r.name.clone(), r.reason()?)))
+            .collect()
+    };
     // A record made down after the first write is written now.
     if run.stale.load(Ordering::SeqCst) {
         run.write_session_files(&[])?;
     }
-    // The refusals kept from the open, written to the log now; their DOWN lines are shown after the last lines.
-    let kept_downs: Vec<Object> = {
-        let refused: Vec<(&'static str, String, String)> = {
-            let slots = lock(&run.slots);
-            open.iter()
-                .filter_map(|at| slots.get(*at)?.refusal.as_ref())
-                .filter_map(|r| Some((r.label, r.name.clone(), r.reason()?)))
-                .collect()
-        };
-        refused
-            .into_iter()
-            .map(|(label, name, reason)| run.out.record(down_entry(label, &name, &reason)))
-            .collect()
-    };
+    // Written to the log now; their DOWN lines are shown after the last lines.
+    let kept_downs: Vec<Object> = kept
+        .into_iter()
+        .map(|(label, name, reason)| run.out.record(down_entry(label, &name, &reason)))
+        .collect();
     release.send_replace(Some((ready, kept_downs)));
 
     // The control socket of the owner's reconnect requests, once the session is ready, and the screen.
@@ -1346,8 +1348,24 @@ async fn session_part(
         ready();
     }
     let mut stopped = run.stopped();
-    stopped.wait_for(|stopped| *stopped).await.ok();
-    Ok(run.ended_by_stop().await)
+    let failed = async {
+        match &run.screen {
+            // A project of start_many: that one watches the screen it opened.
+            Some(screen) if begin.every_ready.is_none() => screen.failed().await,
+            _ => std::future::pending().await,
+        }
+    };
+    let stop = async {
+        stopped.wait_for(|stopped| *stopped).await.ok();
+    };
+    let words = tokio::select! {
+        () = stop => None,
+        words = failed => Some(words),
+    };
+    Ok(match words {
+        None => run.ended_by_stop().await,
+        Some(words) => run.ended_by_error(&words).await,
+    })
 }
 
 async fn last_lines(

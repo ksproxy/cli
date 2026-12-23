@@ -139,6 +139,48 @@ The cases of routesOf, routeText, checkRouteSockets and openFirstServers are und
 | the health check never runs two checks at once and does not delay shutdown | `start_cli::the_health_check_never_runs_two_checks_at_once_and_does_not_delay_the_end` |
 | reapStaleProxies only kills a live, matching proxy process | `ksp-kube` |
 
+## start: test/start-inproc.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a full session: opens ssh, a tunnelled cluster and writes the session folder, counts calls, and closes cleanly | `start_cli::all_opens_the_targets_serves_the_session_and_shuts_down_cleanly`, `start_cli::one_session_prints_its_lines_reports_down_and_up_and_closes_with_counts` |
+| SIGTERM, SIGHUP and an output error each stop the session with their own reason | `start_cli::a_terminate_and_a_hang_up_shut_down_the_same_way`, `start::an_output_that_fails_stops_the_session`, `start_inproc::a_stderr_that_fails_stops_the_session_without_a_line_on_stdout` |
+| a stdout that throws on write stops the session and later writes are skipped | `start::an_output_that_fails_stops_the_session` |
+| without a selection and without a terminal start asks for a flag; an empty name list selects nothing | `start::what_stops_a_start_before_it_opens_anything_is_said_and_gives_1` |
+| unknown names are reported with the known ones, and an empty kind says none | `start_inproc::unknown_names_name_the_known_ones_and_an_empty_kind_says_none` |
+| on a terminal the kind and the targets are asked for; cancelling ends with nothing selected; the real selector | `start::the_answers_of_the_picker_decide_what_opens_and_a_cancel_selects_nothing`, `targets::all_named_and_picked_targets`, `targets::the_picker_of_a_terminal_takes_keys_and_a_stop_signal_cancels_it` |
+| on a terminal the ssh choices show the description as the table does, and never the host | `start_inproc::the_choices_of_ssh_show_the_description_as_the_table_does_and_never_the_host` |
+| an invalid inventory and a missing inventory are reported | `start::what_stops_a_start_before_it_opens_anything_is_said_and_gives_1`, `start::a_missing_inventory_is_reported_and_a_state_folder_that_is_too_long_before_anything_opens` |
+| an error that is not an inventory error is thrown to the caller and the process listeners are removed | `start::what_stops_a_start_before_it_opens_anything_is_said_and_gives_1` (a broken project name); Rust has no listeners to remove |
+| a live session blocks a second start; a state folder path that is too long | `start::a_second_start_of_the_same_folder_is_refused_and_a_signal_names_the_reason`, `start::a_missing_inventory_is_reported_and_a_state_folder_that_is_too_long_before_anything_opens` |
+| when every target fails to open nothing could be opened is reported and start exits 1 | `start_cli::a_start_that_can_open_nothing_says_so_and_gives_1` |
+| a cluster that cannot be opened is skipped while the ssh target stays up | `start_inproc::a_cluster_that_cannot_be_opened_is_skipped_while_the_server_stays_up` |
+| a target with an empty allowlist is announced with a warning before it opens | `start_cli::an_ssh_target_with_an_empty_allow_list_warns_before_it_opens`, `start_cli::a_cluster_that_is_not_up_is_a_warn_line_and_its_empty_allow_list_too` |
+| a stop requested right after a target came up skips the targets that were still to open | `start_inproc::a_stop_right_after_a_target_came_up_leaves_the_ones_still_to_open` |
+| a stop requested while an ssh target is opening closes that connection again | `start::a_stop_while_a_target_opens_closes_it_again_and_opens_no_other` |
+| a stop requested while a cluster is opening closes the proxy again, even when closing is slow; a close past the limit kills its proxy | `open::a_close_past_its_limit_runs_on_and_the_kind_is_told`, `ksp-kube`; a whole session with a slow proxy: not written |
+| an uncaught exception closes everything, reports the error, and a second one is ignored; an unhandled rejection | `start/locks.rs: a_panic_while_a_target_opens_closes_everything_and_says_the_error`, `a_panic_inside_a_reconnect_skips_the_target_and_the_next_reconnect_opens_it`, `a_panic_in_one_health_round_leaves_the_later_rounds` |
+| a crash while the picker is open prints CLOSING and CLOSED through the printer, with the smallest widths, cleans up and exits 1 | `start_inproc::a_crash_while_the_picker_is_open_prints_closing_and_closed_and_exits_1` |
+| one project: each log line is cut at the width of its stream, read again for each line | `start_inproc::the_lines_of_a_call_are_cut_at_the_width_of_the_stream_read_again_for_each` |
+| a fatal error while a target is still opening waits for the open to finish and then exits 1 | in Rust a panic of an open is of the run itself, so there is no open to wait for; `start/locks.rs` as above |
+| a failure while writing the session folder is reported, and clean-up still tries everything | `start_inproc::a_session_folder_that_cannot_be_written_is_reported_and_everything_is_closed` |
+| clean-up survives a session file and a socket folder entry that cannot be removed | `start_inproc::the_clean_up_goes_on_past_what_cannot_be_removed` |
+| a follower whose stop throws never stops the clean-up | no test: `Follower::stop` of `ksp-wire` returns nothing that can fail |
+| an audit log that cannot be written does not stop the session | `start_inproc::an_audit_log_that_cannot_be_written_does_not_stop_the_session` |
+| health checks report a lost and a recovered connection for ssh and for a cluster | `start::a_lost_connection_is_reported_down_and_its_return_up`, `start_inproc::a_cluster_whose_proxy_is_gone_is_down`; the other states of a cluster: `ksp-kube` |
+| a health tick that stops the session halfway, and one whose report fails | `start_inproc::a_stop_while_a_health_check_runs_discards_its_result`, `start/locks.rs: a_panic_in_one_health_round_leaves_the_later_rounds` |
+
+## start: test/start-inproc2.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a leftover proxy from an earlier run is stopped and reported before the new session starts | Root: it needs a program that a killed ksproxy left; `ksp-kube` for the reap |
+| a cluster whose token is rejected is opened with a warning and its state is recorded | `start_cli::a_cluster_that_is_not_up_is_a_warn_line_and_its_empty_allow_list_too` |
+| an unexpected failure while opening a target that is not an Error is reported as it is and everything is closed | `start/locks.rs: a_panic_while_a_target_opens_closes_everything_and_says_the_error` |
+| the health check interval has a default and ignores a value that is not a number | `open::the_time_between_two_health_rounds` |
+| health checks never overlap: a slow check makes the next tick wait | `start_cli::the_health_check_never_runs_two_checks_at_once_and_does_not_delay_the_end` |
+| a stop that arrives while a health check is running discards its result | `start_inproc::a_stop_while_a_health_check_runs_discards_its_result` |
+
 ## start: whole sessions
 
 Against Node itself (`KSPROXY_NODE=... -- --ignored`): `tests/node.rs` (four sessions) and `tests/node_random.rs` (one per seed): the audit log, both streams, the answers of the calls and of reconnect, session.json and AGENT.md.
