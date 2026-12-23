@@ -343,3 +343,33 @@ async fn a_record_that_only_node_can_read_and_a_young_folder_are_left() {
         huge
     );
 }
+
+// What cannot be removed keeps the record, and nothing after it is touched: in the order of the names, the record last.
+#[test]
+fn a_removal_that_fails_leaves_the_record_and_what_comes_after() {
+    // Linux: no one removes a file of /proc.
+    #[cfg(target_os = "linux")]
+    assert!(remove("/proc/self/status").is_err());
+    // SAFETY: geteuid takes nothing and cannot fail.
+    #[allow(unsafe_code)]
+    let root = unsafe { libc::geteuid() } == 0;
+    if root {
+        return;
+    }
+    let world = World::new("order");
+    let folder = world.folder("d-order1", Some(DEAD));
+    let after: Vec<String> = (0..40).map(|i| format!("z{i:02}")).collect();
+    for name in after.iter().map(String::as_str).chain(["a-first"]) {
+        fs::write(format!("{folder}/{name}"), "").unwrap();
+    }
+    fs::create_dir(format!("{folder}/session")).unwrap();
+    fs::write(format!("{folder}/session/log"), "").unwrap();
+    chmod(&format!("{folder}/session"), 0o500);
+    remove_folder(&folder);
+    assert!(fs::metadata(format!("{folder}/a-first")).is_err());
+    assert_eq!(fs::read_to_string(format!("{folder}/owner.json")).unwrap(), DEAD);
+    for name in &after {
+        assert!(fs::metadata(format!("{folder}/{name}")).is_ok(), "{name}");
+    }
+    chmod(&format!("{folder}/session"), 0o700);
+}

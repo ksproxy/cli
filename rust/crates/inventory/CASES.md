@@ -40,6 +40,10 @@ Tests named alone are in `src/select/tests.rs`; `terminal::` is `tests/terminal.
 | test/select-extra.test.js | an input error rejects the selection | `an_input_error_fails_the_selection` |
 | test/select-extra.test.js | numbered mode shows items without a hint as the label alone | `without_a_terminal_a_numbered_answer_is_read` |
 | review | the picker reads nothing after its answer: what is typed next is the next question's, at once or much later | `terminal::what_is_typed_after_the_picker_is_the_next_question_s` |
+| new | a choice is digits alone | `select::tests::a_choice_is_digits_alone` |
+| new | CR and LF in two pieces; a last line without an end | `select::tests::a_line_feed_of_its_own_piece_ends_the_line_of_the_carriage_return_only`, `a_last_line_without_an_end_is_read_once` |
+| new | a signal during the wait for input | `select::tests::a_signal_does_not_end_the_wait_for_input` |
+| new | rows are cut to the width of the real terminal | `terminal::the_rows_are_cut_to_the_width_of_the_terminal` |
 
 ## portforward
 
@@ -79,6 +83,8 @@ Tests named alone are in `src/select/tests.rs`; `terminal::` is `tests/terminal.
 | test/portforward-connection.test.js | ssh: each connection field gives the same value and the same message in a target and in a new server | `replay` (72 inventories) |
 | test/portforward-connection.test.js | ssh: passwordEnv with a StrictHostKeyChecking that would give the password to any server is refused the same in both | `replay` (6 inventories) |
 | test/portforward-connection.test.js | kubernetes: each connection field gives the same value and the same message in a target and in a new cluster | `replay` (44 inventories) |
+| new | the head before a missing secret takes a plain name only | `portforward::tests::only_a_plain_name_of_port_forwards_stands_before_a_missing_secret` |
+| new | an entry that is not there wrote no old field | `portforward::tests::nothing_written_holds_no_old_field` |
 
 ## inventory
 
@@ -336,6 +342,10 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | test/inventory-access-run.test.js | the same files that nobody else can write refuse nothing | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
 | test/inventory-access-run.test.js | secrets and reconnect refuse an unsafe inventory with the same text, and list, check and mcp-template do not | a run of start, doctor, init, portforward, secrets or reconnect: the node rust-node-app |
 | review | the real path as `fs.realpathSync` of Node gives it | `access::the_real_path_is_the_one_that_node_gives` |
+| new | the known hosts files of the routes are named files | `access::the_known_hosts_files_of_the_routes_of_port_forwards_are_named_files` |
+| new | a named file that is not there, in a folder that others can write | `access::a_named_file_that_is_not_there_is_refused_for_a_folder_that_others_can_write` |
+| new | a gid of other signs; brackets in nsswitch.conf | `access::a_gid_of_other_signs_is_no_gid_and_brackets_part_two_sources` |
+| new | the folder that stands in cannot be resolved; the walk ends | `access::a_folder_that_stands_in_and_cannot_be_resolved_is_not_walked`, `a_node_is_walked_once_so_that_the_walk_ends` |
 
 ## doctor-folder
 
@@ -350,6 +360,7 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | test/doctor-leftovers.test.js | a connection that arrives while doctor binds a --listen address is closed, and the check does not wait for it | `ksproxy doctor --listen`: the node rust-node-app |
 | review | two clean-ups on threads of one process take each folder once | `doctor_folder::tests::clean_ups_on_several_threads_take_each_folder_once` |
 | review | a record that only Node can read, and a young folder without a record, are left | `doctor_folder::tests::a_record_that_only_node_can_read_and_a_young_folder_are_left` |
+| new | a removal that fails leaves the record (as an ordinary user; as root only the refusal of `remove`) | `doctor_folder::tests::a_removal_that_fails_leaves_the_record_and_what_comes_after` |
 
 ## Lines without a test
 
@@ -361,7 +372,6 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | `inventory_access.rs`, `realpath` | 4 | the bound of the walk of links, so that it ends |
 | `inventory_access.rs`, `inspect_files` | 3 | a relative path while the folder that the program runs in is gone |
 | `portforward.rs`, `check_section` | 1 | `check_common` has refused what is no object; the types need the branch |
-| `select.rs`, `wait_for_input` | 2 | a `poll` that a signal interrupts |
 | `select.rs`, `checkbox` | 2 | the end of a future that never ends |
 
 ## Not covered here

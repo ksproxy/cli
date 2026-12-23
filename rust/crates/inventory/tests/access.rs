@@ -7,8 +7,8 @@ use ksp_base::Env;
 use ksp_base::stand_ins::kinds;
 use ksp_inventory::inventory::validate_inventory;
 use ksp_inventory::inventory_access::{
-    CAN_CHANGE, Checker, FileSystem, Inspected, Problem, Real, check_access, check_named, files_of, inspect_files,
-    is_private_group, named_files, refusal_lines, refusal_text, unwritable_text,
+    CAN_CHANGE, Checker, FileSystem, FsError, Inspected, Problem, Real, Stat, check_access, check_named, files_of,
+    inspect_files, is_private_group, named_files, refusal_lines, refusal_text, unwritable_text,
 };
 use serde_json::{Value, json};
 use standin::StandIn;
@@ -705,4 +705,98 @@ fn the_real_path_is_the_one_that_node_gives() {
     assert_eq!(real("none"), Err("ENOENT".into()));
     assert_eq!(Real.realpath("/"), Ok("/".into()));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_known_hosts_files_of_the_routes_of_port_forwards_are_named_files() {
+    let raw = json!({"portforwards": {"ssh": [{"name": "via", "to": "192.0.2.30:6379", "host": "bastion1.example.com",
+                     "options": ["UserKnownHostsFile=/etc/route_hosts"]}]}});
+    let inventory = validate_inventory(&raw, &kinds()).unwrap();
+    assert_eq!(named_files(&[&inventory]), ["/etc/route_hosts"]);
+}
+
+#[test]
+fn a_named_file_that_is_not_there_is_refused_for_a_folder_that_others_can_write() {
+    let raw = json!({"ssh": [{"name": "a", "options": ["UserKnownHostsFile=/tmp/kh"]}]});
+    let inventory = validate_inventory(&raw, &kinds()).unwrap();
+    let fs = stand_in(home());
+    let checker = Checker {
+        fs: &fs,
+        uid: Some(1000),
+        gid: Some(1000),
+    };
+    let problems = check_named(&[&inventory], &checker).problems;
+    let paths: Vec<&str> = problems.iter().map(|problem| problem.path.as_str()).collect();
+    assert_eq!(paths, ["/tmp"]);
+}
+
+// A gid is digits alone, as /^\d+$/ takes it, and a part in brackets of nsswitch.conf stands for a space.
+#[test]
+fn a_gid_of_other_signs_is_no_gid_and_brackets_part_two_sources() {
+    let private = |more: Value| {
+        let mut fs = stand_in(json!({}));
+        for (name, text) in more.as_object().unwrap() {
+            fs.files[name] = text.clone();
+        }
+        is_private_group(1000, Some(1000), &fs)
+    };
+    assert!(private(json!({})));
+    for gid in ["1e3", "+1000", "1000.0"] {
+        let group = format!("alice:x:{gid}:\n");
+        assert!(!private(json!({"/etc/group": group})), "{gid}");
+    }
+    let nss = "passwd: files[NOTFOUND=return]systemd\ngroup: files\n";
+    assert!(private(json!({"/etc/nsswitch.conf": nss})));
+}
+
+// The folder that stands in for a missing file cannot be resolved: that is all that is said about it.
+#[test]
+fn a_folder_that_stands_in_and_cannot_be_resolved_is_not_walked() {
+    let mut fs = stand_in(home());
+    fs.failures = json!({"realpath": {"/tmp": {"code": "EACCES"}}});
+    let result = inspect(&fs, &["/tmp/kh"], 1000, 1000, true);
+    assert_eq!(texts(&result), ["/tmp: cannot be checked: EACCES"]);
+}
+
+// A file system that changes under the check: a path that was resolved is a link to itself when it is walked.
+struct Itself(std::cell::Cell<u32>);
+
+impl FileSystem for Itself {
+    fn realpath(&self, path: &str) -> Result<String, FsError> {
+        Ok(path.to_owned())
+    }
+    fn lstat(&self, path: &str) -> Result<Stat, FsError> {
+        self.0.set(self.0.get() + 1);
+        assert!(self.0.get() < 100, "the walk does not end");
+        let link = path == "/l";
+        Ok(Stat {
+            uid: 0,
+            gid: 0,
+            mode: 0o755,
+            dev: 1,
+            ino: if link { 2 } else { 1 },
+            is_dir: !link,
+            is_link: link,
+        })
+    }
+    fn stat(&self, path: &str) -> Result<Stat, FsError> {
+        self.lstat(path)
+    }
+    fn readlink(&self, _: &str) -> Result<String, FsError> {
+        Ok("/l".to_owned())
+    }
+    fn read(&self, _: &str) -> Result<Vec<u8>, FsError> {
+        Ok(Vec::new())
+    }
+}
+
+#[test]
+fn a_node_is_walked_once_so_that_the_walk_ends() {
+    let fs = Itself(std::cell::Cell::new(0));
+    let checker = Checker {
+        fs: &fs,
+        uid: Some(1000),
+        gid: Some(1000),
+    };
+    assert_eq!(inspect_files(&["/l".to_owned()], &checker, false), NONE);
 }

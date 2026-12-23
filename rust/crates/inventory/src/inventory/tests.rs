@@ -85,6 +85,7 @@ fn a_text_that_is_no_json_gives_the_place_and_nothing_of_the_file() {
     );
     // Two backslashes are no lone one.
     assert_eq!(said(r#"{"a": "\\*" x"#), at(13));
+    assert_eq!(said(r#"{"a": "\\*"} x"#), at(14));
     let secret = "s3cr3tVALUE";
     let head = r#"{"mcp": [{"name": "m", "env": {"TOKEN": "#;
     for (text, column) in [

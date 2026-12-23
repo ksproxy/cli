@@ -8,7 +8,7 @@ use ksp_base::traits::Stop;
 use std::any::Any;
 use std::collections::BTreeSet;
 use std::io::{self, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, RawFd};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
 
@@ -207,10 +207,8 @@ fn draw(title: &str, items: &[Item], state: &State, width: Option<usize>, drawn:
     let keys = "(up/down or j/k move, space toggles, a toggles all, enter confirms, q cancels)";
     let rows = std::iter::once(title.to_owned()).chain(rows).chain([keys.to_owned()]);
     let cut = |row: String| match width {
-        Some(width) if js::len(&row) > width => {
-            js::slice(&row, 0, Some(i64::try_from(width.max(1)).unwrap_or(i64::MAX)))
-        }
-        _ => row,
+        Some(width) => js::slice(&row, 0, Some(i64::try_from(width.max(1)).unwrap_or(i64::MAX))),
+        None => row,
     };
     let rows: Vec<String> = rows.map(cut).collect();
     let rewind = if drawn > 0 {
@@ -391,13 +389,13 @@ impl Screen for Own {
 }
 
 // Waits until the input can be read; false when the picker ended it.
-fn wait_for_input(wake: &io::PipeReader) -> bool {
+fn wait_for_input(input: RawFd, wake: &io::PipeReader) -> bool {
     let poll_of = |fd| libc::pollfd {
         fd,
         events: libc::POLLIN,
         revents: 0,
     };
-    let mut waits = [poll_of(libc::STDIN_FILENO), poll_of(wake.as_raw_fd())];
+    let mut waits = [poll_of(input), poll_of(wake.as_raw_fd())];
     loop {
         // SAFETY: poll reads and writes the two structs that the pointer and the length name.
         let ready = unsafe { libc::poll(waits.as_mut_ptr(), 2, -1) };
@@ -414,7 +412,7 @@ fn standard_input() -> io::Result<Chunks> {
     let (woken, wake) = io::pipe()?;
     let thread = std::thread::spawn(move || {
         let mut piece = [0_u8; 65536];
-        while asked.recv().is_ok() && wait_for_input(&woken) {
+        while asked.recv().is_ok() && wait_for_input(libc::STDIN_FILENO, &woken) {
             // SAFETY: read writes at most the length of the buffer into it.
             let read = unsafe { libc::read(libc::STDIN_FILENO, piece.as_mut_ptr().cast(), piece.len()) };
             let chunk = match usize::try_from(read) {

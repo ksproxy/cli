@@ -623,11 +623,11 @@ pub fn validate_inventory(raw: &Value, kinds: &Kinds) -> Checked<Inventory> {
     }
     let forwards = keep_forwards(&checking.section, checking.uses);
     targets.insert("reviewers".into(), checking.reviewers.into());
-    // A command of secrets is for an old field, which names a variable: a source of credentials never runs one.
+    // A command of secrets is for an old field, which names a variable: a source of credentials never runs one. What
+    // names a source, such as "secret NAME", holds a space, which no key of secrets does.
     let clusters = cluster_ways(&forwards.clusters);
     let ways = checking.routes.iter().map(|(_, route)| route).chain(&clusters);
-    let mut used = named_secrets(kinds, &targets, ways);
-    used.retain(|name| !name.contains(' '));
+    let used = named_secrets(kinds, &targets, ways);
     let secrets = check_secrets(raw.get("secrets"), &used)?;
     targets.insert("extraCaFiles".into(), extra_ca_files.into());
     targets.insert("secrets".into(), secrets.into());
