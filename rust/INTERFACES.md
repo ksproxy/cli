@@ -35,11 +35,13 @@ What a session that writes one part needs. It may change only its own crate and 
 - `cargo check --workspace --all-targets --target aarch64-apple-darwin` (`rustup target add aarch64-apple-darwin`; no Mac is needed).
 - Author and committer are those of the last commit of `origin/main`, for merges too (`git config user.name` and `user.email` from `git log -1 origin/main`). No attribution line, no real host, login or name.
 - Recorded files hold no home folder, no path and no user name of your machine; the tests also run with another `HOME` and not as root.
-- **The Mac.** What differs there: `stat -c` and other GNU options are missing (`ls -ld`); there is no `/proc` (`/dev/fd`); `/tmp` is a link to `/private/tmp`, so compare real paths, and replay recorded `/tmp` folders with `answers::check_in_real_tmp`; a terminal sets `PENDIN` in its flags by itself; `ps` and the machine are slow, so wait for the whole of what you expect, not for its first sign, and test how a time grows, not how many seconds it takes.
+- **The Mac.** What differs there: `stat -c` and other GNU options are missing (`ls -ld`); there is no `/proc` (`/dev/fd`); `/tmp` is a link to `/private/tmp`, so compare real paths, and replay recorded `/tmp` folders with `answers::check_in_real_tmp` (`check_marked_in_real_tmp` for calls with a mark), which keeps the length of the recorded paths; `./mac-tmp.sh cargo test --workspace --no-fail-fast` shows on Linux what such a link breaks, so no Mac run is needed for it; a terminal sets `PENDIN` in its flags by itself; `ps` and the machine are slow, so wait for the whole of what you expect, not for its first sign, and test how a time grows, not how many seconds it takes.
 - After a push, send the main session the commit and end the turn, so that its messages are seen.
 
 ## What changed, for a part that merges
 
+- `SecretFiles` has `remove_target(target)` (`removeTarget`): what implements it adds it.
+- `exec::signal_name` and `password_login::look_up_login` (with `Found`, `NotFound`, `Next`, `LookUp`) are in `ksp-base`: a copy in a part goes.
 - `Kind::opening_message` takes a third argument, `extra_ca_bundle: Option<&str>`, as `openingMessage(target, context)` of start.js. A kind that does not use it names it `_`.
 - `OpenCtx::ssh` and `OpenCtx::files` are `Arc<dyn ...>` (were borrowed): keep a clone in `held` for `close`, or for a `hide` that lives on.
 - `MasterOpen::hide` is a `traits::Hide` (an `Arc`): `Arc::new(move |text: &str| files.hide(text))` with a clone of `ctx.files`.
@@ -604,6 +606,8 @@ pub trait SecretFiles: Send + Sync {
     fn place<'a>(&'a self, file: PlaceFile<'a>) -> Boxed<'a, Result<String, String>>;
     /// The text with `[secret NAME]` in place of each private path that this object made.
     fn hide(&self, text: &str) -> String;
+    /// `removeTarget`: removes each private file of a target, once it is closed or did not open; false when one stayed.
+    fn remove_target(&self, target: &str) -> bool;
     /// The paths that this object made.
     fn paths(&self) -> Vec<String>;
 }
@@ -2010,3 +2014,15 @@ The folders of the projects and the live sessions.
 
 - `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. **None until `sha256` has its package:** write no `rulesVersion` then, record no history, and never take two None for a match (rule-tester, rules-history compare a known id with it: no match).
 - `rules_id::rules_id_text(kind, allow, block) -> String`: what is hashed.
+
+### `password_login`
+
+The lookup before a login with a saved password, for a connection that `start` does not open as a target.
+
+- `struct Found`: The value of a secret and where it came from (`env`, `store`, `typed`, ...), for `way_out_of`.
+- `struct NotFound`: Why a lookup has no value.
+- `enum Next`: What a login with a saved password does next.
+- `struct LookUp<'a>`: What a login is looked up for.
+- `async fn look_up_login(with: LookUp<'_>, value: impl Future<Output = Result<Found, NotFound>>) -> Next`: First the memory of the run (a server that refused the value, an ssh too old), then the value, whose error is the failure as it is, then a stop.
+
+- `exec::signal_name(signal: i32) -> Option<&'static str>`: the name of a signal that can end a program.
