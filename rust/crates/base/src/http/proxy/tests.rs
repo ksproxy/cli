@@ -107,3 +107,31 @@ fn without_the_switch_of_node_no_proxy_is_used() {
     assert!(chosen(&[proxy, ("NODE_OPTIONS", "--no-warnings --use-env-proxy")]));
     assert!(Proxies::from_env(&env(&[proxy])).login_forms().is_empty());
 }
+
+// Review 41c: the last of the two options counts, and it counts before the variable.
+#[test]
+fn the_switch_of_the_proxy_is_read_as_node_reads_its_options() {
+    let on = |variable: Option<&str>, options: &str| {
+        let mut env: crate::Env = [("http_proxy", "http://proxy.example.com:1"), ("NODE_OPTIONS", options)]
+            .iter()
+            .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
+            .collect();
+        if let Some(value) = variable {
+            env.insert("NODE_USE_ENV_PROXY".into(), value.into());
+        }
+        Proxies::from_env(&env)
+            .choose(false, "web1", 80)
+            .ok()
+            .flatten()
+            .is_some()
+    };
+    assert!(!on(Some("1"), "--no-use-env-proxy"));
+    assert!(!on(Some("1"), "--use-env-proxy --no-use-env-proxy"));
+    assert!(on(Some("0"), "--no-use-env-proxy --use-env-proxy"));
+    assert!(on(None, "--use_env_proxy"));
+    assert!(!on(Some("1"), "--no_use_env_proxy"));
+    assert!(on(None, "\"--use-env-proxy\" --no-warnings"));
+    assert!(!on(Some("1"), "\"--no-use-env-proxy\""));
+    assert!(on(Some("1"), "--title=x"));
+    assert!(!on(None, "--title=--use-env-proxy"));
+}

@@ -781,6 +781,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ksp-kinds"
+version = "0.26.0"
+dependencies = [
+ "flate2",
+ "ksp-base",
+ "ksp-data",
+ "ksp-http",
+ "ksp-kube",
+ "ksp-local",
+ "ksp-mcpkind",
+ "ksp-sql",
+ "ksp-ssh",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "ksp-kube"
 version = "0.26.0"
 dependencies = [

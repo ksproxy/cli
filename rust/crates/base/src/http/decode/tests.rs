@@ -202,6 +202,11 @@ fn bytes_that_are_no_utf_8_become_the_replacement_character() {
     assert_eq!(read("", b"a\xffb\xc3"), body("a\u{fffd}b\u{fffd}"));
 }
 
+/// A case of a body that only stops too early: it keeps its text, also where it counts as failed.
+fn stops(name: &str) -> bool {
+    name.contains(" cut") || name.contains("check sum gone") || name.contains("next frame")
+}
+
 /// br and zstd bodies with what Node gives for them: tests/data/make-http-decode-cases.mjs.
 #[test]
 fn br_and_zstd_replies_are_read_as_node_reads_them() {
@@ -229,11 +234,15 @@ fn br_and_zstd_replies_are_read_as_node_reads_them() {
             // Where the reply does not decode, how much came before that depends on the pieces.
             // The library of zstd checks less of a damaged block than libzstd does (DIFFERENCES.md): some random bodies
             // with a flipped bit are read where Node says that they are damaged.
-            if codings == ["zstd"] && name.ends_with(": 1") && failed && !got.failed {
+            // Random bodies only: what Node 22, which records, does not say of zstd (that a frame is not over, also after
+            // a flipped bit or junk that can begin a frame).
+            // And the library of zstd reads some damaged bodies that libzstd does not (DIFFERENCES.md).
+            let damaged_read = name.ends_with(": 1") && failed && !got.failed;
+            if codings == ["zstd"] && name.contains(": ") && (damaged_read || (got.failed && !failed)) {
                 continue;
             }
             if got.failed != failed
-                || (!failed && length.is_some_and(|length| got.text.len() != length))
+                || ((!failed || stops(name)) && length.is_some_and(|length| got.text.len() != length))
                 || got.truncated
             {
                 odd.push(format!(
@@ -454,3 +463,31 @@ fn a_reply_that_stops_before_a_stream_gave_anything_is_no_error() {
 }
 
 const BR_OF_64_MB: &str = "y///P/glwuKxQCD3/o///3/wSwDEYRGA7v0f////4JcAiMMCAN37P/7//8EvARCHBQC693/8//+DXwIgDgsAdO//+P//B78EQBwWAOje//H//w9+CYA4LADQvf/L//8//BIAcVgAoHv/Bw==";
+
+// Review 41d: a frame holds its text back up to its window; past the limit it is not waited for.
+#[test]
+fn a_zstd_reply_that_stays_open_ends_once_it_is_past_the_limit() {
+    // A window of 128 MB, blocks of one repeated byte, and no last block.
+    let mut data = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x88];
+    for _ in 0..1000 {
+        data.extend_from_slice(&((1u32 << 1) | ((128 * 1024) << 3)).to_le_bytes()[..3]);
+        data.push(b'a');
+    }
+    let mut reader = BodyReader::new(&["zstd"], 1000);
+    assert!(!reader.push(&data[..6 + 4 * 3], &never), "past the limit");
+    let got = reader.finish();
+    assert_eq!((got.text.len(), got.truncated, got.failed), (1000, true, false));
+    // Compressed blocks, as an encoder makes them: 262144 bytes are held, of which 200000 pass the limit.
+    let cases = crate::js::parse(include_str!("../../../tests/data/http-decode-cases.json")).unwrap();
+    let case = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case[0] == "zstd, cut")
+        .unwrap();
+    let data = crate::js::base64_decode(case[2].as_str().unwrap());
+    for (limit, over) in [(200_000, true), (262_143, true), (262_144, false)] {
+        let mut reader = BodyReader::new(&["zstd"], limit);
+        assert_eq!(!reader.push(&data, &never), over, "{limit}");
+    }
+}

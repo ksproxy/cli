@@ -68,7 +68,7 @@ Crates cannot import each other in a circle. In `src/`, `start` and `commands` d
 | start ↔ commands | `start.js`, `start-many.js` use `rule-tester.js` (`answerTest`, `makeTestRouter`) | the whole file into `ksp-start` |
 | start ↔ commands, web → commands | `start.js` (`recordRules`, `ruleLookup`), `web/state.js` (`ruleLookup`, `ruleTextAt`) and `rule-tester.js` (`rulesAt`) use `rules-history.js` | the whole file into `ksp-web` |
 
-One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `portforward-cli.js`, `validate.js`: `start`, `startMany`, `loadProject`, `openTarget`, `makeStartTable` and the like), `commands` → `screen` (`makeScreen`), `screen` → `start` (`makeRows`), `screen` → `web` (`fieldsOf`, `rulesOf`), `start` → `web` (`openPage`). `entry.js` and `kinds/index.js` are the program crate `ksproxy`; the list of kinds is handed to every part as an argument.
+One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `portforward-cli.js`, `validate.js`: `start`, `startMany`, `loadProject`, `openTarget`, `makeStartTable` and the like), `commands` → `screen` (`makeScreen`), `screen` → `start` (`makeRows`), `screen` → `web` (`fieldsOf`, `rulesOf`), `start` → `web` (`openPage`). `entry.js` is the program crate `ksproxy`; `kinds/index.js` is the crate `ksp-kinds` (`ksp_kinds::all() -> Kinds`), which `ksproxy`, `start` and `commands` take; the other parts get the list as an argument.
 
 ## A kind of target
 
@@ -559,7 +559,7 @@ pub trait Kind: Send + Sync {
     fn tunnel_checks_certificate(&self, target: &Object) -> bool { ... }
 }
 
-/// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it.
+/// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it; `ksp_kinds::all()` makes it.
 pub struct Kinds(pub Vec<Arc<dyn Kind>>);
 
 /// The shared ssh connections (`openMaster`, `closeMaster`, `checkMaster` of src/kinds/ssh/master.js): written by the
@@ -1182,9 +1182,31 @@ pub trait Store: Send + Sync {
 }
 ```
 
+## `fetch`
+
+`ksp_base::http::{Fetch, NodeFetch, FetchRequest, Reply, Chunks, FetchError, header_of}` is `fetch` of Node for the MCP transport, the logins and the reviewer's model: one request, the reply's status and headers, the body piece by piece.
+
+```rust
+pub struct FetchRequest<'a> {
+    pub method: &'a str,
+    pub url: &'a str,
+    /// The names in lower case, each once.
+    pub headers: &'a [(String, String)],
+    pub body: Option<&'a [u8]>,
+}
+pub struct Reply { pub status: u16, pub headers: Vec<(String, String)>, pub body: Box<dyn Chunks> }
+pub trait Chunks: Send { fn next(&mut self) -> Boxed<'_, Result<Option<Vec<u8>>, FetchError>>; }
+pub struct FetchError { pub reason: Option<&'static str> }
+pub trait Fetch: Send + Sync { fn fetch<'a>(&'a self, request: FetchRequest<'a>) -> Boxed<'a, Result<Reply, FetchError>>; }
+```
+
+- The caller sets `content-type` itself: `fetch` of Node adds it for some kinds of body, and here the body is bytes.
+- A redirect (3xx) is given as it is; nothing follows it.
+- There is no time limit: drop the future, or the `Reply`, and its connection is closed. No task is spawned.
+- `Reply::header(name)` and `header_of(headers, name)` are `headers.get(name)`.
+
 ## Not there yet
 
-- The engines that are not in yet: `validateBaseUrl`.
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
 - **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
 - The tunnel engine and the port forwards of a cluster are not behind a trait of their own: `ssh` has the engine, `start` builds `ctx.tunnel` with it.
@@ -2053,7 +2075,7 @@ The folders of the projects and the live sessions.
 - `checks::check_service_url(value: &Value, at: &str) -> Checked<String>`: the `href` of a service URL.
 - `checks::plain_http_warnings(value: &str, field: &str) -> Vec<String>`, `checks::LOCAL_HOSTS`.
 - `checks::address_findings(href) -> Vec<Finding { at, hide }>`, `checks::shown_address(href) -> Option<String>` (None for no URL), `checks::query_values`, `checks::address_hidden`, `checks::address_warnings(href, field, why)`.
-- `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: always Ok; use it, and no package of your own, for a hash.
+- `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: always Ok; use it for a hash. Only `token.rs` of wire keeps `sha2` itself (it cannot fail there).
 
 - `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. Always Some (None was the answer while SHA-256 was missing; code written for None keeps working).
 - `rules_id::rules_id_text(kind, allow, block) -> String`: what is hashed.
