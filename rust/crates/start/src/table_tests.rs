@@ -541,3 +541,20 @@ async fn random_targets_and_entries_are_drawn_as_node_draws_them() {
     }
     assert_eq!(cases, 1500);
 }
+
+#[tokio::test]
+async fn the_finish_of_a_part_that_leaves_counts_at_its_release() {
+    let table = StartTable::new(&targets(), &[Some("shop".into())], true);
+    table.header(None);
+    let written = Written::default();
+    let part = Part::new(Box::new(writer(&written)));
+    let of_part = table.part(part.clone());
+    part.leave();
+    let finish = of_part.finish(Some("shop"), &|_| panic!("its summary goes to the part"));
+    assert!(table.running(), "not before the release");
+    of_part.release();
+    finish.await;
+    assert!(!table.running());
+    // A table with no part has nothing to release.
+    table.release();
+}

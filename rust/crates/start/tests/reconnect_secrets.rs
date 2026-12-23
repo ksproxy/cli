@@ -699,8 +699,10 @@ mod passphrase {
         );
         let shop = paths::with_project(&set.env, Some("shop"));
         let socket = paths::control_socket_path(&shop).expect("the socket");
-        run.until("the control socket of shop", |_| std::fs::metadata(&socket).is_ok())
-            .await;
+        run.until("the control socket of shop", |_| {
+            std::os::unix::net::UnixStream::connect(&socket).is_ok()
+        })
+        .await;
         tty.ready.store(true, Ordering::SeqCst);
         set.remember(false, "AGN_VAR_TOKEN", "good-value").await;
         set.remember(false, "AGN_OTHER_TOKEN", "good-value").await;

@@ -39,7 +39,6 @@ use ksp_secrets::vault_access::{Numbers, Settings, VaultAccess};
 use ksp_start::input::Input;
 use ksp_start::signals::{ProcessSignals, Signal};
 use ksp_start::start::{Host, StartOptions};
-use ksp_start::targets::Named;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
@@ -51,7 +50,6 @@ use tty::Tty;
 const PASS: &str = "a-made-up-passphrase";
 const CF: &str = "CLOUDFLARE_API_TOKEN";
 const JIRA: &str = "JIRA_TOKEN";
-const GOOD: &str = "good-value";
 const BUS: &str = "unix:path=/run/user/1000/bus";
 
 // The command of the inventory, as test/fixtures/fake-secret-cmd.js, steered by its environment.
@@ -268,13 +266,15 @@ impl Kind for Gate {
 
 /// What is typed at a question.
 #[derive(Clone, Copy)]
+// The cases of Linux use the last two.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 enum Answer {
     Types(&'static str),
     CtrlC,
     Sends(Signal),
 }
 
-use Answer::{CtrlC, Sends, Types};
+use Answer::{Sends, Types};
 
 struct Made {
     world: World,
@@ -373,7 +373,7 @@ impl Typing {
                 match answer {
                     Some(Types(value)) => tty.types(&format!("{value}\r")),
                     None => tty.types("\r"),
-                    Some(CtrlC) => tty.types("\u{3}"),
+                    Some(Answer::CtrlC) => tty.types("\u{3}"),
                     Some(Sends(signal)) => signals.send(signal),
                 }
             });
@@ -395,10 +395,12 @@ impl Typing {
         lock(&self.events).clone()
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fn raws(&self) -> usize {
         self.tty.raws.load(Ordering::SeqCst)
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fn raw_off(&self) -> bool {
         !self.tty.raw.load(Ordering::SeqCst)
     }
@@ -466,6 +468,7 @@ impl Made {
         entries.filter(|e| e.file_name() != "key.json").count()
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fn keychain_calls(&self) -> usize {
         let log = self.world.folder.at("keychain/log");
         std::fs::read_to_string(log).unwrap_or_default().lines().count()
@@ -547,6 +550,7 @@ fn closing(text: &str, project: &str, why: &str) -> bool {
     has_row(text, &format!("-- {project} CLOSING {why}"))
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn said_up_or_skipped(text: &str) -> bool {
     rows(text)
         .iter()
@@ -993,9 +997,14 @@ async fn a_start_gives_its_command_no_variable_of_the_default_inventory_when_the
 
 #[cfg(target_os = "linux")]
 mod passphrase {
+    use ksp_start::targets::Named;
+
+    use super::Answer::CtrlC;
     use ksp_secrets::vault_access::{ASK_AGAIN, ASK_NEW_PASSPHRASE, ASK_PASSPHRASE, LOCKED, LOCKED_NO_TERMINAL};
 
     use super::*;
+
+    const GOOD: &str = "good-value";
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_typed_value_is_remembered_only_after_its_target_opened() {
