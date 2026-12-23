@@ -1,5 +1,4 @@
-//! src/checks.js and the small checks of the same kind that several parts share (plans: rust, section 3). What reads
-//! a URL (`checkServiceUrl`, `plainHttpWarnings`, the address findings) waits for the package `url`.
+//! src/checks.js and the small checks of the same kind that several parts share (plans: rust, section 3).
 
 use crate::Object;
 use crate::js::path;
