@@ -285,6 +285,12 @@ fn local_problem(target: &Object, env: &Env) -> Option<Problem> {
     }
 }
 
+/// The `protected` list of a record. Without ksproxy's own folders it holds the files alone; the guard adds the folders
+/// at each call.
+fn protected_of(listed: Result<Vec<String>, String>, files: &[String]) -> Vec<String> {
+    listed.unwrap_or_else(|_| files.to_vec())
+}
+
 /// The version that `sqlite3 --version` printed first, as text, major and minor.
 fn version_of(stdout: &str) -> Option<(&str, u64, u64)> {
     let text = js::trim(stdout);
@@ -654,8 +660,7 @@ impl Kind for Sqlite {
             if let Some(program) = opened.extras.get("program") {
                 record.insert("program".to_owned(), program.clone());
             }
-            // Without ksproxy's own folders the list holds the files alone; the guard adds the folders at each call.
-            let protected = session_protected(ctx.secret_files, ctx.env).unwrap_or_else(|_| ctx.secret_files.to_vec());
+            let protected = protected_of(session_protected(ctx.secret_files, ctx.env), ctx.secret_files);
             record.insert("protected".to_owned(), json!(protected));
         }
         record.insert("state".to_owned(), "up".into());
@@ -837,5 +842,17 @@ impl Kind for Sqlite {
 
     fn tunnel_problem(&self, target: &Object) -> Option<String> {
         (!read_only(target)).then(|| READ_WRITE_TUNNEL.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::protected_of;
+
+    #[test]
+    fn a_record_without_the_own_folders_still_protects_the_files() {
+        let files = ["/a/kube.yaml".to_owned()];
+        assert_eq!(protected_of(Err("no home folder".to_owned()), &files), files);
+        assert_eq!(protected_of(Ok(vec!["/b".to_owned()]), &files), ["/b"]);
     }
 }

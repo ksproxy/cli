@@ -19,7 +19,7 @@ fn the_kind_answers_as_node() {
         answers::check(MODULE, &format!("default.{function}"), |a| port(a));
     };
     check("validate", &|a| kinds::validate(&kind, a).map_err(Thrown::from));
-    answers::check_marked(MODULE, "default.decide", |a, marking| {
+    answers::check_marked_in_real_tmp(MODULE, "default.decide", |a, marking| {
         let environment = a.get(2).map(env).unwrap_or_default();
         let decided = decision_in(&kind, &a[0], &a[1], &environment, marking);
         Ok(kinds::node_gives_up(&a[0], &a[1], &decided).unwrap_or(decided))
@@ -79,7 +79,7 @@ fn the_functions_of_sqlite_answer_as_node() {
         let list = texts(&a[0]);
         Ok(json!(sqlite::guard_of(&list, &env(&a[1])).map_err(Thrown::from)?))
     });
-    answers::check(MODULE, "fileProblem", |a| {
+    answers::check_in_real_tmp(MODULE, "fileProblem", |a| {
         let problem = sqlite::file_problem(&js::to_text(&a[0]), &texts(&a[1]));
         Ok(problem.map_or(Value::Null, |p| json!({"reason": p.reason, "short": p.short})))
     });

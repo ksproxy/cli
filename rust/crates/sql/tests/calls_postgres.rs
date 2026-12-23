@@ -299,8 +299,6 @@ async fn the_doctor_check_advises_a_newer_psql_for_questdb() {
     );
 }
 
-// Linux only: it looks at the process in /proc.
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_call_that_is_dropped_ends_its_client_and_leaves_no_folder() {
     let (client, kind, secrets) = setup();

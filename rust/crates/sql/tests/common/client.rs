@@ -51,7 +51,7 @@ impl Client {
             r#"#!/bin/sh
 d='{dir}'
 {{ echo RUN; for a in "$@"; do printf 'ARG %s\n' "$a"; done; env | sed 's/^/ENV /'; }} >> "$d/log"
-case "$*" in *--version*) [ -e "$d/sleep-version" ] && {{ echo $$ > "$d/pid"; exec sleep 120; }}; cat "$d/version" 2>/dev/null; exit "$(cat "$d/version-code" 2>/dev/null || echo 0)";; esac
+case "$*" in *--version*) [ -e "$d/sleep-version" ] && {{ echo $$ > "$d/pid"; exec sleep 120; }}; cat "$d/version-err" >&2 2>/dev/null; cat "$d/version" 2>/dev/null; exit "$(cat "$d/version-code" 2>/dev/null || echo 0)";; esac
 if [ -e "$d/refuse-options" ] && [ -n "$PGOPTIONS" ]; then echo 'unsupported startup parameter: options' >&2; exit 2; fi
 # A run that hangs has said what it says before it does.
 [ -e "$d/sleep" ] && {{ cat "$d/err" >&2 2>/dev/null; echo $$ > "$d/pid"; exec sleep 120; }}
@@ -233,12 +233,12 @@ impl Client {
     }
 }
 
-/// Whether the process is gone, or only waits to be collected.
+/// Whether the process, a child of this one, is gone: waited for here, or already by the runtime.
 pub async fn ends(pid: i32) -> bool {
-    for _ in 0..400 {
-        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-        let state = stat.rsplit(") ").next().and_then(|rest| rest.chars().next());
-        if matches!(state, None | Some('Z' | 'X')) {
+    for _ in 0..2000 {
+        let mut status = 0;
+        // waitpid only writes the status word that it is given.
+        if unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) } != 0 {
             return true;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;

@@ -159,8 +159,6 @@ async fn the_doctor_check_finds_the_family_of_a_target_that_open_has_not_seen() 
     assert!(check.detail.starts_with("could not run ") && check.way_out.is_some());
 }
 
-// Linux only: it looks at the process in /proc.
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_call_that_is_dropped_ends_its_client_and_leaves_no_folder() {
     let (client, kind, secrets) = setup(MYSQL, "8.4.6");
@@ -185,5 +183,48 @@ async fn the_doctor_check_gives_no_advice_after_a_stop() {
         client.stop_now();
     };
     let (check, ()) = tokio::join!(check, stop);
+    assert!(!check.ok && !check.detail.contains("TiDB takes"), "{}", check.detail);
+}
+
+/// What open learned goes into its question and into the doctor check, which asks the client no version again.
+#[tokio::test]
+async fn the_family_and_the_server_that_open_learned_are_used() {
+    let (mut client, kind, secrets) = setup(MARIADB, "11.4.2-MariaDB");
+    let program = client.program.clone();
+    client.env.insert("KSPROXY_MYSQL".to_owned(), program);
+    let target = target(&kind, entry(json!({"client": "mariadb"})));
+    let opened = kind.open(&target, client.open_ctx(&secrets)).await.expect("open");
+    let question = client.runs().remove(1).0;
+    assert!(question.contains(&"--ssl".to_owned()), "{question:?}");
+    assert!(
+        question.contains(&"--skip-ssl-verify-server-cert".to_owned()),
+        "{question:?}"
+    );
+    // The version of the client now says MySQL: what open learned still holds.
+    client.put("version", MYSQL);
+    assert!(kind.doctor(client.check_ctx(&secrets, &opened)).await.ok);
+    let runs = client.runs();
+    assert_eq!(runs.len(), 1);
+    assert!(
+        runs[0].0.contains(&"--skip-ssl-verify-server-cert".to_owned()),
+        "{:?}",
+        runs[0].0
+    );
+    let init = runs[0]
+        .0
+        .iter()
+        .find(|a| a.starts_with("--init-command="))
+        .expect("the settings");
+    assert!(init.contains("SET SESSION max_statement_time="), "{init}");
+}
+
+#[tokio::test]
+async fn a_read_write_target_gets_no_advice_about_read_only() {
+    let (client, kind, secrets) = setup(MYSQL, "8.0.11-TiDB-v8.5.0");
+    let target = target(&kind, entry(json!({"readOnly": false})));
+    let (opened, _) = open(&client, &kind, &target, &secrets).await;
+    client.put("err", "ERROR 1235: noop implementation\n");
+    client.put("code", "1");
+    let check = kind.doctor(client.check_ctx(&secrets, &opened)).await;
     assert!(!check.ok && !check.detail.contains("TiDB takes"), "{}", check.detail);
 }

@@ -1,6 +1,6 @@
 # The cases of the JavaScript tests of the part sql
 
-`replay` is `tests/replay.rs`: every call that the JavaScript test makes to a module of this part, against what Node answered (`tests/cases/record.sh` records them; of one function, the first 600 different calls of a test; `open`, `perform` and the doctor check are not recorded). The number is how many different calls. What a test asserts beyond these calls is named in its row.
+`replay` is `tests/replay.rs`: every call that the JavaScript test makes to a module of this part, against what Node answered (`tests/cases/record.sh` records them; of one function, the first 600 different calls of a test; `open`, `perform` and the doctor check are not recorded; `open`, `perform` and the doctor check are not recorded). The number is how many different calls. What a test asserts beyond these calls is named in its row.
 
 The other tests:
 
@@ -10,6 +10,9 @@ The other tests:
 - `tests/calls_*.rs`: `open`, `perform` and the doctor check with a stand-in client program.
 - `tests/contract.rs`: `test/kind-contract.js` and the fixed texts of each kind.
 - `tests/edges.rs`, `tests/reviewed.rs`: lines that no call reaches, and what a review found, each as Node answers.
+- `tests/edges.rs`, `tests/reviewed.rs`: lines that no call reaches, and what a review found, each as Node answers.
+
+No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` as a link, as a Mac does.
 
 
 ## test/sql-reader.test.js
@@ -334,7 +337,7 @@ The other tests:
 
 ## Lines without a test
 
-34 of 4072 lines (`cargo llvm-cov` commands of INTERFACES.md):
+33 of 4080 lines (the commands of INTERFACES.md):
 
 - `engines/sql/reader.rs`: the number that does not start at a digit (the callers call it only at one), and the refusal that already has its place (none of the reader has one there).
 - `engines/sql/words.rs`: the other arm of a window of two words.

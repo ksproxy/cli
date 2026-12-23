@@ -214,7 +214,6 @@ async fn probe_and_doctor_run_select_1_here() {
     assert!(!Sqlite.doctor(client.check_ctx(&secrets, &bare)).await.ok);
 }
 
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_call_that_is_dropped_ends_its_client_and_leaves_no_folder() {
     let Setup { client, target, .. } = setup(json!({}));
@@ -237,6 +236,8 @@ struct Server {
     ran: Mutex<Vec<(Vec<String>, String)>>,
     /// The limits and the stop of each run.
     given: Mutex<Vec<(Duration, usize, Stop)>>,
+    /// The next runs write more than the limit lets through.
+    truncated: std::sync::atomic::AtomicBool,
     answers: Mutex<Vec<Answer>>,
 }
 
@@ -258,6 +259,7 @@ impl Tunnel for Server {
             .expect("the limits")
             .push((time_limit, max_bytes, stop));
         let answer = self.answers.lock().expect("the answers").remove(0);
+        let truncated = self.truncated.load(std::sync::atomic::Ordering::Relaxed);
         Box::pin(async move {
             answer.map(|(code, out, err, timed_out)| Performed {
                 exit_code: Some(code),
@@ -265,8 +267,8 @@ impl Tunnel for Server {
                 stderr: err.to_owned(),
                 http_status: None,
                 timed_out,
-                truncated: false,
-                cut_off: false,
+                truncated,
+                cut_off: truncated,
                 own_stderr: false,
             })
         })
@@ -477,4 +479,125 @@ async fn a_run_on_the_server_gets_the_limits_and_the_stop_of_the_call() {
         given.iter().all(|(_, _, stop)| *stop.borrow()),
         "the stop of the call, not another"
     );
+}
+
+fn record_with(client: &Client, opened: &Opened, secret_files: &[String]) -> Object {
+    let ctx = RecordCtx {
+        env: &client.env,
+        selected: &[],
+        secret_files,
+        reviewed: false,
+    };
+    Sqlite.record(opened, &ctx)
+}
+
+/// A file that another part of the inventory keeps from agents: open refuses it, and so do perform and probe by the
+/// `protected` list of the record.
+#[tokio::test]
+async fn a_secret_file_is_guarded_at_open_perform_and_probe() {
+    let Setup { client, target, file } = setup(json!({}));
+    let secrets = Env::new();
+    let files = [file.clone()];
+    let mut ctx = client.open_ctx(&secrets);
+    ctx.secret_files = &files;
+    assert_eq!(
+        Sqlite.open(&target, ctx).await.expect_err("a secret file").error,
+        OWN_FILES
+    );
+    let opened = Sqlite.open(&target, client.open_ctx(&secrets)).await.expect("open");
+    let record = record_with(&client, &opened, &files);
+    client.runs();
+    let input = Value::from("select 1");
+    let decided = Sqlite.decide(&record_with(&client, &opened, &[]), &input, &client.env);
+    let done = Sqlite
+        .perform(&record, &decided, client.call_ctx(&secrets, &input, &opened))
+        .await
+        .expect("run");
+    assert_eq!(done.stderr, format!("{OWN_FILES}; sqlite3 did not run"));
+    assert_eq!(
+        Sqlite
+            .probe(&record, client.check_ctx(&secrets, &opened))
+            .await
+            .as_deref(),
+        Some(OWN_FILES)
+    );
+    assert!(client.runs().is_empty());
+}
+
+/// A link that lies in ksproxy's own folder and points out of it: the path as written is guarded too.
+#[tokio::test]
+async fn a_link_inside_the_own_folder_is_refused_by_its_written_path() {
+    let Setup { client, file, .. } = setup(json!({}));
+    let secrets = Env::new();
+    let link = format!("{}/state/link.db", client.dir);
+    std::os::unix::fs::symlink(&file, &link).expect("a link");
+    let target = client::target(&Sqlite, json!({"name": "shop", "file": link, "allow": ["select 1"]}));
+    assert_eq!(
+        Sqlite
+            .open(&target, client.open_ctx(&secrets))
+            .await
+            .expect_err("own")
+            .error,
+        OWN_FILES
+    );
+    assert!(client.runs().is_empty());
+}
+
+#[tokio::test]
+async fn probe_and_the_doctor_check_run_with_safe_and_read_only() {
+    let Setup { client, target, file } = setup(json!({}));
+    let secrets = Env::new();
+    let opened = Sqlite.open(&target, client.open_ctx(&secrets)).await.expect("open");
+    let record = record(&client, &opened);
+    client.runs();
+    let fixed = [
+        "-init",
+        "/dev/null",
+        "-safe",
+        "-bail",
+        "-batch",
+        "-readonly",
+        file.as_str(),
+    ];
+    Sqlite.probe(&record, client.check_ctx(&secrets, &opened)).await;
+    assert_eq!(client.runs()[0].0, fixed);
+    Sqlite.doctor(client.check_ctx(&secrets, &opened)).await;
+    assert_eq!(client.runs()[0].0, fixed);
+}
+
+/// Only a shell on a server says so: here the first line of the client is shown.
+#[tokio::test]
+async fn a_local_sqlite3_that_ends_with_127_is_not_told_as_missing_on_a_server() {
+    let Setup { client, target, .. } = setup(json!({}));
+    let secrets = Env::new();
+    client.put("version-code", "127");
+    client.put("version-err", "sqlite3: not found\n");
+    let failed = Sqlite.open(&target, client.open_ctx(&secrets)).await.expect_err("127");
+    assert_eq!(failed.error, "sqlite3: not found");
+}
+
+#[tokio::test]
+async fn a_cut_answer_of_a_server_is_told_as_cut() {
+    let Setup { client, target, .. } = setup(json!({}));
+    let secrets = Env::new();
+    let server = Arc::new(Server::default());
+    server.truncated.store(true, std::sync::atomic::Ordering::Relaxed);
+    let opened = Opened {
+        target: target.clone(),
+        tunnel: Some(server.clone()),
+        ..Opened::default()
+    };
+    let record = record(&client, &opened);
+    let input = Value::from("select 1");
+    let decided = Sqlite.decide(&record, &input, &client.env);
+    server
+        .answers
+        .lock()
+        .expect("the answers")
+        .push(Ok((0, "1\n", "", false)));
+    let done = Sqlite
+        .perform(&record, &decided, client.call_ctx(&secrets, &input, &opened))
+        .await
+        .expect("run");
+    assert!(done.truncated && done.cut_off);
 }
