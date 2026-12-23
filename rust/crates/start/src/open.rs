@@ -260,12 +260,18 @@ impl Drop for OpenedTarget {
     fn drop(&mut self) {
         if !self.closed {
             if !self.kind_closed {
-                self.closing.kind.on_close_timeout(&self.opened);
+                kept_in(|| self.closing.kind.on_close_timeout(&self.opened));
             }
             self.tunnel = None;
-            self.closing.remove_files(name_of(&self.target));
+            kept_in(|| self.closing.remove_files(name_of(&self.target)));
         }
     }
+}
+
+// A step of a drop. No panic leaves it: a drop that runs because of a panic would then end the process at once, with
+// every file left. The panic has been told by the hook by now.
+fn kept_in(step: impl FnOnce()) {
+    drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(step)));
 }
 
 // Removes the private files of a target whose open did not end with it open.
@@ -277,7 +283,9 @@ struct Unfinished<'a> {
 impl Drop for Unfinished<'_> {
     fn drop(&mut self) {
         if let Some(files) = &self.files {
-            files.remove_target(self.name);
+            kept_in(|| {
+                files.remove_target(self.name);
+            });
         }
     }
 }

@@ -116,7 +116,10 @@ impl Run {
                 })
                 .collect();
             for one in closing {
-                one.await.ok();
+                // A close that panicked: the others go on, and the run gives 1.
+                if one.await.is_err() {
+                    self.broke.store(true, Ordering::SeqCst);
+                }
             }
         }
         if let Some(masters) = self.masters.get() {
