@@ -6,6 +6,8 @@ import { run } from './exec.js';
 import { appendAudit, httpStatusOf } from './audit.js';
 import { SESSION_FILE, liveSession, pidAlive } from './session.js';
 import { readSessionTools } from './session-tools.js';
+import { readListener } from './listen-status.js';
+import { FOLDER_HOLDS_PROTECTED, localFolderProblem } from './kinds/local/folder.js';
 import { KINDS, kindByKey, kindByTool } from './kinds/index.js';
 import { refusedText } from './kinds/mcp/index.js';
 import { hideSecrets } from './kinds/engines/http.js';
@@ -717,13 +719,28 @@ function sessionLook(dir, session) {
   return { signal: gone.signal, stop: () => clearInterval(timer) };
 }
 
+// The target with the TLS key file of a listener that runs, as listen.json names it, among its protected files, for the
+// kinds that have that list. The live check sends signal 0 alone, so no ps starts. Without a listener that has a key,
+// the target as it is.
+function withListenerKey(target, env) {
+  if (!Array.isArray(target.protected)) return target;
+  const file = readListener(env, ({ pid }) => pidAlive(pid))?.keyFile;
+  return typeof file === 'string' ? { ...target, protected: [...target.protected, file] } : target;
+}
+
+// Whether the folder of a local target holds the key file of a listener, which it did not hold without it. Such a call
+// is refused with the text with which start refuses a folder that holds a protected file.
+const holdsListenerKey = (kind, guarded, target, env) => kind === 'local' && guarded !== target
+  && localFolderProblem(guarded.cwd, env, guarded.protected) === FOLDER_HOLDS_PROTECTED
+  && localFolderProblem(target.cwd, env, target.protected) === null;
+
 // The options are those of callTool, each with its value there. signal: undefined, or the AbortSignal of the network
 // listener or of ksproxy mcp: an abort kills the program of the call at once. A brokered call does not take it: its
 // session ends it when it stops. leave: undefined, or the AbortSignal that ends the two waits for ksproxy start, for its
 // reviewer and for a brokered call. view is for the answer for an unknown target. A target that only does not give is
 // answered as an unknown one, and the log says that it is not exposed.
 async function execTool(tool, args, session, dir, env, {
-  stderr, review, origin, signal, leave, view, watchSession, only, protect,
+  stderr, review, origin, signal, leave, view, watchSession, only,
 }) {
   const kindObject = kindByTool(tool);
   const {
@@ -796,8 +813,10 @@ async function execTool(tool, args, session, dir, env, {
     return answer;
   }
 
-  // A local target keeps the files of protect from its commands, beside those that its start protects.
-  const guarded = protect?.length > 0 && Array.isArray(target.protected) ? { ...target, protected: [...target.protected, ...protect] } : target;
+  const guarded = withListenerKey(target, env);
+  if (holdsListenerKey(kind, guarded, target, env)) {
+    return refuse(callRefusal(FOLDER_HOLDS_PROTECTED, word, name).text, 'folder not allowed', FOLDER_HOLDS_PROTECTED);
+  }
   const first = decideMarked(kindObject, guarded, detail, env);
   const step = await reviewStep(
     kindObject,
@@ -978,10 +997,12 @@ export async function answerCall(request, {
   if (open.connecting === true) return refuseConnecting(refuse, word, name);
   const problem = detailProblem(tool, input);
   if (problem !== null) return refuse(problem, 'invalid arguments');
+  // A target with a file on this machine keeps the key file of a listener that runs, here as in execTool.
+  const target = withListenerKey(open.target, env);
 
   let first;
   try {
-    first = decideMarked(kindObject, open.target, input, env);
+    first = decideMarked(kindObject, target, input, env);
   } catch {
     return failed();
   }
@@ -1016,7 +1037,7 @@ export async function answerCall(request, {
     // stands for a call that runs.
     maxBytes = readLimit(visible, values);
     auditStart(env, entry, reviewed, stderr);
-    result = await performWithin(kindObject, open, decision, {
+    result = await performWithin(kindObject, { ...open, target }, decision, {
       env, timeoutMs: request.timeoutSeconds * 1000, maxBytes, signal: open.cut === undefined ? signal : AbortSignal.any([signal, open.cut.signal]), input,
     });
   } catch {
@@ -1105,10 +1126,10 @@ async function callDirect(name, args, env, options) {
 // session of the call runs no more, and the call is refused.
 // only: the targets that this caller may see, see exposes; undefined for every one.
 export async function callTool(name, args, env = process.env, {
-  stderr = process.stderr, review = askReview, origin, signal, leave, view = plainView(env), watchSession = false, only, protect,
+  stderr = process.stderr, review = askReview, origin, signal, leave, view = plainView(env), watchSession = false, only,
 } = {}) {
   const options = {
-    stderr, review, origin, signal, leave, view, watchSession, only, protect,
+    stderr, review, origin, signal, leave, view, watchSession, only,
   };
   try {
     if (name !== LIST_TARGETS.name && kindByTool(name) === undefined) {

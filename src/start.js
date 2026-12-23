@@ -1380,7 +1380,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
   const onEntry = (entry) => {
     // The rows that ksproxy expose writes, beside the lists that an agent asked for.
-    if (['list', 'session_exposed', 'session_hidden'].includes(entry.event)) {
+    if (['list', 'session_exposed', 'session_unexposed'].includes(entry.event)) {
       show(entry, 'stdout');
       return;
     }

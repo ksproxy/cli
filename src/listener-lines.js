@@ -1,7 +1,6 @@
 import { createSecureContext } from 'node:tls';
 import { liveListener, parseListen } from './listen.js';
 import { PROJECT_DEFAULT } from './paths.js';
-import { addCommand } from './start-screen/connect.js';
 import {
   expiryWarning, newToken, tokenPath, tokenState,
 } from './token.js';
@@ -16,6 +15,9 @@ export const WARN_MS = 24 * 60 * 60 * 1000;
 // A new token is printed only on a terminal, never into a file or a pipe such as tee.
 const NO_TERMINAL = 'a new token is shown only on a terminal';
 const NO_TERMINAL_START = `${NO_TERMINAL}: run this expose once with its output on a terminal`;
+
+// The line that an owner pastes on another machine, for one project of the listener.
+const addCommand = ({ name, url }, token) => `claude mcp add --transport http ksproxy-${name} ${url} --header "Authorization: Bearer ${token}"`;
 
 // The URL of a project that the terminal prints: /mcp for the default, /p/NAME/mcp for a project, on the first bound
 // HOST:PORT that has no zone. Only a link-local IPv6 address has one, as parseListen requires; when every address is
@@ -86,14 +88,13 @@ export function checkListen(plan, env, now, terminal) {
 }
 
 // The lines of one terminal for its listener. projects are the names, null for the default, in the order shown; show
-// writes a line and complain a line of an error; make gives a new token, and a caller that keeps its text gives its own;
-// how is what the owner does there to replace a token.
+// writes a line and complain a line of an error; how is what the owner does there to replace a token.
 export function terminalLines({
-  env, now, terminal, scheme, projects, show, complain, make = () => newToken(env, now()), how,
+  env, now, terminal, scheme, projects, show, complain, how,
 }) {
   const serversOf = (bound) => projects.map((project) => ({ name: project ?? PROJECT_DEFAULT, url: projectUrl(scheme, bound, project) }));
   const showNewToken = (bound) => {
-    const token = make();
+    const token = newToken(env, now());
     show(`${LISTEN}a new token was made; it is shown only now`);
     for (const server of serversOf(bound)) show(addCommand(server, token));
   };
@@ -104,7 +105,6 @@ export function terminalLines({
     if (text !== null) show(`${LISTEN}${text}`);
   };
   return {
-    serversOf,
     listening(bound) {
       show(`${LISTEN}listening on ${bound.join(', ')} (${scheme})`);
     },

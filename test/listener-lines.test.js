@@ -67,17 +67,10 @@ test('the lines of a listener: what it listens on, a new token once, then its da
   assert.equal(renewed.shown.length, 3);
 });
 
-test('a new token is not made without a terminal, and make may keep the text of it', () => {
-  const env = world();
-  const none = lines(env, { terminal: false });
+test('a new token is not made without a terminal', () => {
+  const none = lines(world(), { terminal: false });
   assert.equal(none.made.token(BOUND, false), false);
   assert.deepEqual(none.shown, []);
-
-  const kept = [];
-  const own = lines(env, { make: () => { kept.push('x'); return 'ksp_kept'; } });
-  own.made.token(BOUND, false);
-  assert.equal(kept.length, 1);
-  assert.match(own.shown[1], /Bearer ksp_kept"$/);
 });
 
 test('a typed line: empty, another word, new-token, without a terminal, and a token that cannot be made', () => {
@@ -96,9 +89,12 @@ test('a typed line: empty, another word, new-token, without a terminal, and a to
   piped.made.typed(BOUND)('new-token');
   assert.deepEqual(piped.complained, ['[listen] a new token is shown only on a terminal']);
 
-  const broken = lines(env, { make: () => { throw new Error('no room'); } });
+  // A folder in the place of the token file: no token can be written.
+  fs.rmSync(tokenPath(env));
+  fs.mkdirSync(tokenPath(env));
+  const broken = lines(env);
   broken.made.typed(BOUND)('new-token');
-  assert.deepEqual(broken.complained, ['[listen] cannot make a new token: no room']);
+  assert.match(broken.complained[0], /^\[listen\] cannot make a new token: /);
   assert.deepEqual(complained, []);
 });
 

@@ -2619,7 +2619,7 @@ This diagram shows how a lifecycle event gets its status, kind, target and detai
 
 ```mermaid
 flowchart TD
-    Y0["comes from: entryColumns, a lifecycle event"] --> Y1["status: target_opening OPENING, target_reconnect REOPEN, target_up UP, target_skipped SKIPPED,<br/>target_warn WARN, target_review REVIEW, target_down DOWN, target_recovered UP,<br/>session_start READY, session_closing CLOSING, session_end CLOSED,<br/>session_exposed EXPOSED, session_hidden HIDDEN, both written by ksproxy expose,<br/>doctor_ok OK, doctor_fail FAIL: the lines of ksproxy doctor, never written to a log"]
+    Y0["comes from: entryColumns, a lifecycle event"] --> Y1["status: target_opening OPENING, target_reconnect REOPEN, target_up UP, target_skipped SKIPPED,<br/>target_warn WARN, target_review REVIEW, target_down DOWN, target_recovered UP,<br/>session_start READY, session_closing CLOSING, session_end CLOSED,<br/>session_exposed EXPOSED, session_unexposed CLOSED, both written by ksproxy expose,<br/>doctor_ok OK, doctor_fail FAIL: the lines of ksproxy doctor, never written to a log"]
     Y1 --> Y2{"event starts with session_?"}
     Y2 -->|"yes"| Y3["kind two dashes, target session, the line belongs to no target"]
     Y2 -->|"no"| Y4["lifecycleKind: the label of the first kind in list order that namesKind finds by the entry kind field alone, a tool field plays no part, else fwd when the kind field is PORT_KIND, else two dashes,<br/>target from the entry, the line belongs to a target"]
@@ -8333,7 +8333,7 @@ flowchart TD
 
 ## src/listen-status.js
 
-What `ksproxy status` shows of the network listener. `readListener` reads `listen.json` in `listenDir` and gives its record, or null; its second argument `live` tells whether the listener runs, `isLive` by default, and the web page passes one that uses signal 0 alone. The file is read by `readLimitedFile` of `src/trust.js`: without waiting, so a named pipe never blocks, only a regular file, at most 4 MiB. `listenerLines` gives the lines to print. The helpers: `isCount`, `isText`, `isTimeOrNull` and `isTexts` check a field, `isClient` checks one client record, `clean` is `sanitizeForTerminal`, `stamp` writes a time in local time, `dayOf` gives the day of a time in UTC, `tokenLine` gives the token line and `clientLine` the line of one client. The file can be written by any process of the user, so its shape is checked and every text taken from it is cleaned before it is printed. The listener never changes the exit code of `status`.
+What `ksproxy status` shows of the network listener. `readListener` reads `listen.json` in `listenDir` and gives its record, or null; its second argument `live` tells whether the listener runs, `isLive` by default, and the web page passes one that uses signal 0 alone. The file is read by `readLimitedFile` of `src/trust.js`: without waiting, so a named pipe never blocks, only a regular file, at most 4 MiB. `listenerLines` gives the lines to print. The helpers: `isCount`, `isText`, `isTimeOrNull` and `isTexts` check a field, `isClient` checks one client record, `clean` is `sanitizeForTerminal`, `stamp` writes a time in local time, `dayOf` gives the day of a time in UTC, `tokenLine` gives the token line, `countLines` the lines `exposed PROJECT: ...` of the `counts` that `ksproxy expose` wrote, none when they have another shape, and `clientLine` the line of one client. The file can be written by any process of the user, so its shape is checked and every text taken from it is cleaned before it is printed. The listener never changes the exit code of `status`.
 
 ### readListener
 
@@ -8393,7 +8393,7 @@ flowchart TD
 
 The network listener, of `ksproxy expose`: MCP over HTTP on loopback or private addresses of this machine, behind the global token of `src/token.js`. `parseListen` checks one `--listen` value, `startListener` starts the servers and gives `close`, `clients` and `bound`, `listenPath` is `listen.json` in `listenDir`, `allowedHosts` gives the Host header values of one address, `clientName` reads the client name of a `clientInfo`, `namedBy` finds it in a message, and `clientBook` keeps the client records, the wrong tokens, the block and the events. `LISTEN_LIMITS` holds the limits below.
 
-The helpers: `blockList` builds a `net.BlockList` of address ranges, for the lists `LOOPBACK` (127.0.0.0/8 and ::1), `PRIVATE` and `LINK_LOCAL6` (fe80::/10); `typeOf` gives ipv4 or ipv6 for a family; `normalAddress` writes an IPv6 address in one form, so `::1` and `0:0:0:0:0:0:0:1` are the same; `hostText` puts an IPv6 address in brackets; `withoutZone` drops the `%ZONE` of an address; `ownAddress` looks the address up in the interfaces; `hostKey` reads a Host header; `livePid` reads `listen.json`; `listenText` gives its text; `createListen` makes it with an exclusive create, `claimListen` claims it before anything listens, `refuseLive` refuses a file that names a live listener with the text of `listeningText`, `moveAside` moves a file in the way aside, and `cannotWrite` gives the error of a claim that fails; `writeListen` writes it later, `removeListen` removes a file, and `releaseListen` removes it at the close while it names this process; `reportRefused` runs one tick of the refused events; `servedProject` reads the path; `backendOf` gives what answers the messages of one project: `oneProject` of `src/mcp.js` with the project's `only`, so that a caller sees what is exposed, and each call with the options of `stdioCall`, as it runs outside `start`, and with `protect`; `bearerOf` reads the Authorization header; `mediaType` reads the Content-Type header; `refuse` and `answer` write an answer; `readBody` reads the body; `serve` handles one request; `makeServer` makes one server; `listenOn` starts it; `callsEnded` waits at the close for the messages being handled; `shutDown` stops every server.
+The helpers: `blockList` builds a `net.BlockList` of address ranges, for the lists `LOOPBACK` (127.0.0.0/8 and ::1), `PRIVATE` and `LINK_LOCAL6` (fe80::/10); `typeOf` gives ipv4 or ipv6 for a family; `normalAddress` writes an IPv6 address in one form, so `::1` and `0:0:0:0:0:0:0:1` are the same; `hostText` puts an IPv6 address in brackets; `withoutZone` drops the `%ZONE` of an address; `ownAddress` looks the address up in the interfaces; `hostKey` reads a Host header; `livePid` reads `listen.json`; `listenText` gives its text; `createListen` makes it with an exclusive create, `claimListen` claims it before anything listens, `refuseLive` refuses a file that names a live listener with the text of `listeningText`, `moveAside` moves a file in the way aside, and `cannotWrite` gives the error of a claim that fails; `writeListen` writes it later, `removeListen` removes a file, and `releaseListen` removes it at the close while it names this process; `reportRefused` runs one tick of the refused events; `servedProject` reads the path; `backendOf` gives what answers the messages of one project: `oneProject` of `src/mcp.js` with the project's `only`, so that a caller sees what is exposed, and each call with the options of `stdioCall`, as it runs outside `start`; `bearerOf` reads the Authorization header; `mediaType` reads the Content-Type header; `refuse` and `answer` write an answer; `readBody` reads the body; `serve` handles one request; `makeServer` makes one server; `listenOn` starts it; `callsEnded` waits at the close for the messages being handled; `shutDown` stops every server.
 
 | `LISTEN_LIMITS` | Default | What it limits |
 |---|---|---|
@@ -8492,7 +8492,7 @@ A request is let through only when `hostKey` of its Host header is one of the `a
 
 ```mermaid
 flowchart TD
-    S1["startListener of addresses, tls, projects with env and only for each, counts for listen.json, protect,<br/>env, onEvent, now, limits"] --> S2["limit: LISTEN_LIMITS with the limits given over them,<br/>and an AbortController, whose signal every message gets and close aborts"]
+    S1["startListener of addresses, tls, projects with env and only for each, counts and keyFile for listen.json,<br/>env, onEvent, now, limits"] --> S2["limit: LISTEN_LIMITS with the limits given over them,<br/>and an AbortController, whose signal every message gets and close aborts"]
     S2 --> S3["processStartTime of this pid, before anything else"]
     S3 --> S4["clientBook, then claimListen of listenPath, listen.json in listenDir, the root state folder,<br/>with listenText of the record: the addresses still empty, and before anything listens"]
     S4 --> S5{"claimed?"}
@@ -12065,7 +12065,7 @@ The lifecycle events `start` records, each with the status the log prints:
 | `session_start` | READY | session.json is written, the line goes to stdout |
 | `session_closing` | CLOSING | a stop was requested, with the reason |
 | `session_exposed` | EXPOSED | written by `ksproxy expose`, not by `start`: it serves targets of this project, with how many and where |
-| `session_hidden` | HIDDEN | written by `ksproxy expose` when it ends |
+| `session_unexposed` | CLOSED | written by `ksproxy expose` when it ends |
 | `session_end` | CLOSED | clean-up is done, with the call counts |
 | `target_down` | DOWN | the health check finds a target that was up now down |
 | `target_recovered` | UP | the health check finds a target that was down up again |
@@ -12075,7 +12075,7 @@ The lifecycle events `start` records, each with the status the log prints:
 
 ```mermaid
 flowchart TD
-    E1["the follower delivers an entry"] --> E2{"event list, session_exposed or session_hidden?"}
+    E1["the follower delivers an entry"] --> E2{"event list, session_exposed or session_unexposed?"}
     E2 -->|"yes"| E3["print on stdout"]
     E2 -->|"no"| E4{"event set and not call?"}
     E4 -->|"yes"| E5["ignored: lifecycle lines are printed when recorded,<br/>and a call_start is neither printed nor counted, the line of the call follows when it ends"]
@@ -12855,7 +12855,7 @@ Only a link-local IPv6 address has a zone after `%`, as `parseListen` requires, 
 
 ## src/listener-lines.js
 
-What stands around the network listener of `src/listen.js`: the checks before it listens, and the lines of the terminal that runs it. `parseAddresses` (check 3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7) are each a function, so that `ksproxy doctor` reports each one, and `checkListen` calls them in order. `terminalLines` gives what one terminal says about its listener, and `projectUrl` the URL that it prints. `LISTEN` is the prefix of those lines, and `WARN_MS` the default time between two expiry warnings.
+What stands around the network listener of `src/listen.js`: the checks before it listens, and the lines of the terminal that runs it. `parseAddresses` (check 3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7) are each a function, so that `ksproxy doctor` reports each one, and `checkListen` calls them in order. `terminalLines` gives what one terminal says about its listener, `projectUrl` the URL that it prints, and `addCommand` the line `claude mcp add ...` that an owner pastes on another machine. `LISTEN` is the prefix of those lines, and `WARN_MS` the default time between two expiry warnings.
 
 ### checkListen: the checks before it listens
 
@@ -12980,10 +12980,10 @@ flowchart TD
     E7 -->|"yes"| X3["LISTEN a new token is shown only on a terminal, 1"]
     E7 -->|"no"| E8["an EXPOSED row in the log of each project, watchExpiry, and with a terminal on stdin the typed new-token"]
     E8 --> E9["wait: a signal gives 0; a crash, a closed output or a line that cannot be written gives 1"]
-    E9 --> E10["finally: close the reader and the timer, close the listener, which ends the programs of its calls,<br/>a HIDDEN row in each log, remove the handlers"]
+    E9 --> E10["finally: close the reader and the timer, close the listener, which ends the programs of its calls,<br/>a CLOSED row in each log, remove the handlers"]
 ```
 
-The counts go into `listen.json` as `counts`, one `{ project, targets }` each. The two rows are log entries of the events `session_exposed` and `session_hidden`, with the message `N of M targets on HOST:PORT` (or `all M targets on ...`) and `no longer on HOST:PORT`; `start` shows them in its terminal as it reads its log. A row that cannot be written gives a line on standard error, and expose goes on. The TLS key file is given to the listener as `protect`, so that no local target reads it for a caller of the network.
+The TLS key file goes into `listen.json` as `keyFile`, an absolute path, or null without TLS: see `withListenerKey` in the `src/tools.js` section. The counts go into `listen.json` as `counts`, one `{ project, targets }` each. The two rows are log entries of the events `session_exposed` and `session_unexposed`, with the message `N of M targets on HOST:PORT` (or `all M targets on ...`) and `no longer exposed on HOST:PORT`; `start` shows them in its terminal as it reads its log. A row that cannot be written gives a line on standard error, and expose goes on.
 
 ## src/terminal.js
 
@@ -13526,6 +13526,8 @@ The decisions, the commands, the state checks and the output rewrites of each ki
 
 This diagram shows which tools `tools/list` gives. Listing a tool grants nothing: `callTool` answers the tool of every kind in the list. A tool whose `listed` is `false`, today `mcp_call`, is never listed: the agent sees the tools of an MCP server under their own names instead, and `mcp_call` still answers when called.
 
+While a listener with TLS runs, its key file is kept from every target that has a list of protected files (`local`, `sqlite`, the file roots of `kubernetes`), for every caller, a local agent too: `withListenerKey` reads `keyFile` of `listen.json` with `readListener` and a live check that sends signal 0 alone, so no `ps` runs, and gives the target with it, in `execTool` and in `answerCall`. A local target whose folder holds the file is refused at the call with `FOLDER_HOLDS_PROTECTED`, which `holdsListenerKey` tells. Without a listener, or one without a key, nothing changes; when `expose` ends, the target works again.
+
 ```mermaid
 flowchart TD
     D1["toolDefinitions of an inventory, an empty one by default, direct, none by default, and only"] --> D2["list_targets first"]
@@ -13549,7 +13551,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of ksproxy mcp, protect: files that no local target may read,<br/>those of the listener, watchSession: true for ksproxy mcp and the listener, leave: undefined, or the AbortSignal<br/>that ends the waits for start, view: plainView of env unless one is given, and only: see exposes"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
+    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of ksproxy mcp, watchSession: true for ksproxy mcp, leave: undefined, or the AbortSignal<br/>that ends the waits for start, view: plainView of env unless one is given, and only: see exposes"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
     C2 -->|"no"| C3["callDirect with the view, below: a tool of the live session, else unknown tool: NAME, isError"]
     C2 -->|"yes"| C4["liveSession of the session folder"]
     C4 --> C5{"none, or targets not a list?"}

@@ -8,8 +8,12 @@ import path from 'node:path';
 import { main } from '../src/cli.js';
 import { listenPath } from '../src/listen.js';
 import { readListener } from '../src/listen-status.js';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { PROJECT_KEY } from '../src/paths.js';
-import { revokeToken } from '../src/token.js';
+import { revokeToken, tokenState } from '../src/token.js';
+import { KINDS } from '../src/kinds/index.js';
+import { answerCall, callTool } from '../src/tools.js';
+import { listenerLine } from '../src/web/lines.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import {
   cleanupAll, fakeProcess, freePorts, listenerTotal, makeWorld, stillRuns, waitFor,
@@ -21,6 +25,12 @@ const SSH_PID_KEY = ['KSPROXY', 'FAKE', 'SSH', 'PID', 'LOG'].join('_');
 
 const active = new Set();
 const servers = [];
+// A kind that runs inside start, for a call as start answers it.
+const probeKind = {
+  key: 'probekey', word: 'probe', label: 'prb', noun: 'probe', brokered: true,
+  tool: { name: 'probe_exec', nameKey: 'probe', detailKey: 'command', schema: {} },
+  decide: () => ({ allowed: true, rule: 'x' }),
+};
 after(async () => {
   for (const run of active) run.proc.emit('SIGINT');
   await Promise.allSettled([...active].map((run) => run.done));
@@ -118,7 +128,7 @@ async function call(port, token, name, args, options) {
 
 const logOf = (w, project) => path.join(w.env[STATE_KEY], ...(project === null ? [] : ['p', project]), 'logs', 'audit.log');
 const entriesOf = (w, project) => fs.readFileSync(logOf(w, project), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-const exposure = (w, project) => entriesOf(w, project).filter((e) => e.event.startsWith('session_') && /expose|hidden/.test(e.event));
+const exposure = (w, project) => entriesOf(w, project).filter((e) => e.event.startsWith('session_') && e.event.includes('expose'));
 
 async function refusedRun(w, args, proc = ttyProcess()) {
   const code = await main(args, w.env, { process: proc });
@@ -212,9 +222,9 @@ test('a list: the lines of the preview, the counts, the log rows, calls through 
   await waitFor(() => /^\[listen\] 127\.0\.0\.1 \S.* connected$/m.test(served.proc.stdout.text), 5000, 'the connected line');
 
   assert.equal(await stop(served), 0);
-  assert.deepEqual(exposure(w, null).map((e) => [e.event, e.message]).slice(1), [['session_hidden', `no longer on 127.0.0.1:${w.port}`]]);
+  assert.deepEqual(exposure(w, null).map((e) => [e.event, e.message]).slice(1), [['session_unexposed', `no longer exposed on 127.0.0.1:${w.port}`]]);
   assert.equal(exposure(w, 'staging').length, 2);
-  await waitFor(() => /--\s+session +HIDDEN +no longer on 127/.test(session.proc.stdout.text), 5000, 'the end row in the terminal of start');
+  await waitFor(() => /--\s+session +CLOSED +no longer exposed on 127/.test(session.proc.stdout.text), 5000, 'the end row in the terminal of start');
   assert.equal(fs.existsSync(listenPath(w.env)), false);
   assert.equal(listenerTotal(served.proc), 0);
   assert.equal(await stop(session), 0);
@@ -342,7 +352,7 @@ test('a closed output and a crash end it with 1, and the program of a call that 
   assert.equal(await stop(session), 0);
 });
 
-test('TLS: https, and the key file of expose refused to a local target of the network caller', async () => {
+test('TLS: https, and the key file of expose refused to every local target while it runs, a local agent too', async () => {
   const w = await world();
   const pair = selfSigned('localhost');
   const crt = path.join(w.base, 'server.crt');
@@ -350,18 +360,63 @@ test('TLS: https, and the key file of expose refused to a local target of the ne
   fs.writeFileSync(crt, pair.cert);
   fs.writeFileSync(key, pair.key);
   const session = await startOf(w);
+  const cat = { target: 'infra', command: 'cat a.txt' };
+  const local = async () => (await callTool('local_exec', cat, w.env)).text;
+  assert.match(await local(), /hello a/);
   const served = await exposeOf(w, ['default/local', '--tls-cert', crt, '--tls-key', key]);
   assert.match(served.proc.stdout.text, /^\[listen\] listening on 127\.0\.0\.1:\d+ \(https\)$/m);
   const tls = { ca: pair.cert, servername: 'localhost', checkServerIdentity: () => undefined };
-  const text = await call(w.port, served.token, 'local_exec', { target: 'infra', command: 'cat server.txt' }, { tls });
-  // The key lies in the folder of the target, so a call of the network reads nothing of it.
-  assert.doesNotMatch(text, /PRIVATE KEY/);
-  assert.match(text, /REFUSED \(local infra\): this target's folder is not acceptable/);
+  const refused = `REFUSED (local infra): ${HOLDS}`;
+  assert.equal(await call(w.port, served.token, 'local_exec', cat, { tls }), refused);
+  assert.equal(await local(), refused);
+  assert.deepEqual(entriesOf(w, null).filter((e) => e.event === 'call').slice(-2).map((e) => [e.decision, e.short, e.from !== undefined]), [
+    ['refused', 'folder not allowed', true], ['refused', 'folder not allowed', false],
+  ]);
+  // listen.json names the file; status, the web page and the answers do not.
+  assert.equal(JSON.parse(fs.readFileSync(listenPath(w.env), 'utf8')).keyFile, key);
+  const status = ttyProcess();
+  await main(['status'], w.env, { process: status });
+  assert.doesNotMatch(status.stdout.text, /server\.txt/);
+  assert.doesNotMatch(JSON.stringify(listenerLine({ record: readListener(w.env), token: tokenState(w.env) })), /server\.txt/);
   assert.equal(await stop(served), 0);
+  assert.match(await local(), /hello a/);
+
+  // A key outside the folder of the target changes nothing for its calls.
   fs.renameSync(key, path.join(w.base, 'server.txt'));
   [w.port] = await freePorts(1);
   const outside = await exposeOf(w, ['default/local', '--tls-cert', crt, '--tls-key', path.join(w.base, 'server.txt')]);
-  assert.match(await call(w.port, served.token, 'local_exec', { target: 'infra', command: 'cat a.txt' }, { tls }), /hello a/);
+  assert.match(await call(w.port, served.token, 'local_exec', cat, { tls }), /hello a/);
+  assert.match(await local(), /hello a/);
   assert.equal(await stop(outside), 0);
   assert.equal(await stop(session), 0);
+});
+
+test('a brokered call inside start keeps the key file of a listener that runs, and no longer once it is gone', async () => {
+  const w = await world();
+  const key = path.join(w.base, 'key.pem');
+  const file = listenPath(w.env);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const record = {
+    version: 1, pid: process.pid, addresses: ['127.0.0.1:1'], tls: true, keyFile: key, clients: [],
+  };
+  const seen = [];
+  const calls = new Map([['probekey:p1', { target: { name: 'p1', protected: ['/x'] }, secrets: {} }]]);
+  KINDS.push({
+    ...probeKind, perform: async (target) => { seen.push(target.protected); return { exitCode: 0, stdout: '', stderr: '' }; },
+  });
+  const request = {
+    kind: 'probekey', name: 'p1', input: 'x', timeoutSeconds: 5,
+  };
+  const call1 = () => answerCall(request, {
+    calls, session: { targets: [] }, env: w.env, signal: new AbortController().signal, review: async () => null, stderr: process.stderr,
+  });
+  try {
+    fs.writeFileSync(file, JSON.stringify(record));
+    assert.equal((await call1()).isError, false);
+    fs.writeFileSync(file, JSON.stringify({ ...record, pid: 2 ** 30 }));
+    assert.equal((await call1()).isError, false);
+    assert.deepEqual(seen, [['/x', key], ['/x']]);
+  } finally {
+    KINDS.pop();
+  }
 });

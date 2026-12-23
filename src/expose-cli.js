@@ -33,7 +33,7 @@ export const TEXTS = Object.freeze({
   crash: (message) => `${LISTEN}error: ${message}`,
   // The two rows in the log of each project, which the terminal of its start shows.
   exposed: (count, bound) => `${count} on ${bound}`,
-  hidden: (bound) => `no longer on ${bound}`,
+  unexposed: (bound) => `no longer exposed on ${bound}`,
 });
 
 const VALUE_FLAG = /^(--listen|--tls-cert|--tls-key)(?:=(.*))?$/;
@@ -125,8 +125,8 @@ export async function exposeCommand(entries, plan, env, host) {
   // Each project is served with the env less every credential variable of every inventory: a session holds its own.
   const served = servedEnvs(projects.map(({ project }) => project), projects.map(({ inventory }) => inventory),
     withoutVariables(env, everyCredential(env)));
-  // The key file is kept from every local target that a call of the network runs here.
-  const protect = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
+  // The key file is kept from every target while expose runs, for every caller: listen.json names it.
+  const keyFile = plan.tls === null ? null : path.resolve(plan.tls.key);
   const said = terminalLines({
     env,
     now,
@@ -186,7 +186,7 @@ export async function exposeCommand(entries, plan, env, host) {
         tls: listening.tls,
         projects: new Map(projects.map(({ project, only }) => [project, { env: served.get(project), only }])),
         counts: counted.map(({ project, targets }) => ({ project: project ?? PROJECT_DEFAULT, targets })),
-        protect,
+        keyFile,
         env,
         onEvent: write(said.onEvent),
         now,
@@ -214,7 +214,7 @@ export async function exposeCommand(entries, plan, env, host) {
     typed?.close();
     clearInterval(timer);
     await listener?.close();
-    if (bound !== null) rows('session_hidden', () => TEXTS.hidden(bound));
+    if (bound !== null) rows('session_unexposed', () => TEXTS.unexposed(bound));
     for (const [emitter, name, handler] of handlers) emitter.off(name, handler);
   }
 }
