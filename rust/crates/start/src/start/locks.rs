@@ -49,25 +49,26 @@ impl Looks {
         let Some(run) = self.run.get().and_then(Weak::upgrade) else {
             return;
         };
-        macro_rules! free {
-            ($($name:ident),*) => {
-                $(if matches!(run.$name.try_lock(), Err(TryLockError::WouldBlock)) {
-                    lock(&self.found).push(format!("{call} under {}", stringify!($name)));
-                })*
-            };
-        }
-        free!(slots, calls, review_targets, record, kept, user_names, reviewer_keys);
-        // The follower of the log writes on a thread of its own: its hold ends, one of the caller never does.
-        let held = || {
+        // Another thread (the follower of the log, a connection) may hold a lock for a moment: its hold ends, one of
+        // the caller never does.
+        let held = |is_held: &dyn Fn() -> bool| {
             (0..400).all(|_| {
-                let held = run.out.writing_held();
+                let held = is_held();
                 if held {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 held
             })
         };
-        if writing && held() {
+        macro_rules! free {
+            ($($name:ident),*) => {
+                $(if held(&|| matches!(run.$name.try_lock(), Err(TryLockError::WouldBlock))) {
+                    lock(&self.found).push(format!("{call} under {}", stringify!($name)));
+                })*
+            };
+        }
+        free!(slots, calls, review_targets, record, kept, user_names, reviewer_keys);
+        if writing && held(&|| run.out.writing_held()) {
             lock(&self.found).push(format!("{call} under writing"));
         }
     }
