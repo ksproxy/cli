@@ -201,3 +201,9 @@ The cases through the redis and SQL kinds belong to those parts. `withTarget`: `
 `tls::name` is the check of the server's name that Node makes (`checkServerIdentity`), for use beside that of the TLS library. Test: `http::tls::name::tests`, with 4,000 random cases from Node (tests/data/make-tls-name-cases.mjs).
 
 Open: a host with an `xn--` label that is no valid punycode is taken where Node refuses it (373 of 1,000,000 random cases); the package `url` closes it, before `connect` uses the check.
+
+## http::send
+
+Test: `http::send::tests`: the request on the wire (from test/http-transport.test.js), the forms of a reply, the limits, the time and the stop, a tunnel, and `buildUrl` and `urlAddress` as recorded.
+
+Open: proxies (a request that Node would send through one is not sent), TLS (every https request fails), br and zstd bodies, `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).
