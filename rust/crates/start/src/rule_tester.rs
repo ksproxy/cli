@@ -414,6 +414,18 @@ fn decided_answer(kind: &dyn Kind, target: &Object, input: &Value, env: &Env) ->
         }
         .value();
     };
+    // Node's `decide` fails on a list it cannot walk; a kind of Rust refuses with the words of the list instead.
+    let unread = ksp_base::allowlist::Allow::read(target.get("allow").unwrap_or(&Value::Null)).err();
+    if let Decision::Refused(refused) = &fresh.decided.ruled
+        && unread.as_ref() == Some(&refused.reason)
+    {
+        return Answer {
+            verdict: "refused".into(),
+            reason: Some(FAILED_REASON.into()),
+            ..Answer::default()
+        }
+        .value();
+    }
     let (verdict, note) = verdict_of(kind, target, &fresh.decided);
     let reason = match verdict {
         "reviewer" => Some(TO_REVIEWER.into()),

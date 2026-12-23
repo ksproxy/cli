@@ -406,7 +406,7 @@ Measured with `-C instrument-coverage` over the six modules: 1771 lines, 53 with
 | `Rows::new` (live) | `ProcessSignals` is of the other half; tested with a receiver through `with_signals`. With start |
 | `OwnerPorts::new` and `Ways` for `Routes` (owner_ports) | a `Routes` needs `SshHosts`, of the other half. With start |
 | `reconnect_cli::Hooks::own`, the opener | it opens a real browser, and uses `without_variables` of the other half. Root: `ksproxy/tests/reconnect.rs` |
-| the waits after a failed `accept` (owner_ports) | no test can make `accept` fail |
+| the waits after a failed `accept` (owner_ports) | covered: `a_port_with_no_descriptor_for_a_connection_takes_it_once_there_is_one`, in a process of its own |
 | a said line without fields (table), an input that is no list after `input_typed` (rule_tester), a checked address that is no URL and `Message::End` in the closure of `ask_control` (reconnect_cli) | no input reaches them |
 
 ## `startMany` (`src/many_tests.rs`, with a stand-in for the start of one project)
