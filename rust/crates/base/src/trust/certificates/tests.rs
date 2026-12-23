@@ -46,6 +46,30 @@ fn the_certificates_of_a_file_are_read_as_node_reads_them() {
     );
 }
 
+// The file of NODE_EXTRA_CA_CERTS, each text with what `tls.getCACertificates("extra")` of Node 26 gives for it
+// (tests/certificates/make-extra.mjs).
+#[test]
+fn the_file_of_node_extra_ca_certs_is_read_as_node_reads_it() {
+    let cases = js::parse(include_str!("../../../tests/certificates/extra.json")).unwrap();
+    let mut different = Vec::new();
+    for case in cases.as_array().unwrap() {
+        let got: Vec<String> = extra_cas(case["text"].as_str().unwrap())
+            .iter()
+            .map(|der| pem_of_der(der))
+            .collect();
+        let want: Vec<&str> = case["got"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        if got != want {
+            different.push(format!("{}: Node {} Rust {}", case["name"], want.len(), got.len()));
+        }
+    }
+    assert!(different.is_empty(), "{different:#?}");
+}
+
 #[test]
 fn a_file_that_cannot_be_read_is_named_as_written() {
     for (path, why) in [
