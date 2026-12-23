@@ -58,6 +58,15 @@ export const PG_FIXED = [
     .map((name) => [`select ${name}('x')`, 'server function']),
   ...['pg_sleep', 'pg_sleep_for', 'pg_sleep_until', 'pg_catalog.pg_sleep', 'pg_advisory_lock', 'pg_advisory_lock_shared', 'pg_advisory_xact_lock',
     'pg_advisory_unlock_all', 'pg_try_advisory_lock'].map((name) => [`select ${name}(1)`, 'waiting function']),
+  // A name of the list after a dot counts as a call too.
+  ...['(a).pg_read_file', '(a).PG_READ_FILE as body', '(a) . "pg_ls_dir"', '((a)).pg_stat_file.size', '(a).ts_stat', '(a).dblink', '(a).crosstab',
+    'a[1].pg_read_file', '(a).pg_promote', '(a).unschedule'].map((text) => [`select ${text}`, 'server function']),
+  ['select x.pg_read_file from a as x', 'server function'],
+  ['select * from t where (a).lo_import = 1', 'server function'],
+  // A table or a view with such a name too, by the list or by a start of a name in it.
+  ...['reports.crosstab_sales', 'app.dblink_hosts', 'app.pg_sleep_log l join app.pg_read_x'].map((text) => [`select * from ${text}`, 'server function']),
+  ...['(a).pg_sleep', '(a)\n.\npg_sleep', '(a).pg_sleep_for', '(a).pg_advisory_lock', '(a)."pg_try_advisory_lock"',
+    't.id.pg_advisory_xact_lock'].map((text) => [`select ${text} from t`, 'waiting function']),
   ['set "role" = \'postgres\'', 'role or read-only setting'],
   ['set "default_transaction_read_only" = off', 'role or read-only setting'],
   ['reset "ROLE"', 'role or read-only setting'],

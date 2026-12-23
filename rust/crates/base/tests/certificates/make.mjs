@@ -86,6 +86,11 @@ function mutated(pem, other) {
     () => `${lines[0]}\n${body}\n\n${lines.at(-1)}\n`,
     () => `${lines[0]}\n${body}\n \t\n${lines.at(-1)}\n`,
     () => `${lines[0]}\n\n\n${body}\n${lines.at(-1)}\n`,
+    () => {
+      const sign = one(['\v', '\f', '\0', '\t', ' ', '\r', '\u0001', '\u001b', '\u007f', '\u00a0']);
+      const at = below(body.length + 1);
+      return `${lines[0]}\n${body.slice(0, at)}${sign}${body.slice(at)}\n${lines.at(-1)}\n`;
+    },
     () => 'no certificate\n',
     () => '',
   ])();
