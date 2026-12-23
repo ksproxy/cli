@@ -127,9 +127,6 @@ impl Opening {
 /// An open that runs, or what it gave.
 type Running = watch::Receiver<Option<Opening>>;
 
-/// `rules_id::sha256`, or its stand-in of a test.
-pub type Hash = fn(&[u8]) -> Result<[u8; 32], &'static str>;
-
 struct Entry {
     host: String,
     socket: String,
@@ -166,7 +163,6 @@ impl Table {
 struct Inner {
     env: Env,
     passwords: Option<Arc<dyn Passwords>>,
-    hash: Hash,
     table: Mutex<Table>,
 }
 
@@ -224,7 +220,7 @@ impl Inner {
         if let Some(at) = table.known(host) {
             return Ok(at);
         }
-        let hash = (self.hash)(host.as_bytes())?;
+        let hash = rules_id::sha256(host.as_bytes())?;
         let name: String = hash.iter().take(4).map(|byte| format!("{byte:02x}")).collect();
         let socket = paths::socket_path("tnl", &name, &self.env)?;
         if let Some(other) = table.entries.iter().find(|entry| entry.socket == socket) {
@@ -470,16 +466,9 @@ impl Inner {
 
 impl SharedMasters {
     pub fn new(env: Env, passwords: Option<Arc<dyn Passwords>>) -> Self {
-        Self::with_hash(env, passwords, rules_id::sha256)
-    }
-
-    /// Only a test gives another hash.
-    #[doc(hidden)]
-    pub fn with_hash(env: Env, passwords: Option<Arc<dyn Passwords>>, hash: Hash) -> Self {
         SharedMasters(Arc::new(Inner {
             env,
             passwords,
-            hash,
             table: Mutex::default(),
         }))
     }

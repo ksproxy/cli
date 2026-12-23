@@ -975,6 +975,7 @@ mod tests {
         let Ok(folder) = std::env::var("KSP_TEST_LISTED") else {
             return;
         };
+        exec::at_start();
         let mut env = Env::from_process();
         env.insert("KSPROXY_STATE_DIR".into(), folder.clone());
         let _list = started::open_list(&env).unwrap();

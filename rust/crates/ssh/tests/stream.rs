@@ -366,6 +366,7 @@ async fn a_ksproxy_that_ends() {
     if !env.contains_key("KSP_TEST_ENDING") {
         return;
     }
+    exec::at_start();
     let list = started::open_list(&env).unwrap();
     let fake = streams(None, &[("STREAM", "exec sleep 60")]);
     let stream = open(&fake);

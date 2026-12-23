@@ -858,6 +858,7 @@ async fn a_ksproxy_that_ends() {
     let Ok(folder) = std::env::var("KSP_TEST_END") else {
         return;
     };
+    exec::at_start();
     let mut env = Env::from_process();
     env.insert("KSPROXY_STATE_DIR".into(), folder.clone());
     let _list = started::open_list(&env).expect("a list");
@@ -942,6 +943,7 @@ async fn a_ksproxy_that_ends_while_ps_answers() {
     let Ok(folder) = std::env::var("KSP_TEST_PS") else {
         return;
     };
+    exec::at_start();
     let mut env = Env::from_process();
     env.insert("KSPROXY_STATE_DIR".into(), folder.clone());
     let _list = started::open_list(&env).expect("a list");

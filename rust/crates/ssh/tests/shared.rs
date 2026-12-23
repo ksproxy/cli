@@ -28,7 +28,7 @@ mod common;
 mod tunnels;
 #[path = "common/world.rs"]
 mod world;
-use tunnels::{Service, all_gone, last_call, pids, stand_in_hash, streams};
+use tunnels::{Service, all_gone, last_call, pids, streams};
 use world::{Fake, Helper, NAME, Soon, VALUE, helper_process as helper, until};
 
 #[test]
@@ -90,7 +90,7 @@ impl World {
             fake.set(name, &fake.dir.at(&js::lower(name)));
         }
         paths::ensure_dir(&paths::socket_dir(&fake.env).unwrap()).unwrap();
-        let masters = SharedMasters::with_hash(fake.env.clone(), passwords, stand_in_hash);
+        let masters = SharedMasters::new(fake.env.clone(), passwords);
         World { fake, masters }
     }
 
@@ -167,20 +167,24 @@ async fn drop_all(streams: Vec<TunnelStream>) {
 
 // ---- the connections ----
 
-// The name of the socket: the first 8 hex digits of the SHA-256 of the host. It waits for the package of the hash: until
-// then the path is an error and nothing opens.
+// The name of the socket: the first 8 hex digits of the SHA-256 of the host. The names are those of Node.
 #[tokio::test]
 async fn the_socket_is_named_by_a_hash_of_the_host() {
     let fake = streams(None, &[]);
     let masters = SharedMasters::new(fake.env.clone(), None);
-    let got = masters.socket_for("bastion1");
-    match sha256(b"bastion1") {
-        Ok(_) => assert_eq!(got, paths::socket_path("tnl", "fd65cf69", &fake.env)),
-        Err(why) => {
-            assert_eq!(got, Err(why.into()));
-            assert_eq!(masters.open(&first(), None).soon().await, failed(why));
-            assert_eq!(fake.calls().len(), 0);
-        }
+    for (host, name) in [
+        ("bastion1", "fd65cf69"),
+        ("ops@bastion1.example.com", "2ea04bd5"),
+        ("192.0.2.10", "6d99cbd0"),
+        ("ssh.bücher.example", "5211fe8a"),
+        ("Bastion1", "6239293f"),
+        ("h", "aaa94026"),
+    ] {
+        assert_eq!(
+            masters.socket_for(host),
+            paths::socket_path("tnl", name, &fake.env),
+            "{host}"
+        );
     }
 }
 
@@ -431,19 +435,32 @@ async fn a_socket_path_that_is_too_long_or_taken_is_an_error_before_anything_ope
     let mut fake = streams(None, &[]);
     let long = fake.dir.at(&"d".repeat(80));
     fake.env.insert("KSPROXY_STATE_DIR".into(), long);
-    let masters = SharedMasters::with_hash(fake.env.clone(), None, stand_in_hash);
+    let masters = SharedMasters::new(fake.env.clone(), None);
     let why = masters.socket_for("bastion1").unwrap_err();
     assert!(why.starts_with("socket path too long (") && why.ends_with("set KSPROXY_STATE_DIR to a shorter directory"));
     assert_eq!(masters.open(&first(), None).soon().await, failed(&why));
     masters.close_all().soon().await;
     let w = World::new(None, &[]);
-    let same = SharedMasters::with_hash(w.fake.env.clone(), None, |_| Ok([7; 32]));
-    assert!(same.socket_for("h1").unwrap().ends_with("/tnl-07070707"));
-    let why = "the shared connections to h1 and h2 would use the same socket; write one of them in another form";
-    assert_eq!(same.socket_for("h2"), Err(why.into()));
-    assert_eq!(same.open_again(&route("h2", &[]), None, None).soon().await, failed(why));
-    assert_eq!(same.connector(&route("h2", &[]), "db1:1").err(), Some(why.into()));
-    assert_eq!(same.runner(&route("h2", &[])).err(), Some(why.into()));
+    // Two hosts whose hashes begin alike, looked for as in the JavaScript.
+    let mut seen = std::collections::HashMap::new();
+    let (one, two) = (0..)
+        .find_map(|i| {
+            let host = format!("h{i}");
+            let hash = sha256(host.as_bytes()).unwrap();
+            let earlier = seen.insert([hash[0], hash[1], hash[2], hash[3]], host.clone());
+            earlier.map(|earlier| (earlier, host))
+        })
+        .unwrap();
+    let why = format!(
+        "the shared connections to {one} and {two} would use the same socket; write one of them in another form"
+    );
+    assert!(w.masters.socket_for(&one).is_ok());
+    let taken = route(&two, &[]);
+    assert_eq!(w.masters.socket_for(&two), Err(why.clone()));
+    assert_eq!(w.masters.open(&taken, None).soon().await, failed(&why));
+    assert_eq!(w.masters.open_again(&taken, None, None).soon().await, failed(&why));
+    assert_eq!(w.masters.connector(&taken, "db1:1").err(), Some(why.clone()));
+    assert_eq!(w.masters.runner(&taken).err(), Some(why));
     assert_eq!(fake.calls().len() + w.fake.calls().len(), 0);
 }
 

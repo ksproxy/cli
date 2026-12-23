@@ -734,6 +734,7 @@ mod tests {
         let Ok(folder) = std::env::var("KSP_TEST_ENDING") else {
             return;
         };
+        exec::at_start();
         let mut env = Env::from_process();
         env.insert("KSPROXY_STATE_DIR".into(), folder);
         let _list = started::open_list(&env).unwrap();
@@ -792,6 +793,7 @@ mod tests {
         let Ok(folder) = std::env::var("KSP_TEST_STARTS") else {
             return;
         };
+        exec::at_start();
         let mut env = Env::from_process();
         env.insert("KSPROXY_STATE_DIR".into(), folder.clone());
         let list = started::open_list(&env).unwrap();

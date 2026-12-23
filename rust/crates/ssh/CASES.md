@@ -440,7 +440,7 @@ A row that names another part is a case of that part's own files: its tests star
 | openListener: at most 16 connections at once | `stream::at_most_sixteen_connections_are_open` |
 | openListener: a client that leaves kills its child, and a failing child closes its client | `stream::a_client_that_leaves_ends_its_ssh_and_an_ssh_that_fails_closes_its_client`, `stream::an_ssh_that_fails_gives_its_place_back_though_its_client_stays` |
 | openListener: when connect throws, the connection is closed; two listeners get two ports | `stream::the_port_is_closed_while_nobody_holds_it` |
-| sharedMasters: one connection per first server, its socket named by a hash of the host | `shared::one_connection_per_first_server`, `shared::the_socket_is_named_by_a_hash_of_the_host` (the name itself waits for the package of SHA-256; the test then compares it by itself) |
+| sharedMasters: one connection per first server, its socket named by a hash of the host | `shared::one_connection_per_first_server`, `shared::the_socket_is_named_by_a_hash_of_the_host`, `tunnel_words::random_routes_answer_as_node` |
 | sharedMasters: a server that fails stays failed, a dead connection stays down, and connect refuses both | `shared::a_server_that_fails_stays_failed_and_a_dead_connection_stays_down` |
 | sharedMasters: a check that fails once does not end the connection; a later check brings it back | `shared::a_check_that_fails_once_is_undone_by_a_later_one` |
 | sharedMasters: after closeAll, and for a connection that never opened, check and answers stay false and run no ssh | `shared::a_connection_that_never_opened_or_is_closed_is_not_asked` |
@@ -453,7 +453,7 @@ A row that names another part is a case of that part's own files: its tests star
 | sharedMasters: at most 8 connections with jumps at once over one shared connection, without a limit for the others | `shared::at_most_eight_streams_with_jumps_and_six_for_one_target`, `shared::a_stream_keeps_its_place_until_it_is_closed` |
 | sharedMasters: one target holds at most 6 of the 8 connections with jumps, so another still connects | `shared::at_most_eight_streams_with_jumps_and_six_for_one_target` |
 | sharedMasters: a socket path that is too long is an error before anything opens | `shared::a_socket_path_that_is_too_long_or_taken_is_an_error_before_anything_opens` |
-| sharedMasters: two hosts whose hashes would give the same socket are refused | `shared::a_socket_path_that_is_too_long_or_taken_is_an_error_before_anything_opens` (with a stand-in for the hash) |
+| sharedMasters: two hosts whose hashes would give the same socket are refused | `shared::a_socket_path_that_is_too_long_or_taken_is_an_error_before_anything_opens` |
 
 ## test/tunnel-run.test.js
 

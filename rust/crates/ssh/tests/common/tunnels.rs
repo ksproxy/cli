@@ -163,13 +163,6 @@ pub fn many_bytes() -> Vec<u8> {
     (0..1024 * 1024).map(next).collect()
 }
 
-/// A hash that is none: the real one waits for its package.
-pub fn stand_in_hash(data: &[u8]) -> Result<[u8; 32], &'static str> {
-    let step = |hash: u32, byte: &u8| (hash ^ u32::from(*byte)).wrapping_mul(16_777_619);
-    let hash = data.iter().fold(2_166_136_261, step).to_be_bytes();
-    Ok(std::array::from_fn(|i| hash[i % 4]))
-}
-
 /// The lines of the log that are JSON or not are of no use here: the last call of the stand-in.
 pub fn last_call(fake: &Fake) -> Vec<String> {
     fake.calls().pop().unwrap_or_default()

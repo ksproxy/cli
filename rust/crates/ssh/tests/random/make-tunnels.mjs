@@ -1,8 +1,9 @@
-// Random routes and words for streamArgs and runArgs of tunnel.js, broken types among them, with the answers of the
+// Random routes and words for streamArgs and runArgs of tunnel.js, broken types among them, and hosts for the names of
+// the sockets, with the answers of the
 // Node version. The arguments are kept as the JSON text that was given.
 //
 //   node make-tunnels.mjs OUT.jsonl.gz SEED COUNT
-import { runArgs, streamArgs } from '../../../../../src/kinds/engines/tunnel.js';
+import { runArgs, sharedMasters, streamArgs } from '../../../../../src/kinds/engines/tunnel.js';
 import { random as seeded, write } from './seeded.mjs';
 
 const [out, seed = 'seed', count = '4000'] = process.argv.slice(2);
@@ -48,5 +49,11 @@ for (let i = 0; i < Number(count); i += 1) {
     line.threw = err.message;
   }
   lines.push(line);
+}
+// The socket of a first server is named by a hash of it. Each host has its own connections, so that no two meet.
+for (let i = 0; i < Number(count) / 10; i += 1) {
+  const host = Array.from({ length: pick([1, 1, 2, 3, 8]) }, () => pick([...HOSTS, ...NAMES, ...ODD, 'ü', '😀', String(i)])).join(pick(['', '.', '@', ' ']));
+  const raw = JSON.stringify({ host });
+  lines.push({ f: 'socketFor', raw, want: sharedMasters({ KSPROXY_STATE_DIR: '/state' }).socketFor(host) });
 }
 write(out, lines);
