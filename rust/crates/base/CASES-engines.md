@@ -210,3 +210,10 @@ Proxies: `http::proxy::tests` (4,000 random cases from Node 26, tests/data/make-
 br and zstd: `http::decode::tests`, with 28 bodies and what Node 26 gives for them (tests/data/make-http-decode-cases.mjs, which also makes random ones).
 
 Open: `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).
+
+## http::fetch (`send/fetch.rs`)
+
+Tests: `http::send::fetch::tests`: 1,500 random requests with what `fetch` of Node 22 puts on the wire (tests/data/make-fetch-cases.mjs), the forms of a reply, a body that stays open, a drop, the compressed bodies of the decoder cases, a proxy, NO_PROXY.
+
+Open: NO_PROXY of `fetch` is read as undici 7 is said to read it, not compared with a Node that has it; a proxy asked over TLS and an https target behind a proxy have no test; the callers' own cases belong to their parts.
+

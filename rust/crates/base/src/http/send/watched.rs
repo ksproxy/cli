@@ -74,26 +74,30 @@ impl Seen {
         line.split(|&b| b == b' ').nth(1).unwrap_or_default()
     }
 
-    /// Every value of one header among the lines that Node reads, joined by ", ", each byte as one character.
-    fn header(&self, name: &str) -> Option<String> {
-        let (from, to) = (self.lines?, self.end?);
-        let values: Vec<String> = self
-            .bytes
-            .get(from..to)?
-            .split(|&b| b == b'\n')
-            .take(LINES_KEPT)
+    /// Every header of the reply in the order it came: the name in lower case, the value with each byte as one
+    /// character.
+    fn headers(&self) -> Vec<(String, String)> {
+        let lines = self.lines.zip(self.end).and_then(|(from, to)| self.bytes.get(from..to));
+        let lines = lines.unwrap_or_default().split(|&b| b == b'\n');
+        let text = |bytes: &[u8]| bytes.iter().map(|&b| char::from(b)).collect::<String>();
+        lines
             .filter_map(|line| {
                 let colon = line.iter().position(|&b| b == b':')?;
-                let (key, value) = line.split_at(colon);
-                if !key.eq_ignore_ascii_case(name.as_bytes()) {
-                    return None;
-                }
-                let value = value.get(1..)?.strip_suffix(b"\r").or_else(|| value.get(1..))?;
-                let text: String = value.iter().map(|&b| char::from(b)).collect();
-                Some(text.trim_matches([' ', '\t']).to_owned())
+                let (name, value) = line.split_at(colon);
+                let value = value.get(1..)?;
+                let value = text(value.strip_suffix(b"\r").unwrap_or(value));
+                Some((
+                    text(name).to_ascii_lowercase(),
+                    value.trim_matches([' ', '\t']).to_owned(),
+                ))
             })
-            .collect();
-        (!values.is_empty()).then(|| values.join(", "))
+            .collect()
+    }
+
+    /// Every value of one header among the lines that `http` of Node reads, joined by ", ".
+    fn header(&self, name: &str) -> Option<String> {
+        let kept: Vec<_> = self.headers().into_iter().take(LINES_KEPT).collect();
+        super::fetch::header_of(&kept, name)
     }
 }
 
@@ -108,6 +112,10 @@ impl Head {
 
     pub(super) fn header(&self, name: &str) -> Option<String> {
         self.seen().header(name)
+    }
+
+    pub(super) fn headers(&self) -> Vec<(String, String)> {
+        self.seen().headers()
     }
 }
 

@@ -3,6 +3,7 @@
 //! No task is spawned: the connection is driven by the future of `send` itself, so that a `send` that ends or is dropped
 //! closes its socket.
 
+mod fetch;
 mod watched;
 
 use crate::checks::{InventoryError, check_service_url};
@@ -16,6 +17,7 @@ use crate::http::{tcp, tls};
 use crate::js::url;
 use crate::traits::{Duplex, Performed, Stop, Tunnel, stopped};
 use crate::{Env, js};
+pub use fetch::{Chunks, Fetch, FetchError, FetchRequest, NodeFetch, Reply, header_of};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::client::conn::http1;
@@ -246,7 +248,7 @@ fn http_failure(error: &hyper::Error) -> NoReply {
 type Connection = http1::Connection<TokioIo<Watched>, Full<Cursor<Vec<u8>>>>;
 
 /// The head of a reply, and its connection while it is not done.
-struct Reply {
+struct Answered {
     response: hyper::Response<Incoming>,
     connection: Option<Pin<Box<Connection>>>,
     head: Head,
@@ -297,7 +299,11 @@ async fn tunnelled(mut stream: Box<dyn Duplex>, url: &Address, proxy: &Proxy) ->
     let ask = format!("CONNECT {name}:{port} HTTP/1.1\r\n{login}host: {name}:{port}\r\n\r\n");
     stream.write_all(ask.as_bytes()).await.map_err(|e| io_failure(&e))?;
     stream.flush().await.map_err(|e| io_failure(&e))?;
-    // Byte by byte, so that nothing of what follows is taken.
+    granted(stream).await
+}
+
+/// Reads the reply to a CONNECT, byte by byte, so that nothing of what follows is taken. Only a 200 gives a tunnel.
+async fn granted(mut stream: Box<dyn Duplex>) -> Result<Box<dyn Duplex>, NoReply> {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
         if head.len() >= MAX_HEADER_BYTES {
@@ -337,7 +343,7 @@ async fn connect(url: &Address, way: Way<'_>) -> Result<Box<dyn Duplex>, NoReply
 }
 
 /// Sends the request and waits for the head of the reply.
-async fn exchange(url: &Address, request: &Request, mut headers: HeaderMap, way: Way<'_>) -> Result<Reply, NoReply> {
+async fn exchange(url: &Address, request: &Request, mut headers: HeaderMap, way: Way<'_>) -> Result<Answered, NoReply> {
     // A plain request goes to the proxy itself, with the whole address as its target.
     let plain_proxy = match way {
         Way::Proxy(proxy) if !url.secure() => Some(proxy),
@@ -409,7 +415,7 @@ async fn exchange(url: &Address, request: &Request, mut headers: HeaderMap, way:
     if status < 100 || status == 101 || counted >= MAX_HEADER_BYTES {
         return Err(NoReply(None));
     }
-    Ok(Reply {
+    Ok(Answered {
         response,
         connection,
         head,
@@ -506,7 +512,7 @@ async fn send_through(call: Call<'_>, proxies: &Proxies) -> Result<Sent, Refusal
         () = &mut ended => return Ok(timed_out()),
         reply = exchange(&url, call.request, headers, way) => reply,
     };
-    let Reply {
+    let Answered {
         response,
         mut connection,
         head: seen,

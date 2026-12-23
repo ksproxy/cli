@@ -487,6 +487,10 @@ impl Stage for Checked<'_> {
 
 const KNOWN: [&str; 5] = ["gzip", "x-gzip", "deflate", "br", "zstd"];
 
+/// The most that one call of `piece` may give and make: the largest window of a zstd frame that is taken.
+pub(crate) const PIECE_MOST: usize = 1 << 27;
+const PIECE_WORK: u64 = 4 * PIECE_MOST as u64;
+
 pub struct BodyReader {
     first: Box<dyn Stage>,
     kept: Kept,
@@ -553,6 +557,33 @@ impl BodyReader {
             return false;
         }
         true
+    }
+
+    /// For a body that is read piece by piece and may have no end (a stream of events): decodes `data`, a part of one
+    /// piece, and gives what it decoded to. Each call has a limit of its own, not the reply; `None` when it does not
+    /// decode or unpacks past that.
+    pub(crate) fn piece(&mut self, data: &[u8]) -> Option<Vec<u8>> {
+        self.work = PIECE_WORK;
+        let done = self.first.write(
+            data,
+            &mut Meter {
+                left: &mut self.work,
+                halt: &|| false,
+            },
+        );
+        let mut sink = self.kept.sink();
+        (done.is_ok() && !sink.over).then(|| std::mem::take(&mut sink.bytes))
+    }
+
+    /// The last of such a body: what a decoder still held, which is at most the window of a zstd frame.
+    pub(crate) fn last_piece(&mut self) -> Option<Vec<u8>> {
+        self.work = PIECE_WORK;
+        let done = self.first.end(&mut Meter {
+            left: &mut self.work,
+            halt: &|| false,
+        });
+        let mut sink = self.kept.sink();
+        (done.is_ok() && !sink.over).then(|| std::mem::take(&mut sink.bytes))
     }
 
     /// The stream of the reply broke: what was read stays.

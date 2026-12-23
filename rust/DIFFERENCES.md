@@ -127,3 +127,12 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 - A reply that does not decode can show more or less of the text before the damage than Node shows.
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
 
+## fetch (the MCP transport, the logins, the reviewer)
+
+Rust follows `fetch` of Node 22 (undici 6), and its reading of NO_PROXY as ksproxy imitates it in `send`; Node 24 and 26 were not tried.
+
+- One connection for each request, closed after it; Node keeps a connection open for the next one. The header says `connection: keep-alive` as Node's does.
+- A proxy address that Node cannot read, or of another scheme than http and https, makes Node fail at its start; in Rust each request that would use it fails.
+- More than 100 early replies (1xx) before the reply, or more than 64 KiB of them, are a failure; Node waits.
+- A piece of a compressed body that unpacks to more than 128 MB is a failure.
+
