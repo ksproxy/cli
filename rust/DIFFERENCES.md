@@ -356,7 +356,8 @@ The process of `start --view` that answers the browser locks itself before it re
 
 - On Linux without Landlock (before 5.13, or switched off) there is no page: `start` says `the page process ended` and works as usual. Node shows the page.
 - On Linux the lock holds files, not names. An `inventory.json` that is replaced by another file (an editor that saves by renaming) is no longer read by the page until the next `start`.
-- On Linux a folder of the page that does not exist is made (mode 700) when the page starts: `projects`, `session`, `logs`, `p`, `listen` and `s`.
+- On Linux a folder of the page that does not exist is made (mode 700) when the page starts: the state folder with those above it, and `projects`, `session`, `logs`, `p`, `listen` and `s`.
+- `stat`, `readlink` and an open that only names a file (`O_PATH`) work on every path in the locked process; Node's flags refuse the first two. The contents of no other file can be read.
 - A link that leads out of the folders of the page is not read. Example: `projects` as a link to a folder elsewhere works; a file in it that is a link to another place shows as not there.
 
 ## The time limits of a request to the web page
@@ -371,3 +372,8 @@ A call that still waits for its review when `ksproxy start` is stopped is writte
 ## A web page process that does not read what start sends
 
 `start` ends a page process that leaves more than 64 KiB untaken. The pipe to it holds less than the socket pair of Node, so Rust ends it a little earlier. Example: 150 KB sent to a page that reads nothing: Rust ends the page, Node does not yet.
+
+## Small things of the web page server
+
+- A browser that closes its sending side after a rule test still gets the answer; from Node it gets nothing.
+- A tab that reads gets a burst of changes of 12 MB whole; Node can cut it, as its queue passes 8 MB.

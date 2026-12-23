@@ -67,13 +67,17 @@ pub(crate) fn refusal(env: &Env, code: Option<&str>) -> Option<&'static str> {
     readable.then_some(STORE)
 }
 
-/// Makes the folders of the wish that are not there, in a configuration and a state folder that are: the lock of Linux
-/// knows what is there, not a name, so one that is made later could not be read. The side of `start` calls it before it
-/// starts the page, which writes nothing itself. What cannot be made is left.
+/// Makes the folders of the wish that are not there, the state folder with those above it: the lock of Linux knows what
+/// is there, not a name, so one that is made later could not be read. The side of `start` calls it before it starts the
+/// page, which writes nothing itself. What cannot be made is left.
 pub(crate) fn prepare(env: &Env) {
     let Some(wish) = wish(env) else {
         return;
     };
+    // The first start ever has no state folder yet.
+    if let Ok(state) = paths::root_state_dir(env) {
+        paths::ensure_dir(&state).ok();
+    }
     for folder in wish.folders.iter().chain(&wish.sockets) {
         let mut builder = std::fs::DirBuilder::new();
         builder.mode(0o700).create(folder).ok();
@@ -82,8 +86,9 @@ pub(crate) fn prepare(env: &Env) {
 
 /// Locks this process for good: from here on it reads what the wish of `env` names, takes connections at `port`, which
 /// it listens on already, and asks the control sockets; it writes nothing, starts no program and no process, and
-/// connects nowhere else. The error says why the system cannot do it; then there is no page. **No thread but the calling
-/// one may exist:** the lock of Linux binds the calling thread and those that it starts.
+/// makes no network connection. Unix sockets of the owner's user it can reach (see rust/DIFFERENCES.md). The error says
+/// why the system cannot do it; then there is no page. **No thread but the calling one may exist:** the lock of Linux
+/// binds the calling thread and those that it starts.
 pub(crate) fn lock(env: &Env, port: u16) -> Result<(), String> {
     let wish = wish(env).ok_or("a folder that cannot be said")?;
     // The zone of the local time is in files that the lock does not allow.
@@ -248,7 +253,12 @@ mod system {
         // set (F_SETOWN, F_SETSIG, F_SETOWN_EX; FIOSETOWN, SIOCSPGRP).
         for (call, commands) in [
             (libc::SYS_fcntl, [8, 10, 15].as_slice()),
-            (libc::SYS_ioctl, &[0x8901, 0x8902]),
+            // And the flags of a file, which opening for reading is enough to set: FS_IOC_SETFLAGS of both widths and
+            // FS_IOC_FSSETXATTR.
+            (
+                libc::SYS_ioctl,
+                &[0x8901, 0x8902, 0x4008_6602, 0x4004_6602, 0x401c_5820],
+            ),
         ] {
             for command in commands {
                 let is = condition(1, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, *command)?;
@@ -270,6 +280,41 @@ mod system {
             let other = condition(pid, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, 0)?;
             rules.entry(call).or_default().push(one(other)?);
         }
+        // What else reaches out of the process, and the page never does: namespaces, userfaults, keys, the shared
+        // memory, semaphores and queues of the system, secret memory, the watching of files.
+        for call in [
+            libc::SYS_unshare,
+            libc::SYS_setns,
+            libc::SYS_userfaultfd,
+            libc::SYS_keyctl,
+            libc::SYS_add_key,
+            libc::SYS_request_key,
+            libc::SYS_shmget,
+            libc::SYS_shmat,
+            libc::SYS_shmctl,
+            libc::SYS_semget,
+            libc::SYS_semop,
+            libc::SYS_semtimedop,
+            libc::SYS_semctl,
+            libc::SYS_msgget,
+            libc::SYS_msgsnd,
+            libc::SYS_msgrcv,
+            libc::SYS_msgctl,
+            libc::SYS_mq_open,
+            libc::SYS_memfd_secret,
+            libc::SYS_inotify_init1,
+            libc::SYS_inotify_add_watch,
+            libc::SYS_fanotify_init,
+            // file_setattr: not in every libc crate.
+            469,
+            // process_madvise and process_mrelease: the memory of another process.
+            440,
+            448,
+        ] {
+            rules.insert(call, Vec::new());
+        }
+        #[cfg(target_arch = "x86_64")]
+        rules.insert(libc::SYS_inotify_init, Vec::new());
         // Calls that only name others, or that the page never needs even for itself.
         for call in [libc::SYS_ioprio_set, libc::SYS_move_pages, libc::SYS_migrate_pages] {
             rules.insert(call, Vec::new());
@@ -442,6 +487,12 @@ unsafe impl GlobalAlloc for Counted {
     }
 }
 
+/// The limit that is set.
+#[cfg(test)]
+pub(crate) fn most_heap() -> usize {
+    MOST.load(Ordering::Relaxed)
+}
+
 /// The most bytes that the heap of this process may hold from here on: more ends it, as --max-old-space-size of Node.
 pub(crate) fn limit_heap(bytes: usize) {
     MOST.store(bytes, Ordering::Relaxed);
@@ -449,4 +500,4 @@ pub(crate) fn limit_heap(bytes: usize) {
 
 #[cfg(test)]
 #[path = "lock_tests.rs"]
-mod tests;
+pub(crate) mod tests;
