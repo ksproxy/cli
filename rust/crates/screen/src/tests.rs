@@ -1532,6 +1532,38 @@ async fn in_ctrl_c_cancels_the_wait_is_told_once_and_the_stop_cancels() {
     assert_eq!(*lock(&told), 1);
 }
 
+// What the AsyncLocalStorage of Node does: a task that is begun inside the work counts for the scope.
+#[tokio::test]
+async fn a_task_that_is_spawned_within_the_work_counts_for_the_scope() {
+    let mut w = fixture();
+    w.ready();
+    let terminal = turns(&w);
+    let told = Arc::new(Mutex::new(0));
+    let count = told.clone();
+    let before: Arc<dyn Fn() + Send + Sync> = Arc::new(move || *lock(&count) += 1);
+    let (stop, stopped_at) = watch::channel(false);
+    let got = Arc::new(Mutex::new(None));
+    let (asks, into) = (terminal.clone(), got.clone());
+    let work = tokio::spawn(async move {
+        let inner = asks.clone();
+        let work = Box::pin(async move {
+            let asked =
+                ksp_secrets::terminal::spawn_within(async move { inner.exclusive(true).await.ask("x: ", None).await });
+            *lock(&into) = Some(asked.await.expect("the task"));
+        });
+        asks.ctrl_c_cancels(Some(stopped_at), Some(before), work).await;
+    });
+    w.settle().await;
+    assert!(w.has("x: "));
+    stop.send(true).ok();
+    tokio::time::timeout(DEADLINE, work)
+        .await
+        .expect("no end")
+        .expect("the work");
+    assert!(*lock(&got) == Some(Typed::Cancelled));
+    assert_eq!(*lock(&told), 1);
+}
+
 #[tokio::test]
 async fn a_scope_that_ended_counts_for_nothing() {
     let mut w = fixture();

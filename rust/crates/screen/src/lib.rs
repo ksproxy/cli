@@ -18,7 +18,7 @@ use ksp_base::refs::not_set_name;
 use ksp_base::text::sanitize_for_terminal;
 use ksp_base::traits::{Boxed, Kinds, OwnerTerminal, Stop, Turn, Typed, stopped};
 use ksp_base::{Env, Object, js};
-use ksp_secrets::terminal::{Console, Keys};
+use ksp_secrets::terminal::{Console, Keys, cancel_scope, within_cancel_scope};
 use ksp_start::input::Input;
 use ksp_start::io::{Io, Stream};
 use ksp_start::live::{Observe, RowInfo, Rows, Sink, Slot, Started, Which};
@@ -1092,19 +1092,6 @@ impl Sink for Shown {
     }
 }
 
-// The scope of `ctrl_c_cancels`: its stop ends a question, and `before_block` is told once, when the first question of
-// the scope is shown on the bottom line (the owner who asked for a reconnect is then told to look at the terminal).
-struct Scope {
-    stop: Option<Stop>,
-    before_block: Option<Arc<dyn Fn() + Send + Sync>>,
-    told: AtomicBool,
-}
-
-tokio::task_local! {
-    // It follows the calls of the work itself, not a task that it spawns.
-    static SCOPE: Arc<Scope>;
-}
-
 async fn any_stopped(stops: Vec<Stop>) {
     let mut stops = stops.into_iter();
     match (stops.next(), stops.next()) {
@@ -1132,15 +1119,14 @@ impl Drop for Asked<'_> {
 
 // One hidden question on the bottom line.
 async fn ask_bottom(core: &Arc<Core>, prompt: &str, stop: Option<Stop>) -> Typed {
-    let scope = SCOPE.try_with(Arc::clone).ok();
-    let scoped = scope.as_ref().and_then(|scope| scope.stop.clone());
+    // The scope of `ctrl_c_cancels`: its stop ends the question, and the first question of it tells `before_block` (the
+    // owner who asked for a reconnect is then told to look at the terminal).
+    let scope = cancel_scope();
+    let scoped = scope.as_ref().and_then(|scope| scope.stop());
     let stops: Vec<Stop> = [stop, scoped].into_iter().flatten().collect();
     let fired = stops.iter().any(|stop| *stop.borrow());
-    if let Some(scope) = scope.filter(|_| !fired)
-        && !scope.told.swap(true, Ordering::SeqCst)
-        && let Some(before_block) = &scope.before_block
-    {
-        before_block();
+    if let Some(scope) = scope.filter(|_| !fired) {
+        scope.tell_before_block();
     }
     if fired {
         return Typed::Cancelled;
@@ -1236,13 +1222,8 @@ impl OwnerTerminal for ScreenTerminal {
         if self.screen().is_none() {
             return self.real.ctrl_c_cancels(stop, before_block, work);
         }
-        let scope = Arc::new(Scope {
-            stop,
-            before_block,
-            told: AtomicBool::new(false),
-        });
-        // The scope counts only while its work runs: the value ends with this future, and no task inherits it.
-        Box::pin(SCOPE.scope(scope, work))
+        // The one scope of the process, so that `spawn_within` carries it to the bottom line too.
+        within_cancel_scope(stop, before_block, work)
     }
 
     fn stop(&self) {
