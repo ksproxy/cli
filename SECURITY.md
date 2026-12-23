@@ -48,7 +48,7 @@ Do these, in this order:
 | a database, a queue or an HTTP API | [broker](#what-the-broker-changes) |
 | `block` | [Block rules](#block-rules) |
 | an `mcp` target | [MCP server](#what-the-mcp-server-changes) |
-| `--listen` | [network listener](#what-the-network-listener-changes) |
+| `ksproxy expose` | [network listener](#what-the-network-listener-changes) |
 | saved secrets | [encrypted store](#what-the-encrypted-store-changes) |
 | `--all-projects` | [one MCP entry](#what-one-mcp-entry-for-every-project-changes) |
 | `--view` | [web page](#what-the-web-page-changes) |
@@ -144,7 +144,7 @@ A stream that did not end on its own (the time limit, a broken reply, a program 
 
 - **A line that starts with `.` is refused unless a rule names it.** `sqlite3` reads it as a command, and `-safe` does not stop all of them: on `sqlite3` 3.50.4, `.trace FILE` passes `-safe` and creates the file. ksproxy checks every line, also inside a quoted string, and refuses `ATTACH`, `DETACH`, `VACUUM`, a PRAGMA with a value, and the functions and table functions that reach files or run SQL given as text, unless the rule that allows the statement writes out the words the check tests; such a call runs without `-safe`.
 
-- **Files of this machine are kept from `sqlite` as from `local` targets:** a `sqlite` file may not be, lie inside or hold ksproxy's own files, a kubeconfig, a Kafka client file, a `caFile`, an `identityFile`, a known hosts file of `options`, an extra CA file or the TLS key file of `--listen` that ksproxy keeps from local targets. The check runs at open, on every call and right before `sqlite3` starts.
+- **Files of this machine are kept from `sqlite` as from `local` targets:** a `sqlite` file may not be, lie inside or hold ksproxy's own files, a kubeconfig, a Kafka client file, a `caFile`, an `identityFile`, a known hosts file of `options`, an extra CA file or, while `ksproxy expose` runs, the file of its `--tls-key`. The check runs at open, on every call and right before `sqlite3` starts.
 
 </details>
 
@@ -418,50 +418,48 @@ The login is refused when the authorization server's metadata does not list `S25
 
 ## What the network listener changes
 
-**Who:** anyone who runs `ksproxy start --listen`. It serves the projects of that start over HTTP on loopback or private addresses of this machine (see "Network access" in the README).
+**Who:** anyone who runs `ksproxy expose`. It serves the targets that you name over HTTP on loopback or private addresses of this machine, from the sessions that `ksproxy start` runs ([Network access](docs/NETWORK-ACCESS.md)).
 
 > [!WARNING]
-> **One global token opens every project of that `start`,** with the rules of each target, until it is revoked or replaced. It is not one token per device or per project, and one device cannot be revoked alone.
+> **Every program that runs as you can open your session to the network, an agent with a shell too.** It can run `ksproxy expose` beside a session whose passwords you typed. It needs no password of its own. For an agent with a shell, add `ksproxy expose` to its deny rules ([Hardening the agent](#hardening-the-agent)).
 
 > [!WARNING]
-> **Plain HTTP is the default.** Anyone who can record the traffic of that network can read the token and every answer, and use the token. With `--tls-cert` and `--tls-key` (your own certificate) the traffic is encrypted, and an address that records traffic can no longer read it. TLS does not say who holds the token: it still opens every project, and a certificate the client does not check does not protect against a false server. Use TLS on a shared network.
+> **One global token opens every target that `expose` serves,** with the rules of each target, until it is revoked or replaced. It is not one token per device or per project, and one device cannot be revoked alone.
+
+> [!WARNING]
+> **A whole project includes what you add to it later.** `--all`, a project and a kind of a project serve a new target once `start` opened it. Name single targets when that is not what you want.
+
+> [!WARNING]
+> **Plain HTTP is the default.** Anyone who can record the traffic of that network can read the token and every answer, and use the token. With `--tls-cert` and `--tls-key` (your own certificate) the traffic is encrypted, and an address that records traffic can no longer read it. TLS does not say who holds the token: it still opens every served target, and a certificate the client does not check does not protect against a false server. Use TLS on a shared network.
 
 > [!WARNING]
 > **Private is about addresses, not about who is near.** A private address on a VPN or overlay interface reaches every peer of that network, and a link-local address on an interface such as `awdl0` or `llw0` on macOS can reach nearby Apple devices that are not on your network. Each can try the token: keep it secret and choose the listen addresses with care.
 
 **What changes:**
 
+- **Only what you name is served.** To a caller from the network, any other target does not exist: it is in no list, and a call to it gets the answer of an unknown name. Agents on this machine keep every target.
+- **What an answer hides does not shrink:** the folders of `local` targets and the proxy addresses of clusters are taken out of an answer, of targets that are not served too.
 - **Only the SHA-256 of the token is kept** (`listen/token.json`, mode 0600). It is shown once, only on a terminal, and never written to a file, the log or an error text. It expires after one year; a revoke counts at once.
 - **Limits:** 10 wrong tokens in a minute block the address for a minute. Bodies over 256 KiB, more than 64 connections (16 from one address), a new call while 16 run, a request that does not arrive within 10 seconds and a connection idle for 60 seconds are refused or closed.
-- **The TLS key file** is added to the files the local targets of this start can never reach; local targets of another `ksproxy start` do not know about it, and `ksproxy check` cannot.
-- **A process of the same user** can revoke the token (which only takes access away), read `token.json` (a hash, no token), and replace it with the digest of a token it chose, as it can do anything the user can do. ksproxy offers no command that makes a token outside the `start` terminal. Such a process can also stop `ksproxy start` or read the files it keeps.
+- **The TLS key file:** a `local` target whose folder holds the file of `--tls-key` is refused while `expose` runs.
+- **A process of the same user** can revoke the token (which only takes access away), read `token.json` (a hash, no token), and replace it with the digest of a token it chose, as it can do anything the user can do. `expose` shows a new token only on a terminal. Such a process can also stop `expose` or `ksproxy start`, or read the files they keep.
 - **The log:** `from` (address) and `client` (client name) are information, not proof. The client says its name itself, and a local process that talks to the call socket could write other values.
+- **A call goes on** when its client leaves and counts toward the 16; a token file that cannot be read refuses every request.
 
-- The listener runs inside the `start` process, which holds every credential: the separation is by environment, not by process.
-- A call goes on when its client leaves and counts toward the 16; a file that cannot be read refuses every request.
-
-**Do:** keep the token secret; use TLS on a shared network; choose listen addresses with care.
+**Do:** serve only what the other machine needs; keep the token secret; use TLS on a shared network; choose listen addresses with care.
 
 <details>
 <summary>The token file</summary>
 
-The token file keeps the dates it was made, expires (one year later) and was revoked, and the time and address of its last use. The token is compared as a digest in constant time, and the file is read on every request, so a revoke or a new token counts at once.
+The token file (mode 0600, folder mode 0700) keeps the dates it was made, expires (one year later) and was revoked, and the time and address of its last use. The token is compared as a digest in constant time, and the file is read on every request, so a revoke or a new token counts at once.
 
 </details>
 
 <details>
 <summary>More detail</summary>
 
-- **Same user, same rules.** The listener runs as the user, like `ksproxy mcp`, and gives each call an environment without the credential variables of every project of this start. Brokered calls go to each session's call socket as before. The separation is by environment, not by process: the listener runs inside the `start` process, which holds every credential in memory. Every rule, refusal, review and limit applies unchanged.
-
-</details>
-
-<details>
-<summary>The full text of the points above</summary>
-
-- **The token file** (`listen/token.json`, mode 0600, folder mode 0700) keeps only the SHA-256 of the token. The token is shown once, when made, and only on a terminal; ksproxy never writes it to a file, the log or an error text. A file that cannot be read refuses every request. The token expires one year after it is made, is compared as a digest in constant time, and the file is read on every request, so a revoke counts at once.
-
-- **Checks and limits.** A request passes the address block, the `Origin` and `Host` checks and the token before its body is read. 10 wrong tokens in a minute block the address for a minute. Refused or closed: bodies over 256 KiB, more than 64 connections (or 16 from one address), a new call while 16 calls run, a request that does not arrive within 10 seconds, a connection idle for 60 seconds. A call goes on when its client leaves, and counts toward the 16 until it ends.
+- **Same user, same rules.** `expose` runs as the user, like `ksproxy mcp`. It opens no target: brokered calls go to each session's call socket, and `ssh`, `kubectl` and `local` calls run as they do under `ksproxy mcp`. Every rule, refusal, review and limit applies unchanged.
+- **Checks and limits.** A request passes the address block, the `Origin` and `Host` checks and the token before its body is read.
 
 </details>
 
@@ -1046,6 +1044,6 @@ Put them in `.claude/settings.json` (one project) or `~/.claude/settings.json` (
 ```json
 { "permissions": { "deny": [
   "Read(~/.ksproxy/**)", "Edit(~/.ksproxy/**)", "Read(~/.config/ksproxy/**)", "Edit(~/.config/ksproxy/**)",
-  "Bash(ssh *)", "Bash(kubectl *)"
+  "Bash(ssh *)", "Bash(kubectl *)", "Bash(ksproxy expose *)"
 ] } }
 ```
