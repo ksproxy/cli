@@ -98,6 +98,15 @@ This test has no harness: its `main` is the askpass helper of the ssh that it st
 | other questions of ssh | `another_question_of_ssh_goes_to_the_terminal_hidden_and_enter_alone_is_an_answer` |
 | a stop during the login | `a_stop_during_the_login_ends_the_ssh_and_says_nothing_of_the_value` |
 
+## tests/kinds_ssh_init.rs
+
+| JavaScript (ssh-init-start; doctor, the review of a call and `sshKind.open` alone are elsewhere) | Test |
+| --- | --- |
+| opens after its check; a failed check skips; a call goes through init | `a_target_opens_after_its_check_a_failed_check_skips_it_and_a_call_goes_through_init` |
+| a reconnect runs the check again | `a_reconnect_runs_the_check_again_up_or_skipped_with_the_reason` |
+| the text of the server is cleaned, at start and at a reconnect (the `reconnect` command is elsewhere) | `the_text_of_the_server_in_a_failed_check_is_cleaned_at_the_start_and_at_a_reconnect` |
+| a stop while the check waits | `a_stop_while_the_check_of_init_waits_ends_start_at_once_and_closes_the_connection` |
+
 ## tests/kinds_local.rs
 
 | JavaScript (local-start) | Test |
