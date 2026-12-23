@@ -1345,8 +1345,24 @@ async fn session_part(
         ready();
     }
     let mut stopped = run.stopped();
-    stopped.wait_for(|stopped| *stopped).await.ok();
-    Ok(run.ended_by_stop().await)
+    let failed = async {
+        match &run.screen {
+            // A project of start_many: that one watches the screen it opened.
+            Some(screen) if begin.every_ready.is_none() => screen.failed().await,
+            _ => std::future::pending().await,
+        }
+    };
+    let stop = async {
+        stopped.wait_for(|stopped| *stopped).await.ok();
+    };
+    let words = tokio::select! {
+        () = stop => None,
+        words = failed => Some(words),
+    };
+    Ok(match words {
+        None => run.ended_by_stop().await,
+        Some(words) => run.ended_by_error(&words).await,
+    })
 }
 
 async fn last_lines(

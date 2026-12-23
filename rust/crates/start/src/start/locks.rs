@@ -220,6 +220,8 @@ impl Kind for Prying {
 
 struct Screen {
     looks: Arc<Looks>,
+    /// Turns true when the work of the screen fails.
+    broken: tokio::sync::watch::Sender<bool>,
     registered: Mutex<Option<Registered>>,
 }
 
@@ -240,6 +242,15 @@ impl ScreenHost for Screen {
     }
     fn close(&self) {
         self.looks.at("screen.close", true);
+    }
+    fn failed(&self) -> Boxed<'static, String> {
+        let mut broken = self.broken.subscribe();
+        Box::pin(async move {
+            if broken.wait_for(|broken| *broken).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            "internal error".to_owned()
+        })
     }
 }
 
@@ -352,6 +363,7 @@ impl Session {
         });
         let screen = Arc::new(Screen {
             looks: looks.clone(),
+            broken: Default::default(),
             registered: Mutex::default(),
         });
         let stream = || {
@@ -606,4 +618,19 @@ async fn a_refusal_while_the_session_becomes_live_is_shown_once() {
     assert_eq!((downs("say1"), downs("say2")), (1, 1), "{text}");
     session.signals.send(crate::signals::Signal::Interrupt);
     assert_eq!(session.ended().await, Ok(0));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_screen_whose_work_fails_ends_the_start_as_an_error_does() {
+    let session = Session::begin("screen", &["say1"], None);
+    session.ready().await;
+    let (err, file) = (session.err.clone(), session.at("s/session/session.json"));
+    session.screen.broken.send_replace(true);
+    assert_eq!(session.ended().await, Ok(1));
+    let text = lock(&err.text).clone();
+    assert!(
+        text.contains("error: internal error") && text.contains("CLOSED"),
+        "{text}"
+    );
+    assert!(!std::path::Path::new(&file).exists());
 }
