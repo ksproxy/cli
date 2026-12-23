@@ -64,6 +64,8 @@ fn free_ports(count: usize) -> Vec<u16> {
 struct Bench {
     world: World,
     ports: Vec<u16>,
+    // The ports are held until a run takes over, so that no other test of the machine gets them meanwhile.
+    held: Mutex<Vec<Option<TcpListener>>>,
 }
 
 impl std::ops::Deref for Bench {
@@ -82,8 +84,10 @@ impl Bench {
         env.insert("KSPROXY_SSH".into(), SSH.into());
         env.insert("KSPROXY_FAKE_LOG".into(), format!("{}/ssh.log", world.base));
         env.insert("NO_COLOR".into(), "1".into());
-        let ports = free_ports(3);
-        let bench = Bench { world, ports };
+        let held: Vec<TcpListener> = (0..3).map(|_| TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+        let ports = held.iter().map(|one| one.local_addr().unwrap().port()).collect();
+        let held = Mutex::new(held.into_iter().map(Some).collect());
+        let bench = Bench { world, ports, held };
         bench.inventory(bench.forwards());
         bench
     }
@@ -134,7 +138,13 @@ impl Bench {
         self.start_with(args, Set::default())
     }
 
+    // The listener of a port of `ports`, for a test that keeps the port busy.
+    fn hold(&self, at: usize) -> TcpListener {
+        lock(&self.held)[at].take().expect("the port is still held")
+    }
+
     fn start_with(&self, args: &[&str], set: Set) -> Run {
+        lock(&self.held).clear();
         let out = Arc::new(Keep::default());
         let err = Arc::new(Keep::default());
         let signals = ProcessSignals::listen().unwrap();
@@ -438,7 +448,7 @@ async fn several_projects_name_the_rows_and_one_without_ports_is_left_out_or_sto
 #[tokio::test(flavor = "multi_thread")]
 async fn a_port_that_something_holds_or_another_project_names_is_skipped() {
     let w = Bench::new();
-    let held = TcpListener::bind(("127.0.0.1", w.ports[1])).unwrap();
+    let held = w.hold(1);
     // Alone: nothing could be opened.
     let (code, out, err) = w.whole(&["orders"], Set::default()).await;
     assert_eq!((code, out.as_str()), (1, ""), "{err}");
@@ -537,6 +547,7 @@ async fn ctrl_c_while_a_route_opens_ends_at_once_with_0_and_opens_no_other_proje
 #[tokio::test(flavor = "multi_thread")]
 async fn an_output_that_is_closed_stops_the_run_with_0() {
     let w = Bench::new();
+    lock(&w.held).clear();
     let out = Arc::new(Closed);
     let mut made = host(Arc::default(), Arc::default());
     made.io.stdout = out;
@@ -676,6 +687,7 @@ async fn at_the_end_each_shared_connection_is_closed_and_no_program_gets_a_crede
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_ends_a_question_of_the_terminal_too() {
     let w = Bench::new();
+    lock(&w.held).clear();
     let terminal = crate::common::no_terminal();
     let signals = ProcessSignals::listen().unwrap();
     let out = Arc::new(Keep::default());
