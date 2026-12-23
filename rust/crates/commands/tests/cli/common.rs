@@ -97,6 +97,8 @@ impl Ran {
 pub struct Screen {
     pub tty: bool,
     pub columns: Option<u64>,
+    /// Standard input is a terminal.
+    pub stdin: bool,
 }
 
 pub fn kinds() -> Arc<ksp_base::traits::Kinds> {
@@ -129,7 +131,9 @@ pub async fn run_on(args: &[&str], env: &Env, screen: Screen) -> Ran {
     });
     let err = Arc::new(Keep::default());
     let words = args.iter().map(|word| (*word).to_owned()).collect();
-    let code = run_with(words, env.clone(), host(out.clone(), err.clone())).await;
+    let mut made = host(out.clone(), err.clone());
+    made.input_tty = Some(screen.stdin);
+    let code = run_with(words, env.clone(), made).await;
     let out = out.text.lock().unwrap().clone();
     let err = err.text.lock().unwrap().clone();
     Ran { code, out, err }

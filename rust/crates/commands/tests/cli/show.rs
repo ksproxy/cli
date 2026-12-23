@@ -807,6 +807,7 @@ async fn log_cuts_the_lines_at_the_width_of_a_terminal_and_colours_the_status() 
         &["log"],
         &env,
         Screen {
+            stdin: false,
             tty: true,
             columns: Some(50),
         },
@@ -835,6 +836,7 @@ async fn log_at_80_columns_keeps_the_real_status_beside_a_made_up_target() {
         &["log"],
         &env,
         Screen {
+            stdin: false,
             tty: true,
             columns: Some(80),
         },
@@ -870,6 +872,7 @@ async fn log_on_a_terminal_has_the_id_of_the_call_first() {
     env.insert("TERM".into(), "xterm".into());
     env.insert("NO_COLOR".into(), "1".into());
     let tty = Screen {
+        stdin: false,
         tty: true,
         columns: Some(100),
     };
@@ -889,6 +892,7 @@ async fn log_on_a_terminal_has_the_id_of_the_call_first() {
             &["log"],
             &env,
             Screen {
+                stdin: false,
                 tty: true,
                 columns: None
             }

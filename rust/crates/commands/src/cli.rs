@@ -21,6 +21,7 @@ use ksp_wire::log_format::RuleFinder;
 
 use crate::DoctorLimits;
 use crate::doctor::doctor;
+use crate::portforward_cli::{parse_portforward_args, portforward};
 use crate::secrets_cli::{SecretStore, name_of_set, secrets_command};
 use crate::validate::validate;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -67,6 +68,10 @@ pub struct Host {
     pub signals: Option<ProcessSignals>,
     /// The times of `doctor`.
     pub doctor_limits: DoctorLimits,
+    /// The picker of `portforward`; None: that of the terminal of this process.
+    pub picker: Option<Arc<dyn ksp_start::targets::Picker>>,
+    /// Whether standard input is a terminal, for `portforward`; None: what standard input of this process is.
+    pub input_tty: Option<bool>,
     /// `fetch`, with which `secrets forget` tells the server of a login that it is over.
     pub fetch: Arc<dyn Fetch>,
     /// How long `secrets forget` waits for the lock of a login, and how old a lock is taken over.
@@ -91,6 +96,8 @@ impl Host {
             read_store: None,
             signals: None,
             doctor_limits: DoctorLimits::default(),
+            picker: None,
+            input_tty: None,
             fetch: Arc::new(NodeFetch),
             lock_limits: LoginLimits::default(),
             stdio: Mutex::new(None),
@@ -442,7 +449,22 @@ pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String>
             };
             validate(host, &projects, taken.all_projects, &root()).await
         }
-        "portforward" => todo!("portforward"),
+        "portforward" => {
+            let count = if taken.all_projects {
+                usize::MAX
+            } else {
+                taken.projects.len()
+            };
+            let parsed = match parse_portforward_args(&taken.rest, &host.kinds, count) {
+                Ok(parsed) => parsed,
+                Err(message) => return Ok(host.usage_error(&message)),
+            };
+            let projects = match projects_of(host, &taken, &env)? {
+                Ok(projects) => projects,
+                Err(code) => return Ok(code),
+            };
+            portforward(host, &projects, taken.all_projects, &parsed, &root()).await
+        }
         "status" => show::status(host, &project_env).await,
         "list" => show::list(host, &taken, &root()),
         "reconnect" => {

@@ -853,7 +853,7 @@ fn keep(held: Held, got: Result<Found, NotFound>) -> Result<Found, NotFound> {
 }
 
 // The commands of `secrets` of the inventory, by name.
-fn commands_of(inventory: &Inventory) -> BTreeMap<String, Vec<String>> {
+pub(crate) fn commands_of(inventory: &Inventory) -> BTreeMap<String, Vec<String>> {
     let secrets = inventory.targets().get("secrets").and_then(Value::as_object);
     let secrets = secrets.into_iter().flatten();
     secrets
