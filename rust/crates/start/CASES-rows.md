@@ -262,24 +262,25 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 | a reconnect whose first write of the session record throws cuts a running call before it closes the old entry | rows_reconnect `a_reconnect_whose_write_fails_cuts_a_running_call_before_it_closes_the_old_entry` |
 | a call that ends within the wait is answered as usual, and a call to another target runs meanwhile | rows_reconnect `a_call_that_ends_within_the_wait_is_answered_and_another_target_is_called_meanwhile` |
 | the health check drops the result of a probe of the old entry that was running when the reconnect began | rows_reconnect `the_health_check_drops_the_result_of_a_probe_of_the_old_entry` |
-| a stop during a reconnect waits for it and leaves nothing open: a stop during its open | with start |
-| at the begin of start, an open that fails at a stop is SKIPPED stopped, as before | with start |
-| a stop during the close of the old entry of a reconnect waits for that close, and a request after it finds nothing listening | with start |
-| a stop during the wait for a running call ends the wait at once and leaves nothing open | with start |
-| a stop during a reconnect: an open that still ends ok during the stop is closed | with start |
-| a stop waits at most reconnectStopMs for a reconnect, which then writes nothing after the end of the session | with start |
-| a step that throws during a stop still ends the reconnect skipped, before the end of the session, with nothing left open | with start |
-| a refusal of the credential during the own open of a reconnect fails it: the new entry is closed and the target skipped | with start |
-| a reconnect whose command left before the end still completes: the target is up and the record is written | with start |
-| the catch of a reconnect drops the stop signal of the entry it held: a failed open leaves no signal for the stop | with start |
-| the catch of a reconnect retires the refusal of its new entry: a late refusal after a failed second write prints no DOWN | with start |
-| the agent side: a call of ksproxy mcp to a connecting brokered target is refused at once, and a skipped one is unknown | with start |
-| a call that runs on the target when a stop comes during the wait of its reconnect is ended by the stop, not cut | with start |
-| a call that runs on another target when a stop comes during a reconnect is cut by the stop at once | with start |
-| a fatal error during a reconnect whose open never ends: start returns within reconnectStopMs, the open is not awaited | with start |
-| a refusal during the own open of a reconnect drops the stop signal of the new entry | with start |
-| a reconnect outlived by the wait of the stop: a step that throws after that writes no line and no audit entry | with start |
-| a reconnect outlived by the wait of the stop: a say of its kind after that is not printed | with start |
+| a stop during a reconnect waits for it and leaves nothing open: a stop during its open | with start: rows_reconnect `a_stop_during_the_open_of_a_reconnect_ends_it_and_leaves_nothing_open` (ignored until the run says that it is stopping) |
+| at the begin of start, an open that fails at a stop is SKIPPED stopped, as before | rows_reconnect `at_the_begin_an_open_that_a_stop_ends_is_skipped_stopped` |
+| a stop during the close of the old entry of a reconnect waits for that close, and a request after it finds nothing listening | rows_reconnect `a_stop_during_the_close_of_the_old_entry_waits_for_it_and_nothing_listens_any_more` |
+| a stop during the wait for a running call ends the wait at once and leaves nothing open | rows_reconnect `a_stop_during_the_wait_for_a_running_call_ends_the_wait_at_once` |
+| a stop during a reconnect: an open that still ends ok during the stop is closed | rows_reconnect `an_open_that_still_ends_well_during_the_stop_is_closed` |
+| a stop waits at most reconnectStopMs for a reconnect, which then writes nothing after the end of the session | rows_reconnect `a_stop_waits_at_most_its_limit_for_a_reconnect_which_then_writes_nothing` |
+| a step that throws during a stop still ends the reconnect skipped, before the end of the session, with nothing left open | no counterpart: close of a kind of Rust gives no error |
+| a refusal of the credential during the own open of a reconnect fails it: the new entry is closed and the target skipped | rows_reconnect `a_refusal_during_the_own_open_of_a_reconnect_fails_it` |
+| a reconnect whose command left before the end still completes: the target is up and the record is written | rows_reconnect `a_reconnect_whose_command_left_before_the_end_still_completes` |
+| the catch of a reconnect drops the stop signal of the entry it held: a failed open leaves no signal for the stop | no counterpart: record gives no error, and there is one stop channel |
+| the catch of a reconnect retires the refusal of its new entry: a late refusal after a failed second write prints no DOWN | no counterpart: session_files gives no error |
+| the agent side: a call of ksproxy mcp to a connecting brokered target is refused at once, and a skipped one is unknown | rows_reconnect `an_agent_call_to_a_connecting_target_is_refused_at_once_and_a_skipped_one_is_unknown` |
+| a stop by a signal, and by the fatal path, during a reconnect closes the call service before it waits | rows_reconnect `a_stop_during_a_reconnect_closes_the_call_service_before_it_waits`; the fatal path of Rust is a panic |
+| a call that runs on the target when a stop comes during the wait of its reconnect is ended by the stop, not cut | rows_reconnect `a_call_on_the_target_is_ended_by_a_stop_that_comes_during_the_wait_of_its_reconnect` |
+| a call that runs on another target when a stop comes during a reconnect is cut by the stop at once | rows_reconnect `a_call_on_another_target_is_cut_by_a_stop_at_once_while_a_reconnect_still_runs` |
+| a fatal error during a reconnect whose open never ends: start returns within reconnectStopMs, the open is not awaited | no counterpart: a panic is the fatal path of Rust; the limit of the stop is `a_stop_waits_at_most_its_limit_for_a_reconnect_which_then_writes_nothing` |
+| a refusal during the own open of a reconnect drops the stop signal of the new entry | no counterpart: one stop channel for the run |
+| a reconnect outlived by the wait of the stop: a step that throws after that writes no line and no audit entry | no counterpart: an open of a kind of Rust does not throw; a late failed open writes nothing: `a_stop_waits_at_most_its_limit_for_a_reconnect_which_then_writes_nothing` |
+| a reconnect outlived by the wait of the stop: a say of its kind after that is not printed | rows_reconnect `a_stop_waits_at_most_its_limit_for_a_reconnect_which_then_writes_nothing` |
 
 ### test/reconnect-login.test.js
 
@@ -335,9 +336,9 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 | Case | Test |
 | --- | --- |
-| startMany with shop and ops: each has its own control socket, web1 alone is C3 and sends nothing, --project shop touches only shop | with start |
-| --all-projects: a reconnect that waits for every project goes on once the one that cannot open is left out | with start |
-| two start runs, one per project, on one state folder: each has its own control socket, and stopping one leaves the other | with start |
+| startMany with shop and ops: each has its own control socket, web1 alone is C3 and sends nothing, --project shop touches only shop | rows_reconnect `each_project_has_its_own_control_socket_and_a_name_of_both_needs_the_project` |
+| --all-projects: a reconnect that waits for every project goes on once the one that cannot open is left out | rows_reconnect `a_reconnect_that_waits_for_every_project_goes_on_once_the_one_that_cannot_open_is_left_out` |
+| two start runs, one per project, on one state folder: each has its own control socket, and stopping one leaves the other | rows_reconnect `two_starts_on_one_state_folder_have_their_own_control_sockets` |
 
 ### test/reconnect-review.test.js
 
