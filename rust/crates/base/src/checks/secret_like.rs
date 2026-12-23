@@ -3,6 +3,7 @@
 use crate::Object;
 use crate::allowlist::{Allow, allow_warnings};
 use crate::js;
+use crate::js::url;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -252,48 +253,18 @@ fn query_has_secret_name(text: &str) -> bool {
     false
 }
 
-// An address with a user part, or with a query name that looks like a secret. Read without the package `url`: of what
-// makes `new URL` fail, the port and the host are checked (rust/DIFFERENCES.md).
+// An address with a user part, or with a query name that looks like a secret; an address is what starts with a scheme
+// and "://" and `new URL` reads.
 fn address_holds_secret(text: &str) -> bool {
-    let Some((scheme, rest)) = text.split_once("://") else {
+    let Some((scheme, _)) = text.split_once("://") else {
         return false;
     };
     let lead = scheme.bytes().next().is_some_and(|b| b.is_ascii_alphabetic());
     if !lead || !scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b)) {
         return false;
     }
-    // `new URL` drops tabs and newlines everywhere, and control characters and spaces at both ends.
-    let rest: String = rest
-        .trim_end_matches(|c| c <= ' ')
-        .chars()
-        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
-        .collect();
-    let rest = rest.as_str();
-    let special = ["http", "https", "ws", "wss", "ftp"]
-        .iter()
-        .any(|s| scheme.eq_ignore_ascii_case(s));
-    let rest = if special {
-        rest.trim_start_matches(['/', '\\'])
-    } else {
-        rest
-    };
-    let end = rest.find(|c| matches!(c, '/' | '?' | '#') || (special && c == '\\'));
-    let authority = end.map_or(rest, |at| rest.split_at(at).0);
-    let (user, host_port) = authority
-        .rsplit_once('@')
-        .map_or((None, authority), |(user, host)| (Some(user), host));
-    let (host, port) = match host_port.rsplit_once(':') {
-        Some((host, port)) if !port.contains(']') => (host, port),
-        _ => (host_port, ""),
-    };
-    let bad_port = !port.is_empty() && (!port.bytes().all(|b| b.is_ascii_digit()) || port.parse::<u16>().is_err());
-    let bracketed = host.starts_with('[') && host.ends_with(']');
-    let bad_host = !bracketed && host.contains(|c: char| c <= ' ' || "<>[]^|:".contains(c));
-    let no_host = host.is_empty() && (special || user.is_some());
-    if bad_port || bad_host || no_host {
-        return false;
-    }
-    user.is_some_and(|user| !user.is_empty() && user != ":") || query_has_secret_name(text)
+    url::parse(text)
+        .is_some_and(|url| !url.username().is_empty() || !url.password().is_empty() || query_has_secret_name(text))
 }
 
 // A secret by its own form: a scheme word and a long word, a known start of a token, an address as above.

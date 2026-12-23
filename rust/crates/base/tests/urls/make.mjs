@@ -3,6 +3,9 @@
 // Run it with the Node version that the answers were recorded with.
 import fs from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import {
+  addressFindings, addressHidden, checkServiceUrl, plainHttpWarnings, queryValues, shownAddress,
+} from '../../../../../src/checks.js';
 
 const [out, seed, count] = process.argv.slice(2);
 let state = [...seed].reduce((n, c) => Math.imul(n ^ c.charCodeAt(0), 0x01000193), 0x811c9dc5) >>> 0;
@@ -21,8 +24,8 @@ const SEPARATORS = ['://', '://', '://', '://', ':', ':/', ':///', ':\\\\', ':\\
 const USERS = ['', '', '', '', 'u@', 'u:p@', '@', ':@', 'u:@', ':p@', '%40@', 'a@b@', 'u:p:q@', 'ü:é@', 'u s:p w@', '[u]@', 'u%zz@', "'\"<>@"];
 const HOSTS = ['web1', 'db1.example.com', 'EXAMPLE.com', 'localhost', '192.0.2.1', '127.1', '0x7f.1', '0300.0.2.1', '4294967295', '4294967296', '999.1.1.1', '1.2.3.4.5', '1.2.3.08', '0x.0x.0', 'a.1', '1.a', '1.', '09', '[::1]', '[::]', '[::ffff:192.0.2.1]', '[2001:db8::1]', '[1:2:3:4:5:6:7:8]', '[1:0:0:0:0:0:0:8]', '[fe80::1%25eth0]', '[1::2::3]', '[::1', '::1', '[v1.a]', '[::1.2.3.4]', '[0:0::0:1]', 'ex%41mple.com', '%77eb1', 'münchen.de', 'ＥＸＡＭＰＬＥ.com', 'xn--ls8h', 'xn--mnchen-3ya.de', 'xn--a', 'xn--', 'xn--zz-', 'a..b', 'a.b.', '.a', '-a.com', 'a-.com', 'ab--c.de', 'a_b.com', 'a*b', '%2e', '.', '..', '', 'faß.de', 'ς.gr', 'a\u00adb', 'a\u200db', 'a\u200cb', '☕.ws', '💩.la', 'العربية.example', 'a.א1', '1א', 'a b', '<', '^', '|', '%', '%zz', 'h%00', 'h%2Fx', 'h%3Ax', 'h%40x', 'a。b．c｡d', 'Ⅻ.com', 'ⓦⓔⓑ', '¹.²', 'ǅ', 'İ.com', 'K.com', '\u0300a', 'a'.repeat(70), `${'a.'.repeat(130)}com`];
 const PORTS = ['', '', '', '', ':', ':80', ':443', ':21', ':0', ':8080', ':65535', ':65536', ':99999999999', ':abc', ':0080', ':00', ':-1', ':+1', ':8 0', ':80a', ': 80'];
-const PATHS = ['/a:/../b', '/C|/..', '/x:/%2e%2e/y', '////../a', '//./b', '///..//c', '/..//d', '\\a:\\..', '/ab:/..', '', '/', '/a/b', '/a/', '/..', '/a/../b', '/./x', '/%2e%2E/a', '/a/.%2e', '\\a\\..', '/a b', '/é中', '/|^`{}"<>', "/'()*+,;=:@[]", '/%zz%', '/%41', 'C:/x', '/C|/x', '//x//y', '///', 'a', '.', '..', '/\u{1f600}', '/~!$&'];
-const QUERIES = ['', '', '', '?', '?q=1&r=é', '??', "? '\"<>#`", '?a=%zz', '?|^{}\\', '?key=abc+def'];
+const PATHS = ['/hooks/ghp_MARKERMARKER1234/v1', '/a%2Fb0123456789012345678901', '/a:/../b', '/C|/..', '/x:/%2e%2e/y', '////../a', '//./b', '///..//c', '/..//d', '\\a:\\..', '/ab:/..', '', '/', '/a/b', '/a/', '/..', '/a/../b', '/./x', '/%2e%2E/a', '/a/.%2e', '\\a\\..', '/a b', '/é中', '/|^`{}"<>', "/'()*+,;=:@[]", '/%zz%', '/%41', 'C:/x', '/C|/x', '//x//y', '///', 'a', '.', '..', '/\u{1f600}', '/~!$&'];
+const QUERIES = ['?api_key=abcdefgh&x=abcdefghij0123456789', '?token=%E2%9C%93+abcd+%E0%A4%A&&n', '?k=a+b+c+d+e&password=%41%zz', '', '', '', '?', '?q=1&r=é', '??', "? '\"<>#`", '?a=%zz', '?|^{}\\', '?key=abc+def'];
 const FRAGMENTS = ['', '', '', '#', '#frag', '##', '# "<>`{}|^\\é'];
 const BITS = ['\t', '\n', '\r', ' ', '\u0000', '\u0001', '\u001f', '\u007f', '\u0085', '\u00a0', '\u2028', '\ufeff', '%', '[', ']', '@', ':', '/', '\\', '?', '#', '.', '=', '&', '-', '_', '~', '!', '$', "'", '(', ')', '*', '+', ',', ';', 'é', '中', '😀', '｡', '。', '^', '|', '`', '{', '}', '"', '<', '>', '0', '1', 'x', 'X', 'a', 'Z', '%2e', '%41', '\ufffd', '\u0378', '\ufdd0'];
 
@@ -59,6 +62,15 @@ while (lines.length < Number(count)) {
   } catch {
     // no address
   }
-  lines.push(JSON.stringify([text, parts]));
+  // What src/checks.js makes of it: what is refused gives its message.
+  let service;
+  try {
+    service = checkServiceUrl(text, 'e').href;
+  } catch (err) {
+    service = { error: err.message };
+  }
+  const checks = parts === null ? null
+    : [service, plainHttpWarnings(text, 'u').length, addressFindings(text), shownAddress(text), queryValues(text), addressHidden(text)];
+  lines.push(JSON.stringify([text, parts, checks]));
 }
 fs.writeFileSync(out, gzipSync(`${lines.join('\n')}\n`, { level: 9 }));

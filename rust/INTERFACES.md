@@ -1149,8 +1149,7 @@ pub struct Trace {
 ## Not there yet
 
 - The engines that are not in yet: the HTTP client over a stream (`send`), `validateBaseUrl` (the package `url`), br and zstd replies.
-- **Waits for its URL reading:** `checks::check_service_url` **fails** until then, and never gives a wrong value. A test that needs it is listed in `CASES.md` as "waits for the package".
-- Waiting for a package too: the certificates of `trust`, `plainHttpWarnings`, the findings of an address.
+- Waiting still: the certificates of `trust`.
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
 - **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
 - The tunnel engine and the port forwards of a cluster are not behind a trait of their own: `ssh` has the engine, `start` builds `ctx.tunnel` with it.
@@ -2015,7 +2014,9 @@ The folders of the projects and the live sessions.
 ### Small functions that were added
 
 - `paths::random_bytes(bytes: usize) -> io::Result<Vec<u8>>`: the random source of the system, for a key, a token or a name (`randomBytes`); `paths::random_hex` gives them as hex. No part writes its own.
-- `checks::check_service_url(value: &Value, at: &str) -> Checked<String>`: the `href` of a service URL; waits for the package `url`.
+- `checks::check_service_url(value: &Value, at: &str) -> Checked<String>`: the `href` of a service URL.
+- `checks::plain_http_warnings(value: &str, field: &str) -> Vec<String>`, `checks::LOCAL_HOSTS`.
+- `checks::address_findings(href) -> Vec<Finding { at, hide }>`, `checks::shown_address(href) -> Option<String>` (None for no URL), `checks::query_values`, `checks::address_hidden`, `checks::address_warnings(href, field, why)`.
 - `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: always Ok; use it, and no package of your own, for a hash.
 
 - `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. Always Some (None was the answer while SHA-256 was missing; code written for None keeps working).

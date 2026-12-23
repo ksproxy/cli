@@ -6,6 +6,9 @@
 //! KSPROXY_RANDOM_URLS=/tmp/urls cargo test --release -p ksp-base --test url_random -- --nocapture
 //! ```
 
+use ksp_base::checks::{
+    address_findings, address_hidden, check_service_url, plain_http_warnings, query_values, shown_address,
+};
 use ksp_base::js::{self, url};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
@@ -28,6 +31,22 @@ fn parts(text: &str) -> Value {
     })
 }
 
+// The same functions of `src/checks.js` as make.mjs calls.
+fn checks(text: &str) -> Value {
+    let service = check_service_url(&text.into(), "e").map_or_else(|e| json!({"error": e.0}), Value::from);
+    let findings = address_findings(text)
+        .into_iter()
+        .map(|one| json!({"at": one.at, "hide": one.hide}));
+    json!([
+        service,
+        plain_http_warnings(text, "u").len(),
+        findings.collect::<Vec<_>>(),
+        shown_address(text),
+        query_values(text),
+        address_hidden(text),
+    ])
+}
+
 #[test]
 fn addresses_at_random_are_read_as_node_reads_them() {
     let folder = std::env::var("KSPROXY_RANDOM_URLS").map_or_else(
@@ -47,12 +66,16 @@ fn addresses_at_random_are_read_as_node_reads_them() {
             let text = pair[0].as_str().unwrap();
             let got = parts(text);
             count += 1;
-            if js::stringify(&got) != js::stringify(&pair[1]) {
-                different.push(format!(
-                    "{text:?}\n  Node {}\n  Rust {}",
-                    js::stringify(&pair[1]),
-                    js::stringify(&got)
-                ));
+            let checked = if pair[1].is_null() { Value::Null } else { checks(text) };
+            for (got, want) in [(&got, &pair[1]), (&checked, &pair[2])] {
+                if js::stringify(got) != js::stringify(want) {
+                    different.push(format!(
+                        "{text:?}\n  Node {}\n  Rust {}",
+                        js::stringify(want),
+                        js::stringify(got)
+                    ));
+                    break;
+                }
             }
         }
     }
