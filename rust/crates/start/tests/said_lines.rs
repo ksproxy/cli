@@ -291,13 +291,11 @@ async fn a_kind_whose_open_panics_skips_each_of_its_targets_with_a_fixed_text_an
     assert!(!err.contains("\nwrn "), "{err}");
     let closing = rows(&err);
     assert!(
-        closing
-            .iter()
-            .any(|row| row.contains("CLOSING error: boom inside the kind")),
+        closing.iter().any(|row| row.contains("CLOSING error: internal error")),
         "{err}"
     );
-    // The rows do not say the error: only CLOSING does.
-    assert_eq!(err.matches("boom inside the kind").count(), 1, "{err}");
+    // The text of a panic can hold a value: it is written nowhere.
+    assert!(!err.contains("boom inside the kind"), "{err}");
     let skipped = |target: &str| (target.to_owned(), KIND_FAILED.to_owned());
     assert_eq!(said(&world.env, "target_skipped"), [skipped("t1"), skipped("t2")]);
 }
@@ -591,7 +589,7 @@ async fn a_panic_in_one_project_closes_it_and_stops_the_others() {
         err.lines()
             .any(|line| line.contains(name) && line.contains("CLOSING") && line.contains(reason))
     };
-    assert!(closing("ops", "error: boom inside the kind"), "{err}");
+    assert!(closing("ops", "error: internal error"), "{err}");
     assert!(closing("shop", "another project stopped"), "{err}");
     for name in ["shop", "ops"] {
         assert!(!std::path::Path::new(&world.state(&format!("p/{name}/session/session.json"))).exists());

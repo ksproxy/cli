@@ -212,17 +212,17 @@ async fn a_crash_while_the_picker_is_open_prints_closing_and_closed_and_exits_1(
     for (format, closing, closed) in [
         (
             None,
-            "TIME  --    session     CLOSING           error: boom",
+            "TIME  --    session     CLOSING           error: internal error",
             "TIME  --    session     CLOSED            0 calls: 0 ok, 0 failed, 0 denied",
         ),
         (
             Some("{target} {status} {command}"),
-            "session CLOSING  error: boom",
+            "session CLOSING  error: internal error",
             "session CLOSED   0 calls: 0 ok, 0 failed, 0 denied",
         ),
         (
             Some("json"),
-            "{\"project\":\"default\",\"ts\":\"TS\",\"event\":\"session_closing\",\"message\":\"error: boom\"}",
+            "{\"project\":\"default\",\"ts\":\"TS\",\"event\":\"session_closing\",\"message\":\"error: internal error\"}",
             "{\"project\":\"default\",\"ts\":\"TS\",\"event\":\"session_end\",\"ok\":0,\"failed\":0,\"denied\":0,\"message\":\"0 calls: 0 ok, 0 failed, 0 denied\"}",
         ),
     ] {
