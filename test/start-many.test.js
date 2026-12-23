@@ -683,6 +683,18 @@ test('a project name that breaks the rule rejects before anything opens', async 
   assert.equal(listenerTotal(proc), 0);
 });
 
+// The command line runs one project with start itself; startMany, called with one, says its lines without a prefix.
+test('startMany with one project: its own error carries no project prefix', async () => {
+  const w = await world();
+  const proc = fakeProcess();
+  assert.equal(await startMany({
+    projects: ['ops'], options: {}, extraCaFiles: [],
+  }, w.env, { process: proc }), 1);
+  assert.match(proc.stderr.text, /^no targets selected: use --ssh, .* or --all when not running in a terminal$/m);
+  assert.doesNotMatch(proc.stderr.text, /\[ops\]/);
+  assert.equal(listenerTotal(proc), 0);
+});
+
 test('an error of the real output reaches every session, and so does a fatal error', async () => {
   const w = await world();
   const run = startRun(['--project', 'shop,ops', '--all'], w);
