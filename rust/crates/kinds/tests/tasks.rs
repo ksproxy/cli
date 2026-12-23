@@ -8,7 +8,11 @@ use std::time::Duration;
 
 use ksp_base::Env;
 use ksp_base::password_login::{Found, NotFound};
+use ksp_base::traits::StreamEnd;
 use ksp_base::traits::{AskLogin, Askpass, Boxed, SecretFiles};
+use ksp_kube::pod_stream::PodStream;
+use ksp_mcpkind::activity::OnActivity;
+use ksp_mcpkind::client::{CallOptions, ReportKind, StdioOptions, connect_stdio};
 use ksp_ssh::askpass::{Answered, AskpassServer, Question, Questions, ServerOptions};
 use ksp_ssh::listener::Listener;
 use ksp_ssh::shared::{Access, Passwords, SharedMasters, TunnelRoute};
@@ -53,7 +57,6 @@ impl Drop for Folder {
 
 // ssh/src/listener.rs, the task that accepts: it asks for a stream of each connection.
 #[tokio::test]
-#[ignore = "open: a fault of the part ssh, reported: close() never ends after this panic"]
 async fn a_listener_whose_stream_panics_still_closes() {
     let listener = Listener::open(Arc::new(|| panic!("a panic of the test: no stream")))
         .await
@@ -99,7 +102,6 @@ impl Passwords for NoSecrets {
 
 // ssh/src/shared.rs, the task of one open: it waits for it, whoever asked for it.
 #[tokio::test]
-#[ignore = "open: a fault of the part ssh, reported: no open is tried again after this panic"]
 async fn an_open_that_panics_leaves_the_connections_usable() {
     let folder = Folder::new("s");
     let passwords = Arc::new(NoSecrets::default());
@@ -162,7 +164,6 @@ async fn a_question_that_panics_ends_its_connection_only() {
 
 // The same task: what it counted for its own login.
 #[tokio::test]
-#[ignore = "open: a fault of the part ssh, reported: the question stays open, and an open waits while one is"]
 async fn a_question_that_panics_is_not_left_open() {
     let folder = Folder::new("q");
     let env = folder.env();
@@ -172,4 +173,60 @@ async fn a_question_that_panics_is_not_left_open() {
     assert_eq!(answer, "");
     assert!(!login.question_open(), "the question stays open");
     in_time("close", server.close()).await;
+}
+
+// kube/src/pod_stream.rs, the task that connects and copies. A stream that failed must not look like one that ended.
+#[tokio::test]
+#[ignore = "open: a fault of the part kube, reported: the stream ends as one that went well"]
+async fn a_pod_stream_that_panics_says_that_it_failed() {
+    let stream = PodStream::over(LIMIT, async { panic!("a panic of the test: no connection") });
+    let why = in_time("the stream", stream.handle().exited()).await;
+    assert!(why.is_some(), "the end of the stream gives no reason");
+}
+
+/// A server of the older era in sh: it answers the handshake and every call.
+const SERVER: &str = r#"
+while IFS= read -r line; do
+    id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+    [ -n "$id" ] || continue
+    case "$line" in
+        *'"method":"initialize"'*) out='"result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"s","version":"1"}}' ;;
+        *'"method":"tools/call"'*) out='"result":{"content":[]}' ;;
+        *) out='"error":{"code":-32601,"message":"no"}' ;;
+    esac
+    printf '{"jsonrpc":"2.0","id":%s,%s}\n' "$id" "$out"
+done
+"#;
+
+// mcpkind/src/client/stdio.rs, the task that reads the lines of a local server: it reports each answer.
+#[tokio::test]
+#[ignore = "open: a fault of the part mcpkind, reported: no later line of the server is read, and the next call ends the connection"]
+async fn a_server_whose_report_panics_is_still_heard() {
+    let folder = Folder::new("m");
+    let cwd = folder.0.to_str().expect("UTF-8");
+    let argv = ["/bin/sh", "-c", SERVER].map(str::to_owned).to_vec();
+    let report: OnActivity = Arc::new(|report| {
+        if report.step == "tools/call" && report.outcome == ReportKind::Answered {
+            panic!("a panic of the test: no report");
+        }
+    });
+    let options = StdioOptions {
+        on_activity: Some(report),
+        ..StdioOptions::new(argv, folder.env(), cwd.to_owned())
+    };
+    let client = in_time("the handshake", connect_stdio(options))
+        .await
+        .expect("a client");
+    let arguments = serde_json::Map::new();
+    let call = || {
+        let options = CallOptions {
+            timeout: Some(Duration::from_secs(3)),
+            ..CallOptions::default()
+        };
+        client.call_tool("x", &arguments, options)
+    };
+    let first = in_time("the first call", call()).await;
+    let second = in_time("the second call", call()).await;
+    assert_eq!(format!("{second:?}"), format!("{first:?}"));
+    in_time("close", client.close()).await;
 }

@@ -84,17 +84,25 @@ The four cases of 1fa4d19 and f84fb88. Their statements are in
 
 ## Tasks that a kind starts by itself (`tests/tasks.rs`)
 
-Only the part ssh starts tasks. A panic in one is caught by tokio: the program lives, and the standard hook of Rust
-writes `thread '...' panicked at FILE:LINE:COLUMN:` and the message to stderr. `ksproxy` sets no hook yet.
+The parts ssh, kube and mcpkind start tasks. A panic in one is caught by tokio: the program lives, and the standard
+hook of Rust writes `thread '...' panicked at FILE:LINE:COLUMN:` and the message to stderr. `ksproxy` sets no hook yet.
 
 | Task | After a panic | Test |
 | --- | --- | --- |
-| `listener.rs`, accepts | the port is closed, `close()` never ends (open) | `a_listener_whose_stream_panics_still_closes` |
-| `listener.rs`, joins one connection | by reading: its count stays, so `close()` does not end | none: no stream that panics can be made outside the part |
-| `shared.rs`, one open | the connection stays busy, no open is tried again (open); `close_all()` ends | `an_open_that_panics_leaves_the_connections_usable` |
-| `askpass.rs`, one question | its connection ends, the next login works | `a_question_that_panics_ends_its_connection_only` |
-| the same | the question counts as open for good (open) | `a_question_that_panics_is_not_left_open` |
-| `askpass.rs`, accepts | by reading: it calls nothing of another part | none |
-| `error_lines.rs`, reads the lines of an ssh | by reading: the lines of that ssh stop; nothing waits for it | none: reached only through an ssh |
-| `master.rs`, ends a given up open | by reading: its turn is dropped with it | none |
-| `stream.rs`, watches one ssh | by reading: it calls nothing of another part | none |
+| ssh `listener.rs`, accepts | the port closes, `close()` ends | `a_listener_whose_stream_panics_still_closes` |
+| ssh `shared.rs`, one open | the next open tries again | `an_open_that_panics_leaves_the_connections_usable` |
+| ssh `askpass.rs`, one question | it costs its call only | `a_question_that_panics_ends_its_connection_only`, `..._is_not_left_open` |
+| kube `pod_stream.rs`, connects and copies | the stream ends with no reason, as one that went well (open) | `a_pod_stream_that_panics_says_that_it_failed` |
+| mcpkind `client/stdio.rs`, reads the server | no later line is read; the next call ends the connection (open) | `a_server_whose_report_panics_is_still_heard` |
+
+Read in the source, with no test here (each open, if the reading is right):
+
+| Task | After a panic |
+| --- | --- |
+| kube `routes.rs`, `close_all` | the clusters after the one that panicked are not closed, and the call reads as done |
+| kube `routes.rs`, `close_cluster` | the old result of the open stays: `open` reports success with no proxy |
+| kube `cluster.rs` and `forward.rs`, close an ssh of a dropped handle | the ssh may stay running |
+| mcpkind `client/http.rs`, renews a session | no renewal starts again until a reconnect |
+| mcpkind `client/http.rs`, answers a request of the server | one of 8 places is lost for good |
+
+The other tasks: by reading, nothing waits on them and nothing is left that another call needs.
