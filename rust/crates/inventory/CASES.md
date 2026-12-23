@@ -42,7 +42,7 @@ Tests named alone are in `src/select/tests.rs`; `terminal::` is `tests/terminal.
 | review | the picker reads nothing after its answer: what is typed next is the next question's, at once or much later | `terminal::what_is_typed_after_the_picker_is_the_next_question_s` |
 | new | a choice is digits alone | `select::tests::a_choice_is_digits_alone` |
 | new | CR and LF in two pieces; a last line without an end | `select::tests::a_line_feed_of_its_own_piece_ends_the_line_of_the_carriage_return_only`, `a_last_line_without_an_end_is_read_once` |
-| new | a signal during the wait for input | `select::tests::a_signal_does_not_end_the_wait_for_input` |
+| new | a signal during the wait for input | `select::tests::a_signal_does_not_end_the_wait_for_input`, `the_end_of_the_picker_ends_the_wait_also_with_input_there` |
 | new | rows are cut to the width of the real terminal | `terminal::the_rows_are_cut_to_the_width_of_the_terminal` |
 
 ## portforward

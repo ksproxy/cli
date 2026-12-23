@@ -436,3 +436,14 @@ fn a_signal_does_not_end_the_wait_for_input() {
     wake.write_all(&[0]).unwrap();
     assert!(!thread.join().unwrap());
 }
+
+// The end of the picker wins over input that is there at the same time.
+#[test]
+fn the_end_of_the_picker_ends_the_wait_also_with_input_there() {
+    let (input, mut typed) = io::pipe().unwrap();
+    let (woken, mut wake) = io::pipe().unwrap();
+    typed.write_all(b"x").unwrap();
+    assert!(wait_for_input(input.as_raw_fd(), &woken));
+    wake.write_all(&[0]).unwrap();
+    assert!(!wait_for_input(input.as_raw_fd(), &woken));
+}
