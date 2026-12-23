@@ -1494,3 +1494,66 @@ async fn check_refuses_a_local_folder_that_holds_the_key_of_a_target() {
     assert_eq!(r.code, 1, "{}{}", r.out, r.err);
     assert!(format!("{}{}", r.out, r.err).contains(HOLDS), "{}{}", r.out, r.err);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_target_behind_a_first_server_opens_through_it_and_its_failure_is_said_so() {
+    let mut w = Bench::with(&[]);
+    w.world.env.insert(
+        "KSPROXY_FAKE_SAY".into(),
+        "a line of the ssh of a first server\\n".into(),
+    );
+    w.world.env.insert("KSPROXY_FAKE_STREAM".into(), "exit 1".into());
+    w.project(
+        "shop",
+        json!({
+            "secrets": {"FROM_COMMAND": {"command": ["printf", "Qcommand-S3CR3T-value"]}},
+            "targets": {"http": [{"name": "api", "baseUrl": "http://api.example.com/", "allow": ["GET /x"],
+                "auth": {"bearerEnv": "FROM_COMMAND"},
+                "tunnel": {"host": "deploy@bastion1.example.com"}}]},
+        }),
+    );
+    let through = w.doctor(&["--project", "shop"]).await;
+    assert!(!through.out.contains("Qcommand"), "{}", through.out);
+    assert!(
+        brief(&through.out).iter().any(|line| line.starts_with("http api ")),
+        "{}",
+        through.out
+    );
+    assert_eq!(w.masters(), ["deploy@bastion1.example.com"]);
+    w.world
+        .env
+        .insert("KSPROXY_FAKE_FAIL".into(), "deploy@bastion1.example.com".into());
+    let failed = w.doctor(&["--project", "shop"]).await;
+    assert_eq!(failed.code, 1);
+    assert!(
+        brief(&failed.out)
+            .iter()
+            .any(|line| line.starts_with("http api FAIL its first server failed: ")),
+        "{}",
+        failed.out
+    );
+    w.nothing_written("st/p/shop");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_earlier_run_left_is_said_and_cleaned() {
+    let w = Bench::with(&[]);
+    // Private files of a start that did not end.
+    w.put("st/session/private/key", "a made-up key");
+    // The folder of a doctor that is gone.
+    w.put(
+        "st/d-gone01/owner.json",
+        "{\"pid\": 1073741824, \"processStartedAt\": null}",
+    );
+    w.put("st/d-gone01/s/ssh-web1", "");
+    let r = w.doctor(&[]).await;
+    assert_eq!(r.code, 0, "{}", r.out);
+    assert!(
+        brief(&r.out)
+            .iter()
+            .any(|line| line.starts_with("-- session WARN private files of an earlier ksproxy start")),
+        "{}",
+        r.out
+    );
+    assert!(!w.exists("st/d-gone01"), "{}", r.out);
+}

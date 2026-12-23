@@ -542,6 +542,13 @@ async fn a_token_that_is_there_shows_its_dates_and_without_a_terminal_none_is_ma
         typed.out().contains("[listen] type new-token to replace the token\n")
     })
     .await;
+    // A last line without its end is read at the end of the input, as readline reads it.
+    writer.write_all(b"new-token").unwrap();
+    drop(writer);
+    until("the third token", || {
+        typed.out().matches("a new token was made").count() == 3
+    })
+    .await;
     assert_eq!(typed.stop().await, 0);
     drop(reader);
 
