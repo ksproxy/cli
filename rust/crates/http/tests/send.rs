@@ -583,3 +583,33 @@ async fn a_doctor_with_no_service_no_answer_or_a_stop() {
         assert_eq!((checkup.ok, checkup.detail.as_str()), (false, "stopped"));
     }
 }
+
+/// A target that a hand edited can give one name in `headers`, `secretHeaders` and `auth`, in any letter case: each name
+/// goes out once, with the value that Node would send, the auth over the secret one over the plain one.
+#[tokio::test]
+async fn a_header_name_given_twice_is_sent_once() {
+    let cases = [
+        (
+            r#","auth":{"bearerEnv":"T"},"headers":{"Authorization":"plain","X-A":"1","x-a":"2"},"secretHeaders":{"AUTHORIZATION":"S","X-a":"S"}"#,
+            "authorization",
+            "Bearer token-value",
+            "secret-value",
+        ),
+        (
+            r#","auth":{"headerName":"X-A","headerEnv":"T"},"headers":{"x-a":"plain"},"secretHeaders":{"X-A":"S"}"#,
+            "x-a",
+            "token-value",
+            "token-value",
+        ),
+    ];
+    for (more, name, value, x_a) in cases {
+        let mut server = serve(json_reply("200 OK", "{}")).await;
+        let held = http_target(server.port, more);
+        let secrets = env(&[("T", "token-value"), ("S", "secret-value")]);
+        let done = perform(&Http, &held, &secrets, r#"{"method":"GET","path":"/x"}"#, Call::default()).await;
+        assert_eq!(done.expect("a reply").exit_code, Some(0));
+        let request = server.requests.recv().await.expect("a request");
+        assert_eq!(header(&request, name), [value], "{request}");
+        assert_eq!(header(&request, "x-a"), [x_a], "{request}");
+    }
+}
