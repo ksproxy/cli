@@ -257,6 +257,32 @@ The requests and discovery: `tests/discover.rs`, against the stand-ins of `tests
 | the stand-in of the authorization server: an unknown client, an error, no iss, a refused registration and a change of the answer | a test of the JavaScript fixture |
 | the OAuth mode of the MCP stand-in: a token that accept takes goes through; others get 401 or 403 | a test of the JavaScript fixture |
 
+## test/oauth-client.test.js
+
+`tests/oauth_client.rs`; the broken files there are read as Node reads them.
+
+| Case | Covered by |
+| --- | --- |
+| the first call registers once and remembers the client id | `the_first_call_registers_once_and_remembers_the_client_id` |
+| the state folder gets mode 0700 whatever it was | `the_state_folder_gets_mode_0700_whatever_it_was` |
+| registrations at the same time do not overwrite each other | `registrations_at_the_same_time_do_not_overwrite_each_other` |
+| two logins for the same pair at once leave the pair once | `two_logins_for_the_same_pair_at_once_leave_the_pair_once` |
+| an entry that is not well formed is not written, and the other entries stay | `an_entry_that_is_not_well_formed_is_not_written` |
+| a second call with the same issuer and redirect address registers nothing | `a_second_call_registers_nothing_another_port_or_issuer_does` |
+| another port or another issuer registers again | `a_second_call_registers_nothing_another_port_or_issuer_does` |
+| a client secret is never kept, returned or sent | `a_client_secret_is_never_kept_returned_or_sent` |
+| no registration address, a refusal and an unusable answer give the fixed texts | `no_registration_address_or_a_refusal_gives_the_fixed_texts` |
+| an answer without a usable client_id is refused, and nothing is remembered | `an_answer_without_a_usable_client_id_is_refused_and_nothing_is_remembered` |
+| an answer that is not JSON is refused as unusable | `an_answer_without_a_usable_client_id_is_refused_and_nothing_is_remembered` |
+| a registration address that cannot be reached gives the error of the request | `a_registration_address_out_of_reach_gives_the_error_of_the_request` |
+| the stop signal reaches the request | `the_stop_reaches_the_request` |
+| a clients.json that cannot be used counts as empty and is written again whole | `a_file_that_cannot_be_used_counts_as_empty_and_is_written_again_whole` |
+| a clients.json that cannot be read counts as empty | `a_file_that_cannot_be_read_counts_as_empty` |
+| an entry of the file is found, and a write that fails still gives the client id | `an_entry_of_the_file_is_found_and_a_write_that_fails_still_gives_the_id` |
+| after 101 registrations the file holds the newest 100 | `after_101_registrations_the_file_holds_the_newest_100` |
+| the constants | `after_101_registrations_the_file_holds_the_newest_100` |
+| a client id that holds a hidden text is not used | `a_client_id_that_holds_a_hidden_text_is_not_used` |
+
 ## Recorded calls where Node's 100 ms ran out
 
 `the_matching_of_rules_answers_as_node` (function `as_node_gives_up`). Node gives up on the slow pattern and counts it as matching, so the call is blocked. The engine of Rust finishes within its 400 ms and finds that the pattern does not match, so `blocked_call` gives no refusal: the allow list then decides (rust/DIFFERENCES.md, `regex(...)` rules). On a machine too slow for that, Rust answers as Node, with "400 ms" in the text. S is `.*.*.*.*.*.*.*.*.*.*.*.*`, `a*N` is N letters `a`.
@@ -268,4 +294,3 @@ The requests and discovery: `tests/discover.rs`, against the stand-ins of `tests
 | `x {"k":"regex(Sxy?y?...y?)"}` (30 times `y?`) | `x {"k":a*995}` | blocked: took longer than 100 ms on the argument k | not blocked |
 | `x {"k":"regex(b)","m":"regex(Sx)"}` | `x {"k":a*1001,"m":a*995}` | blocked: the argument k is longer than 1000 characters | not blocked |
 | `x {"m":"regex(Sx)","k":"regex(b)"}` | `x {"k":a*1001,"m":a*995}` | blocked: took longer than 100 ms on the argument m | not blocked |
-
