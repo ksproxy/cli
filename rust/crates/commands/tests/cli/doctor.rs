@@ -1557,3 +1557,12 @@ async fn what_an_earlier_run_left_is_said_and_cleaned() {
     );
     assert!(!w.exists("st/d-gone01"), "{}", r.out);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_a_target_says_is_a_line_of_doctor_without_its_secrets() {
+    let w = Bench::with(&["chatty"]);
+    let r = w.doctor(&["--project", "shop", "--vault", "chatty"]).await;
+    assert_eq!(r.code, 0, "{}", r.out);
+    assert!(r.out.contains("opening with [hidden]\n"), "{}", r.out);
+    assert!(!r.out.contains(VAULT_VALUE), "{}", r.out);
+}
