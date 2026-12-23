@@ -1324,7 +1324,7 @@ impl Screen {
         let mut rows = None;
         let mut screen = Screen::assemble(parts, |observe| {
             let made = Rows::new(&io, &env, &signals, Some(observe));
-            let real = made.guard(input.terminal(&io, signals.interrupt()));
+            let real = made.guard(input.terminal_of_start(&io, signals.interrupt()));
             rows = Some(made.clone());
             (Box::new(made), real)
         });

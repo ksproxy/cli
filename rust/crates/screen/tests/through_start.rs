@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use ksp_base::traits::Kinds;
+use ksp_base::traits::{Kinds, Typed};
 use ksp_base::{Env, js, started};
 use ksp_screen::{Screen, ScreenOptions};
 use ksp_start::input::Input;
@@ -673,4 +673,128 @@ mod login {
             ended.unwrap_or_else(|error| panic!("{fault}: {error}"));
         }
     }
+
+    // A real signal: the terminal of start must leave it to the stop of start, which listens to it too.
+    fn terminate() {
+        // SAFETY: kill only takes numbers; the handlers of the signal are in place while a start runs.
+        assert_eq!(unsafe { libc::kill(libc::getpid(), libc::SIGTERM) }, 0);
+    }
+
+    // What holds after a SIGTERM at a question: the exit code of Node, nothing of the target, the terminal back, no store.
+    async fn stopped_as_node(mut running: Running, world: &World, at: &str) {
+        let ended = tokio::time::timeout(DEADLINE, &mut running.done).await;
+        let code = ended
+            .unwrap_or_else(|_| panic!("{at}: start runs on"))
+            .expect("no panic");
+        assert_eq!(code, Ok(0), "{at}");
+        let said = format!("{}{}", running.out.text(), running.err.text());
+        let (_, after) = said.split_once("new passphrase").expect("the question");
+        assert!(!after.contains("UP"), "{at}: {after:?}");
+        assert!(!running.terminal.raw(), "{at}: raw mode is on");
+        assert!(!world.dir.join("s/vault/key.json").exists(), "{at}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sigterm_at_the_passphrase_question_on_the_bottom_line_says_no_up() {
+        let _one = ONE.lock().await;
+        for _ in 0..5 {
+            let AtTheQuestion {
+                running,
+                world,
+                sent,
+                asked,
+                _servers,
+            } = at_the_question().await;
+            terminate();
+            stopped_as_node(running, &world, "on the bottom line").await;
+            tokio::time::timeout(DEADLINE, asked)
+                .await
+                .expect("an answer")
+                .expect("no panic");
+            let sent = sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            assert!(!sent.iter().any(|line| line.contains("UP")), "{sent:?}");
+        }
+    }
+
+    // The login of the start itself makes the store, before the screen opens.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sigterm_at_the_passphrase_question_before_the_screen_opens_says_no_up() {
+        let _one = ONE.lock().await;
+        for _ in 0..10 {
+            let auth = auth::AuthServer::new(json!({})).await;
+            let tools = json!([{"name": "get_issue", "description": "Get one issue",
+                "inputSchema": {"type": "object", "properties": {}}}]);
+            let server = mcp::McpHttp::new(json!({"tools": tools, "oauth": {"authServer": auth.issuer}})).await;
+            let given = auth.giver();
+            server.tokens.lock().unwrap_or_else(PoisonError::into_inner).accept =
+                Some(Box::new(move |token: &str| given().iter().any(|one| one == token)));
+            let world = World::new(&json!({
+                "targets": {
+                    "ssh": [{ "name": "web1", "host": "web1.example.com", "allow": ["uptime"] }],
+                    "mcp": [{ "name": "cloudflare", "url": server.url, "login": "oauth", "allow": ["get_issue"] }]
+                }
+            }));
+            let mut kinds = ksp_kinds::all();
+            kinds.0.retain(|kind| kind.names().key != "mcp");
+            kinds
+                .0
+                .push(Arc::new(McpKind::new(Arc::new(http::Loopback::default()))));
+            let opener: Hook = Arc::new(browse);
+            let running = run_with(&world, kinds, |host| host.hooks.open_browser = Some(opener));
+            running.shows("new passphrase for the ksproxy store").await;
+            let started = Instant::now();
+            while !running.terminal.raw() {
+                assert!(started.elapsed() < DEADLINE, "no raw mode");
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            assert!(!running.err.text().contains(" following"), "the screen is not open yet");
+            terminate();
+            stopped_as_node(running, &world, "before the screen").await;
+        }
+    }
+}
+
+// The terminal of the screen before it opens is the terminal of start: a question of it is ended by the stop of start,
+// never by the signal itself, or what asked could go on before start has heard it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sigterm_alone_ends_no_question_of_the_screens_terminal() {
+    let _one = ONE.lock().await;
+    let terminal = Terminal::new();
+    let kept = Arc::new(Kept::default());
+    let io = Io {
+        stdout: kept.clone(),
+        stderr: kept.clone(),
+    };
+    let signals = ProcessSignals::listen().expect("listen");
+    let mut heard = signals.subscribe();
+    let screen = Screen::new(ScreenOptions {
+        io,
+        env: Env::default(),
+        input: Input::from_fd(terminal.side.as_raw_fd()),
+        signals,
+        label: "default".to_owned(),
+        several: false,
+        serves: "--all".to_owned(),
+        kinds: Arc::new(ksp_kinds::all()),
+    });
+    let asks = screen.terminal();
+    let asked = asks.clone();
+    let mut question = tokio::spawn(async move { asked.exclusive(true).await.ask("secret: ", None).await });
+    let started = Instant::now();
+    while !kept.text().contains("secret: ") {
+        assert!(started.elapsed() < DEADLINE, "no question");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // SAFETY: kill only takes numbers; the signals of the process are listened to.
+    assert_eq!(unsafe { libc::kill(libc::getpid(), libc::SIGTERM) }, 0);
+    while heard.recv().await.expect("a signal") != Signal::Terminate {}
+    let ended = tokio::time::timeout(Duration::from_millis(300), &mut question).await;
+    assert!(ended.is_err(), "the signal ended the question");
+    asks.stop();
+    let answer = tokio::time::timeout(DEADLINE, question)
+        .await
+        .expect("an end")
+        .expect("no panic");
+    assert!(answer == Typed::Cancelled);
+    assert!(!terminal.raw());
 }

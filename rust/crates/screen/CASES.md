@@ -241,6 +241,9 @@ No case of Node of their own: they drive `Screen::new` with `ksp_start::start` a
 | a browser login of a reconnect makes the store (a spawned task asks): Esc ends the question alone, UP, not remembered (test/reconnect-login.test.js, the same at Ctrl-C without a screen) | login::esc_at_the_passphrase_of_a_store_that_a_reconnect_makes_cancels_only_the_question |
 | the same question, Ctrl-C: start stops, and nothing of the target is said, before CLOSING either | login::ctrl_c_at_the_passphrase_of_a_store_that_a_reconnect_makes_stops_start |
 | the screen ends by its own fault (hang-up, a write that fails, a panic in a write) while that question is open: start ends | login::a_screen_that_ends_by_its_own_fault_at_that_question_ends_start |
+| SIGTERM at the passphrase question before the screen opens: exit 0, no UP, the terminal back, no store, as Node | login::a_sigterm_at_the_passphrase_question_before_the_screen_opens_says_no_up |
+| SIGTERM at the passphrase question on the bottom line: the same | login::a_sigterm_at_the_passphrase_question_on_the_bottom_line_says_no_up |
+| a SIGTERM alone ends no question of the screen's terminal before it opens: the stop of start does | a_sigterm_alone_ends_no_question_of_the_screens_terminal |
 
 ## Beside Node 0.28.0 (`tests/beside_node.rs`)
 
