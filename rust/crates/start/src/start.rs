@@ -29,7 +29,7 @@ use crate::screen_host::{Reconnect, Registered, ScreenHost};
 use crate::signals::{ProcessSignals, Signal};
 use crate::targets::{Named, Picker, Selection};
 
-pub(crate) use page::{LAST_WORD, open_web_page};
+pub(crate) use page::{left_of, open_web_page};
 pub use state::Limits;
 
 use output::{Output, OutputSetup, lock};
