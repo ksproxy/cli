@@ -62,6 +62,12 @@ const files = {
   blankInKey: block('PRIVATE KEY', ['AAAA', '', 'AAAA']) + A,
   paddedShort: block('CERTIFICATE', [a.join('').slice(0, -1)]) + B,
 };
+for (const code of [0, 1, 8, 9, 11, 12, 13, 27, 31, 32, 127, 160]) {
+  const sign = String.fromCharCode(code);
+  for (const [place, at] of [['start', 0], ['middle', 10], ['end', a[0].length]]) {
+    files[`sign${code}-${place}`] = block('CERTIFICATE', [a[0].slice(0, at) + sign + a[0].slice(at), ...a.slice(1)]) + B;
+  }
+}
 const out = [];
 const file = `${fs.mkdtempSync('/tmp/ksp-extra-')}/f.pem`;
 for (const [name, text] of Object.entries(files)) {

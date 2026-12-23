@@ -201,6 +201,7 @@ The reader refuses these whatever the rules say:
 </details>
 
 - **A function name is compared with and without its schema,** so `pg_catalog.pg_read_file(...)` is refused too.
+- **A name of the list after a dot counts as a call,** also when it is a column, a table or a view: `t.pg_sleep`, `app.dblink_hosts` and `reports.crosstab_sales` need a rule that names them. `schedule` and the view `pg_file_settings` do not.
 - **A rule can name one,** but each statement still runs in a transaction of its own, so a `BEGIN` ends with the call.
 
 <details>
@@ -373,7 +374,7 @@ Here `ksproxy check pg shop-db-rw "select * from orders"` is refused with `block
 The forms below are examples of what only postgres has; each is pinned by a test:
 
 - **An optional or extra word, and a list of names.** `delete from orders ...` does not block `delete from only orders`. `truncate orders ...` does not block `truncate table orders`, and `truncate table orders ...` does not block `truncate orders`. `drop table orders ...` does not block `drop table if exists orders`, nor `drop table customers, orders`.
-- **A statement inside another.** `delete ...` does not block `with x as (delete from orders returning id) select * from x`, nor `explain analyze delete from orders`, which runs the delete, nor `merge into orders using x on true when matched then delete`, nor `copy (delete from orders returning id) to stdout`, nor `create table x as with d as (delete from orders returning *) select * from d`. A function that changes data, such as `select archive_orders()`, is not seen either. To block a word wherever it stands among the words, write `regex(.*delete.*)`; that also blocks a word that holds it, such as `deleted_at`, and a string such as `'delete'`. For the word alone, write `regex((.* )?delete( .*)?)`.
+- **A statement inside another.** `delete ...` does not block `with x as (delete from orders returning id) select * from x`, nor `explain analyze delete from orders`, which runs the delete, nor `merge into orders using x on true when matched then delete`, nor `copy (delete from orders returning id) to stdout`, nor `create table x as with d as (delete from orders returning *) select * from d`. A function that changes data, such as `select archive_orders()`, is not seen either; to block one, write its name alone, without the bracket: `regex(.*archive_orders.*)`. To block a word wherever it stands among the words, write `regex(.*delete.*)`; that also blocks a word that holds it, such as `deleted_at`, and a string such as `'delete'`. For the word alone, write `regex((.* )?delete( .*)?)`.
 - **A quoted name against a bare one.** `"orders"` is one word with its quotes, so `drop table orders` does not block `drop table "orders"`. Write both forms, or a `regex(...)` rule such as `regex(drop table "?orders"?)`.
 - **A name with its schema.** `public.orders` is three words, `public`, `.` and `orders`, so `delete from orders ...` does not block `delete from public.orders`. `regex(delete from (\S+ \. )?orders( .*)?)` blocks both (in the file, each backslash is written twice).
 - **The letter case of a name.** A bare name is in lower case in the rule and in the statement, so `delete from orders ...` blocks `DELETE FROM Orders`. A quoted name keeps its case: `"Orders"` is another word than `orders` and `"orders"`.

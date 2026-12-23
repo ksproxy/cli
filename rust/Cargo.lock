@@ -779,6 +779,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ksp-kinds"
+version = "0.26.0"
+dependencies = [
+ "flate2",
+ "ksp-base",
+ "ksp-data",
+ "ksp-http",
+ "ksp-kube",
+ "ksp-local",
+ "ksp-mcpkind",
+ "ksp-sql",
+ "ksp-ssh",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "ksp-kube"
 version = "0.26.0"
 dependencies = [
@@ -860,6 +877,20 @@ dependencies = [
  "serde_json",
  "sha2",
  "subtle",
+ "tokio",
+]
+
+[[package]]
+name = "ksp-session-tests"
+version = "0.26.0"
+dependencies = [
+ "ksp-agent",
+ "ksp-base",
+ "ksp-inventory",
+ "ksp-secrets",
+ "ksp-wire",
+ "libc",
+ "serde_json",
  "tokio",
 ]
 
@@ -946,9 +977,6 @@ version = "0.26.0"
 dependencies = [
  "flate2",
  "getrandom 0.4.4",
- "http-body-util",
- "hyper",
- "hyper-util",
  "jiff",
  "ksp-base",
  "libc",

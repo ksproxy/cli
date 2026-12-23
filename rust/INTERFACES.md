@@ -68,7 +68,7 @@ Crates cannot import each other in a circle. In `src/`, `start` and `commands` d
 | start ↔ commands | `start.js`, `start-many.js` use `rule-tester.js` (`answerTest`, `makeTestRouter`) | the whole file into `ksp-start` |
 | start ↔ commands, web → commands | `start.js` (`recordRules`, `ruleLookup`), `web/state.js` (`ruleLookup`, `ruleTextAt`) and `rule-tester.js` (`rulesAt`) use `rules-history.js` | the whole file into `ksp-web` |
 
-One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `portforward-cli.js`, `validate.js`: `start`, `startMany`, `loadProject`, `openTarget`, `makeStartTable` and the like), `commands` → `screen` (`makeScreen`), `screen` → `start` (`makeRows`), `screen` → `web` (`fieldsOf`, `rulesOf`), `start` → `web` (`openPage`). `entry.js` and `kinds/index.js` are the program crate `ksproxy`; the list of kinds is handed to every part as an argument.
+One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `portforward-cli.js`, `validate.js`: `start`, `startMany`, `loadProject`, `openTarget`, `makeStartTable` and the like), `commands` → `screen` (`makeScreen`), `screen` → `start` (`makeRows`), `screen` → `web` (`fieldsOf`, `rulesOf`), `start` → `web` (`openPage`). `entry.js` is the program crate `ksproxy`; `kinds/index.js` is the crate `ksp-kinds` (`ksp_kinds::all() -> Kinds`), which `ksproxy`, `start` and `commands` take; the other parts get the list as an argument.
 
 ## A kind of target
 
@@ -228,6 +228,10 @@ pub struct LoginCtx {
     pub open_browser: Option<Hook>,
     /// At a reconnect: gives the address to `ksproxy reconnect`; false when it could not be sent.
     pub show_address: Option<ShowAddress>,
+    /// The store of the run, where the login keeps its tokens. At a reconnect `start` gives one of its own around it, as
+    /// `storeOfReconnect` of src/start.js: it is told before each use that may unlock the store (so that the command is
+    /// told to wait for the passphrase), and the text of a store with no terminal to ask at says what to do.
+    pub store: Arc<dyn Store>,
 }
 
 /// The context of `open`, in `start`, `reconnect` and `doctor`.
@@ -559,7 +563,7 @@ pub trait Kind: Send + Sync {
     fn tunnel_checks_certificate(&self, target: &Object) -> bool { ... }
 }
 
-/// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it.
+/// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it; `ksp_kinds::all()` makes it.
 pub struct Kinds(pub Vec<Arc<dyn Kind>>);
 
 /// The shared ssh connections (`openMaster`, `closeMaster`, `checkMaster` of src/kinds/ssh/master.js): written by the
@@ -1172,7 +1176,7 @@ pub trait StreamEnd: Send + Sync {
 
 ## The secret store
 
-`traits::Store` is what the sources of secrets and the browser login see of the store: `read`, `write`, `item_path` (`StoreRead::{Missing, Value { value, written }, Failed { error, damaged }}`). `ksp-secrets` implements it for `VaultAccess`; a reconnect may put its own `Store` around the `VaultAccess`. `list`, `remove` and `names_if_open` stay on `VaultAccess`, for commands and start.
+`traits::Store` is what the sources of secrets and the browser login see of the store: `read`, `write`, `item_path` (`StoreRead::{Missing, Value { value, written }, Failed { error, damaged }}`). `ksp-secrets` implements it for `VaultAccess`; a reconnect may put its own `Store` around the `VaultAccess`. `list`, `remove` and `names_if_open` stay on `VaultAccess`, for commands and start. A browser login gets it as `ctx.login.store`; `stand_ins::StandInStore` keeps one in memory for tests.
 
 ```rust
 pub trait Store: Send + Sync {
@@ -1210,7 +1214,6 @@ pub trait Fetch: Send + Sync { fn fetch<'a>(&'a self, request: FetchRequest<'a>)
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
 - **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
 - The tunnel engine and the port forwards of a cluster are not behind a trait of their own: `ssh` has the engine, `start` builds `ctx.tunnel` with it.
-- The `vault` of a browser login (`LoginCtx`): the part `mcp` asks the main session for it.
 
 ## ksp-base
 
