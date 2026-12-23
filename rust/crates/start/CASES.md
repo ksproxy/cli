@@ -254,7 +254,7 @@ The tables of the JavaScript files of `start` are being written; the cases below
 
 | Case | Covered by |
 | --- | --- |
-| the screen of start shows no host, user, database or port of any kind; the audit log keeps them | `no_connection::no_line_of_the_screen_holds_a_host_a_user_or_a_port` (ssh, a jump, http, postgres twice with one that warns, mysql, kafka); mongodb, redis, rabbitmq, clickhouse, elasticsearch, sqlite, mcp, command, local and kube are not in this sweep: each needs a stand-in server of its own, and their texts are tried in their crates |
+| the screen of start shows no host, user, database or port of any kind; the audit log keeps them | `no_connection`: one test for each case of Node, all 14 kinds, through `start` with the stand-ins of the JavaScript tests (`ssh`, `kubernetes_*`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis*`, `postgres*`, `mysql*`, `a_target_and_the_ports_of_the_owner_through_port_forwards`, `sqlite`, `mongodb`, `kafka`, `mcp_server*`); `every_kind_has_a_case`. Not reached, as in Node: what the ssh that opens a shared connection writes on its own standard error |
 
 ## start: test/stale-order.test.js
 
