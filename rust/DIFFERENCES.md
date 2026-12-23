@@ -62,6 +62,8 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
 
 The check of what a word reaches reads a `file:` URL without the package `url`: as it is written, and as a URL parser makes its path: tabs and newlines dropped, `\` taken as `/`, "." and ".." taken out. A host in the URL that Node refuses is skipped here, so its path is checked where Node checks only what is written. After a drive letter of Windows (`file:c:...`) the parser does more than Rust: it matters only for a state folder under `/c:`.
 
+A Mac takes the other case of a name for the same file. There the check of what a word reaches takes no notice of the case of the state folder and of the system folders. Example: with the state folder `/Users/user/.local/state/ksproxy`, the word `/users/USER/.local/state/KSPROXY/x` is refused.
+
 ## The log after a write that stopped half way
 
 A full disk or a kill in the middle of a write leaves a line without its end. Node writes the next line behind it, and both are lost to a reader. Rust starts the next line on a line of its own, so only the half one is lost.
