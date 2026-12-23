@@ -388,7 +388,7 @@ pub(super) async fn fetch_through(request: FetchRequest<'_>, proxies: &Proxies) 
     if codings.len() > MAX_CODINGS {
         return Err(REFUSED);
     }
-    let reader = (!codings.is_empty()).then(|| BodyReader::new(&codings, crate::http::decode::PIECE_MOST));
+    let reader = (!codings.is_empty()).then(|| BodyReader::streaming(&codings));
     let body = Body {
         incoming: Some(response.into_body()),
         connection,

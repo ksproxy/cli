@@ -463,3 +463,31 @@ fn a_reply_that_stops_before_a_stream_gave_anything_is_no_error() {
 }
 
 const BR_OF_64_MB: &str = "y///P/glwuKxQCD3/o///3/wSwDEYRGA7v0f////4JcAiMMCAN37P/7//8EvARCHBQC693/8//+DXwIgDgsAdO//+P//B78EQBwWAOje//H//w9+CYA4LADQvf/L//8//BIAcVgAoHv/Bw==";
+
+// Review 41d: a frame holds its text back up to its window; past the limit it is not waited for.
+#[test]
+fn a_zstd_reply_that_stays_open_ends_once_it_is_past_the_limit() {
+    // A window of 128 MB, blocks of one repeated byte, and no last block.
+    let mut data = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x88];
+    for _ in 0..1000 {
+        data.extend_from_slice(&((1u32 << 1) | ((128 * 1024) << 3)).to_le_bytes()[..3]);
+        data.push(b'a');
+    }
+    let mut reader = BodyReader::new(&["zstd"], 1000);
+    assert!(!reader.push(&data[..6 + 4 * 3], &never), "past the limit");
+    let got = reader.finish();
+    assert_eq!((got.text.len(), got.truncated, got.failed), (1000, true, false));
+    // Compressed blocks, as an encoder makes them: 262144 bytes are held, of which 200000 pass the limit.
+    let cases = crate::js::parse(include_str!("../../../tests/data/http-decode-cases.json")).unwrap();
+    let case = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case[0] == "zstd, cut")
+        .unwrap();
+    let data = crate::js::base64_decode(case[2].as_str().unwrap());
+    for (limit, over) in [(200_000, true), (262_143, true), (262_144, false)] {
+        let mut reader = BodyReader::new(&["zstd"], limit);
+        assert_eq!(!reader.push(&data, &never), over, "{limit}");
+    }
+}

@@ -3,6 +3,7 @@
 
 use super::{MEMBER_COST, Meter, STEP, Stage, not_valid};
 use brotli_decompressor::{BrotliDecompressStream, BrotliResult, BrotliState, StandardAlloc};
+use ruzstd::decoding::errors::FrameDecoderError;
 use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 use std::io::{self, Read};
 
@@ -85,6 +86,10 @@ pub(super) struct Zstd {
     /// The size that the header of the frame says, and what its blocks gave so far.
     size: Option<u64>,
     made: u64,
+    /// The output limit, when what this decoder gives is the text of the reply.
+    limit: Option<u64>,
+    /// How much all blocks so far gave at least: exact for blocks of bytes as they are, or of one byte.
+    sure: u64,
     next: Box<dyn Stage>,
 }
 
@@ -136,7 +141,7 @@ fn block(data: &[u8]) -> io::Result<Option<(bool, usize)>> {
 }
 
 impl Zstd {
-    pub(super) fn new(next: Box<dyn Stage>) -> Self {
+    pub(super) fn new(next: Box<dyn Stage>, limit: Option<usize>) -> Self {
         let mut frame = Box::new(FrameDecoder::new());
         frame.set_max_window_size(MAX_WINDOW);
         Zstd {
@@ -146,6 +151,8 @@ impl Zstd {
             first: true,
             size: None,
             made: 0,
+            limit: limit.map(|limit| limit as u64),
+            sure: 0,
             next,
         }
     }
@@ -165,9 +172,40 @@ impl Zstd {
     }
 
     fn decode(&mut self, block: &[u8], meter: &mut Meter<'_>) -> io::Result<()> {
-        self.frame
-            .decode_blocks(block, BlockDecodingStrategy::UptoBlocks(1))
-            .map_err(|_| not_valid())?;
+        self.one_block(block, BlockDecodingStrategy::UptoBlocks(1))?;
+        self.drain(meter)
+    }
+
+    fn one_block(&mut self, block: &[u8], until: BlockDecodingStrategy) -> io::Result<()> {
+        match self.frame.decode_blocks(block, until) {
+            // Asked for more bytes than the block gave, it goes on to a next one, which is not there: nothing is lost.
+            Ok(_) | Err(FrameDecoderError::FailedToReadBlockHeader(_)) => Ok(()),
+            Err(_) => Err(not_valid()),
+        }
+    }
+
+    /// Decodes a block and counts what it surely gave. A compressed block says nothing of its size, but the decoder
+    /// says whether it gave a number of bytes: asked for what is missing to pass the limit, or for a whole block.
+    fn counted(&mut self, block: &[u8], meter: &mut Meter<'_>) -> io::Result<()> {
+        let Some(&[a, b, c]) = block.get(..3) else {
+            return Err(not_valid());
+        };
+        let header = u32::from_le_bytes([a, b, c, 0]);
+        let Some(limit) = self.limit.filter(|_| (header >> 1) & 3 == 2) else {
+            self.sure += u64::from(header >> 3);
+            return self.decode(block, meter);
+        };
+        let wanted = (limit.saturating_sub(self.sure) + 1).min(MAX_BLOCK as u64);
+        let before = self.frame.blocks_decoded();
+        // Ends when the block gave that much; else it asks for the next block.
+        let given = self
+            .frame
+            .decode_blocks(block, BlockDecodingStrategy::UptoBytes(wanted as usize));
+        match given {
+            Ok(_) => self.sure += wanted,
+            Err(FrameDecoderError::FailedToReadBlockHeader(_)) if self.frame.blocks_decoded() > before => {}
+            Err(_) => return Err(not_valid()),
+        }
         self.drain(meter)
     }
 
@@ -219,8 +257,17 @@ impl Zstd {
                 }
                 let taken: Vec<u8> = self.held.drain(..length).collect();
                 meter.spend(0)?;
-                self.decode(&taken, meter)?;
-                if last {
+                self.counted(&taken, meter)?;
+                // Past the limit the end of the frame is not waited for: an empty last block makes it give what it
+                // holds, which ends the reading.
+                if !last && self.limit.is_some_and(|limit| self.sure > limit) {
+                    self.state = State::Done;
+                    let mut end = vec![1, 0, 0];
+                    if summed {
+                        end.extend_from_slice(&[0; 4]);
+                    }
+                    self.decode(&end, meter)?;
+                } else if last {
                     let given = self.frame.get_checksum_from_data();
                     let other_size = self.size.is_some_and(|size| size != self.made);
                     if other_size || (summed && given != self.frame.get_calculated_checksum()) {
