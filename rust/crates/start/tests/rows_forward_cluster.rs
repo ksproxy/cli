@@ -415,14 +415,15 @@ async fn session_json_follows_the_state_of_a_port_of_the_owner() {
         said(&t.err.text(), "fwd", "cache-ui", "DOWN", down)
     })
     .await;
-    assert_eq!(made.forwards(), state("down"));
+    // The record is written just after the line is said.
+    run.until("session.json", |_| made.forwards() == state("down")).await;
     let (code, _, err) = reconnect(&made.env, "k8s-dev").await;
     assert_eq!(code, 0, "{err}");
     run.until("the port to come back", |t| {
         said(&t.err.text(), "fwd", "cache-ui", "UP", "its route answers again")
     })
     .await;
-    assert_eq!(made.forwards(), state("up"));
+    run.until("session.json", |_| made.forwards() == state("up")).await;
     assert_eq!(run.stop().await.0, Ok(0));
     assert!(leftovers(&made.env).is_empty());
 }
