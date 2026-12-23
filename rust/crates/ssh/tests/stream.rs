@@ -619,14 +619,25 @@ async fn at_most_sixteen_connections_are_open() {
     drop(clients.remove(0));
     until("one less", || service.open() == 15).await;
     // The place is free only once the ssh of the one that left is gone.
-    for _ in 0..200 {
-        clients.push(client(&listener).soon().await);
-        sleep(Duration::from_millis(50)).await;
-        if service.open() == 16 {
-            break;
+    let begun = std::time::Instant::now();
+    let mut tries = Vec::new();
+    while service.open() != 16 && begun.elapsed() < Duration::from_secs(20) {
+        let one = std::time::Instant::now();
+        let mut new = client(&listener).soon().await;
+        let mut refused = false;
+        while service.open() != 16 && !refused && one.elapsed() < Duration::from_secs(10) {
+            let read = timeout(Duration::from_millis(1), new.read(&mut [0; 64])).await;
+            refused = read.is_ok_and(|read| !matches!(read, Ok(1..)));
         }
-        clients.pop();
+        tries.push((refused, one.elapsed().as_millis()));
+        clients.push(new);
+        if refused {
+            clients.pop();
+            sleep(Duration::from_millis(1)).await;
+        }
     }
+    let no = tries.iter().filter(|(refused, _)| *refused).count();
+    println!("PLACE refused {no} over {} ms, then open after {:?} ms", begun.elapsed().as_millis(), tries.last().map(|t| t.1));
     assert_eq!(service.open(), 16);
     drop(clients);
     until("no connection", || service.open() == 0).await;
