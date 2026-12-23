@@ -310,25 +310,27 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 ### test/reconnect-secrets.test.js
 
+The cases under `passphrase::` are Linux only: they are about a store that a passphrase locks, and a Mac keeps its secrets in the keychain, which has none. The others run on both.
+
 | Case | Test |
 | --- | --- |
-| storeOfReconnect: each use tells first, the text of a store without a terminal becomes C10, the rest is the store | no counterpart: the wrapper is private to start; that a use tells first and that a locked store without a terminal has its own text: reconnect_secrets `the_passphrase_is_asked_in_the_terminal_of_start_and_the_store_stays_unlocked`, `without_a_terminal_a_locked_store_is_said_with_no_wait` |
+| storeOfReconnect: each use tells first, the text of a store without a terminal becomes C10, the rest is the store | no counterpart: the wrapper is private to start; that a use tells first and that a locked store without a terminal has its own text: reconnect_secrets `passphrase::the_passphrase_is_asked_in_the_terminal_of_start_and_the_store_stays_unlocked`, `passphrase::without_a_terminal_a_locked_store_is_said_with_no_wait` |
 | storeOfReconnect: the store has the five methods it wraps and the four it passes through, and no other | no counterpart: the trait `Store` makes the wrapper have every method |
 | the variable: a reconnect opens with the value it had when start began, also after the environment changed | reconnect_secrets `a_variable_has_at_a_reconnect_the_value_it_had_when_start_began` |
 | the command: run again at a reconnect, without the terminal and outside its lock; its new value opens the target | reconnect_secrets `a_command_runs_again_at_a_reconnect_without_the_terminal_and_its_new_value_opens_the_target` |
 | the command: a command that exits 3 at a reconnect gives its text, and it ran again | reconnect_secrets `a_command_that_exits_3_at_a_reconnect_gives_its_text` |
 | the store: a value remembered after start began opens the target at a reconnect; a keychain store asks nothing and sends no wait | reconnect_secrets `a_value_remembered_after_the_begin_opens_at_a_reconnect_and_a_keychain_asks_nothing` |
 | no question: a name that nothing gives is not set at a reconnect, and nothing is asked | reconnect_secrets `a_name_that_nothing_gives_is_not_set_at_a_reconnect_and_nothing_is_asked` |
-| the passphrase: the wait comes before the prompt, the question is asked in the terminal of start, then UP | reconnect_secrets `the_passphrase_is_asked_in_the_terminal_of_start_and_the_store_stays_unlocked` |
-| the passphrase: without a terminal the reconnect is C10, with no wait message | reconnect_secrets `without_a_terminal_a_locked_store_is_said_with_no_wait` |
-| the passphrase: three wrong answers at one reconnect lock the store, and the next reconnect asks again | reconnect_secrets `three_wrong_answers_lock_the_store_and_the_next_reconnect_asks_again` |
-| Ctrl-C at the passphrase of a reconnect cancels only the question: start runs on, raw mode is off | reconnect_secrets `a_ctrl_c_at_the_passphrase_cancels_only_the_question` |
-| a stop ends a passphrase question of a reconnect at once, and start closes as usual | reconnect_secrets `a_stop_ends_a_passphrase_question_of_a_reconnect_at_once` |
-| the passphrase: a target that needs two names from the store gets one wait and one question | reconnect_secrets `a_target_that_needs_two_names_from_the_store_gets_one_wait_and_one_question` |
+| the passphrase: the wait comes before the prompt, the question is asked in the terminal of start, then UP | reconnect_secrets `passphrase::the_passphrase_is_asked_in_the_terminal_of_start_and_the_store_stays_unlocked` |
+| the passphrase: without a terminal the reconnect is C10, with no wait message | reconnect_secrets `passphrase::without_a_terminal_a_locked_store_is_said_with_no_wait` |
+| the passphrase: three wrong answers at one reconnect lock the store, and the next reconnect asks again | reconnect_secrets `passphrase::three_wrong_answers_lock_the_store_and_the_next_reconnect_asks_again` |
+| Ctrl-C at the passphrase of a reconnect cancels only the question: start runs on, raw mode is off | reconnect_secrets `passphrase::a_ctrl_c_at_the_passphrase_cancels_only_the_question` |
+| a stop ends a passphrase question of a reconnect at once, and start closes as usual | reconnect_secrets `passphrase::a_stop_ends_a_passphrase_question_of_a_reconnect_at_once` |
+| the passphrase: a target that needs two names from the store gets one wait and one question | reconnect_secrets `passphrase::a_target_that_needs_two_names_from_the_store_gets_one_wait_and_one_question` |
 | a reconnect of one target runs no command of another target and asks nothing for it | reconnect_secrets `a_reconnect_runs_no_command_of_another_target_and_asks_nothing_for_it` |
-| no secret on the control socket, in an output or in a log: a variable, a command, the store and the passphrase | reconnect_secrets `no_secret_is_on_the_control_socket_in_an_output_or_in_a_file` |
-| startMany: a reconnect asked while another project is in its begin waits untouched, then runs once all are ready | reconnect_secrets `a_reconnect_waits_for_the_begin_of_another_project_and_runs_once_all_are_ready` |
-| a browser login remembered in a locked store: Ctrl-C at the passphrase cancels only it, the right one opens, no terminal is C10 | reconnect_secrets `a_browser_login_in_a_locked_store_is_opened_by_the_passphrase_of_a_reconnect` |
+| no secret on the control socket, in an output or in a log: a variable, a command, the store and the passphrase | reconnect_secrets `passphrase::no_secret_is_on_the_control_socket_in_an_output_or_in_a_file` |
+| startMany: a reconnect asked while another project is in its begin waits untouched, then runs once all are ready | reconnect_secrets `passphrase::a_reconnect_waits_for_the_begin_of_another_project_and_runs_once_all_are_ready` |
+| a browser login remembered in a locked store: Ctrl-C at the passphrase cancels only it, the right one opens, no terminal is C10 | reconnect_secrets `passphrase::a_browser_login_in_a_locked_store_is_opened_by_the_passphrase_of_a_reconnect` |
 | a reconnect whose new value is short: the command prints UP on stdout alone, and exits 0 | reconnect_secrets `a_reconnect_whose_new_value_is_short_says_up_alone` |
 | a reconnect whose short value is refused sends no warning: the open failed, so start wrote none | reconnect_secrets `a_short_value_that_is_refused_gets_no_warning` |
 
