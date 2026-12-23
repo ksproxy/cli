@@ -111,7 +111,7 @@ Every rule, refusal, review and limit of `ksproxy mcp` applies to these calls un
 
 ## Seeing who is connected
 
-- **Terminal:** `[listen] 192.168.1.31 claude-code 2.1 connected` when an address first sends a valid request (`unknown` when the program does not say its name), and `[listen] refused 3 wrong tokens from 192.168.1.50` after wrong tokens.
+- **Terminal:** `[listen] 192.168.1.31 claude-code 2.1 connected` when an address first sends a valid request (a program that gives no name is shown by its `User-Agent`, or as `unknown`), and `[listen] refused 3 wrong tokens from 192.168.1.50` after wrong tokens.
 - **Status:** `ksproxy status` shows the listen addresses, the token and each client with its last call and number of calls.
 - **Log:** every call from the network carries `from ADDRESS`. `ksproxy log --from 192.168.1.31` shows only those.
 - **Web page:** `ksproxy start --listen ... --view` shows the listener and its clients on the Overview and Agents screens: each address, program, state, last call and number of calls. The page never shows the token. See [WEB-PAGE.md](WEB-PAGE.md).

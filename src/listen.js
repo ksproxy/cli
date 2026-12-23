@@ -39,6 +39,8 @@ export const LISTEN_LIMITS = Object.freeze({
 const REFUSED_PER_TICK = 10;
 const CLIENT_MAX = 64;
 const UNKNOWN_CLIENT = 'unknown';
+// The programs of one address whose names are remembered.
+const PROGRAMS_MAX = 20;
 // Where a request of the MCP version 2026-07-28, which has no initialize, names its client: this key of params._meta.
 const META_CLIENT = 'io.modelcontextprotocol/clientInfo';
 
@@ -183,6 +185,8 @@ export function clientBook({ limits, onEvent, changed }) {
       record = {
         from,
         client: UNKNOWN_CLIENT,
+        // User-Agent to the last name given with it: the programs of one address differ in it.
+        names: new Map(),
         firstSeen: at.toISOString(),
         lastCall: null,
         calls: 0,
@@ -259,11 +263,17 @@ export function clientBook({ limits, onEvent, changed }) {
       }
       for (const event of due) onEvent(event);
     },
-    // The client name of a message, or, when it gives none and the address has none yet, the program of its User-Agent.
+    // The client name of a message, whose program is its User-Agent. A message without a name gets the last one that
+    // came with this program, else the program itself.
     named(from, client, program, at) {
       const record = recordOf(from, at);
-      if (client !== UNKNOWN_CLIENT) record.client = client;
-      else if (record.client === UNKNOWN_CLIENT) record.client = program;
+      const { names } = record;
+      if (client !== UNKNOWN_CLIENT) {
+        names.delete(program);
+        if (names.size >= PROGRAMS_MAX) names.delete(names.keys().next().value);
+        names.set(program, client);
+      }
+      record.client = names.get(program) ?? program;
       changed();
     },
     // One message handed on: counted, with its project, and the first one of an address gives the connected event.

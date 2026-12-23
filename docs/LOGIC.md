@@ -8694,8 +8694,8 @@ So a single wrong token is shown at once, a burst shows its first wrong token at
 ```mermaid
 flowchart TD
     N1["named of an address, the name a message gives, the program and at"] --> N2{"the message gives a name?"}
-    N2 -->|"yes"| N3["recordOf, its client is that name, then changed"]
-    N2 -->|"no"| N4["recordOf, its client is the program when it was unknown, then changed"]
+    N2 -->|"yes"| N3["the name is remembered for this program, at most PROGRAMS_MAX, 20, of an address"] --> N4
+    N2 -->|"no"| N4["the client of the record: the name remembered for this program, else the program, then changed"]
     B1["namedBy of a message"] --> B2["clientName of params.clientInfo of an initialize,<br/>of any other message the clientInfo of its params._meta"] --> M1
     C1["called of an address, a project name and at"] --> C2["recordOf, calls plus one, lastCall at, the project added once"]
     C2 --> C3{"its first call in this run?"}
@@ -8713,7 +8713,7 @@ flowchart TD
     M6 -->|"no"| M7["that text"]
 ```
 
-A client record, in memory and in `listen.json`: `{ from, client, firstSeen, lastCall, calls, projects, open, wrong }`. An address gets a record at its first wrong token or its first message; open connections alone make none. The connected event comes once per address in a run, after its first message that passed the token and parsed, so an `initialize` gives it the client name, and so does the first request of the MCP version 2026-07-28, which names its client in `_meta` (`io.modelcontextprotocol/clientInfo`). A client that no message names, such as one that goes on after a restart of ksproxy, is shown by its `User-Agent`.
+A client record, in memory and in `listen.json`: `{ from, client, firstSeen, lastCall, calls, projects, open, wrong }`. An address gets a record at its first wrong token or its first message; open connections alone make none. The connected event comes once per address in a run, after its first message that passed the token and parsed, so an `initialize` gives it the client name, and so does the first request of the MCP version 2026-07-28, which names its client in `_meta` (`io.modelcontextprotocol/clientInfo`). Most later requests give no name: each gets the last name that came with the same `User-Agent`, so two programs behind one address keep their own names in the log, while the record shows the program of the last message. A client that gave no name since the start, such as one that goes on after a restart of ksproxy, is shown by its `User-Agent`, and one without that header as `unknown`.
 
 ### listen.json and close
 

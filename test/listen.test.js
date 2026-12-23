@@ -442,20 +442,52 @@ test('a client that asks server/discover before initialize is connected with the
   }
 });
 
-test('a client that no message names is shown by its User-Agent, until a message names it', async () => {
+test('a request with the client in its _meta names it, whatever its method', async () => {
+  const { env } = plainWorld();
+  const token = newToken(env);
+  const { port, listener } = await listen(env);
+  await rpcResult(port, token, { ...PING, params: DISCOVER.params });
+  assert.equal(listener.clients()[0].client, 'new-agent 2.1');
+});
+
+test('a client that no message names is shown by its User-Agent, cleaned, until a message names it', async () => {
   const { env } = plainWorld();
   const token = newToken(env);
   const { port, events, listener } = await listen(env);
+  // 0x9b starts a terminal sequence, and Node lets it through in a header.
+  await rpcResult(port, token, PING, { headers: { 'user-agent': `ag\u009b31ment ${'x'.repeat(100)}` } });
+  assert.deepEqual(events, [{
+    type: 'connected', from: '127.0.0.1', client: `ag31ment ${'x'.repeat(55)}`, project: 'default',
+  }]);
   const agent = { headers: { 'user-agent': 'claude-code/2.1 (cli)' } };
   await rpcResult(port, token, PING, agent);
-  assert.deepEqual(events, [{
-    type: 'connected', from: '127.0.0.1', client: 'claude-code/2.1 (cli)', project: 'default',
-  }]);
+  assert.equal(listener.clients()[0].client, 'claude-code/2.1 (cli)');
   await rpcResult(port, token, INIT, agent);
-  assert.equal(listener.clients()[0].client, 'test-agent 1.0');
   await rpcResult(port, token, { ...INIT, params: {} }, agent);
   await rpcResult(port, token, PING, agent);
   assert.equal(listener.clients()[0].client, 'test-agent 1.0', 'a name that a message gave stays');
+});
+
+test('clientBook: programs behind one address keep their own names, told apart by the User-Agent', () => {
+  const book = clientBook({ limits: LISTEN_LIMITS, onEvent: () => {}, changed: () => {} });
+  const from = '192.0.2.31';
+  const at = new Date(T0);
+  const call = (client, program) => {
+    book.named(from, client, program, at);
+    return book.called(from, 'shop', at);
+  };
+  assert.equal(call('agent-a 1', 'a/1'), 'agent-a 1');
+  assert.equal(call('agent-b 2', 'b/2'), 'agent-b 2');
+  assert.equal(call('unknown', 'a/1'), 'agent-a 1');
+  assert.equal(call('unknown', 'c/3'), 'c/3', 'a program that never gave a name');
+  assert.equal(call('unknown', 'unknown'), 'unknown', 'neither a name nor a User-Agent');
+  assert.equal(call('unknown', 'b/2'), 'agent-b 2');
+  assert.equal(call('agent-b 3', 'b/2'), 'agent-b 3', 'the newest name of a program counts');
+  // 20 programs are remembered for an address: the one that gave its name first is forgotten.
+  for (let i = 0; i < 19; i += 1) call(`more ${i}`, `more/${i}`);
+  assert.equal(call('unknown', 'a/1'), 'a/1');
+  assert.equal(call('unknown', 'b/2'), 'agent-b 3');
+  assert.equal(call('unknown', 'more/18'), 'more 18');
 });
 
 test('the client record, the connected event and listen.json: its contents, its mode, its updates and its removal', async () => {

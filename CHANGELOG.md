@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`--listen` shows the name of a client that speaks the MCP version 2026-07-28,** such as a new Claude Code: `[listen] 192.168.1.31 claude-code 2.1 connected`, no longer `unknown`. A client that gives no name is shown by its `User-Agent`.
+- **`--listen` shows the name of a client that speaks the MCP version 2026-07-28,** such as a new Claude Code: `[listen] 192.168.1.31 claude-code 2.1 connected`, no longer `unknown`. A client that gives no name is shown by its `User-Agent`, and two programs on one computer keep their own names in the log.
 
 ## [0.26.0] - 2026-12-23
 
