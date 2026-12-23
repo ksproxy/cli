@@ -344,3 +344,9 @@ Its one use of `kinds/local/` reads the source as text, for the page (part web).
 | --- | --- |
 | checkKind for the kind local | `contract::the_kind_keeps_the_contract` |
 | golden: the definition of `local_exec` and its line in the notes for the agent | `contract::the_tool_and_its_line_are_those_of_the_golden_files` |
+
+## test/rules-at-kinds.test.js (local)
+
+| Case | Covered by |
+| --- | --- |
+| local: the index in allow, not in the usable rules; programs; reader | `rules_at::the_place_is_in_allow_not_in_the_usable_rules_and_programs_and_reader` |

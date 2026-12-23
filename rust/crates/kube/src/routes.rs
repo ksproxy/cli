@@ -70,10 +70,12 @@ pub trait Passwords: Access {
     fn private_files(&self) -> Option<Arc<dyn SecretFiles>>;
 }
 
-/// What a reconnect opens with.
+/// What a reconnect opens with: `lookup` and `say` of its own, and the name of what is opened, which the ssh
+/// connections say and log in for. The proxy of a cluster takes its name from the cluster.
 #[derive(Clone)]
 pub struct Again {
     pub access: Arc<dyn Access>,
+    pub name: Option<String>,
 }
 
 /// The result of an open: `{ ok, version? }` or `{ ok: false, error }`.

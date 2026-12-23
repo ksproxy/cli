@@ -331,3 +331,9 @@ Line coverage of the crate (INTERFACES.md): 44 of 5,056 lines are not run.
 | `routes.rs` (`Err(_) => gone`, `CLOSED` in `begin`, `None => Some(String::new())`) | the runtime goes while a start is waited for; `close_all` between two looks of another thread; a proxy whose places all went |
 
 The paths of `-f` as 0.28.0 takes them, with no case in the JavaScript: `cases::a_state_folder_written_through_a_link_is_off_limits_and_no_rule_lifts_it`, `cases::a_manifest_root_written_through_a_link_is_the_folder_that_the_link_leads_to`, `cases::an_empty_manifest_root_is_no_folder`, `gate::tests::a_path_is_taken_as_it_is_written`.
+
+## test/rules-at-kinds.test.js (kube)
+
+| Case | Covered by |
+| --- | --- |
+| the readers of kafka, mongodb, redis, kubernetes, http and the services on http: reader | `rules_at::a_line_is_read_by_the_reader_and_words_match_a_rule` |
