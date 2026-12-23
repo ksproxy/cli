@@ -1,7 +1,7 @@
 // test/terminal.test.js, the cases of test/vault-access.test.js with the real terminal, and random typing against Node
 // (tests/cases/terminal.mjs).
 
-use super::own::Own;
+use super::own::{Own, Reader};
 use super::*;
 use crate::fakes;
 use crate::temp::Temp;
@@ -538,6 +538,88 @@ async fn a_stop_ends_a_block() {
     }
 }
 
+// The stop gives the terminal back at once, also while the work goes on and still has its turn.
+#[tokio::test]
+async fn a_stop_does_not_wait_for_the_work() {
+    for (how, asking) in [
+        ("terminal", false),
+        ("terminal", true),
+        ("scope", false),
+        ("scope", true),
+    ] {
+        let fake = Fake::new();
+        fake.lend();
+        let (send, stop) = watch::channel(false);
+        let work = async {
+            let mut turn = fake.terminal.exclusive(true).await;
+            fake.put("wrong\r");
+            assert_eq!(turn.ask(PROMPT, None).await, text("wrong"));
+            let stops = async {
+                fake.seen(&prompt(), 1 + usize::from(asking)).await;
+                assert_eq!(fake.count("raw false"), 0);
+                if how == "scope" {
+                    send.send_replace(true);
+                } else {
+                    fake.terminal.stop();
+                }
+            };
+            if asking {
+                assert_eq!(tokio::join!(turn.ask(PROMPT, None), stops).0, Typed::Cancelled);
+            } else {
+                stops.await;
+            }
+            fake.seen("lender again", 1).await;
+            assert!(turn.ended());
+            assert_eq!(turn.ask(PROMPT, None).await, Typed::Cancelled);
+        };
+        in_scope(&fake.terminal, Some(stop), None, work).await;
+        let events = fake.events();
+        assert_eq!(events[events.len() - 3..], ["pause", "raw false", "lender again"]);
+        assert_eq!(fake.count("raw true"), 1);
+    }
+}
+
+// A question of a block that is dropped leaves the block as it was: raw mode stays for the next one.
+#[tokio::test]
+async fn a_dropped_question_of_a_block() {
+    let fake = Fake::new();
+    let mut turn = fake.terminal.exclusive(true).await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), turn.ask(PROMPT, None))
+            .await
+            .is_err()
+    );
+    assert_eq!(fake.count("raw false"), 0);
+    fake.put("v\r");
+    assert_eq!(turn.ask(PROMPT, None).await, text("v"));
+    drop(turn);
+    assert_eq!((fake.count("raw true"), fake.count("raw false")), (1, 1));
+}
+
+// A stop of a scope counts only while its work runs, also for a turn that the work gave on.
+#[tokio::test]
+async fn the_stop_of_a_scope_after_its_work() {
+    let fake = Fake::new();
+    let (send, stop) = watch::channel(false);
+    for hidden in [false, true] {
+        send.send_replace(false);
+        let mut turn = in_scope(
+            &fake.terminal,
+            Some(stop.clone()),
+            None,
+            fake.terminal.exclusive(hidden),
+        )
+        .await;
+        send.send_replace(true);
+        assert!(!turn.ended());
+        fake.put("v\r");
+        assert_eq!(turn.ask(PROMPT, None).await, text("v"));
+        // Nor does it take the block back later.
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        assert_eq!(fake.count("raw true") - fake.count("raw false"), usize::from(hidden));
+    }
+}
+
 // A scope counts for what its work asks, while it runs: not for another question meanwhile, nor for one after it, nor
 // for a task that it spawned.
 #[tokio::test]
@@ -896,6 +978,75 @@ async fn after_a_panic_and_a_lost_terminal() {
         let done = tokio::time::timeout(Duration::from_secs(60), left_behind(panics)).await;
         assert!(done.is_ok(), "it waited, panics {panics}");
     }
+}
+
+// What came after the thread ended is taken too, else it would be a line of the shell.
+#[test]
+fn nothing_typed_is_left_for_the_shell() {
+    let (mut pipe, mut writer) = io::pipe().unwrap();
+    let mut reader = Reader::start(pipe.as_raw_fd()).unwrap();
+    drop(reader.wake.take());
+    while !reader.thread.as_ref().unwrap().is_finished() {
+        std::thread::yield_now();
+    }
+    writer.write_all(b"typed late\r").unwrap();
+    let left = reader.end();
+    assert_eq!(left.iter().map(|piece| &**piece).collect::<Vec<_>>(), [b"typed late\r"]);
+    // The thread is gone: what comes now is for the next reader.
+    writer.write_all(b"next").unwrap();
+    let mut next = [0; 4];
+    pipe.read_exact(&mut next).unwrap();
+    assert_eq!(&next, b"next");
+}
+
+const CHILD: &str = "KSPROXY_TEST_TERMINAL";
+
+// The program of the test below: ksproxy with its list, which ends the process at SIGTERM unless a part claims it.
+#[tokio::test]
+async fn child_with_the_list_of_programs() {
+    if std::env::var_os(CHILD).is_none() {
+        return;
+    }
+    let _list = ksp_base::started::open_list(&ksp_base::Env::from_process()).unwrap();
+    let got = Terminal::new(Arc::new(|| {}))
+        .exclusive(true)
+        .await
+        .ask("asked: ", None)
+        .await;
+    assert_eq!(got, Typed::Cancelled);
+    println!("GOT IT");
+}
+
+// A question has the signals for itself: SIGTERM cancels it, and the program goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_claims_the_signals() {
+    let temp = Temp::new();
+    let (mut screen, side) = open_terminal();
+    let mut env = ksp_base::Env::from_process();
+    env.insert(CHILD.to_owned(), "1".to_owned());
+    env.insert("KSPROXY_STATE_DIR".to_owned(), temp.join("state"));
+    let program = std::env::current_exe().unwrap();
+    let child = ksp_base::exec::command(program.to_str().unwrap(), &env)
+        .args([
+            "--exact",
+            "--nocapture",
+            "terminal::tests::child_with_the_list_of_programs",
+        ])
+        .stdin(side.try_clone().unwrap())
+        .stderr(side.try_clone().unwrap())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut shown = Vec::new();
+    let mut piece = [0; 256];
+    while !String::from_utf8_lossy(&shown).contains("asked: ") {
+        let length = tokio::task::block_in_place(|| screen.read(&mut piece).unwrap());
+        shown.extend_from_slice(&piece[..length]);
+    }
+    ksp_base::session::signal(i32::try_from(child.id()).unwrap(), libc::SIGTERM).unwrap();
+    let done = tokio::task::block_in_place(|| child.wait_with_output().unwrap());
+    assert!(done.status.success() && String::from_utf8_lossy(&done.stdout).contains("GOT IT"));
+    assert!(echoes(&side));
 }
 
 // The end of the input, which no terminal in raw mode gives while it is there: a pipe.

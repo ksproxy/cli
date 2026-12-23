@@ -103,16 +103,16 @@ fn read_piece(input: RawFd) -> io::Result<Cleared> {
 
 // The input, read by a thread of its own: a read of a terminal cannot be given up, so the thread waits for the input and
 // for `wake` at once and reads only what is there. Nothing changes the modes of the descriptor, which the shell shares.
-struct Reader {
+pub(super) struct Reader {
     input: RawFd,
     pieces: mpsc::UnboundedReceiver<io::Result<Cleared>>,
     // Closed to end the thread.
-    wake: Option<io::PipeWriter>,
-    thread: Option<JoinHandle<()>>,
+    pub(super) wake: Option<io::PipeWriter>,
+    pub(super) thread: Option<JoinHandle<()>>,
 }
 
 impl Reader {
-    fn start(input: RawFd) -> io::Result<Self> {
+    pub(super) fn start(input: RawFd) -> io::Result<Self> {
         let (send, pieces) = mpsc::unbounded_channel();
         let (woken, wake) = io::pipe()?;
         let thread = std::thread::Builder::new().spawn(move || {

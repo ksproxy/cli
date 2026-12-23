@@ -108,10 +108,14 @@ fn own_folder(folder: &str) -> io::Result<bool> {
     Ok(true)
 }
 
-// Writes a new file of mode 0600: it never opens a file or a link that is there, and is never more open than 0600. The
-// change of the mode only gives the owner back a bit that the umask took.
+// Opens a new file, never more open than 0600; never a file or a link that is there.
+fn open_new(file: &str) -> io::Result<fs::File> {
+    OpenOptions::new().write(true).create_new(true).mode(0o600).open(file)
+}
+
+// Writes a new file of mode 0600. The change of the mode only gives the owner back a bit that the umask took.
 fn create_file(file: &str, content: &[u8]) -> io::Result<()> {
-    let mut out = OpenOptions::new().write(true).create_new(true).mode(0o600).open(file)?;
+    let mut out = open_new(file)?;
     out.set_permissions(Permissions::from_mode(0o600))?;
     out.write_all(content)
 }

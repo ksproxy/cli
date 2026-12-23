@@ -12,6 +12,8 @@ The keychain programs of the tests are `tests/cases/fake-*.sh`, as those of test
 
 **Lines without a test,** each an answer to a failure that a test cannot make: the random source of the system fails (`vault::seal`, `vault_access`: the store is not made); an HMAC refuses a key (`vault::hmac`: it takes any); scrypt or its thread fails (`vault_access::derive`: the store is locked); the system refuses a signal handler, and a signal interrupts `poll` (`terminal/own.rs`). The report of llvm-cov counts the closures among them, which stand in lines that do run.
 
+**What no test holds,** as it would hang on a moment: that the thread that reads the terminal is waited for before raw mode goes off (`terminal/own.rs`; without that it could be in a read that then takes a line of the shell). As root only: `secret_file::a_folder_of_another_user_is_refused`. That kubectl has its 30 seconds is held by the constant and by a shorter limit (`secret_file::what_kubectl_printed_is_never_passed_on`).
+
 ## test/vault.test.js
 
 The recorded answers of src/vault.js: `vault::the_recorded_answers`.

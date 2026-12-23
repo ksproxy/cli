@@ -212,6 +212,17 @@ tokio::task_local! {
     static SCOPE: Arc<Scope>;
 }
 
+// Ends at the stop of the scope, which counts only while its work runs.
+async fn scope_stopped(scope: Option<&Arc<Scope>>) {
+    if let Some((scope, stop)) = scope.and_then(|scope| Some((scope, scope.stop.clone()?))) {
+        stopped(stop).await;
+        if scope.is_active() {
+            return;
+        }
+    }
+    std::future::pending().await
+}
+
 fn live_scope() -> Option<Arc<Scope>> {
     SCOPE.try_with(Arc::clone).ok().filter(|scope| scope.is_active())
 }
@@ -233,7 +244,8 @@ struct Lender {
 /// first by the next question, and a Ctrl-C in it acts as one typed there. At the end of the block, a Ctrl-C typed after
 /// the last question stops the process as one in a question does, and the rest is dropped.
 ///
-/// A turn that is dropped, also in the middle of a question, gives the terminal back as its end does.
+/// A turn that is dropped, also in the middle of a question, gives the terminal back as its end does. A stop gives it back
+/// at once, while the work may go on to its end.
 pub struct Terminal {
     console: Arc<dyn Console>,
     turn: tokio::sync::Mutex<()>,
@@ -260,7 +272,7 @@ impl Terminal {
     }
 
     // Takes the input and raw mode: the lender is told first.
-    fn take(&self, line: bool) -> Taken<'_> {
+    fn take(&self, line: bool) -> Taken {
         let holder = lock(&self.lender).clone();
         if let Some(holder) = &holder {
             (holder.stop)();
@@ -269,7 +281,7 @@ impl Terminal {
         // Without raw mode nothing is read: what is typed would be shown.
         let keys = raw.as_ref().and_then(|_| self.console.keys().ok());
         Taken {
-            console: &*self.console,
+            console: self.console.clone(),
             raw,
             keys,
             holder,
@@ -290,13 +302,11 @@ impl Terminal {
         let mut hung_up = self.console.hung_up();
         self.console.write(prompt);
         let mut typing = Typing::new(MAX_TYPED_BYTES);
-        let scope_stop = scope.and_then(|scope| scope.stop.clone());
         let mut stops = Box::pin(async {
             tokio::select! {
                 () = stopped(self.stop.subscribe()) => {}
                 () = maybe(stop) => {}
-                // A stop of the scope counts only while its work runs.
-                () = maybe(scope_stop.filter(|_| quiet(scope))) => {}
+                () = scope_stopped(scope) => {}
             }
         });
         let end = loop {
@@ -336,8 +346,8 @@ async fn maybe(stop: Option<Stop>) {
 
 // The input and raw mode while a question or a block has them. Its drop gives them back, tells the process of a Ctrl-C,
 // and then the lender.
-struct Taken<'a> {
-    console: &'a dyn Console,
+struct Taken {
+    console: Arc<dyn Console>,
     raw: Option<Box<dyn Any + Send>>,
     keys: Option<Box<dyn Keys>>,
     holder: Option<Lender>,
@@ -346,7 +356,7 @@ struct Taken<'a> {
     interrupt: bool,
 }
 
-impl Taken<'_> {
+impl Taken {
     // The reader ends before raw mode does: it must not be in a read that then waits for a whole line. True when a Ctrl-C
     // was typed that no question read.
     fn release(&mut self) -> bool {
@@ -356,7 +366,7 @@ impl Taken<'_> {
     }
 }
 
-impl Drop for Taken<'_> {
+impl Drop for Taken {
     fn drop(&mut self) {
         self.release();
         if self.line {
@@ -381,12 +391,37 @@ impl Drop for Line<'_> {
     }
 }
 
+// What a block took at its first question. It lies in the slot while no question is open.
+struct Block {
+    slot: Arc<Mutex<Option<Taken>>>,
+    // Gives it back at a stop, while the work goes on without a question.
+    watcher: tokio::task::JoinHandle<()>,
+}
+
+// The block during one question: it goes back into the slot, also when the question is dropped. After a stop it is given
+// back to the terminal at once.
+struct Open<'a> {
+    turn: (&'a Terminal, Option<&'a Arc<Scope>>),
+    slot: &'a Mutex<Option<Taken>>,
+    taken: Option<Taken>,
+}
+
+impl Drop for Open<'_> {
+    fn drop(&mut self) {
+        let mut slot = lock(self.slot);
+        *slot = self.taken.take();
+        // The watcher may have looked while the slot was empty.
+        if self.turn.0.is_ended(self.turn.1) {
+            drop(slot.take());
+        }
+    }
+}
+
 struct TerminalTurn<'a> {
     terminal: &'a Terminal,
     hidden: bool,
     scope: Option<Arc<Scope>>,
-    // What a block took at its first question.
-    block: Option<Taken<'a>>,
+    block: Option<Block>,
     // The last to go: the next turn begins once the terminal was given back.
     _held: tokio::sync::MutexGuard<'a, ()>,
 }
@@ -410,23 +445,37 @@ impl Turn for TerminalTurn<'_> {
                 taken.interrupt = end == End::CtrlC && !quiet(scope.as_ref());
                 return answer;
             }
-            let block = match &mut self.block {
-                Some(block) => block,
-                empty => {
-                    if let Some(before) = scope.as_ref().and_then(|scope| scope.before_block.as_ref()) {
-                        before();
-                    }
-                    empty.insert(terminal.take(false))
+            let block = self.block.get_or_insert_with(|| {
+                if let Some(before) = scope.as_ref().and_then(|scope| scope.before_block.as_ref()) {
+                    before();
                 }
+                let slot = Arc::new(Mutex::new(Some(terminal.take(false))));
+                let (stop, own, watched) = (terminal.stop.subscribe(), self.scope.clone(), slot.clone());
+                let watcher = tokio::spawn(async move {
+                    tokio::select! {
+                        () = stopped(stop) => {}
+                        () = scope_stopped(own.as_ref()) => {}
+                    }
+                    // Under the lock, for which the end of the turn waits.
+                    drop(lock(&watched).take());
+                });
+                Block { slot, watcher }
+            });
+            let mut open = Open {
+                turn: (terminal, self.scope.as_ref()),
+                slot: &block.slot,
+                taken: lock(&block.slot).take(),
             };
-            let Some(keys) = &mut block.keys else {
+            // None after a stop, or where raw mode could not be set.
+            let Some(keys) = open.taken.as_mut().and_then(|taken| taken.keys.as_mut()) else {
                 return Typed::Cancelled;
             };
             let line = Line(&*terminal.console);
             let (end, answer) = terminal.read(&mut **keys, prompt, stop, scope.as_ref()).await;
             drop(line);
             // The process is told at the end of the block, once raw mode is off.
-            block.interrupt |= end == End::CtrlC && !quiet(scope.as_ref());
+            let heard = end == End::CtrlC && !quiet(scope.as_ref());
+            open.taken.iter_mut().for_each(|taken| taken.interrupt |= heard);
             answer
         })
     }
@@ -446,8 +495,12 @@ impl Drop for TerminalTurn<'_> {
     fn drop(&mut self) {
         // A stop wins over a Ctrl-C that no question read; inside a scope that one cancels nothing, as no question is open.
         let heard = !self.ended() && !quiet(self.scope.as_ref());
-        if let Some(mut block) = self.block.take() {
-            block.interrupt |= block.release() && heard;
+        let Some(block) = self.block.take() else {
+            return;
+        };
+        block.watcher.abort();
+        if let Some(mut taken) = lock(&block.slot).take() {
+            taken.interrupt |= taken.release() && heard;
         }
     }
 }

@@ -201,6 +201,29 @@ fn whatever_the_umask() {
     }
 }
 
+// Before anything changes their mode, and with a name that is taken by a file or a link.
+#[test]
+fn the_folder_and_the_file_are_private_from_the_start() {
+    let temp = Temp::new();
+    make_folder(&temp.join("folder"), false).unwrap();
+    open_new(&temp.join("file")).unwrap();
+    // Only what is the owner's: a umask can only take bits away.
+    assert_eq!(
+        (
+            mode_of(&temp.join("folder")) & 0o077,
+            mode_of(&temp.join("file")) & 0o177
+        ),
+        (0, 0)
+    );
+    symlink("nowhere", temp.join("link")).unwrap();
+    for taken in ["file", "link"] {
+        let error = create_file(&temp.join(taken), b"x").unwrap_err();
+        assert_eq!(error_code(&error), Some("EEXIST"));
+    }
+    assert_eq!(read(&temp.join("file")), "");
+    assert!(!fs::exists(temp.join("nowhere")).unwrap());
+}
+
 #[test]
 fn a_name_is_never_shared_and_an_unknown_key_is_refused() {
     let odd = file_name("a %h $x/..", "identityFile");
@@ -256,10 +279,28 @@ fn a_folder_that_is_not_ours_is_refused() {
     assert_eq!(left_secret_files(&dir), [PRIVATE_FOLDER]);
     assert_eq!(left_secret_files(files.folder()), [PRIVATE_FOLDER]);
     assert!(remove_secret_files(&dir));
-    // Others can write in the folder around it.
-    chmod(&dir, 0o777);
-    assert_eq!(files.write(key("x")), no(NOT_OURS));
+    // Others can write in the folder around it: the group, or everyone.
+    for mode in [0o720, 0o702, 0o777] {
+        chmod(&dir, mode);
+        assert_eq!(files.write(key("x")), no(NOT_OURS));
+    }
     assert!(names(files.folder()).is_empty());
+}
+
+// A folder of another user, or in one of another user. Only root can make one.
+#[test]
+fn a_folder_of_another_user_is_refused() {
+    if own_uid() != 0 {
+        return;
+    }
+    let (_temp, dir, files) = setup();
+    files.write(key("x")).unwrap();
+    for folder in [files.folder(), &dir] {
+        std::os::unix::fs::chown(folder, Some(65_534), None).unwrap();
+        assert_eq!(files.write(key("y")), no(NOT_OURS));
+        std::os::unix::fs::chown(folder, Some(0), None).unwrap();
+    }
+    assert!(files.write(key("y")).is_ok());
 }
 
 #[test]
@@ -290,7 +331,15 @@ fn a_failure_names_the_secret_and_the_code_only() {
     chmod(&temp.join("session"), 0o700);
     assert_eq!(files.write(key("x")), failed("EISDIR"));
     assert_eq!(names(files.folder()), ["web1.identityFile"]);
-    assert!(!files.remove("web1", "identityFile") && !files.remove_target("web1"));
+    assert!(!files.remove("web1", "identityFile"));
+    // One that stays keeps none of the others.
+    let other = files
+        .write(WriteFile {
+            key: "tunnel.identityFile",
+            ..key("x")
+        })
+        .unwrap();
+    assert!(!files.remove_target("web1") && !fs::exists(other).unwrap());
     let closed = temp.join("closed");
     fs::create_dir(&closed).unwrap();
     chmod(&closed, 0o500);
@@ -322,6 +371,19 @@ fn what_is_removed_and_what_is_left() {
     assert_eq!(left_secret_files(&dir), ["db1.identityFile"]);
     assert!(remove_secret_files(&dir));
     assert_eq!(names(&dir), ["session.json"]);
+    // Sorted, whatever the order of the folder; and a link in the place of the folder is not followed.
+    let mut many: Vec<String> = (0..40).map(|i| format!("t{}.identityFile", i * 7 % 40)).collect();
+    for name in &many {
+        let target = name.strip_suffix(".identityFile").unwrap();
+        files.write(WriteFile { target, ..key("x") }).unwrap();
+    }
+    many.sort();
+    assert_eq!(left_secret_files(&dir), many);
+    let linked = temp.join("linked");
+    fs::create_dir(&linked).unwrap();
+    symlink(files.folder(), format!("{linked}/private")).unwrap();
+    assert_eq!(left_secret_files(&linked), [PRIVATE_FOLDER]);
+    assert!(remove_secret_files(&dir));
     // As Node: under a file there is nothing to remove, and a loop of links stays.
     symlink("loop", temp.join("loop")).unwrap();
     let under_file = format!("{dir}/session.json");
@@ -399,6 +461,21 @@ fn a_folder_reached_through_a_link_is_hidden_in_both_spellings() {
     );
 }
 
+// One spelling of the folder stands at the end of the other, as /var and /private/var on macOS: the longest goes first.
+#[test]
+fn a_path_that_ends_another_one_is_hidden_whole() {
+    let temp = Temp::new();
+    let short = temp.join("ln");
+    let long = format!("{}{short}", temp.join("real"));
+    fs::create_dir_all(&long).unwrap();
+    chmod(&long, 0o700);
+    symlink(&long, &short).unwrap();
+    let files = files_in(&short);
+    let file = files.write(key("x")).unwrap();
+    let hidden = files.hide(&format!("{long}/private/web1.identityFile {file}"));
+    assert_eq!(hidden, "[secret WEB1_KEY] [secret WEB1_KEY]");
+}
+
 #[test]
 fn many_line_ends_take_no_long_time() {
     let started = Instant::now();
@@ -452,10 +529,29 @@ async fn what_kubectl_printed_is_never_passed_on() {
         assert_eq!(got, no(error));
         assert!(names(files.folder()).is_empty());
     }
+    // A good text whose end was cut off.
+    let files = PrivateFiles::new(&dir, own_env(&[("FAKE_VIEW", "long")])).unwrap();
+    assert_eq!(
+        files.write_kubeconfig("lab", "LAB", Some(&good()), None).await,
+        no(unreadable)
+    );
+    assert_eq!(KUBECTL_VIEW_LIMIT.as_millis(), 30_000);
     let env = own_env(&[("FAKE_VIEW", "sleep")]);
+    // A stop ends kubectl, which would sleep past every limit.
+    let (send, stop) = watch::channel(false);
+    let started = Instant::now();
+    let stops = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        send.send_replace(true);
+    };
+    let (got, ()) = tokio::join!(check_kubeconfig("/x", "LAB", &env, Some(stop)), stops);
+    assert_eq!(got.as_deref(), Some("LAB: stopped before the kubeconfig was checked"));
+    assert!(started.elapsed() < Duration::from_secs(20));
+    let started = Instant::now();
     let slow = check_within("/x", "LAB", &env, None, Duration::from_millis(200)).await;
     let error = "LAB: kubectl took too long, so the kubeconfig was not checked";
     assert_eq!(slow.as_deref(), Some(error));
+    assert!(started.elapsed() < Duration::from_secs(20));
 }
 
 // What happens while kubectl reads the copy: a removal, a newer write, a stop, and a caller that is dropped.

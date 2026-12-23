@@ -650,6 +650,61 @@ async fn a_dropped_lookup_keeps_nothing() {
     assert_eq!(made.lookup(NAME).await, value(VALUE, "typed"));
 }
 
+// What was typed for a name after its first lookup was dropped is remembered too.
+#[tokio::test]
+async fn a_name_is_remembered_after_a_dropped_lookup() {
+    let gate = Arc::new(Notify::new());
+    let made = make(Project {
+        answers: vec![Some(VALUE)],
+        gate: Some(gate.clone()),
+        ..Project::default()
+    });
+    let dropped = tokio::time::timeout(Duration::from_millis(30), made.lookup(NAME)).await;
+    assert!(dropped.is_err());
+    made.sources.remember(&[NAME]).await;
+    gate.notify_one();
+    assert_eq!(made.lookup(NAME).await, value(VALUE, "typed"));
+    made.sources.remember(&[NAME]).await;
+    let told = [
+        json!(["write", "secret", NAME, VALUE]),
+        json!(["say", format!("remembered {NAME}")]),
+    ];
+    let events = made.events();
+    assert_eq!(events[events.len() - 2..], told);
+}
+
+// Two targets with a plain user name each: each gets its own.
+#[tokio::test]
+async fn each_plain_user_is_its_own() {
+    let user = |name: &str| Source::Plain(name.to_owned());
+    let made = make(Project {
+        refs: vec![("user (one)", user("report")), ("user (two)", user("admin"))],
+        ..Project::default()
+    });
+    assert_eq!(made.lookup("user (one)").await, value("report", "plain"));
+    assert_eq!(made.lookup("user (two)").await, value("admin", "plain"));
+    assert_eq!(made.lookup("user (one)").await, value("report", "plain"));
+}
+
+// On the terminal a command is in the process group of ksproxy; at a reconnect it has one of its own, away from the
+// terminal.
+#[tokio::test]
+async fn a_command_at_a_reconnect_is_away_from_the_terminal() {
+    let line = "echo $(ps -o pgid= -p $$) $$";
+    for no_terminal in [false, true] {
+        let made = make(Project {
+            commands: vec![(NAME, vec!["sh", "-c", line])],
+            no_terminal,
+            ..Project::default()
+        });
+        for got in [made.lookup(NAME).await, made.read(&bash(line)).await] {
+            let (text, _) = got.unwrap();
+            let (group, own) = text.split_once(' ').unwrap();
+            assert_eq!(group == own, no_terminal, "{text}");
+        }
+    }
+}
+
 // What `bash` gets: the environment of a command without what changes what bash runs or prints, and no input without the
 // terminal. A command of the inventory gets the environment as it is.
 #[tokio::test]

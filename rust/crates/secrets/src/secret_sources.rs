@@ -171,6 +171,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl SecretSources {
+    /// The option `beforeStore` of the JavaScript is left to the caller, who puts it into the `Store` that it gives: such a
+    /// call must run once, before the first read of the store, and when it fails, that read must not happen and gives its
+    /// error (`StoreRead::Failed`); the next read then calls it again.
     pub fn new(with: Sources) -> Self {
         SecretSources {
             with,
@@ -394,12 +397,16 @@ impl SecretSources {
             let reference = self.with.refs.iter().find(|(known, _)| known == one);
             let id = reference.map_or_else(|| Id::Name(one.to_owned()), |(_, r)| Id::Source(r.source.clone()));
             let found = lock(&self.cache).iter().find(|entry| entry.id == id).cloned();
-            // Marked before the wait, so that two calls at once never write a name twice.
-            let Some(entry) = found.filter(|entry| !entry.remembered.swap(true, Ordering::SeqCst)) else {
+            let Some(entry) = found else {
                 continue;
             };
-            // It waits for a lookup that still runs, and starts none.
+            // It waits for a lookup that still runs, and starts none. One that was dropped gave nothing: the name is left for
+            // the next call.
             let got = entry.result.get_or_try_init(|| async { Err(()) }).await;
+            // Marked before the write, so that two calls at once never write a name twice.
+            if got.is_err() || entry.remembered.swap(true, Ordering::SeqCst) {
+                continue;
+            }
             let (Ok(Ok((value, "typed"))), Some(item)) = (got, entry.item.get()) else {
                 continue;
             };
