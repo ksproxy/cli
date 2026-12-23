@@ -641,6 +641,113 @@ async fn a_stop_gives_the_turn_to_the_next_one() {
     }
 }
 
+// The next turn begins only once the terminal was given back: also at a stop, with and without a question open.
+#[tokio::test]
+async fn the_terminal_is_given_back_before_the_turn() {
+    for how in ["end", "stop", "stop in a question"] {
+        let fake = Fake::new();
+        let (events, terminal) = (fake.console.events.clone(), fake.terminal.clone());
+        // The lender hears of it once raw mode is off.
+        let again = move || {
+            let held = terminal.turn.try_lock().is_err();
+            lock(&events).push(format!("given back, turn held: {held}"));
+        };
+        fake.terminal.lend_input(Arc::new(|| {}), Arc::new(again));
+        let mut turn = fake.terminal.exclusive(true).await;
+        fake.put("v\r");
+        assert_eq!(turn.ask(PROMPT, None).await, text("v"));
+        match how {
+            "end" => drop(turn),
+            "stop" => {
+                fake.terminal.stop();
+                fake.seen("raw false", 1).await;
+            }
+            _ => {
+                let stops = async {
+                    fake.seen(&prompt(), 2).await;
+                    fake.terminal.stop();
+                };
+                assert_eq!(tokio::join!(turn.ask(PROMPT, None), stops).0, Typed::Cancelled);
+            }
+        }
+        assert_eq!(
+            fake.count("given back, turn held: true"),
+            1,
+            "{how}: {:?}",
+            fake.events()
+        );
+    }
+}
+
+// A block that a stop of its scope ended stays ended, also for a turn that the work gave on: a later question would
+// take the terminal without a turn.
+#[tokio::test]
+async fn a_block_that_a_stop_ended_stays_ended_after_its_scope() {
+    // 3: the question is dropped as the stop comes, before anything else could run.
+    for asks in [0, 1, 2, 3] {
+        let fake = Fake::new();
+        let (send, stop) = watch::channel(false);
+        let mut turn = in_scope(&fake.terminal, Some(stop), None, async {
+            let mut turn = fake.terminal.exclusive(true).await;
+            if asks > 0 {
+                fake.put("v\r");
+                assert_eq!(turn.ask(PROMPT, None).await, text("v"));
+            }
+            let stops = async {
+                if asks == 2 {
+                    fake.seen(&prompt(), 2).await;
+                }
+                send.send_replace(true);
+            };
+            if asks == 3 {
+                let mut question = turn.ask(PROMPT, None);
+                std::future::poll_fn(|cx| {
+                    assert!(question.as_mut().poll(cx).is_pending());
+                    std::task::Poll::Ready(())
+                })
+                .await;
+                send.send_replace(true);
+                drop(question);
+                return turn;
+            }
+            if asks == 2 {
+                assert_eq!(tokio::join!(turn.ask(PROMPT, None), stops).0, Typed::Cancelled);
+            } else {
+                stops.await;
+            }
+            // The next turn: the stop has been seen to.
+            drop(fake.terminal.exclusive(false).await);
+            turn
+        })
+        .await;
+        let events = fake.events();
+        assert!(turn.ended(), "{asks}");
+        fake.put("late\r");
+        assert_eq!(turn.ask(PROMPT, None).await, Typed::Cancelled, "{asks}");
+        turn.note("late");
+        assert_eq!(fake.events(), events, "{asks}");
+    }
+}
+
+// The end of a turn frees it at once and leaves no task behind.
+#[tokio::test]
+async fn a_turn_that_ends_is_free_at_once_and_leaves_no_task() {
+    let fake = Fake::new();
+    let tasks = || tokio::runtime::Handle::current().metrics().num_alive_tasks();
+    let before = tasks();
+    for _ in 0..3 {
+        let mut turn = fake.terminal.exclusive(true).await;
+        fake.put("v\r");
+        assert_eq!(turn.ask(PROMPT, None).await, text("v"));
+        drop(turn);
+        assert!(fake.terminal.turn.try_lock().is_ok(), "the turn is still taken");
+    }
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(tasks(), before);
+}
+
 // A question of a block that is dropped leaves the block as it was: raw mode stays for the next one.
 #[tokio::test]
 async fn a_dropped_question_of_a_block() {
