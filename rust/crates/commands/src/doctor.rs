@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -54,6 +54,7 @@ use tokio::task::JoinHandle;
 
 use crate::cli::Host;
 use crate::cli::args::StartArgs;
+use crate::outer::caught;
 
 const CHECK: Duration = Duration::from_secs(30);
 const DETAIL_MAX: usize = 200;
@@ -562,14 +563,20 @@ impl Run<'_> {
             self.check(&*kind, context).await
         };
         drop(release);
-        if let Some((ok, detail)) = check {
-            self.ok += usize::from(ok);
-            let hidden = hide();
-            let detail = clip(&hide_secrets(&project.private.hide(&detail), &hidden, true), DETAIL_MAX);
-            let said = entry("doctor_ok", Some(label), Some(&name), &detail);
-            self.lines.report(Who::Project(project.name), ok, said, &hidden, None);
-        }
+        // The target is closed also after a panic at its line.
+        let reported = catch_unwind(AssertUnwindSafe(|| {
+            if let Some((ok, detail)) = check {
+                self.ok += usize::from(ok);
+                let hidden = hide();
+                let detail = clip(&hide_secrets(&project.private.hide(&detail), &hidden, true), DETAIL_MAX);
+                let said = entry("doctor_ok", Some(label), Some(&name), &detail);
+                self.lines.report(Who::Project(project.name), ok, said, &hidden, None);
+            }
+        }));
         opened.close(&project.env).await;
+        if let Err(panic) = reported {
+            resume_unwind(panic);
+        }
     }
 
     // One port forward with a new server or cluster: OK with "connected", or the version of a new cluster, or FAIL with
@@ -707,9 +714,14 @@ impl Run<'_> {
             askpass: None,
             asked,
         };
-        let done = self
-            .opened(&mut project, inventory, selection, &routes, &masters, trusted)
-            .await;
+        // After a panic what the project holds is closed too, and the run stops.
+        let done = match caught(self.opened(&mut project, inventory, selection, &routes, &masters, trusted)).await {
+            Some(done) => done,
+            None => {
+                self.stop.stopper.fire("error: internal error");
+                Ok(None)
+            }
+        };
         // The shared connections of this project live for its run: closed before its temporary folder is removed.
         masters.close_all().await;
         if let Ok(Some(helper)) = &done {

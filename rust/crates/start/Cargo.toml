@@ -33,3 +33,7 @@ ksp-kinds.workspace = true
 [[test]]
 name = "kinds_ssh_password"
 harness = false
+
+[[test]]
+name = "kinds_ssh_tunnels"
+harness = false

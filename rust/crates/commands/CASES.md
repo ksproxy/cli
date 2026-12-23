@@ -559,9 +559,9 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 
 | Case | Covered by |
 | --- | --- |
-| a doctor killed with SIGKILL leaves its short folder, its proxy and its ssh master: the next doctor stops them and removes the folder | Root; the folder and its record: part inventory (its CASES.md) |
-| the next doctor stops what a killed doctor of an older version left, with the line of its own clean-up | Root |
-| the next start stops what a killed doctor of an older version left, one without a list of its programs, with the line of its own clean-up, removes the folder, and opens the cluster on that port | Root |
+| a doctor killed with SIGKILL leaves its short folder, its proxy and its ssh master: the next doctor stops them and removes the folder | `the_next_doctor_stops_what_a_killed_doctor_left_and_removes_its_folder` (ksproxy/tests/commands_leftovers.rs); the folder and its record: part inventory (its CASES.md) |
+| the next doctor stops what a killed doctor of an older version left, with the line of its own clean-up | `the_next_doctor_stops_what_a_killed_doctor_of_an_older_version_left` (ksproxy/tests/commands_leftovers.rs) |
+| the next start stops what a killed doctor of an older version left, one without a list of its programs, with the line of its own clean-up, removes the folder, and opens the cluster on that port | `the_next_start_stops_what_a_killed_doctor_of_an_older_version_left_and_opens_the_cluster` (ksproxy/tests/commands_leftovers.rs) |
 | a doctor folder is cleaned only when its owner record names a process that is gone, and a folder that resists is left | part inventory (its CASES.md) |
 | two clean-ups at once, as the starts of several projects run them: the first takes the folder over, the second leaves it | part inventory (its CASES.md) |
 | the clean-up of leftovers leaves the folder vault of the store and its files alone | part inventory (its CASES.md) |
@@ -576,10 +576,10 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | names: only those open; an unknown name, or one without localPort, stops before anything opens, with the texts of start | `names_open_only_those_and_a_wrong_name_stops_before_anything_opens` |
 | the picker asks, as start does, with only the ports for yourself; nothing picked, or a picker that was left, opens nothing | `the_picker_asks_with_the_ports_for_yourself_and_nothing_picked_opens_nothing`; the picker on a terminal: part start |
 | several projects: --all-projects leaves out one without ports; a list stops at it; names of the rows carry the project | `several_projects_name_the_rows_and_one_without_ports_is_left_out_or_stops` |
-| beside a running start of the same project: a port that the start holds is SKIPPED before its route opens; the start and its agent see no change | `a_port_that_something_holds_or_another_project_names_is_skipped`; beside a start: Root |
+| beside a running start of the same project: a port that the start holds is SKIPPED before its route opens; the start and its agent see no change | `a_port_that_something_holds_or_another_project_names_is_skipped`; beside a start: `beside_a_start_a_port_that_the_start_holds_is_skipped_and_the_start_sees_no_change` (ksproxy/tests/commands_portforward.rs) |
 | two at once: each its own folder and its own routes; a port that the other holds is SKIPPED; a port of another project too | `a_port_that_something_holds_or_another_project_names_is_skipped` |
 | a route that stops answering is DOWN, says to run again, and UP once it answers; a tunnel port that is taken is SKIPPED | `a_route_that_stops_answering_is_down_and_up_again_once_it_answers`; the taken tunnel port: part kube |
-| what a killed run left, its proxy and its ssh connection, the next run cleans up, and then opens the same port | Root |
+| what a killed run left, its proxy and its ssh connection, the next run cleans up, and then opens the same port | `what_a_killed_run_left_the_next_run_cleans_up_and_opens_the_same_port` (ksproxy/tests/commands_portforward.rs) |
 | an error that nothing caught ends the run as a stop does, with exit code 1, and leaves nothing | no Rust form: a panic is DIFFERENCES.md (A fault of the program itself) |
 | Ctrl-C while a route opens: it ends at once with 0, says CLOSING, opens no other project, and leaves nothing | `ctrl_c_while_a_route_opens_ends_at_once_with_0_and_opens_no_other_project` |
 | an output that closes stops the run with 0; a socket path that is too long stops it before anything opens | `an_output_that_is_closed_stops_the_run_with_0`, `a_socket_path_that_is_too_long_stops_before_anything_opens` |
@@ -606,12 +606,12 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | --- | --- |
 | expose: what it needs, and each word that cannot be read, before anything listens | `what_expose_needs_and_each_word_that_cannot_be_read_before_anything_listens` |
 | expose: an inventory that does not load, no inventory at all, nothing to serve, an old project named default | `an_inventory_that_does_not_load_no_inventory_nothing_to_serve_and_an_old_project_named_default` |
-| a list: the lines of the preview, the counts, the log rows, calls through the running start, and Ctrl-C | `a_list_gives_the_preview_the_counts_and_the_log_rows_and_ends_at_ctrl_c`; calls through a running start: Root |
-| --all-projects --all: every project with a target; a project without one is not served, and a start that begins later is | `all_projects_all_serves_each_project_with_a_target`; a start that begins later: Root |
+| a list: the lines of the preview, the counts, the log rows, calls through the running start, and Ctrl-C | `a_list_gives_the_preview_the_counts_and_the_log_rows_and_ends_at_ctrl_c`; calls through a running start: `calls_reach_a_start_that_begins_later_and_its_terminal_shows_the_exposure` (ksproxy/tests/commands_expose.rs) |
+| --all-projects --all: every project with a target; a project without one is not served, and a start that begins later is | `all_projects_all_serves_each_project_with_a_target`; a start that begins later: the same test of ksproxy/tests/commands_expose.rs |
 | a token that is there: its dates and the addresses; --new-token and a typed new-token; without a terminal no token | `a_token_that_is_there_shows_its_dates_and_without_a_terminal_none_is_made` |
 | a port that is taken, a second expose, and a log that cannot be written | `a_port_that_is_taken_a_second_expose_and_a_log_that_cannot_be_written` |
-| a closed output and a crash end it with 1, and the program of a call that runs does not stay | `a_closed_output_ends_it_with_1`, `a_closed_standard_error_ends_it_with_1`, `a_closed_standard_error_ends_it_with_1_at_the_log_rows_too` (expose_more.rs), `a_pipe_that_is_closed_ends_it_with_1`, `each_signal_ends_it_with_0_and_nothing_stays`, the program of a call too (expose_process.rs); a panic: `a_panic_that_nothing_catches_ends_it_with_1` (src/expose_cli.rs), DIFFERENCES.md |
-| TLS: https, and the key file of expose refused to every local target while it runs, a local agent too | Root |
+| a closed output and a crash end it with 1, and the program of a call that runs does not stay | `a_closed_output_ends_it_with_1`, `a_closed_standard_error_ends_it_with_1`, `a_closed_standard_error_ends_it_with_1_at_the_log_rows_too` (expose_more.rs), `a_pipe_that_is_closed_ends_it_with_1`, `each_signal_ends_it_with_0_and_nothing_stays`, the program of a call too (expose_process.rs); a panic: `a_panic_that_nothing_catches_ends_it_with_1` (src/expose_cli.rs), DIFFERENCES.md; with a running start: `the_program_of_a_call_ends_with_expose_and_a_running_call_with_its_start` (ksproxy/tests/commands_expose.rs) |
+| TLS: https, and the key file of expose refused to every local target while it runs, a local agent too | `the_key_file_of_expose_is_refused_to_every_local_target_while_it_runs` (ksproxy/tests/commands_expose.rs) |
 | a brokered call inside start keeps the key file of a listener that runs, and no longer once it is gone | part agent: the tools read `listen_status::key_file` |
 | --all-projects --all: tools/list is that of ksproxy mcp, whatever the inventory file says by now | `tools_list_of_all_projects_all_stays_that_of_mcp_whatever_the_file_says_by_now` |
 | each check before it listens: the first failure is printed, exit 1, and the running token stays as it is | `each_check_before_it_listens_is_the_one_line_and_the_token_stays_as_it_is` |
@@ -625,7 +625,6 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 
 `lines_of_expose_made_at_random_do_as_node` (expose_random.rs) replays `tests/random/expose.jsonl.gz`: 3,000 lines on made-up folders with what Node 24 did (streams, code, changed files, and what an expose that listens answers to a few messages); `tests/random/expose.mjs` makes them again. `expose_more.rs` has the calls of the network that a made-up session carries out.
 
-No call gets a credential variable of any inventory (test/expose-run.test.js): `no_project_is_served_with_a_credential_variable_of_any_inventory` (src/expose_cli.rs).
 
 ## test/listen-origin.test.js
 
@@ -660,24 +659,48 @@ Line coverage of `src/` with rustup's llvm-tools is 96% (`-C instrument-coverage
 
 | Lines | Why |
 | --- | --- |
-| `lib.rs` `run`; `cli/serve.rs` standard input and output of `mcp` | they take the streams of the process: the program (Root) |
-| `cli/serve.rs` the loader and the lines that `mcp` says on standard error | they run at a `tools/list` of an inventory and at a call that says something: the program (Root) and the part agent |
-| `doctor.rs` and `portforward_cli.rs`: the logins with a saved password, their lines, the close of the helper and its failure | the ssh helper runs the program file: the program (Root) |
+| `lib.rs` `run`; `cli/serve.rs` standard input and output of `mcp` | they take the streams of the process: the program, `mcp_speaks_on_standard_input_and_output_and_says_the_rest_on_standard_error` (ksproxy/tests/commands_program.rs) |
+| `cli/serve.rs` the loader and the lines that `mcp` says on standard error | they run at a `tools/list` of an inventory and at a call that says something: the same test of commands_program.rs, and the part agent |
+| `doctor.rs` and `portforward_cli.rs`: the logins with a saved password, their lines, the close of the helper and its failure | the ssh helper runs the program file: `a_saved_ssh_password_is_given_to_ssh_by_the_program_itself` (commands_program.rs), `a_saved_ssh_password_of_a_port_is_given_to_ssh_by_the_program_itself` (commands_portforward.rs) |
 | `doctor.rs`, `portforward_cli.rs`: a stop between two steps of an open, a stop of a forward that is being tried | it has to come between two awaits that no test can hold |
-| `doctor.rs`: the version of a new cluster of the port forwards, the lines of a clean-up of leftovers | they need a kubectl that runs and processes that a killed run left: Root, and the parts kube and inventory |
+| `doctor.rs`: the version of a new cluster of the port forwards, the lines of a clean-up of leftovers | they need a kubectl that runs and processes that a killed run left: commands_leftovers.rs, and the parts kube and inventory |
 | `doctor.rs`, `portforward_cli.rs`, `expose_cli.rs`, `validate.rs`: an error of `load_project` that is none of the inventory, an unreadable projects folder after the checks | a failure of the system between two reads of the same files |
 | `expose_cli.rs`, `portforward_cli.rs`, `doctor.rs`, `validate.rs`: SIGWINCH, SIGCONT, a hang-up of `validate`, the channel of signals closed or behind | these signals change nothing; the arm is empty |
-| the fall-backs to the signals and the keychain of this machine when the host gives none | a test must not take them: the program (Root) |
+| the fall-backs to the signals and the keychain of this machine when the host gives none | a test must not take them: the program; its signals in the commands_*.rs tests, the keychain of the machine in none |
 | `cli/files.rs` an error of `init` that is no refusal to write; `cli/show.rs` a session that is no object; `secrets_cli.rs` a date that cannot be shown; `validate.rs` a bash path with a byte 0, a refused value that names no item, a format without a field; `cli/args.rs` the text of a `--log-format` without a value in a place that the caller never reaches | guards of states that the code before them does not let through |
 
 ## Planted faults
 
-Faults were put into `src/` one at a time, and the tests of the crate run for each. These no test sees:
+Faults were put into `src/` one at a time, and the tests of the crate run for each. Where a person or an agent would
+notice the fault, a test fails on it now. These no test sees, and nobody would notice them:
 
-| Fault | Why |
+| Fault | Why nobody notices |
 | --- | --- |
-| a close left out: the routes of `doctor` and `portforward`, the ports of `portforward`, the private files and the stop of the check of `doctor`, the listener of a refused `expose` | the value that is dropped closes it too |
+| a close left out: the ports of `portforward`, the private files and the stop of the check of `doctor`, the listener of a refused `expose` | the value that is dropped closes it too: the port refuses, the file and the folder are gone |
 | the reason of the end of `portforward` not passed through `hide_route` | every reason is a fixed text |
-| `-i`: the lines of ssh not given back, the screen not closed; `start`: the terminal of the host not passed on | `start` closes the screen itself, and nothing outside sees the rest |
+| `-i`: the lines of ssh not given back, the screen not closed | `start` closes the screen itself, and the process ends |
+| `start`: the terminal of the host not passed on | only a test gives the host a terminal |
+| `doctor`: the line of a port forward that failed not passed through `hide_route` | what a route says when it fails names no host |
+| `portforward`: the routes are not told to stop at Ctrl-C | the ports stop waiting by themselves, and the run ends as fast |
+| `portforward`: a port opened again is logged as opened again | a port that is back says so with another event, so there is one row in both |
+| `portforward`: the command of a saved password is not told to stop | needs a saved password, so the program: a Root case |
 | `doctor` logs in through a browser | needs a server of a browser login: not tested |
 | `expose` serves with the credential variables, or without naming the TLS key file | seen by a call that a running start carries out, and with TLS: the Root cases |
+
+`doctor` never makes a login in a browser: `doctor_never_makes_a_login_in_a_browser` (ksproxy/tests/commands_program.rs).
+
+## test/expose-run.test.js
+
+| Case | Covered by |
+| --- | --- |
+| one target of a project exposed: the network sees and calls it alone, a local agent all of them | `one_target_of_a_project_exposed_is_all_the_network_sees_and_calls` (expose_run.rs) |
+| two of three targets: start ends and begins again while expose stays, a running call ends with its session | `start_ends_and_begins_again_while_expose_stays_and_a_running_call_ends_with_its_session` (expose_run.rs); no call gets a credential variable: also `no_project_is_served_with_a_credential_variable_of_any_inventory` (src/expose_cli.rs) |
+
+## test/credentials-start.test.js, what `doctor` says
+
+The cases through `start` are the part start.
+
+| Case | Covered by |
+| --- | --- |
+| start and doctor warn for the old fields, those of a reviewer and of a port forward too | `doctor_warns_once_for_each_old_field_those_of_a_reviewer_and_of_a_port_forward_too` |
+| doctor reads a source of credentials | `doctor_reads_a_source_of_credentials` |

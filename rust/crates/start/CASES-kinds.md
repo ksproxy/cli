@@ -98,6 +98,58 @@ This test has no harness: its `main` is the askpass helper of the ssh that it st
 | other questions of ssh | `another_question_of_ssh_goes_to_the_terminal_hidden_and_enter_alone_is_an_answer` |
 | a stop during the login | `a_stop_during_the_login_ends_the_ssh_and_says_nothing_of_the_value` |
 
+## tests/kinds_ssh_init.rs
+
+| JavaScript (ssh-init-start; doctor, the review of a call and `sshKind.open` alone are elsewhere) | Test |
+| --- | --- |
+| opens after its check; a failed check skips; a call goes through init | `a_target_opens_after_its_check_a_failed_check_skips_it_and_a_call_goes_through_init` |
+| a reconnect runs the check again | `a_reconnect_runs_the_check_again_up_or_skipped_with_the_reason` |
+| the text of the server is cleaned, at start and at a reconnect (the `reconnect` command is elsewhere) | `the_text_of_the_server_in_a_failed_check_is_cleaned_at_the_start_and_at_a_reconnect` |
+| a stop while the check waits | `a_stop_while_the_check_of_init_waits_ends_start_at_once_and_closes_the_connection` |
+
+## tests/kinds_tunnel_run.rs
+
+The made-up runs kind of the JavaScript is sqlite behind a tunnel here.
+
+| JavaScript (tunnel-run-start; doctor and the inventory cases are elsewhere) | Test |
+| --- | --- |
+| opens runs targets, a call runs on the server, Ctrl-C closes | `runs_targets_open_through_their_routes_a_call_runs_on_the_server_and_a_ctrl_c_closes_all` |
+| nothing of the route reaches the agent | `nothing_of_the_route_reaches_the_agent_also_when_the_ssh_of_a_run_fails` |
+| a trial that fails | `a_trial_that_fails_skips_the_target_the_first_server_the_route_the_client` |
+| a dead shared connection | `a_dead_shared_connection_makes_a_runs_target_down_and_a_call_on_it_is_refused` |
+
+## tests/kinds_ssh_tunnels.rs
+
+No harness, as `kinds_ssh_password.rs`. The made-up stream kind is postgres behind a tunnel here; a value from the store
+is not tried, as `Host` has no place for a made-up store.
+
+| JavaScript (ssh-password-tunnels; doctor and `ksproxy portforward` are elsewhere) | Test |
+| --- | --- |
+| two targets, one login | `two_targets_behind_one_first_server_ask_once_and_log_in_once` |
+| no value | `a_first_server_without_a_value_skips_its_targets_and_nothing_logs_in` |
+| the key alone: service tunnel, cluster, port forward | `a_service_tunnel_with_a_key_and_no_value_is_tried_with_the_key_alone`, `the_tunnel_of_a_cluster_with_a_key_and_no_value_opens_with_the_key_alone`, `a_port_forward_through_a_new_server_with_a_key_and_no_value_opens_with_the_key_alone` |
+| no key, no value | `without_a_key_and_a_value_the_target_is_skipped_and_a_terminal_still_asks` |
+| a wrong value once; another account; a right one | `a_wrong_value_goes_to_one_server_once_whatever_uses_it`, `another_account_on_the_same_host_is_another_server`, `a_right_value_logs_in_to_each_of_the_three_and_never_reaches_kubectl` |
+| a held tunnel port | `a_tunnel_port_of_a_cluster_that_is_held_is_said_before_any_ssh` |
+| a key that was enough | `a_key_that_was_enough_for_the_first_server_says_the_value_not_needed` |
+| reconnect | `a_cluster_that_never_asked_opens_with_a_note_and_a_reconnect_logs_in_with_the_value`, `a_reconnect_keeps_a_connection_that_answers_and_opens_a_gone_one_with_the_value` |
+
+## tests/kinds_tunnel.rs
+
+The stand-in kind is `support/tunnelled.rs`, put into `Host.kinds`. Calls of its targets are not made: it has no tool of
+its own.
+
+| JavaScript (tunnel-start; doctor is elsewhere) | Test |
+| --- | --- |
+| the first servers, then each target; Ctrl-C | `the_first_servers_open_one_at_a_time_then_each_target_and_a_ctrl_c_closes_all` |
+| a first server that fails; a trial that fails | `a_first_server_that_failed_skips_every_target_behind_it_and_the_others_open`, `a_trial_that_fails_skips_the_target_and_its_open_never_runs_the_route_then_the_service` |
+| a stop in the first-server phase, the trial, open | `a_stop_during_the_first_servers_closes_what_opened_and_opens_no_target`, `a_stop_during_the_trial_closes_the_tunnel_and_open_never_runs`, `a_stop_during_open_closes_again_a_kind_with_a_close_and_one_without` |
+| a dead shared connection; a check that fails once | `a_dead_shared_connection_makes_its_targets_down_and_they_stay_down`, `a_shared_connection_whose_check_fails_once_comes_back_down_then_up` |
+| nothing of the route or the port | `nothing_of_the_route_or_the_port_reaches_the_agent` |
+| a socket path too long | `a_socket_path_of_a_first_server_that_is_too_long_stops_start_before_anything_opens` |
+
+The TLS case is in `tests/kinds_sql.rs`; identityFile and options in `tests/kinds_private.rs`.
+
 ## tests/kinds_local.rs
 
 | JavaScript (local-start) | Test |

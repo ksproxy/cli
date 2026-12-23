@@ -26,7 +26,7 @@ An argument or a path that holds the byte 0 cannot be handed to a program. Node 
 - A number that no f64 holds. Example: `{"n":1e400}` is `Infinity` to Node; ksproxy in Rust says the text is not valid JSON. So is such a number that a second equal key replaces: a request with `{"a":1e400,"a":1}` in its body is refused, where Node takes it and keeps only the 1.
 - 128 levels of arrays and objects, or more. Node reads far deeper and then refuses a call of more than 64 levels as too deep; a call of 128 levels or more is refused here as not valid JSON. The limit keeps any input from running ksproxy out of stack.
 - So an inventory file that holds 128 levels, or such a number, is refused as `inventory FILE is not valid JSON`, with no line and column. Node reads it and then accepts the file, or refuses it with another text. Example: an entry with a field nested 200 deep, where Node says `unknown key "x"`.
-- The same file of another project counts as one that cannot be read: no local target opens and no port of a kind or port forward, until it is put right. A file that holds half a surrogate pair does so too, which Node accepts; its credential variables are still kept from a credential command. Where such a file, this project's too, holds 128 levels or such a number, ksproxy cannot name its credential variables and says so instead of running a credential command. A `session.json` of another project with 128 levels or such a number counts as a file that cannot be read for the ports. Example: `"description": "\ud800"` in `projects/ops.json`.
+- The same file of another project counts as one that cannot be read: no local target opens and no port of a kind or port forward, until it is put right. A file that holds half a surrogate pair does so too, which Node accepts; its credential variables are still kept from a credential command. Where such a file, this project's too, holds 128 levels or such a number, ksproxy cannot name its credential variables and says so instead of running a credential command: `validate` then ends without a row and `doctor` before its targets, with `ksproxy: the credential variables of every inventory cannot be named: ...`, since a row and going on would give the program of a secret the variables of that file. A `session.json` of another project with 128 levels or such a number counts as a file that cannot be read for the ports. Example: `"description": "\ud800"` in `projects/ops.json`.
 
 ## The marks of Unicode
 
@@ -320,9 +320,21 @@ On purpose, and no difference for `send`: with a `socks://` proxy variable the `
 
 A server of the older era answers `initialize` with status 200 and its headers, then never sends a body. At the time limit Node writes `answer cut off` in the line of `start -v`, and Rust `no answer within N s`. Only that line differs.
 
+## An output that nobody reads any more
+
+`ksproxy list | head -1`: Node prints `Error: write EPIPE` with its stack and ends with 1. The Rust program says nothing and ends with the code of the command.
+
 ## A fault of the program itself
 
-Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value. `ksproxy doctor` of Node closes what it opened first, with the line `-- doctor FAIL stopped: error: ...`; after a panic the next `doctor` or `start` cleans up, as after a killed `doctor`. `ksproxy expose` says `[listen] error: internal error` and ends with 1 for a panic while it answers a message; a panic of the listener itself only cuts that connection, and expose goes on. A panic of the check of a kind is the line `the check failed` in both.
+Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value, and ends with 1. `doctor`, `portforward` and `expose` close what they hold first, as Node does; their line says `error: internal error`.
+
+## Standard output that cannot be written
+
+On a full disk, such as `ksproxy log > /dev/full`, Node ends with 1 and the trace of the error. The Rust program says one line, `ksproxy: ENOSPC: no space left on device, write`, and ends with 1. A closed pipe is quiet in both.
+
+## SIGINT at a question of `secrets` or in the picker of `portforward`
+
+Node is ended by the signal itself. The Rust program gives the terminal back and exits with 130, the code that a shell shows for such an end.
 
 ## A terminal that refuses raw mode when `start -i` opens its screen
 
@@ -339,24 +351,44 @@ Where the Node program ends on an error that nothing caught, it prints the messa
 ## The web page and a file nested 128 levels deep
 
 The page of `start --view` reads `session.json` and the audit log with `js::parse`, so it takes a session file with 128 levels of arrays and objects, or more, as no session, and passes over such a line of the log; it shows less, never more. Node reads both. Example: a `session.json` whose `startedAt` is a list nested 200 deep: Node shows the session with no start time, Rust `stopped`.
+## A resize, with standard output and standard error on two terminals
+
+`ksproxy start` rewrites a STARTED row in place only while the window was not resized since. Node learns of a resize for each stream. Rust has the one signal of the window, which makes the rows of both terminals final. Example: stdout and stderr on two windows, the one of stderr is resized; Node still rewrites a row of stdout, Rust prints the result as a new row with the same call id.
+## The web page and a file that JavaScript reads and Rust does not
+
+The page of `start --view` reads `session.json`, the audit log and the inventory with `js::parse`. A file with 128 levels of arrays and objects or more, or with a number too large for a double such as `1e400`, is not read: a session file counts as no session, such a line of the log is passed over, and of such an inventory no target is listed. Node reads all of them: it shows the session and the line, and lists the targets of the inventory with every value `[hidden]`. The page shows less, never more. Example: a `session.json` whose `startedAt` is a list nested 200 deep: Node shows the session with no start time, Rust `stopped`.
+
+## A time in the audit log or a session file that ksproxy does not write
+
+The page reads a time in the ISO 8601 form, as ksproxy writes it. Node uses `Date.parse`, which reads more: a `ts` such as `2026-09-21 14:00:00` or `Sep 21 2026 14:00 GMT` has a time in Node and is not counted here.
 
 ## The web page is locked into itself
 
-The process of `start --view` that answers the browser locks itself before it reads the first request: it reads the files and folders that the page shows, and nothing else, writes nothing, starts no program and connects nowhere. Node does not. From that:
+The process of `start --view` that answers the browser locks itself before it reads the first request: it reads the files and folders that the page shows, and no other file, writes nothing, starts no program and makes no network connection. It can still connect to unix sockets (files and, before Linux 6.12, abstract ones) of the owner's user: before Linux 7.1 to any of them, from 7.1 to those in the folders `s` and `p` of ksproxy, `call-sock` beside `ctl-sock` among them. Node does not limit that either. From that:
 
 - On Linux without Landlock (before 5.13, or switched off) there is no page: `start` says `the page process ended` and works as usual. Node shows the page.
 - On Linux the lock holds files, not names. An `inventory.json` that is replaced by another file (an editor that saves by renaming) is no longer read by the page until the next `start`.
-- On Linux a folder of the page that does not exist is made (mode 700) when the page starts: `projects`, `session`, `logs`, `p`, `listen` and `s`.
+- On Linux a folder of the page that does not exist is made (mode 700) when the page starts: the state folder with those above it, and `projects`, `session`, `logs`, `p`, `listen` and `s`.
+- `stat`, `readlink` and an open that only names a file (`O_PATH`) work on every path in the locked process; Node's flags refuse the first two. The contents of no other file can be read.
 - A link that leads out of the folders of the page is not read. Example: `projects` as a link to a folder elsewhere works; a file in it that is a link to another place shows as not there.
 
 ## The time limits of a request to the web page
 
 A request to the page of `start --view` that does not arrive whole in 10 s is answered 400 and the connection is closed. Node names the same 10 s but looks only every 30 s, so it can wait up to 40 s. Example: a connection that is opened and says nothing.
+## A port of the owner with no free file descriptor
 
 ## A call that waits for its review at a stop
 
 A call that still waits for its review when `ksproxy start` is stopped is written to the log by both. Rust also shows its row (`DENIED`, `review stopped`) and counts it in `CLOSED`; Node has stopped reading the log by then, and does neither. Example: Ctrl-C while the reviewer of a command has not answered: Node `0 calls: 0 ok, 0 failed, 0 denied`, Rust `1 calls: 0 ok, 0 failed, 1 denied`.
 
+## A web page process that does not read what start sends
+
+`start` ends a page process that leaves more than 64 KiB untaken. The pipe to it holds less than the socket pair of Node, so Rust ends it a little earlier. Example: 150 KB sent to a page that reads nothing: Rust ends the page, Node does not yet.
+
+## Small things of the web page server
+
+- A browser that closes its sending side after a rule test still gets the answer; from Node it gets nothing.
+- A tab that reads gets a burst of changes of 12 MB whole; Node can cut it, as its queue passes 8 MB.
 ## A stop signal before the projects of several projects begin
 
 While `ksproxy start` of several projects opens the page of `--view` or shows the picker, Node has no handler for SIGINT, so its process ends by the signal; also for SIGTERM and SIGHUP while the page opens. Rust ends with the exit code that a shell gives such an end (130, 143, 129), not by the signal. Example: `kill -INT` at the picker; a program that waits for ksproxy sees "exit 130" where Node gives "killed by SIGINT".

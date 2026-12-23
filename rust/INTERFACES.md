@@ -44,6 +44,7 @@ What a session that writes one part needs. It may change only its own crate and 
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`.
 - `./mac-check.sh`: clippy for both Mac targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`; no Mac is needed). A plain `cargo check --target ...-apple-darwin` stops in the C code of `aws-lc-sys`.
+- `./tools/node-tests.sh PROGRAM [REF]`: the test files of Node that start ksproxy, against a built program; the root runs it at every merge.
 - Author and committer are those of the last commit of `origin/main`, for merges too (`git config user.name` and `user.email` from `git log -1 origin/main`). No attribution line, no real host, login or name.
 - Recorded files hold no home folder, no path and no user name of your machine; the tests also run with another `HOME` and not as root.
 - **The Mac.** What differs there: `stat -c` and other GNU options are missing (`ls -ld`); there is no `/proc` (`/dev/fd`); `/tmp` is a link to `/private/tmp`, so compare real paths, and replay recorded `/tmp` folders with `answers::check_in_real_tmp` (`check_marked_in_real_tmp` for calls with a mark), which keeps the length of the recorded paths; `./mac-tmp.sh cargo test --workspace --no-fail-fast` shows on Linux what such a link breaks, so no Mac run is needed for it; a terminal sets `PENDIN` in its flags by itself; `ps` and the machine are slow, so wait for the whole of what you expect, not for its first sign, and test how a time grows, not how many seconds it takes.
@@ -2214,7 +2215,7 @@ The others:
 | `process::{open_page, Page, PageEvent}` | `start` (`--view`), one page per start process | `Page` kills the process and closes its pipes, without waiting; a dropped `open_page` does too |
 | `page::run_page` | `ksproxy`, in the page process | ends with its standard input |
 
-**The lock of the page** (`ksp_web::lock`; the trial on the branch `rust-lock`, `rust/trials/lock/page/`, has a working form). The page listens first, then locks itself, then reads. Under the lock it reads only `inventory.json` and `projects/` of the configuration folder and `session/`, `logs/`, `p/` and `listen/` of the state folder, a folder made later too; it writes nothing and starts no program and no process; of the network it keeps its own port and the control sockets of the running starts (`s/`, `p/NAME/s/`), and it can ask whether a process lives (signal 0). Linux: `landlock` for files, network and signals, `seccompiler` for no new process or program, nothing opened for writing and no socket but a local one. macOS: `sandbox_init` with a profile of its own that begins with `(deny default)`, declared as an `extern` function (no package). The 64 MB of Node's heap limit are a counter in the allocator, which `run_page` switches on. Without the lock there is no page: the reasons are those of `src/web/process.js`. What Linux does with an `inventory.json` that an editor replaced is decided in `ksp_web::lock` alone, so no signature hangs on it.
+**The lock of the page** (`ksp_web::lock`; the trial on the branch `rust-lock`, `rust/trials/lock/page/`, has a working form). The page listens first, then locks itself, then reads. Under the lock it reads only `inventory.json` and `projects/` of the configuration folder and `session/`, `logs/`, `p/` and `listen/` of the state folder, a folder made later too; it writes nothing and starts no program and no process; of the network it keeps its own port; it asks the control sockets of the running starts (`s/`, `p/NAME/s/`), but can reach every unix socket of the owner's user (before Linux 7.1; from 7.1 every one in `s/` and `p/`); and it can ask whether a process lives (signal 0). Linux: `landlock` for files, network and signals, `seccompiler` for no new process or program, nothing opened for writing and no socket but a local one. macOS: `sandbox_init` with a profile of its own that begins with `(deny default)`, declared as an `extern` function (no package). The 64 MB of Node's heap limit are a counter in the allocator, which `run_page` switches on. Without the lock there is no page: the reasons are those of `src/web/process.js`. What Linux does with an `inventory.json` that an editor replaced is decided in `ksp_web::lock` alone, so no signature hangs on it.
 
 The lines between `start` and the page are the JSON of Node: `{project}`, `{ended}`, `{secrets}`, `{remembered}`, `{stopping}`, `{tested}` to it, `{ready}` (inside `open_page`) and `{test}` from it.
 
@@ -2803,7 +2804,7 @@ impl OwnerPorts {
 
 Inside `start` and for no other part: the health loop, the reconnects, the control server, the call server, the review server, the follower of the log, the session files, `rule_tester`, the page of `--view`, `startMany`'s line streams with the prefix of a project.
 
-**The one reader of standard input.** It is read only while a `Chunks` or a `Keys` lives, else it takes the keys of an ssh or of a credential command that asks on the same terminal. `chunks()` is a `Chunks` that pulls one piece at a time from the `Input` (`Chunks::from_source` of `ksp-inventory`, which is being added), and what a reader leaves goes back to the `Input`. What is still unread is taken from the terminal at the end of a reader only: what is typed while none lives is the shell's, as with Node.
+**The one reader of standard input.** It is read only while a `Chunks` or a `Keys` lives, else it takes the keys of an ssh or of a credential command that asks on the same terminal. `chunks()` is a `Chunks` that pulls one piece at a time from the `Input` (`Chunks::from_source` of `ksp-inventory`, with a `select::Source`), and what a reader leaves goes back to the `Input`. What is still unread is taken from the terminal at the end of a reader only: what is typed while none lives is the shell's, as with Node.
 
 **The seams** that compile now are in `crates/start/tests/seams.rs` and `crates/screen/tests/seams.rs`.
 
@@ -2914,19 +2915,6 @@ A test of `rust-start-rows` that starts a session passes once `rust-start` is in
 ### The test files that stand in no table above
 
 Every other file of `test/` is named by a `CASES.md` of wave 1, or here.
-
-**Of wave 1, and named by no `CASES.md`:** the part named here reads each case, sees whether the crate already has its test, and writes what is missing.
-
-| Test | Of | Read by |
-| --- | --- | --- |
-| hidden-forms | the hiding of a secret in an answer (`ksp-agent`, `ksp-http`, `ksp-data`) | `rust-start` |
-| secret-wiring | header names and hidden forms of the http, data and mcp kinds (secrets' CASES.md gives it to them) | `rust-start` |
-| review-hook-order | the order of the word checks before a review (`ksp-agent`; wire's CASES.md gives it to other parts) | `rust-start` |
-| rules-at-kinds | `ruleAt` of every kind (base's CASES-rules.md names it in a list) | `rust-start-rows` |
-| target-count | the count of the UP line (`ksp_base::traits::count_of`) | `rust-start` |
-| local-exec | `cwd` and `minimal_env` of `ksp_base::exec` | `rust-start` |
-| local | `ksp_base::local_folder` (its functions are in CASES-engines.md of base) | `commands` |
-| projects-paths | `ksp_base::paths` | `commands` |
 
 **Checked by the recorded answers:** local-audit, review-audit (the fields of a log line: `rust/answers/audit.jsonl.gz`, `log-format.jsonl.gz`).
 

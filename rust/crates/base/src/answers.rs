@@ -77,7 +77,7 @@ pub fn check_in(
     let file = std::fs::File::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut count = 0;
     for line in BufReader::new(flate2::read::MultiGzDecoder::new(file)).lines() {
-        let pair = js::parse(&line.expect("a line")).expect("JSON");
+        let pair = js::parse(&reworded(&line.expect("a line"))).expect("JSON");
         if pair["f"] != function {
             continue;
         }
@@ -179,6 +179,26 @@ fn folder() -> std::path::PathBuf {
         || concat!(env!("CARGO_MANIFEST_DIR"), "/../../answers").into(),
         Into::into,
     )
+}
+
+// The texts that the program words otherwise than Node, since there they name Node or say what is not so here: as Node
+// has it, and as the program says it.
+const REWORDED: [(&str, &str); 2] = [
+    (
+        "is set by ksproxy or by Node for the connection",
+        "is set by ksproxy for the connection",
+    ),
+    (
+        "checked against the CAs that Node trusts, the extra CAs and",
+        "checked against the system's CAs, those of NODE_EXTRA_CA_CERTS, the extra CAs and",
+    ),
+];
+
+/// A recorded line with the texts of the program in place of those of Node that it words otherwise.
+pub fn reworded(line: &str) -> String {
+    REWORDED
+        .iter()
+        .fold(line.to_owned(), |line, (node, own)| line.replace(node, own))
 }
 
 /// An answer of the port in the words of Node, where they differ only by the time that a match may take
@@ -359,6 +379,17 @@ fn replayed_under(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recorded_line_gets_the_texts_of_the_program() {
+        let line = r#"{"r":"header \"host\": is set by ksproxy or by Node for the connection, so it is refused"}"#;
+        let want = r#"{"r":"header \"host\": is set by ksproxy for the connection, so it is refused"}"#;
+        assert_eq!(reworded(line), want);
+        let line = "checked against the CAs that Node trusts, the extra CAs and the host";
+        let want = "checked against the system's CAs, those of NODE_EXTRA_CA_CERTS, the extra CAs and the host";
+        assert_eq!(reworded(line), want);
+        assert_eq!(reworded("the CAs that Node trusts"), "the CAs that Node trusts");
+    }
     use std::io::Write;
     use std::path::PathBuf;
 

@@ -1,0 +1,1 @@
+../../mcpkind/examples/stand_in.rs
