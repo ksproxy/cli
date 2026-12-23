@@ -422,6 +422,10 @@ impl Kept {
 // The signals of a run. A test refuses them, as the system does for a program that became another user.
 fn to_group(leader: i32, signal: i32) -> std::io::Result<()> {
     #[cfg(test)]
+    if tests::LEADER_REFUSED.get() {
+        return Ok(());
+    }
+    #[cfg(test)]
     if tests::REFUSED.get() {
         return Err(std::io::Error::from_raw_os_error(libc::EPERM));
     }
@@ -434,7 +438,7 @@ fn to_group(leader: i32, signal: i32) -> std::io::Result<()> {
 
 fn to_program(pid: i32, signal: i32) -> std::io::Result<()> {
     #[cfg(test)]
-    if tests::REFUSED.get() {
+    if tests::REFUSED.get() || tests::LEADER_REFUSED.get() {
         return Err(std::io::Error::from_raw_os_error(libc::EPERM));
     }
     send(pid, signal)
@@ -458,10 +462,12 @@ impl Target {
     async fn signal(&mut self, signal: i32) -> Option<String> {
         let pid = self.pid?;
         if self.grouped {
-            if to_group(pid, signal).is_err() && !self.exited {
-                return refusal(to_program(pid, signal));
+            let sent = to_group(pid, signal);
+            if self.exited {
+                return None;
             }
-            return None;
+            // A group that took the signal may have done so by another member alone, so the program is asked too.
+            return refusal(to_program(pid, if sent.is_ok() { 0 } else { signal }));
         }
         if self.exited {
             return None;
@@ -766,6 +772,8 @@ mod tests {
 
     std::thread_local! {
         pub(super) static REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        // The program alone refuses, and a signal to its group reaches another member, which is ours.
+        pub(super) static LEADER_REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
     fn sh(script: &str, env: &Env, timeout: u64) -> Option<(Option<i32>, Vec<u8>)> {
@@ -1335,7 +1343,7 @@ mod tests {
     async fn a_run_ends_when_its_program_refuses_the_signal() {
         let env = env();
         for way in ["time limit", "stop", "output limit"] {
-            for terminal in [false, true] {
+            for (terminal, another_member) in [(false, false), (true, false), (false, true)] {
                 let (stop, told) = watch::channel(way == "stop");
                 let mut pid = 0;
                 let options = Options {
@@ -1347,10 +1355,11 @@ mod tests {
                     on_spawn: Some(Box::new(|p| pid = p)),
                     ..Options::new(&env)
                 };
-                REFUSED.set(true);
+                let refused = if another_member { &LEADER_REFUSED } else { &REFUSED };
+                refused.set(true);
                 let started = Instant::now();
                 let ran = script("echo ready; exec sleep 20", options).await;
-                REFUSED.set(false);
+                refused.set(false);
                 signal(i32::try_from(pid).unwrap(), libc::SIGKILL).ok();
                 drop(stop);
                 assert!(started.elapsed() < Duration::from_secs(10), "{way} {terminal}");
@@ -1361,6 +1370,34 @@ mod tests {
                     ran.stdout.is_empty() && ran.stderr.is_empty(),
                     "as Node, which keeps none"
                 );
+            }
+        }
+    }
+
+    // A program that ends by itself about when its time is up: it has its own end, never a refusal.
+    #[tokio::test]
+    async fn a_program_that_ends_at_its_time_limit_refuses_nothing() {
+        let env = std::sync::Arc::new(env());
+        for turn in 0..10u64 {
+            let mut runs = tokio::task::JoinSet::new();
+            for n in 0..20u64 {
+                let env = env.clone();
+                let timeout = Duration::from_millis(40 + (turn * 20 + n) % 40);
+                runs.spawn(async move {
+                    run(
+                        "/bin/sleep",
+                        &["0.05"],
+                        Options {
+                            timeout,
+                            ..Options::new(&env)
+                        },
+                    )
+                    .await
+                });
+            }
+            for ran in runs.join_all().await {
+                assert_eq!(ran.spawn_error, None, "{ran:?}");
+                assert!(ran.exit_code == Some(0) || ran.signal == Some("SIGTERM"), "{ran:?}");
             }
         }
     }
