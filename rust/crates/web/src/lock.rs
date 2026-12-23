@@ -449,4 +449,4 @@ pub(crate) fn limit_heap(bytes: usize) {
 
 #[cfg(test)]
 #[path = "lock_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -240,6 +240,10 @@ mod whole {
     fn inside() {
         if std::env::var_os(MODE).is_some() {
             println!();
+            #[cfg(target_os = "linux")]
+            if std::env::var(MODE).is_ok_and(|mode| mode == "old") {
+                crate::lock::tests::without_landlock();
+            }
             println!("CODE {}", run_page(Env::from_process(), ksp_kinds::all()));
         }
     }
@@ -295,6 +299,10 @@ mod whole {
 
     // The page process with one ssh target and an empty log folder.
     fn running() -> Running {
+        started("1", |_| {})
+    }
+
+    fn started(mode: &str, before: impl FnOnce(&TempDir)) -> Running {
         let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("c")).unwrap();
         std::fs::create_dir_all(dir.join("s/logs")).unwrap();
@@ -303,7 +311,8 @@ mod whole {
         let mut env = env(&dir);
         // Made here as the side of start makes them.
         crate::lock::prepare(&env);
-        env.insert(MODE.into(), "1".into());
+        env.insert(MODE.into(), mode.into());
+        before(&dir);
         // For the coverage of the run: its profile goes where that of the test goes.
         if let Ok(file) = std::env::var("LLVM_PROFILE_FILE") {
             env.insert("LLVM_PROFILE_FILE".into(), file);
@@ -380,6 +389,58 @@ mod whole {
         drop(page.input.take());
         assert_eq!(page.line_with("CODE ").trim_end_matches('\n'), "CODE 0");
         assert!(page.child.wait().unwrap().success());
+    }
+
+    // The real process is locked: it has the filters of seccomp, and it does not read a file of its folders that is a
+    // link to a place outside of them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_real_page_process_is_locked() {
+        let entry = |command: &str| long_line(0, 'y').replace(&format!("0 {}", "y".repeat(3490)), command);
+        let mut page = started("1", |dir| {
+            std::fs::create_dir_all(dir.join("outside")).unwrap();
+            std::fs::write(dir.join("outside/old.log"), entry("line-from-outside")).unwrap();
+            std::os::unix::fs::symlink(
+                dir.join("outside/old.log"),
+                dir.join("s/logs/audit-20261201-100000.log"),
+            )
+            .unwrap();
+            std::fs::write(dir.join("s/logs/audit.log"), entry("line-from-inside")).unwrap();
+        });
+        let (port, key) = page.ready();
+        let head = format!("Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n");
+        let picture = request(
+            port,
+            &format!("GET /api/stream HTTP/1.1\r\n{head}\r\n"),
+            "line-from-inside",
+        );
+        assert!(!picture.contains("line-from-outside"), "{picture}");
+        // The lock is of the thread that called run_page and of those it started.
+        let filters = |status: std::path::PathBuf| -> u32 {
+            let text = std::fs::read_to_string(status).unwrap_or_default();
+            let line = text.lines().find_map(|line| line.strip_prefix("Seccomp_filters:"));
+            line.map_or(0, |count| count.trim_ascii().parse().unwrap())
+        };
+        let process = format!("/proc/{}", page.child.id());
+        let outer = filters(format!("{process}/status").into());
+        let tasks = std::fs::read_dir(format!("{process}/task")).unwrap();
+        let most = tasks
+            .map(|task| filters(task.unwrap().path().join("status")))
+            .max()
+            .unwrap();
+        assert_eq!(most, outer + 2, "one filter for clone3, one for the rest");
+    }
+
+    // A kernel without Landlock: no page at all.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_page_that_cannot_be_locked_does_not_run() {
+        let mut page = started("old", |_| {});
+        // A page that would run all the same ends with its input, and the test with it.
+        drop(page.input.take());
+        let mut said = String::new();
+        page.output.read_to_string(&mut said).unwrap();
+        assert!(said.contains("CODE 1") && !said.contains("ready"), "{said}");
     }
 
     // A line of the log whose command is cut to the longest cell.

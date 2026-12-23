@@ -340,7 +340,7 @@ fn inside() {
 
 // From now on the call that makes a Landlock ruleset answers as on a kernel that does not have it.
 #[cfg(target_os = "linux")]
-fn without_landlock() {
+pub(crate) fn without_landlock() {
     use seccompiler::{BpfProgram, SeccompAction, SeccompFilter};
     // landlock_create_ruleset, on every machine.
     let rules = std::collections::BTreeMap::from([(444i64, vec![])]);

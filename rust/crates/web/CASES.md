@@ -371,3 +371,5 @@ The last two rows are what an older kernel leaves open. The permission flags of 
 | --- | --- |
 | 8 tabs that never read, long lines that come on: the page lives and answers | whole::eight_tabs_that_do_not_read_do_not_end_the_page |
 | 20 such tabs with Japanese text | whole::twenty_tabs_that_do_not_read_with_japanese_text_do_not_end_the_page |
+| the real page process is locked: the filters are there, and a link out of its folders is not read | whole::the_real_page_process_is_locked |
+| a lock that fails means no page | whole::a_page_that_cannot_be_locked_does_not_run |
