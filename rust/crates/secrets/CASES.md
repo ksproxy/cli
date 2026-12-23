@@ -150,3 +150,46 @@ The recorded answers and random bytes of `valueOf` (`tests/cases/value_of.mjs`):
 | without the terminal an output that did not end is not taken, and the child left behind is ended | `secret_command::an_output_that_did_not_end_is_not_taken` |
 | without the terminal the stderr of the command is in no output and no result; with it, it reaches the terminal | `secret_command::what_the_command_gets`; `exec` of ksp-base |
 | without the terminal a standard error past the limit stops the command as a standard output would | `secret_command::an_output_that_cannot_be_used` |
+
+## test/secret-file.test.js
+
+By random input against Node (`tests/cases/secret_file.mjs`): the names and contents of files, the texts of `hide`, and what is wrong with a kubeconfig, from raw text: `secret_file::random_input_is_answered_as_in_node`.
+
+| Case | Covered by |
+| --- | --- |
+| write makes a folder 0700 and a file 0600 with one line end, whatever the umask | `secret_file::a_folder_and_a_file_of_this_user_alone`, `secret_file::whatever_the_umask` |
+| one line end at the end; CR LF becomes LF in an ssh key only | `secret_file::random_input_is_answered_as_in_node` |
+| writing again replaces the file in one step, and a wider folder is closed | `secret_file::a_folder_and_a_file_of_this_user_alone` |
+| a link in the place of the file is replaced, never followed | `secret_file::a_folder_and_a_file_of_this_user_alone` |
+| the name holds nothing that ssh or a shell reads as special, and two targets never share it | `secret_file::a_name_is_never_shared_and_an_unknown_key_is_refused` |
+| an empty value is refused and writes nothing | `secret_file::a_name_is_never_shared_and_an_unknown_key_is_refused` |
+| a folder that ssh would expand is refused for a key, not for another file | `secret_file::a_folder_that_ssh_would_expand_is_refused_for_a_key` |
+| a link or a file in the place of the folder is refused, and no text holds a path | `secret_file::a_folder_that_is_not_ours_is_refused` |
+| a failure to write names the secret and the code only | `secret_file::a_failure_names_the_secret_and_the_code_only` |
+| a folder that cannot be made is an error | `secret_file::a_failure_names_the_secret_and_the_code_only` (not as root) |
+| remove, removeAll, leftSecretFiles and removeSecretFiles | `secret_file::what_is_removed_and_what_is_left` |
+| hide puts the name of the secret for each private path, also after the file is gone | `secret_file::random_input_is_answered_as_in_node`, `secret_file::the_files_of_a_target_and_the_end_of_the_run` |
+| writeKubeconfig checks a private copy with kubectl and keeps only one that passes | `secret_file::a_kubeconfig_is_checked_first` |
+| writeKubeconfig never passes on what kubectl printed or a path | `secret_file::what_kubectl_printed_is_never_passed_on` |
+| a check that throws leaves no copy; checkKubeconfig needs env | a check of Rust does not throw; one that is dropped: `secret_file::a_check_that_was_overtaken_writes_nothing` |
+| checkKubeconfig refuses relative paths and a current context that is not whole, naming the place | `secret_file::random_input_is_answered_as_in_node` |
+| a check that was overtaken writes nothing | `secret_file::a_check_that_was_overtaken_writes_nothing`, `secret_file::a_stop_before_the_file_is_kept` |
+| a folder reached through a link is hidden in both spellings | `secret_file::a_folder_reached_through_a_link_is_hidden_in_both_spellings` |
+| a folder whose parent others can write is refused | `secret_file::a_folder_that_is_not_ours_is_refused` |
+| many line ends that do not stand at the end take no long time | `secret_file::many_line_ends_take_no_long_time` |
+| a link or a file in the place of the folder counts as left over | `secret_file::a_folder_that_is_not_ours_is_refused` |
+| isSecretRef tells a reference of a source from a path | `refs` of ksp-base |
+| place gives a path as it is, and writes the value of a reference | `secret_file::place_gives_a_path_or_writes_the_value` |
+| place checks a kubeconfig with the env of secretFiles | `secret_file::place_gives_a_path_or_writes_the_value` |
+| removeTarget removes every file of a target and only those; close ends every write | `secret_file::the_files_of_a_target_and_the_end_of_the_run` |
+| fetchPrivate looks the value up first, and writes nothing after a stop | not here: only the parts ssh (src/kinds/engines/tunnel.js) and kube (src/kinds/kubernetes/forward.js) call it, and they cannot use this crate |
+
+Rust alone: `secret_file::a_drop_removes_the_files`.
+
+## test/private-files-errors.test.js, private-files-protect.test.js, private-files-start.test.js
+
+| Case | Covered by |
+| --- | --- |
+| private-files-errors: every case | the parts ssh, kube and data: a shared connection, a proxy, a kafka client file. What they get from here, `C is empty`, is `secret_file::place_gives_a_path_or_writes_the_value` |
+| private-files-protect: every case | `file_limits` of ksp-base (offLimits), the parts local, kube and data (their `decide`) |
+| private-files-start: every case | the part start. What it gets from here: `secret_file::a_folder_and_a_file_of_this_user_alone`, `secret_file::what_is_removed_and_what_is_left`, `secret_file::the_files_of_a_target_and_the_end_of_the_run` |

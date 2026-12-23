@@ -206,13 +206,9 @@ fn random_files_open_and_are_refused_as_in_node() {
                 match read {
                     Err(error) => assert_eq!(case["e"], error.0, "{case:?}"),
                     Ok(got) => {
-                        let Item {
-                            kind,
-                            name,
-                            value,
-                            written,
-                        } = got.unwrap();
-                        let ours = json!({"type": kind, "name": name, "value": value, "written": written});
+                        let got = got.unwrap();
+                        let ours =
+                            json!({"type": got.kind, "name": got.name, "value": got.value, "written": got.written});
                         assert_eq!(js::stringify(&ours), js::stringify(&case["r"]));
                     }
                 }
@@ -719,7 +715,7 @@ fn two_entries_are_sorted_whatever_their_file_names() {
                 .unwrap()
                 .items
                 .into_iter()
-                .map(|i| i.name)
+                .map(|i| i.name.clone())
                 .collect();
             let mut expected = [shop(first), shop(first + 1)];
             if second == "login" {
@@ -741,7 +737,7 @@ fn names_are_sorted_by_utf_16_units() {
         .unwrap()
         .items
         .into_iter()
-        .map(|i| i.name)
+        .map(|i| i.name.clone())
         .collect();
     assert_eq!(told, ["\u{1f600}", "\u{ff01}"]);
 }
@@ -768,6 +764,24 @@ fn writers_at_once_lose_nothing() {
         (listed.items.len(), listed.damaged.len(), names(&dir).len()),
         (101, 0, 101)
     );
+}
+
+// Each sign of ASCII and some others, as the only sign of a secret and in a login: as `js::stringify` writes the entry.
+#[test]
+fn an_entry_is_written_as_json() {
+    let signs = (0..=0x7f).chain([0x80, 0xe9, 0x2028, 0xfeff, 0xffff, 0x1f600]);
+    for sign in signs.filter_map(char::from_u32) {
+        let text = sign.to_string();
+        for value in [
+            json!(text),
+            json!(text.repeat(50)),
+            json!({ text.clone(): [text, null, 1.5] }),
+            json!(""),
+        ] {
+            let whole = json!({"type": "secret", "name": text, "value": value, "written": NOW_TEXT});
+            assert_eq!(entry_text("secret", &text, &value, now()).text(), js::stringify(&whole));
+        }
+    }
 }
 
 #[test]

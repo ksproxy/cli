@@ -482,9 +482,9 @@ impl VaultAccess {
         };
         match read_item(&self.dir, &key, kind, name) {
             Ok(None) => Read::Missing,
-            Ok(Some(item)) => Read::Value {
-                value: item.value,
-                written: item.written,
+            Ok(Some(mut item)) => Read::Value {
+                value: item.take_value(),
+                written: std::mem::take(&mut item.written),
             },
             // The folder or the file that the file system does not let it read is no damaged value.
             Err(VaultError(UNREADABLE)) => failed(STORE_NOT_READ),
@@ -535,13 +535,14 @@ impl VaultAccess {
             return Some(Vec::new());
         }
         let key = self.settled()?.ok()?;
-        let items = list_items(&self.dir, &key).ok()?.items.into_iter();
+        let listed = list_items(&self.dir, &key).ok()?;
+        let items = listed.items.iter();
         let secrets = items.filter(|item| item.kind == "secret");
         Some(
             secrets
                 .map(|item| Remembered {
-                    name: item.name,
-                    since: item.written,
+                    name: item.name.clone(),
+                    since: item.written.clone(),
                 })
                 .collect(),
         )

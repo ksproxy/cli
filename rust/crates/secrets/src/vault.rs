@@ -57,7 +57,7 @@ impl From<VaultError> for StoreError {
     }
 }
 
-/// A remembered thing.
+/// A remembered thing. A secret, which is a text, is overwritten at the drop, but where `take_value` gave it on.
 #[derive(Clone, PartialEq)]
 pub struct Item {
     /// `secret` or `login`.
@@ -67,6 +67,21 @@ pub struct Item {
     pub value: Value,
     /// When it was written, as `toISOString` gives it.
     pub written: String,
+}
+
+impl Item {
+    /// The value, for one who keeps it.
+    pub fn take_value(&mut self) -> Value {
+        self.value.take()
+    }
+}
+
+impl Drop for Item {
+    fn drop(&mut self) {
+        if let Value::String(secret) = self.value.take() {
+            drop(Cleared::from(secret));
+        }
+    }
 }
 
 impl std::fmt::Debug for Item {
@@ -203,16 +218,17 @@ fn open_item(key: &[u8], file_name: &str, bytes: &[u8], want: Option<(&str, &str
     ) else {
         return Err(NOT_ENTRY);
     };
-    let own = item_file(key, &kind, &name).is_ok_and(|file| file == file_name);
-    if !own || want.is_some_and(|want| want != (&kind, &name)) {
-        return Err(NOT_ENTRY);
-    }
-    Ok(Item {
+    let item = Item {
         kind,
         name,
         value,
         written,
-    })
+    };
+    let own = item_file(key, &item.kind, &item.name).is_ok_and(|file| file == file_name);
+    if !own || want.is_some_and(|want| want != (&item.kind, &item.name)) {
+        return Err(NOT_ENTRY);
+    }
+    Ok(item)
 }
 
 // Refuses a place that holds something other than a file or a link, such as a folder: nothing is written or removed
@@ -226,9 +242,59 @@ fn check_place(file: &str) -> Result<bool, StoreError> {
     }
 }
 
-// The entry as it is sealed.
+// A text as `JSON.stringify` writes it, put at the end of `out`, which has room for it: a value is copied nowhere else.
+fn push_json_text(out: &mut Vec<u8>, text: &str) {
+    const HEX: [u8; 16] = *b"0123456789abcdef";
+    out.push(b'"');
+    for byte in text.bytes() {
+        let escape = match byte {
+            b'"' | b'\\' => byte,
+            0x08 => b'b',
+            0x09 => b't',
+            0x0a => b'n',
+            0x0c => b'f',
+            0x0d => b'r',
+            0..0x20 => {
+                out.extend(b"\\u00");
+                out.extend([HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 15)]]);
+                continue;
+            }
+            _ => {
+                out.push(byte);
+                continue;
+            }
+        };
+        out.extend([b'\\', escape]);
+    }
+    out.push(b'"');
+}
+
+// The entry as it is sealed, in one buffer that never grows, so that no part of a secret stays in memory that was given
+// back.
 fn entry_text(kind: &str, name: &str, value: &Value, now: i64) -> Cleared {
-    js::stringify(&json!({"type": kind, "name": name, "value": value, "written": iso_string(now)})).into()
+    // A login is an object: its text is made beside the buffer.
+    let (secret, other) = match value {
+        Value::String(text) => (text.as_str(), Cleared::new(Vec::new())),
+        value => ("", js::stringify(value).into()),
+    };
+    // A byte of a text takes six at most, as in `\u0000`.
+    let room = 6 * (kind.len() + name.len() + secret.len()) + other.len() + 100;
+    let mut out = Vec::with_capacity(room);
+    out.extend(b"{\"type\":");
+    push_json_text(&mut out, kind);
+    out.extend(b",\"name\":");
+    push_json_text(&mut out, name);
+    out.extend(b",\"value\":");
+    if other.is_empty() {
+        push_json_text(&mut out, secret);
+    } else {
+        out.extend(&*other);
+    }
+    out.extend(b",\"written\":");
+    push_json_text(&mut out, &iso_string(now));
+    out.push(b'}');
+    debug_assert!(out.len() <= room);
+    Cleared::new(out)
 }
 
 /// Writes one remembered thing, replacing the one of the same type and name: the root state folder and `dir` are made

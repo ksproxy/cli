@@ -119,7 +119,7 @@ async fn compare(node: &mut Node, vault: &VaultAccess, model: &Model, damaged: u
     let ours_as_model: Model = ours
         .items
         .into_iter()
-        .map(|item| ((item.kind, item.name), item.value))
+        .map(|mut item| ((item.kind.clone(), item.name.clone()), item.take_value()))
         .collect();
     assert_eq!(&ours_as_model, model);
     assert_eq!(json!(ours.damaged), theirs["damaged"]);
