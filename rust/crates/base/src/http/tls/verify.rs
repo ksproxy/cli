@@ -9,40 +9,91 @@ use crate::http::tls::name;
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::pki_types::{CertificateDer, Der, ServerName, TrustAnchor, UnixTime};
 use rustls::{CertificateError, DigitallySignedStruct, Error, RootCertStore, SignatureScheme};
 use std::net::IpAddr;
 use std::sync::Arc;
 use x509_cert::Certificate;
 use x509_cert::der::oid::AssociatedOid;
-use x509_cert::der::{Decode, Encode};
+use x509_cert::der::{Decode, Encode, Tag, Tagged};
+use x509_cert::ext::pkix::constraints::NameConstraints;
+use x509_cert::ext::pkix::crl::CrlDistributionPoints;
 use x509_cert::ext::pkix::name::GeneralName;
-use x509_cert::ext::pkix::{BasicConstraints, ExtendedKeyUsage, KeyUsage, SubjectAltName};
+use x509_cert::ext::pkix::{BasicConstraints, CertificatePolicies, ExtendedKeyUsage, KeyUsage, SubjectAltName};
+use x509_cert::name::Name;
 
 const SERVER_AUTH: &str = "1.3.6.1.5.5.7.3.1";
 const NETSCAPE_TYPE: &str = "2.16.840.1.113730.1.1";
-/// The most certificates that a chain is followed through.
+/// The most certificates that a chain is followed through, and the most that are asked on all ways up together: a
+/// server that sends many of one name cannot make the walk work for long.
 const MAX_DEPTH: usize = 10;
+const MAX_STEPS: usize = 100;
 
 /// A certificate of the server, or a CA that was given, with what is asked of it.
 #[derive(Debug)]
 struct Known {
     der: CertificateDer<'static>,
     cert: Certificate,
+    /// The names as they are compared (`compared`).
     subject: Vec<u8>,
     issuer: Vec<u8>,
+    /// The names as they are written, in DER.
+    subject_der: Vec<u8>,
+    issuer_der: Vec<u8>,
+}
+
+/// A name as OpenSSL compares it: the text of each part in one form, whatever type of string holds it, with letters of
+/// ASCII in lower case and runs of spaces as one.
+fn compared(name: &Name) -> Vec<u8> {
+    let mut out = Vec::new();
+    for part in name.iter_rdn() {
+        for one in part.iter() {
+            out.extend(one.oid.to_string().into_bytes());
+            let bytes = one.value.value();
+            let text = match one.value.tag() {
+                Tag::Utf8String | Tag::PrintableString | Tag::Ia5String => String::from_utf8(bytes.to_vec()).ok(),
+                Tag::TeletexString => Some(bytes.iter().map(|&b| char::from(b)).collect()),
+                Tag::BmpString => {
+                    let units = bytes
+                        .chunks_exact(2)
+                        .filter_map(|pair| pair.try_into().ok().map(u16::from_be_bytes));
+                    char::decode_utf16(units).collect::<Result<String, _>>().ok()
+                }
+                _ => None,
+            };
+            match text {
+                Some(text) => {
+                    let words = text.split(|c: char| c.is_ascii_whitespace()).filter(|w| !w.is_empty());
+                    out.push(b'=');
+                    out.extend(words.collect::<Vec<_>>().join(" ").to_ascii_lowercase().into_bytes());
+                }
+                // Another type of value counts as its bytes.
+                None => {
+                    out.push(b'#');
+                    out.extend(bytes);
+                }
+            }
+            out.push(0);
+        }
+        out.push(1);
+    }
+    out
 }
 
 impl Known {
     fn read(der: &CertificateDer<'_>) -> Option<Known> {
         let cert = Certificate::from_der(der).ok()?;
-        let subject = cert.tbs_certificate().subject().to_der().ok()?;
-        let issuer = cert.tbs_certificate().issuer().to_der().ok()?;
+        let names = cert.tbs_certificate();
+        let (subject, issuer) = (compared(names.subject()), compared(names.issuer()));
+        let subject_der = names.subject().to_der().ok()?;
+        let issuer_der = names.issuer().to_der().ok()?;
         Some(Known {
             der: der.clone().into_owned(),
             cert,
             subject,
             issuer,
+            subject_der,
+            issuer_der,
         })
     }
 
@@ -83,6 +134,10 @@ impl Known {
             KeyUsage::OID,
             ExtendedKeyUsage::OID,
             SubjectAltName::OID,
+            // For a CA: the library holds to the name constraints, and OpenSSL knows the other two.
+            NameConstraints::OID,
+            CertificatePolicies::OID,
+            CrlDistributionPoints::OID,
         ];
         let extensions = self.cert.tbs_certificate().extensions();
         let odd = extensions
@@ -155,21 +210,22 @@ impl Known {
     }
 }
 
-/// The name of a root of the built-in list, without the header of its DER form.
-fn is_builtin(name: &[u8]) -> bool {
-    let contents = match name {
-        [0x30, length, rest @ ..] if *length < 0x80 => rest,
-        [0x30, length, rest @ ..] => rest.get(usize::from(length & 0x7f)..).unwrap_or_default(),
-        _ => return false,
-    };
-    webpki_roots::TLS_SERVER_ROOTS
-        .iter()
-        .any(|root| root.subject.as_ref() == contents)
+/// What a name in DER holds, without its header: the form of the names of the roots of the TLS library.
+fn contents(name: &[u8]) -> &[u8] {
+    match name {
+        [_, length, rest @ ..] if *length < 0x80 => rest,
+        [_, length, rest @ ..] => rest.get(usize::from(length & 0x7f)..).unwrap_or_default(),
+        _ => name,
+    }
 }
 
 #[derive(Debug)]
 pub(super) struct Verifier {
     usual: Arc<WebPkiServerVerifier>,
+    /// The roots of `usual`, and for each CA given that is among them its place in `anchors` and among the roots.
+    roots: Vec<TrustAnchor<'static>>,
+    placed: Vec<(usize, usize)>,
+    provider: Arc<CryptoProvider>,
     /// The host as it was asked for.
     host: String,
     /// The CAs given that signed themselves: a chain may end at one, while it is valid.
@@ -191,54 +247,89 @@ impl Verifier {
         };
         let (anchors, others): (Vec<Known>, Vec<Known>) =
             given.iter().filter_map(Known::read).partition(Known::signed_itself);
-        for anchor in anchors.iter().filter(|anchor| anchor.out_of_date(now).is_none()) {
-            // One that the library cannot read is left out.
-            roots.add(anchor.der.clone()).ok();
+        let mut placed = Vec::new();
+        for (at, anchor) in anchors.iter().enumerate() {
+            // One that is out of date, or that the library cannot read, is left out.
+            if anchor.out_of_date(now).is_none() && roots.add(anchor.der.clone()).is_ok() {
+                placed.push((at, roots.roots.len() - 1));
+            }
         }
-        let usual = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider)
+        let kept = roots.roots.clone();
+        let usual = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
             .build()
             .map_err(|error| Error::General(error.to_string()))?;
         Ok(Verifier {
             usual,
+            roots: kept,
+            placed,
+            provider,
             host: host.to_owned(),
             anchors,
             others,
         })
     }
 
-    /// Follows the names from the server's certificate to a root and asks of each CA on the way what it may do. The
-    /// library has checked the signatures; a certificate that the server sends with the same name as one of the way
-    /// is asked too.
-    fn walk(&self, leaf: &Known, sent: &[Known], now: UnixTime) -> Result<(), &'static str> {
-        let mut current = leaf;
-        for below in 0..MAX_DEPTH {
-            let issuer = &current.issuer;
-            let mut anchors = self.anchors.iter().filter(|one| &one.subject == issuer).peekable();
-            if anchors.peek().is_some() {
-                let good = anchors
-                    .clone()
-                    .any(|one| one.out_of_date(now).is_none() && one.may_sign(below).is_ok());
-                let first = anchors.next().map_or(Ok(()), |one| one.may_sign(below));
-                return if good { Ok(()) } else { first };
-            }
-            if is_builtin(issuer) {
-                return Ok(());
-            }
-            let mut next = None;
-            for one in sent
+    /// The check of the library with each given CA once more under every other writing of its name that a certificate
+    /// of the chain names it by: OpenSSL compares the text of names, the library their bytes. The signature is checked
+    /// all the same. `None` when no name is written in two ways.
+    fn with_other_writings(&self, chain: &[&Known]) -> Option<Arc<WebPkiServerVerifier>> {
+        let mut roots = self.roots.clone();
+        for &(at, place) in &self.placed {
+            let (Some(anchor), Some(root)) = (self.anchors.get(at), self.roots.get(place)) else {
+                continue;
+            };
+            for one in chain
                 .iter()
-                .chain(&self.others)
-                .filter(|one| &one.subject == issuer && !one.signed_itself())
+                .filter(|one| one.issuer == anchor.subject && one.issuer_der != anchor.subject_der)
             {
-                one.may_sign(below)?;
-                next.get_or_insert(one);
-            }
-            match next {
-                Some(one) => current = one,
-                None => return Ok(()),
+                let mut again = root.clone();
+                again.subject = Der::from(contents(&one.issuer_der).to_vec());
+                roots.push(again);
             }
         }
-        Err("UNSPECIFIED")
+        if roots.len() == self.roots.len() {
+            return None;
+        }
+        let roots = Arc::new(RootCertStore { roots });
+        WebPkiServerVerifier::builder_with_provider(roots, self.provider.clone())
+            .build()
+            .ok()
+    }
+
+    /// Asks of every CA that could stand above `current`, by its name, what it may do, and so on upwards: the library
+    /// has checked the signatures, but it does not say which of two CAs of one name it took, so the first that may not
+    /// refuses the chain. `way` holds the middles below, `steps` counts the middles asked.
+    fn walk<'a>(
+        &'a self,
+        current: &Known,
+        sent: &'a [Known],
+        now: UnixTime,
+        way: &mut Vec<&'a Known>,
+        steps: &mut usize,
+    ) -> Result<(), &'static str> {
+        let below = way.len();
+        let named = |one: &&Known| one.subject == current.issuer;
+        for anchor in self.anchors.iter().filter(named) {
+            if anchor.out_of_date(now).is_none() {
+                anchor.may_sign(below)?;
+                anchor.nothing_unknown()?;
+            }
+        }
+        for one in sent.iter().chain(&self.others).filter(named) {
+            let seen = one.der == current.der || way.iter().any(|known| known.der == one.der);
+            if seen || self.anchors.iter().any(|anchor| anchor.der == one.der) {
+                continue;
+            }
+            *steps += 1;
+            if *steps > MAX_STEPS || below >= MAX_DEPTH {
+                return Err("UNSPECIFIED");
+            }
+            one.may_sign(below)?;
+            way.push(one);
+            self.walk(one, sent, now, way, steps)?;
+            way.pop();
+        }
+        Ok(())
     }
 
     /// The code for a chain that reaches no root.
@@ -293,9 +384,15 @@ impl Verifier {
         if own && let Some(code) = leaf.out_of_date(now) {
             return Err(code);
         }
-        let mut all: Vec<CertificateDer<'_>> = intermediates.to_vec();
+        // Only what was read here: a certificate that the library reads and this does not would sign with nobody asking
+        // what it may do.
+        let mut all: Vec<CertificateDer<'_>> = sent.iter().map(|one| one.der.clone()).collect();
         all.extend(self.others.iter().map(|one| one.der.clone()));
-        if let Err(error) = self.usual.verify_server_cert(cert, &all, server_name, ocsp, now) {
+        let chain: Vec<&Known> = std::iter::once(&leaf).chain(&sent).chain(&self.others).collect();
+        let other = self.with_other_writings(&chain);
+        let library = other.as_ref().unwrap_or(&self.usual);
+        let walk = || self.walk(&leaf, &sent, now, &mut Vec::new(), &mut 0);
+        if let Err(error) = library.verify_server_cert(cert, &all, server_name, ocsp, now) {
             let Error::InvalidCertificate(why) = error else {
                 return Err("UNSPECIFIED");
             };
@@ -322,14 +419,14 @@ impl Verifier {
                 Why::BadSignature => return Err("CERT_SIGNATURE_FAILURE"),
                 _ => {
                     // The library says no more than that; the walk may know why.
-                    self.walk(&leaf, &sent, now)?;
+                    walk()?;
                     return Err("UNSPECIFIED");
                 }
             }
         }
         leaf.may_serve()?;
         if !own {
-            self.walk(&leaf, &sent, now)?;
+            walk()?;
         }
         let (dns, ips) = leaf.names()?;
         let dns: Vec<&str> = dns.iter().map(String::as_str).collect();

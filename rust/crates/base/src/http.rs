@@ -14,3 +14,4 @@ pub mod tcp;
 pub mod tls;
 
 pub use send::{Call, Sent, build_url, send, url_address, validate_base_url};
+pub use send::{Chunks, Fetch, FetchError, FetchRequest, NodeFetch, Reply, header_of};

@@ -19,6 +19,8 @@ pub fn accepts(name: &str, dns: &[&str], ips: &[IpAddr]) -> bool {
     }
     // One dot at the end goes, as in the names: not a second one.
     let host = labels(name);
+    // Not `js::url`: Node turns the name with `domainToASCII`, which refuses a broken xn-- label where `new URL` takes
+    // it as it is.
     // Node turns the name into ASCII first, and what is no name then matches nothing: a broken xn-- label.
     if !matches!(url::Host::parse(name), Ok(url::Host::Domain(domain)) if domain.eq_ignore_ascii_case(name)) {
         return false;
