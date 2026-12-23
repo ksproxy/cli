@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::fs::OpenOptions;
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -27,7 +27,74 @@ pub fn command(program: &str, env: &Env) -> Command {
         env.iter()
             .filter(|(name, value)| !name.contains(['=', '\0']) && !value.contains('\0')),
     );
+    // macOS marks a new pipe or socket close-on-exec only a moment after it is made (no pipe2, no SOCK_CLOEXEC), and a
+    // program that another thread starts in that moment would keep it: the input of a client would never end, a socket
+    // would stay open. Node starts programs there with POSIX_SPAWN_CLOEXEC_DEFAULT, which std cannot ask for.
+    if cfg!(target_os = "macos") {
+        standard_only(&mut command);
+    }
     command
+}
+
+// The program gets 0, 1 and 2 and no other descriptor: ksproxy hands over none on purpose. The child marks each one
+// close-on-exec and closes none itself, since std reports a failed exec over one of them. It makes std fork where it
+// would use posix_spawn, which takes a moment longer.
+fn standard_only(command: &mut Command) {
+    // SAFETY: the closure runs in the child between fork and exec, where mark_close_on_exec makes system calls alone: it
+    // takes no memory and no lock.
+    unsafe {
+        command.pre_exec(|| {
+            mark_close_on_exec();
+            Ok(())
+        });
+    }
+}
+
+// The highest descriptor that is looked for one by one, when the list of the open ones cannot be had: above what macOS
+// allows a process by default (kern.maxfilesperproc), and still marked in well under a second.
+const HIGHEST_DESCRIPTOR: libc::c_int = 1 << 18;
+
+// Called between fork and exec: nothing here may take memory or a lock.
+fn mark_close_on_exec() {
+    #[cfg(target_os = "macos")]
+    if mark_listed() {
+        return;
+    }
+    // SAFETY: getdtablesize only reads the limit of this process.
+    let limit = unsafe { libc::getdtablesize() };
+    for descriptor in 3..limit.min(HIGHEST_DESCRIPTOR) {
+        mark(descriptor);
+    }
+}
+
+// The limit can be a million, so the open descriptors are asked for where the system tells them: false when there are
+// more than the list takes.
+#[cfg(target_os = "macos")]
+fn mark_listed() -> bool {
+    // SAFETY: a proc_fdinfo is two numbers, for which every byte 0 is a value.
+    let mut list: [libc::proc_fdinfo; 1024] = unsafe { std::mem::zeroed() };
+    let size = size_of_val(&list) as libc::c_int;
+    // SAFETY: the system writes at most `size` bytes into the list; the call is one system call.
+    let written =
+        unsafe { libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDLISTFDS, 0, list.as_mut_ptr().cast(), size) };
+    if written <= 0 || written >= size {
+        return false;
+    }
+    let count = written as usize / size_of::<libc::proc_fdinfo>();
+    for open in list.iter().take(count).filter(|open| open.proc_fd > 2) {
+        mark(open.proc_fd);
+    }
+    true
+}
+
+fn mark(descriptor: libc::c_int) {
+    // SAFETY: fcntl reads and sets the flags of a descriptor; one that is not open answers -1.
+    unsafe {
+        let flags = libc::fcntl(descriptor, libc::F_GETFD);
+        if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
+            libc::fcntl(descriptor, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+        }
+    }
 }
 
 /// Blocks its thread, up to the time limit: async code calls it in `spawn_blocking`.
@@ -1140,5 +1207,56 @@ mod tests {
             signal(below, libc::SIGKILL).ok();
             assert!(gone, "round {round}");
         }
+    }
+    // The descriptors that a program sees, as `ls /dev/fd` lists them: its own one for the folder is among them.
+    fn descriptors_of_a_program() -> Vec<String> {
+        let mut ls = command("/bin/ls", &Env::new());
+        // On macOS `command` has asked for it.
+        if !cfg!(target_os = "macos") {
+            standard_only(&mut ls);
+        }
+        let out = ls.arg("/dev/fd").stdin(Stdio::null()).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).lines().map(Into::into).collect()
+    }
+
+    #[test]
+    fn a_program_gets_no_descriptor_but_the_standard_ones() {
+        let (from, _to) = std::io::pipe().unwrap();
+        // SAFETY: F_DUPFD makes a second descriptor of an open one, at 700 or above, without close-on-exec.
+        let kept = unsafe { libc::fcntl(std::os::fd::AsRawFd::as_raw_fd(&from), libc::F_DUPFD, 700) };
+        assert!(kept >= 700);
+        let seen = descriptors_of_a_program();
+        // SAFETY: the descriptor was made above and nothing else holds it.
+        unsafe { libc::close(kept) };
+        assert!(!seen.contains(&kept.to_string()), "{seen:?}");
+        assert!(
+            ["0", "1", "2"].iter().all(|fd| seen.iter().any(|one| one == fd)),
+            "{seen:?}"
+        );
+    }
+
+    // Without the marks this fails on macOS alone, where a pipe of another thread can be open and not yet marked.
+    #[test]
+    fn a_program_that_starts_while_pipes_are_made_sees_only_its_own() {
+        let alone = descriptors_of_a_program();
+        let over = std::sync::atomic::AtomicBool::new(false);
+        let load = std::sync::atomic::Ordering::Relaxed;
+        std::thread::scope(|threads| {
+            for _ in 0..4 {
+                threads.spawn(|| {
+                    while !over.load(load) {
+                        drop(std::io::pipe().unwrap());
+                    }
+                });
+            }
+            let starts: Vec<_> = (0..4)
+                .map(|_| threads.spawn(|| (0..50).map(|_| descriptors_of_a_program()).collect::<Vec<_>>()))
+                .collect();
+            let seen: Vec<_> = starts.into_iter().map(std::thread::ScopedJoinHandle::join).collect();
+            over.store(true, load);
+            for one in seen.into_iter().flat_map(Result::unwrap) {
+                assert_eq!(one, alone);
+            }
+        });
     }
 }
