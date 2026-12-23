@@ -2,13 +2,14 @@
 //! (`KSPROXY_PART`), and what Node does for a process by itself. "Root": the ignored ones pass once all four parts of
 //! wave 2 are in.
 
+use std::os::unix::fs::PermissionsExt;
 use std::process::Stdio;
 use std::time::Duration;
 
 use ksp_base::{Env, exec};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_ksproxy");
 const LIMIT: Duration = Duration::from_secs(60);
@@ -166,4 +167,109 @@ async fn a_running_ksproxy_keeps_running_at_sigusr1_and_has_the_hard_limit_of_fi
     drop(input);
     let status = tokio::time::timeout(LIMIT, child.wait()).await.unwrap().unwrap();
     assert_eq!(status.code(), Some(0));
+}
+
+impl World {
+    // An inventory with one ssh target, and the stand-in of ssh of the part ssh, whose connection is a process that
+    // stays, with the path of its socket in its command line.
+    fn with_ssh(&mut self) {
+        let config = format!("{}/config", self.folder);
+        std::fs::create_dir_all(&config).unwrap();
+        let inventory = r#"{"ssh":[{"name":"web1","description":"","host":"web1.example.com","allow":["uptime"]}]}"#;
+        let file = format!("{config}/inventory.json");
+        std::fs::write(&file, inventory).unwrap();
+        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let ssh = format!("{}/ssh", self.folder);
+        std::fs::write(&ssh, include_str!("../../ssh/tests/common/fake-ssh.sh")).unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
+        self.env.insert("KSPROXY_SSH".into(), ssh);
+        self.env
+            .insert("KSPROXY_FAKE_PROCESS".into(), "while :; do sleep 0.1; done".into());
+    }
+
+    // The process that stands for the connection of web1: the socket file holds its pid.
+    fn connection(&self) -> i32 {
+        let folder = format!("{}/state/s", self.folder);
+        let socket = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.file_name().unwrap().to_string_lossy().starts_with("ssh-"))
+            .expect("the socket of the connection");
+        std::fs::read_to_string(socket).unwrap().parse().unwrap()
+    }
+
+    // `ksproxy start --all`, once it says that it runs.
+    async fn start(&self) -> (Child, i32) {
+        let mut command = self.program(&["start", "--all"], &[]);
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = command.spawn().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let ready = async {
+            while let Some(line) = lines.next_line().await.unwrap() {
+                if line.contains("Leave this running") {
+                    return true;
+                }
+            }
+            false
+        };
+        assert!(tokio::time::timeout(LIMIT, ready).await.unwrap(), "start ended");
+        // What it writes later is read on, so that it never waits for a reader.
+        tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+        let pid = i32::try_from(child.id().unwrap()).unwrap();
+        (child, pid)
+    }
+}
+
+async fn gone(pid: i32) {
+    let wait = async {
+        while !ksp_base::session::pid_gone(pid) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(LIMIT, wait).await.expect("the process stayed");
+}
+
+// SIGUSR1 would end a program by itself; bin/ksproxy.js listens to it.
+#[tokio::test]
+#[ignore = "Root: needs the whole program"]
+async fn a_running_start_keeps_running_at_sigusr1() {
+    let mut w = World::new("usr1");
+    w.with_ssh();
+    let (mut child, pid) = w.start().await;
+    let connection = w.connection();
+    ksp_base::session::signal(pid, libc::SIGUSR1).unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(child.try_wait().unwrap().is_none(), "start ended at SIGUSR1");
+    assert!(!ksp_base::session::pid_gone(connection));
+    ksp_base::session::signal(pid, libc::SIGINT).unwrap();
+    let status = tokio::time::timeout(LIMIT, child.wait()).await.unwrap().unwrap();
+    assert_eq!(status.code(), Some(0));
+    gone(connection).await;
+}
+
+// What a run that was killed hard left is ended by the next start, which then opens its own.
+#[tokio::test]
+#[ignore = "Root: needs the whole program"]
+async fn what_a_killed_start_left_is_ended_by_the_next_one() {
+    let mut w = World::new("reap");
+    w.with_ssh();
+    let (mut first, _) = w.start().await;
+    let left = w.connection();
+    first.kill().await.unwrap();
+    assert!(
+        !ksp_base::session::pid_gone(left),
+        "the connection is to stay after the kill"
+    );
+    let (mut second, pid) = w.start().await;
+    gone(left).await;
+    let own = w.connection();
+    assert_ne!(own, left);
+    ksp_base::session::signal(pid, libc::SIGINT).unwrap();
+    let status = tokio::time::timeout(LIMIT, second.wait()).await.unwrap().unwrap();
+    assert_eq!(status.code(), Some(0));
+    gone(own).await;
 }
