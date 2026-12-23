@@ -118,3 +118,12 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 - A reply that does not decode can show more or less of the text before the damage than Node shows.
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
 
+## A call that nobody ran, in the log
+
+`ksproxy mcp` sends GO only after the session acknowledged its call, and without GO the session runs nothing. When the acknowledgement is cut (the session ends in the middle of the line), or the write of GO fails, Node answers the agent and nobody writes the call in the log. Rust gives the agent the same text and writes the call in the log as not sent. Example: the session sends `{"received"` and ends.
+
+A wait of less than 1 ms counts as over: the call is not sent. Node would ask with a wait of 0, which a session takes for a call that needs no GO. ksproxy itself never waits so short.
+
+## A client that ends its side with its request
+
+A client of the call socket that ends its own side right after its request, without waiting, gets a refusal of the handler from Node when it takes no time, and in Rust nothing. Both give it nothing when the call takes longer. ksproxy itself never does so. Example: `printf '...\n' | nc -N -U call-sock`.

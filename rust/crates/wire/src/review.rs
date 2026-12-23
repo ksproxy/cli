@@ -1,7 +1,7 @@
 //! The review of a command by a model (src/review.js): the request and its answer, the server of `ksproxy start` that
 //! asks the model, and what `ksproxy mcp` asks it with.
 
-use crate::unix::{Decoder, PIECE, Private, accepted, gone};
+use crate::unix::{Decoder, MAX_DEPTH, PIECE, Private, accepted, gone};
 use ksp_base::text::clip;
 use ksp_base::traits::{Boxed, Certainty, Kinds, Reviewed, Stop, stopped};
 use ksp_base::{Object, js, shared};
@@ -43,8 +43,6 @@ const MAX_REPLY_BYTES: usize = 65_536;
 const MAX_CACHED: usize = 500;
 const MAX_WORDS: usize = 256;
 const MAX_TEXT: usize = 120;
-// What `js::parse` of the server reads at most.
-const MAX_DEPTH: usize = 127;
 
 fn unavailable() -> Reviewed {
     Reviewed::Not {

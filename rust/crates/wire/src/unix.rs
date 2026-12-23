@@ -13,6 +13,8 @@ use tokio::net::{UnixListener, UnixStream};
 
 /// The most bytes of one read, as Node reads them.
 pub const PIECE: usize = 65_536;
+/// The most levels of a value that is sent: what `js::parse` of the other side reads.
+pub const MAX_DEPTH: usize = 127;
 
 /// A listener on a socket of mode 0600. Its drop removes the file, as the close of a server of Node does.
 pub struct Private {

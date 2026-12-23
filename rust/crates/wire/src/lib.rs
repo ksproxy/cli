@@ -1,6 +1,7 @@
 //! The part `wire` of ksproxy (plans: rust, section 2): the sockets of a session, the network listener with its token,
 //! and the reading of the logs.
 
+pub mod broker;
 pub mod log_follow;
 pub mod log_format;
 pub mod log_read;

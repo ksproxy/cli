@@ -212,3 +212,64 @@ The socket itself (mode, an old file, a link in its place, the texts of its erro
 ## The other files on reviews
 
 review-audit, review-cli, review-hook-order, review-inventory, review-local, review-start, review-tools and reconnect-review test the parts agent, commands, inventory, local and start.
+
+## test/broker.test.js
+
+Random: `random_broker` (3,000 requests to the server as raw bytes in pieces, with GO and what is close to it; 2,500 answers of a session to `ask_call`, with what the caller sent after its request). More than the JavaScript tests:
+
+- `whatever_the_moment_a_call_marked_not_sent_never_ran_and_no_other_is_lost`: 3,000 calls with random limits, leaves and stops of the session. Each ran at most once; one marked not sent never ran, and every other one ran.
+- `a_go_that_cannot_be_written_is_not_sent`, `an_acknowledgement_that_is_cut_is_not_sent`, `a_call_without_any_time_is_not_sent`: stricter than Node, in `DIFFERENCES.md`.
+- `a_server_that_is_dropped_ends_as_a_closed_one`.
+
+| Case | Covered by |
+| --- | --- |
+| the fixed texts are defined once and a refusal names the target when it can | `the_limits`; the texts: `ksp-base`, `broker` |
+| a good call reaches the handler with the request and a signal, and its answer comes back; the socket is private | `a_call_reaches_the_handler_and_its_answer_comes_back` |
+| a handler that throws, rejects or answers with a wrong shape is a refusal with the fixed text, never the error | `a_handler_that_fails_is_a_refusal_with_the_fixed_text`; an answer of a wrong shape cannot be written in Rust |
+| a request with a wrong shape is refused by the server before the handler | `a_request_that_is_no_call_is_refused_before_the_handler`, `random_broker` |
+| the server reads one request per connection across chunks, and ignores what follows the newline | `one_request_is_read_across_pieces_and_what_follows_is_not`, `random_broker` |
+| an oversized request is refused by the client without sending, and dropped by the server | `a_request_that_is_too_long_is_not_sent_and_not_read` |
+| an oversized answer is replaced by the server and refused by the client | `an_answer_that_is_too_long_is_replaced`, `the_answer_is_counted_in_bytes_and_the_acknowledgement_does_not_count` |
+| the client counts the bytes of the answer, not its characters, over many chunks | `the_answer_is_counted_in_bytes_and_the_acknowledgement_does_not_count` |
+| a malformed answer, an empty one and a closed connection are refusals | `an_answer_that_is_none_is_a_refusal`, `random_broker` |
+| no socket is a refusal | `no_socket_is_not_sent` |
+| the client gives up at its time limit, also on a server that trickles bytes | `the_caller_gives_up_at_its_limit` |
+| the server drops a client that does not finish its request in time | `the_time_limit_covers_the_whole_request` |
+| the time limit covers the whole request, so a client that sends a byte now and then is dropped too | `the_time_limit_covers_the_whole_request` |
+| the server takes at most 64 connections at once | `at_most_64_connections_are_taken` |
+| 64 clients that send a line and never close do not stop a 65th call: the server closes each one after its answer | `clients_that_never_close_give_their_place_back_after_the_answer` |
+| a client that does not read a large answer is dropped requestTimeoutMs after the answer, so it gives its place back | `a_client_that_does_not_read_its_answer_is_dropped` |
+| sendAndClose destroys a connection whose answer is never sent once waitMs has passed, and clears its timer on close | `a_client_that_does_not_read_its_answer_is_dropped`, `clients_that_never_close_give_their_place_back_after_the_answer` |
+| a client that sent its line and waits for a long call keeps its place, and gets the answer | `a_long_call_keeps_its_place_past_the_time_for_a_request` |
+| closing the server mid-call ends the call as a refusal, aborts the handler, removes the socket, and does not wait | `a_close_ends_a_running_call_as_no_answer_and_does_not_wait_for_it` |
+| a handler that answers after its client left does not upset the server | `a_client_that_leaves_does_not_end_its_call_and_gives_its_place_back` |
+| callSocketOpen says whether something accepts a connection on the socket | `an_old_file_is_replaced_and_a_missing_folder_is_an_error`; `ksp-base`, `broker` |
+| startCallServer replaces a stale socket file and fails cleanly when it cannot listen or chmod | `an_old_file_is_replaced_and_a_missing_folder_is_an_error`; the mode: `a_socket_that_cannot_be_made_private_is_closed` in `src/unix.rs` |
+| the session acknowledges a call that asks for it, and runs it only on GO | `a_call_that_asks_for_it_runs_only_on_go` |
+| with acks, the acknowledgement is read and left out, also when it comes in pieces | `the_acknowledgement_is_read_in_pieces_and_left_out` |
+| with acks, a call the session never read is marked not sent; without acks only an unopened connection is | `an_answer_that_is_none_is_a_refusal`, `the_caller_gives_up_at_its_limit` |
+| with acks, a call over MAX_CONNECTIONS that the session drops unread is marked not sent | `at_most_64_connections_are_taken` |
+| a call whose caller left before GO is never run | `a_call_without_its_go_is_dropped_unrun`, `whatever_the_moment_...` |
+| a caller that leaves before its GO answers at once and sends none: with acks the call is marked not sent | `a_caller_that_leaves_before_its_go_sends_none` |
+| a caller that leaves after its GO does not stop the call: the session ends it, and nobody gets the answer | `a_caller_that_leaves_after_its_go_does_not_stop_the_call` |
+| a caller that has left already sends nothing, and one that got its answer listens to its signal no more | `a_caller_that_leaves_before_its_go_sends_none`; no listener stays, as the wait is a future that is dropped |
+| a caller that asks for no acknowledgement, an older ksproxy mcp, gets the answer line alone | `a_wait_that_is_no_positive_number_asks_for_nothing_and_a_long_one_is_capped` |
+| a call acknowledged but given no GO is dropped unrun: none, another line, or a long line | `a_call_without_its_go_is_dropped_unrun` |
+| a wait that is not a positive number asks for no acknowledgement, and a long one is capped | `a_wait_that_is_no_positive_number_asks_for_nothing_and_a_long_one_is_capped` |
+| a line that is not a call is never acknowledged, so it cannot hold a place waiting for GO | `a_request_that_is_no_call_is_refused_before_the_handler` |
+| with acks, askCall asks for the acknowledgement with its own wait, and the handler never sees ackWaitMs | `the_acknowledgement_is_read_in_pieces_and_left_out`, `a_call_reaches_the_handler_and_its_answer_comes_back` |
+| with acks, an older session that answers without an acknowledgement is read as before | `an_answer_without_an_acknowledgement_is_read_as_before` |
+| with acks, an acknowledgement still unread at the time limit gets no GO: the call is marked not sent | `an_acknowledgement_after_the_limit_gets_no_go` |
+| a GO already waiting when the wait of the session ends is read first, so the call runs | `a_go_that_waits_when_the_time_is_over_is_read_first` |
+| a stop runs a call whose GO was already sent, with the stopped signal, and drops one that gets none | `a_stop_runs_a_call_whose_go_was_sent_and_drops_one_without` |
+| at a stop, a GO that came while the session was busy past STOP_GO_WAIT_MS is read first, so the call runs | `at_a_stop_a_go_that_came_while_the_session_was_busy_is_read_first` |
+| with acks, the acknowledgement does not count toward the answer limit | `the_answer_is_counted_in_bytes_and_the_acknowledgement_does_not_count` |
+| during a stop no call is acknowledged, and no connection is taken | `during_a_stop_no_call_is_acknowledged_and_no_connection_taken` |
+| with acks, a caller that was frozen past its limit reads the acknowledgement late and sends no GO | `the_clock_is_asked_at_the_acknowledgement` |
+| after close() and a call that settles later, no timer of the server is left: the process ends by itself | no timer exists in Rust: each limit is part of the future of its connection, which `close` waits for |
+| after the client left and a call that settles later, no timer of the server is left: the process ends by itself | as the case before |
+| sendAndClose of a connection that is already destroyed writes nothing, starts no timer and listens to nothing | a connection that is closed has no task any more |
+
+## The other files on brokered calls
+
+broker-core, broker-mcp-audit, broker-start, output-limit and output-limit-start test `answerCall`, the tools and the start: parts agent and start. What they need of this part: 16 MiB of an answer pass whole (`an_answer_that_is_too_long_is_replaced`), a 65th call is not sent (`at_most_64_connections_are_taken`).
