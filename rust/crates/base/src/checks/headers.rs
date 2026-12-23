@@ -2,7 +2,7 @@
 //! refused ones.
 
 use super::{Checked, InventoryError};
-use super::{check_secret_variable, secret_strength};
+use super::{check_secret_variable, is_strong_secret};
 use crate::Object;
 use crate::js;
 use std::collections::BTreeMap;
@@ -126,7 +126,7 @@ pub fn check_header_fields(entry: &Object, place: &str, mcp: bool) -> Checked<Ob
                         "{at}: must be 1 to 256 printable ASCII characters, with no space at its ends"
                     ));
                 };
-                if secret_strength(name, text) == Some("strong") {
+                if is_strong_secret(name, text) {
                     return fail(format!(
                         "{at}: looks like a secret; remember it with ksproxy secrets set NAME and name it in \"credentials\": {{ \"headers\": {{ ... }} }}"
                     ));

@@ -1423,7 +1423,8 @@ src/checks.js and the small checks of the same kind that several parts share (pl
 - `fn kube_connection(entry: &Object, place: &str, seen: &mut BTreeSet<u16>) -> Checked<Object>`: The connection to a cluster, the fields of `KUBE_CONNECTION_KEYS`.
 - `fn name_looks_secret(name: &str) -> bool`: Whether a name (of a header, a variable or a query) says that its value is a secret.
 - `fn secret_like(name: &str, value: &str) -> Option<&'static str>`: "value" when the value is a secret by its form, "name" when the name says so, "maybe" when the value is long and random, else None.
-- `fn secret_strength(name: &str, value: &str) -> Option<&'static str>`: "strong" when a field surely holds a secret, else None.
+- `fn is_strong_secret(name: &str, value: &str) -> bool`: Whether a field surely holds a secret; a field that takes plain values refuses these.
+- `fn is_target_name(value: &str) -> bool`: The name of a target (`NAME_RE`): `^[a-z0-9][a-z0-9-]{0,30}$`. That of a project is `paths::is_project_name`.
 - `fn target_warnings(own: Option<Vec<String>>, target: &Object) -> Vec<String>`: Every warning of start and check for a target: those of its kind, or of its allow rules.
 - `const MAX_HEADERS: [(&str, usize); 2]`: The most entries of `headers` and of `secretHeaders`.
 - `fn header_group(name: &str) -> Option<&'static str>`: The group of a header name that ksproxy sets itself or that changes what a server does with a request.

@@ -41,12 +41,15 @@ pub fn secret_like(name: &str, value: &str) -> Option<&'static str> {
     }
 }
 
-/// "strong" when a field surely holds a secret: a value that is one, or a name that says so with a value of 12
-/// characters or more; else None. A field that takes plain values refuses the strong ones.
-pub fn secret_strength(name: &str, value: &str) -> Option<&'static str> {
+/// Whether a field surely holds a secret (`secretStrength` gives "strong"): a value that is one, or a name that says so
+/// with a value of 12 characters or more. A field that takes plain values refuses these.
+pub fn is_strong_secret(name: &str, value: &str) -> bool {
     const LEAST_NAMED: usize = 12;
-    let found = secret_like(name, value)?;
-    (found == "value" || (found == "name" && js::len(value) >= LEAST_NAMED)).then_some("strong")
+    match secret_like(name, value) {
+        Some("value") => true,
+        Some("name") => js::len(value) >= LEAST_NAMED,
+        _ => false,
+    }
 }
 
 /// Every warning of start and check for a target: `own`, those of its kind, or None: those of its allow rules.
@@ -242,10 +245,8 @@ mod tests {
             )))
         });
         answers::check("checks", "secretStrength", |a| {
-            Ok(or_null(secret_strength(
-                a[0].as_str().unwrap_or_default(),
-                a[1].as_str().unwrap_or_default(),
-            )))
+            let strong = is_strong_secret(a[0].as_str().unwrap_or_default(), a[1].as_str().unwrap_or_default());
+            Ok(or_null(strong.then_some("strong")))
         });
         answers::check("checks", "targetWarnings", |a| {
             Ok(target_warnings(None, a[1].as_object().ok_or("no object")?).into())
@@ -306,7 +307,7 @@ mod tests {
     #[test]
     fn a_strength_is_strong_or_nothing() {
         for (name, value) in [("X-Foo", "ghp_abcdefghij"), ("X-Api-Key", "abcdefghijkl")] {
-            assert_eq!(secret_strength(name, value), Some("strong"), "{name} {value}");
+            assert!(is_strong_secret(name, value), "{name} {value}");
         }
         for (name, value) in [
             ("X-Api-Key", "abcdefghijk"),
@@ -316,7 +317,7 @@ mod tests {
             ("X-Foo", "team1"),
             ("X-Api-Key", ""),
         ] {
-            assert_eq!(secret_strength(name, value), None, "{name} {value}");
+            assert!(!is_strong_secret(name, value), "{name} {value}");
         }
         // Nothing is said about a text that looks like a secret.
         let target = serde_json::json!({"allow": ["GET /a"], "description": "ghp_abcdefghij", "block": []});

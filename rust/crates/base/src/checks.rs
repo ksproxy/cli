@@ -34,7 +34,7 @@ pub use inventory::{
     MAX_SSH_OPTIONS, check_allow, check_block, check_common, check_review, check_ssh_options, check_tunnel,
     kube_connection, ssh_connection,
 };
-pub use secret_like::{name_looks_secret, secret_like, secret_strength, target_warnings};
+pub use secret_like::{is_strong_secret, name_looks_secret, secret_like, target_warnings};
 
 /// The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward.
 pub const SSH_CONNECTION_KEYS: [&str; 6] = ["host", "identityFile", "options", "jumps", "passwordEnv", "credentials"];
