@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { MODERN_META, MODERN_VERSION } from '../src/kinds/engines/mcp-client.js';
 import { STOPPED } from '../src/kinds/mcp/browser-login.js';
 import {
-  LOGIN_ENDED, LOGIN_LIMITS, NOT_LOGGED_IN, loginName, openLogin, plainLoginWarning, withLoginLock,
+  LOGIN_ENDED, LOGIN_LIMITS, NOT_LOGGED_IN, loginName, openLogin, withLoginLock,
 } from '../src/kinds/mcp/login.js';
 import { LOCKED, vaultAccess } from '../src/vault-access.js';
 import { jsonBodyForms } from '../src/kinds/shared.js';
@@ -32,8 +32,6 @@ const BUS = 'unix:path=/run/user/1000/bus';
 const NAME = 'shop/cloudflare';
 const KEY = `login ${NAME}`;
 const T10 = 'the store is locked: no terminal to ask for the passphrase';
-const PLAIN = 'the browser login: plain http at its issuer, authorization address, token address, registration address and revocation address: '
-  + 'its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it';
 const SAY_OPEN = 'open this address in a browser to log in:';
 const DAMAGED = `the remembered login of ${NAME} cannot be read; the next login replaces it`;
 // A pid that no process can have: above the highest pid of Linux and macOS.
@@ -199,7 +197,6 @@ async function world({ auth: authOptions = {}, mcp: mcpOptions = {} } = {}) {
       say: (text) => said.push(text),
       now: more.now,
       limits: Object.hasOwn(more, 'limits') ? more.limits : LIMITS,
-      localHosts: more.localHosts,
       ignoreRemembered: more.ignoreRemembered,
     });
     return {
@@ -278,34 +275,12 @@ test('first start: the browser login runs, and nothing is written until remember
   assert.deepEqual(lockFiles(w), []);
 });
 
-test('plain http is said once, naming each address of the login that has it, and never its host', LIMIT, async () => {
+test('plain http at the addresses of a login is not said: the owner wrote the url', LIMIT, async () => {
   const w = await world();
-  const { got, said } = await w.open({ localHosts: [] });
-  assert.equal(said.filter((line) => line === PLAIN).length, 1);
-  assert.equal(said[0], PLAIN, 'before any other line of the login');
-  assert.ok(!said.some((line) => line.includes('127.0.0.1')), 'the host is not said');
-  assert.ok(said.includes(SAY_OPEN));
+  const { got, said } = await w.open();
+  assert.ok(!said.some((line) => line.includes('plain http')), said.join('\n'));
+  assert.equal(said[0], SAY_OPEN);
   assert.equal(await w.useMcp((await got.login.header()).authorization), 200);
-  const plainNot = await w.open();
-  assert.equal(plainNot.said.includes(PLAIN), false);
-  assert.equal(plainNot.said[0], SAY_OPEN);
-});
-
-test('plainLoginWarning: one line naming the plain http addresses of the login, none for https and for this machine', () => {
-  const tail = 'its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it';
-  const local = ['localhost'];
-  assert.equal(plainLoginWarning(['https://idp.example.com', 'https://idp.example.com/a', 'https://idp.example.com/t'], local), null);
-  assert.equal(plainLoginWarning(['http://localhost/', 'http://localhost/a', 'http://localhost/t', undefined, undefined], local), null);
-  assert.equal(plainLoginWarning(['https://idp.example.com', 'https://idp.example.com/a', 'http://web1.example.com/t', undefined, 'not a url'], local),
-    `the browser login: plain http at its token address: ${tail}`);
-  assert.equal(plainLoginWarning(['http://idp.example.com', 'https://idp.example.com/a', 'http://web1.example.com/t'], local),
-    `the browser login: plain http at its issuer and token address: ${tail}`);
-  assert.equal(plainLoginWarning(['https://idp.example.com', 'http://idp.example.com/a', 'http://idp.example.com/t', 'http://idp.example.com/r'], local),
-    `the browser login: plain http at its authorization address, token address and registration address: ${tail}`);
-  for (const addresses of [['http://idp.example.com'], ['https://x', 'http://192.0.2.7/a', 'http://192.0.2.7/t', 'http://192.0.2.7/r', 'http://192.0.2.7/v']]) {
-    const line = plainLoginWarning(addresses, local);
-    assert.ok(!/idp\.example\.com|192\.0\.2\.7/.test(line), line);
-  }
 });
 
 test('no remembered login and no browser, or a terminal that cannot ask: not logged in, nothing opened or asked', LIMIT, async () => {

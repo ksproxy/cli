@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { logOptionsFor } from './audit.js';
 import {
-  CAN_CHANGE, checkAccess, checkNamed, refusalText,
+  checkAccess, checkNamed, refusalText,
 } from './inventory-access.js';
 import {
   credentialVariables, oldFieldWarnings, referencesOf, tunnelRoute,
@@ -275,11 +275,6 @@ export async function validate(plan, env, host) {
       const loaded = plan.projects.map((name) => loadProject(name, env));
       const inventories = loaded.flatMap((one) => (one.inventory === undefined ? [] : [one.inventory]));
       printer.setNames(namesOf(plan.projects, loaded, several));
-      if (access.warn) {
-        line(null, 'inventory', 'WARN', CAN_CHANGE);
-        // It is about the folder, not about a project: the last line does not count it.
-        totals.warnings -= 1;
-      }
       // The store, and the keychain program it may run, get no credential variable of any valid inventory file.
       const credentials = inventories.flatMap((inventory) => credentialVariables(inventory));
       const vault = host.vault ?? vaultAccess({ env: withoutVariables(env, [...credentials, ...everyCredential(env)]), terminal });

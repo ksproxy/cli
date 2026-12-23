@@ -156,6 +156,8 @@ const LIFECYCLE_STATUS = {
   target_down: 'DOWN',
   target_recovered: 'UP',
   session_start: 'READY',
+  session_exposed: 'EXPOSED',
+  session_unexposed: 'CLOSED',
   session_closing: 'CLOSING',
   session_end: 'CLOSED',
   doctor_ok: 'OK',

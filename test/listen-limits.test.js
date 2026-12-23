@@ -44,7 +44,7 @@ function plainWorld() {
 async function listen(env, options = {}) {
   const events = [];
   const listener = await startListener({
-    addresses: [LOOP], tls: null, projects: new Map([[null, env]]), env, onEvent: (event) => events.push(event), ...options,
+    addresses: [LOOP], tls: null, projects: new Map([[null, { env }]]), env, onEvent: (event) => events.push(event), ...options,
   });
   listeners.push(listener);
   return { listener, events, port: Number(listener.bound[0].split(':')[1]) };
@@ -114,11 +114,11 @@ test('the limits of running calls and of the connections of one address are 16 e
   assert.equal(LISTEN_LIMITS.closeWaitMs, 5000);
 });
 
-test('close waits for a running brokered call at most closeWaitMs, then cuts it; a second close waits for the same close', async () => {
+test('close ends the wait for a running brokered call at once, as ksproxy mcp does at its end; a second close waits for the same close', async () => {
   const { env, file } = plainWorld();
   const token = newToken(env);
   const calls = await brokeredSession(env);
-  const { listener, port } = await listen(env, { limits: { closeWaitMs: 300 } });
+  const { listener, port } = await listen(env, { limits: { closeWaitMs: 60000 } });
   const client = raw(port, `${head(port, { token, length: CALL.length })}${CALL}`);
   await waitFor(() => calls.seen.length === 1, 10000, 'the call to run');
   const from = Date.now();
@@ -126,10 +126,10 @@ test('close waits for a running brokered call at most closeWaitMs, then cuts it;
   const second = listener.close();
   assert.equal(second, first, 'one close, given to every caller');
   await first;
-  // The session's call goes on: it gets no signal, and ends when its session stops.
-  assert.ok(Date.now() - from >= 250, `close returned after ${Date.now() - from} ms`);
+  // The session's call goes on: it gets no signal, and ends when its session stops. The listener waits for it no more.
+  assert.ok(Date.now() - from < 10000, `close returned after ${Date.now() - from} ms`);
   await waitFor(() => client.closed, 10000, 'the connection to be cut');
-  assert.equal(client.received, '');
+  assert.match(client.received, /REFUSED \(vault v1\): the session did not answer/);
   assert.equal(fs.existsSync(file), false);
   calls.end(0);
   // A close with no running call does not wait.
@@ -355,7 +355,7 @@ test('the report timer runs every wrongWindowMs while the listener runs, and an 
   const listener = await startListener({
     addresses: [LOOP],
     tls: null,
-    projects: new Map([[null, env]]),
+    projects: new Map([[null, { env }]]),
     env,
     onEvent: (event) => {
       events.push(event);
@@ -419,7 +419,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 test('listen.json is claimed with an exclusive create before anything listens; a file in the way that is not a live listener is moved aside once', async () => {
   const { env, file } = plainWorld();
   const pending = startListener({
-    addresses: [LOOP], tls: null, projects: new Map([[null, env]]), env, onEvent: () => {},
+    addresses: [LOOP], tls: null, projects: new Map([[null, { env }]]), env, onEvent: () => {},
   });
   // The claim is made at once, before the address listens.
   assert.deepEqual(readJson(file).addresses, []);
@@ -428,7 +428,7 @@ test('listen.json is claimed with an exclusive create before anything listens; a
   const listener = await pending;
   listeners.push(listener);
   assert.deepEqual(readJson(file).addresses, listener.bound);
-  await assert.rejects(listen(env), { message: `another ksproxy start is listening (pid ${process.pid})` });
+  await assert.rejects(listen(env), { message: `another ksproxy expose is listening (pid ${process.pid})` });
   await listener.close();
   assert.equal(fs.existsSync(file), false);
 
@@ -478,7 +478,7 @@ test('two starts that find the same dead listen.json: only one claim is made, th
   const { env, file } = plainWorld();
   const dead = () => JSON.stringify({ version: 1, pid: deadPid(), addresses: [], clients: [] });
   const live = JSON.stringify({ version: 1, pid: process.ppid, addresses: [], clients: [] });
-  const refusedBy = (pid) => ({ message: `another ksproxy start is listening (pid ${pid})` });
+  const refusedBy = (pid) => ({ message: `another ksproxy expose is listening (pid ${pid})` });
   const aside = `${file}.other.old`;
   const names = () => fs.readdirSync(path.dirname(file)).sort();
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -559,7 +559,7 @@ test('the close removes listen.json only while it names this process, and a late
 
   // The listen folder is replaced by a file once the claim is made: the write after the listen fails, the listener runs.
   const pending = startListener({
-    addresses: [LOOP], tls: null, projects: new Map([[null, env]]), env, onEvent: () => {},
+    addresses: [LOOP], tls: null, projects: new Map([[null, { env }]]), env, onEvent: () => {},
   });
   fs.rmSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(path.dirname(file), 'a file in the way');

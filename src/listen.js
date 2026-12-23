@@ -6,14 +6,14 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { isObject } from './checks.js';
-import { handleMessage } from './mcp.js';
+import { handleMessage, oneProject, stdioCall } from './mcp.js';
 import {
   PROJECT_DEFAULT, ensureDir, listenDir, writeFileAtomic,
 } from './paths.js';
 import { isLive, processStartTime } from './session.js';
 import { checkToken, noteUse } from './token.js';
 
-// The network listener of ksproxy start: MCP over HTTP, on loopback or private addresses of this machine, behind the
+// The network listener of ksproxy expose: MCP over HTTP, on loopback or private addresses of this machine, behind the
 // global token. Each request is checked in a fixed order before its body is read, then its one JSON-RPC message goes to
 // the same handleMessage as ksproxy mcp, with the env of the project its path names. Nothing here writes the token, the
 // Authorization header or a body to a log, a file, an event or an error text.
@@ -39,6 +39,10 @@ export const LISTEN_LIMITS = Object.freeze({
 const REFUSED_PER_TICK = 10;
 const CLIENT_MAX = 64;
 const UNKNOWN_CLIENT = 'unknown';
+// The programs of one address whose names are remembered.
+const PROGRAMS_MAX = 20;
+// Where a request of the MCP version 2026-07-28, which has no initialize, names its client: this key of params._meta.
+const META_CLIENT = 'io.modelcontextprotocol/clientInfo';
 
 const LISTEN_RE = /^(?:\[([^\]]+)\]|([^:[\]]+)):(\d+)$/;
 const PORT_RE = /^[1-9]\d{0,4}$/;
@@ -142,11 +146,21 @@ function hostKey(value, defaultPort) {
   return net.isIPv6(address) ? `[${normalAddress(address, 6)}]:${port}` : null;
 }
 
-// The client name of an initialize: clientInfo name and version, printable ASCII only, at most 64 characters.
+// The client name of a clientInfo: name and version, printable ASCII only, at most 64 characters.
 export function clientName(info) {
   const parts = isObject(info) ? [info.name, info.version].filter((part) => typeof part === 'string') : [];
-  const text = parts.join(' ').replace(/[^\x20-\x7e]/g, '').slice(0, CLIENT_MAX).trim();
+  const start = parts.join(' ').replace(/[^\x20-\x7e]/g, '').slice(0, CLIENT_MAX);
+  // A copy: a slice would keep the whole text of the request in memory for as long as the name is remembered.
+  const text = Buffer.from(start).toString('latin1').trim();
   return text === '' ? UNKNOWN_CLIENT : text;
+}
+
+// The client name that a message gives, unknown when it gives none: the clientInfo of an initialize, or the one in the
+// _meta of any other request.
+function namedBy(message) {
+  const params = isObject(message) && isObject(message.params) ? message.params : {};
+  if (message?.method === 'initialize') return clientName(params.clientInfo);
+  return clientName(isObject(params._meta) ? params._meta[META_CLIENT] : undefined);
 }
 
 // What the listener keeps per client address, in memory: the record, the wrong tokens of the last window, the block,
@@ -173,6 +187,8 @@ export function clientBook({ limits, onEvent, changed }) {
       record = {
         from,
         client: UNKNOWN_CLIENT,
+        // User-Agent to the last name given with it: the programs of one address differ in it.
+        names: new Map(),
         firstSeen: at.toISOString(),
         lastCall: null,
         calls: 0,
@@ -249,8 +265,17 @@ export function clientBook({ limits, onEvent, changed }) {
       }
       for (const event of due) onEvent(event);
     },
-    named(from, client, at) {
-      recordOf(from, at).client = client;
+    // The client name of a message, whose program is its User-Agent. A message without a name gets the last one that
+    // came with this program, else the program itself.
+    named(from, client, program, at) {
+      const record = recordOf(from, at);
+      const { names } = record;
+      if (client !== UNKNOWN_CLIENT) {
+        names.delete(program);
+        if (names.size >= PROGRAMS_MAX) names.delete(names.keys().next().value);
+        names.set(program, client);
+      }
+      record.client = names.get(program) ?? program;
       changed();
     },
     // One message handed on: counted, with its project, and the first one of an address gives the connected event.
@@ -316,7 +341,7 @@ function createListen(file, text) {
 }
 
 const cannotWrite = (file, err) => new Error(`cannot write ${file}: ${err.message}`);
-const listeningText = (pid) => `another ksproxy start is listening (pid ${pid})`;
+const listeningText = (pid) => `another ksproxy expose is listening (pid ${pid})`;
 
 // Throws when the file names a live listener.
 function refuseLive(file) {
@@ -396,13 +421,13 @@ function reportRefused(book) {
   }
 }
 
-// The project a path names, with the env to serve it: /mcp and /p/default/mcp are the default, /p/NAME/mcp is NAME,
-// only when this start runs it; else null. A query is ignored.
+// The project a path names, with what serves it: /mcp and /p/default/mcp are the default, /p/NAME/mcp is NAME, only when
+// this listener serves it; else null. A query is ignored.
 function servedProject(url, projects) {
   const match = PATH_RE.exec(url.split('?')[0]);
   if (match === null) return null;
   const key = match[1] === undefined || match[1] === PROJECT_DEFAULT ? null : match[1];
-  return projects.has(key) ? { name: key ?? PROJECT_DEFAULT, env: projects.get(key) } : null;
+  return projects.has(key) ? { name: key ?? PROJECT_DEFAULT, ...projects.get(key) } : null;
 }
 
 const bearerOf = (header) => {
@@ -459,6 +484,14 @@ function readBody(req, maxBody) {
 // counted among the running calls from the moment it is handed to handleMessage until that settles, even when its
 // client has gone: the call goes on in its session, so the limit is what bounds such calls. The message gets the signal
 // of the listener, which close aborts, so a call that runs a program here ends at once.
+// What answers the messages of one project: only its targets that only allows, everything without one. A call runs as one
+// of ksproxy mcp does, outside start: its waits for the session end at the close, and a program that runs here ends with
+// its session.
+function backendOf({ env, only }) {
+  const project = oneProject(env, { only });
+  return { ...project, call: (name, args, options) => project.call(name, args, stdioCall(options)) };
+}
+
 async function serve(context, req, res, continued) {
   const {
     book, limit, now, env,
@@ -498,12 +531,14 @@ async function serve(context, req, res, continued) {
   }
   // Other calls may have started while the body came: the limit is checked again as the message is handed on.
   if (context.running >= limit.maxCalls) return refuse(res, 503, BUSY_TEXT, BUSY_HEADERS);
-  if (isObject(message) && message.method === 'initialize') book.named(from, clientName(message.params?.clientInfo), at);
+  book.named(from, namedBy(message), clientName({ name: req.headers['user-agent'] }), at);
   const client = book.called(from, project.name, at);
   context.running += 1;
   let reply;
   try {
-    reply = await handleMessage(message, project.env, { origin: { from, client }, signal: context.signal });
+    reply = await handleMessage(message, project.env, {
+      origin: { from, client }, signal: context.signal, backend: backendOf(project),
+    });
   } finally {
     context.running -= 1;
     if (context.running === 0) context.idle();
@@ -561,12 +596,13 @@ function shutDown(servers, sockets) {
 }
 
 // Starts the listener on every address. addresses: values of parseListen; tls: null or { cert, key }; projects: a Map
-// of project name, null for the default, to the env that serves it; env: the root env, for the token and listen.json;
-// onEvent: the connected and refused events. Gives { close, clients, bound }, bound being HOST:PORT as listened on.
+// of project name, null for the default, to { env, only }, the env that serves it and what of it is exposed (exposedOf
+// of src/expose.js), everything without only; counts: what listen.json says of that; keyFile: the TLS key file as an
+// absolute path, or null, which execTool of src/tools.js keeps from every target while this runs; env: the root env, for the token and listen.json; onEvent: the connected and refused events. Gives { close, clients, bound }, bound being HOST:PORT as listened on.
 // listen.json is claimed before anything listens; when that fails, the start fails and nothing listens. Any failure
 // after the claim, such as TLS material that cannot make a server, releases it before the error is thrown.
 export async function startListener({
-  addresses, tls, projects, env, onEvent, now = () => new Date(), limits = {},
+  addresses, tls, projects, counts, keyFile = null, env, onEvent, now = () => new Date(), limits = {},
 }) {
   const limit = { ...LISTEN_LIMITS, ...limits };
   const started = processStartTime(process.pid);
@@ -583,6 +619,8 @@ export async function startListener({
     ...(started === null ? {} : { processStartedAt: started }),
     addresses: bound,
     tls: Boolean(tls),
+    keyFile,
+    ...(counts === undefined ? {} : { counts }),
     clients: book.list(),
   });
   const write = () => {

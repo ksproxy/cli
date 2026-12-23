@@ -83,7 +83,7 @@ test('the fields go only with url, two names that differ in case are one name, a
   assert.deepEqual(mcp.secrets(one({ login: 'oauth' })).env, []);
 });
 
-test('the record holds the names of the headers only; a weak plain header is a warning; the trimmed secret is hidden', () => {
+test('the record holds the names of the headers only; a weak plain header is no warning; the trimmed secret is hidden', () => {
   const opened = (target) => ({ target, live: { toolNames: [] } });
   const token = one({
     login: 'token', tokenEnv: 'T_VAR', secretHeaders: { 'X-Tenant-Key': 'K_VAR' }, headers: { 'X-Scope-OrgID': 'team1', 'X-Atlassian-Token': 'no-check' },
@@ -95,9 +95,7 @@ test('the record holds the names of the headers only; a weak plain header is a w
   const oauth = mcp.record(opened(one({ login: 'oauth', secretHeaders: { 'X-Tenant-Key': 'K_VAR' } })));
   assert.deepEqual([oauth.login, oauth.secretHeaders, 'headers' in oauth], ['oauth', ['X-Tenant-Key'], false]);
   assert.equal('secretHeaders' in mcp.record(opened(one({}))), false);
-  assert.deepEqual(mcp.ruleWarnings(token).filter((line) => line.startsWith('headers')), [
-    'headers["X-Atlassian-Token"]: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in "credentials": { "headers": { ... } }',
-  ]);
+  assert.deepEqual(mcp.ruleWarnings(token), []);
   const forms = mcp.hiddenForms(one({ secretHeaders: { 'X-A': 'K_VAR' } }), { K_VAR: '  pad  ' });
   assert.ok(forms.includes('pad'));
   assert.deepEqual(mcp.hiddenForms(one({}), {}), []);

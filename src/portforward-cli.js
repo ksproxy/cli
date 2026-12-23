@@ -6,7 +6,7 @@ import { FORWARDS_FOLDER, makeDoctorFolder, reapDoctorFolders } from './doctor-f
 import { KINDS, flaggedKinds } from './kinds/index.js';
 import { sharedMasters } from './kinds/engines/tunnel.js';
 import {
-  clusterForwards, movedWarning, placesThrough, routeMasters,
+  clusterForwards, placesThrough, routeMasters,
 } from './kinds/kubernetes/routes.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { OPENING_MS } from './opening-line.js';
@@ -59,7 +59,7 @@ const TABLE_EVENTS = new Set(['target_opening', 'target_up', 'target_skipped', '
 // The flags of start that are refused here: every kind flag, --portforward, and the other options of start.
 const startFlags = () => [
   ...flaggedKinds().map((kind) => `--${kind.flag}`), `--${FORWARD_KEY}`,
-  '-v', '--verbose', '--listen', '--new-token', '--tls-cert', '--tls-key', '--extra-ca-file', '--log-format', '--view',
+  '-v', '--verbose', '--extra-ca-file', '--log-format', '--view',
 ];
 
 // The arguments after the projects: { all, names }, or { error }. count is the number of projects, Infinity with
@@ -181,8 +181,6 @@ function projectRun({ project, inventory, forwards }, env, {
     record: () => {},
     opening: { show: (entry) => show(project, entry), ms: OPENING_MS, exclusive: (fn) => fn() },
     taken: async (port) => portTaken(port, ports) ?? (await portBusy(port) ? portInUse(port) : null),
-    // Any agent of a start of this project may use any kubernetes target of the file.
-    moved: (route) => movedWarning(inventory, route),
     signal,
     gone: () => PORT_GONE,
   });

@@ -12,14 +12,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -62,14 +64,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -111,14 +115,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -160,14 +166,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -209,14 +217,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -258,14 +268,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -307,14 +319,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -356,14 +370,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -405,14 +421,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -604,7 +622,7 @@ DENIED: not on the allowlist for this target. Allowed: cat *; ls .... It was not
 ### check local bad ls
 code: 1
 --- stdout
-DENIED: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)
+DENIED: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)
 --- stderr
 
 ### check local broad ls
@@ -641,14 +659,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -690,14 +710,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -739,14 +761,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -886,14 +910,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -935,14 +961,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -984,14 +1012,16 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
   portforward [--project a,b | --all-projects] [--all | NAME...]
                                             open your own ports, without targets; stay in the foreground
+  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+        [--project a,b | --all-projects] [--new-token]
+        [--tls-cert FILE --tls-key FILE]
+                                            serve targets of the running starts over HTTP on the local network
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again

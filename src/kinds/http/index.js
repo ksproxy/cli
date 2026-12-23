@@ -3,8 +3,8 @@ import {
 } from '../../allowlist.js';
 import { requestPlaces } from '../../spans.js';
 import {
-  InventoryError, addressHidden, addressWarnings, checkAllow, checkHeaderFields, checkKeys, checkReview, checkSecretVariable, headerWarnings,
-  isObject, plainHttpWarnings, shownAddress,
+  InventoryError, addressHidden, checkAllow, checkHeaderFields, checkKeys, checkReview, checkSecretVariable,
+  isObject, shownAddress,
 } from '../../checks.js';
 import { hostAnswers } from './reach.js';
 import {
@@ -31,8 +31,6 @@ const SCHEME_USE = {
 const HOLDS = {
   bearerEnv: 'the token', basicUserEnv: 'the user name', basicPasswordEnv: 'the password', headerEnv: 'the header value', tokenEnv: 'the key',
 };
-// What a warning for a secret in the address says is done with it.
-export const ADDRESS_WHY = 'the log, session.json and the answers show it as [hidden], but the inventory file holds it as written; a secret that must stay private belongs in a variable that the auth fields name';
 const NOT_FOR_REVIEW = 'a request with a body is not sent to the reviewer, who cannot see the body';
 const MAX_AUDITED_QUERY = 1024;
 const QUERY_TYPES = ['string', 'number', 'boolean'];
@@ -154,14 +152,10 @@ export default {
     const own = authSecrets(target.auth);
     return { ...own, env: [...new Set([...own.env, ...Object.values(target.secretHeaders ?? {})])] };
   },
-  // The warnings of start and check: those of the rules, the block rules first, and one for plain http to a host that
-  // is not this machine.
+  // The warnings of start and check: those of the rules, the block rules first.
   ruleWarnings(target) {
     const header = target.auth?.headerName === undefined ? [] : headerNameWarnings(target.auth.headerName, 'auth.headerName');
-    return [
-      ...httpRuleWarnings(target), ...plainHttpWarnings(target.baseUrl, 'baseUrl'), ...header,
-      ...addressWarnings(target.baseUrl, 'baseUrl', ADDRESS_WHY), ...headerWarnings(target.headers),
-    ];
+    return [...httpRuleWarnings(target), ...header];
   },
   openingMessage(target) {
     return `${shownAddress(target.baseUrl)}, ${authText(target.auth)}`;
@@ -169,10 +163,6 @@ export default {
   // The service address for a tunnel: the host and port of baseUrl, which holds no secret.
   tunnelTo(target) {
     return urlAddress(target.baseUrl);
-  },
-  // An https target always checks the certificate, against the real host, as without a tunnel.
-  tunnelChecksCertificate(target) {
-    return new URL(target.baseUrl).protocol === 'https:';
   },
   // What open would refuse in these values, before it connects anywhere, as its text, which names the source and never a
   // value: for ksproxy validate.

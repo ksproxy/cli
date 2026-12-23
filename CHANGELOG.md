@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-23
+
+### Changed
+
+- **Breaking: `ksproxy expose --all` serves the default project only.** Before, it served every project. For every project, run `ksproxy expose --all-projects --all`.
+- **The line to run has the flags of `start`:** on the page of the key `c` of `start --interactive`, and in the answer of `start` or `doctor` to `--listen`. It names the projects of that start.
+
+### Added
+
+- **`ksproxy expose` takes the flags of `start`:** `--all-projects`, `--project a,b` and the kind flags, such as `--ssh dev,web1 --pg db1`. A list such as `default/ssh/dev` still works, but not beside these flags. See [docs/NETWORK-ACCESS.md](docs/NETWORK-ACCESS.md#what-to-name).
+
+## [0.27.0] - 2026-12-23
+
+### Removed
+
+- **Notices about your own choices are gone,** such as the one on a port with a `localPort`, on plain `http`, on a certificate that a client does not check, on a text that looks like a secret, on an inventory that you can change, on a redis connection string without a login, or, on a `local` target, on the programs that may run with any arguments and on secret-looking files that `protect` does not list. Nothing that was refused or hidden changes, and a target whose only line was such a notice now ends `UP` or `OK`.
+- **Breaking: `ksproxy start` and `ksproxy doctor` have no `--listen`, `--new-token`, `--tls-cert` or `--tls-key` any more.** The network is served by `ksproxy expose`, in a second terminal. `start` or `doctor` with one of these options ends with exit code 1 and the line to run, for the same projects and with every such option that you gave. Another mistake on the line may come first, with the usage and exit code 2. The token stays the same, so with the same address and projects your clients keep working.
+
+  | Before | Now: first terminal | Now: second terminal |
+  |---|---|---|
+  | `ksproxy start --all --listen 192.0.2.20:7443` | `ksproxy start --all` | `ksproxy expose default --listen 192.0.2.20:7443` |
+  | `ksproxy start --project shop,ops --all --listen 192.0.2.20:7443` | `ksproxy start --project shop,ops --all` | `ksproxy expose shop,ops --listen 192.0.2.20:7443` |
+  | `ksproxy start --all-projects --all --listen 192.0.2.20:7443` | `ksproxy start --all-projects --all` | `ksproxy expose --all --listen 192.0.2.20:7443` |
+
+### Added
+
+- **`ksproxy expose ENTRY[,ENTRY...] --listen HOST:PORT` serves only what you name** to the network: a project (`staging`), a kind (`default/ssh`) or one target (`default/ssh/dev`). `--all` serves every target of every project. In zsh, write `staging`, or `'staging/*'` in quotes. It opens no target and asks for no password: it hands each call to the `start` that runs. Stop it, and the targets stay open. See [docs/NETWORK-ACCESS.md](docs/NETWORK-ACCESS.md).
+- **`ksproxy status` shows what is exposed** of each project, and the log of each project says when `expose` began and ended.
+- **`start --interactive`: the key `c` shows how to connect.** It opens a page of plain text to copy from: the address of the web page of `--view`, the command for an agent on this machine, and the `ksproxy expose` line for another machine. It shows no token.
+
+### Changed
+
+- **`start --interactive`:** in a narrow window the keys bar uses fewer words, so that every key still shows at 80 columns.
+
+### Fixed
+
+- **The network listener shows the name of a client that speaks the MCP version 2026-07-28,** such as a new Claude Code: `[listen] 192.0.2.31 claude-code 2.1 connected`, no longer `unknown`. A client that gives no name is shown by its `User-Agent`, and two programs on one computer keep their own names in the log when their `User-Agent` differs.
+- **macOS: `kubernetes` and `command` targets know ksproxy's own state folder under every name that macOS takes for it,** such as other capital letters or the path below `/System/Volumes/Data`.
+- **Tunnels over `ssh`: a connection closes at once after a long answer that was not read to its end.** Before, it left a file open until ksproxy ended, and the stop of `start` could wait 5 seconds for it.
+
 ## [0.26.0] - 2026-12-23
 
 ### Changed
@@ -624,6 +664,10 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.28.0]: https://github.com/ksproxy/cli/releases/tag/v0.28.0
+[0.27.0]: https://github.com/ksproxy/cli/releases/tag/v0.27.0
+[0.26.0]: https://github.com/ksproxy/cli/releases/tag/v0.26.0
+[0.25.1]: https://github.com/ksproxy/cli/releases/tag/v0.25.1
 [0.25.0]: https://github.com/ksproxy/cli/releases/tag/v0.25.0
 [0.24.0]: https://github.com/ksproxy/cli/releases/tag/v0.24.0
 [0.23.0]: https://github.com/ksproxy/cli/releases/tag/v0.23.0

@@ -219,16 +219,14 @@ test('the hour of a call is its own local hour, also in the hour that the clock 
   }
 });
 
-test('the tally keeps at most MAX_NAMES targets, secrets and open ports, and a missing secret only from the exact text', () => {
+test('the tally keeps at most MAX_NAMES targets and secrets, and a missing secret only from the exact text', () => {
   const tally = newTally();
   for (let i = 0; i < MAX_NAMES + 5; i += 1) {
     feedTally(tally, { event: 'target_skipped', kind: 'ssh', target: `t${i}`, message: 'PG_PASS is not set' }, null);
     feedTally(tally, { event: 'target_up', kind: 'fwd', target: `p${i}` }, null);
-    feedTally(tally, { event: 'target_warn', kind: 'fwd', target: `p${i}`, message: 'port 1 is open to every program on this machine' }, null);
   }
   assert.equal(tally.states.size, MAX_NAMES);
   assert.equal(tally.missing.size, MAX_NAMES);
-  assert.equal(tally.open.size, MAX_NAMES);
   feedTally(tally, { event: 'target_skipped', kind: 'ssh', target: 't0', message: 'PG_USER is not set' }, null);
   assert.equal(tally.missing.get('ssh:t0'), 'PG_USER');
   const other = newTally();

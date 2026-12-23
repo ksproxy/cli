@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import postgres, { psqlInvocation } from '../src/kinds/postgres/index.js';
 import mysql, { mysqlInvocation, mysqlTunnelProblem } from '../src/kinds/mysql/index.js';
 import { InventoryError, tunnelRoute, validateInventory } from '../src/inventory.js';
-import { NO_CERTIFICATE_WHY } from '../src/start.js';
 import { callTool } from '../src/tools.js';
 import { main } from '../src/cli.js';
 import { startService } from './fixtures/kind-tunnelled.js';
@@ -54,17 +53,6 @@ test('tunnelTo: the target\'s own host and port, the default port of the kind, a
   assert.equal(mysql.tunnelTo({ host: 'db.internal' }), 'db.internal:3306');
   assert.equal(postgres.tunnelTo({ host: '2001:db8::5', port: 5432 }), '[2001:db8::5]:5432');
   assert.equal(mysql.tunnelTo({ host: '2001:db8::5', port: 3306 }), '[2001:db8::5]:3306');
-});
-
-test('tunnelChecksCertificate: only postgres with verify, also the verify a caFile gives; never mysql', () => {
-  assert.equal(postgres.tunnelChecksCertificate(onePg({ tls: 'verify' })), true);
-  assert.equal(postgres.tunnelChecksCertificate(onePg({ caFile: '/ca/pg.pem' })), true);
-  assert.equal(postgres.tunnelChecksCertificate(onePg({ tls: 'require' })), false);
-  assert.equal(postgres.tunnelChecksCertificate(onePg({ tls: 'prefer' })), false);
-  assert.equal(postgres.tunnelChecksCertificate(onePg()), false);
-  for (const extra of [{ tls: 'verify' }, { caFile: '/ca/my.pem' }, { tls: 'require' }, {}]) {
-    assert.equal(mysql.tunnelChecksCertificate(oneMy(extra)), false);
-  }
 });
 
 test('the inventory: a route on postgres always validates; on mysql verify is refused with a way out, also the verify of a caFile', () => {
@@ -431,9 +419,8 @@ test('a real start: postgres and mysql targets behind a tunnel open (trial, then
     // of require and verify; mysql reads the version of its client for each of the two runs, also on prefer, which
     // gives the MariaDB client its TLS options. shop 2, sec 2, ver 2, crm 2 + 2 versions, crm2 2 + 2 versions.
     assert.equal(w.starts(), 2 + 2 + 2 + 4 + 4);
-    // One WARN for each target that does not check a certificate: all but ver.
-    const warned = auditOf(w).filter((e) => e.event === 'target_warn' && e.message === NO_CERTIFICATE_WHY).map((e) => e.target);
-    assert.deepEqual(warned, ['shop', 'sec', 'crm', 'crm2']);
+    // Nothing is said about a certificate that a client does not check.
+    assert.deepEqual(auditOf(w).filter((e) => e.event === 'target_warn' && /certificate/.test(e.message)), []);
 
     const pg = reportOf(await callTool('postgres_query', { target: 'shop', query: 'select * from orders' }, w.agentEnv));
     const port = pg.argv[pg.argv.indexOf('--port') + 1];
@@ -486,8 +473,7 @@ test('a real doctor: tunnelled postgres and mysql targets pass, through the same
   for (const [label, name] of [['pg', 'shop'], ['pg', 'ver'], ['my', 'crm'], ['my', 'crm2']]) {
     assert.match(proc.stdout.text, new RegExp(`${label} +${name} +OK +select 1 answered\\n`));
   }
-  assert.equal(proc.stdout.text.match(new RegExp(NO_CERTIFICATE_WHY, 'g')).length, 3);
-  assert.equal(new RegExp(`pg +ver +WARN +${NO_CERTIFICATE_WHY}`).test(proc.stdout.text), false);
+  assert.doesNotMatch(proc.stdout.text, /does not check the certificate/);
   assert.match(proc.stdout.text, /4 of 4 targets OK/);
   await noChildLeft(w.env[PID_KEY], 'every ssh to end');
 });

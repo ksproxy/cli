@@ -175,12 +175,12 @@ test('a record that is up is untouched: the call runs as it does today', { timeo
   assert.notEqual(w.sshRuns(), '');
 });
 
-test('the listener of --listen gives the same refusal', { timeout: 20000 }, async () => {
+test('the listener of expose gives the same refusal', { timeout: 20000 }, async () => {
   const folder = fs.realpathSync(tempDir('ks-ragent-listen-'));
   const w = await world({ targets: [local(folder, 'connecting')] });
   const token = newToken(w.env);
   const listener = await startListener({
-    addresses: [{ host: '127.0.0.1', port: 0, family: 4 }], tls: null, projects: new Map([[null, w.env]]), env: w.env, onEvent: () => {},
+    addresses: [{ host: '127.0.0.1', port: 0, family: 4 }], tls: null, projects: new Map([[null, { env: w.env }]]), env: w.env, onEvent: () => {},
   });
   closers.push(() => listener.close());
   const port = Number(listener.bound[0].slice(listener.bound[0].lastIndexOf(':') + 1));

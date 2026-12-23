@@ -19,8 +19,6 @@ export const OWNER_LABEL = PORT_KIND;
 // The connections of one port at once: through ssh with jumps fewer, as one server takes few, and an open browser
 // must not starve the targets.
 export const OWNER_JUMP_CONNECTIONS = 2;
-export const ownerWarning = (port) => `port ${port} is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.`;
-export const sharedWarning = (forward) => `while ${forward} has a localPort, these rules bind no agent with a shell`;
 // The DOWN text of a port of start whose route does not answer: that of its cluster (goneText of routeMasters), or this.
 export const routeGone = (name) => `its route does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
 const BACK = 'its route answers again';
@@ -170,9 +168,7 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 // port may not open, as another project names it, or null, or a promise of one of them (ksproxy portforward also asks
 // whether something answers on the port, before the route opens); again is true at a reconnect. gone(name, route) is the DOWN
 // text of a port whose route does not answer: by default that of its cluster (masters.goneText), else routeGone.
-// moved(route) is the WARN after UP of a port whose route goes through a cluster on which an agent may move the service
-// (movedWarning of src/kinds/kubernetes/routes.js), or null, the default.
-//   openAll(stopped): each port, in order, unless stopped(): OPENING, then UP and the WARN of ownerWarning, or SKIPPED
+//   openAll(stopped): each port, in order, unless stopped(): OPENING, then UP, or SKIPPED
 //     with the reason. The UP entry has the description of the port and, as its count, the address that the owner
 //     connects to: the last column of the table of start. The OPENING line comes to the screen at once for a route
 //     whose open may start an ssh that asks its own question (openMayAsk of src/kinds/kubernetes/routes.js), and late
@@ -192,7 +188,7 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 //   closeAll(): closes every port and opens none from then on.
 export function ownerPorts(forwards, {
   masters, lifecycle, record, listen = listenOwner, now = Date.now, changed = () => {}, opening, signal: stop = NEVER,
-  taken = () => null, gone = (name, route) => masters.goneText(route.host, name) ?? routeGone(name), moved = () => null,
+  taken = () => null, gone = (name, route) => masters.goneText(route.host, name) ?? routeGone(name),
 }) {
   const ports = new Map(forwards.map((f) => [f.name, {
     forward: f, state: 'skipped', port: null, up: true, busy: false, said: new Map(), round: 0,
@@ -245,7 +241,7 @@ export function ownerPorts(forwards, {
     return null;
   };
 
-  // The lines of one open: the result, then the warning of an open port.
+  // The line of one open: the result.
   const said = (one, reason) => {
     const { name, description, localPort } = one.forward;
     if (reason !== null) {
@@ -259,9 +255,6 @@ export function ownerPorts(forwards, {
       event: 'target_up', kind: OWNER_LABEL, target: name, ...(description === '' ? {} : { description }), count: address,
     });
     changed();
-    line('target_warn', name, ownerWarning(localPort));
-    const warning = moved(one.forward.route);
-    if (warning !== null) line('target_warn', name, warning);
     return `UP on ${address}`;
   };
 
@@ -353,7 +346,6 @@ export function ownerPorts(forwards, {
     reconnect,
     closeAll,
     has: (name) => ports.has(name),
-    opened: (name) => ports.get(name)?.state === 'up',
     count: () => [...ports.values()].filter((one) => one.state !== 'skipped').length,
     list: () => [...ports.values()].map(({ forward, state }) => ({ name: forward.name, description: forward.description, state })),
   };

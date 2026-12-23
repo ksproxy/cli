@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import {
-  NO_CERTIFICATE_WHY, TUNNEL_STEP_MS, checkRouteSockets, closeTarget, openFirstServers, openTarget, routeText,
+  TUNNEL_STEP_MS, checkRouteSockets, closeTarget, openFirstServers, openTarget, routeText,
   routesOf, tunnelChecked, tunnelGoneText,
 } from '../src/start.js';
 import { validateInventory } from '../src/inventory.js';
@@ -517,7 +517,6 @@ test('openTarget with a tunnel: OPENING names the route, one WARN without a chec
   const result = await run;
   assert.deepEqual(lines, [
     'target_opening token from TVS_TOKEN, through bastion1, then 1 jump',
-    `target_warn ${NO_CERTIFICATE_WHY}`,
     'target_up',
   ]);
   assert.deepEqual(secretsSeen, [SECRETS]);
@@ -528,18 +527,11 @@ test('openTarget with a tunnel: OPENING names the route, one WARN without a chec
   assert.equal(JSON.stringify(entry).includes(String(entry.tunnel.port)), false);
   assert.deepEqual(Object.keys(entry), ['kind', 'target', 'opener']);
   await closeTarget(listenerKind, entry, s.env, {});
-  // A target that checks the certificate has no WARN.
-  const checked = openOf(streamKind, TARGET(streamKind, 'c', { description: 'checked' }), s, { route: ROUTE });
-  await checked.run;
-  assert.deepEqual(checked.lines, ['target_opening token from TVS_TOKEN, through bastion1', 'target_up']);
-  await closeTarget(streamKind, checked.opened[0], s.env, {});
-  // A kind without the hook does not check one.
-  const plain = { ...streamKind };
-  delete plain.tunnelChecksCertificate;
-  const unchecked = openOf(plain, TARGET(streamKind, 'd', { description: 'checked' }), s, { route: ROUTE });
-  await unchecked.run;
-  assert.equal(unchecked.lines[1], `target_warn ${NO_CERTIFICATE_WHY}`);
-  await closeTarget(plain, unchecked.opened[0], s.env, {});
+  // Nothing is said about a certificate that the client of a kind does not check.
+  const plain = openOf(streamKind, TARGET(streamKind, 'c'), s, { route: ROUTE });
+  await plain.run;
+  assert.deepEqual(plain.lines, ['target_opening token from TVS_TOKEN, through bastion1', 'target_up']);
+  await closeTarget(streamKind, plain.opened[0], s.env, {});
   await noChildLeft(s.env);
   await s.masters.closeAll();
 });

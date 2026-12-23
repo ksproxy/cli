@@ -5,7 +5,9 @@ import { isObject } from './checks.js';
 import { secretNameOf } from './credentials.js';
 import { run } from './exec.js';
 import { isInside, realish } from './kinds/local/folder.js';
-import { kubectlBin, rootStateDir } from './paths.js';
+import {
+  DATA_VOLUME, dropDataVolume, kubectlBin, MAC_STARTS, rootStateDir,
+} from './paths.js';
 
 // The private files of a secret that is a whole file: a kubeconfig, an ssh key or the client file of Kafka. They stand
 // in one folder of their own, private, inside a folder that the caller gives (the session folder of the project), so
@@ -182,12 +184,35 @@ export async function checkKubeconfig({
 // Folders whose files are those of one process or of the machine, not of this user's folders: a path through them
 // names another file in each program that opens it.
 const SYSTEM_ROOTS = ['/proc', '/dev/fd', '/sys'];
-const inSystem = (file) => SYSTEM_ROOTS.some((root) => file === root || file.startsWith(`${root}/`));
 // The most links followed in one path.
 const MAX_HOPS = 40;
 
 // The most names that are walked for the words of one command.
 const MAX_STEPS = 30000;
+
+// What a file, a folder or a link is to the system: the same for every name that leads to it.
+const identityOf = ({ dev, ino }) => `${dev}:${ino}`;
+
+// The same for a path, or null when nothing is there.
+function identityAt(file) {
+  try {
+    return identityOf(fs.lstatSync(file, { bigint: true }));
+  } catch {
+    return null;
+  }
+}
+
+// The identity of each of these paths and of every folder above it, with the first path that has it. "/" has one name.
+function knownNames(paths) {
+  const known = new Map();
+  for (const file of paths) {
+    for (let at = file; at !== path.dirname(at); at = path.dirname(at)) {
+      const identity = identityAt(at);
+      if (identity !== null && !known.has(identity)) known.set(identity, at);
+    }
+  }
+  return known;
+}
 
 // The path of each "file:" URL that starts somewhere in word, without its host, decoded: as a URL parser gives it, and
 // as written, since a parser reads ".." as text.
@@ -208,29 +233,43 @@ function urlPaths(word) {
 }
 
 // A function for the words of one command, which gives what a word reaches that no word may, unless a rule writes it:
-// 'system', a path through SYSTEM_ROOTS; 'state', a path into the root state folder of ksproxy, where the private files
-// of keys and kubeconfigs stand while they are open; 'many', once more than MAX_STEPS names were walked, so that the
-// word could not be checked; else null. A "=", "@", ":" or "," of a word may separate its parts or be part of a name,
-// so a path is read from the start of the word and after each of them, and may end at the end of the word or at any
-// later one. Each path of a file: URL in the word is read too. A path counts when it is absolute or holds "..", read
-// from the folder from that the program runs in; with relative true every path does. Each is read name by name, as
-// written and with each link followed before the names after it, and counts as soon as it enters the state folder. With
-// parents true a path that ends at a folder that holds the state folder counts as 'state' too, since a program may read
-// a whole folder.
+// 'system', a path through SYSTEM_ROOTS or, on macOS, MAC_STARTS; 'state', a path into the root state folder of
+// ksproxy, where the private files of keys and kubeconfigs stand while they are open; 'many', once more than MAX_STEPS
+// names were walked, so that the word could not be checked; else null. A "=", "@", ":" or "," of a word may separate
+// its parts or be part of a name, so a path is read from the start of the word and after each of them, and may end at
+// the end of the word or at any later one. Each path of a file: URL in the word is read too. A path counts when it is
+// absolute or holds "..", read from the folder from that the program runs in; with relative true every path does. Each
+// is read name by name, as written and with each link followed before the names after it, and counts as soon as it
+// enters the state folder. With parents true a path that ends at a folder that holds the state folder counts as 'state'
+// too, since a program may read a whole folder. macOS takes several names for one folder, such as one in other letters:
+// there a folder that the check knows is found by its identity, whatever name leads to it.
 export function limitsChecker({
-  from, env, relative = false, parents = false,
+  from, env, relative = false, parents = false, platform = process.platform,
 }) {
   const root = rootStateDir(env);
-  const state = [path.resolve(root), realish(root)].filter(Boolean);
+  const mac = platform === 'darwin';
+  // On macOS every folder of the disk has a second path, below DATA_VOLUME.
+  const state = [realish(root, undefined, platform), path.resolve(root)].filter(Boolean)
+    .flatMap((dir) => (mac ? [dir, `${DATA_VOLUME}${dir}`] : [dir]));
+  const known = mac ? knownNames([...state, ...SYSTEM_ROOTS]) : null;
+  // The name to compare, and to go on from, for what macOS found at file. A folder of the system that is also one of the
+  // disk has its path without DATA_VOLUME, since its ".." leads to the parent of that one.
+  const nameOf = (file, stat) => {
+    const identity = identityOf(stat);
+    const first = dropDataVolume(file, platform);
+    return known.get(identity) ?? (first === file || identityAt(first) !== identity ? file : first);
+  };
   // The positions are resolved paths, so their starts tell what holds what, without reading a long path again.
   const under = (file, dir) => file === dir || file.startsWith(dir === '/' ? dir : `${dir}/`);
+  const systemRoots = mac ? [...SYSTEM_ROOTS, ...MAC_STARTS] : SYSTEM_ROOTS;
+  const inSystem = (file) => systemRoots.some((dir) => under(file, dir));
   const inState = (file) => state.some((dir) => under(file, dir));
   const holds = (file) => parents && state.some((dir) => under(dir, file));
   // The positions that are not there: nothing below one is, so it needs no look.
   const gone = new Set();
   const join = (dir, name) => (dir === '/' ? `/${name}` : `${dir}/${name}`);
   const written = path.resolve(from);
-  const real = realish(written) ?? written;
+  const real = realish(written, undefined, platform) ?? written;
   let left = MAX_STEPS;
 
   // One name from the folder at, the links it leads through followed: { at, found }.
@@ -243,19 +282,21 @@ export function limitsChecker({
       if (part === '' || part === '.') continue;
       if (left === 0) return { at: current, found: 'many' };
       left -= 1;
-      const next = part === '..' ? path.dirname(current) : join(current, part);
-      if (inSystem(next)) return { at: next, found: 'system' };
-      if (inState(next) && !inState(current)) found = 'state';
+      let next = part === '..' ? path.dirname(current) : join(current, part);
       let link = null;
       if (part !== '..' && gone.has(current)) gone.add(next);
       else {
         try {
-          if (fs.lstatSync(next).isSymbolicLink()) link = fs.readlinkSync(next);
+          const stat = fs.lstatSync(next, { bigint: true });
+          if (stat.isSymbolicLink()) link = fs.readlinkSync(next);
+          if (mac) next = nameOf(next, stat);
         } catch {
           // Not there: the name as written.
           gone.add(next);
         }
       }
+      if (inSystem(next)) return { at: next, found: 'system' };
+      if (inState(next) && !inState(current)) found = 'state';
       if (link === null || hops === MAX_HOPS) {
         current = next;
         continue;
@@ -294,7 +335,7 @@ export function limitsChecker({
         if (both) {
           if (part === '..') {
             const up = path.dirname(top.text);
-            other = asText.length > 1 ? asText.at(-2) : { text: up, at: realish(up) ?? up };
+            other = asText.length > 1 ? asText.at(-2) : { text: up, at: realish(up, undefined, platform) ?? up };
           } else {
             const moved = step(top.at, part);
             other = { text: part === '' || part === '.' ? top.text : join(top.text, part), at: moved.at, found: moved.found };

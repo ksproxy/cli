@@ -1077,12 +1077,10 @@ test('a passphrase question outside ctrlCCancels: Ctrl-C stops the process as be
 
 // The tries of one unlock are one block of hidden questions: raw mode stays on between them.
 
-test('unlock: wrong then right keeps raw mode on between the tries, and the lender is told once', { timeout: 30000 }, async () => {
+test('unlock: wrong then right keeps raw mode on between the tries', { timeout: 30000 }, async () => {
   const env = await passphraseStore(VALUE);
   const f = streams();
   const terminal = makeTerminal(f);
-  const calls = [];
-  terminal.lendInput({ stop() { calls.push('stop'); }, again() { calls.push('again'); } });
   const vault = access(env, 'linux', terminal);
   const pending = vault.read('secret', NAME);
   await typeWhenAsked(f, 'wrong\r');
@@ -1090,7 +1088,6 @@ test('unlock: wrong then right keeps raw mode on between the tries, and the lend
   f.input.emit('data', 'pw\r');
   assert.deepEqual(await pending, { value: VALUE, written: NOW.toISOString() });
   assert.deepEqual(f.input.rawCalls, [true, false]);
-  assert.deepEqual(calls, ['stop', 'again']);
   assert.equal(f.output.text, `${ASK_PASSPHRASE}\n${WRONG_PASSPHRASE}\n${ASK_PASSPHRASE}\n`);
 });
 

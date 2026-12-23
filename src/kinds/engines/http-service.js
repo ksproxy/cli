@@ -2,12 +2,12 @@ import {
   describeAllow, isRegexRule, markedWith, readerTrace,
 } from '../../allowlist.js';
 import {
-  InventoryError, addressHidden, addressWarnings, checkAllow, checkKeys, checkReview, checkSecretVariable, plainHttpWarnings,
+  InventoryError, addressHidden, checkAllow, checkKeys, checkReview, checkSecretVariable,
   shownAddress,
 } from '../../checks.js';
 import { REVIEWED } from '../shared.js';
 import { DOCTOR_MAX_BYTES, hiddenOf, httpVerdict } from './doctor.js';
-import httpKind, { ADDRESS_WHY, QUERY_NOTE, endingsNote } from '../http/index.js';
+import httpKind, { QUERY_NOTE, endingsNote } from '../http/index.js';
 import {
   blockField, blockLines, checkHttpBlock, httpBlockRefusal, httpRuleWarnings,
 } from './http-block.js';
@@ -142,12 +142,9 @@ export function httpServiceKind(spec) {
     secrets(target) {
       return authSecrets(engineAuth(target.auth));
     },
-    // The warnings of start and check: those of the rules, the block rules first, and one for plain http to a host
-    // that is not this machine.
+    // The warnings of start and check: those of the rules, the block rules first.
     ruleWarnings(target) {
-      return [
-        ...httpRuleWarnings(target, pathOptions), ...plainHttpWarnings(target.baseUrl, 'url'), ...addressWarnings(target.baseUrl, 'url', ADDRESS_WHY),
-      ];
+      return httpRuleWarnings(target, pathOptions);
     },
     openingMessage(target) {
       return `${shownAddress(target.baseUrl)}, ${authText(target.auth)}`;
@@ -155,10 +152,6 @@ export function httpServiceKind(spec) {
     // The service address for a tunnel: the host and port of url, which holds no secret.
     tunnelTo(target) {
       return urlAddress(target.baseUrl);
-    },
-    // An https target always checks the certificate, against the real host, as without a tunnel.
-    tunnelChecksCertificate(target) {
-      return new URL(target.baseUrl).protocol === 'https:';
     },
     // What open would refuse in these values, before it connects anywhere, as its text, which names the source and never a
     // value: for ksproxy validate.

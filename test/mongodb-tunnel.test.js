@@ -10,7 +10,6 @@ import {
 import { CLIENT_ARGS } from '../src/kinds/mongodb/script.js';
 import { hideSecrets } from '../src/kinds/engines/http.js';
 import { hiddenOf } from '../src/kinds/engines/doctor.js';
-import { NO_CERTIFICATE_WHY } from '../src/start.js';
 import { callTool } from '../src/tools.js';
 import { main } from '../src/cli.js';
 import { startService } from './fixtures/kind-tunnelled.js';
@@ -295,7 +294,6 @@ test('doctor works on the entry of the trial, without the extras of open, throug
   });
   assert.deepEqual(missing, { ok: false, detail: 'program mongosh was not found on PATH' });
   assert.equal(mongodb.tunnelListener, true);
-  assert.equal(mongodb.tunnelChecksCertificate, undefined, 'TLS through a tunnel is refused, so start prints its WARN');
   assert.equal(mongodb.tunnelProblem, undefined);
   assert.ok(mongodb.sample.every((entry) => entry.tunnel === undefined));
 });
@@ -350,7 +348,7 @@ test('a real start: the trial and the open through the tunnel, calls with the re
     assert.match(err, rowRe('mgo', 'OPENING', 'orders'));
     assert.deepEqual(openingsOf(w.auditLog, 'orders'), ['database shop, connection string from MGO_T_ORDERS, read only, through bastion1']);
     assert.doesNotMatch(withoutOldFields(err), /bastion1|MGO_T_ORDERS/);
-    assert.match(err, rowRe('mgo', 'WARN', 'orders', esc(NO_CERTIFICATE_WHY)));
+    assert.doesNotMatch(err, /does not check the certificate/);
     assert.match(err, rowRe('mgo', 'UP', 'orders', '2 rules'));
     assert.match(err, rowRe('mgo', 'SKIPPED', 'jumped', 'an IPv6 service address cannot be used with jumps'));
     assert.match(err, rowRe('mgo', 'SKIPPED', 'tlsdb', esc(TUNNEL_REFUSALS.tls)));
@@ -418,7 +416,7 @@ test('ksproxy doctor passes on a tunnelled mongodb target, the trial and the che
   assert.equal(code, 0, proc.stdout.text);
   assert.match(proc.stdout.text, /mgo +orders +OK +ping answered$/m);
   assert.match(proc.stdout.text, /1 of 1 targets OK/);
-  assert.match(proc.stdout.text, new RegExp(`mgo +orders +WARN +${NO_CERTIFICATE_WHY}$`, 'm'));
+  assert.doesNotMatch(proc.stdout.text, /does not check the certificate/);
   assert.deepEqual(service.lines, ['PING', 'GET buildInfo', 'PING'], 'the trial, the question of open, the check');
   const lines = w.client.lines();
   assert.equal(lines.length, 3);

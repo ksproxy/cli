@@ -5,65 +5,13 @@ import {
 
 // The programs list of a local target with paths: the programs the owner lets run with any arguments, inside those
 // paths. This file holds what that list adds to the checks of folder.js: the options it refuses (a rule of allow, tried
-// first, can name them), which arguments are paths, and the programs that can act as the owner.
+// first, can name them), and which arguments are paths.
 
 // A program of the list: a bare name of letters, digits and _ . + -, not starting with "-", never a path.
 export const BARE_PROGRAM = /^[A-Za-z0-9_.+][A-Za-z0-9_.+-]*$/;
 
-// Programs that can act as the owner: run other code or programs, reach the network, read other processes or the
-// owner's data, use the owner's saved logins, or unpack an archive whose members can have absolute names or be links
-// that point anywhere, which a program that follows links then reads. Listing one is allowed; start and check warn
-// about it. Compared with the names of programNames, and with the part of each before its first "-".
-export const ACTING_PROGRAMS = {
-  shells: ['sh', 'bash', 'rbash', 'zsh', 'dash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh', 'pwsh', 'busybox', 'toybox'],
-  interpreters: [
-    'node', 'nodejs', 'deno', 'bun', 'ruby', 'irb', 'erb', 'tclsh', 'wish', 'expect', 'osascript', 'awk', 'gawk', 'mawk',
-    'nawk', 'r', 'rscript', 'julia', 'java', 'jshell', 'groovy', 'scala', 'kotlin', 'swift', 'dotnet', 'ghci', 'runghc',
-    'erl', 'elixir', 'iex', 'guile', 'racket', 'sbcl', 'm4', 'dc', 'sqlite3', 'duckdb',
-  ],
-  runners: [
-    'env', 'xargs', 'exec', 'command', 'nohup', 'nice', 'timeout', 'time', 'watch', 'stdbuf', 'setsid', 'script', 'parallel',
-    'flock', 'taskset', 'ionice', 'chrt', 'caffeinate', 'arch', 'sandbox-exec', 'open', 'xdg-open', 'xcrun', 'tmux',
-    'screen', 'entr', 'ssh-agent', 'crontab', 'at', 'batch', 'launchctl', 'systemctl', 'systemd-run', 'taskpolicy', 'lockf',
-    'prlimit', 'shortcuts', 'automator',
-  ],
-  privileges: ['sudo', 'doas', 'su', 'pkexec', 'chroot', 'unshare', 'nsenter', 'runuser', 'setpriv', 'capsh', 'sg', 'newgrp', 'fakeroot'],
-  network: [
-    'curl', 'wget', 'nc', 'ncat', 'netcat', 'socat', 'ssh', 'scp', 'sftp', 'rsync', 'ftp', 'lftp', 'telnet', 'openssl',
-    'http', 'xh', 'aria2c', 'rclone', 'dig', 'nslookup', 'host', 'mail', 'mailx', 'sendmail', 'mutt', 'psql', 'mysql',
-    'mongosh', 'redis-cli', 'pg_dump', 'pg_dumpall', 'mysqldump',
-  ],
-  editors: ['vi', 'vim', 'nvim', 'view', 'ex', 'ed', 'nano', 'pico', 'emacs', 'mg', 'micro', 'code', 'less', 'more', 'most', 'man'],
-  debuggers: ['lldb', 'gdb', 'strace', 'ltrace', 'dtrace', 'dtruss', 'valgrind', 'perf'],
-  builders: [
-    'make', 'cmake', 'ninja', 'bazel', 'meson', 'scons', 'gradle', 'mvn', 'ant', 'rake', 'cargo', 'go', 'cc', 'gcc', 'g++',
-    'c++', 'clang', 'clang++', 'javac', 'xcodebuild',
-  ],
-  packages: [
-    'npm', 'npx', 'yarn', 'pnpm', 'corepack', 'uv', 'uvx', 'poetry', 'conda', 'mamba', 'gem', 'bundle', 'bundler',
-    'composer', 'rustup', 'brew', 'port', 'apt', 'apt-get', 'dpkg', 'yum', 'dnf', 'rpm', 'apk', 'pacman', 'nix', 'nix-env',
-    'nix-shell', 'snap', 'flatpak', 'asdf', 'mise',
-  ],
-  documents: [
-    'pandoc', 'latexmk', 'tex', 'latex', 'pdftex', 'pdflatex', 'xetex', 'xelatex', 'luatex', 'lualatex', 'groff', 'troff', 'nroff',
-  ],
-  archives: ['tar', 'unzip', 'zip', 'cpio', 'pax', 'ditto'],
-  accounts: [
-    'ps', 'pgrep', 'pkill', 'kill', 'killall', 'lsof', 'top', 'htop', 'security', 'defaults', 'pbpaste', 'pbcopy', 'log',
-    'dscl', 'gpg', 'ssh-add', 'op', 'vault', 'pass', 'gh', 'glab', 'aws', 'gcloud', 'gsutil', 'az', 'doctl', 'heroku',
-    'flyctl', 'vercel', 'terraform', 'pulumi', 'ansible', 'helm', 'kubectl', 'docker', 'podman', 'nerdctl', 'minikube',
-    'git', 'svn', 'hg', 'ksproxy', 'ssh-keygen', 'oc', 'k9s', 'stern', 'kubectx', 'kubens', 'argocd', 'flux', 'istioctl',
-    'docker-compose', 'aws-vault', 'sops', 'bw', 'tofu', 'terragrunt', 'ansible-playbook', 'mdfind', 'screencapture',
-  ],
-};
-
-// A program whose name starts with one of these words can act as the owner too: python3, perl5.34, php8.2, luajit, pip3.
-export const ACTING_PREFIXES = ['python', 'perl', 'php', 'lua', 'pip'];
-
-const ACTING = new Set(Object.values(ACTING_PROGRAMS).flat());
-
-// The options that run code or reach outside paths and cwd, refused for a listed program; a best effort, as
-// ACTING_PROGRAMS is. Among them are options that name a program to run: sort --compress-program, split --filter,
+// The options that run code or reach outside paths and cwd, refused for a listed program; a best effort.
+// Among them are options that name a program to run: sort --compress-program, split --filter,
 // install --strip-program and the --diff-program of sdiff and diff3. exact: a whole word. long: a long option, also
 // shortened, since GNU programs accept any start of a long option; kept: the exact options of the same program that
 // only share a start with one of them. short: letters inside a group of short flags (-xIf), and with oldStyle also in
@@ -132,17 +80,6 @@ export function programNames(program) {
     }
   }
   return [...new Set(names)];
-}
-
-function actingName(name) {
-  return ACTING.has(name) || ACTING_PREFIXES.some((prefix) => name.startsWith(prefix));
-}
-
-// The programs of a list that can act as the owner, as the list writes them: a program acts when one of its
-// programNames, or the part of one before its first "-", does (docker-compose is docker, aws-vault is aws).
-export function actingPrograms(programs) {
-  const acting = (name) => actingName(name) || actingName(name.split('-')[0]);
-  return programs.filter((program) => programNames(program).some(acting));
 }
 
 // The programs list of a session target, its bare names only: empty without a list of paths that is not empty.

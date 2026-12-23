@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { tunnelRoute, validateInventory } from '../src/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
 import { RUN_FAILED } from '../src/kinds/engines/tunnel.js';
-import { NO_CERTIFICATE_WHY, tunnelGoneText } from '../src/start.js';
+import { tunnelGoneText } from '../src/start.js';
 import { callTool } from '../src/tools.js';
 import { checkKind } from './kind-contract.js';
 import { resetSteer, runsKind, steer } from './fixtures/kind-tunnelled.js';
@@ -111,7 +111,6 @@ test('start opens runs targets through their routes, a call runs the client on t
     assert.deepEqual(openingsOf(w.auditLog, 'a'), ['token from TVS_TOKEN, through bastion1']);
     assert.deepEqual(openingsOf(w.auditLog, 'b'), ['token from TVS_TOKEN, through bastion1, then 1 jump']);
     assert.doesNotMatch(lines, /bastion1|TVS_TOKEN/);
-    assert.equal(lines.includes(NO_CERTIFICATE_WHY), false);
     assert.equal(tnlSockets(w.socketDir).length, 2);
     // Each trial was one run with PING on its standard input.
     assert.equal(runLines(w).length, 3);
@@ -223,7 +222,6 @@ test('doctor opens a runs target as start does, checks it through a run, and nam
   assert.match(good.out, /tvr +a +OK +PONG$/m);
   assert.match(good.out, /tvr +b +OK +PONG$/m);
   assert.match(good.out, /2 of 2 targets OK/);
-  assert.equal(good.out.includes(NO_CERTIFICATE_WHY), false);
   // The trial and the check of each target are two runs.
   assert.equal(runLines(w).length, 4);
   await noChildLeft(w);

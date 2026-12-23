@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { discover, scopesFor } from '../src/kinds/mcp/discover.js';
 import {
-  askJson, holdsHidden, LOGIN_REQUEST_MS, loginUrlProblem, MAX_LOGIN_ANSWER_BYTES, MIN_HIDDEN, parseChallenge, plainLoginHosts, resourceOf, SCOPE_RE,
+  askJson, holdsHidden, LOGIN_REQUEST_MS, loginUrlProblem, MAX_LOGIN_ANSWER_BYTES, MIN_HIDDEN, parseChallenge, resourceOf, SCOPE_RE,
 } from '../src/kinds/mcp/oauth-http.js';
 import {
   loopbackFetch, MODERN, playUser, RESOURCE_METADATA_PATH, startAuthStandIn, startHttpStandIn,
@@ -337,7 +337,7 @@ test('no request of the login follows a redirect', async () => {
   assert.deepEqual(moving.requests().map((request) => `${request.method} ${request.path}`), ['POST /mcp', 'POST /mcp']);
 });
 
-test('plain http is found, not refused', async () => {
+test('an address of the login must be an http or https address; plain http is not refused', async () => {
   for (const text of ['https://auth.example.com', 'http://auth.example.com/token', 'http://127.0.0.1:9', 'http://[::1]:9', 'https://auth.example.com/authorize?team=1']) {
     assert.equal(loginUrlProblem(text), null, text);
   }
@@ -358,11 +358,6 @@ test('plain http is found, not refused', async () => {
   const second = recorder();
   assert.deepEqual(await discover(mcp.url, { fetchImpl: second.fetchImpl }), { error: NOT_HTTP });
   assert.equal(second.urls.length, 2);
-  // The plain http hosts, each once and in order; this machine is not one of them unless localHosts says so.
-  const addresses = ['http://auth.example.com/token', 'http://auth.example.com/authorize', 'https://mcp.example.com/mcp', 'http://127.0.0.1:9/x', 'http://localhost:9', null];
-  assert.deepEqual(plainLoginHosts(addresses), ['auth.example.com']);
-  assert.deepEqual(plainLoginHosts(addresses, []), ['auth.example.com', '127.0.0.1', 'localhost']);
-  assert.deepEqual(plainLoginHosts(['http://[::1]:9/token', 'not a url', undefined, 'http://192.0.2.7/token']), ['192.0.2.7']);
 });
 
 test('a registration and a revocation address may be left out; the two others may not', async () => {

@@ -179,7 +179,7 @@ A port forward with a `localPort` is a port for you, the owner. While `ksproxy s
 > [!WARNING]
 > This is no protection. It has no rule, no review and no log of what is sent. The port is open to every program on this machine. An agent with a shell can find it and use it, with no rule in the way and no log of what is sent.
 >
-> - A target that uses the same port forward gets `WARN while NAME has a localPort, these rules bind no agent with a shell`: its rules are bypassed through the port.
+> - A target that uses the same port forward has its own gated port, but a program can go round its rules through this one.
 > - Do not give a `localPort` to a service that has no login of its own, such as Redis without a password or a database with `trust`, while an agent runs on this machine.
 > - A web page in your browser can also send requests to `127.0.0.1:PORT`. A service whose login is a browser cookie, or that does not check the `Host` header, should not get a `localPort` either.
 
@@ -226,8 +226,6 @@ fwd   UP       billing-ui  The billing page    127.0.0.1:18080
 <details>
 <summary>Messages of a port for you</summary>
 
-- At every start: `WARN port PORT is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.`
-- A target that uses the same port forward: `WARN while NAME has a localPort, these rules bind no agent with a shell`.
 - A name that is not in the section: `unknown portforward target "NAME"; known portforward targets: ...`. A port forward without `localPort`: `portforward "NAME" has no localPort, so it opens with the target that uses it`.
 - Another project has the port: `SKIPPED port PORT is also used by project NAME; give each project its own port`.
 - A port that cannot open: `SKIPPED port PORT could not be opened: EADDRINUSE` when another program has it, or `SKIPPED` and the reason of the route when the route fails. The same `EADDRINUSE` text is said when `::1` is taken.
@@ -257,7 +255,7 @@ fwd   UP       billing-ui  The billing page    127.0.0.1:18080
 3. Press Ctrl-C when you are done.
 
 > [!WARNING]
-> A warning of a moved service comes when any kubernetes target on the same kubeconfig file lets an agent do more than read, as any `start` of the project may pick it.
+> An agent that may change a service of the cluster can point it at a pod of its own, which then gets what the client sends: give such a cluster only read rules, or check the certificate of the service.
 
 > [!WARNING]
 > What is said above about a port for you holds here too: every port it opens is open to every program on this machine.
@@ -307,7 +305,7 @@ $ ksproxy portforward --kube k8s-dev
 
 ## Through ssh
 
-A target that uses a port forward of the list `ssh` opens as a target with a `tunnel` to the same server does. It has the same shared connection for each first server, the same trial, the same limits and the same `NO_CERTIFICATE` warning when it does not check the certificate of the service: `the servers on the route can read and change the traffic`. Everything about tunnels holds: [who can read the traffic](TUNNELS.md#who-can-read-the-traffic), [limits](TUNNELS.md#limits), [keys limited on the servers](TUNNELS.md#keys-limited-on-the-servers).
+A target that uses a port forward of the list `ssh` opens as a target with a `tunnel` to the same server does. It has the same shared connection for each first server, the same trial and the same limits. When it does not check the certificate of the service, the servers on the route can read and change the traffic. Everything about tunnels holds: [who can read the traffic](TUNNELS.md#who-can-read-the-traffic), [limits](TUNNELS.md#limits), [keys limited on the servers](TUNNELS.md#keys-limited-on-the-servers).
 
 - **Through an ssh target** (`"target": "web1"`). The route is the connection of that target: its `host`, `options`, `credentials` and `jumps` travel over the shared connection to that `host`, the one every tunnel to it uses. The ssh target need not be picked, its rules do not matter, and nothing the agent may do changes.
 - **Through a new server** (`"host"`). The route is that server, with the fields given.
@@ -339,7 +337,6 @@ A new server of the list `ssh` may have `credentials.password`, and the `tunnel`
 <details>
 <summary>Texts through ssh</summary>
 
-- The warning: `the servers on the route can read and change the traffic: this target does not check the certificate of the service`.
 - The shared connection stops answering: the target is `DOWN` with `the route of portforward NAME does not answer: if it stays down, run ksproxy reconnect TARGET or ksproxy start again`, where `TARGET` is the target of the line.
 - Other settings on one server: `portforwards.ssh "orders": every port forward and every tunnel through one first server must give the same credentials.identityFile, options and credentials.password, or none (they share one connection)`.
 - Through an ssh target with other settings: `portforwards.ssh "cache-2": target: the ssh target "web2" gives other credentials.identityFile, options or credentials.password than another port forward or tunnel through its first server; they share one connection, so give them the same ones`.
@@ -403,7 +400,7 @@ A service through a picked cluster, and a pod through a new one:
 </details>
 
 > [!NOTE]
-> A target through a cluster that does not check the certificate of its service gets the usual `NO_CERTIFICATE` warning (`the servers on the route can read and change the traffic`), since the traffic passes the API server and the kubelet. Through a kubernetes target it can get a second warning about the rules of that target: [SECURITY.md](../SECURITY.md#what-a-portforward-through-a-cluster-changes). A new cluster has no rules, so it gets none.
+> A target through a cluster that does not check the certificate of its service sends its traffic where the API server and the kubelet can read and change it. An agent that may change the service can also move it to a pod of its own: [SECURITY.md](../SECURITY.md#what-a-portforward-through-a-cluster-changes).
 
 ### At start, while running, in doctor
 

@@ -14,9 +14,9 @@ const KEY_CODE = '1;36';
 const QUIT_CODE = '1;31';
 export const KEY = `${CSI}${KEY_CODE}m`;
 export const QUIT_KEY = `${CSI}${QUIT_CODE}m`;
-export const BAR_TABLE = ' ↑↓ select  r reconnect  v view  tab switch  t hide table  q quit';
-export const BAR_TABLE_SECRET = ' ↑↓ select  r reconnect  s secret  v view  tab switch  t hide table  q quit';
-export const BAR_LOG = ' ↑↓ select  v view  / search  g id  f follow  tab switch  t hide table  q quit';
+export const BAR_TABLE = ' ↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit';
+export const BAR_TABLE_SECRET = ' ↑↓ select  r reconnect  s secret  v view  c connect  tab switch  t hide table  q quit';
+export const BAR_LOG = ' ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit';
 export const BAR_BOX = ' ↑↓ scroll  v hide  esc hide';
 const GAP = '  ';
 const MAX_NAME = 40;
@@ -64,9 +64,13 @@ function paintWord(text, at, len, code) {
   return `${text.slice(0, at)}${CSI}${code}m${text.slice(at, at + len)}${RESET}${text.slice(at + len)}`;
 }
 
-// A keys bar cut to the width. With colour, the key that starts each of its parts is painted when the cut left the whole key:
+// The short form of a keys bar, for a window too narrow for all of it: every key stays, with fewer words.
+const shortBar = (bar) => bar.replace('↑↓ select', '↑↓').replace('t hide table', 't table');
+
+// A keys bar, or its short form, cut to the width. With colour, the key that starts each of its parts is painted when the cut left the whole key:
 // from the last to the first, so that the codes of one do not move the place of the next.
-function keyBar(bar, columns, color) {
+function keyBar(full, columns, color) {
+  const bar = placesIn(full) <= columns ? full : shortBar(full);
   const text = fit(bar, columns);
   if (!color) return text;
   return [...bar.matchAll(/(?<=^ |  )\S+/g)].reduceRight((out, { 0: key, index }) => paintWord(out, index, key.length, key === 'q' ? QUIT_CODE : KEY_CODE), text);

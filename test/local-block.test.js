@@ -293,10 +293,8 @@ test('the warnings: a slow block rule, then an allow rule that a block rule make
     slowText(slowAllow, 'allow[1]'),
     'allow[2]: this rule never allows anything: block[1] blocks every command it matches',
   ]);
-  // The line about programs that can act as the owner stays last.
-  const acting = warn({ allow: ['cat a'], block: ['cat ...'], paths: ['.'], programs: ['git'] });
-  assert.equal(acting.length, 2);
-  assert.ok(acting[1].startsWith('programs that can act as you'));
+  // Nothing is said about programs that can act as the owner: only the dead rule.
+  assert.equal(warn({ allow: ['cat a'], block: ['cat ...'], paths: ['.'], programs: ['git'] }).length, 1);
 });
 
 test('the agent notes: one line after the allowed line for a target with a block list, none without', () => {

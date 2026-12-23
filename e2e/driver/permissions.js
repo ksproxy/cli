@@ -1,6 +1,6 @@
 // Who can change the inventory (SECURITY.md, "Inventory permissions"): a config folder that others can write is
-// refused by start and by doctor, which open nothing and name the folder and its fix. The runner owns its inventory, so a
-// start that works says the one WARN line (main.js checks it).
+// refused by start and by doctor, which open nothing and name the folder and its fix. The runner owns its inventory, and a
+// start that works says nothing of that (main.js checks it).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

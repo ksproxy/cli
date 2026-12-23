@@ -2,16 +2,14 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from '../src/cli.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 import { reapDoctorFolders } from '../src/doctor-folder.js';
 import { portListening } from '../src/kinds/kubernetes/cluster.js';
 import { processStartTime } from '../src/session.js';
 import {
-  alive, cleanupAll, fakeProcess, freePorts, killRecordedProxies, launch, makeWorld, ready, stopWith, waitFor,
+  alive, cleanupAll, fakeProcess, killRecordedProxies, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { withoutOldFields } from './start-helpers.js';
 
@@ -61,15 +59,12 @@ function brief(text) {
 
 // The one line that says the user can change the inventory: said once, first. doctor shows it as a line of the log; start
 // says it on stderr, as it is, before everything else.
-const WARN = `-- inventory WARN ${CAN_CHANGE}`;
-const START_WARN = `WARN ${CAN_CHANGE}\n`;
 
-// The lines of brief after the WARN line, which must be there once and first.
+// The lines of brief: none of them says that you can change the inventory.
 function afterWarn(text) {
   const lines = brief(text);
-  assert.equal(lines[0], WARN, text);
-  assert.equal(lines.filter((line) => line === WARN).length, 1, text);
-  return lines.slice(1);
+  assert.ok(!text.includes('can change the inventory'), text);
+  return lines;
 }
 
 // The pid of a process that has ended.
@@ -114,7 +109,6 @@ test('a doctor killed with SIGKILL leaves its short folder, its proxy and its ss
   const proc = fakeProcess();
   assert.equal(await main(['doctor', '--kube', 'lab'], w.env, { process: proc }), 0, proc.stdout.text);
   assert.deepEqual(brief(withoutOldFields(proc.stdout.text)), [
-    WARN,
     `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
     '-- session OK no session is running',
     `-- leftovers OK ended 1 program that an earlier run left: fake-kubectl.js (pid ${left.proxyPid})`,
@@ -146,9 +140,8 @@ test('the next start stops what a killed doctor of an older version left, one wi
   fs.rmSync(path.join(w.root, 'started'), { recursive: true });
   const run = launch(w, { all: true });
   await ready(run);
-  assert.ok(run.proc.stderr.text.startsWith(START_WARN), run.proc.stderr.text);
-  assert.equal(run.proc.stderr.text.split(START_WARN).length, 2, 'said once');
-  assert.match(run.proc.stderr.text.slice(START_WARN.length), /^closed 1 proxy process\(es\) left by an earlier run\nKIND {2}STATUS +NAME +DESCRIPTION +ALLOWED\nssh +OPENING +web1 +web box\n/);
+  assert.ok(!run.proc.stderr.text.includes('can change the inventory'), run.proc.stderr.text);
+  assert.match(run.proc.stderr.text, /^closed 1 proxy process\(es\) left by an earlier run\nKIND {2}STATUS +NAME +DESCRIPTION +ALLOWED\nssh +OPENING +web1 +web box\n/);
   await waitFor(() => !alive(left.proxyPid), 10000, 'the stale proxy to be gone');
   assert.equal(staleExits(w, left.tunnel), 1, 'the master of the tunnel is closed');
   assert.deepEqual(doctorFolders(w), []);
@@ -234,9 +227,8 @@ test('a doctor folder is cleaned only when its owner record names a process that
     // start leaves the same folders, and prints nothing of them.
     const run = launch(w, { ssh: ['web1'] });
     await ready(run);
-    assert.ok(run.proc.stderr.text.startsWith(START_WARN), run.proc.stderr.text);
-    assert.equal(run.proc.stderr.text.split(START_WARN).length, 2, 'said once');
-    assert.match(run.proc.stderr.text.slice(START_WARN.length), /^KIND {2}STATUS +NAME +DESCRIPTION +ALLOWED\nssh +OPENING +web1 +web box\n/);
+    assert.ok(!run.proc.stderr.text.includes('can change the inventory'), run.proc.stderr.text);
+    assert.match(run.proc.stderr.text, /^KIND {2}STATUS +NAME +DESCRIPTION +ALLOWED\nssh +OPENING +web1 +web box\n/);
     assert.deepEqual(doctorFolders(w), left);
     assert.equal(await stopWith(run), 0);
   } finally {
@@ -275,39 +267,3 @@ test('the clean-up of leftovers leaves the folder vault of the store and its fil
   for (const [name, text] of Object.entries(files)) assert.equal(fs.readFileSync(path.join(vault, name), 'utf8'), text);
 });
 
-test('a connection that arrives while doctor binds a --listen address is closed, and the check does not wait for it', async () => {
-  const w = await world([]);
-  const [port] = await freePorts(1);
-  const original = net.createServer;
-  const clients = [];
-  // The server of the check closes only once a client has connected and the server has taken it in.
-  net.createServer = (...args) => {
-    const server = original(...args);
-    const close = server.close.bind(server);
-    server.close = (callback) => {
-      server.once('connection', () => setImmediate(() => close(callback)));
-      const client = net.connect(port, '127.0.0.1');
-      client.on('error', () => {});
-      clients.push(client);
-      return server;
-    };
-    return server;
-  };
-  let timer;
-  try {
-    const proc = fakeProcess();
-    proc.stdout.isTTY = true;
-    const run = main(['doctor', '--ssh', 'web1', '--listen', `127.0.0.1:${port}`], w.env, { process: proc });
-    const late = new Promise((resolve) => { timer = setTimeout(() => resolve('still waiting'), 10000); });
-    assert.equal(await Promise.race([run, late]), 0, proc.stdout.text);
-    assert.ok(brief(proc.stdout.text).includes(`-- listen OK 127.0.0.1:${port}`), proc.stdout.text);
-    assert.equal(clients.length, 1);
-  } finally {
-    clearTimeout(timer);
-    net.createServer = original;
-    for (const client of clients) client.destroy();
-  }
-  const server = net.createServer();
-  await new Promise((resolve) => { server.listen(port, '127.0.0.1', resolve); });
-  await new Promise((resolve) => { server.close(resolve); });
-});

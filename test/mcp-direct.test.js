@@ -678,7 +678,7 @@ test('each project lists and routes only its own tools, through ksproxy mcp and 
     const listener = await startListener({
       addresses: [{ host: '127.0.0.1', port: 0, family: 4 }],
       tls: null,
-      projects: new Map([['shop', envs.shop], ['ops', envs.ops]]),
+      projects: new Map([['shop', { env: envs.shop }], ['ops', { env: envs.ops }]]),
       env: world.env,
       onEvent: () => {},
     });
