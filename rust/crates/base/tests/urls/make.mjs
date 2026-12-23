@@ -38,12 +38,29 @@ function address() {
     if (below(8) === 0) host += one(['.', '.com', '']) + one(HOSTS);
     if (below(12) === 0) host = `[${many(['0', '1', 'f', 'ffff', ':', '::', '.', '192.0.2.1', '12345', 'g', '%'], 10)}]`;
     if (below(12) === 0) host = many(['0', '1', '2', '7', '8', '9', '255', '256', '0x', '.', 'a', 'f'], 9);
+    // Every sign of ASCII as an escape, in a host with and without a label "xn--".
+    if (below(6) === 0) {
+      host = one(['xn--a', 'xn--a.example', 'xn--nxasmq6b.example', 'xn--nxasmq6b.example.', 'web1.example.com', 'ex%41mple.com']);
+      for (let n = 1 + below(2); n > 0; n -= 1) {
+        const at = one([0, host.length, below(host.length + 1)]);
+        host = `${host.slice(0, at)}%${below(128).toString(16).padStart(2, '0')}${host.slice(at)}`;
+      }
+    }
     text = one(SCHEMES.slice(0, below(3) === 0 ? SCHEMES.length : 4)) + one(SEPARATORS.slice(0, below(3) === 0 ? SEPARATORS.length : 4))
       + one(USERS) + host + one(PORTS) + one(PATHS) + one(QUERIES) + one(FRAGMENTS);
   }
   for (let n = below(5) === 0 ? 1 + below(3) : 0; n > 0; n -= 1) {
     const at = below(text.length + 1);
     text = text.slice(0, at) + one(BITS) + text.slice(at + below(2));
+  }
+  // The marks of js::url spelled by the address itself, with escapes and wide letters, in any part, beside paths that
+  // are rewritten.
+  if (below(10) === 0) {
+    const sign = (c) => one([c, c, `%${c.charCodeAt(0).toString(16)}`, String.fromCharCode(c.charCodeAt(0) + 0xfee0), c.toUpperCase()]);
+    const mark = () => [...`x0--${one(['l', 'e', 'c', 'b', ''])}`].map(sign).join('');
+    const host = () => one([`${mark()}.example.com`, `xn--a.${mark()}`, `${mark()}1`, `${mark()}.xn--nxasmq6b`, 'web1', 'xn--a']);
+    text = one(['http', 'https', 'file', 'ws', 'git']) + one(['://', '://', ':/', ':']) + one(['', '', 'u@', `${mark()}@`]) + host()
+      + one(['/a:/x', '/a:/..', '//a', '/C|/..', `/${mark()}/a:`, '/x', '////b:', '']) + one(['', `?${mark()}`, `#${mark()}`]);
   }
   // A text of Rust holds no half of a pair.
   return text.toWellFormed();
