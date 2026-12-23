@@ -6,6 +6,7 @@ use ksp_base::traits::OwnerTerminal;
 use ksp_base::{Env, Object};
 
 use crate::io::{Io, Stream};
+use crate::signals::ProcessSignals;
 
 /// `stdout` or `stderr`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,12 +54,12 @@ pub trait Sink: Send + Sync {
 /// `observe` of `makeRows`: told of each row before it is written.
 pub type Observe = Arc<dyn Fn(RowInfo) + Send + Sync>;
 
-/// The rows of one start process. A clone is the same rows.
+/// The rows of one start process. A clone is the same rows. A resize (`Signal::Resize`) makes every STARTED row final.
 #[derive(Clone)]
 pub struct Rows(Arc<()>);
 
 impl Rows {
-    pub fn new(io: &Io, env: &Env, observe: Option<Observe>) -> Rows {
+    pub fn new(io: &Io, env: &Env, signals: &ProcessSignals, observe: Option<Observe>) -> Rows {
         todo!()
     }
 

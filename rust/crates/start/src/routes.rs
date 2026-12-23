@@ -51,17 +51,20 @@ pub type Routes = RouteMasters<SshHosts>;
 /// `say(line, label)`.
 pub type SayLabelled = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
+/// `lookup(name, label)`. `doctor` wraps that of its sources, so that it hides each value in its later lines.
+pub type LoginLookup = Arc<dyn Fn(&str, &str) -> Boxed<'static, Result<Found, NotFound>> + Send + Sync>;
+
 /// What the login of a connection without a target of its own needs (`passwords`): it is `Access` and `Passwords` of
 /// both ksp-ssh and ksp-kube.
 pub struct Logins {
-    /// The sources of the run. None when `every_credential` gave an error: then no value is looked up, and no command
+    /// The lookup of the run. None when `every_credential` gave an error: then no value is looked up, and no command
     /// and no keychain program runs.
-    pub sources: Option<Arc<SecretSources>>,
+    pub lookup: Option<LoginLookup>,
+    /// What a value that logged in is remembered in; None: nothing is written to the store (`doctor`, `portforward`).
+    pub remember: Option<Arc<SecretSources>>,
     pub private_files: Option<Arc<dyn SecretFiles>>,
     /// The helper of the saved passwords, once it is open.
     pub askpass: Arc<dyn Fn() -> Option<Arc<dyn Askpass>> + Send + Sync>,
-    /// False: nothing is written to the store (`doctor`, `portforward`).
-    pub remember: bool,
     /// The way out of a refused value.
     pub say: SayLabelled,
     pub stopped: Arc<dyn Fn() -> bool + Send + Sync>,

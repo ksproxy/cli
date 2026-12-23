@@ -17,12 +17,13 @@ pub const OWNER_LABEL: &str = audit::PORT_KIND;
 pub struct OwnerForward {
     pub name: String,
     pub description: String,
-    pub local_port: u16,
+    /// None for a forward with a connection of its own and no `localPort`, which `doctor` alone selects, to try it.
+    pub local_port: Option<u16>,
     /// Never shown.
     pub route: Object,
 }
 
-/// `ownerForwards`.
+/// `ownerForwards`: those with a `localPort`.
 pub fn owner_forwards(inventory: &Inventory) -> Vec<OwnerForward> {
     todo!()
 }

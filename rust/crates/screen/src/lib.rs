@@ -28,8 +28,9 @@ pub struct ScreenOptions {
     pub serves: String,
 }
 
-/// The screen (`makeScreen`). **Drop** and `close` give the terminal back, also in a panic. What `Rows` and `start` keep
-/// of it holds it weakly, so that the drop comes; the command line still calls `close` on every way out.
+/// The screen (`makeScreen`). **Drop** and `close` give the terminal back, also in a panic. The sink that `Rows` keeps
+/// holds it by `Weak`; `Host::screen` is a strong `Arc` until `start` ends. `close` also forgets every `Registered`. The
+/// command line calls `close` and `ksp_ssh::route_master_stderr(None)` on every way out.
 pub struct Screen(Arc<()>);
 
 impl Screen {

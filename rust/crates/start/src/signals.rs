@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use ksp_base::traits::Hook;
 use tokio::sync::broadcast;
+
+use crate::input::Interrupt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Signal {
@@ -12,9 +13,11 @@ pub enum Signal {
     HangUp,
     /// The window of the terminal changed its size.
     Resize,
+    /// The program goes on after a stop (`fg`): the full screen sets its modes and paints again.
+    Continue,
 }
 
-/// SIGINT, SIGTERM, SIGHUP and SIGWINCH as one stream. It holds a `started::Claim`, so that the list of the started
+/// SIGINT, SIGTERM, SIGHUP, SIGWINCH and SIGCONT as one stream. It holds a `started::Claim`, so that the list of the started
 /// programs leaves the stop signals to the command. **Drop** of the last clone gives the claim back.
 #[derive(Clone)]
 pub struct ProcessSignals(Arc<()>);
@@ -35,7 +38,7 @@ impl ProcessSignals {
     }
 
     /// The `interrupt` of `Input::terminal`: it sends `Interrupt`.
-    pub fn interrupt(&self) -> Hook {
+    pub fn interrupt(&self) -> Interrupt {
         todo!()
     }
 }

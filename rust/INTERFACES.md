@@ -2092,7 +2092,18 @@ Each part may add to its crate what its tests replace (the `host.*` of the JavaS
 
 ### Where each file of `src/` is
 
-The files of wave 1 are where the table of plans/10-rust.md, section 2, says (`all-projects.js` and `expose.js` are in `ksp-agent`, `listener-lines.js` in `ksp-wire`, `ssh-askpass.js` in `ksp-ssh`). The others:
+The files of wave 1:
+
+| Crate | Files of `src/` |
+| --- | --- |
+| `ksp-base` | allowlist, audit, block, checks, exec, json-place, opening-line, paths, rules-id, self, server-change, session, spans, started, text, trust; `kinds/command/block-words.js`, `kinds/engines/` (command, connection-string, doctor, file-roots, http, resp, string-target), `kinds/local/folder.js`, `kinds/shared.js` |
+| `ksp-ssh`, `ksp-kube`, `ksp-http`, `ksp-sql`, `ksp-data`, `ksp-mcpkind`, `ksp-local` | the other files of `kinds/`, and `ssh-askpass.js` (ssh) |
+| `ksp-secrets` | credentials, keychain, secret-command, secret-file, secret-sources, terminal, vault-access, vault |
+| `ksp-inventory` | doctor-folder, inventory-access, inventory, portforward, projects, raw-inventory, select |
+| `ksp-wire` | broker, control, listen-status, listen, listener-lines, log-follow, log-format, log-read, review, token |
+| `ksp-agent` | agent-md, all-projects, expose, mcp-all, mcp, session-tools, tools |
+
+The others:
 
 | File of `src/` | Crate and module |
 | --- | --- |
@@ -2132,6 +2143,7 @@ The files of wave 1 are where the table of plans/10-rust.md, section 2, says (`a
 - **`ksp_wire`:** `ask_control` takes a closure that gives false to stop, and answers `Asked::End(well)`, `Refused` or `Closed`. A `Follower` has its own thread; `stop()` blocks (`spawn_blocking` or `block_in_place`), is never called from `on_entry`, and its drop does not wait. `Listener::start`: the handle gets `Handed { message, env, origin, stop, .. }`, `on_event` gives a `Result`; Node gives the close 2 s.
 - **An mcp call that is out of time** answers up to 0.5 s after its limit: a limit around it leaves room.
 - **Programs and ports.** Every child process is started by `started::spawn_alone`, and every look whether a port is free goes through `started::port_is_held`. Who holds that lock takes no other one and awaits nothing.
+- **No cycle of `Arc` keeps a run alive.** `ClusterOf` holds the slots, the slots their tunnels, those an `Arc<Routes>`, and that its `ClusterOf`; `PortsSetup::changed` and `OwnerPorts`; `Registered::reconnect`, which the screen holds, and `Host::screen`. Each would keep secrets, the store or programs after a dropped `start`. So a closure given to `Routes`, `OwnerPorts` or the screen holds the state of `start` by `Weak`; `ScreenHost::close` also forgets every `Registered`; `commands` calls `ksp_ssh::route_master_stderr(None)` on every way out. A `TunnelControl` that `ksp_agent::tools::keep_tunnel` keeps stays until the next `keep_tunnel`: it holds the `Routes` by `Weak`.
 - **Drop.** Every type that holds a program, a socket, a file, a secret or a place in a list cleans up when it is dropped: a future can be dropped half way (an early `?`, a `select!`, a stop).
 - **One log entry for each call,** in every way a call can end. No profile sets `panic = "abort"`: `answer_call` catches a panic and still writes it. The program's panic hook prints a fixed text, never the payload.
 - **JSON and text:** `js::parse`, `js::stringify` and the other helpers of `js`; no derived `Debug` on a type with a secret.
@@ -2145,6 +2157,8 @@ The files of wave 1 are where the table of plans/10-rust.md, section 2, says (`a
 | `fields::{Item, fields_of, rules_of}` | the box of a target of `screen`, the lines of the page | nothing held |
 | `process::{open_page, Page, PageEvent}` | `start` (`--view`), one page per start process | `Page` kills the process and closes its pipes, without waiting; a dropped `open_page` does too |
 | `page::run_page` | `ksproxy`, in the page process | ends with its standard input |
+
+**The lock of the page** (`ksp_web::lock`; the trial on the branch `rust-lock`, `rust/trials/lock/page/`, has a working form). The page listens first, then locks itself, then reads. Under the lock it reads only `inventory.json` and `projects/` of the configuration folder and `session/`, `logs/`, `p/` and `listen/` of the state folder, a folder made later too; it writes nothing and starts no program and no process; of the network it keeps its own port and the control sockets of the running starts (`s/`, `p/NAME/s/`), and it can ask whether a process lives (signal 0). Linux: `landlock` for files, network and signals, `seccompiler` for no new process or program, nothing opened for writing and no socket but a local one. macOS: `sandbox_init` with a profile of its own that begins with `(deny default)`, declared as an `extern` function (no package). The 64 MB of Node's heap limit are a counter in the allocator, which `run_page` switches on. Without the lock there is no page: the reasons are those of `src/web/process.js`. What Linux does with an `inventory.json` that an editor replaced is decided in `ksp_web::lock` alone, so no signature hangs on it.
 
 The lines between `start` and the page are the JSON of Node: `{project}`, `{ended}`, `{secrets}`, `{remembered}`, `{stopping}`, `{tested}` to it, `{ready}` (inside `open_page`) and `{test}` from it.
 
@@ -2215,10 +2229,11 @@ pub fn run_page(env: Env, kinds: Kinds) -> i32;
 | `reconnect_command` | `commands` | nothing held |
 | `Io`, `Stream` | made by the program or a test; everyone who writes | nothing held |
 | `ProcessSignals` | one per command; `screen` and the terminal send into it | the last clone gives the `started::Claim` back |
-| `Input` | one per process; `start`, `screen`, `commands` | the last clone ends the reading thread and drains the terminal |
+| `Input` | one per process; `start`, `screen`, `commands` | each reader ends its own reading; see below |
 | `Rows`, `Sink` | `start` writes; `screen` attaches its sink; `commands` passes `screen.rows()` on | `Rows` keeps the sink until `detach` |
 | `ScreenHost`, `Registered` | `screen` implements, `start` calls | `close` gives the terminal back |
 | `StartTable` | `start`, `portforward` | `close` frees every wait |
+| `Reply` | `start` calls it, `screen` or the control socket takes it | nothing held |
 | `choose_targets`, `Picker`, `load_project` and the other functions of `targets` | `start`, `doctor`, `portforward`, `expose`, `validate` | the picker takes its raw mode back |
 | `route_masters`, `Routes`, `Logins` | `start`, `doctor`, `portforward` | **nothing is closed by a drop of a task: await `close_all`** |
 | `open_askpass`, `AskpassRun` | `start`, `doctor`, `portforward` | the socket and the program file of the helper go, its connections end |
@@ -2297,6 +2312,7 @@ pub enum Signal {
     Terminate,
     HangUp,
     Resize,
+    Continue,
 }
 
 pub struct ProcessSignals(Arc<()>);
@@ -2308,7 +2324,7 @@ impl ProcessSignals {
 
     pub fn send(&self, signal: Signal);
 
-    pub fn interrupt(&self) -> Hook;
+    pub fn interrupt(&self) -> Interrupt;
 }
 
 // ksp_start::input
@@ -2323,9 +2339,9 @@ impl Input {
 
     pub fn is_tty(&self) -> bool;
 
-    pub fn console(&self, interrupt: Interrupt) -> Arc<dyn Console>;
+    pub fn console(&self, io: &Io, interrupt: Interrupt) -> Arc<dyn Console>;
 
-    pub fn terminal(&self, interrupt: Interrupt) -> Arc<dyn OwnerTerminal>;
+    pub fn terminal(&self, io: &Io, interrupt: Interrupt) -> Arc<dyn OwnerTerminal>;
 
     pub fn chunks(&self) -> Chunks;
 
@@ -2370,7 +2386,7 @@ pub type Observe = Arc<dyn Fn(RowInfo) + Send + Sync>;
 pub struct Rows(Arc<()>);
 
 impl Rows {
-    pub fn new(io: &Io, env: &Env, observe: Option<Observe>) -> Rows;
+    pub fn new(io: &Io, env: &Env, signals: &ProcessSignals, observe: Option<Observe>) -> Rows;
 
     pub fn id(&self) -> u64;
 
@@ -2384,7 +2400,7 @@ impl Rows {
 }
 
 // ksp_start::screen_host
-pub type Reply = Arc<dyn Fn(Message) + Send + Sync>;
+pub type Reply = Arc<dyn Fn(&Message) -> bool + Send + Sync>;
 
 pub type Reconnect = Arc<dyn Fn(String, Reply) -> Boxed<'static, bool> + Send + Sync>;
 
@@ -2504,11 +2520,13 @@ pub type Routes = RouteMasters<SshHosts>;
 
 pub type SayLabelled = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
+pub type LoginLookup = Arc<dyn Fn(&str, &str) -> Boxed<'static, Result<Found, NotFound>> + Send + Sync>;
+
 pub struct Logins {
-    pub sources: Option<Arc<SecretSources>>,
+    pub lookup: Option<LoginLookup>,
+    pub remember: Option<Arc<SecretSources>>,
     pub private_files: Option<Arc<dyn SecretFiles>>,
     pub askpass: Arc<dyn Fn() -> Option<Arc<dyn Askpass>> + Send + Sync>,
-    pub remember: bool,
     pub say: SayLabelled,
     pub stopped: Arc<dyn Fn() -> bool + Send + Sync>,
 }
@@ -2569,6 +2587,9 @@ pub type Prepared = BTreeMap<String, Value>;
 
 pub fn prepare_targets(kinds: &Kinds, selection: &Selection, env: &Env) -> Result<Prepared, String>;
 
+pub type CountEntries = dyn Fn(&Arc<Opened>) -> Vec<Arc<Opened>> + Send + Sync;
+
+#[non_exhaustive]
 pub struct TargetContext {
     pub env: Env,
     pub session_dir: String,
@@ -2587,12 +2608,17 @@ pub struct TargetContext {
     pub in_screen: bool,
 }
 
+impl TargetContext {
+    pub fn new(env: Env, session_dir: String, stop: Stop, say: Say) -> TargetContext;
+}
+
 pub struct TunnelWanted {
     pub route: Object,
     pub masters: Arc<Routes>,
     pub step: Option<Duration>,
 }
 
+#[non_exhaustive]
 pub struct OpenRequest<'a> {
     pub kind: Arc<dyn Kind>,
     pub target: &'a Object,
@@ -2603,8 +2629,21 @@ pub struct OpenRequest<'a> {
     pub tunnel: Option<TunnelWanted>,
     pub opening: Option<&'a Opening>,
     pub old_fields: &'a [String],
+    pub count_entries: Option<&'a CountEntries>,
     pub lifecycle: &'a (dyn Fn(Object) + Send + Sync),
     pub stopping: Stop,
+}
+
+impl<'a> OpenRequest<'a> {
+    pub fn new(
+        kind: Arc<dyn Kind>,
+        target: &'a Object,
+        context: TargetContext,
+        lookup: Lookup,
+        ports: &'a UsedPorts,
+        lifecycle: &'a (dyn Fn(Object) + Send + Sync),
+        stopping: Stop,
+    ) -> OpenRequest<'a>;
 }
 
 pub struct OpenedTarget(());
@@ -2639,7 +2678,7 @@ pub const OWNER_LABEL: &str = audit::PORT_KIND;
 pub struct OwnerForward {
     pub name: String,
     pub description: String,
-    pub local_port: u16,
+    pub local_port: Option<u16>,
     pub route: Object,
 }
 
@@ -2677,9 +2716,13 @@ impl OwnerPorts {
 }
 ```
 
+**The end of `start`** is in one order (`cleanup` of src/start.js); a time is the most that a step is waited for. The stop first: the screen closes, then the stop signals of the opens fire, the page is told, the table closes, the terminal stops. Then: the control server (2 s); the health round (6 s); the call server (2 s); the reconnects (30 s, after which they write nothing more); the follower of the log; the review server (2 s); the owner ports; `close_forwards`; the targets, all at once, each with its tunnel; `close_all`; the private files; the askpass helper; and, when this run owned the folders, the session file, the CA bundle and the socket folder.
+
 Inside `start` and for no other part: the health loop, the reconnects, the control server, the call server, the review server, the follower of the log, the session files, `rule_tester`, the page of `--view`, `startMany`'s line streams with the prefix of a project.
 
-`Input` reaches the picker through `Chunks::from(receiver)`: a piece that is already in the channel when the picker ends is lost to the next reader. If the tests show it, ask the main session for a source that `ksp-inventory` pulls from.
+**The one reader of standard input.** It is read only while a `Chunks` or a `Keys` lives, else it takes the keys of an ssh or of a credential command that asks on the same terminal. `chunks()` is a `Chunks` that pulls one piece at a time from the `Input` (`Chunks::from_source` of `ksp-inventory`, which is being added), and what a reader leaves goes back to the `Input`. What is still unread is taken from the terminal at the end of a reader only: what is typed while none lives is the shell's, as with Node.
+
+**The seams** that compile now are in `crates/start/tests/seams.rs` and `crates/screen/tests/seams.rs`.
 
 ### `ksp-screen`
 

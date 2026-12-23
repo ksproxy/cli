@@ -55,6 +55,12 @@ impl Host {
 }
 
 /// `start` of one project; `env` names it. The exit code, or what Node throws.
+///
+/// Its end is in one order; the times are the most that a step is waited for: the screen closes; the control server
+/// (2 s); the health round (6 s); the call server (2 s); the reconnects (30 s, after which they write nothing more); the
+/// follower of the log; the review server (2 s); the owner ports; `close_forwards`; the targets, at once, each with its
+/// tunnel; `close_all`; the private files; the askpass helper; then the session file, the CA bundle and the socket
+/// folder.
 pub async fn start(options: StartOptions, env: Env, host: Host) -> Result<i32, String> {
     todo!()
 }
