@@ -412,3 +412,14 @@ test('page: after back, a SIGCONT writes the modes of the full screen and a clos
   assert.match(t.output.since(), /\u001b\[\?1049l/);
   cameBack(t);
 });
+
+test('page: a close whose write throws, with the page shown, still turns raw mode off', () => {
+  const t = setup();
+  t.screen.open(t.handlers);
+  t.screen.page(['here']);
+  t.output.failNext(new Error('gone'));
+  t.screen.close();
+  assert.equal(t.screen.state, 'closed');
+  assert.equal(t.input.isRaw, false);
+  assert.equal(t.input.isPaused(), true);
+});
