@@ -93,6 +93,10 @@ Where `allow` is neither `"any"` nor a list of texts, every call is refused. Nod
 ## Several callers that wait for one proxy of a cluster
 
 Node answers them in the order in which they came. Here their order is that of the threads: with a reconnect (`close_cluster`) and the end of the run (`close_all`) waiting for one start, the one that finds no proxy left returns while the other still closes it.
+## The port of the proxy of a cluster
+
+The port is looked at again right before `kubectl proxy` is started (the login of a tunnel can take long), and then `port 8001 is already in use`. A proxy that has ended when the first answer is there `did not start`, whatever answered on its port.
+
 ## A few addresses of odd shapes
 
 `js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.

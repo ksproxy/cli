@@ -1163,3 +1163,271 @@ async fn a_stale_proxy_of_a_group_that_stays_gets_sigkill_with_its_group() {
     until(|| !runs(pid)).await;
     end(child);
 }
+
+// --- a close that is given up or asked twice ---
+
+/// `start` stops waiting for a close after its limit and lets it go: what was not closed is then closed by the drop.
+#[tokio::test]
+async fn a_close_that_is_dropped_half_way_leaves_nothing_behind_once_the_handle_goes() {
+    let world = World::new()
+        .with("KSP_FAKE_IGNORE_TERM", "1")
+        .with("KSP_FAKE_SIGNALS", "/dev/null");
+    let ssh = Arc::new(Ssh::default());
+    let target = world.tunnelled(free_port(), free_port());
+    let opened = cluster::open_cluster(opening(&world, &target, ssh.clone()), &world.env)
+        .await
+        .expect("open");
+    let pid = opened.handle.pid().expect("a pid");
+    let long = Duration::from_secs(60);
+    let given_up = tokio::time::timeout(Duration::from_millis(100), opened.handle.close(long, long)).await;
+    assert!(given_up.is_err(), "the proxy ignores SIGTERM, so the close still waits");
+    drop(opened);
+    until(|| !runs(pid)).await;
+    until(|| ssh.done.lock().unwrap().iter().any(|did| did.starts_with("close jump"))).await;
+    assert!(fs::metadata(world.at("s/kube-lab.pid")).is_err());
+}
+
+#[tokio::test]
+async fn a_second_close_returns_only_when_the_first_has_ended() {
+    let world = World::new()
+        .with("KSP_FAKE_IGNORE_TERM", "1")
+        .with("KSP_FAKE_SIGNALS", "/dev/null");
+    let ssh = Arc::new(Ssh::default());
+    let target = world.tunnelled(free_port(), free_port());
+    let opened = cluster::open_cluster(opening(&world, &target, ssh.clone()), &world.env)
+        .await
+        .expect("open");
+    let pid = opened.handle.pid().expect("a pid");
+    let grace = Duration::from_millis(500);
+    tokio::join!(opened.handle.close(grace, grace), async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        opened.handle.close(grace, grace).await;
+        assert!(session::pid_gone(pid), "the proxy is gone and waited for");
+        assert!(ssh.done.lock().unwrap().iter().any(|did| did.starts_with("close jump")));
+        assert!(fs::metadata(world.at("s/kube-lab.pid")).is_err());
+    });
+    let closes = ssh
+        .done
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|did| did.starts_with("close"))
+        .count();
+    assert_eq!(closes, 1);
+}
+
+/// The SIGKILL of a close is waited for, so that the port is free when the close returns.
+#[tokio::test]
+async fn a_close_returns_only_when_the_proxy_it_killed_is_gone() {
+    let world = World::new()
+        .with("KSP_FAKE_IGNORE_TERM", "1")
+        .with("KSP_FAKE_SIGNALS", "/dev/null");
+    let target = world.target(free_port());
+    let opened = open(&world, &target).await.expect("open").handle;
+    let pid = opened.pid().expect("a pid");
+    opened.close(Duration::ZERO, Duration::from_secs(20)).await;
+    assert!(session::pid_gone(pid));
+}
+
+// --- the port of the proxy ---
+
+/// An ssh whose login takes so long that another program takes the port of the proxy meanwhile.
+struct Takes(u16, Mutex<Option<TcpListener>>);
+
+impl SshConnections for Takes {
+    fn open_master<'a>(&'a self, _: MasterOpen<'a>, _: &'a Env) -> Boxed<'a, Result<Master, OpenFailed>> {
+        *self.1.lock().unwrap() = Some(TcpListener::bind(("127.0.0.1", self.0)).expect("the port"));
+        Box::pin(std::future::ready(Ok(Master::default())))
+    }
+    fn close_master<'a>(&'a self, _: &'a str, _: &'a str, _: Option<i32>, _: &'a Env) -> Boxed<'a, ()> {
+        Box::pin(std::future::ready(()))
+    }
+    fn check_master<'a>(&'a self, _: &'a str, _: &'a str, _: &'a Env) -> Boxed<'a, bool> {
+        Box::pin(std::future::ready(true))
+    }
+}
+
+#[tokio::test]
+async fn a_port_that_is_taken_while_the_tunnel_logs_in_starts_no_proxy() {
+    let world = World::new();
+    let started = world.at("args");
+    let world = world.with("KSP_FAKE_ARGS", &started);
+    let port = free_port();
+    let target = world.tunnelled(port, free_port());
+    let ssh = Arc::new(Takes(port, Mutex::new(None)));
+    let opened = cluster::open_cluster(opening(&world, &target, ssh), &world.env).await;
+    assert_eq!(error_of(opened), format!("port {port} is already in use"));
+    assert!(world.lines("args").is_empty(), "kubectl was not started");
+}
+
+/// A program that takes the port after the proxy was started answers in its place, and the proxy ends, as one whose
+/// port is taken does: that answer is not the proxy's.
+#[tokio::test]
+async fn a_proxy_that_ended_did_not_start_whoever_answers_on_its_port() {
+    let world = World::new().with("KSP_FAKE_NO_LISTEN", "1");
+    let started = world.at("args");
+    let world = world.with("KSP_FAKE_ARGS", &started);
+    let port = free_port();
+    let target = world.target(port);
+    let pid_file = world.at("s/kube-lab.pid");
+    let stranger = async {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        until(|| !world.lines("args").is_empty() && fs::metadata(&pid_file).is_ok()).await;
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+            .await
+            .expect("the port");
+        loop {
+            let (mut socket, _) = listener.accept().await.expect("a connection");
+            let mut request = [0; 1024];
+            // The look whether something listens sends nothing.
+            if matches!(socket.read(&mut request).await, Ok(0) | Err(_)) {
+                continue;
+            }
+            let record = js::parse(&fs::read_to_string(&pid_file).expect("the record")).expect("JSON");
+            let pid = i32::try_from(record["pid"].as_i64().expect("a pid")).expect("a pid");
+            session::signal(pid, libc::SIGKILL).expect("the proxy");
+            until(|| session::pid_gone(pid)).await;
+            let answer = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}";
+            let _ = socket.write_all(answer.as_bytes()).await;
+        }
+    };
+    let opened = tokio::select! {
+        opened = open(&world, &target) => opened,
+        () = stranger => unreachable!("it never ends"),
+    };
+    assert_eq!(error_of(opened), "kubectl proxy did not start; see kube-lab.log");
+}
+
+/// A server that sends `head` and then `rest`, and keeps the connection.
+async fn answers_with(head: &'static str, cut: bool) -> (u16, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let port = listener.local_addr().expect("a port").port();
+    let server = tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut socket, _) = listener.accept().await.expect("a connection");
+        let mut some = [0; 1024];
+        let _ = socket.read(&mut some).await;
+        let _ = socket.write_all(head.as_bytes()).await;
+        if cut {
+            let _ = socket.shutdown().await;
+        }
+        std::future::pending::<()>().await;
+    });
+    (port, server)
+}
+
+#[tokio::test]
+async fn the_probe_goes_by_the_status_at_the_head_whatever_the_body_does() {
+    for (head, cut, state) in [
+        ("HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{", false, "up"),
+        ("HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{", true, "up"),
+        ("HTTP/1.1 401 x\r\ncontent-length: 100\r\n\r\n", false, "auth"),
+    ] {
+        let (port, server) = answers_with(head, cut).await;
+        let from = Instant::now();
+        assert_eq!(
+            cluster::probe_version(port, Duration::from_secs(20)).await,
+            state,
+            "{head}"
+        );
+        assert!(from.elapsed() < Duration::from_secs(10));
+        server.abort();
+    }
+}
+
+// --- the stop of the screen ---
+
+#[tokio::test]
+async fn a_stop_that_came_before_the_spawn_or_comes_after_the_open_signals_nothing() {
+    for before in [true, false] {
+        let world = World::new();
+        let signals = world.at("signals");
+        let world = world.with("KSP_FAKE_SIGNALS", &signals);
+        let target = world.target(free_port());
+        let (send, stop) = watch::channel(before);
+        let screen = Opening {
+            group: true,
+            screen_stop: Some(stop),
+            ..opening(&world, &target, Arc::new(StandInSsh::default()))
+        };
+        let opened = cluster::open_cluster(screen, &world.env).await.expect("open");
+        send.send_replace(true);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(runs(opened.handle.pid().expect("a pid")), "before={before}");
+        assert_eq!(world.lines("signals"), ["started"], "before={before}");
+        close(&opened.handle).await;
+    }
+}
+
+#[tokio::test]
+async fn a_stop_while_the_proxy_starts_reaches_what_it_started_too() {
+    let world = World::new().with("KSP_FAKE_NO_LISTEN", "1");
+    let (signals, browsers) = (world.at("signals"), world.at("browsers"));
+    let world = world
+        .with("KSP_FAKE_SIGNALS", &signals)
+        .with("KSP_FAKE_BROWSER", &browsers);
+    let target = world.target(free_port());
+    let (send, stop) = watch::channel(false);
+    let screen = Opening {
+        group: true,
+        screen_stop: Some(stop),
+        ..opening(&world, &target, Arc::new(StandInSsh::default()))
+    };
+    let env = world.env.clone();
+    let (opened, browser) = tokio::join!(cluster::open_cluster(screen, &env), async {
+        until(|| world.lines("signals") == ["started"]).await;
+        let browser: i32 = world.lines("browsers")[0].parse().expect("a pid");
+        send.send_replace(true);
+        browser
+    });
+    assert!(opened.is_err());
+    until(|| !runs(browser)).await;
+}
+
+#[tokio::test]
+async fn doctor_ends_at_once_when_the_run_is_stopped() {
+    let silent = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let port = silent.local_addr().expect("an address").port();
+    let world = World::new();
+    let at = Opened {
+        target: world.target(port),
+        ..Opened::default()
+    };
+    let (_send, stop) = watch::channel(true);
+    let from = Instant::now();
+    let check = KubeKind
+        .doctor(CheckCtx {
+            env: &world.env,
+            secrets: &world.env,
+            time_limit: Duration::from_secs(60),
+            stop,
+            opened: &at,
+            extra_ca_bundle: None,
+        })
+        .await;
+    assert_eq!(check.detail, "no answer in time, or the check was stopped");
+    assert!(from.elapsed() < Duration::from_secs(30));
+}
+
+/// A port that something is bound to without listening takes no connection, and no ssh could forward from it.
+#[tokio::test]
+async fn a_tunnel_port_that_is_held_and_takes_no_connection_stops_before_ssh() {
+    let held = tokio::net::TcpSocket::new_v4().expect("a socket");
+    held.bind("127.0.0.1:0".parse().expect("an address")).expect("a port");
+    let local = held.local_addr().expect("an address").port();
+    let world = World::new();
+    let secrets = Env::from_iter([("P".to_owned(), "secret".to_owned())]);
+    let mut target = world.target(free_port());
+    target.insert(
+        "tunnel".into(),
+        json!({ "host": "jump", "localPort": local, "remote": "127.0.0.1:6443", "passwordEnv": "P" }),
+    );
+    let ssh = Arc::new(Ssh::default());
+    let ctx = OpenCtx {
+        askpass: Some(&Helper),
+        ..context(&world, &secrets, ssh.clone())
+    };
+    let failed = KubeKind.open(&target, ctx).await.map(drop).expect_err("a failure");
+    assert_eq!(failed.error, format!("port {local} of its tunnel is already in use"));
+    assert!(ssh.done.lock().unwrap().is_empty());
+}

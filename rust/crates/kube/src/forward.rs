@@ -17,7 +17,6 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::net::UnixStream;
 
@@ -73,7 +72,8 @@ pub struct ForwardHandle {
     /// The private files of its kubeconfig and key, and the name they are written under.
     files: Option<(Arc<dyn SecretFiles>, String)>,
     env: Env,
-    closed: AtomicBool,
+    /// True once a close has ended. It is held for the whole of one, so that a second close returns when the first did.
+    done: tokio::sync::Mutex<bool>,
 }
 
 impl ForwardHandle {
@@ -85,7 +85,7 @@ impl ForwardHandle {
             tunnel: None,
             files: None,
             env: env.clone(),
-            closed: AtomicBool::new(false),
+            done: tokio::sync::Mutex::new(false),
         }
     }
 
@@ -124,7 +124,8 @@ impl ForwardHandle {
     /// its socket file, which kubectl leaves, its pid file and, at the end, the private files of the handle. A group
     /// whose proxy is gone already is not signalled: its pid may belong to another process by then.
     pub async fn close(&self, limit: Duration) {
-        if self.closed.swap(true, Ordering::SeqCst) {
+        let mut done = self.done.lock().await;
+        if *done {
             return;
         }
         if let Some(proxy) = &self.proxy
@@ -144,12 +145,14 @@ impl ForwardHandle {
             closed.await;
         }
         self.remove_private();
+        *done = true;
     }
 }
 
+/// A close that was given up half way leaves the rest to this.
 impl Drop for ForwardHandle {
     fn drop(&mut self) {
-        if self.closed.load(Ordering::SeqCst) {
+        if *self.done.get_mut() {
             return;
         }
         if let Some(proxy) = &self.proxy {

@@ -825,3 +825,34 @@ async fn the_forwards_of_the_routes_open_the_proxy_a_stream_through_it_and_close
     );
     echoing.abort();
 }
+
+/// A close that the run stops waiting for is finished by the drop, and a second close waits for the first.
+#[tokio::test]
+async fn a_close_that_is_dropped_half_way_or_asked_twice_still_closes_everything() {
+    let long = Duration::from_secs(60);
+    let world = World::new().with("KSP_FAKE_IGNORE_TERM", "1");
+    let ssh = Arc::new(Ssh::default());
+    let tunnelled = world.tunnelled(free_port());
+    let own = ForwardOptions {
+        own_tunnel: true,
+        ..options(&world)
+    };
+    let opened = handle(open_with(&world, &tunnelled, own, ssh.clone()).await);
+    let pid = opened.pid().expect("a pid");
+    let given_up = tokio::time::timeout(Duration::from_millis(100), opened.close(long)).await;
+    assert!(given_up.is_err(), "the proxy ignores SIGTERM, so the close still waits");
+    drop(opened);
+    until(|| !runs(pid)).await;
+    until(|| ssh.done.lock().unwrap().iter().any(|did| did == "close bastion2")).await;
+    assert!(world.sockets().is_empty(), "{:?}", world.sockets());
+
+    let opened = handle(open(&world).await);
+    let pid = opened.pid().expect("a pid");
+    let limit = Duration::from_millis(1500);
+    tokio::join!(opened.close(limit), async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        opened.close(limit).await;
+        assert!(ksp_base::session::pid_gone(pid), "the proxy is gone and waited for");
+        assert!(world.sockets().is_empty());
+    });
+}

@@ -16,7 +16,6 @@ use std::io;
 use std::net::TcpListener;
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::net::TcpStream;
 
@@ -46,7 +45,8 @@ pub struct ClusterHandle {
     own_tunnel: Option<OwnTunnel>,
     pid_file: Option<String>,
     env: Env,
-    closed: AtomicBool,
+    /// True once a close has ended. It is held for the whole of one, so that a second close returns when the first did.
+    done: tokio::sync::Mutex<bool>,
 }
 
 impl ClusterHandle {
@@ -59,7 +59,7 @@ impl ClusterHandle {
             own_tunnel: None,
             pid_file: None,
             env: Env::default(),
-            closed: AtomicBool::new(false),
+            done: tokio::sync::Mutex::new(false),
         }
     }
 
@@ -78,7 +78,8 @@ impl ClusterHandle {
     /// Stops the proxy, then closes its ssh connection, then removes the pid file. The SIGTERM goes to the proxy alone:
     /// a browser that a login opened lives on.
     pub async fn close(&self, grace: Duration, kill: Duration) {
-        if self.closed.swap(true, Ordering::SeqCst) {
+        let mut done = self.done.lock().await;
+        if *done {
             return;
         }
         if let Some(proxy) = &self.proxy
@@ -99,12 +100,14 @@ impl ClusterHandle {
         if let Some(file) = &self.pid_file {
             let _ = fs::remove_file(file);
         }
+        *done = true;
     }
 }
 
+/// A close that was given up half way leaves the rest to this.
 impl Drop for ClusterHandle {
     fn drop(&mut self) {
-        if self.closed.load(Ordering::SeqCst) {
+        if *self.done.get_mut() {
             return;
         }
         self.kill();
@@ -329,6 +332,10 @@ async fn start_proxy(
         .await
         .map_err(|_| not_started())?;
     let program = paths::kubectl_bin(env);
+    // Looked at again: the login of the tunnel can take long, and another program can have taken the port meanwhile.
+    if port_listening(port, Duration::from_millis(500)).await {
+        return Err(format!("port {port} is already in use"));
+    }
     let proxy = Proxy::start(Start {
         program: &program,
         args: &proxy_args(kubeconfig, &port.to_string(), &reject),
@@ -354,7 +361,12 @@ async fn start_proxy(
     if !listening {
         return Err(not_started());
     }
-    Ok(probe_version(port, PROBE).await)
+    let state = probe_version(port, PROBE).await;
+    // A proxy that is gone did not start, and what answered on its port was another program.
+    if proxy.exited() {
+        return Err(not_started());
+    }
+    Ok(state)
 }
 
 /// The record by which a later run finds the proxy of a run that was killed.
@@ -389,17 +401,20 @@ fn answered(own: u16, port: u16) -> bool {
     own != port
 }
 
-/// Whether something accepts a connection on the port of this machine.
-pub async fn port_listening(port: u16, limit: Duration) -> bool {
-    match tokio::time::timeout(limit, TcpStream::connect(("127.0.0.1", port))).await {
-        Ok(Ok(socket)) => socket.local_addr().is_ok_and(|own| answered(own.port(), port)),
-        _ => false,
-    }
+/// What a try to connect to the port says: a connection that met itself is nobody listening.
+fn heard(met: io::Result<TcpStream>, port: u16) -> bool {
+    met.is_ok_and(|socket| socket.local_addr().is_ok_and(|own| answered(own.port(), port)))
 }
 
-/// `GET /version` on the port of this machine: the status, and the body up to `VERSION_LIMIT` bytes, None when it is
-/// longer. An error when no answer came whole.
-async fn get_version(port: u16) -> Result<(u16, Option<Vec<u8>>), ()> {
+/// Whether something accepts a connection on the port of this machine.
+pub async fn port_listening(port: u16, limit: Duration) -> bool {
+    let met = tokio::time::timeout(limit, TcpStream::connect(("127.0.0.1", port))).await;
+    met.is_ok_and(|met| heard(met, port))
+}
+
+/// `GET /version` on the port of this machine: the status, and with `whole` the body up to `VERSION_LIMIT` bytes, None
+/// when it is longer. An error when what was asked for did not come.
+async fn get_version(port: u16, whole: bool) -> Result<(u16, Option<Vec<u8>>), ()> {
     let stream = TcpStream::connect(("127.0.0.1", port)).await.map_err(drop)?;
     let (mut send, connection) = hyper::client::conn::http1::handshake::<_, Empty<Bytes>>(TokioIo::new(stream))
         .await
@@ -411,6 +426,9 @@ async fn get_version(port: u16) -> Result<(u16, Option<Vec<u8>>), ()> {
     let answer = async {
         let response = send.send_request(request).await.map_err(drop)?;
         let status = response.status().as_u16();
+        if !whole {
+            return Ok((status, None));
+        }
         let mut body = response.into_body();
         let mut read = Vec::new();
         while let Some(frame) = body.frame().await {
@@ -434,7 +452,7 @@ async fn get_version(port: u16) -> Result<(u16, Option<Vec<u8>>), ()> {
 
 /// "up", "auth" or "fail": what `GET /version` through the proxy says. Only the status counts.
 pub async fn probe_version(port: u16, limit: Duration) -> &'static str {
-    match tokio::time::timeout(limit, get_version(port)).await {
+    match tokio::time::timeout(limit, get_version(port, false)).await {
         Ok(Ok((200, _))) => "up",
         Ok(Ok((401 | 403, _))) => "auth",
         _ => "fail",
@@ -492,7 +510,7 @@ pub async fn version_check(port: u16, limit: Duration, stop: Option<Stop>) -> Ch
         biased;
         () = stop => (false, lost.to_owned()),
         () = tokio::time::sleep(limit) => (false, lost.to_owned()),
-        answer = get_version(port) => match answer {
+        answer = get_version(port, true) => match answer {
             Ok((status, body)) => version_answer(status, body.as_deref()),
             Err(()) => (false, "the proxy is not answering".to_owned()),
         },
@@ -592,6 +610,7 @@ pub fn reap_stale_proxies(socket_dir: &str, kill: Option<Kill>, deadline: Durati
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicBool as Flag;
+    use std::sync::atomic::Ordering;
 
     // A program that another thread starts while the port is looked at would hold the listener of the look.
     #[test]
@@ -628,6 +647,18 @@ mod tests {
     }
 
     // test/kube-extra.test.js: a connection that met itself is no answer.
+    // A socket bound to a port and connected to that port meets itself.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_look_that_met_itself_finds_nothing_listening() {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let address = socket.local_addr().unwrap();
+        let met = socket.connect(address).await;
+        assert!(met.is_ok());
+        assert!(!heard(met, address.port()));
+    }
+
     #[test]
     fn a_connection_that_met_itself_is_no_answer() {
         assert!(!answered(4321, 4321));

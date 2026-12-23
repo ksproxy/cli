@@ -226,4 +226,76 @@ mod tests {
         proxy.signal_group(libc::SIGTERM);
         assert!(proxy.wait(Duration::from_secs(20)).await);
     }
+
+    /// A shell script as a program that leads a group of its own.
+    fn script(env: &Env, text: &str, log: &str) -> Arc<Proxy> {
+        Proxy::start(Start {
+            program: "sh",
+            args: &["-c".to_owned(), text.to_owned()],
+            env,
+            log: File::create(log).expect("a log"),
+            group: true,
+            listed_group: false,
+            started_at: None,
+        })
+        .expect("sh")
+    }
+
+    // The number of one that was waited for may be another process's by now.
+    #[tokio::test]
+    async fn nothing_is_signalled_once_the_exit_was_seen() {
+        let env = Env::from_iter([("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
+        let log = format!("/tmp/ksp-kube-left-{}", std::process::id());
+        let proxy = script(&env, "sleep 60 & echo $!", &log);
+        assert!(proxy.wait(Duration::from_secs(20)).await);
+        let left: i32 = ksp_base::js::trim(&std::fs::read_to_string(&log).unwrap())
+            .parse()
+            .expect("the pid of what it left");
+        proxy.signal(libc::SIGKILL);
+        proxy.signal_group(libc::SIGKILL);
+        proxy.kill();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        // Its state, as `ps` says it: a killed one can stay a zombie, which still has its number.
+        let ps = exec::command("ps", &env)
+            .args(["-o", "stat=", "-p", &left.to_string()])
+            .output()
+            .expect("ps");
+        let state = String::from_utf8_lossy(&ps.stdout);
+        let state = ksp_base::js::trim(&state);
+        assert!(
+            !state.is_empty() && !state.starts_with('Z'),
+            "its group got no signal: {state:?}"
+        );
+        session::signal(left, libc::SIGKILL).ok();
+        let _ = std::fs::remove_file(log);
+    }
+
+    // Without a look from its owner: it is waited for, and leaves the list that ends programs at the end of ksproxy.
+    #[tokio::test]
+    async fn a_proxy_that_ends_by_itself_is_waited_for_and_leaves_the_list() {
+        let state = format!("/tmp/ksp-kube-list-{}", std::process::id());
+        let env = Env::from_iter(
+            [("PATH", "/usr/bin:/bin"), ("KSPROXY_STATE_DIR", &state)].map(|(k, v)| (k.to_owned(), v.to_owned())),
+        );
+        // Kept: the other tests of this program start programs that this list would end.
+        std::mem::forget(started::open_list(&env).expect("a list"));
+        fn lists(dir: &std::path::Path) -> String {
+            let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+            entries
+                .map(|entry| match entry.path() {
+                    path if path.is_dir() => lists(&path),
+                    path => std::fs::read_to_string(path).unwrap_or_default(),
+                })
+                .collect()
+        }
+        let proxy = script(&env, "sleep 0.5", "/dev/null");
+        let listed = format!("\"pid\":{},", proxy.pid());
+        assert!(lists(state.as_ref()).contains(&listed));
+        let until = tokio::time::Instant::now() + Duration::from_secs(20);
+        while lists(state.as_ref()).contains(&listed) || !session::pid_gone(proxy.pid()) {
+            assert!(tokio::time::Instant::now() < until, "still listed or not waited for");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let _ = std::fs::remove_dir_all(state);
+    }
 }

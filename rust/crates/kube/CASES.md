@@ -68,13 +68,13 @@ test/kind-contract.js: `contract`.
 | Case | Covered by |
 | --- | --- |
 | a manifest whose file type cannot be read is refused as not a single file | `answers`; a file type that cannot be read cannot be made without a stand-in for `stat`, which the Rust gate does not take: the refusal for what is no file is in `replay` |
-| portListening: a connection that met itself, as loopback can do at a port of the ephemeral range, is no answer | `src/cluster.rs`: `a_connection_that_met_itself_is_no_answer` |
+| portListening: a connection that met itself, as loopback can do at a port of the ephemeral range, is no answer | `src/cluster.rs`: `a_connection_that_met_itself_is_no_answer`, `a_look_that_met_itself_finds_nothing_listening` (Linux) |
 | portListening gives up when the connection stays silent past the timeout | the limit is `tokio::time::timeout` around the connect (`port_listening`); a connect to this machine that stays silent cannot be made |
 | probeVersion answers fail when the server never replies | `cluster`: `a_proxy_that_never_answers_probes_as_fail_and_a_closed_port_too` |
 | closeCluster accepts a missing handle and does nothing | no case in Rust: there is no missing handle; a second close does nothing, `cluster`: `the_tunnel_is_opened_first_and_closed_after_the_proxy` |
 | closeCluster sends SIGKILL to a proxy that ignores SIGTERM | `cluster`: `a_proxy_that_ignores_sigterm_gets_sigkill` |
 | closeCluster signals a proxy that stays up past the grace period with SIGTERM first, then SIGKILL | `cluster`: `a_proxy_that_ignores_sigterm_gets_sigkill`, `a_proxy_of_the_screen_that_stays_gets_sigkill_with_its_group_and_one_of_start_alone` |
-| closeCluster does not signal a proxy that already exited | `Proxy` signals only one that is not waited for (`src/process.rs`) |
+| closeCluster does not signal a proxy that already exited | `src/process.rs`: `nothing_is_signalled_once_the_exit_was_seen` |
 | closeCluster never throws, whatever fails while closing | no case in Rust: `close` returns nothing and passes over each failure |
 | closeCluster removes the pid file | `cluster`: `a_cluster_opens_with_its_proxy_and_closes` |
 | openCluster reports a kubectl that cannot be started | `cluster`: `a_kubectl_that_cannot_be_started_and_a_log_that_cannot_be_made_are_said` |
@@ -317,7 +317,7 @@ test/kind-contract.js: `contract`.
 
 ## Lines that no test runs
 
-Line coverage of the crate (INTERFACES.md): 44 of 4,960 lines are not run.
+Line coverage of the crate (INTERFACES.md): 44 of 5,056 lines are not run.
 
 | Where | Why |
 | --- | --- |
