@@ -625,7 +625,6 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 
 `lines_of_expose_made_at_random_do_as_node` (expose_random.rs) replays `tests/random/expose.jsonl.gz`: 3,000 lines on made-up folders with what Node 24 did (streams, code, changed files, and what an expose that listens answers to a few messages); `tests/random/expose.mjs` makes them again. `expose_more.rs` has the calls of the network that a made-up session carries out.
 
-No call gets a credential variable of any inventory (test/expose-run.test.js): `no_project_is_served_with_a_credential_variable_of_any_inventory` (src/expose_cli.rs).
 
 ## test/listen-origin.test.js
 
@@ -685,3 +684,19 @@ notice the fault, a test fails on it now. These no test sees, and nobody would n
 | `portforward`: the routes are not told to stop at Ctrl-C | the ports stop waiting by themselves, and the run ends as fast |
 | `portforward`: a port opened again is logged as opened again | a port that is back says so with another event, so there is one row in both |
 | `portforward`: the command of a saved password is not told to stop | needs a saved password, so the program: a Root case |
+
+## test/expose-run.test.js
+
+| Case | Covered by |
+| --- | --- |
+| one target of a project exposed: the network sees and calls it alone, a local agent all of them | `one_target_of_a_project_exposed_is_all_the_network_sees_and_calls` (expose_run.rs) |
+| two of three targets: start ends and begins again while expose stays, a running call ends with its session | `start_ends_and_begins_again_while_expose_stays_and_a_running_call_ends_with_its_session` (expose_run.rs); no call gets a credential variable: also `no_project_is_served_with_a_credential_variable_of_any_inventory` (src/expose_cli.rs) |
+
+## test/credentials-start.test.js, what `doctor` says
+
+The cases through `start` are the part start.
+
+| Case | Covered by |
+| --- | --- |
+| start and doctor warn for the old fields, those of a reviewer and of a port forward too | `doctor_warns_once_for_each_old_field_those_of_a_reviewer_and_of_a_port_forward_too` |
+| doctor reads a source of credentials | `doctor_reads_a_source_of_credentials` |
