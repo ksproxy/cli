@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-23
+
 ### Changed
 
 - **Breaking: `ksproxy expose --all` serves the default project only.** Before, it served every project. For every project, run `ksproxy expose --all-projects --all`.
@@ -662,6 +664,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.28.0]: https://github.com/ksproxy/cli/releases/tag/v0.28.0
 [0.27.0]: https://github.com/ksproxy/cli/releases/tag/v0.27.0
 [0.26.0]: https://github.com/ksproxy/cli/releases/tag/v0.26.0
 [0.25.1]: https://github.com/ksproxy/cli/releases/tag/v0.25.1
