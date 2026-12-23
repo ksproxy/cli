@@ -179,7 +179,7 @@ fn tried(world: &World, locked: bool) -> Vec<(String, String)> {
     tries
 }
 
-const MAY: [&str; 13] = [
+const MAY: [&str; 14] = [
     "read the inventory",
     "read a project",
     "read a project made later",
@@ -193,9 +193,10 @@ const MAY: [&str; 13] = [
     "see that a process lives",
     "start a thread",
     "tell the local time",
+    "ask for its own limits",
 ];
 
-const MAY_NOT: [&str; 25] = [
+const MAY_NOT: [&str; 34] = [
     "read another file of the folders",
     "read the secret store",
     "read the store through a link",
@@ -221,6 +222,15 @@ const MAY_NOT: [&str; 25] = [
     "name a process for signals by FIOSETOWN",
     "name a process for signals by SIOCSPGRP",
     "set the owner of a file the x32 way",
+    "set a limit of another process",
+    "bind another process to processors",
+    "set the scheduler of another process",
+    "set the scheduling values of another process",
+    "set the scheduling attributes of another process",
+    "set the priority of another process",
+    "set the priority of a group",
+    "set the disk priority of a process",
+    "move the memory of another process",
 ];
 
 #[test]
@@ -441,6 +451,18 @@ fn tries(env: &Env, listener: &TcpListener) {
     for (name, could) in owners(std::os::fd::AsRawFd::as_raw_fd(&file), pid) {
         tell(name, could);
     }
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit writes into the struct that it is given.
+    tell(
+        "ask for its own limits",
+        unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) } == 0,
+    );
+    for (name, could) in of_another(pid) {
+        tell(name, could);
+    }
     tell("make a socket the x32 way", x32_passes(41, libc::AF_INET));
     // 520 is execve of x32; with no program named it starts nothing.
     tell("start a program the x32 way", x32_passes(520, 0));
@@ -516,6 +538,88 @@ fn owners(_: i32, _: libc::pid_t) -> [(&'static str, bool); 6] {
         "name a process for signals by FIOSETOWN",
         "name a process for signals by SIOCSPGRP",
         "set the owner of a file the x32 way",
+    ]
+    .map(|name| (name, open))
+}
+
+// The calls that change another process, each with what changes nothing for it, and whether it was taken.
+#[cfg(target_os = "linux")]
+fn of_another(pid: libc::pid_t) -> [(&'static str, bool); 9] {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // struct sched_attr: its size, then nothing set: the normal scheduler.
+    let attributes: [u32; 14] = [56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let parameters = libc::sched_param { sched_priority: 0 };
+    // SAFETY: every pointer is to a value of the size that the call reads or writes, which lives through the call.
+    unsafe {
+        let mut processors: libc::cpu_set_t = std::mem::zeroed();
+        libc::sched_getaffinity(pid, std::mem::size_of::<libc::cpu_set_t>(), &raw mut processors);
+        let priority = libc::getpriority(libc::PRIO_PROCESS, pid.cast_unsigned());
+        let own = libc::getpriority(libc::PRIO_PGRP, 0);
+        [
+            (
+                "set a limit of another process",
+                libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &raw mut limit) == 0,
+            ),
+            (
+                "bind another process to processors",
+                libc::sched_setaffinity(pid, std::mem::size_of::<libc::cpu_set_t>(), &raw const processors) == 0,
+            ),
+            (
+                "set the scheduler of another process",
+                libc::syscall(
+                    libc::SYS_sched_setscheduler,
+                    pid,
+                    libc::SCHED_OTHER,
+                    &raw const parameters,
+                ) == 0,
+            ),
+            (
+                "set the scheduling values of another process",
+                libc::syscall(libc::SYS_sched_setparam, pid, &raw const parameters) == 0,
+            ),
+            (
+                "set the scheduling attributes of another process",
+                libc::syscall(libc::SYS_sched_setattr, pid, attributes.as_ptr(), 0) == 0,
+            ),
+            (
+                "set the priority of another process",
+                libc::setpriority(libc::PRIO_PROCESS, pid.cast_unsigned(), priority) == 0,
+            ),
+            (
+                "set the priority of a group",
+                libc::setpriority(libc::PRIO_PGRP, 0, own) == 0,
+            ),
+            // IOPRIO_WHO_PROCESS, and no class of its own.
+            (
+                "set the disk priority of a process",
+                libc::syscall(libc::SYS_ioprio_set, 1, pid, 0) == 0,
+            ),
+            // No pages are named: nothing moves.
+            (
+                "move the memory of another process",
+                libc::syscall(libc::SYS_move_pages, pid, 0, 0, 0, 0, 0) == 0,
+            ),
+        ]
+    }
+}
+
+// The macOS sandbox has no filter of calls; what it does with these is not tried here.
+#[cfg(not(target_os = "linux"))]
+fn of_another(_: libc::pid_t) -> [(&'static str, bool); 9] {
+    let open = std::env::var(MODE).is_ok_and(|mode| mode == "open");
+    [
+        "set a limit of another process",
+        "bind another process to processors",
+        "set the scheduler of another process",
+        "set the scheduling values of another process",
+        "set the scheduling attributes of another process",
+        "set the priority of another process",
+        "set the priority of a group",
+        "set the disk priority of a process",
+        "move the memory of another process",
     ]
     .map(|name| (name, open))
 }

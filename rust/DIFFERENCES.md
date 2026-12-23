@@ -334,7 +334,7 @@ The page reads a time in the ISO 8601 form, as ksproxy writes it. Node uses `Dat
 
 ## The web page is locked into itself
 
-The process of `start --view` that answers the browser locks itself before it reads the first request: it reads the files and folders that the page shows, and nothing else, writes nothing, starts no program and connects nowhere. Node does not. From that:
+The process of `start --view` that answers the browser locks itself before it reads the first request: it reads the files and folders that the page shows, and no other file, writes nothing, starts no program and makes no network connection. It can still connect to unix sockets (files and, before Linux 6.12, abstract ones) of the owner's user: before Linux 7.1 to any of them, from 7.1 to those in the folders `s` and `p` of ksproxy, `call-sock` beside `ctl-sock` among them. Node does not limit that either. From that:
 
 - On Linux without Landlock (before 5.13, or switched off) there is no page: `start` says `the page process ended` and works as usual. Node shows the page.
 - On Linux the lock holds files, not names. An `inventory.json` that is replaced by another file (an editor that saves by renaming) is no longer read by the page until the next `start`.
@@ -344,3 +344,7 @@ The process of `start --view` that answers the browser locks itself before it re
 ## The time limits of a request to the web page
 
 A request to the page of `start --view` that does not arrive whole in 10 s is answered 400 and the connection is closed. Node names the same 10 s but looks only every 30 s, so it can wait up to 40 s. Example: a connection that is opened and says nothing.
+
+## A web page process that does not read what start sends
+
+`start` ends a page process that leaves more than 64 KiB untaken. The pipe to it holds less than the socket pair of Node, so Rust ends it a little earlier. Example: 150 KB sent to a page that reads nothing: Rust ends the page, Node does not yet.
