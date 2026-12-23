@@ -10,6 +10,8 @@ A test is named by its module and function, `vault::a_round_trip` being `src/vau
 
 The keychain programs of the tests are `tests/cases/fake-*.sh`, as those of test/fixtures/; no test reaches a real keychain.
 
+**Lines without a test,** each an answer to a failure that a test cannot make: the random source of the system fails (`vault::seal`, `vault_access`: the store is not made); an HMAC refuses a key (`vault::hmac`: it takes any); scrypt or its thread fails (`vault_access::derive`: the store is locked); the system refuses a signal handler, and a signal interrupts `poll` (`terminal/own.rs`). The report of llvm-cov counts the closures among them, which stand in lines that do run.
+
 ## test/vault.test.js
 
 The recorded answers of src/vault.js: `vault::the_recorded_answers`.
@@ -109,12 +111,12 @@ The recorded answers of src/vault.js: `vault::the_recorded_answers`.
 | forgetLock never drops an unlock that is still running, nor an error of ksproxy | `vault_access::while_the_question_waits` |
 | forgetLock after a cancelled new passphrase: the store is not made, and the next write asks again | `vault_access::a_forgotten_lock_is_asked_again` |
 | forgetLock on an object never used does nothing, and needsPassphrase reads no item and no secret | `vault_access::without_a_store_nothing_runs_and_nothing_is_asked`, `vault_access::whether_a_read_would_ask` |
-| a passphrase question inside ctrlCCancels: Ctrl-C gives the store is locked without SIGINT, and forgetLock asks again | waits for terminal.js |
-| a passphrase question inside ctrlCCancels ends at once when its stop fires | waits for terminal.js |
-| a passphrase question outside ctrlCCancels: Ctrl-C stops the process as before | waits for terminal.js |
-| unlock: wrong then right keeps raw mode on between the tries, and the lender is told once | waits for terminal.js |
-| unlock: text typed between two tries is the next try, never echoed, and a Ctrl-C there (2 cases) | waits for terminal.js |
-| making a store: its questions are one block, raw mode on once | waits for terminal.js |
+| a passphrase question inside ctrlCCancels: Ctrl-C gives the store is locked without SIGINT, and forgetLock asks again | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
+| a passphrase question inside ctrlCCancels ends at once when its stop fires | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
+| a passphrase question outside ctrlCCancels: Ctrl-C stops the process as before | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
+| unlock: wrong then right keeps raw mode on between the tries, and the lender is told once | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
+| unlock: text typed between two tries is the next try, never echoed, and a Ctrl-C there (2 cases) | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
+| making a store: its questions are one block, raw mode on once | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
 | namesIfOpen: no store gives [], and it never asks, calls a program or makes the store | `vault_access::without_a_store_nothing_runs_and_nothing_is_asked` |
 | namesIfOpen: a locked store, one not opened yet and a key that failed give null, and ask nothing | `vault_access::unlocking_takes_three_tries`, `vault_access::the_functions_on_a_store` |
 | namesIfOpen: once the key is held, only the secrets, as name and written, sorted, with no value or other type | `vault_access::the_functions_on_a_store` |
@@ -302,3 +304,118 @@ Random projects against Node (`tests/cases/secret_sources.mjs`): variables, comm
 | secrets-from-file: an old field gets a value stored by --from-file without one final line end, and the store keeps the file; an old field says that a stored line end alone is empty | `secret_sources::random_projects_do_as_in_node` |
 | secrets-from-file: a passwordEnv and a bearerEnv work with a token file that ends with a line end | `secret_sources::random_projects_do_as_in_node` for the value, the part http for the header |
 | secrets-from-file: the other cases | the part commands (src/secrets-cli.js) |
+
+## test/terminal.test.js
+
+Random typing against Node (`tests/cases/terminal.mjs`): one question with random pieces of bytes, also of broken UTF-8, and blocks of questions with what is typed between them: `terminal::random_typing_is_read_as_in_node`. `on_a_real_terminal` has a terminal of its own (openpty), with the real streams and signals.
+
+| Case | Covered by |
+| --- | --- |
+| readHidden never echoes and restores the terminal | `terminal::a_question_shows_nothing_and_gives_the_terminal_back`, `terminal::on_a_real_terminal` |
+| readHidden takes a paste in one chunk | `terminal::random_typing_is_read_as_in_node` |
+| readHidden takes buffers and a character split between two chunks | `terminal::random_typing_is_read_as_in_node` |
+| readHidden: Backspace removes one character | `terminal::random_typing_is_read_as_in_node` |
+| readHidden drops escape sequences and other control characters | `terminal::random_typing_is_read_as_in_node` |
+| readHidden: a character cut just after Enter never starts the next read with a broken character | `terminal::random_typing_is_read_as_in_node` |
+| readHidden drops the rest of a chunk after Enter | `terminal::random_typing_is_read_as_in_node` |
+| readHidden: Ctrl-C cancels, tells the process once and restores the terminal | `terminal::a_question_shows_nothing_and_gives_the_terminal_back` |
+| readHidden: the end of input, SIGTERM and SIGHUP cancel | `terminal::what_cancels_a_question_quietly`, `terminal::on_a_real_terminal`, `terminal::the_reader_tells_the_end_of_the_input` |
+| readHidden: an input error is thrown and the terminal is restored | a failing input cancels the question (DIFFERENCES.md): `terminal::what_cancels_a_question_quietly` |
+| readHidden: a terminal that is already gone does not hide the result | `Own` passes over a screen that is gone, and `RawMode` and `Reader` give no error at their end |
+| readHidden: more than maxBytes typed gives an empty value, marked too long | `terminal::a_value_that_is_too_long`, `terminal::random_typing_is_read_as_in_node` |
+| readHidden: no typed character is ever written to the output | `terminal::on_a_real_terminal` |
+| makeTerminal: canAsk needs a TTY with setRawMode | `terminal::on_a_real_terminal` |
+| makeTerminal: exclusive runs one after the other, also after an error | `terminal::turns_come_one_after_the_other` |
+| makeTerminal: ask is readHidden on the terminal streams, note writes a line | `terminal::a_question_shows_nothing_and_gives_the_terminal_back` |
+| readHidden: the first ending wins | `terminal::random_typing_is_read_as_in_node` |
+| readHidden: Enter and Ctrl-C work inside an escape sequence | `terminal::random_typing_is_read_as_in_node` |
+| makeTerminal: stop ends a read in progress, and an ask after it writes nothing and gives cancelled | `terminal::what_cancels_a_question_quietly`, `terminal::a_stop_from_before_asks_nothing` |
+| readHidden: a stop signal that fires ends the read as cancelled, and a read without one is unchanged | `terminal::what_cancels_a_question_quietly` |
+| readHidden: a stop signal that already fired gives cancelled at once, with no prompt and no raw mode | `terminal::a_stop_from_before_asks_nothing` |
+| makeTerminal: stopped tells whether stop was called | `terminal::what_cancels_a_question_quietly` |
+| makeTerminal: ask with a stop signal ends as cancelled when it fires, as for the end of input, without SIGINT | `terminal::what_cancels_a_question_quietly`, `terminal::a_stop_from_before_asks_nothing` |
+| makeTerminal: the stop of the terminal still ends a question that has its own stop | `terminal::what_cancels_a_question_quietly` |
+| makeTerminal: without ctrlCCancels a Ctrl-C in ask stops the process as before | `terminal::a_question_shows_nothing_and_gives_the_terminal_back` |
+| ctrlCCancels: a Ctrl-C inside fn cancels only the question, and the terminal leaves raw mode | `terminal::a_ctrl_c_in_a_scope_cancels_only_its_question` |
+| ctrlCCancels: an answer inside fn is given as usual | `terminal::a_ctrl_c_in_a_scope_cancels_only_its_question` |
+| ctrlCCancels: a question asked outside fn while fn runs keeps Ctrl-C as a stop | `terminal::a_ctrl_c_in_a_scope_cancels_only_its_question` |
+| ctrlCCancels: a question that fn left running stops the process at a Ctrl-C once fn ended | `terminal::a_ctrl_c_in_a_scope_cancels_only_its_question` |
+| ctrlCCancels: stop ends a waiting question at once, and it reads nothing more | `terminal::the_questions_of_the_store`, `terminal::a_stop_ends_a_block` |
+| ctrlCCancels: a stop that fired before asks nothing, and the stop of the terminal still ends a question | `terminal::what_cancels_a_question_quietly` |
+| ctrlCCancels: a throw of fn reaches the caller, and Ctrl-C stops the process again afterwards | the work of Rust does not throw; the scope ends with it also when it is dropped |
+| lendInput: ask calls stop before it takes the input and again after it gave it back | `terminal::a_question_shows_nothing_and_gives_the_terminal_back` |
+| lendInput: an ask that takes no input calls neither, and a second lender takes the place of the first | `terminal::a_stop_from_before_asks_nothing`, `terminal::before_a_block_takes_the_input` |
+| lendInput and ctrlCCancels: a Ctrl-C inside fn gives the input back and emits no SIGINT | `terminal::a_ctrl_c_in_a_scope_cancels_only_its_question` |
+| ctrlCCancels: a question asked after fn ended, by a timer made inside fn, sees neither the scope stop nor its Ctrl-C rule | `terminal::a_ctrl_c_in_a_scope_cancels_only_its_question` |
+| ctrlCCancels: a question left open when fn ended is not ended by the scope stop afterwards | `terminal::a_ctrl_c_in_a_scope_cancels_only_its_question` |
+| a block: right at the first try keeps raw mode until the key is computed, and drops what was typed then | `terminal::a_block_keeps_raw_mode_to_its_end`, `terminal::on_a_real_terminal` |
+| a block: wrong then right, raw mode on once, and text typed between two tries is the next answer | `terminal::a_block_keeps_raw_mode_to_its_end`, `terminal::on_a_real_terminal` |
+| a block: three wrong tries, raw mode on once | `terminal::a_block_keeps_raw_mode_to_its_end` |
+| a block: a Ctrl-C typed between two tries acts as one in the next question, inside, outside ctrlCCancels | `terminal::a_ctrl_c_in_a_block` |
+| a block: a Ctrl-C typed after the last answer, inside, outside ctrlCCancels | `terminal::a_ctrl_c_in_a_block` |
+| a block: a Ctrl-C in a question, inside, outside ctrlCCancels, ends the block with raw mode off | `terminal::a_ctrl_c_in_a_block` |
+| a block: a Ctrl-C in a question outside ctrlCCancels gives SIGINT after raw mode is off, also when the block goes on | `terminal::a_ctrl_c_in_a_block` |
+| a block: text dropped at its end never reaches a later question, which gets only what is typed for it | `terminal::a_block_keeps_raw_mode_to_its_end`, `terminal::on_a_real_terminal` |
+| a block: a stop while the key is computed ends it at once, and nothing more is read or written | `terminal::a_stop_ends_a_block` |
+| a block: a stop in a question ends the question first, then raw mode goes off | `terminal::what_cancels_a_question_quietly` |
+| a block: a stop that fired before takes no input, and a block that asks nothing takes none either | `terminal::a_stop_from_before_asks_nothing` |
+| a block: the end of input between two tries cancels the next question quietly | `terminal::random_typing_is_read_as_in_node` |
+| a block: a throw while the key is computed, or a raw mode that cannot be set, ends with raw mode off | `terminal::without_raw_mode_nothing_is_read`; a turn that is dropped: `terminal::what_cancels_a_question_quietly` |
+| a block: a lender whose stop throws: no input is taken and nothing is given back | a lender of Rust does not throw |
+| a block: the lender is told once per block, before raw mode goes on and after it went off | `terminal::a_block_keeps_raw_mode_to_its_end` |
+| a single question keeps the events of before, and its lender is told around it | `terminal::a_question_shows_nothing_and_gives_the_terminal_back` |
+| a block: a terminal already gone at the end does not hide the answer, and the lender is told | as `a terminal that is already gone does not hide the result` |
+| ctrlCCancels: beforeBlock is called once before the first prompt of each block of fn, and never for a single question | `terminal::before_a_block_takes_the_input` |
+
+## test/exec-terminal.test.js
+
+| Case | Covered by |
+| --- | --- |
+| every case | `exec` of ksp-base (`with_terminal_the_program_shares_the_group_and_the_streams` and others) |
+
+## test/credentials.test.js, test/credentials-start.test.js
+
+The four functions of src/credentials.js are in ksp-base: `credentialRefs` in `credentials`, `secretNameOf`, `isPlainUser` and `shownRef` in `refs`.
+
+| Case | Covered by |
+| --- | --- |
+| every kind with a password or a token takes it from credentials, and names its source in the place of a variable | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| the auth of an http target made from credentials is one of its own forms | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a plain user of postgres and mysql is the user of the target; a user from a source is as userEnv | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a uri from credentials: the string names the server, the user and the password of the entry win | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| kubeconfig, identityFile and clientConfig take a file, as the plain field does | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a whole file from another source keeps its reference in the field, is looked up as a secret, and is no file to protect | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| one key file of a source behind one server is one connection, two are refused | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a new cluster of the port forwards takes a kubeconfig from a source; the same source is the same cluster | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a tunnel takes password and identityFile in its own credentials | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a new server and a new cluster of the port forwards take credentials, a way to a target takes none | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| env of a command target and of a local mcp server takes a source object per variable | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a reviewer takes apiKey | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| only a user takes a plain text; every other key refuses it without repeating it | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| old and new for the same key in one entry are refused | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| the shape of credentials | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| the combinations of an http target | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| the rules of the old fields hold for the keys, and their texts name the keys | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| the old fields keep working, and each is named once with its new form | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| the old fields of a reviewer and of a port forward are said with their names | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a command of secrets is for an old field only | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| credentialVariables: the keys of secret and env sources, never a file, a bash source or a plain user | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a copy of an inventory has no references, so it throws rather than miss one | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| secretNameOf: a variable, the key of secret and env, and nothing for the other sources | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| credentialRefs: one reference for one source, the field by the name that asks | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a file source is a file no local target may reach, in this inventory and in every other one | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| lookup reads the source of a reference, and its error names the key of credentials | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a value of many lines is hidden line by line, the lines of 8 characters or more | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| the web page lists the names of secrets of sources, and no file or command | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a target and its tunnel keep their own sources, also when both have the same name | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a lookup names the key that asked: of the target, of its tunnel, and a header by its number | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a key that is needed and not given is said as needed | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| the way out of a refused password is one that can be typed, for every source | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| lines are hidden also without their indent, and fast when there are thousands | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a refusal of a kind about a plain user names credentials.user; a kind without keys keeps its words | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| a password that a server refused is one, however its name is written; a source without a name is its own | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| passwordEnv and a secret source of the same name behind one server are not the same, and the refusal says why | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| one source for the two keys of one login is refused, in every kind that has them | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| lines that start with many blanks are found fast, and still hidden, with and without their indent | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| an old field and credentials that name one variable for the two keys of one login are refused | `credentials` and `refs` of ksp-base, with the kinds and the parts that the case calls |
+| credentials-start: every case | the part start |

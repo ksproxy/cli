@@ -10,5 +10,6 @@ pub mod secret_file;
 pub mod secret_sources;
 #[cfg(test)]
 mod temp;
+pub mod terminal;
 pub mod vault;
 pub mod vault_access;

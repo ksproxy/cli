@@ -29,6 +29,8 @@ struct FakeTerminal {
     held: AtomicUsize,
     turn: tokio::sync::Mutex<()>,
     stopped: AtomicBool,
+    // The end of a turn is a stop.
+    stop_at_end: bool,
     // A file whose being there is a stop.
     stop_file: Option<String>,
     on_ask: Option<OnAsk>,
@@ -114,6 +116,14 @@ impl OwnerTerminal for FakeTerminal {
 }
 
 struct FakeTurn<'a>(&'a FakeTerminal, #[allow(dead_code)] tokio::sync::MutexGuard<'a, ()>);
+
+impl Drop for FakeTurn<'_> {
+    fn drop(&mut self) {
+        if self.0.stop_at_end {
+            self.0.stop();
+        }
+    }
+}
 
 impl Turn for FakeTurn<'_> {
     fn ask<'a>(&'a mut self, prompt: &'a str, _stop: Option<Stop>) -> Boxed<'a, Typed> {
@@ -478,6 +488,51 @@ async fn a_wrapped_key_of_another_length_cannot_be_read() {
     assert_eq!(terminal.notes(), [WRONG_PASSPHRASE; 3]);
 }
 
+// Numbers that scrypt of Node refuses (N must be below 2^16 for r = 1): nothing is asked, and nothing opens.
+#[tokio::test]
+async fn numbers_that_node_refuses() {
+    let (_temp, env) = passphrase_store("v1").await;
+    let mut record = read_key(&env);
+    for (n, r, p) in [(1 << 16, 1, 1), (1 << 18, 1, 1), (1 << 18, 1, 2)] {
+        record["scrypt"] = json!({"N": n, "r": r, "p": p, "salt": record["scrypt"]["salt"]});
+        write_key(&env, &js::stringify(&record));
+        let vault = access(&env, "linux", types(&[]));
+        assert!(vault.needs_passphrase(), "as Node takes the record");
+        assert_eq!(vault.read("secret", NAME).await, failed(LOCKED_BAD_FILE));
+        let silent = access(&env, "linux", no_terminal());
+        assert_eq!(silent.read("secret", NAME).await, failed(LOCKED_NO_TERMINAL));
+    }
+    let salt = || vec![7; 16];
+    let numbers = |n, r| Numbers { n, r, p: 1 };
+    assert!(
+        derive("pw".to_owned().into(), numbers(1 << 15, 1), salt())
+            .await
+            .is_some()
+    );
+    assert!(
+        derive("pw".to_owned().into(), numbers(1 << 16, 1), salt())
+            .await
+            .is_none()
+    );
+}
+
+// Every store has a key, a salt and an account of its own.
+#[tokio::test]
+async fn two_stores_share_nothing() {
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..3 {
+        let (_temp, env) = passphrase_store("v1").await;
+        let record = read_key(&env);
+        let salt = js::base64_decode(record["scrypt"]["salt"].as_str().unwrap());
+        assert!(seen.insert(salt.clone()));
+        let derived = derive("pw".to_owned().into(), FAST, salt).await.unwrap();
+        assert!(seen.insert(unseal(&derived, &record["key"]).unwrap().to_vec()));
+        let (temp, _env) = keychain_store("darwin").await;
+        let (account, key) = items(&temp).remove(0);
+        assert!(seen.insert(account.into_bytes()) && seen.insert(js::base64_decode(&key)));
+    }
+}
+
 // Whether a key.json is taken, and as what, from raw text; and stores that Node made with a passphrase.
 #[tokio::test]
 async fn a_key_file_is_taken_or_refused_as_in_node() {
@@ -824,6 +879,22 @@ async fn after_a_stop_nothing_is_made() {
             .await,
         no(LOCKED)
     );
+    assert!(names(&vault_folder(&own)).is_empty());
+
+    // Once the passphrase was given, while the key is computed.
+    let own = env(&temp, &[]);
+    let terminal = Arc::new(FakeTerminal {
+        answers: queue(&["pw-new", "pw-new"]),
+        stop_at_end: true,
+        ..FakeTerminal::default()
+    });
+    assert_eq!(
+        access(&own, "linux", terminal.clone())
+            .write("secret", NAME, &"v1".into())
+            .await,
+        no(LOCKED)
+    );
+    assert_eq!(terminal.asked().len(), 2);
     assert!(names(&vault_folder(&own)).is_empty());
 
     let (_temp, env) = passphrase_store("v1").await;

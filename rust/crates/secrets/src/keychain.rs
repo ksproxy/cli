@@ -75,7 +75,18 @@ pub async fn keychain_save(program: Program, account: &str, text: &str, env: &En
     let store = ["store", label, "service", KEYCHAIN_SERVICE, "account", account];
     let (args, input) = match program {
         Program::Security => {
-            let line = format!("add-generic-password -U -s {KEYCHAIN_SERVICE} -a {account} -w {text}\n");
+            // In one piece, so that no part of the key stays in memory that was given back. The program gets it from
+            // `run`, which owns it then.
+            let line = [
+                "add-generic-password -U -s ",
+                KEYCHAIN_SERVICE,
+                " -a ",
+                account,
+                " -w ",
+                text,
+                "\n",
+            ]
+            .concat();
             (&["-i"][..], line)
         }
         Program::SecretTool => (&store[..], text.to_owned()),

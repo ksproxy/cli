@@ -311,6 +311,12 @@ fn no_value_or_name_in_the_clear_on_disk() {
         assert_eq!(mode(&file), 0o600);
     }
     assert_eq!((mode(&dir), mode(&temp.join("state"))), (0o700, 0o700));
+    // Folders that were more open before are closed by a write.
+    for folder in [&dir, &temp.join("state")] {
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    put(&dir, &key, NAME, "s3cret-value-1", now());
+    assert_eq!((mode(&dir), mode(&temp.join("state"))), (0o700, 0o700));
 }
 
 #[test]

@@ -121,9 +121,17 @@ fn record_of(value: &Value) -> Option<Record> {
     }
 }
 
+// The scrypt of Node refuses N = 2^(16 * r) or more, which the package does not: a store opens in both or in neither.
+fn node_takes(numbers: Numbers) -> bool {
+    numbers.n.ilog2() < 16 * numbers.r
+}
+
 // The key that scrypt derives. It computes for up to two seconds, off the threads of the runtime; when the caller is
 // dropped it goes on to its end, and what it made is cleared.
 async fn derive(passphrase: Cleared, numbers: Numbers, salt: Vec<u8>) -> Option<Cleared> {
+    if !node_takes(numbers) {
+        return None;
+    }
     let work = move || {
         let log_n = u8::try_from(numbers.n.ilog2()).ok()?;
         let params = scrypt::Params::new(log_n, numbers.r, numbers.p).ok()?;
@@ -337,6 +345,9 @@ impl VaultAccess {
         if !self.terminal.can_ask() {
             return Err(LOCKED_NO_TERMINAL);
         }
+        if !node_takes(numbers) {
+            return Err(LOCKED_BAD_FILE);
+        }
         let mut turn = self.terminal.exclusive(true).await;
         for _ in 0..TRIES {
             let passphrase = typed(turn.ask(ASK_PASSPHRASE, None).await).ok_or(LOCKED)?;
@@ -409,12 +420,12 @@ impl VaultAccess {
             Some(program) => {
                 let key = new_key()?;
                 let account = format!("store-{}", random_hex(ACCOUNT_BYTES).map_err(|_| STORE_NOT_MADE)?);
-                let text = js::base64_encode(&key);
-                keychain_save(program, &account, &text, &self.env).await;
+                let text = Cleared::from(js::base64_encode(&key));
+                keychain_save(program, &account, &text.text(), &self.env).await;
                 go_on()?;
                 let loaded = keychain_load(program, &account, &self.env).await;
                 go_on()?;
-                let same = loaded == Loaded::Text(text.into());
+                let same = loaded == Loaded::Text(text);
                 same.then_some((program, account, key))
             }
             None => None,
