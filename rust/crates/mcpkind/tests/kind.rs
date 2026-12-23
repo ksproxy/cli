@@ -395,6 +395,7 @@ async fn open_a_server_that_fails_says_why_and_its_last_stderr_lines_hidden() {
     let options = json!({ "secretVar": "TOKEN_OF_TEST", "listAnswer": { "error": { "code": -32000, "message": "no list for @SECRET@" } } });
     let target = validated(json!({ "command": start.stand_in(options), "env": env }));
     assert_eq!(start.open(&kind, &target).await.err().unwrap(), FAILED);
+    assert_eq!(std::fs::read_dir(start.base.file("st/run")).unwrap().count(), 0);
     assert_eq!(
         start.said(),
         ["the MCP server failed: the MCP server refused tools/list: no list for [hidden]"]
@@ -1252,4 +1253,20 @@ async fn a_blocked_tool_is_not_exported_and_the_record_holds_a_block_list_that_i
         let opened = start.opened(&kind, &validated(entry)).await;
         assert!(!kind.record(&opened, &record_ctx(&start.env)).contains_key("block"));
     }
+}
+
+#[tokio::test]
+async fn a_stop_of_a_call_ends_its_wait() {
+    let kind = kind();
+    let start = Start::new();
+    let entry = json!({ "command": start.stand_in(json!({ "slowCallMs": 30000 })), "allow": ["free"] });
+    let opened = start.opened(&kind, &validated(entry)).await;
+    let started = std::time::Instant::now();
+    let (got, ()) = tokio::join!(start.perform(&kind, &opened, json!({ "tool": "free" })), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        start.stop.send_replace(true);
+    });
+    assert!(started.elapsed() < Duration::from_secs(15));
+    assert_eq!(got.exit_code, None);
+    kind.close(&opened, &start.env).await;
 }

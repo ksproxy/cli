@@ -444,3 +444,15 @@ async fn a_client_id_that_holds_a_hidden_text_is_not_used() {
         "client-tnt-MARKER-1"
     );
 }
+
+#[tokio::test]
+async fn a_registration_answered_with_a_status_of_300_to_399_is_not_taken() {
+    let auth = AuthServer::new(json!({})).await;
+    let state = State::new();
+    for status in [300, 302, 399] {
+        auth.set("registerStatus", status.into());
+        let error = ask(&state, &input(&auth)).await.expect_err("refused");
+        assert!(error.contains("redirect"), "{status}: {error}");
+    }
+    assert!(!std::path::Path::new(&state.file).exists());
+}

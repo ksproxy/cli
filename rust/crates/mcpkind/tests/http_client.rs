@@ -466,6 +466,12 @@ async fn modern_a_value_that_no_header_can_carry_fails_closed_and_nothing_is_sen
         ("get_issue", json!({ "region": " lead" }), "the argument region"),
         ("get_issue", json!({ "region": "trail " }), "the argument region"),
         ("get_issue", json!({ "region": "a\nb" }), "the argument region"),
+        ("get_issue", json!({ "region": "ab\n" }), "the argument region"),
+        (
+            "get_issue",
+            json!({ "region": "ab\r\nx-evil: 1" }),
+            "the argument region",
+        ),
         ("get_issue", json!({ "count": { "n": 1 } }), "the argument count"),
         ("get_issue", json!({ "flag": null }), "the argument flag"),
         ("outil_é", json!({}), "the tool name"),
@@ -1893,5 +1899,63 @@ async fn a_call_whose_future_is_dropped_has_its_line_and_an_older_server_is_told
         client.close().await;
         assert_eq!(server.cancels().len(), usize::from(era == "legacy"));
         assert_eq!(shape(&seen).iter().filter(|one| one.0 == "tools/call").count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn the_header_marks_of_a_list_go_with_the_next_list() {
+    let (server, client) = open(json!({ "tools": marked() })).await;
+    client.list_tools(WaitOptions::default()).await.unwrap();
+    server.set(
+        "tools",
+        json!([{ "name": "get_issue", "inputSchema": { "type": "object" } }]),
+    );
+    client.list_tools(WaitOptions::default()).await.unwrap();
+    text_of(call_as(&client, "get_issue", json!({ "region": "eu-1" })).await);
+    assert!(!server.calls()[0].0.contains_key("mcp-param-region"));
+}
+
+#[tokio::test]
+async fn a_request_made_while_the_session_is_renewed_waits_for_it() {
+    let (server, client) = open(json!({ "era": "legacy", "expireAt": [1], "slowRenewMs": 400 })).await;
+    let (first, second) = tokio::join!(call(&client, json!({})), async {
+        wait_for("the renewal", || server.sent("initialize").len() == 2).await;
+        call_as(&client, "tool_2", json!({})).await
+    });
+    assert_eq!(text_of(first), "called tool_1 with {}");
+    assert_eq!(text_of(second), "called tool_2 with {}");
+    let sessions: Vec<String> = server
+        .calls()
+        .iter()
+        .filter(|(_, call)| call["params"]["name"] == "tool_2")
+        .map(|(headers, _)| headers["mcp-session-id"].clone())
+        .collect();
+    assert_eq!(sessions, ["session-2"]);
+}
+
+#[tokio::test]
+async fn a_call_of_a_closed_client_says_the_end_also_when_it_is_stopped() {
+    let (server, client) = open(json!({})).await;
+    client.close().await;
+    let from = server.requests().len();
+    let with = CallOptions {
+        stop: Some(watch::channel(true).1),
+        ..within(1000)
+    };
+    let outcome = client.call_tool("tool_1", &Map::new(), with).await;
+    assert_eq!(outcome, Outcome::Ended(closed_by_us()));
+    assert_eq!(server.requests().len(), from);
+}
+
+#[tokio::test]
+async fn requests_of_the_server_are_answered_call_after_call() {
+    let (server, client) = open(json!({ "era": "legacy", "sse": true })).await;
+    let answers = || {
+        let posts = server.posts().into_iter();
+        posts.filter(|(_, message)| message["method"].is_null()).count()
+    };
+    for round in 1..=3 {
+        text_of(call(&client, json!({ "standIn": { "requests": 5 } })).await);
+        wait_for("the answers", || answers() == 5 * round).await;
     }
 }

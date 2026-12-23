@@ -1485,3 +1485,21 @@ async fn a_connection_that_sends_no_whole_request_is_ended() {
         assert!(ended_by_the_listener(port, start).await, "{start:?}");
     }
 }
+
+#[tokio::test]
+async fn the_opener_is_not_in_our_process_group() {
+    use std::os::unix::fs::PermissionsExt;
+    let (folder, mut env) = programs();
+    let out = format!("{}/group", folder.0);
+    let file = format!("{}/open", folder.0);
+    // The process group of the script and its own pid.
+    let script = "#!/bin/sh\necho $(/bin/ps -o pgid= -p $$) $$ > \"$OUT.new\" && /bin/mv \"$OUT.new\" \"$OUT\"\n";
+    std::fs::write(&file, script).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    env.insert("OUT".to_owned(), out.clone());
+    assert!(open_browser("https://auth.example.com/x", &env, "darwin"));
+    wait_until("the program", || std::path::Path::new(&out).exists()).await;
+    let written = std::fs::read_to_string(&out).unwrap();
+    let (group, pid) = written.trim().split_once(' ').unwrap();
+    assert_eq!(group, pid, "a group of its own");
+}
