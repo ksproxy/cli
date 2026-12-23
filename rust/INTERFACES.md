@@ -31,6 +31,8 @@ What a session that writes one part needs. It may change only its own crate and 
 
 **Code:** no `unwrap`, `expect` or indexing on data from outside; `unsafe` only where libc needs it, each block with one line on why it is right; comments say why, in short plain sentences. No safety rule that Node does not have.
 
+**Addresses.** `new URL(text)` is `js::url::parse(text)`, with `href()`, `protocol()`, `username()`, `password()`, `hostname()`, `port()`, `pathname()`, `search()`, `hash()`, `origin()` as JavaScript gives them. Do not use the package `url` directly: it reads some addresses otherwise than Node (hosts with `xn--`, `a:/..`, empty pieces of a `file:` path, a user part without a host).
+
 **Packages.** The owner accepted a fixed list; `Cargo.toml` of the workspace holds it, and each crate names what its JavaScript files need (`crates/<part>/Cargo.toml`). A part changes neither, and asks the main session for what is missing. No `ring`, no OpenSSL: rustls with aws-lc-rs (`rustls::crypto::aws_lc_rs::default_provider()`); SHA-1 for a WebSocket answer is `aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY`. `cargo deny check` (`deny.toml`) holds the licences, the advisories and crates.io as the only source.
 
 **Before each push:**
