@@ -127,3 +127,13 @@ A wait of less than 1 ms counts as over: the call is not sent. Node would ask wi
 ## A client that ends its side with its request
 
 A client of the call socket or the control socket that ends its own side right after its request, without waiting, gets what the handler answers without any wait from Node (a refusal, as a rule), and in Rust nothing. Both give it nothing when the call takes longer. ksproxy itself never does so. Example: `printf '...\n' | nc -N -U call-sock`.
+
+## The network listener
+
+- The requests of one connection are handled one after the other, and nothing is read after an answer that closes. Example: of two requests that are sent at once, the second is read once the first has its answer. The clients of MCP send one request and wait.
+- A client that ends its side together with its request can get an answer from Node where Rust closes without one, as on the call socket.
+- After a request with `Connection: upgrade` and `Upgrade`, Rust reads the bytes behind it as the next request.
+- After the answer 417 (another `Expect` than `100-continue`), a broken body gets 400 in Rust, where Node may close without it.
+- A line of a head that is both too long and broken gets 431 in Rust, 400 from Node.
+- A first line with `RTSP/1.0` or `ICE/1.0` gets 400 in Rust, 405 from Node.
+- A certificate or a key that rustls does not take makes no server: an RSA key under 2048 bits, an Ed448 key, a certificate that is no X.509 v3. The text is that of Node for one that cannot be read. A client without TLS 1.2, ECDHE and an AEAD cipher cannot connect.

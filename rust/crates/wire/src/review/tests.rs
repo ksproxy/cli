@@ -429,6 +429,32 @@ async fn a_command_is_asked_once_and_a_failure_again() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
+// A yes for a target of one kind is none for a target of another kind with the same name and words.
+#[tokio::test]
+async fn the_answer_of_one_kind_is_not_that_of_another() {
+    let (client, calls) = client(|n| {
+        content(if n == 1 {
+            ALLOW
+        } else {
+            r#"{"verdict":"refuse","certainty":"sure","reason":"restarts"}"#
+        })
+    });
+    let targets = vec![
+        ("ssh:web1", target(reviewer(), review())),
+        ("kubernetes:web1", target(reviewer(), review())),
+    ];
+    let world = serve_with(client, targets, REQUEST_TIMEOUT);
+    let other = json!({"kind": "kubernetes", "name": "web1", "argv": ["get", "pods"]});
+    for _ in 0..2 {
+        assert_eq!(ask(&world, &["get", "pods"]).await, fine());
+        assert_eq!(
+            ask_review(&world.socket, &other, LONG, None).await,
+            not("model refused: restarts")
+        );
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
 #[tokio::test]
 async fn the_budget_of_a_reviewer_is_kept_over_its_targets() {
     let targets = vec![

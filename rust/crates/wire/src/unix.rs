@@ -1,4 +1,4 @@
-//! What the sockets of a session share (the servers of src/review.js, src/broker.js and src/control.js): a socket that
+//! What the servers of this crate share, above all those on the sockets of a session (the servers of src/review.js, src/broker.js and src/control.js): a socket that
 //! only the owner's user reaches, and the text of what came in pieces.
 
 use ksp_base::js;
@@ -70,8 +70,13 @@ fn listen_error(error: &io::Error, path: &str) -> String {
         ErrorKind::InvalidInput => libc::EINVAL,
         _ => error.raw_os_error().unwrap_or(libc::EINVAL),
     };
+    format!("listen {} {path}", system_text(number))
+}
+
+/// `EADDRINUSE: address already in use`: the code and the words of an error of the system.
+pub fn system_text(number: i32) -> String {
     let text = js::system_error(&io::Error::from_raw_os_error(number), "", &[]);
-    format!("listen {} {path}", text.strip_suffix(", ").unwrap_or(&text))
+    text.strip_suffix(", ").unwrap_or(&text).into()
 }
 
 /// The frame of a server on such a socket. Its drop ends it as `close` does, without waiting.
@@ -143,12 +148,13 @@ pub async fn hang_up(mut stream: UnixStream) {
     while stream.try_read(&mut buffer).is_ok_and(|read| read > 0) {}
 }
 
-/// The next connection. An accept that fails, as when no descriptor is left, is tried again a little later.
+/// The next connection.
 async fn accepted(listening: &Private) -> UnixStream {
     until_ok(|context| listening.listener.poll_accept(context)).await.0
 }
 
-async fn until_ok<T>(mut accept: impl FnMut(&mut Context<'_>) -> Poll<io::Result<T>>) -> T {
+/// The next connection of an accept. One that fails, as when no descriptor is left, is tried again a little later.
+pub async fn until_ok<T>(mut accept: impl FnMut(&mut Context<'_>) -> Poll<io::Result<T>>) -> T {
     loop {
         match poll_fn(&mut accept).await {
             Ok(connection) => return connection,

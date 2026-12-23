@@ -117,6 +117,34 @@ fn a_renamed_file_that_cannot_be_read_is_left() {
     assert_eq!(numbers(&got).last(), Some(&3));
 }
 
+// As in Node, a read that fails is tried again at the next look: its place is not lost.
+#[test]
+fn a_renamed_file_whose_read_fails_keeps_its_place() {
+    let dir = Dir::new("follow");
+    let file = dir.path("audit.log");
+    append(&file, &line(1, 0));
+    // A folder opens, and every read of it fails, for root too.
+    let folder = dir.path("audit-20261216-000000.log");
+    fs::create_dir(&folder).unwrap();
+    let place = Place {
+        offset: 0,
+        ..place_of(&folder)
+    };
+    let got = Got::default();
+    let mut follow = Follow::new(&file, Box::new(keep(&got)), From::Place(place), Arc::default());
+    for _ in 0..2 {
+        follow.poll(None, Instant::now()).unwrap_err();
+        assert_eq!(
+            (follow.current.id, follow.current.offset),
+            (Some((place.dev, place.ino)), 0)
+        );
+    }
+    assert!(numbers(&got).is_empty());
+    fs::remove_dir(&folder).unwrap();
+    follow.poll(None, Instant::now()).unwrap();
+    assert_eq!(numbers(&got), [1]);
+}
+
 #[test]
 fn a_link_that_leads_nowhere_is_passed_over() {
     let dir = Dir::new("follow");

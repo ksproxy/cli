@@ -323,3 +323,58 @@ Recorded answers (`the_recorded_answers`): `listenerLines`, `readListener`. Rand
 | status cleans every text of the file before it is printed | `every_text_is_cleaned` |
 | readListener asks live whether the listener runs, with its pid and start time | `live_gets_the_pid_and_the_start_time` |
 | readListener does not wait on a named pipe in the place of listen.json | `a_pipe_in_the_place_of_the_file_is_not_waited_for` |
+
+## test/listen.test.js
+
+The tests are in `src/listen/tests.rs` and `src/listen/tests/server.rs`. Recorded answers (`the_recorded_answers`): `parseListen`, `allowedHosts`, `clientName`, `listenPath` (82). Random: `random_listen` (12,000 raw requests, whole and broken, in pieces and two at once, byte by byte against the listener of Node), `the_words_of_a_chunked_body` (every short extension of a chunk and every short `Transfer-Encoding`, 10,696). Lines without a test: one, the end of the loop in `head` of `src/listen/serve.rs`: the first part of a request is always its head.
+
+| Case | Covered by |
+| --- | --- |
+| parseListen accepts loopback and private addresses of this machine, and writes each in one form | `the_recorded_answers`, `this_machine_has_its_loopback_address`, `an_ipv6_address_of_the_system` |
+| allowedHosts: the address with its port, IPv6 in brackets without a zone, and localhost for a loopback address | `the_recorded_answers` |
+| clientName: name and version, printable ASCII only, at most 64 characters, else unknown | `the_recorded_answers` |
+| clientBook: open connections, wrong tokens, the block, the refused events, names, calls and the record limit | `the_book_counts_connections_wrong_tokens_names_and_calls` |
+| every row of the HTTP table, in the order of the table | `each_check_in_its_order`, `random_listen`; what `handleMessage` answers is a case of the part agent |
+| a wrong token counts toward the block of the address; a blocked address gets 429 even with the right token | `wrong_tokens_block_their_address`, `wrong_tokens_at_the_same_time_are_blocked_too` |
+| a revoked, expired or unreadable token, or none, is refused at the next request and never counts toward the block | `a_token_that_does_not_count_any_more_blocks_nobody` |
+| the client record, the connected event and listen.json: its contents, its mode, its updates and its removal | `listen_json_shows_the_clients_and_goes_at_the_close` |
+| a listen.json of a dead pid, of a reused pid, or one that cannot be read, is replaced | `a_claim_replaces_what_is_no_live_listener_and_goes_with_its_drop` |
+| without ps, listen.json has no processStartedAt and still names the pid | `without_a_start_time_the_file_names_the_pid_alone` |
+| a listen folder that cannot be made: the start fails with cannot write, and nothing listens | `a_folder_that_cannot_be_made_is_an_error`, `a_start_that_fails_gives_its_claim_back` |
+| an address in use: the start fails and closes what it opened | `a_start_that_fails_gives_its_claim_back` |
+| 64 connections are served; server.maxConnections closes the 65th at once, and two addresses share the limit | `connections_over_a_limit_are_closed_unread`; the number 64: `the_limits` |
+| a request that is not complete within requestMs is cut, and an idle connection is closed after idleMs | `a_slow_request_is_cut_and_an_idle_connection_closed` |
+| an aborted body or an onEvent that throws cuts only that request | `a_request_that_fails_inside_harms_no_other` |
+| TLS with the owner's certificate | `tls_with_the_certificate_of_the_owner` |
+| TLS material that cannot make a server: the start fails, and listen.json is released before the error is thrown | `tls_material_that_makes_no_server_gives_the_claim_back` |
+| an IPv6 loopback address: the bound text in brackets and its Host | `an_ipv6_address_has_brackets` (passed over on a machine without `::1`, as in Node), `an_ipv6_address_of_the_system` |
+| tools/list and tools/call through /p/shop/mcp reach shop's ssh and brokered targets, /p/ops/mcp reaches only ops | the environment of each project: `each_project_gets_its_own_environment`; the origin and the stop of a call: `running_calls_have_a_limit_and_outlive_their_client`, `the_close_waits_for_a_running_call_and_then_cuts_it`; the tools need the parts agent and start: a test of a node branch |
+
+## test/listen-limits.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the limits of running calls and of the connections of one address are 16 each, and close waits at most 5 seconds | `the_limits` |
+| close waits for a running brokered call at most closeWaitMs, then cuts it; a second close waits for the same close | `the_close_waits_for_a_running_call_and_then_cuts_it` |
+| at maxCalls running calls, a request gets 503 after the token and before its body; a call whose client left still counts until it ends | `running_calls_have_a_limit_and_outlive_their_client` |
+| a request whose body comes after the last free place was taken gets 503 as its message would be handed on | `running_calls_have_a_limit_and_outlive_their_client` |
+| Expect: 100-continue: 100 Continue comes only after the token, the call limit, the content type and the declared size | `a_client_is_told_to_continue_only_after_the_checks` |
+| the 17th open connection of one address is closed at once, before a byte is read | `connections_over_a_limit_are_closed_unread` |
+| a socket with no address, such as one the peer has already reset, is closed before it is counted | an accept gives the address with the connection: there is none without |
+| refused events: the first wrong token at once, the others at the next report, at most 10 addresses by name and one event for the rest | `refused_events_wait_for_the_report_and_name_ten_addresses` |
+| refused events have an overall bound: 500 new addresses give at most 10 events before the first tick, then 11 | `many_new_addresses_give_few_events` |
+| the report timer runs every wrongWindowMs while the listener runs, and an onEvent that throws does not stop it | `the_report_timer_goes_on_after_an_event_that_fails` |
+| a full client book drops the record seen first that is neither blocked nor connected, then one not connected, then the first | `a_full_book_drops_the_first_that_is_idle` |
+| listen.json is claimed with an exclusive create before anything listens; a file in the way that is not a live listener is moved aside once | `a_claim_replaces_what_is_no_live_listener_and_goes_with_its_drop`, `listen_json_shows_the_clients_and_goes_at_the_close` |
+| two starts that find the same dead listen.json: only one claim is made, the other is refused | `of_two_starts_only_one_makes_the_claim` |
+| the close removes listen.json only while it names this process, and a later write that fails leaves the listener running | `a_claim_removes_only_its_own_file_and_writes_nothing_after_its_release`, `a_write_that_fails_leaves_the_listener_running` |
+
+## test/listen-origin.test.js
+
+| Case | Covered by |
+| --- | --- |
+| entries written for a call with an origin carry from and client; without one they are as before | the origin that the listener gives: `running_calls_have_a_limit_and_outlive_their_client`; the entries: part agent, and a test of a node branch |
+| start copies a valid origin into its entry and drops an invalid one, and the call still runs | part start |
+| the call socket request carries origin only when given, and a server accepts it with or without | the tests of broker |
+| the log line shows from after the target, and leaves a line without from as it was | `what_the_javascript_tests_asked` in `tests/log_format.rs`, which replays this file too |
+| log --from keeps only the entries of that address, with --denied, --json and -n | part commands |

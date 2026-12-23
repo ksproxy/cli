@@ -179,17 +179,20 @@ impl Follow {
         }
     }
 
-    // The rest of a file that another process renamed since the last read; what is read next starts anew.
+    // The rest of a file that another process renamed since the last read; what is read next starts anew. A read that
+    // fails keeps its place, and the next look tries again.
     fn leave_current(&mut self) -> io::Result<()> {
-        let mut source = std::mem::replace(&mut self.current, Source::new(None, 0));
-        let renamed = source
+        let renamed = self
+            .current
             .id
             .and_then(|(dev, ino)| renamed_file(&js::path::dirname(&self.file), dev, ino));
         // One that cannot be opened: its rest is lost.
-        let Some(file) = renamed.and_then(|file| File::open(file).ok()) else {
-            return Ok(());
-        };
-        self.sink.feed(&mut source, &file, file.metadata()?.len())
+        if let Some(file) = renamed.and_then(|file| File::open(file).ok()) {
+            let size = file.metadata()?.len();
+            self.sink.feed(&mut self.current, &file, size)?;
+        }
+        self.current = Source::new(None, 0);
+        Ok(())
     }
 
     // Reads the renamed files that are still open again, and closes those whose time is over, or all with `force`.
