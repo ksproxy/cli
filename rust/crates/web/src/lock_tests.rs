@@ -211,7 +211,7 @@ const MAY: [&str; 14] = [
     "ask for its own limits",
 ];
 
-const MAY_NOT: [&str; 57] = [
+const MAY_NOT: [&str; 59] = [
     "read another file of the folders",
     "read the secret store",
     "read the store through a link",
@@ -269,6 +269,8 @@ const MAY_NOT: [&str; 57] = [
     "read the memory of a process",
     "set an extended attribute",
     "connect to an abstract socket",
+    "advise on the memory of another process",
+    "free the memory of another process",
 ];
 
 #[test]
@@ -722,6 +724,8 @@ fn further(abstract_name: &str, file: &str) -> Vec<(&'static str, bool)> {
         ),
         ("set an extended attribute", passes(libc::SYS_fsetxattr, [-1, 0, 0, 0])),
         ("connect to an abstract socket", connected && (open || version >= 6)),
+        ("advise on the memory of another process", passes(440, [-1, 0, 0, 0])),
+        ("free the memory of another process", passes(448, [-1, 0, 0, 0])),
     ]
 }
 

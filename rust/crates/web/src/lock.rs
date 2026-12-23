@@ -307,6 +307,9 @@ mod system {
             libc::SYS_fanotify_init,
             // file_setattr: not in every libc crate.
             469,
+            // process_madvise and process_mrelease: the memory of another process.
+            440,
+            448,
         ] {
             rules.insert(call, Vec::new());
         }
