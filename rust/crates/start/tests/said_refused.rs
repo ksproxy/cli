@@ -946,7 +946,10 @@ async fn a_reconnect_asked_during_the_wait_waits_so_the_down_line_comes_before_i
     many.shop_live().await;
     let shop = many.shop();
     let socket = paths::control_socket_path(&shop).expect("the socket");
-    until("the control socket of shop", || std::fs::metadata(&socket).is_ok()).await;
+    until("the control socket of shop", || {
+        std::os::unix::net::UnixStream::connect(&socket).is_ok()
+    })
+    .await;
     let asked = tokio::spawn(async move { ksp_wire::control::ask_control(&socket, "early", |_| true).await });
     many.gate.send_replace(true);
     assert_eq!(asked.await.expect("asked"), ksp_wire::control::Asked::End(true));
