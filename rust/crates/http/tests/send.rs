@@ -606,10 +606,41 @@ async fn a_header_name_given_twice_is_sent_once() {
         let mut server = serve(json_reply("200 OK", "{}")).await;
         let held = http_target(server.port, more);
         let secrets = env(&[("T", "token-value"), ("S", "secret-value")]);
-        let done = perform(&Http, &held, &secrets, r#"{"method":"GET","path":"/x"}"#, Call::default()).await;
+        let done = perform(
+            &Http,
+            &held,
+            &secrets,
+            r#"{"method":"GET","path":"/x"}"#,
+            Call::default(),
+        )
+        .await;
         assert_eq!(done.expect("a reply").exit_code, Some(0));
         let request = server.requests.recv().await.expect("a request");
         assert_eq!(header(&request, name), [value], "{request}");
         assert_eq!(header(&request, "x-a"), [x_a], "{request}");
     }
+}
+
+/// An https target on a port that speaks no TLS: nothing of the request, and no credential, is sent in the clear.
+#[tokio::test]
+async fn an_https_request_sends_nothing_in_the_clear() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let port = listener.local_addr().expect("an address").port();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.expect("a connection");
+        let _ = socket.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").await;
+        let mut got = Vec::new();
+        let _ = socket.read_to_end(&mut got).await;
+        String::from_utf8_lossy(&got).into_owned()
+    });
+    let text =
+        format!(r#"{{"name":"g","allow":"any","baseUrl":"https://127.0.0.1:{port}/","auth":{{"bearerEnv":"T"}}}}"#);
+    let held = opened(target(&text));
+    let secrets = env(&[("T", SECRET)]);
+    let input = r#"{"method":"GET","path":"/x"}"#;
+    let done = perform(&Http, &held, &secrets, input, Call::default()).await;
+    let done = done.expect("an end");
+    assert_eq!(done.stderr, "the service could not be reached\n");
+    let got = server.await.expect("the server");
+    assert!(!got.contains(SECRET) && !got.contains("GET /x"), "{got}");
 }

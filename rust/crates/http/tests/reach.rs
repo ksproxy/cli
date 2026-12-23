@@ -1,5 +1,5 @@
-//! reach.js, the doctor check of the http kind, against small servers of the test itself. The handshake of https waits
-//! for TLS in `ksp-base`: what needs a certificate is listed in CASES.md.
+//! reach.js, the doctor check of the http kind, against small servers of the test itself. A handshake that passes, and one
+//! that fails on a certificate, need a TLS server: they are listed in CASES.md.
 
 mod common;
 
@@ -126,9 +126,8 @@ async fn no_handshake_in_time_and_a_stop() {
     });
     let url = format!("https://127.0.0.1:{port}/");
     let timed_out = format!("no answer on port {port} {TIMED_OUT}");
-    // TLS is not built in yet: the handshake fails at once, and nothing is sent in the clear.
-    let checkup = check(&url, Duration::from_millis(200), None).await;
-    assert!(!checkup.ok, "{}", checkup.detail);
+    let checkup = check(&url, Duration::from_secs(2), None).await;
+    assert_eq!(ok(&checkup), (false, timed_out.as_str()));
 
     let (send, stopped) = stop();
     send.send(true).expect("a receiver");
@@ -295,4 +294,36 @@ async fn a_stream_that_fails_says_its_code_and_an_address_that_cannot_be_read_is
     assert!(!checkup.ok && checkup.detail.starts_with(start), "{}", checkup.detail);
     let checkup = check("no address", LONG, None).await;
     assert_eq!(ok(&checkup), (false, "the address cannot be read"));
+}
+
+#[tokio::test]
+async fn a_server_that_speaks_no_tls_fails_the_handshake() {
+    let (listener, port) = listen().await;
+    let server = answer_at_once(listener, b"HTTP/1.1 400 Bad Request\r\n\r\n");
+    let checkup = check(&format!("https://127.0.0.1:{port}/"), LONG, None).await;
+    let start = format!("the TLS handshake with port {port} failed (");
+    assert!(!checkup.ok && checkup.detail.starts_with(&start), "{}", checkup.detail);
+    server.await.expect("the server");
+
+    for (greeting, end) in [(&b"HTTP/1.1 400 Bad Request\r\n\r\n"[..], false), (b"", true)] {
+        let (listener, port) = listen().await;
+        let server = if end {
+            tokio::spawn(async move { drop(listener.accept().await) })
+        } else {
+            answer_at_once(listener, greeting)
+        };
+        let checkup = check("https://web1.example.com/", LONG, Some(&Tunneled::to(port))).await;
+        let start = "no TLS answer from port 443 through the tunnel (";
+        assert!(!checkup.ok && checkup.detail.starts_with(start), "{}", checkup.detail);
+        server.await.expect("the server");
+    }
+}
+
+/// Writes `greeting` to one connection without reading it, and reads until it ends.
+fn answer_at_once(listener: TcpListener, greeting: &'static [u8]) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.expect("a connection");
+        let _ = socket.write_all(greeting).await;
+        let _ = socket.read_to_end(&mut Vec::new()).await;
+    })
 }
