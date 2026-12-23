@@ -120,6 +120,7 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 - Node counts the blanks behind a header value in its limit of 16 KiB; Rust does not see them.
 - A proxy address that Node cannot read makes Node fail at its start; in Rust each request that would use it fails.
 - The proxy variables are read by Rust as Node 26 reads them when the first request is sent.
+- The answer of a proxy to CONNECT: Node drops bytes that came with its head behind the empty line, Rust fails on them; `HTTP/2`, `HTTP/2.0`, `http/1.1`, `HTTP/1.2` and `ICY` with 200 open a tunnel in one and not in the other; a proxy that closes after its 200 gives another reason in the doctor check.
 
 ## br and zstd replies (send)
 

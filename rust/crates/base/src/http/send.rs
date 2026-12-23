@@ -289,10 +289,6 @@ async fn secured(stream: Box<dyn Duplex>, host: &str) -> Result<Box<dyn Duplex>,
 
 /// Asks the proxy for a tunnel to the target (CONNECT). Only a 200 gives one.
 async fn tunnelled(mut stream: Box<dyn Duplex>, url: &Address, proxy: &Proxy) -> Result<Box<dyn Duplex>, NoReply> {
-    // Node sends nothing for a target that is an IPv6 address.
-    if url.hostname.starts_with('[') {
-        return Err(NoReply(None));
-    }
     let (name, port) = (&url.hostname, url.number());
     let login = proxy.authorization.as_ref();
     let login = login.map_or_else(String::new, |value| format!("proxy-authorization: {value}\r\n"));
@@ -300,6 +296,14 @@ async fn tunnelled(mut stream: Box<dyn Duplex>, url: &Address, proxy: &Proxy) ->
     stream.write_all(ask.as_bytes()).await.map_err(|e| io_failure(&e))?;
     stream.flush().await.map_err(|e| io_failure(&e))?;
     granted(stream).await
+}
+
+/// Whether the reply to a CONNECT starts with a status line that Node takes: 200, and then a space or the end of the line.
+fn granted_line(head: &[u8]) -> bool {
+    let rest = [&b"HTTP/1.1 200"[..], b"HTTP/1.0 200"]
+        .into_iter()
+        .find_map(|start| head.strip_prefix(start));
+    matches!(rest.and_then(<[u8]>::first), Some(b' ' | b'\r' | b'\n'))
 }
 
 /// Reads the reply to a CONNECT, byte by byte, so that nothing of what follows is taken. Only a 200 gives a tunnel.
@@ -311,8 +315,7 @@ async fn granted(mut stream: Box<dyn Duplex>) -> Result<Box<dyn Duplex>, NoReply
         }
         head.push(stream.read_u8().await.map_err(|e| io_failure(&e))?);
     }
-    let granted = head.starts_with(b"HTTP/1.1 200") || head.starts_with(b"HTTP/1.0 200");
-    if !granted || head.get(12).is_some_and(u8::is_ascii_digit) {
+    if !granted_line(&head) {
         return Err(NoReply(None));
     }
     Ok(stream)

@@ -615,17 +615,27 @@ async fn an_https_request_asks_the_proxy_for_a_tunnel_and_goes_on_only_after_200
     .await;
     let want = "CONNECT web1.invalid:8443 HTTP/1.1\r\nhost: web1.invalid:8443\r\n\r\n";
     assert_eq!(*proxy.requests.lock().unwrap(), [want]);
-    // Node sends nothing for an IPv6 address.
+    // An IPv6 address keeps its brackets.
     let proxy = server(Then::Ends("")).await;
     let address = format!("http://127.0.0.1:{}", proxy.port);
-    let sent = through(
-        &proxies(&[("https_proxy", &address)]),
-        "https://[2001:db8::1]:9/",
-        get(),
-    )
-    .await;
-    assert_eq!(answer(&sent), NO_REPLY);
-    assert!(proxy.requests.lock().unwrap().is_empty());
+    through(&proxies(&[("https_proxy", &address)]), "https://[::1]/b/", get()).await;
+    let want = "CONNECT [::1]:443 HTTP/1.1\r\nhost: [::1]:443\r\n\r\n";
+    assert_eq!(*proxy.requests.lock().unwrap(), [want]);
+    // Node takes "200" only with a space or the end of the line behind it.
+    for reply in [
+        "HTTP/1.1 200x\r\n\r\n",
+        "HTTP/1.1 2000 ok\r\n\r\n",
+        "HTTP/1.1 200\tok\r\n\r\n",
+    ] {
+        let proxy = server(Then::Stays(reply)).await;
+        let address = format!("http://127.0.0.1:{}", proxy.port);
+        let sent = through(&proxies(&[("https_proxy", &address)]), "https://web1.invalid/", get()).await;
+        assert_eq!(answer(&sent), NO_REPLY, "{reply}");
+        assert_eq!(proxy.requests.lock().unwrap().len(), 1, "{reply}");
+    }
+    for line in ["HTTP/1.1 200\r\n\r\n", "HTTP/1.0 200 ok\r\n\r\n", "HTTP/1.1 200\n\r\n"] {
+        assert!(granted_line(line.as_bytes()), "{line}");
+    }
 }
 
 #[tokio::test]

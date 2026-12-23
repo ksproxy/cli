@@ -91,6 +91,29 @@ pub fn widen_no_proxy(value: &str) -> String {
     entries.into_iter().flat_map(forms).collect::<Vec<_>>().join(",")
 }
 
+/// The options of NODE_OPTIONS as Node splits them: at spaces, a part in double quotes whole, with a backslash before
+/// a sign as that sign. In the name of an option "_" stands for "-".
+fn node_options(all: &str) -> Vec<String> {
+    let mut options = Vec::new();
+    let (mut one, mut quoted) = (String::new(), false);
+    let mut signs = all.chars();
+    while let Some(c) = signs.next() {
+        match c {
+            '"' => quoted = !quoted,
+            '\\' if quoted => one.extend(signs.next()),
+            ' ' if !quoted => options.push(std::mem::take(&mut one)),
+            c => one.push(c),
+        }
+    }
+    options.push(one);
+    for option in &mut options {
+        let end = option.find('=').unwrap_or(option.len());
+        let name = option[..end].replace('_', "-");
+        option.replace_range(..end, &name);
+    }
+    options
+}
+
 /// A proxy to send through. It holds the login, so it derives no `Debug`.
 pub(crate) struct Proxy {
     /// The connection to the proxy is TLS.
@@ -174,10 +197,14 @@ fn fetch_goes_direct(no_proxy: &str, hostname: &str, port: u16) -> bool {
 
 impl Proxies {
     pub fn from_env(env: &Env) -> Proxies {
-        let on = env.get("NODE_USE_ENV_PROXY").is_some_and(|value| value == "1")
-            || env
-                .get("NODE_OPTIONS")
-                .is_some_and(|all| all.split(' ').any(|one| one == "--use-env-proxy"));
+        // The option counts before the variable, and of the two options the last one.
+        let options = env.get("NODE_OPTIONS").map_or_else(Vec::new, |all| node_options(all));
+        let switched = options.iter().rev().find_map(|one| match one.as_str() {
+            "--use-env-proxy" => Some(true),
+            "--no-use-env-proxy" => Some(false),
+            _ => None,
+        });
+        let on = switched.unwrap_or_else(|| env.get("NODE_USE_ENV_PROXY").is_some_and(|value| value == "1"));
         if !on {
             return Proxies::default();
         }
