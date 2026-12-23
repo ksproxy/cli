@@ -234,8 +234,6 @@ pub fn starting() -> Option<Starting> {
 impl Starting {
     /// Notes the program that was just spawned, and lets others start.
     pub fn noted(self, pid: Option<u32>, program: &Program) -> Noted {
-        #[cfg(all(target_os = "macos", debug_assertions))]
-        note_spawn(pid);
         noted(pid, program)
     }
 }
@@ -250,48 +248,8 @@ static SPAWNING: Mutex<()> = Mutex::new(());
 /// hangs before that, as with a program or a folder on a dead network share, holds up every other start and
 /// `port_is_held`, and no time limit runs yet: each counts from the end of its own spawn.
 pub fn spawn_alone<T>(spawn: impl FnOnce() -> T) -> T {
-    let started = {
-        let _no_other = lock(&SPAWNING);
-        spawn()
-    };
-    #[cfg(any(test, all(target_os = "macos", debug_assertions)))]
-    note_spawn(None);
-    started
-}
-
-// The last starts of a test run, for what is said of a pipe that did not end: when each `spawn_alone` returned, and the
-// process numbers of the programs where they are known.
-#[cfg(any(test, all(target_os = "macos", debug_assertions)))]
-static SPAWNS: Mutex<std::collections::VecDeque<(Instant, Option<u32>)>> =
-    Mutex::new(std::collections::VecDeque::new());
-#[cfg(any(test, all(target_os = "macos", debug_assertions)))]
-const SPAWNS_KEPT: usize = 32;
-
-#[cfg(any(test, all(target_os = "macos", debug_assertions)))]
-pub(crate) fn note_spawn(pid: Option<u32>) {
-    let mut spawns = lock(&SPAWNS);
-    if spawns.len() == SPAWNS_KEPT {
-        spawns.pop_front();
-    }
-    spawns.push_back((Instant::now(), pid));
-}
-
-// Each as the time after `since`, with the process number where it is known.
-#[cfg(any(test, all(target_os = "macos", debug_assertions)))]
-pub(crate) fn spawns_since(since: Instant) -> Vec<String> {
-    let spawns = lock(&SPAWNS);
-    let after = spawns.iter().filter(|(at, _)| *at >= since);
-    after
-        .map(|(at, pid)| match pid {
-            Some(pid) => format!("{:?} program {pid}", at.duration_since(since)),
-            None => format!("{:?} a spawn returned", at.duration_since(since)),
-        })
-        .collect()
-}
-
-#[cfg(all(target_os = "macos", debug_assertions))]
-pub(crate) fn spawning() -> bool {
-    matches!(SPAWNING.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+    let _no_other = lock(&SPAWNING);
+    spawn()
 }
 
 /// Whether a bind of 127.0.0.1 at the port fails because something holds it. It makes no connection. The calling thread
@@ -1758,22 +1716,5 @@ mod tests {
         assert_eq!(settings(&slave).c_lflag & !libc::PENDIN, before.c_lflag & !libc::PENDIN);
         assert_eq!(settings(&slave).c_iflag, before.c_iflag);
         assert!(RawMode::enter(-1).is_err());
-    }
-
-    #[test]
-    fn the_starts_since_a_moment_are_said_with_their_numbers_where_known() {
-        let since = Instant::now();
-        for pid in 0..40 {
-            note_spawn((pid % 2 == 0).then_some(900_000 + pid));
-        }
-        let said = spawns_since(since);
-        // The last ones are kept; other tests of this process start programs too.
-        assert!(
-            said.len() <= SPAWNS_KEPT && said.iter().any(|one| one.ends_with("program 900038")),
-            "{said:?}"
-        );
-        assert!(!said.iter().any(|one| one.ends_with("program 900000")), "{said:?}");
-        assert!(said.iter().any(|one| one.ends_with("a spawn returned")), "{said:?}");
-        assert!(spawns_since(Instant::now() + Duration::from_secs(60)).is_empty());
     }
 }
