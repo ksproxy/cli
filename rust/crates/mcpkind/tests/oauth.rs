@@ -2,9 +2,8 @@
 //! another file.
 
 use flate2::read::GzDecoder;
-use ksp_base::checks::LOCAL_HOSTS;
 use ksp_base::js;
-use ksp_mcpkind::oauth_http::{holds_hidden, login_url_problem, parse_challenge, plain_login_hosts, resource_of};
+use ksp_mcpkind::oauth_http::{holds_hidden, login_url_problem, parse_challenge, resource_of};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 
@@ -13,7 +12,6 @@ fn random_texts_are_read_as_node_reads_them() {
     let committed = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/random/oauth.jsonl.gz");
     let path = std::env::var("KSP_RANDOM_OAUTH").unwrap_or_else(|_| committed.to_owned());
     let file = std::fs::File::open(&path).expect("the file of random texts");
-    let local = LOCAL_HOSTS.map(str::to_owned);
     let (mut count, mut differences) = (0, Vec::new());
     for line in BufReader::new(GzDecoder::new(file)).lines() {
         // Half a surrogate pair cannot be in these texts: each piece is whole.
@@ -35,7 +33,6 @@ fn random_texts_are_read_as_node_reads_them() {
                 holds_hidden(text(0), &hidden).into()
             }
             "loginUrlProblem" => login_url_problem(&args[0]).map_or(Value::Null, Into::into),
-            "plainLoginHosts" => plain_login_hosts(args[0].as_array().expect("a list"), &local).into(),
             _ => resource_of(text(0)).into(),
         };
         count += 1;

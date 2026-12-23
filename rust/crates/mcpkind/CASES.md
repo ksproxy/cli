@@ -59,9 +59,9 @@ Pure parts: the recorded answers. `open`, `perform`, `probe`, `close` and `sessi
 | validate: every inventory error | answers: `validate_answers_as_node`; `a_url_is_read_as_node_reads_it` |
 | the names, the secrets, their hidden forms, the warnings and the agent notes of a target | answers: `what_a_local_target_needs_and_says_answers_as_node`, `the_notes_of_a_target_answer_as_node`, `the_lines_of_a_target_answer_as_node` |
 | checkInput, auditedDetail and detailText: the call of ksproxy check, and what the audit keeps | answers: `the_notes_of_a_target_answer_as_node` |
-| ruleWarnings: a url query name or a command word that seems to hold a secret, named by field and index, never the value | answers: `the_lines_of_a_target_answer_as_node`; `a_query_name_that_looks_like_a_secret_is_named_by_its_place` |
-| a url with a secret in its path or its query: warnings by place, the record and the opening line without it, answers hide it | answers: `the_lines_of_a_target_answer_as_node`; `a_url_with_a_secret_in_its_path_or_query_is_connected_to_as_written_and_shown_without_it` |
-| a plain env value of a local server that looks like a secret gets a warning by its name, never the value | answers: `the_lines_of_a_target_answer_as_node` |
+| ruleWarnings: a slow regex value and the block warnings; nothing on the url, the command or env | answers: `the_lines_of_a_target_answer_as_node` |
+| a url with a secret in its path or its query: no warning, the record and the opening line without it, answers hide it | answers: `the_lines_of_a_target_answer_as_node`; `a_url_with_a_secret_in_its_path_or_query_is_connected_to_as_written_and_shown_without_it` |
+| a plain env value of a local server that looks like a secret loads with no warning | answers: `the_lines_of_a_target_answer_as_node` |
 | a local server hides the percent and form forms of a secret, and the token after a scheme word | answers: `what_a_local_target_needs_and_says_answers_as_node` |
 | tailLines: secrets hidden again and each line clipped; the engine already dropped a cut secret from the whole text | answers: `the_notes_of_a_target_answer_as_node` |
 | the kind meets the contract: no flag, the word mcp, and a tool that is never listed but answers | `the_kind_meets_the_contract_no_flag_the_word_mcp_and_a_tool_that_is_never_listed`; that `mcp_call` answers is of the part agent |
@@ -322,10 +322,9 @@ Also: `a_login_that_is_dropped_frees_its_port_and_its_turn` has no case in the J
 
 | Case | Covered by |
 | --- | --- |
-| the fixed texts, the limits and the name of a login | `the_fixed_texts_the_limits_and_the_name_of_a_login`; answers: `the_name_and_the_plain_warning_answer_as_node` |
+| the fixed texts, the limits and the name of a login | `the_fixed_texts_the_limits_and_the_name_of_a_login`; answers: `the_name_of_a_login_answers_as_node` |
 | first start: the browser login runs, and nothing is written until remember | `first_start_the_browser_login_runs_and_nothing_is_written_until_remember` |
-| plain http is said once, naming each address of the login that has it, and never its host | `plain_http_is_said_once_before_any_other_line_and_never_its_host` |
-| plainLoginWarning: one line naming the plain http addresses | answers: `the_name_and_the_plain_warning_answer_as_node` |
+| nothing is said of plain http at a browser login | `nothing_is_said_before_the_browser_line` |
 | no remembered login and no browser, or a terminal that cannot ask: not logged in | `no_remembered_login_and_no_browser_or_no_terminal_is_not_logged_in` |
 | a reconnect gives showAddress | `a_reconnect_gives_show_address_and_the_login_runs_without_a_terminal_that_can_ask` |
 | later start: a login that ends in 10 minutes is used; one that ends in 30 seconds is renewed first | `a_login_that_ends_later_is_used_and_one_that_ends_soon_is_renewed_first` |
@@ -409,7 +408,7 @@ Also: `a_renewal_that_its_caller_gives_up_still_ends_and_writes` has no case in 
 | a token renewed for a call is hidden in its result in every form, never in the log | `a_token_renewed_for_a_call_is_hidden_in_the_result_of_that_call_in_every_form`; the log is the core's |
 | no part of a login is shown or written in the clear | the lines: `the_lines_of_the_requests_of_start_v_hold_no_token_and_not_the_address`, `tests/login.rs`, `tests/browser_login.rs`; the files of a session are the core's |
 | two targets with the same url are two logins, and a changed url makes a new login | `tests/login.rs`: the name of a login, and a remembered value of another url |
-| startMany: one login at a time, each named PROJECT/TARGET | the core's; the name: `the_name_and_the_plain_warning_answer_as_node` |
+| startMany: one login at a time, each named PROJECT/TARGET | the core's; the name: `the_name_of_a_login_answers_as_node` |
 | doctor: a remembered login is OK, a due one is renewed, none is a FAIL | the core's (`browser: false`): `no_remembered_login_and_no_browser_or_no_terminal_is_not_logged_in` |
 | a remembered login the server refuses at the connect leads to a new login, or to not logged in | `a_remembered_login_that_the_server_refuses_leads_to_a_new_one_and_the_old_texts_stay_hidden`, `a_renewal_that_works_but_whose_token_the_server_refuses_leads_to_a_new_login_too` |
 | a server that names an old token as a host is not named | `a_line_never_holds_a_text_of_the_login_a_server_that_names_an_old_token_as_a_host_is_not_named` |

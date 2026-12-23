@@ -3,14 +3,12 @@
 
 use crate::oauth_http::MIN_HIDDEN;
 use crate::oauth_http::is_scope_name;
-use crate::params::search_params;
 use crate::pin::pin_problem;
 use crate::rules::{check_mcp_allow, check_mcp_block, check_pinned, decide_call, describe_rules, sorted_json};
 use ksp_base::allowlist::{Decision, Refused};
 use ksp_base::checks::{
-    Checked, InventoryError, LOADER_PREFIXES, address_findings, check_header_fields, check_integer, check_keys,
-    check_program, check_secret_variable, header_warnings, plain_http_warnings, secret_strength, shown_address,
-    text_holds_secret,
+    Checked, InventoryError, LOADER_PREFIXES, check_header_fields, check_integer, check_keys, check_program,
+    check_secret_variable, shown_address,
 };
 use ksp_base::http::auth::{Auth, auth_problem, encoded_forms, secret_headers_problem, trimmed_forms};
 use ksp_base::http::hide::hide_secrets;
@@ -51,10 +49,6 @@ const REMOTE_KEYS: [&str; 8] = [
     "pingTimeoutSeconds",
 ];
 const LOGINS: [&str; 4] = ["none", "token", "basic", "oauth"];
-const WHOLE_COMMAND: &str = "the command is written whole to session.json and the log, so put the secret in env with { \"from\": \"secret\", \"key\": NAME }";
-const PATH_WHY: &str = "the log and session.json show it as [hidden], but the inventory file holds it as written";
-const QUERY_WHY: &str = "the log and session.json hold the origin and the path only, and answers hide its value when it has 8 characters or more, but the inventory file holds it as written; give the secret through login \"token\" or \"basic\" with credentials.token, which start holds and hides";
-const HOLD_IT: &str = "write { \"from\": \"secret\", \"key\": NAME } so that start holds it and hides it";
 const MAX_WORDS: usize = 50;
 const MAX_WORD_BYTES: usize = 1024;
 const MAX_ENV: usize = 50;
@@ -580,155 +574,11 @@ pub fn server_env(target: &Object, env: &Env, secrets: &Env) -> Env {
     exec::minimal_env(env, &own, false)
 }
 
-/// `/TOKEN|PASSWORD|PASSWD|SECRET|KEY/i`.
-fn secret_like_name(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    ["token", "password", "passwd", "secret", "key"]
-        .iter()
-        .any(|word| name.contains(word))
-}
-
-/// A URL with a user name and a password: `scheme://user:password@`.
-fn holds_user_and_password(word: &str) -> bool {
-    word.match_indices("://").any(|(at, _)| {
-        let scheme = word.get(..at).unwrap_or_default().chars().rev();
-        let mut scheme = scheme.take_while(|c| c.is_ascii_alphanumeric() || "+.-".contains(*c));
-        let rest = word.get(at + 3..).unwrap_or_default();
-        let end = rest.find(|c| "/?#@".contains(c) || js::is_space(c));
-        let user = end.and_then(|end| Some((rest.get(..end)?, rest.get(end..)?)));
-        scheme.any(|c| c.is_ascii_alphabetic())
-            && user.is_some_and(|(user, after)| user.contains(':') && after.starts_with('@'))
-    })
-}
-
-/// An option that looks like it gives a secret, its name before any =VALUE.
-fn is_secret_option(word: &str) -> bool {
-    let Some(rest) = word.strip_prefix('-') else {
-        return false;
-    };
-    let name = rest.split('=').next().unwrap_or_default().to_ascii_lowercase();
-    ["token", "passwd", "password", "secret", "apikey", "api-key", "api_key"]
-        .iter()
-        .any(|key| name.contains(key))
-}
-
-/// The name of a header line, `NAME: VALUE`.
-fn header_line_name(value: &str) -> Option<&str> {
-    let end = value
-        .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
-        .unwrap_or(value.len());
-    let (name, rest) = (value.get(..end)?, value.get(end..)?);
-    let rest = js::trim_start(rest).strip_prefix(':')?;
-    (!name.is_empty() && !js::trim_start(rest).is_empty()).then_some(name)
-}
-
-fn is_secret_header(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    ["auth", "token", "secret", "key", "passwd", "password"]
-        .iter()
-        .any(|word| name.contains(word))
-}
-
-/// The name of a setting, `NAME=VALUE`.
-fn setting_name(value: &str) -> Option<&str> {
-    let (name, rest) = value.split_once('=')?;
-    let fits = is_name(name) && rest.starts_with(|c| !matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'));
-    fits.then_some(name)
-}
-
-/// `[A-Za-z_][A-Za-z0-9_]*`.
-fn is_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with(|c: char| c.is_ascii_digit())
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-}
-
-/// The warnings of a command whose words seem to hold a secret: each by its index, never the word.
-fn command_warnings(command: &[Value]) -> Vec<String> {
-    let warning = |word: &str| {
-        if holds_user_and_password(word) {
-            return Some("holds a URL with a user name and a password");
-        }
-        if is_secret_option(word) {
-            return Some("looks like an option that gives a secret");
-        }
-        let value = match word.split_once('=') {
-            Some((_, value)) if word.starts_with('-') => value,
-            _ => word,
-        };
-        if header_line_name(value).is_some_and(is_secret_header) {
-            return Some("looks like a header that gives a secret");
-        }
-        if setting_name(value).is_some_and(secret_like_name) {
-            return Some("sets a variable whose name looks like a secret");
-        }
-        text_holds_secret(word).then_some("holds a text that looks like a secret")
-    };
-    let words = command.iter().enumerate();
-    let warnings = words.filter_map(|(i, word)| Some((i, warning(word.as_str()?)?)));
-    warnings
-        .map(|(i, what)| format!("command[{i}]: {what}; {WHOLE_COMMAND}"))
-        .collect()
-}
-
-/// `/key|token|secret|password|passwd|auth|sig/i`.
-fn secret_query_name(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    ["key", "token", "secret", "password", "passwd", "auth", "sig"]
-        .iter()
-        .any(|word| name.contains(word))
-}
-
-/// The warnings of a url: each piece of its path and each value of its query that looks like a secret, and each query
-/// name that looks like one, by its index, never the name or the value.
-fn url_warnings(url: &str) -> Vec<String> {
-    let found = once(address_findings(url).into_iter().map(|finding| finding.at));
-    let paths = found.iter().filter(|at| at.starts_with("path"));
-    let mut warnings: Vec<String> = paths
-        .map(|at| format!("url.{at}: looks like a secret; {PATH_WHY}"))
-        .collect();
-    let search = js::url::parse(url).map_or_else(String::new, |url| url.search());
-    for (i, (name, _)) in search_params(&search).iter().enumerate() {
-        let what = if secret_query_name(name) {
-            "its name"
-        } else if found.contains(&format!("query[{i}]")) {
-            "its value"
-        } else {
-            continue;
-        };
-        warnings.push(format!("url.query[{i}]: {what} looks like a secret; {QUERY_WHY}"));
-    }
-    warnings
-}
-
-/// The warnings of start and check.
+/// The warnings of start and check: a slow regex value, and the block warnings.
 pub fn rule_warnings(target: &Object) -> Vec<String> {
     let allow = list_of(target, "allow");
     let mut warnings = crate::rules::regex_warnings(allow, "allow").unwrap_or_default();
     warnings.extend(crate::rules::mcp_block_warnings(allow, block_of(target)).unwrap_or_default());
-    if target.contains_key("url") {
-        let url = text_of(target, "url");
-        warnings.extend(url_warnings(url));
-        warnings.extend(plain_http_warnings(url, "url"));
-        warnings.extend(header_warnings(
-            target.get("headers").and_then(Value::as_object),
-            "headers",
-        ));
-        return warnings;
-    }
-    for (name, value) in target.get("env").and_then(Value::as_object).into_iter().flatten() {
-        let Some(value) = value.as_str() else { continue };
-        if secret_like_name(name) {
-            warnings.push(format!(
-                "env.{name}: holds a plain text, but its name looks like a secret; {HOLD_IT}"
-            ));
-        } else if secret_strength(name, value) == Some("strong") {
-            warnings.push(format!(
-                "env.{name}: holds a plain text that looks like a secret; {HOLD_IT}"
-            ));
-        }
-    }
-    warnings.extend(command_warnings(list_of(target, "command")));
     warnings
 }
 

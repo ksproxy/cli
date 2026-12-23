@@ -510,7 +510,6 @@ impl McpKind {
             say: line,
             clock: Arc::new(time::now_ms),
             limits: self.limits.login,
-            local_hosts: OpenLogin::default_local_hosts(),
             ignore_remembered,
             server_headers: &server_headers,
             hidden: &header_hidden,

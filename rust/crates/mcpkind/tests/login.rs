@@ -16,8 +16,7 @@ use ksp_base::traits::{Boxed, Hook, ShowAddress, Stop, Store, StoreRead};
 use ksp_base::{Env, js};
 use ksp_mcpkind::client::STOPPED;
 use ksp_mcpkind::login::{
-    LockOptions, Login, LoginLimits, LoginTarget, NOT_LOGGED_IN, OpenLogin, login_name, open_login,
-    plain_login_warning, with_login_lock,
+    LockOptions, Login, LoginLimits, LoginTarget, NOT_LOGGED_IN, OpenLogin, login_name, open_login, with_login_lock,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -29,7 +28,6 @@ use tokio::sync::{Semaphore, watch};
 const NAME: &str = "shop/cloudflare";
 const KEY: &str = "login shop/cloudflare";
 const T10: &str = "the store is locked: no terminal to ask for the passphrase";
-const PLAIN: &str = "the browser login: plain http at its issuer, authorization address, token address, registration address and revocation address: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it";
 const SAY_OPEN: &str = "open this address in a browser to log in:";
 const DAMAGED: &str = "the remembered login of shop/cloudflare cannot be read; the next login replaces it";
 const LOCK_NOT_TAKEN: &str = "the lock of the login cannot be taken";
@@ -323,7 +321,6 @@ struct With {
     stop: Option<Stop>,
     clock: Option<Arc<AtomicI64>>,
     limits: Option<LoginLimits>,
-    all_hosts_plain: bool,
     ignore_remembered: bool,
     scopes: Option<Vec<Value>>,
     url: Option<String>,
@@ -501,11 +498,6 @@ impl World {
                 None => Arc::new(now_ms),
             },
             limits: with.limits.unwrap_or_else(limits),
-            local_hosts: if with.all_hosts_plain {
-                Vec::new()
-            } else {
-                vec!["127.0.0.1".to_owned()]
-            },
             ignore_remembered: with.ignore_remembered,
             server_headers: &[],
             hidden: &with.secrets,
@@ -568,17 +560,9 @@ async fn wait_until(what: &str, mut check: impl FnMut() -> bool) {
 const LOGIN: &str = "kinds.mcp.login";
 
 #[test]
-fn the_name_and_the_plain_warning_answer_as_node() {
+fn the_name_of_a_login_answers_as_node() {
     answers::check(LOGIN, "loginName", |a| {
         Ok(login_name(a[0].as_str(), a[1].as_str().unwrap()).into())
-    });
-    answers::check(LOGIN, "plainLoginWarning", |a| {
-        let addresses = a[0].as_array().unwrap();
-        let local: Vec<String> = a.get(1).and_then(Value::as_array).map_or_else(
-            || ksp_base::checks::LOCAL_HOSTS.map(str::to_owned).to_vec(),
-            |all| all.iter().map(|v| v.as_str().unwrap().to_owned()).collect(),
-        );
-        Ok(plain_login_warning(addresses, &local).map_or(Value::Null, Into::into))
     });
 }
 
@@ -652,22 +636,12 @@ async fn first_start_the_browser_login_runs_and_nothing_is_written_until_remembe
     assert!(!shown.contains(&issued[0]) && !shown.contains(&issued[1]));
 }
 
+// src/kinds/mcp/login.js, openLogin: nothing is said of plain http
 #[tokio::test]
-async fn plain_http_is_said_once_before_any_other_line_and_never_its_host() {
+async fn nothing_is_said_before_the_browser_line() {
     let w = World::new().await;
-    let opened = w
-        .open(With {
-            all_hosts_plain: true,
-            ..With::default()
-        })
-        .await;
-    let said = opened.said();
-    assert_eq!(said.iter().filter(|l| *l == PLAIN).count(), 1);
-    assert_eq!(said[0], PLAIN);
-    assert!(!said.iter().any(|l| l.contains("127.0.0.1")));
-    assert!(said.contains(&SAY_OPEN.to_owned()));
-    let plain_not = w.open(With::default()).await;
-    assert_eq!(plain_not.said()[0], SAY_OPEN);
+    let opened = w.open(With::default()).await;
+    assert_eq!(opened.said()[0], SAY_OPEN);
 }
 
 #[tokio::test]

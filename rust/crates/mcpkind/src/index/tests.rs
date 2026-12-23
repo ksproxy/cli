@@ -157,17 +157,6 @@ fn the_lines_of_a_target_answer_as_node() {
     });
 }
 
-// A query name is read as `URLSearchParams` reads it before it is tried.
-#[test]
-fn a_query_name_that_looks_like_a_secret_is_named_by_its_place() {
-    let target = json!({ "allow": [], "url": "https://a.example/m?&plain=1&%74%4Fken=x&a+key=2&%zz=3&Sig" });
-    let named: Vec<String> = rule_warnings(target.as_object().unwrap())
-        .iter()
-        .map(|w| w.split(':').next().unwrap().to_owned())
-        .collect();
-    assert_eq!(named, ["url.query[1]", "url.query[2]", "url.query[4]"]);
-}
-
 // The order of the variables of an environment does not reach the program, so the two are compared as maps.
 #[test]
 fn the_environment_of_a_server_answers_as_node() {

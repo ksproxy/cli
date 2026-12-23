@@ -495,16 +495,6 @@ async fn a_line_never_holds_a_text_of_the_login_a_server_that_names_an_old_token
     });
     assert!(w.open(&kind()).await.is_err());
     let said = w.said();
-    let warning: Vec<&String> = said
-        .iter()
-        .filter(|line| line.starts_with("the browser login: plain http"))
-        .collect();
-    assert_eq!(
-        warning,
-        [
-            "the browser login: plain http at its token address: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it"
-        ]
-    );
     assert!(said.iter().all(|line| !line.contains(&old)), "{said:?}");
 }
 

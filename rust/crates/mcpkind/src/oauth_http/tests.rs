@@ -24,13 +24,6 @@ fn the_texts_of_a_login_answer_as_node() {
     answers::check(MODULE, "loginUrlProblem", |a| {
         Ok(login_url_problem(&a[0]).map_or(Value::Null, Into::into))
     });
-    answers::check(MODULE, "plainLoginHosts", |a| {
-        let addresses = a[0].as_array().ok_or("no list")?;
-        let local = a
-            .get(1)
-            .map_or_else(|| ksp_base::checks::LOCAL_HOSTS.map(str::to_owned).to_vec(), texts);
-        Ok(plain_login_hosts(addresses, &local).into())
-    });
     answers::check(MODULE, "resourceOf", |a| {
         Ok(resource_of(a[0].as_str().ok_or("no url")?).into())
     });

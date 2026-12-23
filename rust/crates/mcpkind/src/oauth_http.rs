@@ -296,21 +296,6 @@ pub fn login_url_problem(text: &Value) -> Option<&'static str> {
     (!fits).then_some(NOT_HTTP)
 }
 
-/// The host names of the addresses that are plain http to a host that is not this machine, each once and in order.
-pub fn plain_login_hosts(addresses: &[Value], local_hosts: &[String]) -> Vec<String> {
-    let mut hosts: Vec<String> = Vec::new();
-    for address in addresses {
-        let Some(url) = js::url::parse(&js::to_text(address)) else {
-            continue;
-        };
-        let host = url.hostname();
-        if url.protocol() == "http:" && !local_hosts.contains(&host) && !hosts.contains(&host) {
-            hosts.push(host);
-        }
-    }
-    hosts
-}
-
 /// The resource of a target's url: the url without its query and fragment. Empty for what is no URL.
 pub fn resource_of(url: &str) -> String {
     let href = js::url::parse(url).map_or_else(String::new, |url| url.href());
