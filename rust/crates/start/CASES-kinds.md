@@ -75,3 +75,9 @@ sql-tunnel, sql-uri-env, sql-user-env and sql-env-open: not yet here.
 | overlapping, too broad, a link to nowhere | `folders_that_hold_the_folders_of_ksproxy_or_are_too_broad_are_skipped` |
 
 local-programs and local-cli: not yet here.
+
+## tests/kinds_kube.rs
+
+| JavaScript | Test |
+| --- | --- |
+| kube-group: a Ctrl-C at the terminal while the proxy is probed | `a_ctrl_c_that_ends_the_proxy_while_it_is_probed_closes_without_a_line_of_the_cluster` |
