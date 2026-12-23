@@ -10,7 +10,7 @@ use std::time::Duration;
 
 #[path = "common/client.rs"]
 mod client;
-use client::{Client, dropped, target};
+use client::{Client, SOON, dropped, stopped, target};
 
 const VERSION: &str = "3.45.1 2024-01-30 16:01:20\n";
 
@@ -235,6 +235,8 @@ type Answer = Result<(i32, &'static str, &'static str, bool), String>;
 #[derive(Default)]
 struct Server {
     ran: Mutex<Vec<(Vec<String>, String)>>,
+    /// The limits and the stop of each run.
+    given: Mutex<Vec<(Duration, usize, Stop)>>,
     answers: Mutex<Vec<Answer>>,
 }
 
@@ -243,14 +245,18 @@ impl Tunnel for Server {
         &'a self,
         words: &'a [String],
         input: &'a [u8],
-        _time_limit: Duration,
-        _max_bytes: usize,
-        _stop: Stop,
+        time_limit: Duration,
+        max_bytes: usize,
+        stop: Stop,
     ) -> Boxed<'a, Result<Performed, String>> {
         self.ran
             .lock()
             .expect("the runs")
             .push((words.to_vec(), String::from_utf8_lossy(input).into_owned()));
+        self.given
+            .lock()
+            .expect("the limits")
+            .push((time_limit, max_bytes, stop));
         let answer = self.answers.lock().expect("the answers").remove(0);
         Box::pin(async move {
             answer.map(|(code, out, err, timed_out)| Performed {
@@ -348,5 +354,127 @@ async fn a_file_on_a_server_is_read_by_the_sqlite3_of_that_server() {
             .await
             .as_deref(),
         Some("down")
+    );
+}
+
+/// What a run on this machine passes on and gives back: the limits, the stop and the two cuts.
+#[tokio::test]
+async fn a_run_here_keeps_the_limits_and_the_stop_of_the_call() {
+    let Setup { client, target, .. } = setup(json!({}));
+    let secrets = Env::new();
+    let opened = Sqlite.open(&target, client.open_ctx(&secrets)).await.expect("open");
+    let record = record(&client, &opened);
+    let input = Value::from("select 1");
+    let decided = Sqlite.decide(&record, &input, &client.env);
+    let perform = || Sqlite.perform(&record, &decided, client.call_ctx(&secrets, &input, &opened));
+    client.put("out", &"x".repeat(4000));
+    let done = perform().await.expect("run");
+    assert!(done.truncated && done.stdout.len() <= 1024 && !done.cut_off && !done.timed_out);
+    // The client that wrote too much is stopped, so what it says on stderr is looked at with a short answer.
+    client.put("out", "1\n");
+    client.put("err", "a warning\n");
+    assert_eq!(perform().await.expect("run").stderr, "a warning\n");
+    client.put("hold", "");
+    assert!(perform().await.expect("run").cut_off);
+    client.remove("hold");
+
+    client.put("sleep", "");
+    let mut ctx = client.call_ctx(&secrets, &input, &opened);
+    ctx.time_limit = Duration::from_millis(300);
+    let began = std::time::Instant::now();
+    let done = Sqlite.perform(&record, &decided, ctx).await.expect("run");
+    assert!(done.timed_out && began.elapsed() < SOON);
+
+    let mut ctx = client.call_ctx(&secrets, &input, &opened);
+    // A limit that would outlast the hung client, so only the stop can end the run.
+    ctx.time_limit = Duration::from_secs(600);
+    client.remove("pid");
+    let (done, soon) = stopped(&client, Sqlite.perform(&record, &decided, ctx)).await;
+    assert!(done.is_ok() && soon);
+}
+
+#[tokio::test]
+async fn open_probe_and_doctor_end_at_their_limit_and_at_the_stop() {
+    let Setup { client, target, .. } = setup(json!({}));
+    let secrets = Env::new();
+    let opened = Sqlite.open(&target, client.open_ctx(&secrets)).await.expect("open");
+    // The version check has a limit of its own.
+    client.put("sleep-version", "");
+    let began = std::time::Instant::now();
+    let failed = Sqlite
+        .open(&target, client.open_ctx(&secrets))
+        .await
+        .expect_err("no answer");
+    assert_eq!(failed.error, "the version check of sqlite3 timed out");
+    assert!(began.elapsed() < SOON);
+
+    let mut ctx = client.check_ctx(&secrets, &opened);
+    ctx.time_limit = Duration::from_secs(600);
+    client.remove("pid");
+    let (check, soon) = stopped(&client, Sqlite.doctor(ctx)).await;
+    assert!(!check.ok && soon);
+}
+
+#[tokio::test]
+async fn a_probe_ends_at_the_stop() {
+    let Setup { client, target, .. } = setup(json!({}));
+    let secrets = Env::new();
+    let opened = Sqlite.open(&target, client.open_ctx(&secrets)).await.expect("open");
+    let record = record(&client, &opened);
+    let (state, soon) = stopped(&client, Sqlite.probe(&record, client.check_ctx(&secrets, &opened))).await;
+    assert!(state.as_deref() == Some("down") && soon);
+}
+
+#[tokio::test]
+async fn open_ends_at_the_stop() {
+    let Setup { client, target, .. } = setup(json!({}));
+    let secrets = Env::new();
+    client.put("sleep-version", "");
+    let open = Sqlite.open(&target, client.open_ctx(&secrets));
+    let stop = async {
+        client.sleeping().await;
+        client.stop_now();
+        std::time::Instant::now()
+    };
+    let (failed, stopped_at) = tokio::join!(open, stop);
+    assert_eq!(
+        failed.expect_err("stopped").error,
+        "the version check of sqlite3 stopped"
+    );
+    // The limit of the version check, 5 s from the start, would say the same: only the time since the stop differs.
+    assert!(stopped_at.elapsed() < Duration::from_secs(4));
+}
+
+#[tokio::test]
+async fn a_run_on_the_server_gets_the_limits_and_the_stop_of_the_call() {
+    let Setup { client, target, .. } = setup(json!({}));
+    let secrets = Env::new();
+    let server = Arc::new(Server::default());
+    let opened = Opened {
+        target: target.clone(),
+        tunnel: Some(server.clone()),
+        ..Opened::default()
+    };
+    let record = record(&client, &opened);
+    let input = Value::from("select 1");
+    let decided = Sqlite.decide(&record, &input, &client.env);
+    server
+        .answers
+        .lock()
+        .expect("the answers")
+        .extend([Ok((0, "1\n", "", false)), Ok((0, "1\n", "", false))]);
+    let mut ctx = client.call_ctx(&secrets, &input, &opened);
+    ctx.time_limit = Duration::from_secs(42);
+    ctx.max_bytes = 4321;
+    Sqlite.perform(&record, &decided, ctx).await.expect("run");
+    Sqlite.probe(&record, client.check_ctx(&secrets, &opened)).await;
+    let given = server.given.lock().expect("the limits");
+    assert_eq!((given[0].0, given[0].1), (Duration::from_secs(42), 4321));
+    assert_eq!((given[1].0, given[1].1), (Duration::from_secs(10), 16384));
+    assert!(given.iter().all(|(_, _, stop)| !*stop.borrow()));
+    client.stop_now();
+    assert!(
+        given.iter().all(|(_, _, stop)| *stop.borrow()),
+        "the stop of the call, not another"
     );
 }

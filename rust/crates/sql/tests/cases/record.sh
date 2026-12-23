@@ -15,7 +15,7 @@ cp "$here/record.mjs" "$work/record.mjs"
 chmod 755 "$work"
 chown -R nobody "$work"
 cd "$work/tree"
-for f in $(cd test && grep -lE "kinds/(engines/sql|mysql|postgres|sqlite)" *.test.js | sed 's/\.test\.js$//') trust-sql kinds-contract; do
+for f in $(cd test && grep -lE "kinds/(engines/sql|mysql|postgres|sqlite)" *.test.js | sed 's/\.test\.js$//') sql-session trust-sql kinds-contract; do
   env -i PATH="$(dirname "$node"):/usr/bin:/bin" HOME="$work/tmp" TMPDIR="$work/tmp" KSP_OUT="$work/out/$f.jsonl" KSP_WORK="$work" \
     setpriv --reuid=nobody --regid=nogroup --clear-groups \
     "$node" --import "$work/record.mjs" --test --test-reporter=dot "test/$f.test.js" > "$work/$f.log" 2>&1 \

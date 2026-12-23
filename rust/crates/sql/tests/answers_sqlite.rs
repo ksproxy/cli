@@ -32,10 +32,11 @@ fn the_kind_answers_as_node() {
     check("openingMessage", &|a| {
         Ok(kind.opening_message(&object(&a[0]), None).into())
     });
-    check("record", &|a| Ok(kinds::record(&kind, a)));
+    // These name folders under /tmp, which is a link on macOS.
+    answers::check_in_real_tmp(MODULE, "default.record", |a| Ok(kinds::record(&kind, a)));
     check("ruleWarnings", &|a| Ok(json!(kind.rule_warnings(&object(&a[0])))));
     check("tunnelProblem", &|a| Ok(json!(kind.tunnel_problem(&object(&a[0])))));
-    check("forCheck", &|a| {
+    answers::check_in_real_tmp(MODULE, "default.forCheck", |a| {
         let environment = env(&a[1]["env"]);
         let files = texts(&a[1]["secretFiles"]);
         let route = a[1]["route"].as_object();
@@ -74,7 +75,7 @@ fn the_functions_of_sqlite_answer_as_node() {
         let run = a.get(1).map(object).unwrap_or_default();
         Ok(json!(sqlite::remote_words(&target(&a[0]), &run)))
     });
-    answers::check(MODULE, "guardOf", |a| {
+    answers::check_in_real_tmp(MODULE, "guardOf", |a| {
         let list = texts(&a[0]);
         Ok(json!(sqlite::guard_of(&list, &env(&a[1])).map_err(Thrown::from)?))
     });

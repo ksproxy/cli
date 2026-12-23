@@ -1,7 +1,7 @@
 //! Every call that the JavaScript tests make to the modules of this part (cases/record.sh), against what Node answered.
 
-use ksp_base::js;
 use ksp_base::traits::Kind;
+use ksp_base::{allowlist, js};
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -71,17 +71,48 @@ fn calls(kind: &dyn Kind, file: &std::path::Path, count: &mut u64, wrong: &mut V
         let case = js::parse(&line).expect("JSON");
         // A call with links on disk is played in a folder of its own, where they are made again.
         let mut case = case.clone();
-        let scratch = links_of(&case).map(|links| relocate(&mut case, &links));
+        // The calls of sqlite look at files: each is played under the real temporary folder, since /tmp is a link on
+        // macOS, and its links are made again. "~/" is left where it is for the home folder below.
+        let home = js::stringify(&case[1]).contains("~/");
+        let scratch = (kind.names().key == "sqlite" && !home).then(|| {
+            let links = links_of(&case).unwrap_or_default();
+            relocate(&mut case, &links)
+        });
         let function = case[0].as_str().expect("a function").to_owned();
         let args: Vec<Value> = kinds::texts(&case[1])
             .iter()
             .map(|a| js::parse(a).expect("an argument"))
             .collect();
-        let mut answer = kinds::run(kind, &function, &args);
+        // decide tells a marked call by its name; an exported function that was called while marking, by its answer.
+        let marking = function != "decide" && case[2].as_str().is_some_and(|want| want.contains("\"trace\":"));
+        let mut answer = if marking {
+            allowlist::marked(|| kinds::run(kind, &function, &args))
+        } else {
+            kinds::run(kind, &function, &args)
+        };
         if function == "decide"
             && let Some(node) = kinds::node_gives_up(&args[0], &args[1], &answer["r"])
         {
             answer["r"] = node;
+        }
+        // The difference of DIFFERENCES.md: while it marks, the JavaScript throws where a refusal stands past the last
+        // word. The port refuses with its reason.
+        if function == "decide"
+            && case[2]
+                .as_str()
+                .is_some_and(|want| want.contains("Cannot read properties of undefined"))
+        {
+            assert_eq!(answer["r"]["short"], "copy with a file or program", "{line}");
+            continue;
+        }
+        // The other difference of DIFFERENCES.md: a regex rule that Node gives up on after 100 ms does not match here.
+        if function == "blockedStatement"
+            && case[2]
+                .as_str()
+                .is_some_and(|want| want.contains("took longer than 100 ms"))
+            && answer["r"].is_null()
+        {
+            continue;
         }
         let got = js::stringify(&answer);
         *count += 1;
@@ -116,6 +147,7 @@ fn the_calls_of_the_javascript_tests_answer_as_node() {
     let (postgres, mysql) = (ksp_sql::postgres::kind(), ksp_sql::mysql::kind());
     calls(&postgres, &file("kinds.postgres.index"), &mut count, &mut wrong);
     calls(&mysql, &file("kinds.mysql.index"), &mut count, &mut wrong);
+    calls(&postgres, &file("kinds.engines.sql-service"), &mut count, &mut wrong);
     calls(
         &ksp_sql::sqlite::Sqlite,
         &file("kinds.sqlite.index"),

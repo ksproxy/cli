@@ -51,10 +51,10 @@ impl Client {
             r#"#!/bin/sh
 d='{dir}'
 {{ echo RUN; for a in "$@"; do printf 'ARG %s\n' "$a"; done; env | sed 's/^/ENV /'; }} >> "$d/log"
-case "$*" in *--version*) cat "$d/version" 2>/dev/null; exit "$(cat "$d/version-code" 2>/dev/null || echo 0)";; esac
+case "$*" in *--version*) [ -e "$d/sleep-version" ] && {{ echo $$ > "$d/pid"; exec sleep 120; }}; cat "$d/version" 2>/dev/null; exit "$(cat "$d/version-code" 2>/dev/null || echo 0)";; esac
 if [ -e "$d/refuse-options" ] && [ -n "$PGOPTIONS" ]; then echo 'unsupported startup parameter: options' >&2; exit 2; fi
 # A run that hangs has said what it says before it does.
-[ -e "$d/sleep" ] && {{ cat "$d/err" >&2 2>/dev/null; echo $$ > "$d/pid"; exec sleep 8; }}
+[ -e "$d/sleep" ] && {{ cat "$d/err" >&2 2>/dev/null; echo $$ > "$d/pid"; exec sleep 120; }}
 # A program left behind that keeps the output open.
 [ -e "$d/hold" ] && sleep 4 &
 cat > "$d/input"
@@ -254,4 +254,20 @@ pub async fn dropped<T>(client: &Client, call: impl std::future::Future<Output =
         _ = call => panic!("the call ended"),
     };
     ends(pid).await && client.work_folders() == 0
+}
+
+/// Longer than any machine needs to end a run, and far less than the 120 s that a hung stand-in sleeps.
+pub const SOON: Duration = Duration::from_secs(60);
+
+/// Sends the stop once the stand-in runs, and gives what the call gave and whether it ended long before the client
+/// would have.
+pub async fn stopped<T>(client: &Client, call: impl std::future::Future<Output = T>) -> (T, bool) {
+    client.put("sleep", "");
+    let began = std::time::Instant::now();
+    let stop = async {
+        client.sleeping().await;
+        client.stop_now();
+    };
+    let (done, ()) = tokio::join!(call, stop);
+    (done, began.elapsed() < SOON)
 }

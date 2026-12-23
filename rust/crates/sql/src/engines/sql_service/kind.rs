@@ -117,9 +117,7 @@ pub trait SqlKind: Send + Sync + 'static {
         Box::pin(async { Ok(None) })
     }
     /// A fixed text that the doctor check adds for the owner.
-    fn doctor_advice<'a>(&'a self, _check: ClientCheck<'a>, _result: &'a Output) -> Boxed<'a, Option<&'static str>> {
-        Box::pin(async { None })
-    }
+    fn doctor_advice<'a>(&'a self, check: ClientCheck<'a>, result: &'a Output) -> Boxed<'a, Option<&'static str>>;
     /// The password as a reply of this client can show it, where that is not the password as it is.
     fn printed_forms(&self, password: &str) -> Vec<String>;
     fn notes(&self) -> Vec<String>;

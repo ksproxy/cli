@@ -5,7 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 
-export const MODULES = ['kinds/engines/sql', 'kinds/engines/sql-connection', 'kinds/postgres/index', 'kinds/mysql/index', 'kinds/sqlite/index'];
+export const MODULES = ['kinds/engines/sql', 'kinds/engines/sql-connection', 'kinds/engines/sql-service', 'kinds/postgres/index', 'kinds/mysql/index', 'kinds/sqlite/index'];
 
 // The methods of a kind that are recorded, and the arguments that are kept of each: open, perform and doctor run
 // programs and have tests of their own.

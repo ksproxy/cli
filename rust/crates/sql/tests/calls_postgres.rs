@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 #[path = "common/client.rs"]
 mod client;
-use client::{Client, Listening, dropped, entry, target};
+use client::{Client, Listening, SOON, dropped, entry, stopped, target};
 
 const VERSION: &str = "version\nPostgreSQL 17.4 on x86_64\n(1 row)\n";
 
@@ -312,17 +312,6 @@ async fn a_call_that_is_dropped_ends_its_client_and_leaves_no_folder() {
     assert!(dropped(&client, run).await);
 }
 
-/// Sends the stop after a moment, and says how long the call took.
-async fn stopped_after<T>(client: &Client, call: impl std::future::Future<Output = T>) -> (T, Duration) {
-    let began = Instant::now();
-    let stop = async {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        client.stop_now();
-    };
-    let (done, ()) = tokio::join!(call, stop);
-    (done, began.elapsed())
-}
-
 #[tokio::test]
 async fn perform_keeps_the_time_limit_and_says_so() {
     let (client, kind, secrets) = setup();
@@ -336,10 +325,7 @@ async fn perform_keeps_the_time_limit_and_says_so() {
     let began = Instant::now();
     let done = kind.perform(&record, &decided, ctx).await.expect("run");
     assert!(done.timed_out, "the time limit is said");
-    assert!(
-        began.elapsed() < Duration::from_secs(5),
-        "the time limit of the call is the limit"
-    );
+    assert!(began.elapsed() < SOON, "the time limit of the call is the limit");
     assert_eq!(
         client.runs()[0]
             .0
@@ -357,10 +343,11 @@ async fn perform_ends_at_the_stop() {
     let (opened, record) = open(&client, &kind, &target, &secrets).await;
     let input = Value::from("select 1");
     let decided = kind.decide(&record, &input, &client.env);
-    client.put("sleep", "");
-    let run = kind.perform(&record, &decided, client.call_ctx(&secrets, &input, &opened));
-    let (done, took) = stopped_after(&client, run).await;
-    assert!(done.is_ok() && took < Duration::from_secs(5), "{took:?}");
+    let mut ctx = client.call_ctx(&secrets, &input, &opened);
+    // A limit that would outlast the hung client, so only the stop can end the run.
+    ctx.time_limit = Duration::from_secs(600);
+    let (done, soon) = stopped(&client, kind.perform(&record, &decided, ctx)).await;
+    assert!(done.is_ok() && soon);
 }
 
 #[tokio::test]
@@ -472,4 +459,54 @@ async fn the_doctor_check_fails_without_the_password() {
         (check.ok, check.detail.as_str(), check.way_out),
         (false, "the check failed", None)
     );
+}
+
+#[tokio::test]
+async fn a_target_with_a_string_passes_the_doctor_check() {
+    let (client, kind, _) = setup();
+    let secrets = Env::from([(
+        "DB_URL".to_owned(),
+        "postgres://u1:p4ss-word@db9.example.com/shop9".to_owned(),
+    )]);
+    let entry_of_uri = json!({"uriEnv": "DB_URL", "host": null, "user": null, "database": null, "passwordEnv": null});
+    let seen = Opened {
+        target: target(&kind, entry(entry_of_uri)),
+        ..Opened::default()
+    };
+    assert!(kind.doctor(client.check_ctx(&secrets, &seen)).await.ok);
+    // The password of a user from a variable, when its secret is gone: the run gets none, and the check fails.
+    let seen = Opened {
+        target: target(&kind, entry(json!({"userEnv": "DB_USER", "user": null}))),
+        ..Opened::default()
+    };
+    let secrets = Env::from([("DB_USER".to_owned(), "agent_ro".to_owned())]);
+    assert_eq!(
+        kind.doctor(client.check_ctx(&secrets, &seen)).await.detail,
+        "the check failed"
+    );
+}
+
+#[tokio::test]
+async fn a_run_that_cannot_start_or_a_ca_file_that_is_no_path_is_not_ok() {
+    let (mut client, kind, secrets) = setup();
+    let mut edited = target(&kind, entry(json!({"tls": "verify"})));
+    edited.insert("caFile".to_owned(), "/a\0b".into());
+    let failed = kind
+        .open(&edited, client.open_ctx(&secrets))
+        .await
+        .expect_err("no file");
+    assert!(failed.error.ends_with("is not a file that can be read"));
+    let mut extras = Object::new();
+    extras.insert("program".to_owned(), client.program.clone().into());
+    let plain = Opened {
+        target: target(&kind, entry(json!({}))),
+        extras,
+        ..Opened::default()
+    };
+    // The folder of the run cannot be made where the state folder is a file.
+    client
+        .env
+        .insert("KSPROXY_STATE_DIR".to_owned(), client.program.clone());
+    let check = kind.doctor(client.check_ctx(&secrets, &plain)).await;
+    assert!(!check.ok && !check.detail.is_empty(), "{}", check.detail);
 }

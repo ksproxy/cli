@@ -3,10 +3,11 @@
 #![allow(dead_code)]
 
 use ksp_base::answers::{self, Thrown};
+use ksp_base::checks::Checked;
 use ksp_base::traits::{ForCheckCtx, Kind, Opened, RecordCtx, Tunnel, ValidateCtx};
 use ksp_base::{Env, Object, allowlist, js};
-use ksp_sql::engines::sql::Finding;
-use ksp_sql::engines::sql_service::Run;
+use ksp_sql::engines::sql::{Dialect, Finding};
+use ksp_sql::engines::sql_service::{self as service, Run};
 use ksp_sql::{mysql, postgres, sqlite};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -241,6 +242,29 @@ pub fn run(kind: &dyn Kind, function: &str, a: &[Value]) -> Value {
             Some(server) => server.into(),
             None => return json!({}),
         },
+        // The exported functions of engines/sql-service.js.
+        "blockedStatement" => service::blocked_statement(&texts(&a[0]), &object(&a[1]), dialect(&a[2]))
+            .map_or(Value::Null, |decision| decision.to_json()),
+        "blockRuleWarnings" => json!(service::block_rule_warnings(&object(&a[0]), dialect(&a[1]))),
+        "blockedLine" => json!(service::blocked_line(&object(&a[0])).into_iter().collect::<Vec<_>>()),
+        "writesData" => service::writes_data(&texts(&a[0])).into(),
+        "tlsFailure" => {
+            let text = a[0].as_str().expect("a text");
+            let (bundle, forward) = (a.get(2).and_then(Value::as_str), a.get(3).and_then(Value::as_str));
+            service::tls_failure(text, &object(&a[1]), bundle, forward)
+                .map_or(Value::Null, |f| json!({"error": f.error, "wayOut": f.way_out}))
+        }
+        "checkDbHost" => return thrown_or(service::check_db_host(Some(&a[0]), a[1].as_str().expect("a place"))),
+        "checkDbName" => return thrown_or(service::check_db_name(Some(&a[0]), a[1].as_str().expect("a field"))),
+        "checkReadOnly" => return thrown_or(service::check_read_only(a.first(), a[1].as_str().expect("a place"))),
+        "checkSqlAllow" => {
+            let (place, noun) = (a[1].as_str().expect("a place"), a[2].as_str().expect("a noun"));
+            return thrown_or(service::check_sql_allow(&object(&a[0]), place, noun, dialect(&a[3])));
+        }
+        "checkSqlBlock" => {
+            let place = a[1].as_str().expect("a place");
+            return thrown_or(service::check_sql_block(&object(&a[0]), place, dialect(&a[2])));
+        }
         "psqlInvocation" => psql(a),
         "downMessage" => kind
             .down_message(&object(&a[0]), a[1].as_str().unwrap_or_default(), &Opened::default())
@@ -382,5 +406,18 @@ pub fn for_check(kind: &dyn Kind, a: &[Value]) -> Value {
     match kind.for_check(&object(&a[0]), &ctx) {
         Ok(target) => json!({ "target": target }),
         Err(refusal) => json!({ "refusal": refusal }),
+    }
+}
+
+fn dialect(value: &Value) -> Dialect {
+    Dialect::of(value.as_str().expect("a dialect")).expect("a dialect")
+}
+
+/// The answer of a check of the inventory as cases/record.mjs writes it: the value, or the text that is thrown.
+fn thrown_or<T: Into<Value>>(checked: Checked<T>) -> Value {
+    match checked {
+        Ok(value) => json!({ "r": value.into() }),
+        // An exported function is recorded with the message, the short text and the place.
+        Err(error) => json!({ "e": [error.0, null, null] }),
     }
 }
