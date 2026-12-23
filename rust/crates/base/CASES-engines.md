@@ -197,7 +197,7 @@ The cases through the redis and SQL kinds belong to those parts. `withTarget`: `
 
 ## http::tls
 
-Tests: `http::tls::tests`: 46 certificate cases, each with what Node says to it (tests/data/make-tls-cases.mjs), the refusals before and during a handshake, the drop of a stream. `tls::name` is the check of the server's name that Node makes; `http::tls::name::tests`, with 4,000 random cases from Node (tests/data/make-tls-name-cases.mjs).
+Tests: `http::tls::tests`: the certificate cases of tests/data/make-tls-cases.mjs, each with what Node 24 says to it, random mixes of them (KSP_TLS_CASES), the refusals before and during a handshake, the drop of a stream. `tls::name` is the check of the server's name that Node makes; `http::tls::name::tests`, with 4,000 random cases from Node (tests/data/make-tls-name-cases.mjs).
 
 Open: the CAs of `extraCaFiles` reach the connection through `add_extra_cas`, which `trust` has to call; the reading of `NODE_EXTRA_CA_CERTS` and of the system's CAs has no test with a real handshake; nothing was run against the servers of e2e/.
 
@@ -210,3 +210,10 @@ Proxies: `http::proxy::tests` (4,000 random cases from Node 26, tests/data/make-
 br and zstd: `http::decode::tests`, with 28 bodies and what Node 26 gives for them (tests/data/make-http-decode-cases.mjs, which also makes random ones).
 
 Open: `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).
+
+## http::fetch (`send/fetch.rs`)
+
+Tests: `http::send::fetch::tests`: 1,500 random requests with what `fetch` of Node 22 puts on the wire (tests/data/make-fetch-cases.mjs), the forms of a reply, a body that stays open, a drop, the compressed bodies of the decoder cases, a proxy, NO_PROXY.
+
+Open: NO_PROXY of `fetch` is read as undici 7 is said to read it, not compared with a Node that has it; a proxy asked over TLS and an https target behind a proxy have no test; the callers' own cases belong to their parts.
+
