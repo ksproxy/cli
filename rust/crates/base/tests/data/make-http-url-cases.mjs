@@ -1,6 +1,6 @@
 // Writes random bases, path segments and queries with what buildUrl and urlAddress of src/kinds/engines/http.js give:
 // [base, segments, query, URL or null where it is refused, address]. They are two functions of `new URL` alone, taken
-// from the text of http.js, so that any Node from 22 on runs this.
+// from the text of http.js. Recorded with Node 24.24.0.
 //
 //   node rust/crates/base/tests/data/make-http-url-cases.mjs [count] [seed] [file]
 //
@@ -35,10 +35,8 @@ const some = (least, most, make) => Array.from({ length: least + Math.floor(rand
 const HOSTS = ['web1', 'web1.example.com', 'WEB1.Example.Com', 'web1.example.com.', '192.0.2.7', '0x7f.1', '[2001:db8::1]',
   '[::ffff:192.0.2.7]', 'xn--a', 'XN--zz-.example.com', 'bücher.example.com', 'a_b', '%41.example.com'];
 const PORTS = ['', '', ':80', ':443', ':8080', ':0', ':65535', ':00080'];
-// No "^": a newer Node writes it as %5E in a path (as the package url does), and Node 22 leaves it. No "x0--",
-// which js::url does not read over.
 const PIECES = ['a', 'b', '.', '..', '%2e', '%2E%2e', '%2F', '%2f', 'a:', 'c|', 'a%20b', "x'y", '*', '~', '(1)', '!$&', '=,', '+',
-  '', ' ', '"', '<', '>', '`', '{', '}', '|', '\\', '?', '#', '?q=1', '#f', 'é', '%', '%zz', 'xn--', '@', ';', ':'];
+  '', ' ', '"', '<', '>', '`', '{', '}', '|', '^', '\\', '?', '#', '?q=1', '#f', 'é', '%', '%zz', 'xn--', '@', ';', ':'];
 const word = () => some(0, 3, () => pick(PIECES)).join('');
 
 const cases = [];
@@ -53,11 +51,7 @@ while (cases.length < count) {
     continue;
   }
   if (!href.endsWith('/')) continue;
-  // Node 22 can leave a "." or ".." segment in an address: such a base says nothing of the URL standard.
-  if (/\/(\.|%2e){1,2}\//i.test(new URL(href).pathname)) continue;
-  // The reader of a request refuses a segment of dots, and Node 22 leaves some of them in a path where a later Node
-  // and the package url resolve them.
-  const segments = some(0, 3, word).filter((one) => !/^(\.|%2e){1,2}($|[ ?#])/i.test(one));
+  const segments = some(0, 3, word);
   const query = random() < 0.3 ? some(1, 2, () => [word(), word()]) : [];
   let url = null;
   try {
