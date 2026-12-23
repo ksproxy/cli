@@ -164,7 +164,7 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | countOf: every kind without a count of its own counts the rules of its target | `traits::a_kind_is_found_and_counted`: a kind without a count of its own |
 | countOf: a local target counts its programs after its rules | the part local: the recorded `count` of `ksp-local` (`tests/answers.rs`) |
 | countOf: an MCP target counts the tools it exports of the tools its server listed | the part mcpkind: `tests/kind.rs`, `tests/kind_oauth.rs` |
-| countOf: a count of its own that throws or gives no text falls back to the rules | `traits::a_count_that_gives_no_text_falls_back_to_the_rules`; a count that fails: `traits::a_count_that_fails_falls_back_to_the_rules`, ignored, since `count_of` does not catch it |
+| countOf: a count of its own that throws or gives no text falls back to the rules | `traits::a_count_that_gives_no_text_falls_back_to_the_rules`; a count that fails: `traits::a_count_that_fails_falls_back_to_the_rules` |
 
 ## Lines without a test
 

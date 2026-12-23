@@ -13,6 +13,7 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -841,9 +842,11 @@ pub fn cli_name(kind: &dyn Kind) -> &'static str {
     kind.names().flag.unwrap_or(kind.names().key)
 }
 
-/// What a target allows, for its UP line: the count of its kind, else the count of its rules.
+/// What a target allows, for its UP line: the count of its kind, else the count of its rules. So it is too when the
+/// count of the kind panics, where `countOf` of Node catches a throw.
 pub fn count_of(kind: &dyn Kind, target: &Object, opened: &Opened, entries: Option<&[&Opened]>) -> String {
-    if let Some(own) = kind.count(target, opened, entries).filter(|own| !own.is_empty()) {
+    let own = catch_unwind(AssertUnwindSafe(|| kind.count(target, opened, entries)));
+    if let Some(own) = own.ok().flatten().filter(|own| !own.is_empty()) {
         return own;
     }
     let rules = target.get("allow").and_then(Value::as_array);
@@ -1356,9 +1359,8 @@ mod tests {
         assert_eq!(counted(|| Some("2 of 3 things".to_owned())), "2 of 3 things");
     }
 
-    // A throw of Node is a panic here. Node falls back to the rules; `count_of` lets the panic pass.
+    // A throw of Node is a panic here.
     #[test]
-    #[ignore = "a find: count_of does not catch a count that fails"]
     fn a_count_that_fails_falls_back_to_the_rules() {
         assert_eq!(counted(|| panic!("no")), "1 rule");
     }
