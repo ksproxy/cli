@@ -79,7 +79,8 @@ server.
 | private-files-start: a kafka client file from env; the passwords of one given as a path | `a_kafka_client_file_from_a_variable_and_the_passwords_of_one_given_as_a_path_are_hidden` |
 | credentials-start: sources of a command; users; missing values; old fields | `a_command_takes_env_file_and_bash_sources_which_are_hidden_also_at_a_reconnect`, `each_http_target_logs_in_with_the_user_of_its_own_credentials`, `a_source_without_a_value_skips_the_target_with_its_key_and_source`, `old_fields_are_warned_about_once_also_of_a_reviewer_and_of_a_port_forward` |
 
-Not yet here: the port forward cases of private-files-start.
+The port forward cases of private-files-start are whole runs of `ksproxy portforward`, in
+`crates/commands/tests/cli/portforward_private.rs`: a key and a kubeconfig from a source, and a source without a value.
 
 ## tests/kinds_ssh_password.rs
 

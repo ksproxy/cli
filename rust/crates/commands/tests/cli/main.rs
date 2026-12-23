@@ -12,6 +12,7 @@ mod golden;
 mod list;
 mod other;
 mod portforward;
+mod portforward_private;
 mod project;
 mod random;
 mod review;
