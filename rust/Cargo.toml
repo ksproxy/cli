@@ -30,14 +30,53 @@ ksp-commands = { path = "crates/commands" }
 ksp-screen = { path = "crates/screen" }
 ksp-web = { path = "crates/web" }
 
+# The packages that the owner accepted, and no other. Default features are off where they bring more than is used.
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+# TLS and hashes of aws-lc alone: no `ring` anywhere.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["alloc", "aws-lc-sys"] }
+brotli-decompressor = "6.4.2"
 flate2 = "1.1"
+getrandom = "0.4"
+hmac = "0.13"
+http-body-util = "0.1"
+# HTTP/1.1 alone, as `http` and `https` of Node speak it.
+hyper = { version = "1.13", default-features = false, features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
+jiff = { version = "1.1", default-features = false, features = ["perf-inline", "std", "tz-fat", "tz-system", "tzdb-zoneinfo"] }
+# For Linux alone: a crate takes them under `[target.'cfg(target_os = "linux")'.dependencies]`.
+landlock = "0.4.8"
 libc = "0.2"
 regress = { path = "vendor/regress", default-features = false, features = ["std", "utf16", "prohibit-unsafe"] }
-serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"] }
+# The key exchange that Node's OpenSSL offers first (X25519MLKEM768) is kept first.
+rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
+rustls-native-certs = "0.8"
+ruzstd = { version = "0.9.1", default-features = false, features = ["hash", "std"] }
+scrypt = { version = "0.12", default-features = false }
+seccompiler = "0.5"
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+sha2 = { version = "0.11", default-features = false, features = ["alloc"] }
+subtle = { version = "2.6.1", default-features = false }
 tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12"] }
+url = "2.5.9"
+webpki-roots = "1.0"
+x509-cert = { version = "0.3.2", default-features = false, features = ["pem", "std"] }
 
 # Without this a debug build runs into the time limit of 400 ms inside the engine.
 [profile.dev.package.regress]
+opt-level = 3
+
+# Without this one key of the secret store takes about 10 s in a debug build.
+[profile.dev.package.scrypt]
+opt-level = 3
+
+[profile.dev.package.salsa20]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.pbkdf2]
 opt-level = 3
 
 # No profile sets `panic = "abort"`: the rule check catches a panic of the regex engine and then refuses the call.
