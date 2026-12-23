@@ -15,6 +15,7 @@ JavaScript text can hold half of a pair (`"\ud800"`); Rust text cannot, and `ser
 
 ## A local target without a folder
 
+A target whose `cwd` is missing or empty allows no word: `the argument a.txt points outside this target's folder`. Node takes the folder that ksproxy runs in for an empty `cwd`. The inventory never gives such a target.
 A target whose `cwd` is missing or empty is refused, by the folder rule (`folder cannot be resolved`) and for each word. Node refuses a missing `cwd` too, but judges the folder that ksproxy runs in for an empty one. The inventory never gives such a target.
 
 ## The words for a program that cannot be run with such an argument
@@ -55,10 +56,6 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
 - **A name written twice** as in `(?<a>(?<a>x)|y)`: Node 26 and Rust refuse the rule, Node 24 takes it.
 - **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26. The engine here misses none: 0 wrong answers against Node.js 26 in 12 million pairs with single characters, classes and escapes, half of them in such a group, and in 1.6 million pairs with random patterns; and each UTF-16 unit against each other one. So `caseGroupProblem` and `withCaseGroups` are not ported, and the 40 recorded answers of `caseGroupProblem` are not checked.
 
-## An address that Node cannot read, in the check for secrets
-
-A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text that `new URL` refuses for another reason counts as a secret in Rust and not in Node when it has a user part, or a query name that looks like a secret (`https://we%b1/?api_key=1`): a plain header with such a value is refused, or a description gets a warning.
-
 ## A `ts` of the log that is not in ISO form
 
 `Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.
@@ -67,6 +64,8 @@ A value such as `postgres://user:pass@db1/x` looks like a secret because it has 
 
 The check of what a word reaches reads a `file:` URL without the package `url`: as it is written, and as a URL parser makes its path: tabs and newlines dropped, `\` taken as `/`, "." and ".." taken out. A host in the URL that Node refuses is skipped here, so its path is checked where Node checks only what is written. After a drive letter of Windows (`file:c:...`) the parser does more than Rust: it matters only for a state folder under `/c:`.
 
+A Mac takes the other case of a name for the same file. There the check of what a word reaches takes no notice of the case of the state folder and of the system folders. Example: with the state folder `/Users/user/.local/state/ksproxy`, the word `/users/USER/.local/state/KSPROXY/x` is refused.
+
 ## The log after a write that stopped half way
 
 A full disk or a kill in the middle of a write leaves a line without its end. Node writes the next line behind it, and both are lost to a reader. Rust starts the next line on a line of its own, so only the half one is lost.
@@ -74,7 +73,6 @@ A full disk or a kill in the middle of a write leaves a line without its end. No
 ## Time zones without their data, and a change of the clock
 
 On a machine without time zone files a `TZ` such as `Europe/Paris` shows UTC in the times of a log line, Node the right hour. A `ts` without a zone in the hour before a change of the clock is read one hour off; ksproxy writes none.
-A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text with a user part that `new URL` refuses for another reason counts as a secret in Rust and not in Node: a plain header with such a value is refused, or a description gets a warning.
 
 ## The words of a refusal of the http engine, after a slow rule
 
@@ -114,3 +112,85 @@ Until the SHA-256 package is there, a tool whose name `PROJECT__TARGET__TOOL` is
 ## A kind that panics
 
 Where the JavaScript of a kind throws in `decide`, `ksproxy mcp` answers `internal error: ` and the message of the error. A kind of Rust that panics there gets `internal error: the call could not be decided`, with no text of the panic, which could hold a value; and the refusal is in the log, where Node writes no line. A panic of the scrub after the call ran answers `the output could not be shown`. Any other panic in `ksproxy mcp` answers `internal error: the call could not be carried out`, and one in `tools/list` `Internal error: the tool list could not be made`, each in place of Node's message. Inside `ksproxy start` the answers and the lines of the log are Node's.
+
+## A few addresses of odd shapes
+
+`js::url` reads an address as `new URL` of Node does, checked on millions made at random. Where they differ:
+
+- `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`.
+- `file:/a.b/%2e%2E/a:/..`: a drive that comes first only after `..` is left by the next `..` in Rust and kept by Node.
+- Host names beyond ASCII are read as Node 26 reads them (the program files of the Node version are built with it). Node 24 differs both ways: it refuses `http://xn--0x7f.1ß/`, which Node 26 and Rust take, and takes `http://1.ل/`, which they refuse.
+- A path that holds all of `x0--`, `x1--` to `x9--` is read by the package `url` alone: `a:/..` then keeps `a:`.
+
+## The CA bundle of psql and mysql with `extraCaFiles`
+
+Node writes into the bundle its own built-in CAs (Mozilla's), those of `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Rust has the built-in ones only as trust anchors, not as certificates (the package that holds them, `webpki-root-certs`, is not on the list), so its bundle holds `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Example: a server with a public certificate on a machine whose own store has no such root: psql trusts it through the bundle of Node, not through that of Rust. ksproxy's own TLS connections trust the built-in CAs in both.
+
+A certificate that OpenSSL reads and that is no strict DER (a BER form) is refused by Rust with `holds a certificate that cannot be read`. The other way, some certificates with a changed byte are read by Rust and refused by OpenSSL (about 40 of 40,000 damaged files): such a file of `extraCaFiles` is taken here.
+## TLS connections of the engines (http, redis)
+
+The TLS library is rustls, with checks beside it for what Node asks and it does not. Rust refuses these, which Node takes:
+
+- A certificate that names the host only in its common name (CN), and one of version 1.
+- A part of a label as wildcard, such as `w*.example.com` for `web1.example.com`.
+- An RSA key of fewer than 2048 bits.
+- A certificate that says it is a CA and is shown as the server's own, under another CA.
+- A CA with a secp256k1 key.
+- TLS 1.2 with only CBC ciphers, RSA key exchange or DHE; key exchange with P-521, X448 or ffdhe only; a certificate with an RSA-PSS or Ed448 key, or signed with SHA-224 (rust/trials/lock/RESULT.md on the branch rust-lock).
+- Six CAs that Node trusts are not in the built-in list: DigiCert Trusted Root G4, QuoVadis Root CA 1 G3 and 3 G3, Buypass Class 2 and Class 3, Certigna Root CA. `extraCaFiles` helps.
+- `NODE_TLS_REJECT_UNAUTHORIZED=0` turns no check off, and `NODE_OPTIONS` such as `--tls-min-v1.0` change nothing.
+
+The other way, Rust takes what one might expect it to refuse: a certificate signed with RSA-PSS (only a key of that kind is refused), and a root of version 1.
+
+A server that offers only old ciphers gives a handshake failure with no code, where Node connects.
+
+- Two CAs of one name, given or sent: Rust asks each what it may do and refuses at the first that may not sign, also when the chain goes through the other one.
+- A name written in another type of string than in the CA (PrintableString, UTF8String) is found for a CA of `extraCaFiles` or the system, not for a middle certificate or a built-in root.
+- A certificate with a critical `policyConstraints`, `inhibitAnyPolicy`, `nsCertType` or `ipAddrBlocks`: Node knows these, Rust refuses it.
+- Rust takes, and Node refuses: a server sends two middle certificates of one name, the first of which leads to no root, and the other one does. Node follows the first only. The chain that Rust takes is whole and each CA on it may sign. 1 of 20,000 random chains.
+- A middle certificate that the reader of ksproxy cannot read is not used, even where it would be a good one: one with a serial number of more than 20 bytes, which the standard forbids.
+- Rust takes these and Node refuses them: an authority key id that names another key; two CAs of one name with the wrong one first; a given middle certificate whose own issuer only the server sends; a given root whose subject is its issuer but that another key signed.
+
+## The head of a reply, and proxies (send)
+
+- A server that sends more than 100 early replies (1xx) before its reply, or more than 64 KiB of them, gets `the service could not be reached`; Node waits until the time is over.
+- A header whose name is digits only (`"42": "a"`) goes out before `host` in Node, and in its place in Rust.
+- A reply of HTTP/1.0 with `transfer-encoding: chunked` or `gzip`: Node reads its body, Rust refuses the reply.
+- Rust also takes a reply with the same content length twice or as `2, 2`, with a length beside chunks, with a bare LF as line end, with `2 ` as the size of a chunk, or with a 103 that says `connection: close`; Node refuses them. Rust refuses HTTP/2.0 and 0.9 in the status line, which Node takes.
+- Node counts the blanks behind a header value in its limit of 16 KiB; Rust does not see them.
+- A proxy address that Node cannot read makes Node fail at its start; in Rust each request that would use it fails.
+- The proxy variables are read by Rust as Node 26 reads them when the first request is sent.
+- The answer of a proxy to CONNECT: Node drops bytes that came with its head behind the empty line, Rust fails on them; `HTTP/2`, `HTTP/2.0`, `http/1.1`, `HTTP/1.2` and `ICY` with 200 open a tunnel in one and not in the other; a proxy that closes after its 200 gives another reason in the doctor check.
+
+## br and zstd replies (send)
+
+- Some damaged zstd replies are read in Rust where Node says `the reply was cut off`: the library checks the content size and the check sum, not all of what libzstd checks inside a block. 121 of 20,000 random bodies with a flipped bit or other damage, all of them of the flipped kind.
+- A reply that does not decode can show more or less of the text before the damage than Node shows.
+- A zstd reply that stops inside a frame is `the reply was cut off`, as for Node 24 and 26.
+- A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node). Past the output limit ksproxy stops at once, where the blocks say their size or are whole blocks of 128 KiB; a reply of small compressed blocks waits until the frame ends or the time is over, and its memory can reach the window.
+
+## fetch (the MCP transport, the logins, the reviewer)
+
+Rust follows `fetch` of Node 24.24 (undici 7), and of Node 26 where the two differ: a plain request goes to a proxy whole, not through a tunnel.
+
+- A proxy login with a password and no user name is sent by Rust; no Node sends it.
+- Node adds `content-type: text/plain` to a text body that has no type; Rust sends the body without one.
+- An `https://` proxy that is an address works in Rust.
+- NO_PROXY keeps from the proxy what Node 24 keeps and what Node 26 keeps beside it.
+- Events of a zstd stream are held until the window of the frame is full or the stream ends; `fetch` never asks for zstd.
+- A body without a length that ends in a reset: Node takes it as whole, Rust as broken off.
+- A damaged size of a chunk gives a reason in Rust where Node gives none; blanks at the end of a header value are dropped; a `connection` header of another word than close or keep-alive can be taken or refused differently; `sec-fetch-mode` of the caller, and `proxy-connection: keep-alive` in CONNECT, follow Node 24.
+
+- A `socks5://` proxy: Node speaks SOCKS5 with it; Rust does not, and the request fails.
+
+- One connection for each request, closed after it; Node keeps a connection open for the next one. The header says `connection: keep-alive` as Node's does.
+- A proxy address that Node cannot read, or of another scheme than http and https, makes Node fail at its start; in Rust each request that would use it fails.
+- More than 100 early replies (1xx) before the reply, or more than 64 KiB of them, are a failure; Node waits.
+- A piece of a compressed body that unpacks to more than 128 MB is a failure.
+
+- A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
+
+## A SOCKS proxy
+
+On purpose, and no difference for `send`: with a `socks://` proxy variable the `http` engines go direct, as `http` of Node does. `fetch` refuses such a request and says why, where Node speaks SOCKS with the proxy.
+
