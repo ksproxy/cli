@@ -93,11 +93,15 @@ export function parseExposeArgs(args, count) {
   };
 }
 
+const hasTargets = (inventory) => KINDS.some((kind) => inventory[kind.key].length > 0);
+
 // The entries that the flags stand for, those of a list that says the same: each whole project with --all, else the targets
-// that the kind flags name in the one project, found as start finds them. { entries } or { error }.
+// that the kind flags name in the one project, found as start finds them. { entries } or { error }. With --all and several
+// projects, those without a target are left out, unless that leaves none: start takes one with only ports of the owner.
 async function flagEntries(projects, plan, inventories) {
   const words = [];
-  for (const project of projects) {
+  const withTargets = projects.filter((project) => hasTargets(inventories.get(project)));
+  for (const project of plan.all && withTargets.length > 0 ? withTargets : projects) {
     const shown = project ?? PROJECT_DEFAULT;
     if (plan.all) {
       words.push(shown);
@@ -142,7 +146,7 @@ async function exposedProjects(choice, plan, env) {
   const problem = entries === null ? null : exposeProblem(entries, inventories);
   if (problem !== null) return { error: sanitizeForTerminal(problem) };
   const projects = [...inventories]
-    .filter(([, inventory]) => KINDS.some((kind) => inventory[kind.key].length > 0))
+    .filter(([, inventory]) => hasTargets(inventory))
     .map(([project, inventory]) => ({ project, inventory, only: exposedOf(entries, project) }));
   return projects.length === 0 ? { error: TEXTS.nothing } : { entries, projects };
 }

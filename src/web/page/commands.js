@@ -153,7 +153,7 @@ export const COMMANDS = Object.freeze([
       options: [
         option('--all', 'Every target of the default project, or of the projects of --project or --all-projects. In its place, a list of entries such as default/ssh serves only those.'),
         option('--ssh a,b', 'Only these targets of one project. Each kind that has a flag of start takes it here too.'),
-        option('--project a,b', 'These projects, in place of the default. It goes with --all or with the flag of a kind.'),
+        option('--project a,b', 'These projects, in place of the default. It goes with --all; one project alone also with the flag of a kind.'),
         option('--all-projects', 'Every project that has an inventory file. It goes with --all.'),
         option('--listen HOST:PORT', 'The IP address of this machine and the port to listen on, such as 127.0.0.1:8443. A program needs the token to use it.'),
         option('--new-token', 'Make a new token.'),

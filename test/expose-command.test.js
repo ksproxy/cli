@@ -570,7 +570,7 @@ test('expose: a target or a project that does not exist is said as start says it
   assert.deepEqual(await both(['--project', 'nope', '--ssh', 'web1']), gone);
   assert.deepEqual(await both(['--project', 'staging,nope', '--all']), gone);
   writeInventory(w, 'empty', {});
-  assert.deepEqual(await said(['expose', '--project', 'default,empty', '--all', ...LISTEN_AT]), [1, 'empty: the project empty has no target\n']);
+  assert.deepEqual(await said(['expose', '--project', 'empty', '--all', ...LISTEN_AT]), [1, 'empty: the project empty has no target\n']);
   assert.equal(fs.existsSync(listenPath(w.env)), false);
 });
 
@@ -623,4 +623,22 @@ test('expose --all and a kind flag without --project serve inventory.json beside
     assert.equal(await stop(served), 0);
     [w.port] = await freePorts(1);
   }
+});
+
+// A project with only ports of the owner has no target: start opens it with the others, and the line that names it must serve.
+test('expose --project a,b --all leaves out the projects without a target, and says so only when none is left', async () => {
+  const w = await world();
+  const ports = { portforwards: { ssh: [{ name: 'db', host: 'bastion1.example.com', to: '192.0.2.20:5432', localPort: 15432 }], kubernetes: [] } };
+  writeInventory(w, 'ports', ports);
+  writeInventory(w, 'empty', {});
+  const refused = await refusedRun(w, ['expose', '--project', 'ports,empty', '--all', ...LISTEN_AT]);
+  assert.deepEqual([refused.code, refused.err], [1, 'ports: the project ports has no target\n']);
+  const served = await exposeOf(w, ['--project', 'default,ports,empty,staging', '--all', '--new-token']);
+  assert.deepEqual(served.proc.stdout.text.split('\n').filter((line) => / targets?\b|ports|empty/.test(line)), [
+    '[listen] default: all 3 targets', '[listen] staging: all 1 target',
+  ]);
+  assert.equal(served.proc.stderr.text, '');
+  assert.equal(entriesExist(w, 'ports'), false);
+  assert.equal((await rpc(w.port, served.token, { jsonrpc: '2.0', id: 1, method: 'ping' }, { target: '/p/ports/mcp' })).status, 404);
+  assert.equal(await stop(served), 0);
 });

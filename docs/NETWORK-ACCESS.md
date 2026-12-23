@@ -71,6 +71,7 @@ ksproxy expose --project staging --ssh dev --listen 192.0.2.20:7443
 | `--project staging --ssh dev` | these targets of one project |
 
 - **As for `start`:** `--ssh dev --all` is everything of the project. The flag of a kind goes with one project only.
+- **A project without a target,** such as one with only port forwards, is left out of several projects.
 - **No picker:** `--project` or `--all-projects` alone is not enough. Add `--all` or the flag of a kind.
 - **Not taken:** `--portforward`, `--extra-ca-file`, `-i`, `--view`, `-v` and `--log-format`.
 
