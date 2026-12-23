@@ -233,8 +233,8 @@ fn a_newer_line_is_counted_by_its_rule_at() {
         };
         lists.get(index as usize).map(|text| (*text).to_string())
     };
-    let ruled = |value: Value, other: bool| rule_of(&entry(value), Some(&rules), other, Some(version), &text_of);
-    let none = |value: Value| rule_of(&entry(value), None, false, Some(version), &text_of);
+    let ruled = |value: Value, other: bool| rule_of(&entry(value), Some(&rules), other, Some(version), text_of);
+    let none = |value: Value| rule_of(&entry(value), None, false, Some(version), text_of);
     let allowed = |at: &str, v: &str| json!({"decision": "allowed", "ruleAt": at, "rulesVersion": v});
     assert_eq!(ruled(allowed("allow[1]", version), false), "allow[1]");
     assert_eq!(ruled(allowed("allow[0]", older), false), "allow[1]");

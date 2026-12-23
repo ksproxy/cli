@@ -19,9 +19,11 @@ fn plain(value: &Value) -> Value {
     }
 }
 
+type Port = fn(&Value) -> Value;
+
 #[test]
 fn answers_as_node() {
-    let ports: [(&str, fn(&Value) -> Value); 12] = [
+    let ports: [(&str, Port); 12] = [
         ("countsLine", counts_line),
         ("forwardLine", forward_line),
         ("helloLine", hello_line),
