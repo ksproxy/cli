@@ -108,3 +108,9 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 - A proxy address that Node cannot read makes Node fail at its start; in Rust each request that would use it fails.
 - The proxy variables are read by Rust as Node 26 reads them when the first request is sent.
 
+## br and zstd replies (send)
+
+- Some damaged zstd replies are read in Rust where Node says `the reply was cut off`: the library checks the content size and the check sum, not all of what libzstd checks inside a block. 121 of 20,000 random bodies with a flipped bit or other damage, all of them of the flipped kind.
+- A reply that does not decode can show more or less of the text before the damage than Node shows.
+- A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
+

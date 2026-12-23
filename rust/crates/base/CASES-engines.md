@@ -207,4 +207,6 @@ Test: `http::send::tests`: the request on the wire (from test/http-transport.tes
 
 Proxies: `http::proxy::tests` (4,000 random cases from Node 26, tests/data/make-http-proxy-cases.mjs) and the bytes on the wire in `http::send::tests`, as recorded from Node 26. Not tried: a proxy that is asked over TLS.
 
-Open: br and zstd bodies, `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).
+br and zstd: `http::decode::tests`, with 28 bodies and what Node 26 gives for them (tests/data/make-http-decode-cases.mjs, which also makes random ones).
+
+Open: `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).
