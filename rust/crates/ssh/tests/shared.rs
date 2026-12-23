@@ -6,8 +6,11 @@ use ksp_base::command::Output;
 use ksp_base::password_login::{Found, NotFound};
 use ksp_base::rules_id::sha256;
 use ksp_base::session::{command_line, pid_alive, pid_gone, signal};
+use ksp_base::traits::OwnerTerminal;
 use ksp_base::traits::{AskLogin, Askpass, Boxed, PlaceFile, SecretFiles};
 use ksp_base::{Object, js, paths};
+use ksp_secrets::cleared::Cleared;
+use ksp_secrets::terminal::{Console, Keys, Terminal};
 use ksp_ssh::master::{Login, master_args};
 use ksp_ssh::shared::{
     Access, Again, Connector, MAX_JUMP_CONNECTIONS, MAX_TARGET_JUMP_CONNECTIONS, Opening, Passwords, RUN_FAILED,
@@ -16,7 +19,7 @@ use ksp_ssh::shared::{
 use ksp_ssh::stream::TunnelStream;
 use ksp_ssh::tunnel::{run_args, stream_args};
 use std::fs;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1591,4 +1594,94 @@ async fn a_panic_at_the_removal_of_a_key_leaves_no_connection_open() {
     faulty.store(true, Ordering::SeqCst);
     w.masters.close_all().soon().await;
     until("the end of both", || pids.iter().all(|pid| pid_gone(*pid))).await;
+}
+
+// The terminal of a process whose input holds one Ctrl-C, and the Ctrl-C that it passed on to the process.
+#[derive(Default)]
+struct Typed {
+    interrupts: AtomicUsize,
+}
+
+struct OneCtrlC(bool);
+
+impl Keys for OneCtrlC {
+    fn next(&mut self) -> Boxed<'_, std::io::Result<Cleared>> {
+        Box::pin(async move {
+            if std::mem::replace(&mut self.0, true) {
+                std::future::pending::<()>().await;
+            }
+            Ok(Cleared::from("\u{3}".to_owned()))
+        })
+    }
+    fn end(&mut self) -> Vec<Cleared> {
+        Vec::new()
+    }
+}
+
+impl Console for Typed {
+    fn is_terminal(&self) -> bool {
+        true
+    }
+    fn raw(&self) -> std::io::Result<Box<dyn std::any::Any + Send>> {
+        Ok(Box::new(()))
+    }
+    fn keys(&self) -> std::io::Result<Box<dyn Keys>> {
+        Ok(Box::new(OneCtrlC(false)))
+    }
+    fn write(&self, _: &str) {}
+    fn interrupt(&self) {
+        self.interrupts.fetch_add(1, Ordering::SeqCst);
+    }
+    fn hung_up(&self) -> Boxed<'_, ()> {
+        Box::pin(std::future::pending())
+    }
+}
+
+// The lookup asks a question, as that of a store that is locked does.
+struct Asks {
+    terminal: Arc<Terminal>,
+    answered: Mutex<Vec<String>>,
+}
+
+impl Access for Asks {
+    fn lookup<'a>(&'a self, _: &'a str, _: &'a str) -> Boxed<'a, Result<Found, NotFound>> {
+        Box::pin(async move {
+            let (_keep, stop) = watch::channel(false);
+            let answer = self.terminal.ask_alone("passphrase: ", stop).await;
+            let kind = match answer {
+                ksp_base::traits::Typed::Cancelled => "cancelled",
+                _ => "answered",
+            };
+            self.answered.lock().unwrap().push(kind.to_owned());
+            Err(NotFound {
+                error: "locked".into(),
+                unasked: true,
+            })
+        })
+    }
+    fn say(&self, _: &str, _: &str) {}
+}
+
+#[tokio::test]
+async fn a_password_that_a_reconnect_looks_up_is_asked_inside_the_scope_of_the_reconnect() {
+    let run = Run::new(Some(Arc::new(Remembers(None))), Ok((VALUE, "env")));
+    let w = World::with(streams(None, &[]), Some(run));
+    let console = Arc::new(Typed::default());
+    let asks = Arc::new(Asks {
+        terminal: Arc::new(Terminal::with(console.clone())),
+        answered: Mutex::default(),
+    });
+    let again = Again {
+        access: asks.clone(),
+        name: None,
+    };
+    let terminal = asks.terminal.clone();
+    let route = with_password();
+    let work = Box::pin(async {
+        w.masters.open_again(&route, None, Some(again)).soon().await;
+    });
+    terminal.ctrl_c_cancels(None, None, work).await;
+    assert_eq!(*asks.answered.lock().unwrap(), ["cancelled"]);
+    // The Ctrl-C cancelled the question and nothing else.
+    assert_eq!(console.interrupts.load(Ordering::SeqCst), 0);
 }
