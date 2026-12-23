@@ -291,7 +291,8 @@ async fn what_cancels_a_question_quietly() {
             }
             drop(turn);
             let mut ends = ["pause", "raw false", "new line"];
-            if hidden {
+            // `stop` ends the line itself, before the question has given raw mode back.
+            if hidden || how == "terminal" {
                 ends.rotate_right(1);
             }
             let events = fake.events();
@@ -1422,4 +1423,26 @@ async fn a_task_that_is_spawned_within_a_scope_counts_for_it_until_its_work_ends
     fake.put("v\r");
     let got = spawn_within(async move { ask(&terminal, None).await }).await.unwrap();
     assert_eq!(got, text("v"));
+}
+
+// What is said after `stop` comes on a line of its own, though the task of the question has not run yet: the line of an
+// open prompt ends inside `stop`, as in Node, where the question ends before anything else goes on.
+#[tokio::test]
+async fn stop_ends_the_line_of_an_open_question_itself() {
+    for hidden in [false, true] {
+        let fake = Fake::new();
+        let terminal = fake.terminal.clone();
+        let asked = tokio::spawn(async move {
+            let mut turn = terminal.exclusive(hidden).await;
+            turn.ask(PROMPT, None).await
+        });
+        fake.seen(&prompt(), 1).await;
+        assert_eq!(fake.count("new line"), 0);
+        fake.terminal.stop();
+        assert_eq!(fake.count("new line"), 1, "hidden {hidden}");
+        // And it is not ended a second time.
+        assert_eq!(asked.await.unwrap(), Typed::Cancelled);
+        fake.terminal.stop();
+        assert_eq!(fake.count("new line"), 1, "hidden {hidden}");
+    }
 }
