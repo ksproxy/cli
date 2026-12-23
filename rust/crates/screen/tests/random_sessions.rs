@@ -117,7 +117,7 @@ fn key(dice: &mut Dice, kind: Kind, searching: &mut bool) -> String {
         _ => (*dice.pick(&PLAIN)).to_owned(),
     };
     match chosen.as_str() {
-        "/" => *searching = true,
+        "/" | "g" => *searching = true,
         "\r" | "\x1b" => *searching = false,
         _ => {}
     }
@@ -141,9 +141,10 @@ fn steps(dice: &mut Dice, kind: Kind) -> (Vec<Step>, Ending) {
             3 => Step::Release,
             4 => {
                 let (columns, mut rows) = *dice.pick(&SIZES);
-                // A low window shows a part of the table, and with two projects which part differs from run to run.
+                // A low window shows a part of the table, and moves the cursor that is restored at the end onto a line of
+                // the start: with two projects both differ from run to run.
                 if kind == Kind::Projects {
-                    rows = rows.max(14);
+                    rows = rows.max(40);
                 }
                 Step::Resize(columns, rows)
             }
@@ -207,6 +208,8 @@ struct Agent {
     input: Option<ChildStdin>,
     answers: std::sync::mpsc::Receiver<String>,
     calls: u64,
+    // A call of this agent runs until the driver lets it go.
+    held: bool,
 }
 
 impl Agent {
@@ -238,6 +241,7 @@ impl Agent {
             input,
             answers,
             calls: 1,
+            held: false,
         };
         agent.send(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "a", "version": "1"}}}));
@@ -263,14 +267,22 @@ impl Agent {
         writeln!(input, "{}", js::stringify(message)).expect("a request");
     }
 
-    fn call(&mut self, server: &str, command: &str) {
+    // `let_go`: the driver has let the held calls go.
+    fn call(&mut self, server: &str, command: &str, let_go: bool) {
         self.calls += 1;
         let id = self.calls;
         self.send(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
             "params": {"name": "ssh_exec", "arguments": {"server": server, "command": command}}}));
-        // A held call answers once it is let go.
-        if !command.starts_with("hold") {
+        // A held call answers once it is let go, and the calls of its agent after it wait for it.
+        self.held |= command.starts_with("hold") && !let_go;
+        if !self.held {
             self.answered(id);
+        }
+    }
+
+    fn release(&mut self) {
+        if std::mem::take(&mut self.held) {
+            self.answered(self.calls);
         }
     }
 }
@@ -297,6 +309,14 @@ struct Side {
     world: World,
 }
 
+// Also of a session that is given up: a held call would run on for ever.
+impl Drop for Side {
+    fn drop(&mut self) {
+        fs::write(self.world.dir.join("bin/go"), "").ok();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 impl Side {
     fn open(version: Version, name: &str, kind: Kind) -> Side {
         let letter = if version == Version::Node { "n" } else { "r" };
@@ -318,9 +338,13 @@ impl Side {
     fn do_step(&mut self, step: &Step) {
         match step {
             Step::Keys(keys) => self.session.press(keys),
-            Step::Call(project, server, command) => self.agents[*project].call(server, command),
+            Step::Call(project, server, command) => {
+                let let_go = self.world.dir.join("bin/go").exists();
+                self.agents[*project].call(server, command, let_go);
+            }
             Step::Release => {
                 fs::write(self.world.dir.join("bin/go"), "").expect("let go");
+                self.agents.iter_mut().for_each(Agent::release);
             }
             Step::Reconnect(target) => {
                 let (program, mut args) = program_of(self.version);
