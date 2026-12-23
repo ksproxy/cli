@@ -488,3 +488,35 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | validate: one bash line for the user and the password is the FAIL of start | `one_bash_line_or_variable_for_user_and_password_is_the_fail_of_start` |
 | validate: a value that a kind refuses is named with its key | `a_value_that_a_kind_refuses_is_named_with_its_key` |
 | validate: an old field and credentials with one variable for user and password is the FAIL of start | `one_bash_line_or_variable_for_user_and_password_is_the_fail_of_start` |
+
+## test/expose-command.test.js
+
+`lines_of_expose_made_at_random_do_as_node` replays `tests/random/expose.jsonl.gz`: 3,000 lines on made-up folders with what Node 24 did (streams, code, changed files, and the answers of an expose that listens to a few messages); `tests/random/expose.mjs` makes them again.
+
+| Case | Covered by |
+| --- | --- |
+| expose: what it needs, and each word that cannot be read, before anything listens | what_it_needs_and_each_word_that_cannot_be_read |
+| expose: an inventory that does not load, no inventory at all, nothing to serve, an old project named default | an_inventory_that_does_not_load_none_at_all_nothing_to_serve_and_an_old_default |
+| a list: the lines of the preview, the counts, the log rows, calls through the running start, and Ctrl-C | a_list_the_lines_the_log_rows_the_calls_and_ctrl_c; the rows in the terminal of start are its log follow (part start) |
+| --all-projects --all: every project with a target ... | all_projects_all_serves_each_project_with_a_target_also_one_that_starts_later |
+| a token that is there: its dates and the addresses; --new-token and a typed new-token; without a terminal no token | a_token_that_is_there_a_typed_new_token_and_none_without_a_terminal |
+| a port that is taken, a second expose, and a log that cannot be written | a_port_that_is_taken_a_second_expose_and_a_log_that_cannot_be_written |
+| a closed output and a crash end it with 1, and the program of a call that runs does not stay | a_closed_output_ends_it_with_1, a_closed_standard_error_ends_it_with_1, a_pipe_that_is_closed_ends_it_with_1, each_signal_ends_it_with_0_and_nothing_stays; the crash: a_panic_that_nothing_catches_ends_it_with_1 (src/expose_cli.rs) |
+| TLS: https, and the key file of expose refused to every local target while it runs, a local agent too | tls_https_and_the_key_file_is_named_in_listen_json; the refusal is of part agent |
+| a brokered call inside start keeps the key file of a listener that runs, and no longer once it is gone | part agent |
+| --all-projects --all: tools/list is that of ksproxy mcp, whatever the inventory file says by now | all_projects_all_lists_the_tools_of_ksproxy_mcp_whatever_the_file_says_by_now |
+| each check before it listens: the first failure is printed, exit 1, and the running token stays as it is | each_check_before_it_listens_and_the_token_stays_as_it_is |
+| a token that cannot be made once it listens: the listener is closed again, exit 1 | a_token_that_cannot_be_made_once_it_listens_closes_the_listener |
+| the expiry warning: at the start and on each tick of host.limits.warnMs | the_expiry_warning_at_the_start_and_on_each_tick |
+| expose: the flags of start that are not enough, or that do not go together | the_flags_of_start_that_are_not_enough_or_that_do_not_go_together |
+| expose: a target or a project that does not exist is said as start says it | a_target_or_a_project_that_does_not_exist_is_said_as_start_says_it |
+| expose with the flags of start: what each line serves, and nothing of the rest | the_flags_of_start_each_line_serves_and_nothing_of_the_rest |
+| expose --all and a kind flag without --project serve inventory.json beside an old project named default | all_and_a_kind_flag_without_project_serve_the_default_beside_an_old_project_of_that_name |
+| expose --project a,b --all leaves out the projects without a target, and says so only when none is left | a_list_of_projects_leaves_out_those_without_a_target_and_says_so_when_none_is_left |
+
+## test/expose-run.test.js
+
+| Case | Covered by |
+| --- | --- |
+| one target of a project exposed: the network sees and calls it alone, a local agent all of them | the_flags_of_start_each_line_serves_and_nothing_of_the_rest; the local agent is part agent |
+| two of three targets: start ends and begins again while expose stays, a running call ends with its session | all_projects_all_serves_each_project_with_a_target_also_one_that_starts_later; no credential reaches a call: no_project_is_served_with_a_credential_variable_of_any_inventory (src/expose_cli.rs). The end of a running call with its session waits for `start` |

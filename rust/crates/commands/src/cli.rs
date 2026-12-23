@@ -362,16 +362,7 @@ pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String>
         }
         "token" => return files::token(host, words, &root()),
         "expose" => {
-            let take = Take {
-                list: true,
-                env: Some(&env),
-                all_projects: true,
-                ..Take::default()
-            };
-            return match take_project(words, take) {
-                Err(message) => Ok(host.usage_error(&message)),
-                Ok(_) => todo!("expose"),
-            };
+            return crate::expose_cli::expose(host, words, &root(), crate::expose_cli::Around::own()).await;
         }
         "secrets" => return secrets(host, words, &root()).await,
         _ => {}

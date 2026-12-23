@@ -321,7 +321,7 @@ A server of the older era answers `initialize` with status 200 and its headers, 
 
 ## A fault of the program itself
 
-Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value.
+Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value. `ksproxy expose` then says `[listen] error: internal error` and ends with 1, for a panic while it answers a message; a panic of the listener itself only cuts that connection, and expose goes on.
 
 ## A resize, with standard output and standard error on two terminals
 

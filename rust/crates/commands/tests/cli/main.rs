@@ -2,6 +2,9 @@
 
 mod check;
 mod common;
+mod expose;
+mod expose_process;
+mod expose_random;
 mod golden;
 mod list;
 mod other;

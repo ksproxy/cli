@@ -1,0 +1,167 @@
+//! `ksproxy expose` as a process of its own: the real signals, a closed output, and that nothing stays behind. The
+//! process is this test program again, which runs the command line in `the_process`.
+
+use std::io::{BufRead, BufReader};
+use std::process::{Child, ChildStdout, Stdio};
+use std::time::Duration;
+
+use ksp_base::{Env, exec, js, started};
+use serde_json::json;
+
+use crate::common::{World, kinds};
+use crate::expose::{free_port, post, session, world};
+
+// The words of the command line, one a line, when this process is the one that runs them.
+const WORDS: &str = "KSPROXY_TEST_EXPOSE_WORDS";
+
+#[test]
+fn the_process() {
+    let Ok(words) = std::env::var(WORDS) else {
+        return;
+    };
+    let words: Vec<String> = words.split('\n').map(str::to_owned).collect();
+    let mut env = Env::from_process();
+    env.remove(WORDS);
+    let code = {
+        let _list = started::open_list(&env).unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let code = runtime.block_on(ksp_commands::run(words, env, kinds()));
+        runtime.shutdown_timeout(Duration::from_millis(100));
+        code
+    };
+    started::exit(code);
+}
+
+// An expose that listens, and what it says on standard output until the lines of its token are there.
+struct Running {
+    child: Child,
+    // None once nobody reads it.
+    out: Option<BufReader<ChildStdout>>,
+    port: u16,
+    token: String,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.child.kill().ok();
+        self.child.wait().ok();
+    }
+}
+
+// `expose LIST` on a free port, with a token that is there before: a pipe is shown no new one.
+fn run(world: &World, list: &str) -> Running {
+    let token = ksp_wire::token::new_token(&world.env, ksp_base::time::now_ms()).unwrap();
+    let port = free_port();
+    let words = ["expose", list, "--listen", &format!("127.0.0.1:{port}")].join("\n");
+    let mut env = world.env.clone();
+    env.insert("KSPROXY_EXPOSE_PID_FILE".into(), world.at("slow.pid"));
+    env.insert(WORDS.into(), words);
+    let program = std::env::current_exe().unwrap();
+    let mut command = exec::command(program.to_str().unwrap(), &env);
+    command
+        .args(["--exact", "expose_process::the_process", "--nocapture", "--quiet"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = started::spawn_alone(|| command.spawn()).unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut said = String::new();
+    while !said.ends_with("/mcp\n") {
+        assert_ne!(out.read_line(&mut said).unwrap(), 0, "it ended: {said}");
+    }
+    Running {
+        child,
+        out: Some(out),
+        port,
+        token: token.as_str().to_owned(),
+    }
+}
+
+impl Running {
+    fn signal(&self, signal: libc::c_int) {
+        let pid = libc::pid_t::try_from(self.child.id()).unwrap();
+        // SAFETY: the signal goes to the child of this test, which has not been waited for.
+        #[allow(unsafe_code)]
+        let sent = unsafe { libc::kill(pid, signal) };
+        assert_eq!(sent, 0);
+    }
+
+    async fn code(&mut self) -> Option<i32> {
+        for _ in 0..2000 {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return status.code();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("it does not end");
+    }
+}
+
+fn gone(pid: i32) -> bool {
+    // SAFETY: signal 0 sends nothing and only asks whether the process is there.
+    #[allow(unsafe_code)]
+    let there = unsafe { libc::kill(pid, 0) } == 0;
+    // One that has ended and was not waited for is over too.
+    !there
+        || std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|stat| stat.rsplit_once(") ").is_some_and(|(_, rest)| rest.starts_with('Z')))
+}
+
+fn unexposed_rows(world: &World) -> usize {
+    let text = world.read("st/logs/audit.log");
+    let entries = text.lines().map(|line| js::parse(line).unwrap());
+    entries.filter(|entry| entry["event"] == "session_unexposed").count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_signal_ends_it_with_0_and_nothing_stays() {
+    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        let world = world();
+        session(&world);
+        let mut running = run(&world, "default/ssh");
+        let port = running.port;
+        let slow = json!({"name": "ssh_exec", "arguments": {"server": "web1", "command": "slow"}});
+        let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": slow});
+        let token = running.token.clone();
+        let call = tokio::spawn(async move { post(port, "/mcp", &token, &message).await });
+        let mut pid = 0;
+        for _ in 0..2000 {
+            let written = std::fs::read_to_string(world.at("slow.pid")).unwrap_or_default();
+            if let Ok(found) = js::trim(&written).parse() {
+                pid = found;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(pid > 0, "the program of the call");
+        running.signal(signal);
+        assert_eq!(running.code().await, Some(0), "signal {signal}");
+        for _ in 0..500 {
+            if gone(pid) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(gone(pid), "the program of the call stays");
+        assert!(!world.exists("st/listen/listen.json"));
+        assert_eq!(unexposed_rows(&world), 1);
+        assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+        call.await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pipe_that_is_closed_ends_it_with_1() {
+    let world = world();
+    let mut running = run(&world, "default/ssh");
+    // The reader goes: the next line, that of the first message of an address, cannot be written.
+    running.out = None;
+    let message = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
+    post(running.port, "/mcp", &running.token, &message).await;
+    assert_eq!(running.code().await, Some(1));
+    assert!(!world.exists("st/listen/listen.json"));
+    assert_eq!(unexposed_rows(&world), 1);
+}

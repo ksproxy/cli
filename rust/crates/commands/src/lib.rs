@@ -11,6 +11,7 @@ use ksp_base::traits::Kinds;
 use ksp_start::io::Io;
 
 pub mod cli;
+pub mod expose_cli;
 pub mod secrets_cli;
 mod validate;
 mod visible;
