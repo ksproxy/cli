@@ -225,7 +225,15 @@ where
     let start = format!("REFUSED ({word} {}): ", clip(name, 64));
     match route {
         Some(ReviewRoute::Argv(argv)) => {
-            match ask(json!({"kind": kind.names().key, "name": name, "argv": argv})).await {
+            let subject = json!({"kind": kind.names().key, "name": name, "argv": argv});
+            // A reviewer that fails is one that is not available, and the refusal is logged.
+            let failed = || Reviewed::Not {
+                short: "review not available".to_owned(),
+            };
+            match contain_future(async { ask(subject).await })
+                .await
+                .unwrap_or_else(failed)
+            {
                 Reviewed::Approved { certainty, reason } => Ok((first.reviewed(), Some((certainty, reason)))),
                 Reviewed::Not { short } => Err(Refusal {
                     text: format!("{start}{reason}. The reviewer did not approve it."),

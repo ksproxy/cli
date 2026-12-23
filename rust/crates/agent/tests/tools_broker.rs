@@ -36,6 +36,8 @@ struct Call {
     running: Running,
     tunnel: Option<Arc<dyn Tunnel>>,
     before_review: Option<fn(&watch::Sender<bool>)>,
+    /// The reviewer panics while its answer is waited for.
+    review_panics: bool,
 }
 
 impl Call {
@@ -53,6 +55,7 @@ impl Call {
             running: Running::default(),
             tunnel: None,
             before_review: None,
+            review_panics: false,
         }
     }
 
@@ -81,12 +84,16 @@ impl Call {
         let reply = self.review.clone();
         let hook = self.before_review;
         let stop = self.stop.clone();
+        let panics = self.review_panics;
         let review: Box<Review> = Box::new(move |_| -> Boxed<'static, Reviewed> {
             if let Some(hook) = hook {
                 hook(&stop);
             }
             let reply = reply.clone();
-            Box::pin(async move { reply })
+            Box::pin(async move {
+                assert!(!panics, "made up: the reviewer fails");
+                reply
+            })
         });
         let session = World::session_value(json!([self.target]));
         let say = |line: &str| self.world.say(line);
@@ -239,6 +246,23 @@ async fn a_call_that_was_approved_after_the_stop_or_the_cut_never_runs() {
         "REFUSED (fakeb db1): this target is being connected again by the owner; try again in a moment"
     );
     assert_eq!(call.last()["short"], "target reconnecting");
+}
+
+// src/tools.js, reviewStep: a reviewer that throws is one that is not available, and the refusal is logged.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reviewer_that_panics_is_not_available_and_the_call_is_logged() {
+    for later in [false, true] {
+        let mut call = Call::new(if later { "review-panics-later" } else { "review-panics" });
+        call.target["allow"] = json!([]);
+        call.target["review"] = true.into();
+        call.review_panics = later;
+        if !later {
+            call.before_review = Some(|_| panic!("made up: the reviewer fails"));
+        }
+        let got = call.run(60).await;
+        assert!(got.text.ends_with(". The reviewer did not approve it."), "{}", got.text);
+        assert_eq!(call.logged(), ["call refused review not available"]);
+    }
 }
 
 struct Down(AtomicBool);
