@@ -15,6 +15,30 @@ fn recorded() -> Value {
     js::parse(include_str!("../../../tests/data/tls-cases.json")).unwrap()
 }
 
+/// Random chains and CA lists (`KSP_TLS_CASES` names them, see the generator): Rust takes none that Node refuses.
+#[tokio::test]
+async fn no_random_chain_is_taken_that_node_refuses() {
+    let Ok(file) = std::env::var("KSP_TLS_CASES") else {
+        return;
+    };
+    let all = js::parse(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let (mut wider, mut both, mut narrower) = (Vec::new(), 0, 0);
+    for case in all["cases"].as_array().unwrap() {
+        let (node, got) = (case["node"].as_str().unwrap(), verdict(&all, case).await);
+        match (got == "ok", node == "ok") {
+            (true, false) => wider.push(format!("{case}: Rust takes it")),
+            (true, true) => both += 1,
+            (false, true) => narrower += 1,
+            (false, false) => {}
+        }
+    }
+    eprintln!(
+        "taken by both: {both}, by Node alone: {narrower}, by Rust alone: {}",
+        wider.len()
+    );
+    assert!(wider.is_empty(), "{:#?}", &wider[..wider.len().min(10)]);
+}
+
 fn certificate(all: &Value, name: &str) -> CertificateDer<'static> {
     let pem = all["certificates"][name]["pem"].as_str().unwrap();
     CertificateDer::from_pem_slice(pem.as_bytes()).unwrap()
@@ -76,7 +100,10 @@ async fn verdict(all: &Value, case: &Value) -> String {
 }
 
 /// The cases in which Rust refuses what Node takes, or gives another code: each is in DIFFERENCES.md.
-const STRICTER: [(&str, &str); 4] = [
+const STRICTER: [(&str, &str); 7] = [
+    ("two CAs of one name, a leaf under the good one", "INVALID_PURPOSE"),
+    ("two CAs of one name, the good one second", "INVALID_PURPOSE"),
+    ("two middles of one name, the good one first", "UNSPECIFIED"),
     ("only a common name", "ERR_TLS_CERT_ALTNAME_INVALID"),
     ("a part of a label as star", "ERR_TLS_CERT_ALTNAME_INVALID"),
     ("an RSA key of 1024 bits", "no server"),

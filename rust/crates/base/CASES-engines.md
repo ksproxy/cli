@@ -197,7 +197,7 @@ The cases through the redis and SQL kinds belong to those parts. `withTarget`: `
 
 ## http::tls
 
-Tests: `http::tls::tests`: 46 certificate cases, each with what Node says to it (tests/data/make-tls-cases.mjs), the refusals before and during a handshake, the drop of a stream. `tls::name` is the check of the server's name that Node makes; `http::tls::name::tests`, with 4,000 random cases from Node (tests/data/make-tls-name-cases.mjs).
+Tests: `http::tls::tests`: the certificate cases of tests/data/make-tls-cases.mjs, each with what Node 22 says to it, random mixes of them (KSP_TLS_CASES), the refusals before and during a handshake, the drop of a stream. `tls::name` is the check of the server's name that Node makes; `http::tls::name::tests`, with 4,000 random cases from Node (tests/data/make-tls-name-cases.mjs).
 
 Open: the CAs of `extraCaFiles` reach the connection through `add_extra_cas`, which `trust` has to call; the reading of `NODE_EXTRA_CA_CERTS` and of the system's CAs has no test with a real handshake; nothing was run against the servers of e2e/.
 

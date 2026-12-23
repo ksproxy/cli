@@ -105,6 +105,11 @@ The TLS library is rustls, with checks beside it for what Node asks and it does 
 
 A server that offers only old ciphers gives a handshake failure with no code, where Node connects.
 
+- Two CAs of one name, given or sent: Rust asks each what it may do and refuses at the first that may not sign, also when the chain goes through the other one.
+- A name written in another type of string than in the CA (PrintableString, UTF8String) is found for a CA of `extraCaFiles` or the system, not for a middle certificate or a built-in root.
+- A certificate with a critical `policyConstraints`, `inhibitAnyPolicy`, `nsCertType` or `ipAddrBlocks`: Node knows these, Rust refuses it.
+- Node takes these and Rust refuses them: an authority key id that names another key; two CAs of one name with the wrong one first; a given middle certificate whose own issuer only the server sends; a given root whose subject is its issuer but that another key signed.
+
 ## The head of a reply, and proxies (send)
 
 - A server that sends more than 100 early replies (1xx) before its reply, or more than 64 KiB of them, gets `the service could not be reached`; Node waits until the time is over.
