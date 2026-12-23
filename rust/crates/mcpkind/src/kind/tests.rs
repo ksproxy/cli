@@ -89,10 +89,7 @@ fn a_401_refuses_a_target_with_a_token_or_basic_login_only_and_the_core_is_told_
 fn the_reasons_of_a_refused_target_are_a_closed_list() {
     assert_eq!(
         REFUSED_REASONS,
-        [
-            "the server refused the token",
-            "the login ended: log in again"
-        ]
+        ["the server refused the token", "the login ended: log in again"]
     );
 }
 
