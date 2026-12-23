@@ -7,6 +7,7 @@ pub mod discover;
 pub mod export;
 pub mod fetch;
 pub mod index;
+pub mod kind;
 pub mod oauth_http;
 mod params;
 pub mod pin;

@@ -1,6 +1,9 @@
 //! The HTTP mode of test/fixtures/mcp-server.js, behind the loopback server: path /mcp, one message in each POST,
 //! answered by a JSON body or, with `sse`, a stream. The options are those of the JavaScript file.
 
+// Each test program uses its own part of it.
+#![allow(dead_code)]
+
 use super::http::{Got, Server, Step, head, reply};
 use ksp_base::js;
 use serde_json::{Value, json};
@@ -485,7 +488,7 @@ fn handle(state: &mut State, tokens: &Tokens, request: &Got, steps: &UnboundedSe
     if oauth_answer(state, tokens, request, steps) {
         return;
     }
-    if request.path != "/mcp" {
+    if request.path.split('?').next() != Some("/mcp") {
         return plain(steps, delay, 404, &[], ERROR_BODY);
     }
     if listed(&state.options, "hang", what) {

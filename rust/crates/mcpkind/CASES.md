@@ -28,9 +28,9 @@
 | only narrower (b): with block, a call is refused with the block text or decided as without it | `a_block_list_only_narrows_what_is_allowed` |
 | mcpBlockWarnings: the slow values of block rules, then the allow rules a block rule makes dead, only when sure | answers: `the_texts_of_rules_answer_as_node` |
 | a dead-rule warning is never given for an allow rule that a call can pass | `a_dead_rule_warning_is_only_given_for_a_rule_that_no_call_passes` |
-| blocksTool, exportTools and the kind: a tool that a bare rule blocks is not exported, and the agent is told | answers: `the_matching_of_rules_answers_as_node`; the export and the kind follow |
+| blocksTool, exportTools and the kind: a tool that a bare rule blocks is not exported, and the agent is told | answers: `the_matching_of_rules_answers_as_node`; the kind: `a_blocked_tool_is_not_exported_and_the_record_holds_a_block_list_that_is_not_empty` |
 | forms a block rule does not see | `forms_a_block_rule_does_not_see` |
-| list_targets gives block for an mcp target only when its list is not empty | waits for the kind (`record`); `list_targets` is of the part agent |
+| list_targets gives block for an mcp target only when its list is not empty | the record: `a_blocked_tool_is_not_exported_and_the_record_holds_a_block_list_that_is_not_empty`; `list_targets` is of the part agent |
 
 ## test/mcp-rules.test.js (pin, answer, export)
 
@@ -51,7 +51,7 @@
 
 ## test/mcp-kind.test.js
 
-The cases of `open`, `perform`, `probe`, `close` and `sessionFiles` follow with the client engine.
+Pure parts: the recorded answers. `open`, `perform`, `probe`, `close` and `sessionFiles`: `tests/kind.rs`, with the real client against the stand-ins where the JavaScript used a client of the test.
 
 | Case | Covered by |
 | --- | --- |
@@ -60,10 +60,52 @@ The cases of `open`, `perform`, `probe`, `close` and `sessionFiles` follow with 
 | the names, the secrets, their hidden forms, the warnings and the agent notes of a target | answers: `what_a_local_target_needs_and_says_answers_as_node`, `the_notes_of_a_target_answer_as_node`, `the_lines_of_a_target_answer_as_node` |
 | checkInput, auditedDetail and detailText: the call of ksproxy check, and what the audit keeps | answers: `the_notes_of_a_target_answer_as_node` |
 | ruleWarnings: a url query name or a command word that seems to hold a secret, named by field and index, never the value | answers: `the_lines_of_a_target_answer_as_node`; `a_query_name_that_looks_like_a_secret_is_named_by_its_place` |
-| a url with a secret in its path or its query: warnings by place, the record and the opening line without it, answers hide it | answers: `the_lines_of_a_target_answer_as_node`; that the answers hide it follows with `open` |
+| a url with a secret in its path or its query: warnings by place, the record and the opening line without it, answers hide it | answers: `the_lines_of_a_target_answer_as_node`; `a_url_with_a_secret_in_its_path_or_query_is_connected_to_as_written_and_shown_without_it` |
 | a plain env value of a local server that looks like a secret gets a warning by its name, never the value | answers: `the_lines_of_a_target_answer_as_node` |
 | a local server hides the percent and form forms of a secret, and the token after a scheme word | answers: `what_a_local_target_needs_and_says_answers_as_node` |
 | tailLines: secrets hidden again and each line clipped; the engine already dropped a cut secret from the whole text | answers: `the_notes_of_a_target_answer_as_node` |
+| the kind meets the contract: no flag, the word mcp, and a tool that is never listed but answers | `the_kind_meets_the_contract_no_flag_the_word_mcp_and_a_tool_that_is_never_listed`; that `mcp_call` answers is of the part agent |
+| open: the exact environment and the empty private folder of a local server; close removes the folder | `open_the_exact_environment_and_the_empty_private_folder_of_a_local_server` |
+| open: a program that cannot be found or a private folder that cannot be made skips the target | `open_a_program_not_found_or_a_folder_not_made_skips_the_target`; an open that throws: the types leave none |
+| open: a server that fails says why and its last stderr lines, every secret hidden | `open_a_server_that_fails_says_why_and_its_last_stderr_lines_hidden`; `what_a_failed_start_says_hides_every_secret_also_where_the_engine_did_not` |
+| open: the limit covers the start and tools/list, and a stop ends the wait without saying more | `open_the_limit_covers_the_start_and_the_list_and_a_stop_says_no_more` |
+| open: the notes name a rule the server does not match, and more than MAX_TOOLS tools | `open_the_notes_name_a_rule_the_server_does_not_match_and_too_many_tools` |
+| perform: pinned arguments the tool declares are added, an undeclared argument is refused, then the call | `perform_pinned_arguments_are_added_an_undeclared_one_is_refused_then_the_call` |
+| perform: the block list is checked again on the arguments that are really sent | `perform_the_block_list_is_checked_again_on_the_arguments_that_are_sent` |
+| perform: a call is sent only when a rule allows the arguments that are sent | `perform_a_call_is_sent_only_when_a_rule_allows_the_arguments_that_are_sent` |
+| open: a server whose pages of tools/list pass maxListBytes in all is skipped, over stdio and HTTP | `open_a_server_whose_pages_pass_the_limit_of_a_list_is_skipped_over_both` |
+| the sample of ksproxy init names a reserved host, never a site that may be real | `the_kind_meets_the_contract_no_flag_the_word_mcp_and_a_tool_that_is_never_listed` |
+| onEnd: a server that stops makes the target down and says its last lines, hidden; probe and downMessage follow | `a_server_that_stops_makes_the_target_down_and_says_its_last_lines` |
+| sessionFiles: none without an open target; the budget of a session shortens the exported list and says so | `session_files_none_without_a_target_and_the_budget_of_a_session` |
+| url targets: the connect gets the URL, the token header and the limits; calls, HTTP errors, pings and close | `url_targets_the_token_header_calls_pings_and_close`, `url_targets_basic_and_none_and_secret_headers`; the outcomes of a transport: `answer_of_answers_as_node` |
+| url targets: the ping waits probeMs, or the pingTimeoutSeconds of the target, and the record shows only a set value | `url_targets_the_ping_waits_the_time_of_the_target_and_the_record_shows_only_a_set_value` |
+| url targets: a secret that cannot go in a header, a failed connect and a failed list skip the target, hidden | `url_targets_a_secret_no_header_can_carry_or_a_failed_connect_skip_the_target`, `url_targets_a_list_that_fails_skips_the_target_and_ends_the_session` |
+| the limits of a browser login and the fetch of the kind | waits for `login.rs`; the fetch is given to `McpKind::new` |
+| answerOf: a 403 for a missing scope names the scopes the server asks for, else more scopes | answers: `answer_of_answers_as_node` |
+| a 403 for a missing scope names the scopes only for an oauth login | a token login: `after_the_open_500_429_403_and_no_answer_keep_their_answers_and_nothing_is_refused`; a browser login waits for `login.rs` |
+| a refused target: probe says down without a ping, downMessage gives the reason, a call is not sent | `the_call_that_meets_the_refusal_gets_the_fixed_text_and_later_calls_send_nothing`, `a_refused_target_says_down_sends_nothing_and_tells_the_core_once` |
+| a 401 whose renewal gave true but whose resend could not make its header: the call was sent and refused | the engine: `a_401_whose_resend_cannot_make_its_header_keeps_the_first_401`; the kind waits for `login.rs`, which alone renews |
+| a call while another call refuses the target: only a 401 or a header never made gives the fixed text | `only_a_401_or_a_header_never_made_gives_the_fixed_text_once_another_call_refused` |
+
+Also: `what_is_dropped_ends_the_server_and_removes_its_folder`, `with_v_each_request_is_a_line_and_without_it_none` and `a_ping_refuses_a_target_with_a_token_on_401_and_one_with_secret_headers_on_403` have no case in the JavaScript.
+
+## test/mcp-refused.test.js
+
+`tests/kind.rs`; `src/kind/tests.rs`.
+
+| Case | Covered by |
+| --- | --- |
+| the closed list of reasons, the text for the agent, and refusedReason in the kind contract | `the_reasons_of_a_refused_target_are_a_closed_list` |
+| the call that meets the refusal gets the fixed text: a token login | `the_call_that_meets_the_refusal_gets_the_fixed_text_and_later_calls_send_nothing` |
+| the call that meets the refusal gets the fixed text: a basic login | `a_401_refuses_a_target_with_a_token_or_basic_login_only_and_the_core_is_told_once` |
+| only a 401 after the open is a refusal: a 401 at the open is skipped | `a_401_at_the_open_is_skipped_and_nothing_is_told` |
+| only a 401 after the open is a refusal: 500, 429, 403 and no answer keep their answers | `after_the_open_500_429_403_and_no_answer_keep_their_answers_and_nothing_is_refused` |
+| a target without a login is never refused | `a_target_without_a_login_is_never_refused_its_ping_is_down` |
+| the ping: a 401 refuses the target and gives down; then no request is sent | `after_a_ping_refused_the_target_no_request_is_sent_by_probe_perform_or_close` |
+| close of a target that is not refused still ends its session with a DELETE | `url_targets_the_token_header_calls_pings_and_close` |
+| a request on its way when another call meets the refusal is not sent again after it | `a_request_on_its_way_is_not_sent_again_after_a_refusal_and_keeps_its_answer` |
+| an onRefused that throws does not change the answer | a Rust `Hook` returns nothing and cannot throw |
+| an open without onRefused, as doctor gives it, keeps the refusal all the same | `a_401_refuses_a_target_with_a_token_or_basic_login_only_and_the_core_is_told_once`: the refusal is kept without the hook |
 
 ## test/mcp-client.test.js
 

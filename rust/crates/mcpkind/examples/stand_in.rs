@@ -402,6 +402,11 @@ impl Server {
 
 fn main() {
     let argument = std::env::args().nth(1).unwrap_or_else(|| "{}".to_owned());
+    // `@FILE`: the options are in that file, where they are too long for a word of a command.
+    let argument = match argument.strip_prefix('@') {
+        Some(file) => std::fs::read_to_string(file).expect("the options file"),
+        None => argument,
+    };
     let mut given = js::parse(&argument).expect("options");
     // Every @SECRET@ is the value of a variable, so that a test makes it print a secret that is in no argument.
     let secret = given["secretVar"].as_str().map(|name| {
