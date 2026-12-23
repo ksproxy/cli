@@ -15,7 +15,8 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | Command | What it does |
 |---|---|
 | `ksproxy init` | Write a sample inventory. |
-| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)), `-v` (more on each line: [what it shows](#the-log)), `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`, `-i` or `--interactive` (a [full screen](START-INTERACTIVE.md), not with `--log-format`). |
+| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)), `-v` (more on each line: [what it shows](#the-log)), `--log-format`, `--project`, `--all-projects`, `--extra-ca-file`, `-i` or `--interactive` (a [full screen](START-INTERACTIVE.md), not with `--log-format`). |
+| `ksproxy expose (--all \| ENTRY[,ENTRY...]) --listen HOST:PORT` | Serve named targets of the running `start` to other machines, over HTTP on your local network: `--new-token`, `--tls-cert`, `--tls-key` ([NETWORK-ACCESS.md](NETWORK-ACCESS.md)). It opens no target. |
 | `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format` or `--portforward`), without opening a session. |
 | `ksproxy validate [--project NAME \| --all-projects]` | Check that the inventory is well formed and every `secret` and `env` value is provided, without contacting a target ([ksproxy validate](#ksproxy-validate)). |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
@@ -31,7 +32,7 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | `ksproxy mcp-template claude`, `ksproxy mcp-template json` | Print the line that adds ksproxy to Claude Code, or the `mcpServers` JSON for another agent. `--project NAME` or `--all-projects`. |
 
 > [!NOTE]
-> Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor`, `validate`, `portforward`, `mcp` and `mcp-template` also take `--all-projects`, in place of `--project`.
+> Every command but `expose`, `token` and `secrets` takes `--project NAME`. `start`, `doctor`, `validate`, `portforward`, `mcp` and `mcp-template` also take `--all-projects`, in place of `--project`.
 
 > [!WARNING]
 > `ksproxy secrets set NAME VALUE` puts the value in your shell history. Leave VALUE out to type it hidden.

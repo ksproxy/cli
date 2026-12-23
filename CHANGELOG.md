@@ -9,10 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`start --interactive`: the key `c` shows how to connect.** It opens a page of plain text to copy from: the address of the web page of `--view`, the command for an agent on this machine, and with `--listen` the whole `claude mcp add` line for another machine. `n` on that page makes a new token, after a question. The token shows only in the start that made it; no file keeps its text.
+- **`start --interactive`: the key `c` shows how to connect.** It opens a page of plain text to copy from: the address of the web page of `--view`, the command for an agent on this machine, and the `ksproxy expose` command that serves another machine. The page shows no token.
 
 ### Changed
 
+- **Breaking: `start --listen` is now `ksproxy expose`.** `start` has no `--listen`, `--new-token`, `--tls-cert` or `--tls-key` any more, and `doctor` checks no listener. Run `ksproxy start` as before, and in a second terminal `ksproxy expose --all --listen HOST:PORT`, with `--new-token`, `--tls-cert FILE --tls-key FILE` as you gave them to `start`. Name targets in place of `--all` to serve fewer. The token you have stays valid, and the URLs are the same.
 - **`start --interactive`:** in a narrow window the keys bar uses fewer words, so that every key still shows at 80 columns.
 
 ### Fixed
