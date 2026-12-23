@@ -662,6 +662,8 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     // it its project, and the tests of the rule test that it asks go to the tester of their project.
     let stopping = Arc::new(AtomicBool::new(false));
     let (mut page, mut web) = (None, None);
+    // When the page was told that start stops.
+    let told_stop: Arc<std::sync::OnceLock<std::time::Instant>> = Arc::default();
     if options.web {
         let shown: Arc<OnceLock<Weak<dyn PageSend>>> = Arc::default();
         let to_page = shown.clone();
@@ -693,10 +695,10 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
             let _ = shown.set(Arc::downgrade(page));
         }
         // Each session says that it stops; the page is told once.
-        let (to_page, told) = (shown, AtomicBool::new(false));
+        let (to_page, told) = (shown, told_stop.clone());
         let send = Arc::new(move |line: Value| {
             let stop = line.get("stopping") == Some(&Value::Bool(true));
-            if stop && told.swap(true, Ordering::SeqCst) {
+            if stop && told.set(std::time::Instant::now()).is_err() {
                 return;
             }
             if let Some(page) = to_page.get().and_then(Weak::upgrade) {
@@ -936,8 +938,8 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     }
     let failed = lock(&run.progress).failed;
     // The page passes the word of the stop on before it goes.
-    if page.is_some() && run.stopping() {
-        tokio::time::sleep(crate::start::LAST_WORD).await;
+    if let Some(told) = told_stop.get().copied().filter(|_| page.is_some()) {
+        tokio::time::sleep(crate::start::left_of(told, std::time::Instant::now())).await;
     }
     Ok(i32::from(failed || !all_well))
 }
