@@ -1681,3 +1681,85 @@ async fn doctor_ends_only_once_the_connection_of_a_first_server_is_closed() {
     std::fs::remove_file(&wait).unwrap();
     until("the run to end", || run.done.is_finished()).await;
 }
+
+// The names of the variables that the programs of a run got: none of them is one of an inventory file.
+fn assert_no_credential(names: &str, what: &str) {
+    assert!(names.lines().any(|line| line == "PATH"), "{what} did not run: {names}");
+    for credential in [VAULT_VAR, "OTHER_PASSWORD"] {
+        assert!(!names.lines().any(|line| line == credential), "{what} got {credential}");
+    }
+}
+
+// A world with keychain stubs, a value in the store, a `secrets` command that notes the names it got, and a variable
+// that only the file of another project names.
+async fn with_programs() -> Bench {
+    let mut w = Bench::with(&[]);
+    let kc = crate::secrets::world();
+    for name in ["KSPROXY_SECURITY", "KSPROXY_SECRET_TOOL"] {
+        w.world.env.insert(name.into(), kc.env[name].clone());
+    }
+    w.dir("kc");
+    let folder = w.at("kc");
+    w.world.env.insert("FAKE_KEYCHAIN".into(), folder);
+    w.world
+        .env
+        .insert("DBUS_SESSION_BUS_ADDRESS".into(), "unix:path=/nowhere/bus".into());
+    w.world.env.insert("OTHER_PASSWORD".into(), "Qother-S3CR3T".into());
+    let stored = crate::secrets::cli(
+        &["set", "STORED_KEY", "Qstored-S3CR3T-value"],
+        &w.env,
+        crate::secrets::With {
+            terminal: Some(crate::secrets::terminal(&[])),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(stored.code, 0, "{}", stored.err);
+    std::fs::remove_file(w.at("kc/env")).ok();
+    w.project(
+        "ops",
+        json!({"ssh": [{"name": "web1", "host": "web1.ops.example", "allow": ["uptime"], "passwordEnv": "OTHER_PASSWORD"}]}),
+    );
+    let command = format!(
+        "env | sed 's/=.*//' >> {}; printf Qfound-by-a-command",
+        w.at("command-env")
+    );
+    let target = |name: &str, variable: &str| json!({"name": name, "tokenEnv": variable, "allow": ["read *"]});
+    w.project(
+        "shop",
+        json!({
+            "secrets": {"FROM_CMD": {"command": ["/bin/sh", "-c", command]}},
+            "targets": {"vault": [
+                target("v1", VAULT_VAR),
+                target("cmd", "FROM_CMD"),
+                target("parrot", VAULT_VAR),
+                target("placer", "STORED_KEY"),
+            ]},
+        }),
+    );
+    w
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_command_and_the_store_get_no_credential_variable_and_what_they_give_is_hidden() {
+    let w = with_programs().await;
+    let out = Arc::new(Closing::default());
+    let mut made = doctor_host(&w.drill, out.clone(), Arc::default());
+    made.read_store = None;
+    made.terminal = Some(Arc::new(StandInTerminal::default()));
+    let words = ["doctor", "--project", "shop"].map(str::to_owned).to_vec();
+    let code = run_with(words, w.env.clone(), made).await;
+    let said = lock(&out.text).clone();
+    assert_eq!(code, 0, "{said}");
+    assert_no_credential(&w.read("command-env"), "the command");
+    assert_no_credential(&w.read("kc/env"), "the keychain program");
+    // A value that the command gave is hidden in the lines of the targets after it.
+    assert!(said.contains("the value of the command is [hidden]\n"), "{said}");
+    // The path of a private file is not shown.
+    assert!(
+        said.contains("vlt   placer      OK                the key is at [secret STORED_KEY]"),
+        "{said}"
+    );
+    let placed = lock(&w.drill.placed).clone();
+    assert!(!placed.is_empty() && !said.contains(&placed), "{said}");
+}

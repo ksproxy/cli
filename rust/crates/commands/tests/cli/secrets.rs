@@ -40,7 +40,7 @@ fn prompt(name: &str) -> String {
     format!("{name} (hidden, Enter to skip): ")
 }
 
-fn world() -> World {
+pub(crate) fn world() -> World {
     let mut world = World::new();
     world.dir("kc");
     let script = |name: &str| format!("{}/tests/cli/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -62,7 +62,7 @@ fn settings() -> Settings {
     }
 }
 
-fn terminal(answers: &[&str]) -> Arc<StandInTerminal> {
+pub(crate) fn terminal(answers: &[&str]) -> Arc<StandInTerminal> {
     Arc::new(StandInTerminal::new(
         answers.iter().map(|answer| Typed::Text((*answer).to_owned())),
     ))
@@ -132,15 +132,15 @@ impl SecretStore for Fake {
 }
 
 #[derive(Default)]
-struct With {
-    terminal: Option<Arc<dyn OwnerTerminal>>,
-    vault: Option<Arc<dyn SecretStore>>,
-    fetch: Option<Arc<dyn Fetch>>,
-    pipe: bool,
-    lock_wait: Option<Duration>,
+pub(crate) struct With {
+    pub(crate) terminal: Option<Arc<dyn OwnerTerminal>>,
+    pub(crate) vault: Option<Arc<dyn SecretStore>>,
+    pub(crate) fetch: Option<Arc<dyn Fetch>>,
+    pub(crate) pipe: bool,
+    pub(crate) lock_wait: Option<Duration>,
 }
 
-fn with(terminal: Arc<dyn OwnerTerminal>, vault: Arc<dyn SecretStore>) -> With {
+pub(crate) fn with(terminal: Arc<dyn OwnerTerminal>, vault: Arc<dyn SecretStore>) -> With {
     With {
         terminal: Some(terminal),
         vault: Some(vault),
@@ -148,14 +148,14 @@ fn with(terminal: Arc<dyn OwnerTerminal>, vault: Arc<dyn SecretStore>) -> With {
     }
 }
 
-fn only(vault: Arc<dyn SecretStore>) -> With {
+pub(crate) fn only(vault: Arc<dyn SecretStore>) -> With {
     With {
         vault: Some(vault),
         ..With::default()
     }
 }
 
-async fn cli(args: &[&str], env: &Env, with: With) -> Ran {
+pub(crate) async fn cli(args: &[&str], env: &Env, with: With) -> Ran {
     let out = Arc::new(Keep {
         tty: !with.pipe,
         ..Keep::default()
@@ -674,7 +674,7 @@ async fn set_opens_an_existing_store_before_it_asks_for_the_value() {
 }
 
 // The names of the environment of each call of the keychain program.
-fn keychain_names(world: &World) -> Vec<Vec<String>> {
+pub(crate) fn keychain_names(world: &World) -> Vec<Vec<String>> {
     let text = std::fs::read_to_string(world.at("kc/env")).unwrap_or_default();
     let calls = text.split("--\n").skip(1);
     calls.map(|call| call.lines().map(str::to_owned).collect()).collect()

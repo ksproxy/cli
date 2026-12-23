@@ -704,3 +704,39 @@ async fn portforward_ends_only_once_each_shared_connection_is_closed() {
     std::fs::remove_file(&wait).unwrap();
     assert_eq!(run.end().await.0, 0);
 }
+
+// Every program of a run, the clean-up of what a killed run left too, gets no credential variable of any file.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_programs_and_the_clean_up_get_no_credential_variable() {
+    let mut w = Bench::new();
+    let names = w.at("names");
+    w.world.env.insert("KSPROXY_FAKE_NAMES".into(), names);
+    w.world.env.insert("CACHE_PASSWORD".into(), "Qcache-S3CR3T".into());
+    w.world.env.insert("OTHER_PASSWORD".into(), "Qother-S3CR3T".into());
+    let mut inventory = w.forwards();
+    inventory["targets"]["redis"] =
+        json!([{"name": "cache", "host": "192.0.2.31", "passwordEnv": "CACHE_PASSWORD", "allow": ["PING"]}]);
+    w.inventory(inventory);
+    w.project("ops", json!({"ssh": [{"name": "web9", "host": "web9.example.com", "allow": ["uptime"], "passwordEnv": "OTHER_PASSWORD"}]}));
+    w.put(
+        "st/f-gone01/owner.json",
+        "{\"pid\": 1073741824, \"processStartedAt\": null}",
+    );
+    w.put("st/f-gone01/s/ssh-web1", "");
+    let run = w.start(&["orders"]);
+    run.opened().await;
+    assert_eq!(run.stop(Signal::Interrupt).await.0, 0);
+    let given = w.read("names");
+    assert!(
+        given
+            .lines()
+            .any(|line| line.starts_with("-- ") && line.contains("f-gone01")),
+        "the clean-up ran no ssh: {given}"
+    );
+    for credential in ["CACHE_PASSWORD", "OTHER_PASSWORD"] {
+        assert!(
+            !given.lines().any(|line| line == credential),
+            "a program got {credential}: {given}"
+        );
+    }
+}
