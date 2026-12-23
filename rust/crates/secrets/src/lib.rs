@@ -5,6 +5,7 @@ pub mod cleared;
 #[cfg(test)]
 mod fakes;
 pub mod keychain;
+pub mod secret_command;
 #[cfg(test)]
 mod temp;
 pub mod vault;

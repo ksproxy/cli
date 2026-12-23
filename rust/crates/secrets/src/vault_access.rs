@@ -236,7 +236,8 @@ impl Default for Settings {
 
 type Key = Result<Arc<Cleared>, &'static str>;
 
-/// The store of a run. A future of it that is dropped makes and keeps nothing: the next call begins anew.
+/// The store of a run. A future of it that is dropped, at a question or at a keychain
+/// program, gives the terminal back and keeps nothing: the next call begins anew.
 pub struct VaultAccess {
     env: Env,
     terminal: Arc<dyn OwnerTerminal>,

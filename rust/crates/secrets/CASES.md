@@ -119,3 +119,34 @@ The recorded answers of src/vault.js: `vault::the_recorded_answers`.
 | namesIfOpen: a locked store, one not opened yet and a key that failed give null, and ask nothing | `vault_access::unlocking_takes_three_tries`, `vault_access::the_functions_on_a_store` |
 | namesIfOpen: once the key is held, only the secrets, as name and written, sorted, with no value or other type | `vault_access::the_functions_on_a_store` |
 | namesIfOpen: an unreadable folder gives null | `vault_access::an_error_of_the_file_system_is_a_fixed_text` |
+
+## test/secret-command.test.js
+
+The recorded answers and random bytes of `valueOf` (`tests/cases/value_of.mjs`): `secret_command::the_value_in_the_bytes_of_a_source`. Each case below runs with the terminal and without it, where both exist.
+
+| Case | Covered by |
+| --- | --- |
+| the limits are 120 seconds and 64 KiB | `secret_command::the_value_is_the_output_without_one_line_end` |
+| one line end is taken off the output and the rest is kept | `secret_command::the_value_is_the_output_without_one_line_end`, `secret_command::the_value_in_the_bytes_of_a_source` |
+| an output that is empty or only a line end is printed nothing | `secret_command::the_value_is_the_output_without_one_line_end` |
+| a command that fails gives its exit code | `secret_command::a_command_that_fails` |
+| a command that runs past its time limit took too long | `secret_command::a_command_that_fails` |
+| a program that is not there could not start | `secret_command::a_command_that_fails` |
+| a command killed from outside names the signal | `secret_command::a_command_that_fails` |
+| a command that is stopped ends with the programs that it started | `secret_command::a_command_that_is_stopped_ends_with_its_programs`, also for a call that is dropped |
+| an abort of the signal stops the command | `secret_command::a_command_that_is_stopped_ends_with_its_programs` |
+| 64 KiB is a value, more than 64 KiB, a NUL character or bytes that are not UTF-8 are refused | `secret_command::an_output_that_cannot_be_used` |
+| the output of a failed command is never in the result | the whole text is compared in every test |
+| the command gets no other credential | `secret_command::what_the_command_gets` |
+| the command runs with the terminal, the limits and the program as given, with no shell | `secret_command::what_the_command_gets`, `secret_command::an_output_that_cannot_be_used` |
+| an output that did not end, as a child of the command still held it, is not taken as the secret | `secret_command::an_output_that_did_not_end_is_not_taken` |
+| a call without env is the caller's mistake: it throws and runs nothing | `SecretRun::new` needs it |
+| the terminal is the default: terminal true gives the runner the options of before | `secret_command::what_the_command_gets`; `exec` of ksp-base: `with_terminal_the_program_shares_the_group_and_the_streams` |
+| without the terminal the runner gets terminal false and keepStdout, with the same limits | `secret_command::what_the_command_gets`, `secret_command::an_output_that_cannot_be_used` |
+| without the terminal the input of the command is /dev/null; with it, the input of this process | `secret_command::what_the_command_gets`; `exec` of ksp-base |
+| without the terminal the value is read again at each run | `secret_command::each_run_reads_the_value` |
+| without the terminal the texts are those of the terminal | each test runs both ways |
+| without the terminal a command killed from outside, or by the signal, names the signal | `secret_command::a_command_that_fails`, `secret_command::a_command_that_is_stopped_ends_with_its_programs` |
+| without the terminal an output that did not end is not taken, and the child left behind is ended | `secret_command::an_output_that_did_not_end_is_not_taken` |
+| without the terminal the stderr of the command is in no output and no result; with it, it reaches the terminal | `secret_command::what_the_command_gets`; `exec` of ksp-base |
+| without the terminal a standard error past the limit stops the command as a standard output would | `secret_command::an_output_that_cannot_be_used` |

@@ -21,6 +21,11 @@ impl Cleared {
         }
     }
 
+    /// The bytes themselves, for one who keeps them.
+    pub fn into_bytes(mut self) -> Vec<u8> {
+        std::mem::take(&mut self.0)
+    }
+
     /// The bytes as text, what is not UTF-8 replaced.
     pub fn text(&self) -> std::borrow::Cow<'_, str> {
         String::from_utf8_lossy(&self.0)
@@ -70,6 +75,7 @@ mod tests {
         assert_eq!(format!("{secret:?}"), "Cleared(14 bytes)");
         secret.drop_line_end();
         assert_eq!(secret.text(), "s3cret-value-1");
+        assert_eq!(secret.into_bytes(), b"s3cret-value-1");
         let mut bytes = *b"s3cret";
         clear(&mut bytes);
         assert_eq!(bytes, [0; 6]);
