@@ -58,6 +58,8 @@ const NOT_NAMED = 'no rule of this target names it';
 const COMMAND_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const RESERVED_NAMES = ['constructor', 'prototype'];
 const COLLECTION = /^[^\s\p{Cc}]{1,255}$/u;
+// The keys of a number in Extended JSON: getMore takes the id of a cursor as { $numberLong }.
+const NUMBER_KEYS = ['$numberLong', '$numberInt', '$numberDouble', '$numberDecimal'];
 const SCHEME = /^[^/]+:\/\//;
 const HOST_END = /[?#]/;
 const PASSWORD_OPTION = /[?&]([^=&#]*password)=([^&#]*)/gi;
@@ -100,9 +102,17 @@ function commandName(document) {
   return name;
 }
 
-// The words of one command: its name, and the collection when the name's value is a string.
+// A key that makes an object a value of its own type: one of Extended JSON other than those of a number, or _bsontype,
+// by which older drivers know such a value.
+const isTypeKey = (key) => key === '_bsontype' || (key.startsWith('$') && !NUMBER_KEYS.includes(key));
+
+// The words of one command: its name, and the collection when the name's value is a string. A value in Extended JSON
+// other than a number is refused.
 function wordsOf(document, name) {
   const value = document[name];
+  if (isPlainObject(value) && Object.keys(value).some(isTypeKey)) {
+    throw new AllowError(`the value of ${name} must be the name of the collection as a text, or a number`, 'bad collection name');
+  }
   if (typeof value !== 'string') return [name];
   if (!COLLECTION.test(value)) {
     throw new AllowError('the collection name must be 1 to 255 characters without spaces or control characters', 'bad collection name');

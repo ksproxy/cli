@@ -1,6 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { askCall } from '../src/broker.js';
 import { main } from '../src/cli.js';
@@ -68,6 +69,28 @@ test('env of a command target takes env, file and bash sources; they are hidden,
   const shown = `${run.proc.stdout.text}${run.proc.stderr.text}${fs.readFileSync(w.auditLog, 'utf8')}`;
   for (const value of [FROM_ENV, FROM_FILE, FROM_BASH]) assert.ok(!shown.includes(value), value);
   assert.doesNotMatch(shown, /is old/);
+});
+
+test('each target logs in with the plain user name of its own credentials', async () => {
+  const server = http.createServer((req, res) => res.end(
+    `user ${Buffer.from(req.headers.authorization.slice('Basic '.length), 'base64').toString().split(':')[0]}`,
+  ));
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  after(() => server.close());
+  const target = (name, user) => ({
+    name,
+    baseUrl: `http://127.0.0.1:${server.address().port}/`,
+    allow: ['GET /...'],
+    credentials: { user, password: { from: 'env', key: 'WEB_PASSWORD' } },
+  });
+  const w = await world({ http: [target('web-a', 'viewer'), target('web-b', 'root')] }, {}, { WEB_PASSWORD: FROM_ENV });
+  const run = launch(w, { all: true });
+  await ready(run);
+  const answers = [];
+  for (const name of ['web-a', 'web-b']) answers.push((await call(w, 'http', name, { method: 'GET', path: '/who' })).text);
+  assert.equal(await stopWith(run), 0);
+  assert.match(answers[0], /user viewer$/);
+  assert.match(answers[1], /user root$/);
 });
 
 test('a source without a value skips the target with the key of credentials and the source', async () => {

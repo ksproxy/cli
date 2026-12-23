@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { AllowError } from '../src/allowlist.js';
 import {
   LITERAL_STAR, MAX_STATEMENT_BYTES, MYSQL_CLIENT_WORDS, MODULE_HOLE_WARNING, NAME_HOLE_WARNING, REST, SQLITE_NAME_TEXT, SQLITE_RULE_NAME_WARNING, STAR_WARNING, WIDE_WARNING,
-  calledFunction, pairsAt,
+  calledFunction, calledFunctions, pairsAt,
   headWords, judgeFindings, moduleHole, namedStatementWords, nameHole, plainName, readStatement, splitRule, sqlRuleWarnings, starWarning,
 } from '../src/kinds/engines/sql.js';
 import mysql, { mysqlFindings } from '../src/kinds/mysql/index.js';
@@ -145,7 +145,7 @@ test('the words of the mysql client at the start of a statement are left to the 
   const words = [
     'system', 'source', 'delimiter', 'tee', 'notee', 'pager', 'nopager', 'edit', 'use', 'connect', 'charset', 'warnings',
     'nowarning', 'prompt', 'rehash', 'status', 'help', 'quit', 'exit', 'go', 'ego', 'print', 'resetconnection',
-    'query_attributes', 'ssl_session_data_print', 'clear',
+    'query_attributes', 'ssl_session_data_print', 'clear', 'costs', 'sandbox',
   ];
   const client = (text) => mysqlRefusal(my(text));
   for (const word of words) {
@@ -155,14 +155,39 @@ test('the words of the mysql client at the start of a statement are left to the 
     // A statement that starts with a client word is one line: with a line break the reader refuses it, for every rule.
     refused(my, `\n  ${word};`, 'client command line', `a statement that starts with a word of the mysql client ("${word}") is one line: write it without a line break`);
     refused(my, `${word.toUpperCase()} x\r`, 'client command line');
-    // On a later line of another statement it is a word of that statement, as before.
-    assert.deepEqual(my(`select 1\n${word} x`).slice(0, 2), ['select', '1']);
+    // On a later line of another statement it is a word of that statement, as before. Only delimiter needs a space before
+    // it there: see the next test.
+    assert.deepEqual(my(`select 1\n${word === 'delimiter' ? ' ' : ''}${word} x`).slice(0, 2), ['select', '1']);
   }
   assert.deepEqual(MYSQL_CLIENT_WORDS, [...words, '?']);
   assert.equal(client('? contents').short, 'client command');
   assert.equal(client('select system from t'), null);
   assert.deepEqual(my('select system from t'), ['select', 'system', 'from', 't']);
   assert.deepEqual(pg('status'), ['status'], 'postgres has no such client words');
+});
+
+test('a line of a mysql statement may not start with delimiter, which the mysql client reads in its own way', () => {
+  const reason = 'a line of a mysql statement may not start with "delimiter": the mysql client reads such a line in its own way; write a space before it';
+  const lines = [
+    'select 1\ndelimiter , 2', 'select 1\nDeLiMiTeR , 2\n, 3', 'select 1\r\ndelimiter , 2\r\n, 3', 'select 1\n\n\ndelimiter',
+    'select 1\ndelimiter_1 , 2', 'select 1\ndelimiters', "select 'a\ndelimiter' , 2\n, 3", 'select "a\nDELIMITER" , 2', 'select `a\ndelimiter` , 2',
+    'explain select a\ndelimiter from t',
+    // The first line too, when another one follows it; there a blank before the word changes nothing.
+    'delimiters\nx', ' delimiter_a : select 1\nas b', '\n\t DELIMITERS\r\nx',
+  ];
+  for (const text of lines) refused(my, text, 'client command line', reason);
+  const at = (text) => {
+    try {
+      return my(text);
+    } catch (err) {
+      return err.at;
+    }
+  };
+  assert.deepEqual(['select 1\ndelimiter , 2', 'delimiters\nx', ' \n delimiters\nx'].map(at), [9, 0, 3]);
+  for (const text of ['select 1\n delimiter , 2', 'select 1\n\tdelimiter , 2', 'select 1 , delimiter\n, 2', 'select 1\n`delimiter` , 2', 'select 1\rdelimiter , 2', 'select 1\n, delimiter', "select 'a\n delimiter'", 'select 1\ndelimite , 2', 'delimiters', 'delimiters x\r']) {
+    assert.doesNotThrow(() => my(text), text);
+  }
+  for (const reader of [pg, (text) => readStatement(text, 'sqlite')]) assert.deepEqual(reader('select a\ndelimiter , 2'), ['select', 'a', 'delimiter', ',', '2']);
 });
 
 test('the reader never throws anything but AllowError, and gives words that are non-empty strings', () => {
@@ -384,6 +409,14 @@ test('the helpers of the fixed refusals: plainName, calledFunction, headWords an
   assert.equal(calledFunction(words, ['nothing'], ['dblink']), 'dblink_exec');
   assert.equal(calledFunction(words, ['nothing'], ['zz']), undefined);
   assert.equal(calledFunction(pg('select pg_read_file from t'), ['pg_read_file'], []), undefined, 'a column of that name is no call');
+  // With the names of columns given, a listed name after a dot is a call too, unless it is one of them.
+  const dotted = (text, columns) => calledFunctions(pg(text), ['pg_read_file', 'schedule'], ['cron.', 'lo_'], columns);
+  assert.deepEqual(dotted('select (a).pg_read_file, a."LO_import" . b, a.schedule, cron.job', ['schedule']), [
+    { name: 'pg_read_file', at: [5] }, { name: 'lo_import', at: [9] },
+  ]);
+  assert.deepEqual(dotted('select a.pg_read_file', undefined), [], 'without columns only a bracket makes a call');
+  assert.deepEqual(dotted('select pg_read_file, pg_read_file.a from pg_read_file', []), []);
+  assert.deepEqual(dotted('select a.schedule(1), b.pg_read_file(1)', ['schedule']), [{ name: 'a.schedule', at: [3] }, { name: 'b.pg_read_file', at: [10] }], 'with brackets it is a call as before');
   assert.deepEqual(headWords(pg('create table t (a int)')), ['create', 'table', 't']);
   assert.deepEqual(headWords(pg('create view v as select user')), ['create', 'view', 'v']);
   assert.deepEqual(headWords(pg('drop role x')), ['drop', 'role', 'x']);
