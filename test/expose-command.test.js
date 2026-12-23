@@ -12,6 +12,7 @@ import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { PROJECT_KEY } from '../src/paths.js';
 import { revokeToken, tokenState } from '../src/token.js';
 import { KINDS } from '../src/kinds/index.js';
+import { handleMessage } from '../src/mcp.js';
 import { answerCall, callTool } from '../src/tools.js';
 import { listenerLine } from '../src/web/lines.js';
 import { selfSigned } from './fixtures/self-signed.js';
@@ -419,4 +420,25 @@ test('a brokered call inside start keeps the key file of a listener that runs, a
   } finally {
     KINDS.pop();
   }
+});
+
+test('--all: tools/list is that of ksproxy mcp, whatever the inventory file says by now', async () => {
+  const w = await world();
+  const session = await startOf(w);
+  const served = await exposeOf(w, ['--all']);
+  const tools = async () => JSON.parse((await rpc(w.port, served.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).body)
+    .result.tools.map((tool) => tool.name);
+  const all = await tools();
+  assert.ok(all.includes('ssh_exec') && all.includes('local_exec'));
+  const file = path.join(w.env[CONFIG_KEY], 'inventory.json');
+  // The session still has its ssh targets when they are taken out of the file.
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ssh: [] }));
+  assert.deepEqual(await tools(), all);
+  // A file that cannot be read: every tool is listed, as for a local agent.
+  fs.writeFileSync(file, 'no json');
+  const unreadable = await tools();
+  const local = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, w.env);
+  assert.deepEqual(unreadable, local.result.tools.map((tool) => tool.name));
+  assert.equal(await stop(served), 0);
+  assert.equal(await stop(session), 0);
 });

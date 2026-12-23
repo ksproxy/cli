@@ -139,6 +139,9 @@ export async function exposeCommand(entries, plan, env, host) {
   const counted = projects.map(({ project, inventory, only }) => ({
     project, inventory, targets: countText(only, inventory),
   }));
+  // With --all the listener gets no only at all: its list of tools is then that of ksproxy mcp, whatever the inventory
+  // file says by now, and a call reaches whatever the session holds.
+  const filterOf = (only) => (entries === null ? undefined : only);
 
   const { promise: over, resolve: end } = Promise.withResolvers();
   // An event or a warning that cannot be written ends expose, as a closed output does.
@@ -184,7 +187,7 @@ export async function exposeCommand(entries, plan, env, host) {
       listener = await startListener({
         addresses: listening.addresses,
         tls: listening.tls,
-        projects: new Map(projects.map(({ project, only }) => [project, { env: served.get(project), only }])),
+        projects: new Map(projects.map(({ project, only }) => [project, { env: served.get(project), only: filterOf(only) }])),
         counts: counted.map(({ project, targets }) => ({ project: project ?? PROJECT_DEFAULT, targets })),
         keyFile,
         env,
