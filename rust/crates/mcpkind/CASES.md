@@ -316,6 +316,75 @@ The requests and discovery: `tests/discover.rs`, against the stand-ins of `tests
 
 Also: `a_login_that_is_dropped_frees_its_port_and_its_turn` has no case in the JavaScript.
 
+## test/mcp-login.test.js
+
+`tests/login.rs`, with a stand-in of the store in memory.
+
+| Case | Covered by |
+| --- | --- |
+| the fixed texts, the limits and the name of a login | `the_fixed_texts_the_limits_and_the_name_of_a_login`; answers: `the_name_and_the_plain_warning_answer_as_node` |
+| first start: the browser login runs, and nothing is written until remember | `first_start_the_browser_login_runs_and_nothing_is_written_until_remember` |
+| plain http is said once, naming each address of the login that has it, and never its host | `plain_http_is_said_once_before_any_other_line_and_never_its_host` |
+| plainLoginWarning: one line naming the plain http addresses | answers: `the_name_and_the_plain_warning_answer_as_node` |
+| no remembered login and no browser, or a terminal that cannot ask: not logged in | `no_remembered_login_and_no_browser_or_no_terminal_is_not_logged_in` |
+| a reconnect gives showAddress | `a_reconnect_gives_show_address_and_the_login_runs_without_a_terminal_that_can_ask` |
+| later start: a login that ends in 10 minutes is used; one that ends in 30 seconds is renewed first | `a_login_that_ends_later_is_used_and_one_that_ends_soon_is_renewed_first` |
+| a login is never sent to another server | `a_login_is_never_sent_to_another_server` |
+| the scopes of a remembered login | `the_scopes_of_a_remembered_login_hold_every_name_of_the_target` |
+| a remembered value that is not a login of this shape is not used | `a_remembered_value_that_is_no_login_of_this_shape_is_not_used` |
+| the new long token is written before the new short one is used | `the_new_long_token_is_written_before_the_new_short_one_is_given`, `the_new_short_token_is_given_only_after_its_write` |
+| renewals never overlap, also between two processes | `renewals_never_overlap_also_between_two_processes` |
+| a lock of a pid that is gone, or older than lockStaleMs, is taken over | `a_lock_of_a_gone_pid_or_an_old_one_is_taken_over_and_one_held_too_long_keeps_the_login` |
+| withLoginLock: the lock file, its release, a stop, and a lock that cannot be made | `the_lock_file_its_release_a_stop_and_a_lock_that_cannot_be_made`; work that throws: `work_under_a_lock_that_is_dropped_releases_it` |
+| renew of a header that is no longer the current one | `a_header_that_is_no_longer_the_current_one_sends_nothing_and_gives_true` |
+| a refused renewal ends the login | `a_refused_renewal_ends_the_login_once_and_nothing_more_is_sent`; a Rust `Hook` cannot throw |
+| each refusal of the token address ends the login | `each_refusal_of_the_token_address_ends_the_login_and_any_other_failure_keeps_it` |
+| at open, a refused renewal of a remembered login is a login that is not there | `at_open_a_refused_renewal_of_a_remembered_login_is_a_login_that_is_not_there` |
+| a damaged item is a login that is not there; an error of the store skips the target | `a_damaged_item_is_no_login_and_an_error_of_the_store_skips_the_target` |
+| the writes of a renewal | `the_writes_of_a_renewal_none_before_remember_and_a_failed_one_is_said` |
+| a renewal whose store fails gives false and keeps the login | `a_renewal_whose_store_fails_gives_false_and_keeps_the_login` |
+| under the lock, a damaged item or one of a wrong shape is renewed and replaced | `under_the_lock_a_damaged_or_wrong_item_is_renewed_with_the_own_token_and_replaced` |
+| under the lock, an item that is gone or is another login is not written over | `under_the_lock_an_item_gone_or_of_another_login_is_not_written_over` |
+| after a failed write the login keeps its own long token | `after_a_failed_write_the_login_keeps_its_own_long_token` |
+| remember waits for a renewal under way | `remember_waits_for_a_renewal_under_way_and_a_renewal_waits_for_remember`, `a_renewal_asked_during_a_slow_remember_waits_for_it` |
+| the new short token is used only after its write | `the_new_short_token_is_given_only_after_its_write` |
+| a remembered login about to end without a refresh token | `a_remembered_login_about_to_end_without_a_long_token_is_no_login` |
+| a short-lived token is renewed at half of its lifetime | `a_short_lived_token_is_renewed_at_half_of_its_lifetime_and_a_long_one_near_its_end` |
+| a stale lock that changes between its two reads is not removed | `a_stale_lock_that_changed_since_it_was_seen_is_not_removed` (src/login/lock.rs) |
+| a lock that is gone by the time it is read is waited for | a lock that cannot be read is waited for: the folder and the link in `the_lock_file_its_release_a_stop_and_a_lock_that_cannot_be_made`; no hook puts a removal between the make and the read |
+| withLoginLock gives fn held | `the_lock_file_its_release_a_stop_and_a_lock_that_cannot_be_made` |
+| a renewal whose lock is replaced before the token request sends nothing | `held_is_asked_before_the_long_token_is_sent` |
+| a named pipe at the place of the lock is waited for | `a_named_pipe_at_the_place_of_the_lock_is_waited_for_and_does_not_hang` |
+| a read error at the release gives the result of fn back | a lock that cannot be read at the release stays (`Guard`); a test cannot make a regular file fail to read |
+| held is asked before the long token of an item of another process is sent | `held_is_asked_before_the_long_token_is_sent` |
+| held is asked before the renewal that replaces a damaged or wrong-shaped item | `held_is_asked_before_the_long_token_is_sent` |
+| held is asked before the renewal of a login whose item is gone or is another login | `held_is_asked_before_the_long_token_is_sent` |
+| storedAccess follows a good write of a renewal, remember and a take | `after_a_failed_write_the_login_keeps_its_own_long_token`, `a_good_write_then_a_failed_one_never_sends_the_login_back` |
+| the early renewal of a token got by this login is at most renewBeforeMs before its end | `a_short_lived_token_is_renewed_at_half_of_its_lifetime_and_a_long_one_near_its_end` |
+| a remembered client id must follow the rule of a client id | `a_remembered_value_that_is_no_login_of_this_shape_is_not_used` |
+| the item read again under the lock | `the_item_read_again_under_the_lock_is_taken_when_newer_and_good` |
+| a token answer without a refresh token keeps the old one | `a_token_answer_without_a_long_token_keeps_the_old_one` |
+| hidden holds every token the login held | `hidden_holds_every_token_the_login_held_as_it_is_and_in_its_json_forms` |
+| no renewal after a stop | `no_renewal_after_a_stop_or_once_the_entry_is_closed` |
+| no renewal once the entry of the login is closed | `no_renewal_after_a_stop_or_once_the_entry_is_closed` |
+| the reasons of a failed login are wrapped | `the_reasons_of_a_failed_login_are_wrapped_and_the_stopped_text_passes_through` |
+| the limits of the kind are the default | `the_fixed_texts_the_limits_and_the_name_of_a_login` |
+| with vaultAccess: no file of the store holds a token, and a damaged login is said | of the part secrets (the store); here the stand-in store |
+| a lock that cannot be opened for its read is waited for | `the_lock_file_its_release_a_stop_and_a_lock_that_cannot_be_made` (a link to itself) |
+| renewalError: null until a renewal fails | `renewal_error_is_the_reason_of_the_last_failure_and_none_after_one_that_works` |
+| renewalError after the lock was not free, was replaced, the store failed, or a throw | `a_lock_of_a_gone_pid_or_an_old_one_is_taken_over_and_one_held_too_long_keeps_the_login`, `held_is_asked_before_the_long_token_is_sent`, `a_renewal_whose_store_fails_gives_false_and_keeps_the_login` |
+| renewalError is left as it was by a refusal | `a_refusal_leaves_the_renewal_error_as_it_was` |
+| withLoginLock tells a lock whose folder is gone from one that cannot be made | `the_lock_file_its_release_a_stop_and_a_lock_that_cannot_be_made` |
+| the folder of the store removed while the login is open | `the_folder_of_the_store_gone_the_login_is_renewed_in_memory_with_its_own_token` |
+| a closed renewal whose item still holds the long token it sent writes the renewed tokens | `a_closed_renewal_writes_the_new_tokens_over_the_long_token_it_sent_and_takes_none` |
+| a closed renewal writes nothing when the item holds other tokens, is gone, is damaged, cannot be read | `a_closed_renewal_writes_nothing_over_other_tokens_or_without_new_ones` |
+| a closed renewal writes nothing when the answer gives no new tokens | `a_closed_renewal_writes_nothing_over_other_tokens_or_without_new_ones` |
+| a closed renewal of a login that is not remembered reads and writes nothing | `a_closed_renewal_of_a_login_that_is_not_remembered_reads_and_writes_nothing` |
+| a closed renewal whose answer gives no new long token | `a_closed_renewal_writes_the_new_tokens_over_the_long_token_it_sent_and_takes_none` |
+| a closed renewal compares the long token | the same two tests |
+
+Also: `a_renewal_that_its_caller_gives_up_still_ends_and_writes` has no case in the JavaScript.
+
 ## Recorded calls where Node's 100 ms ran out
 
 `the_matching_of_rules_answers_as_node` (function `as_node_gives_up`). Node gives up on the slow pattern and counts it as matching, so the call is blocked. The engine of Rust finishes within its 400 ms and finds that the pattern does not match, so `blocked_call` gives no refusal: the allow list then decides (rust/DIFFERENCES.md, `regex(...)` rules). On a machine too slow for that, Rust answers as Node, with "400 ms" in the text. S is `.*.*.*.*.*.*.*.*.*.*.*.*`, `a*N` is N letters `a`.

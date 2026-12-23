@@ -161,3 +161,8 @@ Rust follows `fetch` of Node 22 (undici 6), and its reading of NO_PROXY as kspro
 - A piece of a compressed body that unpacks to more than 128 MB is a failure.
 
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
+
+## The end of a remembered browser login written by hand
+
+`expiresAt` of a remembered login is read in the ISO 8601 form, as ksproxy writes it. Node uses `Date.parse`, which reads more. A login with another form counts as none, and the next start logs in in the browser again. Example: `December 5 2026 10:00`.
+

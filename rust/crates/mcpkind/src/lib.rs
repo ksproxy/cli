@@ -8,6 +8,7 @@ pub mod discover;
 pub mod export;
 pub mod index;
 pub mod kind;
+pub mod login;
 pub mod oauth_client;
 pub mod oauth_http;
 mod params;
