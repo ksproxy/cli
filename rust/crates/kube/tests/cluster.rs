@@ -1,12 +1,15 @@
 //! A cluster that is open: its tunnel, its proxy, the checks through it and what is left behind. The kubectl is a
 //! stand-in (common/fake-kubectl.sh), the ssh connections too.
 
+#[path = "common/ports.rs"]
+mod ports;
+
 use ksp_base::stand_ins::{StandInFiles, StandInSsh};
 use ksp_base::traits::{
     AskLogin, Askpass, Boxed, CheckCtx, Kind, Master, MasterOpen, OpenCtx, OpenFailed, Opened, SecretFiles,
     SshConnections,
 };
-use ksp_base::{Env, Object, js, session};
+use ksp_base::{Env, Object, js, session, started};
 use ksp_kube::KubeKind;
 use ksp_kube::cluster::{self, ClusterHandle, OpenCluster, Opening};
 use serde_json::{Value, json};
@@ -215,17 +218,10 @@ fn object(value: Value) -> Object {
     value.as_object().cloned().expect("an object")
 }
 
-/// A port that nothing listens on, given to one test of this program once. It is found by a connect: a listener made
-/// to look would be held for a moment by a program that another test starts, and the port would seem taken.
+/// A port that nothing listens on, given to one test once. It is found by a connect: a listener made to look would be
+/// held for a moment by a program that another test starts, and the port would seem taken.
 fn free_port() -> u16 {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let base = 21_000 + std::process::id() as usize % 9_000;
-    loop {
-        let port = u16::try_from(base + NEXT.fetch_add(1, Ordering::SeqCst)).expect("a port");
-        if TcpStream::connect(("127.0.0.1", port)).is_err() {
-            return port;
-        }
-    }
+    ports::free_port(21_000)
 }
 
 async fn until(check: impl Fn() -> bool) {
@@ -236,21 +232,33 @@ async fn until(check: impl Fn() -> bool) {
     }
 }
 
+// A program that is started while a test has a listener of a look at a port, such as that of `port_held`, holds it
+// until its exec, and the port seems taken. So each start of a program of these tests holds `started::starting()`.
+fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
+    let _starting = started::starting();
+    command.spawn()
+}
+
+/// `Command::output`, which holds the lock of the starts for the start alone.
+fn output(command: &mut Command) -> std::io::Result<std::process::Output> {
+    let child = spawn(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
+    child.wait_with_output()
+}
+
 /// Whether the process runs: one that ended and is not waited for yet does not.
 fn runs(pid: i32) -> bool {
-    let command = program("ps")
-        .args(["-o", "stat=", "-p", &pid.to_string()])
-        .output()
-        .expect("ps");
+    let command = output(program("ps").args(["-o", "stat=", "-p", &pid.to_string()])).expect("ps");
     let state = String::from_utf8_lossy(&command.stdout);
     !js::trim(&state).is_empty() && !js::trim(&state).starts_with('Z')
 }
 
 fn group_of(pid: i32) -> String {
-    let command = program("ps")
-        .args(["-o", "pgid=", "-p", &pid.to_string()])
-        .output()
-        .expect("ps");
+    let command = output(program("ps").args(["-o", "pgid=", "-p", &pid.to_string()])).expect("ps");
     js::trim(&String::from_utf8_lossy(&command.stdout)).to_owned()
 }
 
@@ -487,7 +495,7 @@ fn helper(script: &str, args: &[&str]) -> std::process::Child {
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     command.process_group(0);
-    let mut child = command.spawn().expect("sh");
+    let mut child = spawn(&mut command).expect("sh");
     let mut ready = [0; 1];
     child
         .stdout
@@ -649,7 +657,7 @@ async fn a_program_that_hides_its_arguments_is_stopped_when_its_name_is_the_reco
     // Its whole command line is the name it was started by.
     let mut command = program("sleep");
     command.arg0("kubectl").arg("600");
-    let hidden = command.spawn().expect("sleep");
+    let hidden = spawn(&mut command).expect("sleep");
     let pid = pid_of(&hidden);
     record(&world, "kube-a.pid", pid, json!({ "program": "kubectl 600" }));
     assert_eq!(reap(&world, None, 2000).await, 1);

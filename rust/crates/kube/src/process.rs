@@ -256,10 +256,15 @@ mod tests {
         proxy.kill();
         tokio::time::sleep(Duration::from_millis(200)).await;
         // Its state, as `ps` says it: a killed one can stay a zombie, which still has its number.
-        let ps = exec::command("ps", &env)
+        let mut command = exec::command("ps", &env);
+        command
             .args(["-o", "stat=", "-p", &left.to_string()])
-            .output()
-            .expect("ps");
+            .stdout(Stdio::piped());
+        // With the lock of the starts, as each start of this program: another test looks at a port meanwhile.
+        let starting = started::starting();
+        let child = command.spawn().expect("ps");
+        drop(starting);
+        let ps = child.wait_with_output().expect("ps");
         let state = String::from_utf8_lossy(&ps.stdout);
         let state = ksp_base::js::trim(&state);
         assert!(

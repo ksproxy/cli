@@ -607,19 +607,22 @@ pub fn reap_stale_proxies(socket_dir: &str, kill: Option<Kill>, deadline: Durati
 }
 
 #[cfg(test)]
+#[path = "../tests/common/ports.rs"]
+mod ports;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cluster::ports;
     use std::sync::atomic::AtomicBool as Flag;
     use std::sync::atomic::Ordering;
 
     // A program that another thread starts while the port is looked at would hold the listener of the look.
     #[test]
     fn a_look_at_a_port_does_not_leave_it_held_for_the_programs_that_start_meanwhile() {
-        let port = TcpListener::bind(("127.0.0.1", 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        // Not one that the system gives by itself: another copy of this program could get the same, and they would look
+        // at each other.
+        let port = ports::free_port(30_000);
         let done = Arc::new(Flag::new(false));
         let starts: Vec<_> = (0..4)
             .map(|_| {

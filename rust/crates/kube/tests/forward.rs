@@ -4,7 +4,7 @@
 use ksp_base::password_login::{Found, NotFound};
 use ksp_base::traits::PlaceFile;
 use ksp_base::traits::{AskLogin, Askpass, Boxed, Master, MasterOpen, OpenFailed, SecretFiles, SshConnections};
-use ksp_base::{Env, Object, answers, js, login_texts, session, stand_ins::StandInFiles};
+use ksp_base::{Env, Object, answers, js, login_texts, session, stand_ins::StandInFiles, started};
 use ksp_kube::cluster;
 use ksp_kube::forward::{
     self, ForwardHandle, ForwardOpen, ForwardOptions, Forwards, Keys, KubeForwards, Place, TunnelPassword,
@@ -14,9 +14,9 @@ use ksp_kube::pod_stream::reasons;
 use ksp_kube::routes::Access;
 use serde_json::{Value, json};
 use std::fs;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -25,6 +25,8 @@ use tokio::sync::watch;
 
 #[path = "common/api.rs"]
 mod api;
+#[path = "common/ports.rs"]
+mod ports;
 
 fn set(name: &str) -> Option<String> {
     std::env::var(name).ok()
@@ -276,20 +278,32 @@ fn program(name: &str) -> Command {
     ksp_base::exec::command(name, &env)
 }
 
+// A program that is started while a test has a listener of a look at a port, such as that of `port_held`, holds it
+// until its exec, and the port seems taken. So each start of a program of these tests holds `started::starting()`.
+fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
+    let _starting = started::starting();
+    command.spawn()
+}
+
+/// `Command::output`, which holds the lock of the starts for the start alone.
+fn output(command: &mut Command) -> std::io::Result<std::process::Output> {
+    let child = spawn(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
+    child.wait_with_output()
+}
+
 fn runs(pid: i32) -> bool {
-    let command = program("ps")
-        .args(["-o", "stat=", "-p", &pid.to_string()])
-        .output()
-        .expect("ps");
+    let command = output(program("ps").args(["-o", "stat=", "-p", &pid.to_string()])).expect("ps");
     let state = String::from_utf8_lossy(&command.stdout);
     !js::trim(&state).is_empty() && !js::trim(&state).starts_with('Z')
 }
 
 fn group_of(pid: i32) -> String {
-    let command = program("ps")
-        .args(["-o", "pgid=", "-p", &pid.to_string()])
-        .output()
-        .expect("ps");
+    let command = output(program("ps").args(["-o", "pgid=", "-p", &pid.to_string()])).expect("ps");
     js::trim(&String::from_utf8_lossy(&command.stdout)).to_owned()
 }
 
@@ -303,16 +317,9 @@ async fn until(check: impl Fn() -> bool) {
 
 const LIMIT: Duration = Duration::from_millis(5000);
 
-/// A port that nothing listens on, given to one test of this program once.
+/// A port that nothing listens on, given to one test once.
 fn free_port() -> u16 {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let base = 12_000 + std::process::id() as usize % 8_000;
-    loop {
-        let port = u16::try_from(base + NEXT.fetch_add(1, Ordering::SeqCst)).expect("a port");
-        if TcpStream::connect(("127.0.0.1", port)).is_err() {
-            return port;
-        }
-    }
+    ports::free_port(12_000)
 }
 
 #[test]
