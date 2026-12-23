@@ -4,14 +4,19 @@
 use super::*;
 use crate::keys::Key;
 use crate::testing::{Grid, Pad};
-use crate::view::REVERSE;
+use crate::view::{REVERSE, places_in};
 use ksp_base::traits::{Boxed, stopped};
 use ksp_wire::log_format::id_of;
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{MutexGuard, PoisonError};
 use tokio::sync::watch;
 
 const NOW: &str = "2026-11-20T14:20:10.000Z";
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 // The rows of start, as far as the screen needs them.
 #[derive(Default)]
@@ -110,12 +115,16 @@ struct Fixture {
     clock: Arc<AtomicU64>,
     lines: Vec<String>,
     sent: Arc<Mutex<Vec<String>>>,
+    // Whether the full screen still showed when a signal was sent.
+    sent_over_the_screen: Arc<AtomicBool>,
     stored: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 struct Setup {
     columns: usize,
     rows: usize,
+    // No signal can come: the channel of them is gone.
+    deaf: bool,
     env: Vec<(&'static str, &'static str)>,
 }
 
@@ -124,6 +133,7 @@ impl Default for Setup {
         Setup {
             columns: 80,
             rows: 16,
+            deaf: false,
             env: vec![("NO_COLOR", "1")],
         }
     }
@@ -151,6 +161,7 @@ fn object(value: Value) -> Object {
 
 impl Setup {
     fn make(self, targets: Vec<ChosenName>) -> Fixture {
+        let deaf = self.deaf;
         let rows = Arc::new(Rowing::default());
         let output = Grid::new(self.columns, self.rows);
         let pad = Pad::new();
@@ -159,14 +170,23 @@ impl Setup {
         let clock = Arc::new(AtomicU64::new(0));
         let env: Env = self.env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let (send, listen, time) = (signals.clone(), signals.clone(), clock.clone());
+        let over = Arc::new(AtomicBool::new(false));
+        let (seen_over, shown) = (over.clone(), output.clone());
         let screen = Screen::assemble(
             Parts {
                 output: Arc::new(output.clone()),
                 console: pad.clone(),
                 send: Box::new(move |signal| {
+                    seen_over.fetch_or(shown.model().alternate, Ordering::SeqCst);
                     send.send(signal).ok();
                 }),
-                listen: Box::new(move || listen.subscribe()),
+                listen: Box::new(move || {
+                    if deaf {
+                        broadcast::channel::<Signal>(1).1
+                    } else {
+                        listen.subscribe()
+                    }
+                }),
                 clock: Box::new(move || Duration::from_millis(time.load(Ordering::SeqCst))),
                 kinds: Arc::new(ksp_kinds::all()),
                 env,
@@ -188,6 +208,7 @@ impl Setup {
             clock,
             lines: Vec::new(),
             sent: Arc::default(),
+            sent_over_the_screen: over,
             stored: Arc::default(),
         }
     }
@@ -1827,4 +1848,249 @@ fn stops_of_a_question() {
         any_stopped(vec![watch::channel(false).1, at.clone()]).await;
         stopped(at).await;
     });
+}
+
+// Stalls the terminal until it is dropped: also when the test fails, so that it does not hang.
+struct Stalled(Grid);
+
+impl Stalled {
+    fn new(output: &Grid) -> Stalled {
+        output.stall(true);
+        Stalled(output.clone())
+    }
+}
+
+impl Drop for Stalled {
+    fn drop(&mut self) {
+        self.0.stall(false);
+    }
+}
+
+// Runs the call on a thread of its own: true when it came back.
+fn returns(call: impl FnOnce() + Send + 'static) -> bool {
+    let (done, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        call();
+        done.send(()).ok();
+    });
+    heard.recv_timeout(DEADLINE / 4).is_ok()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_that_nobody_reads_holds_no_stop() {
+    let w = fixture();
+    w.screen.open().expect("open");
+    let (output, clock) = (w.output.clone(), w.clock.clone());
+    drawn(&clock, || output.screen_rows()[0].contains("ksproxy")).await;
+    let stalled = Stalled::new(&output);
+    // The drawing of this row never ends.
+    let core = w.core().clone();
+    std::thread::spawn(move || core.text(Which::Stdout, "a row nobody reads\n", true));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    clock.fetch_add(1000, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let core = w.core().clone();
+    assert!(returns(move || core.leave()), "leave waits for the terminal");
+    // What start says then is dropped, and waits for nothing.
+    let core = w.core().clone();
+    assert!(returns(move || {
+        core.text(Which::Stdout, "CLOSING\n", true);
+        core.observe(RowInfo {
+            id: None,
+            entry: None,
+            said: None,
+            project: None,
+            stream: Which::Stdout,
+        });
+        assert!(core.take("aaaaaaaaaaaaaaaa").is_none());
+        assert!(!core.showing());
+    }));
+    drop(stalled);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_terminal_loses_no_row() {
+    let w = fixture();
+    w.screen.open().expect("open");
+    let (output, clock) = (w.output.clone(), w.clock.clone());
+    drawn(&clock, || output.screen_rows()[0].contains("ksproxy")).await;
+    let stalled = Stalled::new(&output);
+    let core = w.core().clone();
+    std::thread::spawn(move || core.text(Which::Stdout, "first\n", true));
+    clock.fetch_add(1000, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // A row that comes while a drawing is stuck waits for it, as with Node.
+    let core = w.core().clone();
+    let second = std::thread::spawn(move || core.text(Which::Stdout, "second\n", true));
+    tokio::time::sleep(LEAVE_LIMIT + Duration::from_millis(500)).await;
+    assert!(!second.is_finished());
+    drop(stalled);
+    second.join().expect("the row");
+    drawn(&clock, || output.screen_rows().iter().any(|row| row.contains("second"))).await;
+}
+
+// The faults that a review planted and no test saw.
+
+#[tokio::test]
+async fn only_a_small_y_confirms() {
+    let mut w = fixture();
+    w.register(ReconnectFails::No, None);
+    w.ready();
+    for not in [Key::Sign('Y'), Key::Enter, Key::Space] {
+        w.keys(&[Key::Sign('q'), not.clone()]);
+        assert!(w.core().showing(), "{not:?} stopped");
+        w.keys(&[Key::Tab, Key::Sign('r'), not.clone(), Key::Tab]);
+        w.settle().await;
+        assert!(lock(&w.sent).is_empty(), "{not:?} reconnected");
+    }
+}
+
+#[tokio::test]
+async fn a_project_that_registers_again_takes_the_place_of_the_first() {
+    let mut w = fixture();
+    w.ready();
+    w.register(ReconnectFails::Yes, None);
+    w.register(ReconnectFails::No, None);
+    w.core().add_project(Project {
+        project: Some("acme".into()),
+        ..quiet_project()
+    });
+    assert_eq!(lock(&w.core().ui).projects.len(), 2);
+    w.keys(&[Key::Tab, Key::Sign('r'), Key::Sign('y')]);
+    w.settle().await;
+    assert!(!w.has("the reconnect failed"), "the first one answered");
+}
+
+fn box_scroll(w: &Fixture) -> usize {
+    match lock(&w.core().ui).state.mode {
+        Some(Mode::Box { scroll, .. }) => scroll,
+        _ => panic!("no box"),
+    }
+}
+
+#[tokio::test]
+async fn a_box_is_100_wide_has_its_room_and_stops_at_its_end() {
+    let mut w = Setup {
+        columns: 140,
+        rows: 10,
+        ..Setup::default()
+    }
+    .make(Vec::new());
+    w.open();
+    // 7 lines of 96 places and a rest.
+    let command: String = (0..700).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
+    w.row(1, call(json!({ "command": command })), "a long call");
+    w.typed("v");
+    let inside: Vec<&str> = w
+        .lines
+        .iter()
+        .filter_map(|line| ksp_base::js::trim_start(line).strip_prefix("│ "))
+        .collect();
+    // 10 rows: the header and the keys stay, the frame takes two, so 6 lines of the box show.
+    assert_eq!(inside.len(), 6, "{:?}", w.lines);
+    assert!(w.lines.iter().any(|line| places_in(line) == 20 + 100), "{:?}", w.lines);
+    let top = w.line(|line| line.contains("status: ok"));
+    assert!(top);
+    for _ in 0..40 {
+        w.keys(&[Key::Down]);
+    }
+    let end = box_scroll(&w);
+    let last = w.lines.clone();
+    w.keys(&[Key::Down]);
+    assert_eq!(box_scroll(&w), end);
+    // One up from the end moves at once.
+    w.keys(&[Key::Up]);
+    assert_eq!(box_scroll(&w), end - 1);
+    assert_ne!(w.lines, last);
+}
+
+#[tokio::test]
+async fn a_line_takes_the_entry_of_no_row_before_it() {
+    let mut w = bare();
+    w.open();
+    w.info(5, call(json!({"callId": "aaaaaaaaaaaaaaaa"})));
+    w.text(Which::Stdout, "aaaaaaaa  the call\n", true);
+    w.text(Which::Stdout, "a line that start wrote by itself\n", true);
+    let ui = lock(&w.core().ui);
+    assert_eq!(ui.state.rows.len(), 2);
+    assert!(ui.state.rows[1].entry.is_none());
+    assert_ne!(ui.state.rows[1].id, 5);
+}
+
+#[tokio::test]
+async fn the_result_of_a_call_keeps_the_project_and_what_was_said() {
+    let mut w = bare();
+    w.open();
+    w.core().observe(RowInfo {
+        id: Some(3),
+        entry: Some(object(call(json!({"event": "call_start"})))),
+        said: Some(object(json!({"text": "said"}))),
+        project: Some("acme".into()),
+        stream: Which::Stdout,
+    });
+    w.started("dddddddddddddddd", 3, "x STARTED");
+    let slot = w.core().take("dddddddddddddddd").expect("a slot");
+    assert!((slot.replace)("x ok"));
+    let ui = lock(&w.core().ui);
+    let row = ui.state.row_of(3).expect("the row");
+    assert_eq!(row.project.as_deref(), Some("acme"));
+    assert_eq!(row.said, Some(object(json!({"text": "said"}))));
+}
+
+#[tokio::test]
+async fn the_terminal_is_back_before_start_is_told_to_stop() {
+    for keys in [vec![Key::CtrlC], vec![Key::Sign('q'), Key::Sign('y')]] {
+        let mut w = fixture();
+        w.ready();
+        w.keys(&keys);
+        assert_eq!(w.heard(), [Signal::Interrupt]);
+        assert!(!w.sent_over_the_screen.load(Ordering::SeqCst));
+    }
+    let mut w = fixture();
+    w.ready();
+    w.core().input(b"");
+    assert_eq!(w.heard(), [Signal::HangUp]);
+    assert!(!w.sent_over_the_screen.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn while_the_screen_shows_it_can_always_ask() {
+    let mut w = fixture();
+    w.ready();
+    let real = Arc::new(Real {
+        cannot: true,
+        ..Real::default()
+    });
+    assert!(ScreenTerminal::of(&w.screen.core, real).can_ask());
+}
+
+#[tokio::test]
+async fn signals_that_were_missed_draw_anew_at_the_size_of_now() {
+    let w = fixture();
+    w.screen.open().expect("open");
+    let (output, clock) = (w.output.clone(), w.clock.clone());
+    let shows = |text: &str| output.screen_rows().iter().any(|row| row.contains(text));
+    drawn(&clock, || shows(" following")).await;
+    // The new size, with more signals than the channel holds: none of them alone draws anew.
+    output.resize(60, 16);
+    for _ in 0..200 {
+        w.signals.send(Signal::Continue).ok();
+    }
+    drawn(&clock, || shows(" following")).await;
+}
+
+#[tokio::test]
+async fn a_channel_of_signals_that_is_gone_leaves_the_screen_open() {
+    let w = Setup {
+        deaf: true,
+        ..Setup::default()
+    }
+    .make(targets());
+    w.screen.open().expect("open");
+    let (output, clock) = (w.output.clone(), w.clock.clone());
+    let shows = |text: &str| output.screen_rows().iter().any(|row| row.contains(text));
+    drawn(&clock, || shows(" following")).await;
+    w.pad.send(b"/zz\r");
+    drawn(&clock, || shows("search \"zz\"")).await;
+    assert!(w.core().showing());
 }
