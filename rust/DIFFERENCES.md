@@ -84,6 +84,14 @@ A value such as `postgres://user:pass@db1/x` looks like a secret because it has 
 
 For a refused request, ksproxy also matches the rules with the request's body the other way, to say what keeps it out ("a JSON body is needed"). In Rust these passes start no new match once 400 ms have gone by since the decision began; the first refusal then stays. Node has no such limit. The request is refused in both. Example: 20 slow `regex(...)` rules before `POST /api +body`, and the request `POST /api` with no body.
 
+## A redis target of a session file that was edited
+
+A target that no inventory gives is refused here where Node goes on with what it holds:
+
+- `allow` that is not `"any"` and not a list of texts: every call is refused. Node walks what is there. Example: `"allow": ["GET *", 5]` lets Node run `GET k`; `"allow": "G"` is read letter by letter.
+- A `host` that is no text, a `port` or `db` that is no whole number in range: nothing is sent. Node can send a command all the same, such as `SELECT null` for `"db": null`.
+- A `host` that is the empty text: Node connects to this machine, Rust says the server could not be reached.
+- What is only listed or written differs too: the record of a target with `"block": {"length": 1}` holds no `block`; a missing `userEnv` or `passwordEnv` names no variable where Node lists `null`; and the tunnel address of `"host": ["a"]` is an error where Node gives `a:6379`.
 ## A `decide` that throws
 
 Where `decide` of a kind throws, as on a session file that was edited, Node gives the agent `internal error: ...` for a kind that is not brokered and writes no line in the log. Rust refuses the call, with a line in the log. This holds for every kind.
@@ -91,3 +99,20 @@ Where `decide` of a kind throws, as on a session file that was edited, Node give
 ## A program that became another user, after its run
 
 A run ends with `kill EPERM` when its program refuses a signal, as one that became another user does (`sudo`). Where another process of its group took the signal, the program has 1 s after a kill to end with its own code, and `kill EPERM` comes only then; Node waits for such a program without end, but for the output limit: there it signals again at the next output, and gives `kill EPERM` then if the group has no other member left. Rust then closes what it read from the program, so one that still writes ends at its next write (a broken pipe); Node keeps reading it while ksproxy runs. Example: `sudo tail -f log` ends with the next line of the log in Rust, and stays in Node.
+## A command target of a session file that was edited
+
+As for redis, a target that no inventory gives is refused here where Node goes on with what it holds: an `allow` that is not `"any"` and not a list of texts, or a `block` with a rule that is no text, refuses every call. Example: `"allow": ["list ...", 5]` lets Node run `list a`.
+
+A `file:` URL with a host that Node cannot read, such as `file://call%2Fid`, is checked here as a path (above), so a word of a command target with such a URL can be refused where Node passes it on.
+
+## A kafka target of a session file that was edited
+
+As for redis and command: an `allow` or a `block` that is not a list of texts refuses every call, where Node goes on with what it holds, and a `bootstrap` that is no text starts no client. Half a surrogate pair that an escape of a client file makes is U+FFFD in what is hidden.
+
+## A program that leaves a locked folder in its working folder
+
+A program of a command or kafka call can leave a folder in its working folder that its owner may not read (`mkdir x; chmod 000 x; touch`). Node then fails to remove the working folder and answers with an error in place of the result (as a user other than root). Rust takes the folder back, removes it and gives the result.
+
+## A mongodb target of a session file that was edited, or a call without its secret
+
+As for the other kinds: an `allow` or a `block` that is not a list of texts refuses every call, where Node goes on with what it holds. Where the variable of the connection string is not there, Node fails with `Cannot read properties of undefined`; Rust gives the text of a string that is no connection string.

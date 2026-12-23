@@ -1,0 +1,50 @@
+{
+ "definition": {
+  "name": "redis_command",
+  "description": "Run one Redis command on a redis target the user opened. The user fixed the server and the credential; give the command as plain words, for example \"GET user:42\". Each command is checked against the target's allowlist and logged.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target",
+    "command"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "Target name from list_targets"
+    },
+    "command": {
+     "type": "string",
+     "description": "One Redis command as plain words separated by spaces, at most 4096 bytes and 64 words; a quote or a backslash only in a word that a rule names"
+    },
+    "timeout_seconds": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 600,
+     "default": 60
+    }
+   }
+  }
+ },
+ "toolBullet": "- `redis_command { target, command, timeout_seconds? }` - run one Redis command on a redis target.",
+ "sample": [
+  {
+   "name": "cache",
+   "host": "cache.internal",
+   "port": 6379,
+   "passwordEnv": "REDIS_PASSWORD",
+   "description": "cache, read only",
+   "allow": [
+    "GET *",
+    "TTL *",
+    "HGETALL *",
+    "KEYS user:*",
+    "INFO ..."
+   ]
+  }
+ ],
+ "backMessage": "the call service is back",
+ "cutHint": "SCAN with COUNT, or a narrower key pattern",
+ "down": "the call service is not answering"
+}
