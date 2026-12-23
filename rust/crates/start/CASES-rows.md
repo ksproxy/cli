@@ -439,27 +439,27 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 | the picker once per project: each session opens what was picked for it, as kind flags | rows_many `the_picker_runs_once_for_each_project_and_each_opens_what_was_picked_for_it` |
 | a session whose start rejects: its error with its project, the others stop, exit 1 | `a_session_that_ends_on_its_own_or_cannot_start_stops_the_others` |
 | a project name that breaks the rule rejects before anything opens | `each_pre_check_in_order_stops_before_anything_opens` |
-| startMany with one project: its own errors carry no project prefix, and a port flag reaches its start | with start |
+| startMany with one project: its own errors carry no project prefix, and a port flag reaches its start | `one_project_has_no_prefix_and_no_hint_of_every_project`; rows_many `all_projects_leaves_out_a_project_with_no_target_before_anything_opens` |
 | an error of the real output reaches every session, and so does a fatal error | rows_many `an_error_of_the_real_output_reaches_every_session`; a fatal error is a panic in Rust, which is no event of the process |
-| --all-projects opens the default and every project by name, whatever project the environment names, and says the one entry once | with start |
-| --all-projects with one project: its prefix is shown, its name in the log lines, and the hint for every project is said once | with start |
-| a list of projects says the one entry too, once, and one project does not | `every_line_carries_its_project_and_ctrl_c_stops_all_with_0`, `one_project_has_no_prefix_and_no_hint_of_every_project` |
-| --all-projects skips a project that runs, with its line, loads nothing of it, and opens the others | `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing` |
-| --all-projects: an inventory of a running project that is not JSON stops nobody, but no local target and no target with a port of the others opens | with start |
-| --all-projects with every project running: a line for each, one that says so, exit 1, and nothing opens | `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing` |
-| --all-projects: a wrong inventory of a project that does not run stops the start before anything opens, with the name of the project | `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing` |
-| --all-projects needs --all without a terminal, also when one project is left | with start |
-| --all-projects leaves out a project without any target before anything opens, its extra CA files too, and opens the others | with start |
-| --all-projects leaves out a project whose only target cannot open: the others are up and stay up | with start |
-| --all-projects with nothing to open anywhere: a line for each project, one that says so, exit 1, nothing left | `nothing_opened_anywhere_is_1`, `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing`; with start |
-| --all-projects: once every project that is left is ready, one that ends stops all | with start |
-| --all-projects: a project that fails after a target opened and before it is ready stops all, as with a list | with start |
-| --all-projects: a start that rejects before any target opened is left out after its error, the others go on | with start |
-| --all-projects: the picker once per project, one with nothing picked is left out, and a cancelled picker stops the start | `the_picker_runs_once_for_each_project_and_what_was_picked_goes_by_kind_key` |
-| --all-projects: a project that another start opened meanwhile is left out, and its session is not touched | with start |
-| --all-projects: Ctrl-C while one project still opens ends every project with 0, and none is left out | with start |
-| the name column is as wide as the longest chosen target of the projects that start, not of one that runs, is left out or is not chosen | with start |
-| a line of startMany itself that cannot be written stops every session: output closed, exit 1 | `a_line_of_start_many_that_cannot_be_written_stops_every_session` |
+| --all-projects opens the default and every project by name, whatever project the environment names, and says the one entry once | rows_many `all_projects_opens_each_whatever_the_environment_names_and_says_the_one_entry_once` |
+| --all-projects with one project: its prefix is shown, its name in the log lines, and the hint for every project is said once | rows_many `all_projects_with_one_project_names_it_and_says_the_hint` |
+| a list of projects says the one entry too, once, and one project does not | rows_many `a_list_says_the_one_entry_once_and_one_project_does_not` |
+| --all-projects skips a project that runs, with its line, loads nothing of it, and opens the others | rows_many `all_projects_skips_a_project_that_runs_and_loads_nothing_of_it` |
+| --all-projects: an inventory of a running project that is not JSON stops nobody, but no local target and no target with a port of the others opens | rows_many `an_inventory_of_a_running_project_that_is_not_json_still_protects_the_others` |
+| --all-projects with every project running: a line for each, one that says so, exit 1, and nothing opens | rows_many `all_projects_with_every_project_running_opens_nothing` |
+| --all-projects: a wrong inventory of a project that does not run stops the start before anything opens, with the name of the project | rows_many `all_projects_with_a_wrong_inventory_says_its_project_and_opens_nothing` |
+| --all-projects needs --all without a terminal, also when one project is left | rows_many `all_projects_needs_all_without_a_terminal_also_with_one_left` |
+| --all-projects leaves out a project without any target before anything opens, its extra CA files too, and opens the others | rows_many `all_projects_leaves_out_a_project_with_no_target_before_anything_opens` |
+| --all-projects leaves out a project whose only target cannot open: the others are up and stay up | rows_many `all_projects_leaves_out_a_project_whose_only_target_cannot_open` |
+| --all-projects with nothing to open anywhere: a line for each project, one that says so, exit 1, nothing left | rows_many `all_projects_with_nothing_to_open_anywhere_says_so` |
+| --all-projects: once every project that is left is ready, one that ends stops all | rows_many `all_projects_once_every_one_left_is_ready_one_that_ends_stops_all` |
+| --all-projects: a project that fails after a target opened and before it is ready stops all, as with a list | rows_many `a_project_that_fails_after_a_target_opened_stops_all` |
+| --all-projects: a start that rejects before any target opened is left out after its error, the others go on | rows_many `a_start_that_rejects_before_any_target_opened_is_left_out` (the name of the system error is for start) |
+| --all-projects: the picker once per project, one with nothing picked is left out, and a cancelled picker stops the start | rows_many `all_projects_picks_once_for_each_leaves_out_one_with_nothing_and_stops_when_cancelled` |
+| --all-projects: a project that another start opened meanwhile is left out, and its session is not touched | rows_many `a_project_that_another_start_opened_meanwhile_is_left_out` |
+| --all-projects: Ctrl-C while one project still opens ends every project with 0, and none is left out | rows_many `ctrl_c_while_one_project_still_opens_ends_every_one_with_0` |
+| the name column is as wide as the longest chosen target of the projects that start, not of one that runs, is left out or is not chosen | rows_many `the_name_column_is_as_wide_as_the_longest_chosen_target_of_the_projects_that_start` |
+| a line of startMany itself that cannot be written stops every session: output closed, exit 1 | rows_many `a_line_of_start_many_itself_that_cannot_be_written_stops_every_session` |
 | the real program with --all-projects: one project runs elsewhere, one cannot open, the others are up until SIGINT | Root |
 | a screen that cannot open stops every project and ends the start with an error, nothing left running | `the_screen_opens_once_every_project_is_ready_and_one_that_cannot_stops_all` |
 
