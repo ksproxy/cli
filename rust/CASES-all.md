@@ -17,9 +17,9 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | all-projects | 30 | agent |  |
 | allowlist-named | 53 | base | left out: one case that the Rust type makes impossible |
 | allowlist | 13 | base |  |
-| audit-extra | 9 | base | OPEN in part, not assigned: the cut of a long argument at 500 |
+| audit-extra | 9 | base |  |
 | audit-rotate | 18 | base | complete but the default arguments, which Rust does not have |
-| audit | 25 | base | OPEN in part, not assigned: the caps of 64, 500, 2000 of target, reason, command and description |
+| audit | 25 | base |  |
 | block | 28 | base |  |
 | broker-core | 23 | agent |  |
 | broker-mcp-audit | 10 | agent, session-tests |  |
@@ -41,7 +41,7 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | cut-leaks | 19 | agent |  |
 | cut-secret | 4 | agent |  |
 | docs-contents | 3 | - | left out: the documents |
-| doctor-hooks-core | 21 | http, local | OPEN in part, not assigned: ssh program missing; the cut of the kubernetes version at 64 |
+| doctor-hooks-core | 21 | http, kube, local, ssh |  |
 | doctor-hooks-services | 28 | base, http |  |
 | doctor-leftovers | 6 | commands, inventory, ksproxy |  |
 | doctor | 27 | commands |  |
@@ -50,12 +50,12 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | e2e-processes | 2 | - | left out: tests the driver of e2e/ |
 | e2e-stream-leaks | 4 | - | left out: tests the driver of e2e/ |
 | elasticsearch-kind | 15 | http |  |
-| escaped-forms | 6 | base | OPEN in part, not assigned: no whole answer with an escaped mysql or postgres password |
+| escaped-forms | 6 | base, start |  |
 | examples-doc | 6 | commands |  |
-| exec-extra | 6 | base | OPEN in part, not assigned: a time limit with inherited output |
-| exec-input | 6 | base | OPEN in part, not assigned: a program that cannot start, with input |
+| exec-extra | 6 | base |  |
+| exec-input | 6 | base |  |
 | exec-terminal | 10 | base, secrets | left out: keepStdout without a terminal has no form in Rust |
-| exec | 11 | base | OPEN in part, not assigned: a time limit while a grandchild holds the output |
+| exec | 11 | base |  |
 | expose-command | 18 | agent, commands, ksproxy |  |
 | expose-filter | 14 | agent |  |
 | expose-run | 2 | agent, commands, ksproxy | OPEN in part (commands) |
@@ -99,9 +99,9 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | keychain | 10 | secrets |  |
 | kind-again | 12 | - | left out: tests its own fixture; the Rust fixtures are used by rows_reconnect and reconnect_secrets |
 | kind-live-projects | 6 | start |  |
-| kind-live | 11 | commands, kinds, start | OPEN in part, not assigned: stopSignals has no Rust test |
+| kind-live | 11 | commands, kinds, start | `stopSignals` has no function of its own in Rust: a run has one stop channel (commands `a_stop_is_seen_by_the_receivers_given_before_it_and_after_it`) |
 | kinds-contract | 14 | base, kinds, local, sql, ssh |  |
-| kinds-echo | 7 | base, kinds, start | OPEN in part, not assigned: a bad echo entry, echo_exec last in tools/list, check of echo |
+| kinds-echo | 7 | base, commands, kinds, start |  |
 | kube-block | 22 | base, kube |  |
 | kube-extra | 19 | kube |  |
 | kube-forward | 14 | kube |  |
@@ -180,7 +180,7 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | portforward-texts | 3 | inventory, kube, start |  |
 | portforwards-start | 8 | ksproxy, start |  |
 | private-files-errors | 11 | secrets, ssh |  |
-| private-files-protect | 23 | base, kube, secrets | OPEN on a Mac only, nobody: the two cases of the command and kubernetes rules, which take the platform of the program |
+| private-files-protect | 23 | base, kinds, kube, secrets | the two cases of the command and kubernetes rules: `kinds/tests/private_files_mac.rs` asserts the Mac answers on a Mac only, and on Linux those of Node on Linux |
 | private-files-start | 8 | secrets, start | OPEN in part (kinds): the port forwards |
 | projects-cli | 36 | commands |  |
 | projects-hints | 5 | commands, start |  |
@@ -245,7 +245,7 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | self | 8 | base, ksproxy, web |  |
 | server-change-start | 3 | start |  |
 | server-change | 3 | base |  |
-| session-extra | 8 | base | OPEN in part, not assigned: the start time under another TZ |
+| session-extra | 8 | base |  |
 | session | 7 | base |  |
 | site | 1 | - | left out: the site |
 | spans-corpus | 7 | base, kinds | all 7 (kinds/tests/spans_corpus.rs) |
