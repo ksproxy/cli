@@ -8,8 +8,17 @@ publish.workspace = true
 
 [dependencies]
 ksp-base.workspace = true
+getrandom.workspace = true
+http-body-util.workspace = true
+hyper-util.workspace = true
+hyper.workspace = true
+jiff.workspace = true
 libc.workspace = true
+rustls.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+tokio-rustls.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

@@ -205,6 +205,30 @@ pub fn check_in_real_tmp(
     check(module, function, replayed_under(&real_tmp(), port))
 }
 
+/// `check_marked` with the folders of `/tmp` replayed as `check_in_real_tmp` does.
+pub fn check_marked_in_real_tmp(
+    module: &str,
+    function: &str,
+    mut port: impl FnMut(&mut [Value], bool) -> Result<Value, Thrown>,
+) -> usize {
+    let real = real_tmp();
+    check_marked(module, function, |args, marked| {
+        replayed_under(&real, |moved: &mut [Value]| port(moved, marked))(args)
+    })
+}
+
+// What to say of a recorded folder that is here and is not this user's, as one that a recording made as root left.
+fn someone_elses(folder: &Path, me: u32) -> Option<String> {
+    let owner = std::os::unix::fs::MetadataExt::uid(&std::fs::symlink_metadata(folder).ok()?);
+    (owner != me).then(|| {
+        format!(
+            "the folder {} belongs to someone else (user {owner}): a replay asks the disk about it, so its answers may \
+             differ; remove it, or run the tests as that user",
+            folder.display()
+        )
+    })
+}
+
 fn real_tmp() -> String {
     std::fs::canonicalize("/tmp").map_or_else(|_| "/tmp".into(), |path| path.display().to_string())
 }
@@ -303,7 +327,19 @@ fn replayed_under(
     mut port: impl FnMut(&mut [Value]) -> Result<Value, Thrown>,
 ) -> impl FnMut(&mut [Value]) -> Result<Value, Thrown> {
     let real = real.to_owned();
+    let mut told = std::collections::HashSet::new();
     move |args| {
+        // Printed with the failure of the test that it may cause.
+        let mut folders = Vec::new();
+        args.iter().for_each(|arg| recorded_folders(arg, &mut folders));
+        for folder in folders.iter().filter(|folder| !told.contains(*folder)) {
+            // SAFETY: geteuid only reads.
+            let note = someone_elses(&Path::new(&real).join(folder), unsafe { libc::geteuid() });
+            if let Some(note) = note {
+                eprintln!("{note}");
+            }
+        }
+        told.extend(folders);
         let there = folder_pairs(args, &real);
         // Back, the longer path first: a folder of its own before the folder that holds it.
         let mut back: Vec<(String, String)> = there.iter().map(|(from, to)| (to.clone(), from.clone())).collect();
@@ -543,19 +579,9 @@ mod tests {
         ("text.js", "text"),
     ];
     // Recorded, ported, and not compared: each with the reason.
-    const NOT_COMPARED: [&str; 14] = [
+    const NOT_COMPARED: [&str; 6] = [
         // The engine here has no fault with the flag `i`, so nothing is refused (the doc comment of allowlist).
         "allowlist.js caseGroupProblem",
-        // They read a URL, and wait for the package `url`.
-        "checks.js addressFindings",
-        "checks.js addressHidden",
-        "checks.js addressWarnings",
-        "checks.js plainHttpWarnings",
-        "checks.js queryValues",
-        "checks.js shownAddress",
-        // They wait for a sha256 package.
-        "rules-id.js rulesId",
-        "rules-id.js targetRulesId",
         // Recorded in folders that are gone at a replay; tests by hand.
         "paths.js ensureDir",
         "paths.js writeFileAtomic",
@@ -641,5 +667,24 @@ mod tests {
         assert_eq!(port(&mut args), Ok(args[0].clone()));
         drop(port);
         assert_eq!(seen, "/private/tmp/p001/a:/private/tmp/1001:/private/tmp/b:/TMP/P001/c");
+    }
+    // A replay asks the real disk about recorded paths: a failure says when one of the folders is another user's.
+    #[test]
+    fn a_folder_of_another_user_is_named() {
+        let folder = std::env::temp_dir().join(format!("ksp-answers-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let owner = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&folder).unwrap());
+        let (mine, other) = (
+            someone_elses(&folder, owner),
+            someone_elses(&folder, owner.wrapping_add(1)),
+        );
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(mine, None);
+        let note = format!("the folder {} belongs to someone else", folder.display());
+        assert!(
+            other.as_deref().is_some_and(|said| said.starts_with(&note)),
+            "{other:?}"
+        );
+        assert_eq!(someone_elses(&folder, owner), None, "no such folder");
     }
 }

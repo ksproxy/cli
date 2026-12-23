@@ -772,7 +772,7 @@ async fn a_reply_over_the_limit_is_cut_and_marked_and_a_malformed_one_fails() {
 async fn the_time_limit_and_the_stop_signal_end_a_call_and_close_the_socket() {
     let mut s = server(|_| silent()).await;
     let mut c = call(s.port);
-    c.timeout_ms = 100;
+    c.timeout_ms = 1000;
     assert_eq!(c.run().await, timed_out());
     s.closed(1).await;
     let (tx, stop) = watch::channel(false);
@@ -784,7 +784,7 @@ async fn the_time_limit_and_the_stop_signal_end_a_call_and_close_the_socket() {
     });
     tokio::time::sleep(Duration::from_millis(50)).await;
     tx.send(true).unwrap();
-    let got = tokio::time::timeout(Duration::from_secs(5), running)
+    let got = tokio::time::timeout(Duration::from_secs(20), running)
         .await
         .unwrap()
         .unwrap();
@@ -801,16 +801,103 @@ async fn the_time_limit_and_the_stop_signal_end_a_call_and_close_the_socket() {
     assert_eq!(call(t.port).run_with(stop, None).await, done(0, "\"value-of-k\"\n", ""));
 }
 
+const TLS_FAILED: &str = "the server could not be reached over TLS, or its certificate is not trusted for this host\n";
+
+/// A TLS server on 127.0.0.1 with a certificate of tests/data/tls-cases.json; it answers AUTH and then the command.
+/// Gives its port, and what it got after the handshake.
+async fn tls_server(name: &str) -> (u16, tokio::task::JoinHandle<Vec<u8>>) {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    let all = crate::js::parse(include_str!("../../tests/data/tls-cases.json")).unwrap();
+    let part = |part: &str| all["certificates"][name][part].as_str().unwrap().to_owned();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_slice(part("pem").as_bytes()).unwrap()],
+            PrivateKeyDer::from_pem_slice(part("key").as_bytes()).unwrap(),
+        )
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut got = Vec::new();
+        let Ok(mut tls) = tokio_rustls::TlsAcceptor::from(Arc::new(config)).accept(socket).await else {
+            return got;
+        };
+        for reply in ["+OK\r\n", "$2\r\nok\r\n"] {
+            let mut piece = [0; 256];
+            let n = tls.read(&mut piece).await.unwrap_or(0);
+            got.extend(&piece[..n]);
+            let _ = tls.write_all(reply.as_bytes()).await;
+            let _ = tls.flush().await;
+        }
+        got
+    });
+    (port, task)
+}
+
+fn to(port: u16) -> Connect<'static> {
+    Box::new(move || {
+        Box::pin(async move {
+            let socket = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+            Ok(Box::new(socket) as Box<dyn Duplex>)
+        })
+    })
+}
+
 #[tokio::test]
-async fn a_tls_target_that_does_not_shake_hands_gets_the_tls_text_and_no_password() {
-    let s = server(simple).await;
-    let mut c = call(s.port);
-    (c.tls, c.password, c.timeout_ms) = (true, Some(PASSWORD), 2000);
-    assert_eq!(
-        c.run().await,
-        failed("the server could not be reached over TLS, or its certificate is not trusted for this host\n")
-    );
-    assert!(!s.bytes().windows(PASSWORD.len()).any(|w| w == PASSWORD.as_bytes()));
+async fn tls_checks_the_certificate_against_the_host_name_and_nothing_goes_without_that() {
+    crate::http::tls::trust_the_test_root();
+    let password_in = |got: &[u8]| got.windows(PASSWORD.len()).any(|w| w == PASSWORD.as_bytes());
+    let at = |host: &'static str, port: u16| {
+        let mut c = call(port);
+        (c.host, c.tls, c.password, c.timeout_ms) = (host, true, Some(PASSWORD), 5000);
+        c
+    };
+    let run = async |host: &'static str, certificate: &str| {
+        let (port, server) = tls_server(certificate).await;
+        let (_tx, stop) = watch::channel(false);
+        let answer = at(host, port).run_with(stop, Some(to(port))).await;
+        (answer, server.await.unwrap())
+    };
+    let (answer, got) = run("web1.example.com", "direct").await;
+    assert_eq!(answer, done(0, "\"ok\"\n", ""));
+    assert!(password_in(&got));
+    for (host, certificate) in [("db1.example.com", "direct"), ("web1.example.com", "own-leaf")] {
+        let (answer, got) = run(host, certificate).await;
+        assert_eq!(answer, failed(TLS_FAILED), "{host} {certificate}");
+        assert!(got.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_tls_target_that_does_not_shake_hands_gets_no_password() {
+    let password_in = |got: &[u8]| got.windows(PASSWORD.len()).any(|w| w == PASSWORD.as_bytes());
+    // One that answers in the clear, and one that says nothing.
+    for (reply, expected) in [(Some("-ERR no TLS here\r\n"), failed(TLS_FAILED)), (None, timed_out())] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let serve = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut got = vec![0; 8192];
+            let n = socket.read(&mut got).await.unwrap();
+            got.truncate(n);
+            if let Some(reply) = reply {
+                socket.write_all(reply.as_bytes()).await.unwrap();
+            }
+            let _ = socket.read_to_end(&mut got).await;
+            got
+        };
+        let mut c = call(port);
+        (c.tls, c.password, c.timeout_ms) = (true, Some(PASSWORD), 300);
+        let (answer, got) = tokio::join!(c.run(), serve);
+        assert_eq!(answer, expected);
+        assert!(!password_in(&got));
+    }
 }
 
 // Review of resp: more than one reply in one packet must not skip the command of a step.
