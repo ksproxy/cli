@@ -34,7 +34,19 @@ fn random_token_files_answer_as_node() {
         let record = state.record();
         let answer = json!({
             "state": state.word(),
-            "record": record.map(|record| record.to_json()),
+            "record": record.map(|record| {
+                let (last_used, last_address) = record.last_used.clone().unzip();
+                json!({
+                    "version": 1,
+                    // Not given out; the bytes of the file after a write hold it.
+                    "sha256": line["record"]["sha256"],
+                    "created": record.created,
+                    "expires": record.expires,
+                    "revoked": record.revoked,
+                    "lastUsed": last_used,
+                    "lastAddress": last_address,
+                })
+            }),
             "lines": record.map(|record| token::token_lines(record, now)),
             "warning": record.and_then(|record| token::expiry_warning(record, now)),
         });

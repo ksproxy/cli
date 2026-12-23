@@ -179,8 +179,8 @@ fn hex_of(digest: &[u8; 32]) -> String {
 }
 
 impl Record {
-    /// The record as token.json holds it, the digest too.
-    pub fn to_json(&self) -> Value {
+    // The record as token.json holds it, the digest too: for the file alone.
+    fn to_json(&self) -> Value {
         let (last_used, last_address) = self.last_used.clone().unzip();
         json!({
             "version": 1,

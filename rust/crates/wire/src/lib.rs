@@ -2,6 +2,7 @@
 //! and the reading of the logs.
 
 pub mod broker;
+pub mod control;
 pub mod log_follow;
 pub mod log_format;
 pub mod log_read;

@@ -1,7 +1,7 @@
 //! The review of a command by a model (src/review.js): the request and its answer, the server of `ksproxy start` that
 //! asks the model, and what `ksproxy mcp` asks it with.
 
-use crate::unix::{Decoder, MAX_DEPTH, PIECE, Private, accepted, gone};
+use crate::unix::{Decoder, MAX_DEPTH, PIECE, Private, Server, gone};
 use ksp_base::text::clip;
 use ksp_base::traits::{Boxed, Certainty, Kinds, Reviewed, Stop, stopped};
 use ksp_base::{Object, js, shared};
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::watch;
-use tokio::task::{JoinHandle, JoinSet};
+use tokio::task::JoinSet;
 
 #[cfg(test)]
 mod tests;
@@ -280,7 +280,8 @@ fn certainty_in(value: &Value) -> Option<Certainty> {
         .find(|certainty| *value == certainty.as_str())
 }
 
-/// The targets by `kind:name`. `start` changes them while the server runs, as at a reconnect.
+/// The targets by `kind:name`. A reviewer whose `maxCalls` is no number gets no call, where Node sets no limit then; the
+/// inventory always gives one. `start` changes them while the server runs, as at a reconnect.
 pub type ReviewTargets = Arc<Mutex<HashMap<String, ReviewTarget>>>;
 
 /// What the server is started with.
@@ -490,14 +491,12 @@ async fn serve(mut stream: UnixStream, shared: Arc<Shared>, request_timeout: Dur
 /// The server of the review socket. Its drop ends it as `close` does, without waiting.
 pub struct ReviewServer {
     shared: Arc<Shared>,
-    end: watch::Sender<bool>,
-    running: Mutex<Option<JoinHandle<()>>>,
+    server: Server,
 }
 
 /// Listens on the socket, mode 0600; an old file there is removed first. It runs in the runtime that calls it.
 pub fn start_review_server(options: ReviewOptions<'_>) -> Result<ReviewServer, String> {
     let listening = Private::listen(options.socket)?;
-    let (end, ended) = watch::channel(false);
     let (stop_calls, stop) = watch::channel(false);
     let shared = Arc::new(Shared {
         kinds: Kinds(options.kinds.0.clone()),
@@ -507,29 +506,18 @@ pub fn start_review_server(options: ReviewOptions<'_>) -> Result<ReviewServer, S
         kept: Mutex::default(),
     });
     let (request_timeout, inside) = (options.request_timeout, shared.clone());
-    let running = tokio::spawn(async move {
-        let mut open = JoinSet::new();
-        let mut ended = std::pin::pin!(stopped(ended));
-        loop {
-            tokio::select! {
-                biased;
-                () = &mut ended => break,
-                Some(_) = open.join_next() => {}
-                stream = accepted(&listening) => {
-                    open.spawn(serve(stream, inside.clone(), request_timeout));
-                }
-            }
-        }
-        // The connections go first, so that none gets an answer of the stop.
-        open.shutdown().await;
-        drop(listening);
-        stop_calls.send(true).ok();
-    });
-    Ok(ReviewServer {
-        shared,
-        end,
-        running: Mutex::new(Some(running)),
-    })
+    let server = Server::start(
+        listening,
+        usize::MAX,
+        move |stream| serve(stream, inside.clone(), request_timeout),
+        async move |listening, mut open| {
+            // The connections go first, so that none gets an answer of the stop.
+            open.shutdown().await;
+            drop(listening);
+            stop_calls.send(true).ok();
+        },
+    );
+    Ok(ReviewServer { shared, server })
 }
 
 impl ReviewServer {
@@ -540,19 +528,9 @@ impl ReviewServer {
 
     /// Ends every connection and review, and removes the socket.
     pub async fn close(&self) {
-        self.end.send(true).ok();
-        let running = locked(&self.running).take();
-        if let Some(running) = running {
-            running.await.ok();
-        }
+        self.server.close().await;
         let mut calls = std::mem::take(&mut locked(&self.shared.kept).calls);
         while calls.join_next().await.is_some() {}
-    }
-}
-
-impl Drop for ReviewServer {
-    fn drop(&mut self) {
-        self.end.send(true).ok();
     }
 }
 

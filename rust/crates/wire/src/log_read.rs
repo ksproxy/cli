@@ -74,16 +74,16 @@ pub fn log_rows(
 pub fn session_entries(env: &Env) -> Result<Vec<Object>, String> {
     let read = |file: &str| -> Vec<Object> { read_audit_entries(file).into_iter().map(|(entry, _)| entry).collect() };
     let dir = paths::log_dir(env)?;
-    let mut entries = read(&paths::audit_log_path(env)?);
+    // One list for each file, the newest first: only the one read last is looked through for the start.
+    let mut lists = vec![read(&paths::audit_log_path(env)?)];
+    let starts = |list: &Vec<Object>| list.iter().any(|entry| event_is(entry, "session_start"));
     for name in rotated_logs(&dir) {
-        if entries.iter().any(|entry| event_is(entry, "session_start")) {
+        if lists.last().is_some_and(starts) {
             break;
         }
-        let mut older = read(&js::path::join(&[&dir, &name]));
-        older.append(&mut entries);
-        entries = older;
+        lists.push(read(&js::path::join(&[&dir, &name])));
     }
-    Ok(entries)
+    Ok(lists.into_iter().rev().flatten().collect())
 }
 
 /// The line of status on the calls of this session, or None when there was no call. The error is the text that Node

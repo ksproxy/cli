@@ -2,14 +2,19 @@
 //! only the owner's user reaches, and the text of what came in pieces.
 
 use ksp_base::js;
+use ksp_base::traits::stopped;
 use std::fs::{self, Permissions};
 use std::future::poll_fn;
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::PermissionsExt;
+use std::pin::pin;
+use std::sync::{Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::watch;
+use tokio::task::{JoinHandle, JoinSet};
 
 /// The most bytes of one read, as Node reads them.
 pub const PIECE: usize = 65_536;
@@ -69,8 +74,77 @@ fn listen_error(error: &io::Error, path: &str) -> String {
     format!("listen {} {path}", text.strip_suffix(", ").unwrap_or(&text))
 }
 
+/// The frame of a server on such a socket. Its drop ends it as `close` does, without waiting.
+pub struct Server {
+    end: watch::Sender<bool>,
+    running: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Server {
+    /// Takes connections and gives each to `serve`, on a task of its own, so that one that fails harms no other; one
+    /// more than `most` at a time is closed unread. At the end `finish` gets the listener and the connections that are
+    /// still open.
+    pub fn start<S, F>(
+        listening: Private,
+        most: usize,
+        serve: impl Fn(UnixStream) -> S + Send + 'static,
+        finish: impl FnOnce(Private, JoinSet<()>) -> F + Send + 'static,
+    ) -> Server
+    where
+        S: Future<Output = ()> + Send + 'static,
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let (end, ended) = watch::channel(false);
+        let running = tokio::spawn(async move {
+            let mut open = JoinSet::new();
+            let mut ended = pin!(stopped(ended));
+            loop {
+                tokio::select! {
+                    biased;
+                    () = &mut ended => break,
+                    // First, so that the place of one that ended is free for the next.
+                    Some(_) = open.join_next() => {}
+                    stream = accepted(&listening) => {
+                        if open.len() < most {
+                            open.spawn(serve(stream));
+                        }
+                    }
+                }
+            }
+            finish(listening, open).await;
+        });
+        Server {
+            end,
+            running: Mutex::new(Some(running)),
+        }
+    }
+
+    /// Ends the server and waits until `finish` is done.
+    pub async fn close(&self) {
+        self.end.send(true).ok();
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(running) = running {
+            running.await.ok();
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.end.send(true).ok();
+    }
+}
+
+/// Ends our side and closes the connection, once all was written.
+pub async fn hang_up(mut stream: UnixStream) {
+    stream.shutdown().await.ok();
+    // What is unread at the close would break the connection for a client that did not read its answer yet.
+    let mut buffer = [0; 4096];
+    while stream.try_read(&mut buffer).is_ok_and(|read| read > 0) {}
+}
+
 /// The next connection. An accept that fails, as when no descriptor is left, is tried again a little later.
-pub async fn accepted(listening: &Private) -> UnixStream {
+async fn accepted(listening: &Private) -> UnixStream {
     until_ok(|context| listening.listener.poll_accept(context)).await.0
 }
 
@@ -122,6 +196,64 @@ impl Decoder {
             ""
         } else {
             "\u{fffd}"
+        }
+    }
+}
+
+/// Why there is no line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoLine {
+    TooLong,
+    /// The stream ended or broke before its end.
+    Ended,
+}
+
+/// What a connection sent so far that was not used yet.
+#[derive(Default)]
+pub struct Incoming {
+    decoder: Decoder,
+    pub text: String,
+}
+
+impl Incoming {
+    /// Reads one more piece; false at the end of the stream.
+    pub async fn more(&mut self, stream: &mut UnixStream, buffer: &mut [u8]) -> bool {
+        let Ok(read @ 1..) = stream.read(buffer).await else {
+            return false;
+        };
+        self.text += &self.decoder.push(buffer.get(..read).unwrap_or_default());
+        true
+    }
+
+    /// The next line without its end, which is taken out. It has at most `most` bytes with its end, and `unended` while
+    /// its end did not come.
+    pub async fn line(
+        &mut self,
+        stream: &mut UnixStream,
+        buffer: &mut [u8],
+        most: usize,
+        unended: usize,
+    ) -> Result<String, NoLine> {
+        let mut seen = 0;
+        loop {
+            let end = self
+                .text
+                .get(seen..)
+                .and_then(|new| new.find('\n'))
+                .map(|end| seen + end);
+            seen = self.text.len();
+            if end.map_or(seen > unended, |end| end + 1 > most) {
+                return Err(NoLine::TooLong);
+            }
+            if let Some(end) = end {
+                let rest = self.text.split_off(end + 1);
+                let mut line = std::mem::replace(&mut self.text, rest);
+                line.pop();
+                return Ok(line);
+            }
+            if !self.more(stream, buffer).await {
+                return Err(NoLine::Ended);
+            }
         }
     }
 }

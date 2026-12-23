@@ -273,3 +273,37 @@ Random: `random_broker` (3,000 requests to the server as raw bytes in pieces, wi
 ## The other files on brokered calls
 
 broker-core, broker-mcp-audit, broker-start, output-limit and output-limit-start test `answerCall`, the tools and the start: parts agent and start. What they need of this part: 16 MiB of an answer pass whole (`an_answer_that_is_too_long_is_replaced`), a 65th call is not sent (`at_most_64_connections_are_taken`).
+
+## test/control.test.js
+
+Random: `random_control` (2,500 requests to the server as raw bytes in pieces, 2,500 answers of a server to `ask_control`). More than the JavaScript tests: `a_server_that_is_dropped_ends`, `a_client_that_does_not_read_is_dropped_after_the_end`, `a_long_handler_leaves_its_client_the_whole_time_to_read`, `nothing_is_sent_after_the_handler_ended`. start-screen-control and reconnect-cli test the parts start, screen and commands.
+
+| Case | Covered by |
+| --- | --- |
+| a request and its answers arrive in order, and the socket is private | `an_answer_arrives_in_order_and_the_socket_is_private` |
+| an end with 1 is passed on | `an_answer_arrives_in_order_and_the_socket_is_private` |
+| the limits are the ones of the plan | `the_limits` |
+| a request that is not exactly the reconnect of a name gets one error answer, and handle is never called | `a_request_that_is_not_exactly_one_gets_one_error`, `random_control` |
+| a request line of exactly the limit is read | `a_request_that_is_not_exactly_one_gets_one_error` |
+| only the first line is a request: what follows it is ignored | `a_request_that_is_not_exactly_one_gets_one_error` |
+| a request that arrives in pieces is parsed once its line is whole | `a_request_in_pieces_is_read_once_its_line_is_whole` |
+| no whole line within requestTimeoutMs closes the connection, and handle is never called | `a_client_without_a_whole_line_is_dropped` |
+| a client that closes without a line is dropped at once | `a_client_without_a_whole_line_is_dropped` |
+| a message over the line limit is not sent and says so; the next one arrives | `a_message_over_the_limit_is_not_sent_and_says_so`; what is no message cannot be written in Rust |
+| a handle that throws or rejects ends the answer with end 1; one that returns leaves the connection to close | `a_handler_that_fails_ends_with_1_and_harms_no_other` |
+| a throw before the first await also ends with end 1 | `a_handler_that_fails_ends_with_1_and_harms_no_other` |
+| close during a handle aborts its signal, drops the connection, and removes the file | `a_close_tells_the_handler_and_drops_the_connection` |
+| a client that leaves does not stop the handle, and its later messages say they were not sent | `a_client_that_leaves_does_not_stop_the_handler`, `clients_that_leave_while_the_handler_is_silent_give_their_place_back` |
+| at most MAX_CONTROL_CONNECTIONS connections are open at once | `at_most_8_connections_are_open_at_once` |
+| an old file at the path is removed first | `an_old_file_is_replaced_and_a_missing_folder_is_an_error` |
+| the server fails cleanly when it cannot listen, and when it cannot make the socket private | `an_old_file_is_replaced_and_a_missing_folder_is_an_error`; the mode: `a_socket_that_cannot_be_made_private_is_closed` in `src/unix.rs` |
+| askControl says refused when nothing listens | `an_old_file_is_replaced_and_a_missing_folder_is_an_error` |
+| askControl ends with closed on an answer that is not one of the five shapes | `an_answer_of_another_shape_ends_as_closed`, `random_control` |
+| askControl ends with closed on a line over the limit, whole or not | `an_answer_of_another_shape_ends_as_closed` |
+| askControl ends with closed and drops the connection when over the limit is held with no newline and the server stays open | `an_answer_of_another_shape_ends_as_closed` |
+| askControl ends with closed when the connection ends without an end, and ignores what follows an end | `an_answer_without_its_end_is_closed_and_nothing_after_an_end_is_read` |
+| askControl ends with closed, and drops the connection, when onMessage gives false | `a_message_that_the_command_cannot_take_ends_the_answer` |
+| askControl sends exactly the request line | each test with `says` |
+| a connection that breaks after the connect is closed, not refused | `an_answer_without_its_end_is_closed_and_nothing_after_an_end_is_read` |
+| after close() and a handle that settles later, no timer of the server is left: the process ends by itself | no timer exists in Rust: each limit is part of the future of its connection, which `close` waits for |
+| after the client left and a handle that settles later, no timer of the server is left: the process ends by itself | as the case before |

@@ -1,6 +1,7 @@
 use super::*;
 use crate::testing::{Dir, mode_of, names_in};
 use ksp_base::broker::call_socket_open;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::net::UnixListener;
 use tokio::sync::{Notify, mpsc};

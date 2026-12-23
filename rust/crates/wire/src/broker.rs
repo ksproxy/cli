@@ -2,13 +2,13 @@
 //! agent's side asks it with. The limits and texts that both use are in `ksp_base::broker`.
 
 use crate::review::ask_review;
-use crate::unix::{Decoder, MAX_DEPTH, PIECE, Private, accepted, gone};
+use crate::unix::{Decoder, Incoming, MAX_DEPTH, PIECE, Private, Server, gone, hang_up};
 use ksp_base::broker::{Answer, CallAnswer, MAX_ANSWER_BYTES, NotSent, call_failed, call_refusal};
 use ksp_base::traits::{Boxed, CallOptions, Reviewed, SessionLink, Stop, stopped};
 use ksp_base::{Object, js, shared};
 use serde_json::{Value, json};
 use std::pin::pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -125,53 +125,14 @@ impl Drop for Place<'_> {
     }
 }
 
-// What a connection sent so far that was not used yet.
-#[derive(Default)]
-struct Incoming {
-    decoder: Decoder,
-    text: String,
-}
-
-impl Incoming {
-    // Reads one more piece; false at the end of the stream.
-    async fn more(&mut self, stream: &mut UnixStream, buffer: &mut [u8]) -> bool {
-        let Ok(read @ 1..) = stream.read(buffer).await else {
-            return false;
-        };
-        self.text += &self.decoder.push(buffer.get(..read).unwrap_or_default());
-        true
-    }
-
-    // The request line without its end, which is taken out; None when it is too long or never ends.
-    async fn line(&mut self, stream: &mut UnixStream, buffer: &mut [u8]) -> Option<String> {
-        let mut seen = 0;
-        loop {
-            let end = self.text.get(seen..)?.find('\n').map(|end| seen + end);
-            seen = self.text.len();
-            if end.map_or(seen, |end| end + 1) > MAX_CALL_BYTES {
-                return None;
-            }
-            if let Some(end) = end {
-                let rest = self.text.split_off(end + 1);
-                let mut line = std::mem::replace(&mut self.text, rest);
-                line.pop();
-                return Some(line);
-            }
-            if !self.more(stream, buffer).await {
-                return None;
-            }
+// Whether the next line is GO; anything else, or the end of the stream, is none.
+async fn read_go(incoming: &mut Incoming, stream: &mut UnixStream, buffer: &mut [u8]) -> bool {
+    loop {
+        if let Some(end) = incoming.text.find('\n') {
+            return incoming.text.get(..=end) == Some(GO_LINE);
         }
-    }
-
-    // Whether the next line is GO; anything else, or the end of the stream, is none.
-    async fn go(&mut self, stream: &mut UnixStream, buffer: &mut [u8]) -> bool {
-        loop {
-            if let Some(end) = self.text.find('\n') {
-                return self.text.get(..=end) == Some(GO_LINE);
-            }
-            if js::len(&self.text) >= GO_LINE.len() || !self.more(stream, buffer).await {
-                return false;
-            }
+        if js::len(&incoming.text) >= GO_LINE.len() || !incoming.more(stream, buffer).await {
+            return false;
         }
     }
 }
@@ -180,21 +141,17 @@ impl Incoming {
 // client that does not read is dropped after `limit`. So no connection that has had its answer keeps a place.
 async fn send_and_close(mut stream: UnixStream, answer: &Answer, limit: Duration) {
     let line = answer_line(answer);
-    let send = async {
-        stream.write_all(line.as_bytes()).await?;
-        stream.shutdown().await
-    };
-    tokio::time::timeout(limit, send).await.ok();
-    // What is unread at the close would break the connection for a client that did not read its answer yet.
-    let mut buffer = [0; 4096];
-    while stream.try_read(&mut buffer).is_ok_and(|read| read > 0) {}
+    if let Ok(Ok(())) = tokio::time::timeout(limit, stream.write_all(line.as_bytes())).await {
+        hang_up(stream).await;
+    }
 }
 
 // One connection: one request line within the time limit, its GO when it asks for the acknowledgement, its answer.
 async fn serve(mut stream: UnixStream, shared: Arc<Shared>) {
     let (limit, mut incoming) = (shared.request_timeout, Incoming::default());
     let mut buffer = vec![0; PIECE];
-    let Ok(Some(line)) = tokio::time::timeout(limit, incoming.line(&mut stream, &mut buffer)).await else {
+    let reading = incoming.line(&mut stream, &mut buffer, MAX_CALL_BYTES, MAX_CALL_BYTES);
+    let Ok(Ok(line)) = tokio::time::timeout(limit, reading).await else {
         return;
     };
     let Some(request) = js::parse(&line).ok().filter(is_call) else {
@@ -209,7 +166,7 @@ async fn serve(mut stream: UnixStream, shared: Arc<Shared>) {
             // A client that is gone already may have sent its GO before.
             stream.write_all(ACK_LINE.as_bytes()).await.ok();
             let go = {
-                let mut reading = pin!(incoming.go(&mut stream, &mut buffer));
+                let mut reading = pin!(read_go(&mut incoming, &mut stream, &mut buffer));
                 let come = tokio::select! {
                     biased;
                     go = &mut reading => Some(go),
@@ -240,16 +197,34 @@ async fn serve(mut stream: UnixStream, shared: Arc<Shared>) {
     send_and_close(stream, &answer, limit).await;
 }
 
-/// The server of the call socket. Its drop ends it as `close` does, without waiting.
-pub struct CallServer {
-    end: watch::Sender<bool>,
-    running: Mutex<Option<JoinHandle<()>>>,
+// The end of the server: `stop` is the signal of the handlers, `no_more` that of the calls that wait for a GO.
+async fn finish(
+    listening: Private,
+    mut open: JoinSet<()>,
+    shared: Arc<Shared>,
+    stop: watch::Sender<bool>,
+    no_more: watch::Sender<bool>,
+) {
+    shared.waiting.send_modify(|waiting| waiting.stopping = true);
+    stop.send(true).ok();
+    drop(listening);
+    // A call that was acknowledged gets a short moment, so that a GO already sent runs it, with the stopped signal,
+    // and its handler audits it. Then every connection goes.
+    let mut waiting = shared.waiting.subscribe();
+    let mut none_waits = pin!(waiting.wait_for(|waiting| waiting.count == 0));
+    if tokio::time::timeout(STOP_GO_WAIT, &mut none_waits).await.is_err() {
+        no_more.send(true).ok();
+        none_waits.await.ok();
+    }
+    open.shutdown().await;
 }
+
+/// The server of the call socket. Its drop ends it as `close` does, without waiting.
+pub struct CallServer(Server);
 
 /// Listens on the socket, mode 0600; an old file there is removed first. It runs in the runtime that calls it.
 pub fn start_call_server(options: CallServerOptions<'_>) -> Result<CallServer, String> {
     let listening = Private::listen(options.socket)?;
-    let (end, ended) = watch::channel(false);
     let (stop_all, stop) = watch::channel(false);
     let (no_more, over) = watch::channel(false);
     let shared = Arc::new(Shared {
@@ -260,55 +235,17 @@ pub fn start_call_server(options: CallServerOptions<'_>) -> Result<CallServer, S
         stop,
         over,
     });
-    let running = tokio::spawn(async move {
-        let mut open = JoinSet::new();
-        let mut ended = pin!(stopped(ended));
-        loop {
-            tokio::select! {
-                biased;
-                () = &mut ended => break,
-                Some(_) = open.join_next() => {}
-                stream = accepted(&listening) => {
-                    if open.len() < MAX_CONNECTIONS {
-                        open.spawn(serve(stream, shared.clone()));
-                    }
-                }
-            }
-        }
-        shared.waiting.send_modify(|waiting| waiting.stopping = true);
-        stop_all.send(true).ok();
-        drop(listening);
-        // A call that was acknowledged gets a short moment, so that a GO already sent runs it, with the stopped signal,
-        // and its handler audits it. Then every connection goes.
-        let mut waiting = shared.waiting.subscribe();
-        let mut none_waits = pin!(waiting.wait_for(|waiting| waiting.count == 0));
-        if tokio::time::timeout(STOP_GO_WAIT, &mut none_waits).await.is_err() {
-            no_more.send(true).ok();
-            none_waits.await.ok();
-        }
-        open.shutdown().await;
-    });
-    Ok(CallServer {
-        end,
-        running: Mutex::new(Some(running)),
-    })
+    let (inside, ending) = (shared.clone(), shared);
+    let finish = move |listening, open| finish(listening, open, ending, stop_all, no_more);
+    let serve = move |stream| serve(stream, inside.clone());
+    Ok(CallServer(Server::start(listening, MAX_CONNECTIONS, serve, finish)))
 }
 
 impl CallServer {
     /// Takes no new connection, tells the handlers to stop, closes every connection and removes the socket. It does not
     /// wait for the handlers, which go on to their end.
     pub async fn close(&self) {
-        self.end.send(true).ok();
-        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner).take();
-        if let Some(running) = running {
-            running.await.ok();
-        }
-    }
-}
-
-impl Drop for CallServer {
-    fn drop(&mut self) {
-        self.end.send(true).ok();
+        self.0.close().await;
     }
 }
 
