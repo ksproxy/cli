@@ -39,7 +39,9 @@ fn all() -> StartOptions {
 
 fn many(env: &Env, names: &[Option<&str>], every: bool, made: &Arc<Control>) -> Term {
     let kinds = kinds(made);
-    launch_many(env, names, every, all(), plain(), move |host: &mut Host, _| host.kinds = kinds)
+    launch_many(env, names, every, all(), plain(), move |host: &mut Host, _| {
+        host.kinds = kinds
+    })
 }
 
 fn socket_there(env: &Env) -> bool {
@@ -55,7 +57,10 @@ async fn two_projects_in_one_start_each_have_their_socket_and_a_reconnect_touche
     let world = world(&[("shop", json!([target("web1")])), ("ops", json!([target("web1")]))]);
     let env = env_of(&world, &[]);
     let run = many(&env, &[Some("shop"), Some("ops")], false, &made);
-    let (shop, ops) = (paths::with_project(&env, Some("shop")), paths::with_project(&env, Some("ops")));
+    let (shop, ops) = (
+        paths::with_project(&env, Some("shop")),
+        paths::with_project(&env, Some("ops")),
+    );
     for name in ["shop", "ops"] {
         run.shows(&format!("[{name}] Leave this running")).await;
     }
@@ -66,7 +71,12 @@ async fn two_projects_in_one_start_each_have_their_socket_and_a_reconnect_touche
     assert_ne!(before.0, before.1);
     let opens = lock(&made.opened).len();
     let kinds = kinds(&made);
-    let reconnects = || (logged(&shop, "target_reconnect").len(), logged(&ops, "target_reconnect").len());
+    let reconnects = || {
+        (
+            logged(&shop, "target_reconnect").len(),
+            logged(&ops, "target_reconnect").len(),
+        )
+    };
 
     let answer = command(&kinds, &env, None, &["web1"]).await;
     assert_eq!(answer, (Ok(1), String::new(), format!("{C3}\n")));
@@ -85,12 +95,18 @@ async fn two_projects_in_one_start_each_have_their_socket_and_a_reconnect_touche
     run.until("the REOPEN line", |term| {
         term.err.text().lines().any(|line| {
             let words: Vec<&str> = line.split_whitespace().collect();
-            words.len() > 4 && words[1..4] == ["agn", "shop/web1", "REOPEN"]
+            words.len() > 4
+                && words[1..4] == ["agn", "shop/web1", "REOPEN"]
                 && line.ends_with("the owner asked to connect this target again")
         })
     })
     .await;
-    assert!(!run.err.text().lines().any(|l| l.contains("ops/web1") && l.contains("REOPEN")));
+    assert!(
+        !run.err
+            .text()
+            .lines()
+            .any(|l| l.contains("ops/web1") && l.contains("REOPEN"))
+    );
     assert_eq!(run.stop().await.0, Ok(0));
 }
 
@@ -103,7 +119,10 @@ async fn a_reconnect_that_waits_for_every_project_goes_on_once_one_is_left_out()
     let env = env_of(&world, &[("AGN_VAR_TOKEN", "refused-value")]);
     lock(&made.slow).insert("o1".into());
     let run = many(&env, &[None, Some("ops"), Some("shop")], true, &made);
-    let (shop, ops) = (paths::with_project(&env, Some("shop")), paths::with_project(&env, Some("ops")));
+    let (shop, ops) = (
+        paths::with_project(&env, Some("shop")),
+        paths::with_project(&env, Some("ops")),
+    );
     // shop has opened its target and its control socket; its last lines wait for the summary of the table, which comes
     // once ops is done.
     run.until("the control socket of shop", |_| socket_there(&shop)).await;
@@ -115,11 +134,17 @@ async fn a_reconnect_that_waits_for_every_project_goes_on_once_one_is_left_out()
     until("the request", || logged(&shop, "session_start").len() == 1).await;
     let so_far = run.out.text();
     assert!(!so_far.contains("Leave this running"), "ops still opens");
-    assert!(!so_far.contains("mcp-template claude --all-projects"), "ops still opens");
+    assert!(
+        !so_far.contains("mcp-template claude --all-projects"),
+        "ops still opens"
+    );
     made.open.let_go(true);
     let (said, ended) = asking.await.expect("the request");
     assert_eq!((said, ended), (vec![Said::Line("agn s1 UP".into())], Asked::End(true)));
-    run.until("the line of ops", |term| term.err.text().contains("[ops] nothing to open: left out\n")).await;
+    run.until("the line of ops", |term| {
+        term.err.text().contains("[ops] nothing to open: left out\n")
+    })
+    .await;
     run.shows("[shop] Leave this running").await;
     assert!(!run.err.text().contains("CLOSING"));
     // ops never ran: its control socket is gone, and shop is the one project of this start.
@@ -135,7 +160,10 @@ async fn two_starts_on_one_state_folder_each_have_their_socket_and_stopping_one_
     let made = Arc::new(Control::default());
     let world = world(&[("shop", json!([target("s1")])), ("ops", json!([target("o1")]))]);
     let env = env_of(&world, &[]);
-    let (shop, ops) = (paths::with_project(&env, Some("shop")), paths::with_project(&env, Some("ops")));
+    let (shop, ops) = (
+        paths::with_project(&env, Some("shop")),
+        paths::with_project(&env, Some("ops")),
+    );
     let kinds = kinds(&made);
     let begin = |env: &Env| {
         let kinds = kinds.clone();

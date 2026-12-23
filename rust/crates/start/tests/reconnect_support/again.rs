@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use ksp_base::allowlist::{Allow, decide, tokenize_ssh_command};
-use ksp_base::checks::Checked;
+use ksp_base::checks::{Checked, check_allow, check_review};
 use ksp_base::traits::{
     Boxed, CallCtx, CheckCtx, CloseLimit, Decided, Detail, Hook, Kind, Names, OpenCtx, OpenFailed, Opened, Performed,
     RecordCtx, Say, Secrets, SessionFile, Tool, ValidateCtx,
@@ -214,10 +214,12 @@ impl Kind for AgainKind {
     fn sample(&self) -> Vec<Object> {
         Vec::new()
     }
-    fn validate(&self, entry: &Object, _: &str, _: &mut ValidateCtx<'_>) -> Checked<Object> {
+    fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
         let mut target = entry.clone();
         target.insert("kind".into(), self.names.key.into());
         target.entry("description").or_insert_with(|| "".into());
+        let allow = check_allow(entry, place, true, false)?;
+        target.extend(check_review(entry, place, ctx.reviewers, &allow, false)?);
         Ok(target)
     }
     fn secrets(&self, target: &Object) -> Secrets {
@@ -236,7 +238,10 @@ impl Kind for AgainKind {
             if let Some(hook) = &ctx.on_refused {
                 lock(&control.told).insert(name.clone(), hook.clone());
             }
-            lock(&control.stops).entry(name.clone()).or_default().push(ctx.stop.clone());
+            lock(&control.stops)
+                .entry(name.clone())
+                .or_default()
+                .push(ctx.stop.clone());
             control.throw_once("open");
             if control.take("long") {
                 return Err(OpenFailed::from("x".repeat(5000)));
@@ -309,7 +314,7 @@ impl Kind for AgainKind {
             lock(&control.closed).push((name, nonce_of(opened)));
         })
     }
-    fn record(&self, opened: &Opened, _: &RecordCtx<'_>) -> Object {
+    fn record(&self, opened: &Opened, ctx: &RecordCtx<'_>) -> Object {
         self.control.throw_once("record");
         let mut record = Object::new();
         record.insert("kind".into(), self.names.key.into());
@@ -317,6 +322,9 @@ impl Kind for AgainKind {
             record.insert(key.into(), opened.target.get(key).cloned().unwrap_or(Value::Null));
         }
         record.insert("state".into(), "up".into());
+        if ctx.reviewed {
+            record.insert("review".into(), true.into());
+        }
         record
     }
     fn down_message(&self, _: &Object, state: &str, _: &Opened) -> String {
@@ -330,7 +338,10 @@ impl Kind for AgainKind {
             panic!("{FAULT}");
         }
         let names: Vec<String> = opened.iter().map(|o| text(&o.target, "name")).collect();
-        let a1 = opened.iter().find(|o| text(&o.target, "name") == "a1").map(|o| nonce_of(o));
+        let a1 = opened
+            .iter()
+            .find(|o| text(&o.target, "name") == "a1")
+            .map(|o| nonce_of(o));
         lock(&self.control.files_seen).push((names.clone(), a1));
         if names.is_empty() {
             return Vec::new();
@@ -404,6 +415,11 @@ impl Kind for AgainKind {
         })
     }
     fn agent_section(&self, target: &Object) -> String {
-        format!("### {} target `{}`\n- Tool: `{}`", self.names.key, text(target, "name"), self.tool.name)
+        format!(
+            "### {} target `{}`\n- Tool: `{}`",
+            self.names.key,
+            text(target, "name"),
+            self.tool.name
+        )
     }
 }
