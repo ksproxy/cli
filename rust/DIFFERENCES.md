@@ -333,3 +333,12 @@ The page of `start --view` reads `session.json` and the audit log with `js::pars
 ## A resize, with standard output and standard error on two terminals
 
 `ksproxy start` rewrites a STARTED row in place only while the window was not resized since. Node learns of a resize for each stream. Rust has the one signal of the window, which makes the rows of both terminals final. Example: stdout and stderr on two windows, the one of stderr is resized; Node still rewrites a row of stdout, Rust prints the result as a new row with the same call id.
+
+## The web page is locked into itself
+
+The process of `start --view` that answers the browser locks itself before it reads the first request: it reads the files and folders that the page shows, and nothing else, writes nothing, starts no program and connects nowhere. Node does not. From that:
+
+- On Linux without Landlock (before 5.13, or switched off) there is no page: `start` says `the page process ended` and works as usual. Node shows the page.
+- On Linux the lock holds files, not names. An `inventory.json` that is replaced by another file (an editor that saves by renaming) is no longer read by the page until the next `start`.
+- On Linux a folder of the page that does not exist is made (mode 700) when the page starts: `projects`, `session`, `logs`, `p`, `listen` and `s`.
+- A link that leads out of the folders of the page is not read. Example: `projects` as a link to a folder elsewhere works; a file in it that is a link to another place shows as not there.

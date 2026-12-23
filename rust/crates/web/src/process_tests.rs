@@ -125,6 +125,13 @@ fn whole_lines_across_chunks_and_a_line_that_is_too_long_is_dropped_whole() {
         lines.take(&[*byte], &mut |line| got.push(line.to_string()));
     }
     assert_eq!(got, ["ééééé", "😀😀a"]);
+    // A long line without an end is not kept.
+    let mut got = Vec::new();
+    let mut lines = Lines::new(5);
+    for chunk in ["x".repeat(100), "y".repeat(100), "\nok\n".to_string()] {
+        lines.take(chunk.as_bytes(), &mut |line| got.push(line.to_string()));
+    }
+    assert_eq!(got, ["ok"]);
 }
 
 #[test]

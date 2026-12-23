@@ -17,7 +17,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::lock::refusal;
+use crate::lock::{prepare, refusal};
 
 /// How long start waits for the address of the page.
 const READY: Duration = Duration::from_millis(5000);
@@ -363,6 +363,7 @@ pub async fn open_page(env: &Env, stop: Option<Stop>) -> Result<(Page, mpsc::Rec
     if let Some(reason) = refusal(env, None) {
         return Err(reason.into());
     }
+    prepare(env);
     let program = std::env::current_exe().map_err(|_| NO_START)?;
     open_with(program.to_str().ok_or(NO_START)?, &[], env, READY, stop).await
 }

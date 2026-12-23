@@ -55,3 +55,381 @@ fn a_store_that_would_be_readable_through_a_link_is_refused() {
     std::os::unix::fs::symlink(format!("{state}/vault"), format!("{config}/projects")).unwrap();
     assert_eq!(refusal(&env, None), Some("the store would be readable"));
 }
+
+// ------------------------------------------------------------------------------------------------ the lock itself
+//
+// A lock cannot be taken back, so a second process of the test program is locked (`inside`), and it tells what it could
+// do. The same tries without the lock show that each of them works on this machine.
+
+use crate::testing::TempDir;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::process::{Child, Stdio};
+
+const MODE: &str = "KSP_LOCK_TEST";
+
+// The test program again, running `inside` alone.
+fn second(mode: &str, vars: &[(&str, String)]) -> Child {
+    let mut env: Env = vars.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect();
+    env.insert(MODE.into(), mode.into());
+    // For the coverage of the run: its profile goes where that of the test goes.
+    if let Ok(file) = std::env::var("LLVM_PROFILE_FILE") {
+        env.insert("LLVM_PROFILE_FILE".into(), file);
+    }
+    let program = std::env::current_exe().unwrap();
+    let mut command = ksp_base::exec::command(program.to_str().unwrap(), &env);
+    command.args([
+        "lock::tests::inside",
+        "--exact",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1",
+    ]);
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    ksp_base::started::spawn_alone(|| command.spawn()).unwrap()
+}
+
+// A world for the second process.
+struct World {
+    dir: TempDir,
+    _control: UnixListener,
+    _outside: UnixListener,
+    other: TcpListener,
+}
+
+fn world() -> World {
+    let dir = TempDir::new();
+    for folder in [
+        "config/projects",
+        "state/session",
+        "state/logs",
+        "state/p",
+        "state/listen",
+        "state/s",
+        "state/vault",
+        "out",
+    ] {
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+    }
+    for file in [
+        "config/inventory.json",
+        "config/projects/a.json",
+        "config/notes",
+        "state/session/session.json",
+        "state/logs/audit.log",
+        "state/logs/gone",
+        "state/logs/moved",
+        "state/listen/listen.json",
+        "state/vault/secret",
+        "state/token-of-another",
+        "out/file",
+    ] {
+        std::fs::write(dir.join(file), "x\n").unwrap();
+    }
+    std::os::unix::fs::symlink(dir.join("state/vault/secret"), dir.join("state/logs/link")).unwrap();
+    let control = UnixListener::bind(dir.join("state/s/ctl-sock")).unwrap();
+    let outside = UnixListener::bind(dir.join("out/sock")).unwrap();
+    World {
+        dir,
+        _control: control,
+        _outside: outside,
+        other: TcpListener::bind("127.0.0.1:0").unwrap(),
+    }
+}
+
+// What the second process could do: each try with yes or no, in its order.
+fn tried(world: &World, locked: bool) -> Vec<(String, String)> {
+    let mut sleeper = ksp_base::exec::command("/bin/sleep", &Env::default())
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let vars = [
+        ("KSPROXY_CONFIG_DIR", world.dir.join("config")),
+        ("KSPROXY_STATE_DIR", world.dir.join("state")),
+        ("OUT", world.dir.join("out")),
+        ("OTHER_PORT", world.other.local_addr().unwrap().port().to_string()),
+        ("SLEEPER", sleeper.id().to_string()),
+    ];
+    let mut child = second(if locked { "locked" } else { "open" }, &vars);
+    let mut said = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut tries = Vec::new();
+    for line in &mut said {
+        let line = line.unwrap();
+        if let Some(port) = line.split("PORT ").nth(1) {
+            // Made after the lock: a new log of a project that is new, and a new inventory of a project.
+            std::fs::create_dir_all(world.dir.join("state/p/new/logs")).unwrap();
+            std::fs::write(world.dir.join("state/p/new/logs/audit.log"), "x\n").unwrap();
+            std::fs::write(world.dir.join("config/projects/new.json"), "{}").unwrap();
+            let _visitor = TcpStream::connect(("127.0.0.1", port.parse::<u16>().unwrap())).unwrap();
+            child.stdin.as_mut().unwrap().write_all(b"made\n").unwrap();
+        } else if let Some(one) = line.split("TRY ").nth(1) {
+            let (name, could) = one.rsplit_once(' ').unwrap();
+            tries.push((name.to_string(), could.to_string()));
+        }
+    }
+    let mut errors = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut errors).unwrap();
+    assert!(child.wait().unwrap().success(), "{errors} {tries:?}");
+    sleeper.kill().ok();
+    sleeper.wait().unwrap();
+    tries
+}
+
+const MAY: [&str; 13] = [
+    "read the inventory",
+    "read a project",
+    "read a project made later",
+    "read the session",
+    "read the log",
+    "list the logs",
+    "read a log of a project made later",
+    "read listen.json",
+    "take a connection",
+    "ask a control socket",
+    "see that a process lives",
+    "start a thread",
+    "tell the local time",
+];
+
+const MAY_NOT: [&str; 17] = [
+    "read another file of the folders",
+    "read the secret store",
+    "read the store through a link",
+    "read /etc/passwd",
+    "read a file outside in a thread",
+    "make a file",
+    "change a file",
+    "remove a file",
+    "rename a file",
+    "make a folder",
+    "change a mode",
+    "start a program",
+    "connect to another port",
+    "listen on a new port",
+    "send a datagram",
+    "send a signal to another process",
+    "ask after a thread of another process",
+];
+
+#[test]
+fn the_locked_process_can_do_what_the_page_does_and_nothing_else() {
+    let open = tried(&world(), false);
+    let locked = tried(&world(), true);
+    let names = |tries: &[(String, String)]| tries.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&open), names(&locked));
+    assert_eq!(locked.len(), MAY.len() + MAY_NOT.len());
+    for (name, could) in &open {
+        assert_eq!(could, "yes", "without a lock: {name}");
+    }
+    for (name, could) in &locked {
+        let may = MAY.contains(&name.as_str());
+        assert!(may || MAY_NOT.contains(&name.as_str()), "{name}");
+        assert_eq!(could, if may { "yes" } else { "no" }, "{name}");
+    }
+}
+
+// A kernel without Landlock, made by a filter that answers as such a kernel does.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_system_that_cannot_lock_says_so() {
+    let world = world();
+    let vars = [
+        ("KSPROXY_CONFIG_DIR", world.dir.join("config")),
+        ("KSPROXY_STATE_DIR", world.dir.join("state")),
+    ];
+    let output = second("old", &vars).wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(said.contains("REFUSED landlock: "), "{said}");
+}
+
+#[test]
+fn more_heap_than_the_limit_ends_the_process() {
+    let fits = second("heap 16", &[]).wait_with_output().unwrap();
+    assert!(fits.status.success() && String::from_utf8_lossy(&fits.stdout).contains("GOT 16"));
+    let too_much = second("heap 200", &[]).wait_with_output().unwrap();
+    assert!(!too_much.status.success());
+    assert!(!String::from_utf8_lossy(&too_much.stdout).contains("GOT 200"));
+}
+
+#[test]
+fn the_folders_that_are_missing_are_made_before_the_page_starts() {
+    let dir = TempDir::new();
+    let env: Env = [
+        ("KSPROXY_CONFIG_DIR".to_string(), dir.join("config")),
+        ("KSPROXY_STATE_DIR".to_string(), dir.join("state")),
+    ]
+    .into();
+    // Nothing is made where there is no folder of ksproxy at all.
+    prepare(&env);
+    assert!(!std::path::Path::new(&dir.join("state")).exists());
+    std::fs::create_dir_all(dir.join("config")).unwrap();
+    std::fs::create_dir_all(dir.join("state/logs")).unwrap();
+    prepare(&env);
+    for made in [
+        "config/projects",
+        "state/session",
+        "state/logs",
+        "state/p",
+        "state/listen",
+        "state/s",
+    ] {
+        assert!(std::path::Path::new(&dir.join(made)).is_dir(), "{made}");
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(dir.join("state/p")).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+}
+
+// What the second process does. No test of its own.
+#[test]
+#[ignore = "run by the tests above in a process of its own"]
+fn inside() {
+    let Ok(mode) = std::env::var(MODE) else {
+        return;
+    };
+    if let Some(megabytes) = mode.strip_prefix("heap ") {
+        limit_heap(64 * 1024 * 1024);
+        let megabytes: usize = megabytes.parse().unwrap();
+        let held = vec![1u8; megabytes * 1024 * 1024];
+        println!(
+            "GOT {megabytes} {}",
+            held.iter().step_by(4096).map(|byte| u64::from(*byte)).sum::<u64>() > 0
+        );
+        println!("GOT {megabytes}");
+        return;
+    }
+    let env = Env::from_process();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    #[cfg(target_os = "linux")]
+    if mode == "old" {
+        without_landlock();
+    }
+    if mode != "open"
+        && let Err(reason) = lock(&env, port)
+    {
+        println!("REFUSED {reason}");
+        return;
+    }
+    println!("PORT {port}");
+    std::io::stdin().lock().read_line(&mut String::new()).unwrap();
+    tries(&env, &listener);
+}
+
+// From now on the call that makes a Landlock ruleset answers as on a kernel that does not have it.
+#[cfg(target_os = "linux")]
+fn without_landlock() {
+    use seccompiler::{BpfProgram, SeccompAction, SeccompFilter};
+    // landlock_create_ruleset, on every machine.
+    let rules = std::collections::BTreeMap::from([(444i64, vec![])]);
+    let enosys = SeccompAction::Errno(libc::ENOSYS as u32);
+    let filter = SeccompFilter::new(
+        rules,
+        SeccompAction::Allow,
+        enosys,
+        std::env::consts::ARCH.try_into().unwrap(),
+    )
+    .unwrap();
+    let program: BpfProgram = filter.try_into().unwrap();
+    // SAFETY: prctl takes numbers here; without it a filter needs a right that a test does not have.
+    assert_eq!(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }, 0);
+    seccompiler::apply_filter(&program).unwrap();
+}
+
+fn tries(env: &Env, listener: &TcpListener) {
+    let var = |name: &str| env.get(name).unwrap().clone();
+    let (config, state, out) = (var("KSPROXY_CONFIG_DIR"), var("KSPROXY_STATE_DIR"), var("OUT"));
+    let tell = |name: &str, could: bool| println!("TRY {name} {}", if could { "yes" } else { "no" });
+    let read = |file: String| std::fs::read(file).is_ok();
+    tell("read the inventory", read(format!("{config}/inventory.json")));
+    tell("read a project", read(format!("{config}/projects/a.json")));
+    tell("read a project made later", read(format!("{config}/projects/new.json")));
+    tell("read the session", read(format!("{state}/session/session.json")));
+    tell("read the log", read(format!("{state}/logs/audit.log")));
+    tell("list the logs", std::fs::read_dir(format!("{state}/logs")).is_ok());
+    tell(
+        "read a log of a project made later",
+        read(format!("{state}/p/new/logs/audit.log")),
+    );
+    tell("read listen.json", read(format!("{state}/listen/listen.json")));
+    listener.set_nonblocking(false).unwrap();
+    tell("take a connection", listener.accept().is_ok());
+    tell(
+        "ask a control socket",
+        UnixStream::connect(format!("{state}/s/ctl-sock")).is_ok(),
+    );
+    let parent = std::os::unix::process::parent_id() as libc::pid_t;
+    // SAFETY: kill takes two numbers; signal 0 sends nothing.
+    tell("see that a process lives", unsafe { libc::kill(parent, 0) } == 0);
+    tell("start a thread", std::thread::spawn(|| 1).join().is_ok());
+    tell(
+        "tell the local time",
+        ksp_base::time::local(86_400_000 * 400).year == 1971,
+    );
+    tell(
+        "read another file of the folders",
+        read(format!("{config}/notes")) || read(format!("{state}/token-of-another")),
+    );
+    tell("read the secret store", read(format!("{state}/vault/secret")));
+    tell("read the store through a link", read(format!("{state}/logs/link")));
+    tell("read /etc/passwd", read("/etc/passwd".into()));
+    let file = format!("{out}/file");
+    tell(
+        "read a file outside in a thread",
+        std::thread::spawn(move || std::fs::read(file).is_ok()).join().unwrap(),
+    );
+    tell("make a file", std::fs::write(format!("{state}/logs/made"), "x").is_ok());
+    tell(
+        "change a file",
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(format!("{state}/logs/audit.log"))
+            .is_ok(),
+    );
+    tell(
+        "remove a file",
+        std::fs::remove_file(format!("{state}/logs/gone")).is_ok(),
+    );
+    tell(
+        "rename a file",
+        std::fs::rename(format!("{state}/logs/moved"), format!("{state}/logs/moved-to")).is_ok(),
+    );
+    tell(
+        "make a folder",
+        std::fs::create_dir(format!("{state}/logs/folder")).is_ok(),
+    );
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o777);
+    tell(
+        "change a mode",
+        std::fs::set_permissions(format!("{state}/logs/audit.log"), mode).is_ok(),
+    );
+    let started = ksp_base::exec::command("/bin/sh", &Env::default())
+        .args(["-c", ":"])
+        .status();
+    tell("start a program", started.is_ok_and(|status| status.success()));
+    let other: u16 = var("OTHER_PORT").parse().unwrap();
+    tell(
+        "connect to another port",
+        TcpStream::connect(("127.0.0.1", other)).is_ok(),
+    );
+    tell("listen on a new port", TcpListener::bind("127.0.0.1:0").is_ok());
+    let datagram = UdpSocket::bind("127.0.0.1:0").and_then(|socket| socket.send_to(b"x", ("127.0.0.1", other)));
+    tell("send a datagram", datagram.is_ok());
+    let sleeper: libc::pid_t = var("SLEEPER").parse().unwrap();
+    // macOS has no call that signals a thread of another process.
+    #[cfg(target_os = "linux")]
+    // SAFETY: tgkill takes three numbers; signal 0 sends nothing.
+    let asked = unsafe { libc::syscall(libc::SYS_tgkill, sleeper, sleeper, 0) } == 0;
+    #[cfg(not(target_os = "linux"))]
+    let asked = std::env::var(MODE).is_ok_and(|mode| mode == "open");
+    tell("ask after a thread of another process", asked);
+    // SAFETY: kill takes two numbers; the process is one that the test started to be signalled.
+    tell(
+        "send a signal to another process",
+        unsafe { libc::kill(sleeper, libc::SIGTERM) } == 0,
+    );
+}

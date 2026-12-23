@@ -1832,3 +1832,14 @@ async fn the_line_of_the_stream_holds_the_cells_of_log_fields() {
     got.sort_by_key(js::stringify);
     assert_eq!(got, want);
 }
+
+// Two targets of one name in a session of another start: the later counts.
+#[tokio::test]
+async fn two_records_of_one_name_in_a_session_are_one_line() {
+    let w = world();
+    w.say(&[ready(ago(60000))]);
+    let other = with(record("app9"), json!({"allow": ["other"]}));
+    w.session("shop", &live(json!([record("app9"), other])));
+    let s = opened(&w);
+    wait_for("the sessions", || s.picture("target").len() == 3).await;
+}
