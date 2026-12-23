@@ -8371,7 +8371,7 @@ flowchart TD
 
 ## src/listen.js
 
-The network listener of `ksproxy start`: MCP over HTTP on loopback or private addresses of this machine, behind the global token of `src/token.js`. `parseListen` checks one `--listen` value, `startListener` starts the servers and gives `close`, `clients` and `bound`, `listenPath` is `listen.json` in `listenDir`, `allowedHosts` gives the Host header values of one address, `clientName` reads the client name of an `initialize`, and `clientBook` keeps the client records, the wrong tokens, the block and the events. `LISTEN_LIMITS` holds the limits below.
+The network listener of `ksproxy start`: MCP over HTTP on loopback or private addresses of this machine, behind the global token of `src/token.js`. `parseListen` checks one `--listen` value, `startListener` starts the servers and gives `close`, `clients` and `bound`, `listenPath` is `listen.json` in `listenDir`, `allowedHosts` gives the Host header values of one address, `clientName` reads the client name of a `clientInfo`, `namedBy` finds it in a message, and `clientBook` keeps the client records, the wrong tokens, the block and the events. `LISTEN_LIMITS` holds the limits below.
 
 The helpers: `blockList` builds a `net.BlockList` of address ranges, for the lists `LOOPBACK` (127.0.0.0/8 and ::1), `PRIVATE` and `LINK_LOCAL6` (fe80::/10); `typeOf` gives ipv4 or ipv6 for a family; `normalAddress` writes an IPv6 address in one form, so `::1` and `0:0:0:0:0:0:0:1` are the same; `hostText` puts an IPv6 address in brackets; `withoutZone` drops the `%ZONE` of an address; `ownAddress` looks the address up in the interfaces; `hostKey` reads a Host header; `livePid` reads `listen.json`; `listenText` gives its text; `createListen` makes it with an exclusive create, `claimListen` claims it before anything listens, `refuseLive` refuses a file that names a live listener with the text of `listeningText`, `moveAside` moves a file in the way aside, and `cannotWrite` gives the error of a claim that fails; `writeListen` writes it later, `removeListen` removes a file, and `releaseListen` removes it at the close while it names this process; `reportRefused` runs one tick of the refused events; `servedProject` reads the path; `bearerOf` reads the Authorization header; `mediaType` reads the Content-Type header; `refuse` and `answer` write an answer; `readBody` reads the body; `serve` handles one request; `makeServer` makes one server; `listenOn` starts it; `callsEnded` waits at the close for the messages being handled; `shutDown` stops every server.
 
@@ -8610,10 +8610,8 @@ flowchart TD
     D5 -->|"no"| X3["400 PARSE_ERROR: the error -32700 Parse error, id null"]
     D5 -->|"yes"| D13{"maxCalls running now? Other calls may have started while the body came"}
     D13 -->|"yes"| X4["503 too many calls at once, try again soon, with Retry-After 1"]
-    D13 -->|"no"| D6{"an object with the method initialize?"}
-    D6 -->|"yes"| D7["named: clientName of params.clientInfo, before the message is handled"]
-    D6 -->|"no"| D8["called of the address and the project: the client name"]
-    D7 --> D8
+    D13 -->|"no"| D7["named: namedBy of the message, and clientName of the User-Agent, before the message is handled"]
+    D7 --> D8["called of the address and the project: the client name"]
     D8 --> D9["running plus one, then handleMessage of the message, the env of the project, origin from and client, and the signal of the listener,<br/>in the src/mcp.js section, then running less one once it settles, whether or not the client is still there, and idle of the close at 0"]
     D9 --> D10{"the answer?"}
     D10 -->|"null: a notification, or a response from the client"| A1["202, no body"]
@@ -8691,11 +8689,14 @@ flowchart TD
 
 So a single wrong token is shown at once, a burst shows its first wrong token at once and the others at the next tick, and an address that keeps sending wrong tokens gets one event a tick. However many addresses send wrong tokens, a window between two ticks shows at most 10 events at once and 11 at its tick: 500 new addresses give 10 events at once, then at the next tick 10 more by name and one event for the 480 others. The start terminal prints each event the same way: `[listen] refused 3 wrong tokens from 192.168.1.50`, or `[listen] refused 40 wrong tokens from 5 other addresses`.
 
-### clientBook: the names, the calls and the list; clientName
+### clientBook: the names, the calls and the list; clientName and namedBy
 
 ```mermaid
 flowchart TD
-    N1["named of an address, a client name and at"] --> N2["recordOf, its client is the name, then changed"]
+    N1["named of an address, the name a message gives, the program and at"] --> N2{"the message gives a name?"}
+    N2 -->|"yes"| N3["recordOf, its client is that name, then changed"]
+    N2 -->|"no"| N4["recordOf, its client is the program when it was unknown, then changed"]
+    B1["namedBy of a message"] --> B2["clientName of params.clientInfo of an initialize,<br/>of any other message the clientInfo of its params._meta"] --> M1
     C1["called of an address, a project name and at"] --> C2["recordOf, calls plus one, lastCall at, the project added once"]
     C2 --> C3{"its first call in this run?"}
     C3 -->|"yes"| C4["onEvent: type connected, from, client and project"]
@@ -8712,7 +8713,7 @@ flowchart TD
     M6 -->|"no"| M7["that text"]
 ```
 
-A client record, in memory and in `listen.json`: `{ from, client, firstSeen, lastCall, calls, projects, open, wrong }`. An address gets a record at its first wrong token or its first message; open connections alone make none. The connected event comes once per address in a run, after its first message that passed the token and parsed, so an `initialize` gives it the client name.
+A client record, in memory and in `listen.json`: `{ from, client, firstSeen, lastCall, calls, projects, open, wrong }`. An address gets a record at its first wrong token or its first message; open connections alone make none. The connected event comes once per address in a run, after its first message that passed the token and parsed, so an `initialize` gives it the client name, and so does the first request of the MCP version 2026-07-28, which names its client in `_meta` (`io.modelcontextprotocol/clientInfo`). A client that no message names, such as one that goes on after a restart of ksproxy, is shown by its `User-Agent`.
 
 ### listen.json and close
 

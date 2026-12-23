@@ -248,7 +248,7 @@ test('clientBook: open connections, wrong tokens, the block, the refused events,
   assert.equal(book.blockedMs(b, t(77000)), 0);
 
   events.length = 0;
-  book.named(b, 'agent 1', t(80000));
+  book.named(b, 'agent 1', 'program 1', t(80000));
   assert.equal(book.called(b, 'shop', t(81000)), 'agent 1');
   assert.equal(book.called(b, 'ops', t(82000)), 'agent 1');
   assert.equal(book.called(b, 'shop', t(83000)), 'agent 1');
@@ -419,6 +419,43 @@ test('a revoked, expired or unreadable token, or none, is refused at the next re
   assert.equal((await send(port, { headers: jsonHeaders(fresh), body: JSON.stringify(PING) })).status, 200, 'nothing was blocked');
   assert.deepEqual(events.map((e) => e.type), ['connected']);
   assert.equal(listener.clients()[0].wrong, 0);
+});
+
+// The first request of a client of the MCP version 2026-07-28, which has no initialize: each request names the client in its _meta.
+const DISCOVER = {
+  jsonrpc: '2.0', id: 'probe-1', method: 'server/discover', params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'new-agent', title: 'New Agent', version: '2.1' } } },
+};
+
+test('a client that asks server/discover before initialize is connected with the name of its _meta', async () => {
+  const { env } = plainWorld();
+  const token = newToken(env);
+  const { port, events, listener } = await listen(env);
+  assert.equal((await rpcResult(port, token, DISCOVER)).error.code, -32601);
+  assert.deepEqual(events, [{
+    type: 'connected', from: '127.0.0.1', client: 'new-agent 2.1', project: 'default',
+  }]);
+  await rpcResult(port, token, INIT);
+  assert.equal(listener.clients()[0].client, 'test-agent 1.0', 'the newest name counts');
+  for (const params of [undefined, null, [], { _meta: null }, { _meta: { 'io.modelcontextprotocol/clientInfo': 'x' } }]) {
+    await rpcResult(port, token, { ...PING, params });
+    assert.equal(listener.clients()[0].client, 'test-agent 1.0', JSON.stringify(params));
+  }
+});
+
+test('a client that no message names is shown by its User-Agent, until a message names it', async () => {
+  const { env } = plainWorld();
+  const token = newToken(env);
+  const { port, events, listener } = await listen(env);
+  const agent = { headers: { 'user-agent': 'claude-code/2.1 (cli)' } };
+  await rpcResult(port, token, PING, agent);
+  assert.deepEqual(events, [{
+    type: 'connected', from: '127.0.0.1', client: 'claude-code/2.1 (cli)', project: 'default',
+  }]);
+  await rpcResult(port, token, INIT, agent);
+  assert.equal(listener.clients()[0].client, 'test-agent 1.0');
+  await rpcResult(port, token, { ...INIT, params: {} }, agent);
+  await rpcResult(port, token, PING, agent);
+  assert.equal(listener.clients()[0].client, 'test-agent 1.0', 'a name that a message gave stays');
 });
 
 test('the client record, the connected event and listen.json: its contents, its mode, its updates and its removal', async () => {

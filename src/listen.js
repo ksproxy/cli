@@ -39,6 +39,8 @@ export const LISTEN_LIMITS = Object.freeze({
 const REFUSED_PER_TICK = 10;
 const CLIENT_MAX = 64;
 const UNKNOWN_CLIENT = 'unknown';
+// Where a request of the MCP version 2026-07-28, which has no initialize, names its client: this key of params._meta.
+const META_CLIENT = 'io.modelcontextprotocol/clientInfo';
 
 const LISTEN_RE = /^(?:\[([^\]]+)\]|([^:[\]]+)):(\d+)$/;
 const PORT_RE = /^[1-9]\d{0,4}$/;
@@ -142,11 +144,19 @@ function hostKey(value, defaultPort) {
   return net.isIPv6(address) ? `[${normalAddress(address, 6)}]:${port}` : null;
 }
 
-// The client name of an initialize: clientInfo name and version, printable ASCII only, at most 64 characters.
+// The client name of a clientInfo: name and version, printable ASCII only, at most 64 characters.
 export function clientName(info) {
   const parts = isObject(info) ? [info.name, info.version].filter((part) => typeof part === 'string') : [];
   const text = parts.join(' ').replace(/[^\x20-\x7e]/g, '').slice(0, CLIENT_MAX).trim();
   return text === '' ? UNKNOWN_CLIENT : text;
+}
+
+// The client name that a message gives, unknown when it gives none: the clientInfo of an initialize, or the one in the
+// _meta of any other request.
+function namedBy(message) {
+  const params = isObject(message) && isObject(message.params) ? message.params : {};
+  if (message?.method === 'initialize') return clientName(params.clientInfo);
+  return clientName(isObject(params._meta) ? params._meta[META_CLIENT] : undefined);
 }
 
 // What the listener keeps per client address, in memory: the record, the wrong tokens of the last window, the block,
@@ -249,8 +259,11 @@ export function clientBook({ limits, onEvent, changed }) {
       }
       for (const event of due) onEvent(event);
     },
-    named(from, client, at) {
-      recordOf(from, at).client = client;
+    // The client name of a message, or, when it gives none and the address has none yet, the program of its User-Agent.
+    named(from, client, program, at) {
+      const record = recordOf(from, at);
+      if (client !== UNKNOWN_CLIENT) record.client = client;
+      else if (record.client === UNKNOWN_CLIENT) record.client = program;
       changed();
     },
     // One message handed on: counted, with its project, and the first one of an address gives the connected event.
@@ -498,7 +511,7 @@ async function serve(context, req, res, continued) {
   }
   // Other calls may have started while the body came: the limit is checked again as the message is handed on.
   if (context.running >= limit.maxCalls) return refuse(res, 503, BUSY_TEXT, BUSY_HEADERS);
-  if (isObject(message) && message.method === 'initialize') book.named(from, clientName(message.params?.clientInfo), at);
+  book.named(from, namedBy(message), clientName({ name: req.headers['user-agent'] }), at);
   const client = book.called(from, project.name, at);
   context.running += 1;
   let reply;
