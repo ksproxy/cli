@@ -27,7 +27,7 @@ from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch 
 | forms on http: the body of a request is never in the words | http_answers (recorded calls) |
 | forms on elasticsearch: actions in a body, index patterns, aliases, _all, comma lists and percent forms of an index | service_answers (recorded calls), random |
 | forms on rabbitmq: the default virtual host in either letter case is one word; other virtual hosts, a body and the query are not seen | service_answers (recorded calls), random |
-| perform reads the same request as decide, so the block list needs no second check there | waits: perform and doctor |
+| perform reads the same request as decide, so the block list needs no second check there | send::a_request_that_cannot_be_read_is_not_sent; perform reads with read_request, as decide |
 | a regex block rule that writes a "/" inside a segment, two spaces, or an encoded "/" the reader never gives, is warned about | block_answers |
 | no warned pattern blocks any request of the table, and the warned regex start patterns neither | block_answers; http_answers, service_answers (recorded calls of the three kinds) |
 | rabbitmq: a word rule reads %2f as %2F, a regex rule must write %2F in capitals | service_answers (recorded calls), random |
@@ -50,7 +50,7 @@ from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch 
 | AGENT.md lists the original tools, and http_request only when the session holds an http target | the program's parts (start, commands, agent), not this crate |
 | the usage lists the flags from the list of kinds, a brokered kind on a line of its own, wrapped | the program's parts (start, commands, agent), not this crate |
 | without a terminal and without a selection start names --http only when the inventory holds an http target | the program's parts (start, commands, agent), not this crate |
-| a session with an http target: rules on the wire, refusals before the service, every audit once, no secret anywhere | waits: perform and doctor |
+| a session with an http target: rules on the wire, refusals before the service, every audit once, no secret anywhere | send (the wire), http_answers (rules and refusals); the session, audit and log are the program's |
 | a secret that could split a header skips the target at open, and an unlisted request goes to the reviewer | cases::open_refuses_a_secret_that_cannot_be_sent_and_keeps_the_target_else; the review is the program's |
 | a secret in the path of the base URL, in a rule and in a description: warned, hidden in the log, session.json, AGENT.md and answers; sent as written | http_answers (recorded calls) (record, hiddenNow, ruleWarnings); the session and its log are the program's |
 
@@ -68,7 +68,7 @@ from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch 
 | rules: the endings +body, +key:NAME and +query:NAME in any order, and every wrong form an inventory error | http_answers (recorded calls), service_answers |
 | matchRequestNamed: the literal words and +body of a word rule, the written words of a regex rule | ksp-base, part engines |
 | firstRefusal: a refusal that tests nothing is never passed | service_answers (recorded calls), random |
-| a method a rule names is sent as it is, and the reply comes back | waits: perform and doctor |
+| a method a rule names is sent as it is, and the reply comes back | send::the_request_the_headers_of_the_target_and_the_reply (the method goes as read_request gives it) |
 | a rule that names everything but has the other body form: the refusal says the body keeps the request out | http_answers (recorded calls), random |
 | an ending that names nothing a kind refuses is an inventory error that says what can be named | http_answers, service_answers (recorded calls of the three kinds) |
 | a real script_score search holds a script key too, so its rule names both | service_answers (recorded calls), random |
@@ -92,94 +92,94 @@ from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch 
 | auth.scheme with tokenEnv: the scheme is letters and a dash, at most 32, with one space and name= at most; Bearer and Basic say the field to use | http_answers (validate) |
 | the engine: the scheme header, the variable that holds the scheme already, the secret headers and the forms to hide | ksp-base, part engines |
 | the kind: opening line, secrets with each variable once, record with names only, open and warnings | http_answers (recorded calls) |
-| on the wire: the scheme, the secret headers and the plain headers are sent; accept takes the place of ksproxy's own; nothing goes to another host after a redirect | waits: perform and doctor |
+| on the wire: the scheme, the secret headers and the plain headers are sent; accept takes the place of ksproxy's own; nothing goes to another host after a redirect | send::the_request_the_headers_of_the_target_and_the_reply, send::each_auth_form_is_on_the_wire_as_one_header, send::a_redirect_is_not_followed_and_no_header_goes_there |
 | a variable that already starts with the scheme, or holds a line end, skips the target and names the variable only | http_answers (recorded calls) (open) |
-| no marker secret in the terminal, the log, session.json, AGENT.md, any answer or error: start, calls, errors, refusals, doctor, check, secrets, reconnect, list_targets | the program's parts (start, commands, agent), not this crate; waits: perform and doctor |
-| send: the headers given are sent as they are, and a header Node would refuse never reaches an error text | waits: perform and doctor |
+| no marker secret in the terminal, the log, session.json, AGENT.md, any answer or error: start, calls, errors, refusals, doctor, check, secrets, reconnect, list_targets | send (no secret in a reply about a redirect or in a doctor line); the terminal, log and session files are the program's |
+| send: the headers given are sent as they are, and a header Node would refuse never reaches an error text | ksp-base, part engines (send) |
 
 ## test/http-engine.test.js
 
 | Case | Covered by |
 | --- | --- |
-| readRequest gives the method, the segments, the query and the body as sent | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| readRequest refuses every hostile path with its short text | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| readRequest refuses a bad request, method, query or body with its short text | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| requestWords: the method, one word per segment with its slash, and +body when a body is sent | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| reviewWords: the words of the rules, then one word per query name with its value, encoded as on the wire | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| requestRefusal refuses a query name that can change the method on the server, in any letter case, unless +query: names it | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| splitRule splits a rule the way a request is split, and gives null for any other form | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| the rules: *, ..., \*, a literal star inside a segment, +body and regex(...) | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| validateBaseUrl is the reviewer URL check, and the base always ends in a slash; http and https for any host | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| plainHttpWarnings: one warning for plain http to another host, none for https and for the loopback names | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| buildUrl keeps the host and the base path; a URL that would leave them is refused | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| the auth forms, the variables they name, and the checks on header names and secret values | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| encodedForms gives the base64 credential of basic auth and nothing for the other forms | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| encodedForms gives a bearer token or a header value as it is sent, without the spaces at its ends | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| hideSecrets replaces every value, longest first | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| send: each auth form is on the wire as one header, and no header comes from the agent | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| send: the reply is the status, the content type and the body; other reply headers never show | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| send: httpStatus is the status of every answer that came, and only of those | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| send: a redirect is never followed and is reported as an error, without a second request | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| send: a large reply is cut at the limit, a slow one ends at the time limit, a broken one is reported | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
-| send never reaches the service with a hostile path: the reader refuses each one first | ksp-base, part engines (reader, rules, auth); send and buildUrl: with perform |
+| readRequest gives the method, the segments, the query and the body as sent | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| readRequest refuses every hostile path with its short text | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| readRequest refuses a bad request, method, query or body with its short text | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| requestWords: the method, one word per segment with its slash, and +body when a body is sent | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| reviewWords: the words of the rules, then one word per query name with its value, encoded as on the wire | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| requestRefusal refuses a query name that can change the method on the server, in any letter case, unless +query: names it | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| splitRule splits a rule the way a request is split, and gives null for any other form | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| the rules: *, ..., \*, a literal star inside a segment, +body and regex(...) | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| validateBaseUrl is the reviewer URL check, and the base always ends in a slash; http and https for any host | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| plainHttpWarnings: one warning for plain http to another host, none for https and for the loopback names | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| buildUrl keeps the host and the base path; a URL that would leave them is refused | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| the auth forms, the variables they name, and the checks on header names and secret values | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| encodedForms gives the base64 credential of basic auth and nothing for the other forms | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| encodedForms gives a bearer token or a header value as it is sent, without the spaces at its ends | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| hideSecrets replaces every value, longest first | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| send: each auth form is on the wire as one header, and no header comes from the agent | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| send: the reply is the status, the content type and the body; other reply headers never show | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| send: httpStatus is the status of every answer that came, and only of those | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| send: a redirect is never followed and is reported as an error, without a second request | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| send: a large reply is cut at the limit, a slow one ends at the time limit, a broken one is reported | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
+| send never reaches the service with a hostile path: the reader refuses each one first | ksp-base, part engines (reader, rules, auth, send, buildUrl); what goes on the wire for the kinds: send |
 
 ## test/http-transport.test.js
 
 | Case | Covered by |
 | --- | --- |
-| the request on the wire: the headers fetch sent, in its order, with connection close and the length of a body | ksp-base, part engines (send); what the kinds add: with perform |
-| one connection per request: the client ends it after the reply, and no socket stays | ksp-base, part engines (send); what the kinds add: with perform |
-| a header value that cannot be sent, a port that fetch refused and a closed port: the service could not be reached | ksp-base, part engines (send); what the kinds add: with perform |
-| the encodings fetch decoded, the last first; an unknown one gives the body as it came; the limit counts decoded bytes | ksp-base, part engines (send); what the kinds add: with perform |
-| a body that does not decode is cut off; more than five encodings, a HEAD and a 204 as fetch had them | ksp-base, part engines (send); what the kinds add: with perform |
-| the content type: every value joined, latin1, without control characters; a 1xx, a 101 and odd statuses as fetch had them | ksp-base, part engines (send); what the kinds add: with perform |
-| the time limit stops a compressed body too, and a stop before the start sends nothing | ksp-base, part engines (send); what the kinds add: with perform |
-| a connect that gives no socket: the time limit still ends the request, and a socket given late is destroyed | ksp-base, part engines (send); what the kinds add: with perform |
-| an IPv6 literal host: the Host header keeps its brackets | ksp-base, part engines (send); what the kinds add: with perform |
-| connect gives the socket the request is sent on: plain, and TLS with the encodings fetch asked for over https | ksp-base, part engines (send); what the kinds add: with perform |
-| a proxy that refuses CONNECT and keeps the connection, or never answers: no socket outlives send | ksp-base, part engines (send); what the kinds add: with perform |
-| https: the system CAs and NODE_EXTRA_CA_CERTS are trusted, the host name is checked, ALPN is http/1.1 only | ksp-base, part engines (send); what the kinds add: with perform |
-| a proxy of the environment is used only when Node is told to, as fetch did | ksp-base, part engines (send); what the kinds add: with perform |
-| widenNoProxy: a bare name also covers its sub-names, as fetch read NO_PROXY | ksp-base, part engines (send); what the kinds add: with perform |
-| widenNoProxy: white space separates entries as a comma does | ksp-base, part engines (send); what the kinds add: with perform |
-| widenNoProxy: a star and a dot cover the name itself too | ksp-base, part engines (send); what the kinds add: with perform |
-| widenNoProxy: a bracketed IPv6 entry also without its brackets, as Node compares it | ksp-base, part engines (send); what the kinds add: with perform |
-| widenNoProxy: a value without an entry stays as written, so Node reads it as it read the original | ksp-base, part engines (send); what the kinds add: with perform |
-| NO_PROXY with a bare name: the name and its sub-names go direct, http and https | ksp-base, part engines (send); what the kinds add: with perform |
-| NO_PROXY as fetch read it on the wire: entries split by white space, and a star entry covers the name itself | ksp-base, part engines (send); what the kinds add: with perform |
-| NO_PROXY [::1]: a target on [::1] goes direct | ksp-base, part engines (send); what the kinds add: with perform |
-| a blank no_proxy stays blank: Node does not fall back to NO_PROXY, and the target goes to the proxy | ksp-base, part engines (send); what the kinds add: with perform |
-| a header name that the transport also sets is sent once, with the credential | ksp-base, part engines (send); what the kinds add: with perform |
-| a proxy with a login: plain http sends proxy-authorization, and its login is hidden in the reply | ksp-base, part engines (send); what the kinds add: with perform |
-| a proxy login: never the user name alone, always the base64 Node sends, the password from 8 characters on | ksp-base, part engines (send); what the kinds add: with perform |
-| the login of every proxy variable is hidden, percent-decoded, and an address that is not a URL is passed over | ksp-base, part engines (send); what the kinds add: with perform |
-| widenNoProxy: a star and a dot give the shorter form only for a plain name | ksp-base, part engines (send); what the kinds add: with perform |
-| NO_PROXY .name:port and *.name:port: the name itself on that port goes direct, a sub-name still goes to the proxy | ksp-base, part engines (send); what the kinds add: with perform |
-| the proxy variables as fetch chose them: a lower-case one that is set counts alone, and https takes the http proxy | ksp-base, part engines (send); what the kinds add: with perform |
-| a proxy login that is only a user name: the user name is hidden from 8 characters on | ksp-base, part engines (send); what the kinds add: with perform |
-| a header that Node refuses when the request ends: the socket is destroyed at once, with or without connect | ksp-base, part engines (send); what the kinds add: with perform |
+| the request on the wire: the headers fetch sent, in its order, with connection close and the length of a body | ksp-base, part engines (send) |
+| one connection per request: the client ends it after the reply, and no socket stays | ksp-base, part engines (send) |
+| a header value that cannot be sent, a port that fetch refused and a closed port: the service could not be reached | ksp-base, part engines (send) |
+| the encodings fetch decoded, the last first; an unknown one gives the body as it came; the limit counts decoded bytes | ksp-base, part engines (send) |
+| a body that does not decode is cut off; more than five encodings, a HEAD and a 204 as fetch had them | ksp-base, part engines (send) |
+| the content type: every value joined, latin1, without control characters; a 1xx, a 101 and odd statuses as fetch had them | ksp-base, part engines (send) |
+| the time limit stops a compressed body too, and a stop before the start sends nothing | ksp-base, part engines (send) |
+| a connect that gives no socket: the time limit still ends the request, and a socket given late is destroyed | ksp-base, part engines (send) |
+| an IPv6 literal host: the Host header keeps its brackets | ksp-base, part engines (send) |
+| connect gives the socket the request is sent on: plain, and TLS with the encodings fetch asked for over https | ksp-base, part engines (send) |
+| a proxy that refuses CONNECT and keeps the connection, or never answers: no socket outlives send | ksp-base, part engines (send) |
+| https: the system CAs and NODE_EXTRA_CA_CERTS are trusted, the host name is checked, ALPN is http/1.1 only | ksp-base, part engines (send) |
+| a proxy of the environment is used only when Node is told to, as fetch did | ksp-base, part engines (send) |
+| widenNoProxy: a bare name also covers its sub-names, as fetch read NO_PROXY | ksp-base, part engines (send) |
+| widenNoProxy: white space separates entries as a comma does | ksp-base, part engines (send) |
+| widenNoProxy: a star and a dot cover the name itself too | ksp-base, part engines (send) |
+| widenNoProxy: a bracketed IPv6 entry also without its brackets, as Node compares it | ksp-base, part engines (send) |
+| widenNoProxy: a value without an entry stays as written, so Node reads it as it read the original | ksp-base, part engines (send) |
+| NO_PROXY with a bare name: the name and its sub-names go direct, http and https | ksp-base, part engines (send) |
+| NO_PROXY as fetch read it on the wire: entries split by white space, and a star entry covers the name itself | ksp-base, part engines (send) |
+| NO_PROXY [::1]: a target on [::1] goes direct | ksp-base, part engines (send) |
+| a blank no_proxy stays blank: Node does not fall back to NO_PROXY, and the target goes to the proxy | ksp-base, part engines (send) |
+| a header name that the transport also sets is sent once, with the credential | ksp-base, part engines (send) |
+| a proxy with a login: plain http sends proxy-authorization, and its login is hidden in the reply | ksp-base, part engines (send) |
+| a proxy login: never the user name alone, always the base64 Node sends, the password from 8 characters on | ksp-base, part engines (send) |
+| the login of every proxy variable is hidden, percent-decoded, and an address that is not a URL is passed over | ksp-base, part engines (send) |
+| widenNoProxy: a star and a dot give the shorter form only for a plain name | ksp-base, part engines (send) |
+| NO_PROXY .name:port and *.name:port: the name itself on that port goes direct, a sub-name still goes to the proxy | ksp-base, part engines (send) |
+| the proxy variables as fetch chose them: a lower-case one that is set counts alone, and https takes the http proxy | ksp-base, part engines (send) |
+| a proxy login that is only a user name: the user name is hidden from 8 characters on | ksp-base, part engines (send) |
+| a header that Node refuses when the request ends: the socket is destroyed at once, with or without connect | ksp-base, part engines (send) |
 
 ## test/http-tunnel.test.js
 
 | Case | Covered by |
 | --- | --- |
-| tunnelTo: the host and port of the URL, the default port of the scheme, an IPv6 host in brackets; the certificate is checked for https only | waits: perform and doctor |
-| connectOf: nothing for an entry without a tunnel, so that a target without one connects as before | waits: perform and doctor |
-| a call through a tunnel sends what a direct call sends but for the Host header, which names the real host | waits: perform and doctor |
-| the doctor of elasticsearch and rabbitmq works on the entry of the trial, { kind, target } and the tunnel | waits: perform and doctor |
-| https through the tunnel: the certificate is checked against the real name, and nothing is sent to a server that fails it | waits: perform and doctor |
-| the server name of tunnelConnect is the host of the request, never sent for an address | waits: perform and doctor |
-| connect() that throws is a clean failed call and a failed check, with no unhandled rejection | waits: perform and doctor |
-| a header that cannot be sent makes no stream, or one that is destroyed at once | waits: perform and doctor |
-| a stream that ends early or fails ends the call at once with the fixed text, plain and with TLS, and no child is left | waits: perform and doctor |
-| a reply that breaks, a redirect and the read limit destroy the stream and leave no child | waits: perform and doctor |
-| the time limit and the stop signal destroy the stream and leave no child, plain and with TLS | waits: perform and doctor |
+| tunnelTo: the host and port of the URL, the default port of the scheme, an IPv6 host in brackets; the certificate is checked for https only | http_answers, service_answers (tunnelTo, tunnelChecksCertificate) |
+| connectOf: nothing for an entry without a tunnel, so that a target without one connects as before | ksp-base, part engines (send takes the tunnel of the opened target) |
+| a call through a tunnel sends what a direct call sends but for the Host header, which names the real host | send::a_call_through_a_tunnel_names_the_real_host |
+| the doctor of elasticsearch and rabbitmq works on the entry of the trial, { kind, target } and the tunnel | send::the_doctor_of_elasticsearch, send::the_doctor_of_rabbitmq (the same code with a tunnel: opened.tunnel) |
+| https through the tunnel: the certificate is checked against the real name, and nothing is sent to a server that fails it | waits: TLS (part engines) |
+| the server name of tunnelConnect is the host of the request, never sent for an address | waits: TLS (part engines) |
+| connect() that throws is a clean failed call and a failed check, with no unhandled rejection | reach::a_tunnel_with_no_answer_in_time_no_stream_or_a_stop_before_it; send: ksp-base, part engines |
+| a header that cannot be sent makes no stream, or one that is destroyed at once | ksp-base, part engines (send) |
+| a stream that ends early or fails ends the call at once with the fixed text, plain and with TLS, and no child is left | reach (the check); send: ksp-base, part engines |
+| a reply that breaks, a redirect and the read limit destroy the stream and leave no child | ksp-base, part engines (send) |
+| the time limit and the stop signal destroy the stream and leave no child, plain and with TLS | reach; send::a_large_a_slow_and_a_silent_reply_end_at_their_limits, send::a_call_that_is_dropped_closes_its_socket |
 | the http doctor through a tunnel: OPTIONS * over plain http, the handshake over https, and each way it fails | reach::through_a_tunnel_over_plain_http, reach::a_tunnel_with_no_answer_in_time_no_stream_or_a_stop_before_it, reach::a_check_that_is_dropped_closes_its_socket; the https part waits for TLS |
-| a proxy of the environment is never used through a tunnel, even when Node is told to use one | waits: perform and doctor |
-| a real start of a tunnelled target of each kind: the trial, then calls; nothing of the route in a file, a list or an answer | waits: perform and doctor |
-| a trial that fails skips the target with the layer: the route, or the service | waits: perform and doctor |
-| ksproxy doctor on a tunnelled target of each kind passes | waits: perform and doctor |
-| secrets and hidden forms are the same with a tunnel and without one | waits: perform and doctor |
+| a proxy of the environment is never used through a tunnel, even when Node is told to use one | waits: proxies (part engines) |
+| a real start of a tunnelled target of each kind: the trial, then calls; nothing of the route in a file, a list or an answer | the program's parts (start, commands, agent), not this crate |
+| a trial that fails skips the target with the layer: the route, or the service | the program's parts (start, commands, agent), not this crate |
+| ksproxy doctor on a tunnelled target of each kind passes | the program's parts (start, commands, agent), not this crate |
+| secrets and hidden forms are the same with a tunnel and without one | http_answers, service_answers (secrets, hiddenForms take no tunnel) |
 
 ## test/http-vhost.test.js
 
@@ -213,34 +213,34 @@ from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch 
 
 | Case | Covered by |
 | --- | --- |
-| elasticsearch: GET /_cluster/health and the status of the cluster, with the credential and nothing else | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| elasticsearch: an API key target sends the key, and the rules of the target are not involved | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| elasticsearch: a refused credential gives the status and says authentication failed, and an echo of the credential is not shown | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| elasticsearch: another status, a redirect and an answer that is not the health report fail with the status only | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| elasticsearch: a host that is down, a time-out and Ctrl-C fail with a short reason | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| rabbitmq: GET /api/whoami, and a fixed detail that never names the user the server reports | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| rabbitmq: whatever name the server reports, a secret, a control character or a long one, the detail is the same | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| rabbitmq: a refused login, a wrong answer, a host that is down and a time-out fail clearly | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| an http reply that is larger than the read limit is cut, so it is not the report expected | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| redis: PING after the login, and nothing else is sent | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| redis: a refused login, an error answer, a wrong answer fail without the server text or the credential | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| redis: a host that is down, a time-out and Ctrl-C fail with a short reason | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| ${kind.key}: select 1 through the client, the credential only in its environment, the stand-in's echo not shown | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| ${kind.key}: a wrong password, a refused connection and another exit code fail with a short reason | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| ${kind.key}: a client that cannot be started, a time-out and Ctrl-C fail | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| postgres and mysql: the check is the same whether the target is read only or may write | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| postgres on CrateDB or QuestDB: doctor advises psql 17 when the psql of this machine is older | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| mysql on TiDB: a noop implementation answer names tidb_enable_noop_functions and says TiDB then writes all the same | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| mongodb: the ping command through the fixed script, the connection string only in the environment | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| mongodb: a refused login, a refused connection, another exit code and an unexpected answer fail with a short reason | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| mongodb: a client that cannot be started, a time-out and Ctrl-C fail | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| kafka: the topics are counted, with the fixed arguments and the client configuration | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| kafka: the stand-in client of the other tests lists topics too | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| kafka: a refused login, a refused connection and another exit code fail with a short reason | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| kafka: kafka-topics missing, a client that cannot be started, a time-out and Ctrl-C fail | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| shown: every hidden text replaced, longest first, control characters and runs of spaces made one space, cut at 160 | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| every service kind has the doctor hook | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
-| the http check: a service not reached says the fixed reason that send found, or could not connect without one | waits: doctor (elasticsearch, rabbitmq); the other kinds are other parts' |
+| elasticsearch: GET /_cluster/health and the status of the cluster, with the credential and nothing else | send::the_doctor_of_elasticsearch |
+| elasticsearch: an API key target sends the key, and the rules of the target are not involved | send::the_doctor_of_elasticsearch |
+| elasticsearch: a refused credential gives the status and says authentication failed, and an echo of the credential is not shown | send::the_doctor_of_elasticsearch |
+| elasticsearch: another status, a redirect and an answer that is not the health report fail with the status only | send::the_doctor_of_elasticsearch |
+| elasticsearch: a host that is down, a time-out and Ctrl-C fail with a short reason | send::a_doctor_with_no_service_no_answer_or_a_stop |
+| rabbitmq: GET /api/whoami, and a fixed detail that never names the user the server reports | send::the_doctor_of_rabbitmq |
+| rabbitmq: whatever name the server reports, a secret, a control character or a long one, the detail is the same | send::the_doctor_of_rabbitmq |
+| rabbitmq: a refused login, a wrong answer, a host that is down and a time-out fail clearly | send::the_doctor_of_rabbitmq, send::a_doctor_with_no_service_no_answer_or_a_stop |
+| an http reply that is larger than the read limit is cut, so it is not the report expected | send::the_doctor_of_elasticsearch |
+| redis: PING after the login, and nothing else is sent | other parts' kinds |
+| redis: a refused login, an error answer, a wrong answer fail without the server text or the credential | other parts' kinds |
+| redis: a host that is down, a time-out and Ctrl-C fail with a short reason | other parts' kinds |
+| ${kind.key}: select 1 through the client, the credential only in its environment, the stand-in's echo not shown | other parts' kinds |
+| ${kind.key}: a wrong password, a refused connection and another exit code fail with a short reason | other parts' kinds |
+| ${kind.key}: a client that cannot be started, a time-out and Ctrl-C fail | other parts' kinds |
+| postgres and mysql: the check is the same whether the target is read only or may write | other parts' kinds |
+| postgres on CrateDB or QuestDB: doctor advises psql 17 when the psql of this machine is older | other parts' kinds |
+| mysql on TiDB: a noop implementation answer names tidb_enable_noop_functions and says TiDB then writes all the same | other parts' kinds |
+| mongodb: the ping command through the fixed script, the connection string only in the environment | other parts' kinds |
+| mongodb: a refused login, a refused connection, another exit code and an unexpected answer fail with a short reason | other parts' kinds |
+| mongodb: a client that cannot be started, a time-out and Ctrl-C fail | other parts' kinds |
+| kafka: the topics are counted, with the fixed arguments and the client configuration | other parts' kinds |
+| kafka: the stand-in client of the other tests lists topics too | other parts' kinds |
+| kafka: a refused login, a refused connection and another exit code fail with a short reason | other parts' kinds |
+| kafka: kafka-topics missing, a client that cannot be started, a time-out and Ctrl-C fail | other parts' kinds |
+| shown: every hidden text replaced, longest first, control characters and runs of spaces made one space, cut at 160 | other parts' kinds |
+| every service kind has the doctor hook | the trait Kind has doctor for every kind |
+| the http check: a service not reached says the fixed reason that send found, or could not connect without one | ksp-base, part engines (http_verdict) |
 
 ## test/elasticsearch-kind.test.js
 
@@ -259,7 +259,7 @@ from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch 
 | the agent notes say how a rule is written, that the query is not matched and what is refused | service_answers (recorded calls) |
 | tools/list names the tool only when the inventory holds an elasticsearch target | the program's parts (start, commands, agent), not this crate |
 | ksproxy check elasticsearch runs the fixed refusals before the rules | service_answers (recorded calls) (decide, checkInput); the command is the program's |
-| a session: every fixed refusal stays away from the service, every audit once, both auth forms on the wire, no secret anywhere | waits: perform and doctor |
+| a session: every fixed refusal stays away from the service, every audit once, both auth forms on the wire, no secret anywhere | service_answers, random (refusals), send::the_service_kinds_send_their_auth_and_the_path_as_written; the session is the program's |
 | a key that could split a header skips the target at open | cases::open_refuses_a_secret_that_cannot_be_sent_and_keeps_the_target_else; service_answers (recorded calls) |
 
 ## test/rabbitmq-kind.test.js
@@ -273,7 +273,7 @@ from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch 
 | decide: one allowed read for each rule of the example, and the rest is refused | service_answers (recorded calls), random |
 | the session pieces and the agent notes | service_answers (recorded calls) |
 | ksproxy check rabbitmq runs the fixed refusals before the rules | service_answers (recorded calls) (decide, checkInput); the command is the program's |
-| a session: every fixed refusal stays away from the service, basic auth and none on the wire, no secret anywhere | waits: perform and doctor |
+| a session: every fixed refusal stays away from the service, basic auth and none on the wire, no secret anywhere | service_answers, random (refusals), send::the_service_kinds_send_their_auth_and_the_path_as_written; the session is the program's |
 | a user name with a colon skips the target at open | service_answers (recorded calls) (valueProblem through open) |
 
 ## test/rabbitmq-vhost.test.js
@@ -286,7 +286,7 @@ from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch 
 | elasticsearch and http refuse a %2F segment in the reader, as before | http_answers, service_answers, random |
 | the agent notes of rabbitmq say how the default virtual host is written, and elasticsearch says nothing of it | service_answers (recorded calls) (agentSection) |
 | ksproxy check rabbitmq allows the default virtual host by its rule and keeps the fixed refusals | service_answers (recorded calls) (decide); the command is the program's |
-| a session reads the default virtual host, the fixed refusals never reach the service, and the reviewer sees /%2F | waits: perform and doctor |
+| a session reads the default virtual host, the fixed refusals never reach the service, and the reviewer sees /%2F | send::the_service_kinds_send_their_auth_and_the_path_as_written, service_answers; the session and the reviewer are the program's |
 
 ## test/doctor-hooks-core.test.js (the cases of reach.js)
 

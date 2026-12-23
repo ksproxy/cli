@@ -237,6 +237,13 @@ fn sample() -> Value {
     })
 }
 
+/// /^[a-z]{1,16}$/ of the status of the health report.
+fn describe(body: &Value) -> Option<String> {
+    let status = body.get("status")?.as_str()?;
+    let plain = (1..=16).contains(&status.len()) && status.bytes().all(|b| b.is_ascii_lowercase());
+    plain.then(|| format!("cluster {status}"))
+}
+
 /// A list written with commas, its last two joined by or.
 fn or(text: &str) -> String {
     match text.rsplit_once(", ") {
@@ -303,4 +310,6 @@ static SPEC: Spec = Spec {
     endings_note: "`+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime`, `runtime_mappings`, `search_pipeline` or `wrapper`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.",
     vhost_note: None,
     fixed: fixed_refusal,
+    doctor_path: "/_cluster/health",
+    doctor_describe: describe,
 };

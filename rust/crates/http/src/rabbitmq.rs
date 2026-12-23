@@ -85,6 +85,12 @@ fn sample() -> Value {
     })
 }
 
+/// A user name in the answer is a good answer; the line says that it is there, never the name.
+fn describe(body: &Value) -> Option<String> {
+    let name = body.get("name")?.as_str()?;
+    (!name.is_empty()).then(|| "the user is known".to_owned())
+}
+
 fn refused_note() -> String {
     "Only the management HTTP API is spoken. Refused: a path that does not start with `/api`, any method but GET or HEAD on users, permissions, topic-permissions, user-limits, vhost-limits, parameters, global-parameters, policies, operator-policies, vhosts, auth and reset, any method but GET on definitions, taking messages off a queue (a path under queues that ends in get), purging a queue (DELETE on a path under queues that ends in contents) and publishing (a path under exchanges that ends in publish).".to_owned()
 }
@@ -125,4 +131,6 @@ static SPEC: Spec = Spec {
         "The default virtual host `/` is written as the one path segment `%2F`, for example `GET /api/queues/%2F/orders`; a rule names it as `%2F` too, and `*` and `...` match it. No other encoded slash is accepted.",
     ),
     fixed: fixed_refusal,
+    doctor_path: "/api/whoami",
+    doctor_describe: describe,
 };

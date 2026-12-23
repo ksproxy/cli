@@ -11,17 +11,19 @@ use ksp_base::checks::{
     Checked, InventoryError, address_hidden, address_warnings, check_allow, check_header_fields, check_keys,
     check_review, check_secret_variable, header_warnings, plain_http_warnings, shown_address,
 };
-use ksp_base::http::auth::{Auth, auth_problem, encoded_forms, secret_headers_problem, trimmed_forms};
+use ksp_base::http::auth::{
+    Auth, auth_header, auth_problem, encoded_forms, extra_headers, secret_headers_problem, trimmed_forms,
+};
 use ksp_base::http::header_name::{header_name_problem, header_name_warnings};
 use ksp_base::http::matching::{Checked as Refusal, METHOD_OVERRIDES, decide_request, request_refusal, rule_endings};
 use ksp_base::http::request::{BODY_WORD, Request, RequestOptions, read_request, review_words};
 use ksp_base::http::rule::{ending_problem, rule_problem, split_rule};
-use ksp_base::http::send::{url_address, validate_base_url};
+use ksp_base::http::send::{Call, send, url_address, validate_base_url};
 use ksp_base::shared::REVIEWED;
 use ksp_base::spans::{Places, request_places};
 use ksp_base::traits::{
-    Boxed, CheckCtx, Checkup, Decided, Detail, Kind, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Secrets, Tool,
-    TunnelWay, ValidateCtx,
+    Boxed, CallCtx, CheckCtx, Checkup, Decided, Detail, Kind, Names, OpenCtx, OpenFailed, Opened, Performed, RecordCtx,
+    Secrets, Tool, TunnelWay, ValidateCtx,
 };
 use ksp_base::{Env, Object, js, text};
 use serde_json::{Value, json};
@@ -469,20 +471,41 @@ fn auth_text(auth: Option<&Auth>) -> String {
     }
 }
 
-/// The names of the variables of `secretHeaders`, in the order of the object.
-fn secret_header_variables(target: &Object) -> Vec<(&str, &str)> {
-    let headers = target.get("secretHeaders").and_then(Value::as_object);
-    headers.map_or_else(Vec::new, |headers| {
-        headers
-            .iter()
-            .filter_map(|(name, variable)| Some((name.as_str(), variable.as_str()?)))
-            .collect()
-    })
-}
-
 fn keys_of(target: &Object, field: &str) -> Option<Value> {
     let object = target.get(field)?.as_object()?;
     Some(object.keys().cloned().collect::<Vec<_>>().into())
+}
+
+/// `perform` of every kind on the http engine: the request read again, and sent to the address of the opened target with
+/// the given headers. The reply is never followed to another address. The error is never shown.
+pub(crate) async fn send_call(
+    ctx: CallCtx<'_>,
+    options: RequestOptions,
+    headers: &[(String, String)],
+) -> Result<Performed, String> {
+    let request = read_request(ctx.input, options).map_err(|refusal| refusal.reason)?;
+    let call = Call {
+        base_url: &shown(&ctx.opened.target, "baseUrl"),
+        headers,
+        request: &request,
+        timeout: ctx.time_limit,
+        max_bytes: ctx.max_bytes,
+        stop: Some(ctx.stop),
+        tunnel: ctx.opened.tunnel.as_deref(),
+    };
+    let sent = send(call).await.map_err(|refusal| refusal.reason)?;
+    Ok(sent.performed)
+}
+
+/// The texts of an object field of the target, as names and values.
+fn entries_of<'a>(target: &'a Object, field: &str) -> Vec<(&'a str, &'a str)> {
+    let object = target.get(field).and_then(Value::as_object);
+    object.map_or_else(Vec::new, |object| {
+        object
+            .iter()
+            .filter_map(|(name, value)| Some((name.as_str(), value.as_str()?)))
+            .collect()
+    })
 }
 
 /// The custom http kind.
@@ -553,7 +576,7 @@ impl Kind for Http {
 
     fn secrets(&self, target: &Object) -> Secrets {
         let mut secrets = auth_secrets(auth_of(target).as_ref());
-        for (_, variable) in secret_header_variables(target) {
+        for (_, variable) in entries_of(target, "secretHeaders") {
             if !secrets.env.iter().any(|name| name == variable) {
                 secrets.env.push(variable.to_owned());
             }
@@ -596,7 +619,7 @@ impl Kind for Http {
         let names = self.secrets(target).env;
         let values = pairs(&names, secrets);
         auth_problem(auth_of(target).as_ref(), &values)
-            .or_else(|| secret_headers_problem(&secret_header_variables(target), &values))
+            .or_else(|| secret_headers_problem(&entries_of(target, "secretHeaders"), &values))
     }
 
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
@@ -651,6 +674,25 @@ impl Kind for Http {
         Box::pin(async move {
             let address = shown(&ctx.opened.target, "baseUrl");
             host_answers(&address, ctx.time_limit, ctx.stop, ctx.opened.tunnel.as_deref()).await
+        })
+    }
+
+    /// `target` is the record, which has the names of the headers only: they and the address are those of the opened
+    /// target.
+    fn perform<'a>(
+        &'a self,
+        target: &'a Object,
+        _decided: &'a Decided,
+        ctx: CallCtx<'a>,
+    ) -> Boxed<'a, Result<Performed, String>> {
+        Box::pin(async move {
+            let entry = &ctx.opened.target;
+            let secret_headers = entries_of(entry, "secretHeaders");
+            let names: Vec<String> = ctx.secrets.keys().cloned().collect();
+            let values = pairs(&names, ctx.secrets);
+            let mut headers = extra_headers(&entries_of(entry, "headers"), &secret_headers, &values);
+            headers.extend(auth_header(auth_of(target).as_ref(), &values));
+            send_call(ctx, RequestOptions::default(), &headers).await
         })
     }
 

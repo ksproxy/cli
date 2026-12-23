@@ -5,23 +5,25 @@
 use crate::block::{block_field, block_lines, check_http_block, http_rule_warnings};
 use crate::http::{
     ADDRESS_WHY, PAGING_HINT, QUERY_NOTE, address_of, allow_of, allow_value, audited, auth_secrets, check_input,
-    decide_call, definition_of, description_of, detail_text, endings_note, is_https, opened_or_failed, pairs, shown,
-    word_places,
+    decide_call, definition_of, description_of, detail_text, endings_note, is_https, opened_or_failed, pairs,
+    send_call, shown, word_places,
 };
 use ksp_base::allowlist::{Allow, Refusal, describe_allow, is_regex_rule};
 use ksp_base::checks::{
-    Checked, InventoryError, address_hidden, address_warnings, check_allow, check_keys, check_review,
+    Checked as Valid, InventoryError, address_hidden, address_warnings, check_allow, check_keys, check_review,
     check_secret_variable, plain_http_warnings,
 };
-use ksp_base::http::auth::{Auth, auth_problem, encoded_forms};
+use ksp_base::doctor::{Checked, DOCTOR_MAX_BYTES, hidden_of, http_verdict};
+use ksp_base::http::auth::{Auth, auth_header, auth_problem, encoded_forms};
 use ksp_base::http::matching::{Checked as Refused, not_named};
-use ksp_base::http::request::{Request, RequestOptions};
+use ksp_base::http::request::{Request, RequestOptions, read_request};
 use ksp_base::http::rule::{Split, ending_problem, rule_problem, split_rule};
-use ksp_base::http::send::{url_address, validate_base_url};
+use ksp_base::http::send::{Call, Sent, send, url_address, validate_base_url};
 use ksp_base::shared::REVIEWED;
 use ksp_base::spans::Places;
 use ksp_base::traits::{
-    Boxed, Decided, Kind, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Secrets, Tool, TunnelWay, ValidateCtx,
+    Boxed, CallCtx, CheckCtx, Checkup, Decided, Kind, Names, OpenCtx, OpenFailed, Opened, Performed, RecordCtx,
+    Secrets, Tool, TunnelWay, ValidateCtx,
 };
 use ksp_base::{Env, Object, js};
 use serde_json::{Value, json};
@@ -138,6 +140,9 @@ pub(crate) struct Spec {
     pub endings_note: &'static str,
     pub vhost_note: Option<&'static str>,
     pub fixed: fn(&Request, &[bool], Option<&Split>) -> Option<Refused>,
+    /// The fixed GET of the doctor check, and the detail of its JSON answer, or None.
+    pub doctor_path: &'static str,
+    pub doctor_describe: fn(&Value) -> Option<String>,
 }
 
 /// A kind built on the shared shape.
@@ -145,7 +150,7 @@ pub struct Service(pub(crate) &'static Spec);
 
 /// The auth of an entry: basic from `userEnv` and `passwordEnv`, an API key from `apiKeyEnv`, or null. Both forms is an
 /// error.
-fn read_auth(entry: &Object, place: &str) -> Checked<Value> {
+fn read_auth(entry: &Object, place: &str) -> Valid<Value> {
     let user = entry.get("userEnv");
     let password = entry.get("passwordEnv");
     let api_key = entry.get("apiKeyEnv");
@@ -195,6 +200,17 @@ fn auth_text(target: &Object) -> String {
     }
 }
 
+/// The one header of the auth: `ApiKey` for an API key, else the header of the engine.
+fn headers_of(target: &Object, secrets: &[(&str, &str)]) -> Vec<(String, String)> {
+    match api_key_env(target) {
+        Some(name) => {
+            let key = secrets.iter().find(|(n, _)| *n == name).map_or("", |(_, v)| v);
+            vec![("authorization".to_owned(), format!("ApiKey {key}"))]
+        }
+        None => auth_header(engine_auth(target).as_ref(), secrets),
+    }
+}
+
 /// A list written with commas, each item in backticks.
 pub(crate) fn code(items: &[&str]) -> String {
     let quoted: Vec<String> = items.iter().map(|item| format!("`{item}`")).collect();
@@ -210,7 +226,7 @@ impl Service {
 
     /// A word rule is a request line: METHOD /path and its endings, and each +key: and +query: ending names a thing that
     /// the kind refuses.
-    fn check_rules(&self, allow: &Allow, place: &str) -> Checked<()> {
+    fn check_rules(&self, allow: &Allow, place: &str) -> Valid<()> {
         let Allow::Rules(rules) = allow else {
             return Ok(());
         };
@@ -265,7 +281,7 @@ impl Kind for Service {
         (self.0.sample)().as_object().cloned().into_iter().collect()
     }
 
-    fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
+    fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Valid<Object> {
         let api_key = ["apiKeyEnv"].into_iter().filter(|_| self.0.api_key);
         let keys: Vec<&str> = ["name", "url", "userEnv", "passwordEnv"]
             .into_iter()
@@ -364,6 +380,66 @@ impl Kind for Service {
 
     fn decide(&self, target: &Object, input: &Value, _env: &Env) -> Decided {
         decide_call(target, input, self.options(), &self.0.fixed)
+    }
+
+    fn perform<'a>(
+        &'a self,
+        target: &'a Object,
+        _decided: &'a Decided,
+        ctx: CallCtx<'a>,
+    ) -> Boxed<'a, Result<Performed, String>> {
+        Box::pin(async move {
+            let names: Vec<String> = ctx.secrets.keys().cloned().collect();
+            let headers = headers_of(target, &pairs(&names, ctx.secrets));
+            send_call(ctx, self.options(), &headers).await
+        })
+    }
+
+    /// The one fixed GET of the kind through the same `send`, never a rule of the agent.
+    fn doctor<'a>(&'a self, ctx: CheckCtx<'a>) -> Boxed<'a, Checkup> {
+        Box::pin(async move {
+            let target = &ctx.opened.target;
+            let spec = self.0;
+            let request = format!("GET {}", spec.doctor_path);
+            let input = json!({ "method": "GET", "path": spec.doctor_path });
+            let names = self.secrets(target).env;
+            let values = pairs(&names, ctx.secrets);
+            let headers = headers_of(target, &values);
+            let address = shown(target, "baseUrl");
+            let by_owner = ctx.stop.clone();
+            let sent = match read_request(&input, self.options()) {
+                Ok(request) => {
+                    let call = Call {
+                        base_url: &address,
+                        headers: &headers,
+                        request: &request,
+                        timeout: ctx.time_limit,
+                        max_bytes: DOCTOR_MAX_BYTES,
+                        stop: Some(ctx.stop),
+                        tunnel: ctx.opened.tunnel.as_deref(),
+                    };
+                    send(call).await.unwrap_or_default()
+                }
+                // The paths of the kinds are fixed and read.
+                Err(_) => Sent::default(),
+            };
+            let mut forms = encoded_forms(engine_auth(target).as_ref(), &values, &[]);
+            forms.extend(address_hidden(&address));
+            let hidden = hidden_of(values.iter().map(|(_, value)| *value), &forms);
+            let result = Checked {
+                exit_code: sent.performed.exit_code,
+                stdout: &sent.performed.stdout,
+                stderr: &sent.performed.stderr,
+                timed_out: sent.performed.timed_out,
+                reason: sent.reason,
+            };
+            let verdict = http_verdict(&result, &request, &spec.doctor_describe, &hidden, *by_owner.borrow());
+            Checkup {
+                ok: verdict.ok,
+                detail: verdict.detail,
+                way_out: None,
+            }
+        })
     }
 
     fn has_word_places(&self) -> bool {
