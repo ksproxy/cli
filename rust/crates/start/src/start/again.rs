@@ -13,10 +13,10 @@ use ksp_secrets::vault_access::LOCKED_NO_TERMINAL;
 use ksp_wire::control::Message;
 use serde_json::Value;
 
+use super::CALLS_OFF;
 use super::opens::{OpenWith, opener, review_entry, review_text, server_of};
 use super::output::lock;
 use super::state::{Calls, Run, SlotState, entry, name_of};
-use super::{CALLS_OFF, record_of};
 use crate::open::{Lookup, OpenResult};
 use crate::reconnect::{Done, Run as Reconnects};
 use crate::routes::first_server_label;
@@ -308,23 +308,36 @@ impl Run {
         let Some(facts) = self.facts.get() else {
             return "UP".to_owned();
         };
-        let mut slots = lock(&self.slots);
-        let Some(slot) = slots.get_mut(at) else {
+        // The review and the record ask the kind and can write lines: made before the slot is locked.
+        let found = lock(&self.slots).get(at).map(|slot| {
+            (
+                slot.kind.clone(),
+                slot.key.clone(),
+                slot.target.clone(),
+                super::Recorded::of(slot),
+            )
+        });
+        let Some((kind, key, target, recorded)) = found else {
             return "UP".to_owned();
         };
-        let label = slot.kind.names().label;
-        let (key, target) = (slot.key.clone(), slot.target.clone());
+        let label = kind.names().label;
+        let brokered = kind.brokered();
         let review = self.review_again(&key, label, &target);
         let reviewed = lock(&self.review_targets).contains_key(&key);
-        slot.record = record_of(facts, slot, reviewed);
-        Run::health_item(slot);
-        if slot.kind.brokered()
-            && let Some(call) = Run::call_entry(slot)
-        {
-            lock(&self.calls).insert(key.clone(), call);
+        let record = recorded.map(|of| super::record_of(facts, &of, reviewed));
+        if let Some(slot) = lock(&self.slots).get_mut(at) {
+            slot.record = record;
+            // A refusal that came while the record was made.
+            let refused = slot.refusal.as_ref().and_then(|refusal| refusal.reason());
+            if let (Some(record), Some(reason)) = (&mut slot.record, refused) {
+                super::state::mark_refused(record, &reason);
+            }
+            Run::health_item(slot);
+            if brokered && let Some(call) = Run::call_entry(slot) {
+                lock(&self.calls).insert(key.clone(), call);
+            }
+            slot.state = SlotState::Open;
         }
-        slot.state = SlotState::Open;
-        let brokered = slot.kind.brokered();
         // Each WARN text of the open, in the order written, and whether it can be the result.
         let mut written: Vec<(String, bool)> = Vec::new();
         written.extend(warn.map(|warn| (warn, true)));
@@ -345,6 +358,10 @@ impl Run {
             self.reconnect_line(entry("target_warn", label, name_of(&target), CALLS_OFF));
             written.push((CALLS_OFF.to_owned(), true));
         }
+        let mut slots = lock(&self.slots);
+        let Some(slot) = slots.get_mut(at) else {
+            return "UP".to_owned();
+        };
         slot.warnings = written
             .iter()
             .filter(|line| line.1)

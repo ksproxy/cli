@@ -1032,12 +1032,9 @@ async fn reviews_and_session(
     // The page hears the sources of the secrets before they are cleared, and the names of the store once, after the
     // last project: null while the store is locked, never a question.
     if run.page.get().is_some() {
-        {
-            let slots = lock(&run.slots);
-            let mut names = lock(&run.user_names);
-            for slot in slots.iter() {
-                names.extend(slot.kind.secrets(&slot.target).users);
-            }
+        for (kind, target) in &facts.selection.targets {
+            let users = kind.secrets(target).users;
+            lock(&run.user_names).extend(users);
         }
         let names: Vec<String> = lock(&run.user_names).iter().cloned().collect();
         run.tell_secrets(sources.origins(&names));
@@ -1060,7 +1057,7 @@ async fn reviews_and_session(
             let tunnel = cluster.get("tunnel").and_then(Value::as_object);
             tunnel.cloned().unwrap_or_default()
         }));
-        let kept = kept_values(&lock(&run.slots), held, &connections);
+        let kept = kept_values(&facts.selection.targets, held, &connections);
         *lock(&run.kept) = kept;
     }
     sources.clear();
@@ -1103,14 +1100,17 @@ async fn reviews_and_session(
         let text = format!("reviewer {}, accepts {}", one.reviewer, one.accept);
         run.out.lifecycle(entry("target_review", one.label, &one.name, &text));
     }
-    {
-        let mut slots = lock(&run.slots);
-        for at in open {
-            let Some(slot) = slots.get_mut(*at) else {
-                continue;
-            };
-            let is_reviewed = reviewed.iter().any(|one| one.key == slot.key);
-            slot.record = super::record_of(facts, slot, is_reviewed);
+    for at in open {
+        let found = lock(&run.slots)
+            .get(*at)
+            .map(|slot| (slot.key.clone(), super::Recorded::of(slot)));
+        let Some((key, Some(of))) = found else {
+            continue;
+        };
+        let is_reviewed = reviewed.iter().any(|one| one.key == key);
+        let record = super::record_of(facts, &of, is_reviewed);
+        if let Some(slot) = lock(&run.slots).get_mut(*at) {
+            slot.record = Some(record);
         }
     }
     session_part(run, begin, open, forward_ports, audit_file).await
