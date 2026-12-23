@@ -128,6 +128,13 @@ impl Setup {
 /// An answer that is still waited for, or there.
 type Shared<T> = watch::Receiver<Option<T>>;
 
+/// What a start gave, with the problems of the namespaces as they were then: a later start may have others.
+type Done = (Proxy, Vec<(String, String)>);
+
+fn over(proxy: Proxy) -> Done {
+    (proxy, Vec::new())
+}
+
 struct Asked {
     round: u64,
     at: u64,
@@ -136,7 +143,7 @@ struct Asked {
 
 #[derive(Default)]
 struct Entry {
-    opening: Option<Shared<Proxy>>,
+    opening: Option<Shared<Done>>,
     busy: bool,
     handle: Option<Arc<ForwardHandle>>,
     ok: bool,
@@ -398,43 +405,59 @@ impl ClusterForwards {
         Ok(r.version)
     }
 
-    /// Runs `work` in a task of its own and keeps its result for `name`.
-    fn begin(&self, name: &str, work: impl Future<Output = Proxy> + Send + 'static) -> Shared<Proxy> {
+    /// The start of `name` that there is when `takes` accepts it, else one of `work` in a task of its own, whose
+    /// result is kept for `name`. The look and the mark are one step: two callers on two threads start one proxy.
+    fn begin<W>(&self, name: &str, takes: impl FnOnce(&Entry) -> bool, work: impl FnOnce() -> W) -> Shared<Done>
+    where
+        W: Future<Output = Proxy> + Send + 'static,
+    {
         let (send, result) = watch::channel(None);
-        self.0.entry(name, |proxy| {
+        let found = self.0.entry(name, |proxy| {
+            // Looked at under this lock: `close_all` takes the names under it, after it shut.
+            if self.0.is_shut() {
+                return Err(done(over(Err(CLOSED.into()))));
+            }
+            if let Some(opening) = proxy.opening.clone().filter(|_| takes(proxy)) {
+                return Err(opening);
+            }
             proxy.busy = true;
             proxy.opening = Some(result.clone());
+            Ok(work())
         });
+        let work = match found {
+            Ok(work) => work,
+            Err(there) => return there,
+        };
         let (inner, name) = (self.0.clone(), name.to_owned());
         tokio::spawn(async move {
-            let done = work.await;
-            inner.entry(&name, |proxy| proxy.busy = false);
-            send.send_replace(Some(done));
+            // In a task inside: a start that panics still ends, and the cluster can be opened again.
+            let proxy = tokio::spawn(work)
+                .await
+                .unwrap_or_else(|_| Err(format!("the forwards of {name}: the start failed")));
+            let problems = inner.entry(&name, |entry| {
+                entry.busy = false;
+                entry.problems.clone()
+            });
+            send.send_replace(Some((proxy, problems)));
         });
         result
     }
 
     /// The result of an open for `route`: the problem of the namespace of the route, when it had one at the last ask.
     fn for_route(
-        &self,
-        opening: Shared<Proxy>,
+        opening: Shared<Done>,
         name: &str,
         route: Option<&Object>,
     ) -> impl Future<Output = Proxy> + Send + 'static {
-        let inner = self.0.clone();
         let name = name.to_owned();
         let namespace = route.map(|route| text_of(route, "namespace").to_owned());
         async move {
-            let result = shared(opening, Err(CLOSED.into())).await;
+            let (result, problems) = shared(opening, over(Err(CLOSED.into()))).await;
             let Some(namespace) = namespace.filter(|_| result.is_ok()) else {
                 return result;
             };
-            let problem = inner.known(&name, |proxy| {
-                let found = proxy.problems.iter().find(|(n, _)| *n == namespace);
-                found.map(|(_, problem)| problem.clone())
-            });
-            match problem.flatten() {
-                Some(problem) => Err(format!("the forwards of {name}: {problem}")),
+            match problems.into_iter().find(|(n, _)| *n == namespace) {
+                Some((_, problem)) => Err(format!("the forwards of {name}: {problem}")),
                 None => result,
             }
         }
@@ -444,13 +467,13 @@ impl ClusterForwards {
     /// The start runs from this call on, also when the answer is not waited for.
     pub fn open(&self, name: &str, route: Option<&Object>) -> impl Future<Output = Proxy> + Send + 'static {
         let opening = self.reach(name).map(|found| {
-            let kept = self.0.entry(name, |proxy| proxy.opening.clone());
-            kept.unwrap_or_else(|| {
-                let work = self.clone().opened(name.to_owned(), found, None, false, None);
-                self.begin(name, work)
-            })
+            self.begin(
+                name,
+                |_| true,
+                || self.clone().opened(name.to_owned(), found, None, false, None),
+            )
         });
-        let found = opening.map(|opening| self.for_route(opening, name, route));
+        let found = opening.map(|opening| Self::for_route(opening, name, route));
         async move {
             match found {
                 Ok(result) => result.await,
@@ -469,13 +492,13 @@ impl ClusterForwards {
         again: Option<Again>,
     ) -> impl Future<Output = Proxy> + Send + 'static {
         let opening = self.reach(name).map(|found| {
-            let busy = self.0.entry(name, |proxy| proxy.opening.clone().filter(|_| proxy.busy));
-            busy.unwrap_or_else(|| {
-                let work = self.clone().again_work(name.to_owned(), found, signal, again);
-                self.begin(name, work)
-            })
+            self.begin(
+                name,
+                |proxy| proxy.busy,
+                || self.clone().again_work(name.to_owned(), found, signal, again),
+            )
         });
-        let found = opening.map(|opening| self.for_route(opening, name, route));
+        let found = opening.map(|opening| Self::for_route(opening, name, route));
         async move {
             match found {
                 Ok(result) => result.await,
@@ -531,20 +554,31 @@ impl ClusterForwards {
         }
     }
 
-    /// Closes the proxy of a cluster that is reconnected, so that its streams end first; false when it had none.
+    /// Closes the proxy of a cluster that is reconnected, so that its streams end first; false when it had none. It goes
+    /// on when its future is dropped.
     pub fn close_cluster(&self, name: &str) -> impl Future<Output = bool> + Send + 'static {
-        let me = self.clone();
-        let name = name.to_owned();
+        let work = self.0.known(name, |proxy| proxy.opening.clone()).map(|opening| {
+            let me = self.clone();
+            let name = name.to_owned();
+            tokio::spawn(async move {
+                if let Some(opening) = opening {
+                    shared(opening, over(Err(CLOSED.into()))).await.0.ok();
+                }
+                me.ended(&name).await;
+                me.0.entry(&name, |proxy| {
+                    proxy.opening = Some(done(over(Err(cluster_down(&name)))));
+                });
+            })
+        });
         async move {
-            let Some(opening) = me.0.known(&name, |proxy| proxy.opening.clone()) else {
-                return false;
-            };
-            if let Some(opening) = opening {
-                shared(opening, Err(CLOSED.into())).await.ok();
+            match work {
+                // A close that panicked has nothing more to tell.
+                Some(work) => {
+                    let _ = work.await;
+                    true
+                }
+                None => false,
             }
-            me.ended(&name).await;
-            me.0.entry(&name, |proxy| proxy.opening = Some(done(Err(cluster_down(&name)))));
-            true
         }
     }
 
@@ -663,7 +697,7 @@ impl ClusterForwards {
             let names: Vec<String> = me.0.proxies().iter().map(|(name, _)| name.clone()).collect();
             for name in names {
                 if let Some(Some(opening)) = me.0.known(&name, |proxy| proxy.opening.clone()) {
-                    shared(opening, Err(CLOSED.into())).await.ok();
+                    shared(opening, over(Err(CLOSED.into()))).await.0.ok();
                 }
                 me.ended(&name).await;
             }

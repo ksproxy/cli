@@ -5,8 +5,8 @@ use ksp_base::traits::{Boxed, Stop, stopped};
 use ksp_base::{Env, Object, js};
 use ksp_kube::forward::{ForwardHandle, ForwardOpen, ForwardOptions, Forwards, Place};
 use ksp_kube::routes::{
-    ASK_REUSE_MS, Cluster, ClusterForwards, Masters, Proxy, RouteMasters, RouteOpen, Setup, cluster_down,
-    forwards_again, moved_warning, not_open, open_may_ask, own_cluster_down, places_through,
+    ASK_REUSE_MS, Access, Again, Cluster, ClusterForwards, Masters, Passwords, Proxy, RouteMasters, RouteOpen, Setup,
+    cluster_down, forwards_again, moved_warning, not_open, open_may_ask, own_cluster_down, places_through,
 };
 use ksp_kube::stream::RouteStream;
 use serde_json::{Value, json};
@@ -96,6 +96,12 @@ struct State {
     seen: Vec<Option<Stop>>,
     again: Vec<bool>,
     made: u32,
+    /// The closes that ended.
+    closed: usize,
+    /// Holds a close until the test lets it go.
+    close_wait: Option<Gate>,
+    /// The next start of a proxy panics.
+    panics: bool,
 }
 
 struct OpenedWith {
@@ -194,8 +200,12 @@ impl Forwards for Io {
             stop: options.stop.clone(),
             password: options.password.is_some(),
         });
-        let wait = me.state().wait.clone();
+        let (wait, panics) = {
+            let mut state = me.state();
+            (state.wait.clone(), std::mem::take(&mut state.panics))
+        };
         Box::pin(async move {
+            assert!(!panics, "a start that panics");
             if let Some(gate) = wait {
                 gate.wait().await;
             }
@@ -209,8 +219,15 @@ impl Forwards for Io {
     }
 
     fn close(&self, handle: Arc<ForwardHandle>) -> Boxed<'static, ()> {
-        self.0.log.lock().unwrap().push(format!("close {}", handle.socket()));
-        Box::pin(std::future::ready(()))
+        let me = self.0.clone();
+        let wait = me.state().close_wait.clone();
+        me.log.lock().unwrap().push(format!("close {}", handle.socket()));
+        Box::pin(async move {
+            if let Some(gate) = wait {
+                gate.wait().await;
+            }
+            me.state().closed += 1;
+        })
     }
 
     fn health(&self, handle: Arc<ForwardHandle>, place: Place, stop: Option<Stop>) -> Boxed<'static, Option<String>> {
@@ -263,6 +280,8 @@ struct World {
 }
 
 struct Options {
+    passwords: Option<Arc<dyn Passwords>>,
+    run_stop: Option<Stop>,
     own: bool,
     places: Vec<Object>,
     tunnel: Option<Value>,
@@ -274,6 +293,8 @@ struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options {
+            passwords: None,
+            run_stop: None,
             own: false,
             places: vec![route()],
             tunnel: None,
@@ -321,6 +342,8 @@ fn world(options: Options) -> World {
         Arc::new(Io(io.clone())),
     );
     setup.own_tunnel = options.own_tunnel;
+    setup.passwords = options.passwords;
+    setup.stop = options.run_stop;
     setup.now = Arc::new(move || {
         if fixed {
             at.load(Ordering::SeqCst)
@@ -1113,4 +1136,230 @@ fn routes_answer_as_node() {
             reach.map(Vec::as_slice)
         )))
     });
+}
+
+/// What a run has for a tunnel with a saved password: what it said and kept.
+#[derive(Default)]
+struct Run {
+    said: Mutex<Vec<String>>,
+    kept: Mutex<Vec<String>>,
+}
+
+struct Helper;
+
+impl ksp_base::traits::Askpass for Helper {
+    fn login(&self, _: &str, _: &str, _: &str, _: bool) -> Result<Box<dyn ksp_base::traits::AskLogin>, String> {
+        Err("not asked here".into())
+    }
+    fn problem(&self, _: &Object, _: bool) -> Option<String> {
+        None
+    }
+    fn worked(&self, _: &Object) {}
+    fn failed(&self, _: &Object) {}
+}
+
+impl Access for Run {
+    fn lookup<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> Boxed<'a, Result<ksp_base::password_login::Found, ksp_base::password_login::NotFound>> {
+        Box::pin(std::future::ready(Ok(ksp_base::password_login::Found {
+            value: "x".into(),
+            from: "env".into(),
+        })))
+    }
+    fn say(&self, line: &str, label: &str) {
+        self.said.lock().unwrap().push(format!("{label}: {line}"));
+    }
+}
+
+impl Passwords for Run {
+    fn askpass(&self) -> Option<Arc<dyn ksp_base::traits::Askpass>> {
+        Some(Arc::new(Helper))
+    }
+    fn remember<'a>(&'a self, names: &'a [String]) -> Boxed<'a, ()> {
+        self.kept.lock().unwrap().extend_from_slice(names);
+        Box::pin(std::future::ready(()))
+    }
+    fn private_files(&self) -> Option<Arc<dyn ksp_base::traits::SecretFiles>> {
+        None
+    }
+}
+
+fn saved(run: &Arc<Run>) -> World {
+    let tunnel = json!({ "host": "bastion2.example.com", "localPort": 16443, "remote": "127.0.0.1:6443", "passwordEnv": "B2_PASSWORD" });
+    world(Options {
+        own: true,
+        tunnel: Some(tunnel),
+        passwords: Some(run.clone()),
+        ..Options::default()
+    })
+}
+
+#[tokio::test]
+async fn a_typed_value_is_kept_after_an_open_without_a_problem_and_only_then() {
+    let run = Arc::new(Run::default());
+    let w = saved(&run);
+    assert_eq!(w.clusters.open("k8s-dev", None).await, ok());
+    assert!(w.io.opens.lock().unwrap()[0].password);
+    assert_eq!(*run.kept.lock().unwrap(), ["B2_PASSWORD"]);
+    // Never at a reconnect.
+    run.kept.lock().unwrap().clear();
+    w.io.state().healthy = Some("gone");
+    let again = Again { access: run.clone() };
+    assert_eq!(w.clusters.open_again("k8s-dev", None, None, Some(again)).await, ok());
+    assert!(w.io.opens.lock().unwrap()[1].password);
+    assert!(run.kept.lock().unwrap().is_empty());
+    // Not when the login did not need it, nor when the first answer has a problem.
+    for unused in [true, false] {
+        let w = saved(&run);
+        let mut up = ForwardOpen::up(ForwardHandle::stand_in("/s/x"));
+        if unused {
+            up.unused_secrets = vec!["B2_PASSWORD".into()];
+        } else {
+            up.problem = Some("the login of the cluster was refused or failed".into());
+        }
+        w.io.state().next = Some(up);
+        w.clusters.open("k8s-dev", None).await.ok();
+        assert!(run.kept.lock().unwrap().is_empty(), "{unused}");
+    }
+}
+
+#[tokio::test]
+async fn the_way_out_of_a_value_that_the_server_may_have_refused_is_said() {
+    let run = Arc::new(Run::default());
+    let w = saved(&run);
+    let mut failed = ForwardOpen::failed("ssh tunnel: refused");
+    failed.gave_secret = Some("B2_PASSWORD".into());
+    failed.from = Some("env".into());
+    w.io.state().next = Some(failed);
+    assert!(w.clusters.open("k8s-dev", None).await.is_err());
+    let way = ksp_base::login_texts::way_out_of("B2_PASSWORD", "env");
+    assert_eq!(*run.said.lock().unwrap(), [format!("the tunnel of k8s-dev: {way}")]);
+    assert!(run.kept.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_stop_of_the_run_ends_a_start() {
+    let (send, stop) = watch::channel(false);
+    let w = world(Options {
+        run_stop: Some(stop),
+        ..Options::default()
+    });
+    let go = Gate::new();
+    w.io.state().wait = Some(go.clone());
+    let opening = tokio::spawn(w.clusters.open("k8s-dev", None));
+    until(|| w.io.count("open ") == 1).await;
+    let at_the_start = w.io.opens.lock().unwrap()[0].stop.clone();
+    send.send_replace(true);
+    until(|| *at_the_start.borrow()).await;
+    go.go();
+    assert_eq!(opening.await.unwrap(), closed());
+    assert_eq!(w.io.state().closed, 1);
+}
+
+#[tokio::test]
+async fn a_check_that_a_close_overtook_does_not_say_that_the_proxy_answers() {
+    let w = world(Options::default());
+    assert_eq!(w.clusters.open("k8s-dev", None).await, ok());
+    let answer = Gate::new();
+    w.io.state().health_wait = Some(answer.clone());
+    let checking = tokio::spawn({
+        let c = w.clusters.clone();
+        async move { c.check("k8s-dev").await }
+    });
+    until(|| w.io.count("health ") == 1).await;
+    assert!(w.clusters.close_cluster("k8s-dev").await);
+    answer.go();
+    assert!(!checking.await.unwrap());
+}
+
+#[tokio::test]
+async fn close_cluster_and_close_all_wait_for_a_start_that_is_under_way() {
+    for all in [false, true] {
+        let w = world(Options::default());
+        let go = Gate::new();
+        w.io.state().wait = Some(go.clone());
+        let opening = tokio::spawn(w.clusters.open("k8s-dev", None));
+        until(|| w.io.count("open ") == 1).await;
+        let c = w.clusters.clone();
+        let closing = tokio::spawn(async move {
+            if all {
+                c.close_all().await;
+            } else {
+                assert!(c.close_cluster("k8s-dev").await);
+            }
+        });
+        // A close that did not wait would be done long before this.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!closing.is_finished(), "{all}");
+        go.go();
+        closing.await.unwrap();
+        opening.await.unwrap().ok();
+        assert_eq!(w.io.state().closed, 1, "{all}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn callers_on_several_threads_start_one_proxy() {
+    for round in 0..3000 {
+        let w = world(Options::default());
+        let start = Arc::new(tokio::sync::Barrier::new(4));
+        let callers: Vec<_> = (0..4)
+            .map(|i| {
+                let (c, start) = (w.clusters.clone(), start.clone());
+                tokio::spawn(async move {
+                    start.wait().await;
+                    if i % 2 == 0 {
+                        c.open("k8s-dev", None).await
+                    } else {
+                        c.open_again("k8s-dev", None, None, None).await
+                    }
+                })
+            })
+            .collect();
+        for caller in callers {
+            assert_eq!(caller.await.unwrap(), ok());
+        }
+        w.clusters.close_all().await;
+        assert_eq!(
+            w.io.count("open "),
+            w.io.state().closed,
+            "round {round}: {:?}",
+            w.io.log()
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_close_goes_on_when_its_caller_stops_waiting() {
+    let w = world(Options::default());
+    assert_eq!(w.clusters.open("k8s-dev", None).await, ok());
+    let go = Gate::new();
+    w.io.state().close_wait = Some(go.clone());
+    let closing = tokio::spawn(w.clusters.close_cluster("k8s-dev"));
+    until(|| w.io.count("close ") == 1).await;
+    closing.abort();
+    assert!(closing.await.is_err());
+    go.go();
+    until(|| w.io.state().closed == 1).await;
+    let down = refused(cluster_down("k8s-dev"));
+    let c = w.clusters.clone();
+    for _ in 0..2000 {
+        if c.open("k8s-dev", None).await == down {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("the cluster was not marked as down");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_that_panics_leaves_the_cluster_to_be_opened_again() {
+    let w = world(Options::default());
+    w.io.state().panics = true;
+    let first = w.clusters.open("k8s-dev", None).await;
+    assert_eq!(first, refused("the forwards of k8s-dev: the start failed"));
+    assert_eq!(w.clusters.open_again("k8s-dev", None, None, None).await, ok());
 }

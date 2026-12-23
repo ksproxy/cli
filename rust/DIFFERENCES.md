@@ -93,3 +93,7 @@ Where `allow` is neither `"any"` nor a list of texts, every call is refused. Nod
 ## What a rule of a cluster opens in the proxy, for two rules that no one writes
 
 `ksproxy` tries a sample command of a `regex(...)` rule to see whether it opens a path of the proxy. Where Rust cannot make the sample, the path stays closed, also where Node opens it: a sample over about a million characters (`regex(get secrets ((a{1000}){1000}){2})`), and one that holds half of a surrogate pair (`regex(get secrets 😀?)`).
+
+## Several callers that wait for one proxy of a cluster
+
+Node answers them in the order in which they came. Here their order is that of the threads: with a reconnect (`close_cluster`) and the end of the run (`close_all`) waiting for one start, the one that finds no proxy left returns while the other still closes it.
