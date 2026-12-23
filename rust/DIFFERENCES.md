@@ -137,6 +137,21 @@ The kinds on the http engine (`http`, `elasticsearch`, `rabbitmq`) refuse every 
 ## A line of an MCP server that Node reads and `js::parse` does not
 
 A message with 128 levels of arrays and objects or more, or with a number that no f64 holds, counts as a line that is not JSON: the call in flight ends with `the MCP server sent a line that is not JSON`, and a tools/list with such a page fails, so the target does not open. Node reads it; there a tool whose schema is deeper than 64 levels only stays out of the list. Example: one tool of a server with a schema nested 200 levels deep.
+## A kubernetes target that was edited in the session file
+
+Where `allow` is neither `"any"` nor a list of texts, every call is refused. Node takes a text such as `"get"` as the rules `g`, `e` and `t`, and a list with an entry that is no text works up to that entry. The notes for the agents then name none of the entries of such a list, where Node shows them.
+
+## What a rule of a cluster opens in the proxy, for two rules that no one writes
+
+`ksproxy` tries a sample command of a `regex(...)` rule to see whether it opens a path of the proxy. Where Rust cannot make the sample, the path stays closed, also where Node opens it: a sample over about a million characters (`regex(get secrets ((a{1000}){1000}){2})`), and one that holds half of a surrogate pair (`regex(get secrets 😀?)`).
+
+## Several callers that wait for one proxy of a cluster
+
+Node answers them in the order in which they came. Here their order is that of the threads: with a reconnect (`close_cluster`) and the end of the run (`close_all`) waiting for one start, the one that finds no proxy left returns while the other still closes it.
+## The port of the proxy of a cluster
+
+The port is looked at again right before `kubectl proxy` is started (the login of a tunnel can take long), and then `port 8001 is already in use`. A proxy that has ended when the first answer is there `did not start`, whatever answered on its port.
+
 ## A few addresses of odd shapes
 
 `js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
