@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
+use std::sync::{Mutex, PoisonError};
 
 /// A log over this size is rotated.
 pub const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
@@ -51,11 +52,16 @@ pub fn clip_entry(entry: &Object) -> Object {
     out
 }
 
+// Held from the look at the end of the log until the line is written: a caller of this process would take the line
+// that another is writing for one that stopped half way, and put an empty line behind it.
+static APPENDING: Mutex<()> = Mutex::new(());
+
 /// Writes one line of the log, mode 0600, with `ts` now when the entry has none. The error is the finished text.
 pub fn append_audit(file: &str, entry: &Object) -> Result<(), String> {
     let mut line = Object::new();
     line.insert("ts".into(), time::iso_string(time::now_ms()).into());
     line.extend(clip_entry(entry));
+    let _appending = APPENDING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut log = OpenOptions::new()
         .read(true)
         .append(true)
@@ -766,6 +772,30 @@ mod tests {
 
     fn at(text: &str) -> i64 {
         time::date_ms(&json!(text)).unwrap()
+    }
+
+    // Calls of one process that write at once: none may take the line that another is writing for one without its end.
+    #[test]
+    fn lines_written_at_once_stand_each_on_its_own() {
+        let dir = folder("at-once");
+        let entry = object(&json!({"tool": "ssh_exec", "args": ["x".repeat(500), "y".repeat(500)]}));
+        for round in 0..500 {
+            let file = format!("{dir}/audit-{round}.log");
+            std::thread::scope(|threads| {
+                for _ in 0..10 {
+                    threads.spawn(|| append_audit(&file, &entry).unwrap());
+                }
+            });
+            let text = std::fs::read_to_string(&file).unwrap();
+            let lines: Vec<&str> = text.split_terminator('\n').collect();
+            assert!(
+                lines.len() == 10 && lines.iter().all(|line| line.starts_with('{') && line.ends_with('}')),
+                "round {round}: {} lines, {} empty",
+                lines.len(),
+                lines.iter().filter(|line| line.is_empty()).count()
+            );
+            std::fs::remove_file(&file).unwrap();
+        }
     }
 
     // test/audit.test.js and audit-extra.test.js: appendAudit, readAuditEntries
