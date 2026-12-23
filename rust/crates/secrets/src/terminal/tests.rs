@@ -28,13 +28,18 @@ struct FakeConsole {
     typed: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<Vec<u8>>>>,
     hang_up: Notify,
     no_raw: bool,
+    // Called once raw mode is off.
+    given_back: Arc<Mutex<Option<Call>>>,
 }
 
-struct RawOff(Events);
+struct RawOff(Events, Arc<Mutex<Option<Call>>>);
 
 impl Drop for RawOff {
     fn drop(&mut self) {
         lock(&self.0).push("raw false".to_owned());
+        if let Some(call) = lock(&self.1).clone() {
+            call();
+        }
     }
 }
 
@@ -66,7 +71,7 @@ impl Console for FakeConsole {
         if self.no_raw {
             return Err(io::ErrorKind::NotConnected.into());
         }
-        Ok(Box::new(RawOff(self.events.clone())))
+        Ok(Box::new(RawOff(self.events.clone(), self.given_back.clone())))
     }
     fn keys(&self) -> io::Result<Box<dyn Keys>> {
         lock(&self.events).push("resume".to_owned());
@@ -105,6 +110,7 @@ impl Fake {
             typed: Arc::new(tokio::sync::Mutex::new(receive)),
             hang_up: Notify::new(),
             no_raw,
+            given_back: Arc::default(),
         });
         Fake {
             terminal: Arc::new(Terminal::with(console.clone())),
@@ -136,15 +142,6 @@ impl Fake {
             );
             tokio::task::yield_now().await;
         }
-    }
-
-    // The lender writes its own events.
-    fn lend(&self) {
-        let told = |what: &'static str| -> Call {
-            let events = self.console.events.clone();
-            Arc::new(move || lock(&events).push(what.to_owned()))
-        };
-        self.terminal.lend_input(told("lender stop"), told("lender again"));
     }
 }
 
@@ -225,23 +222,14 @@ async fn random_typing_is_read_as_in_node() {
 #[tokio::test]
 async fn a_question_shows_nothing_and_gives_the_terminal_back() {
     let fake = Fake::new();
-    fake.lend();
     assert!(fake.terminal.can_ask());
     fake.put("s3c\u{1b}[A");
     fake.put("ret\r");
     assert_eq!(ask(&fake.terminal, None).await, text("s3cret"));
     let around = |inside: &[&str]| -> Vec<String> {
         let prompt = prompt();
-        let start = [
-            "lender stop",
-            "raw true",
-            "resume",
-            &prompt,
-            "pause",
-            "raw false",
-            "new line",
-        ];
-        [&start[..], inside, &["lender again"]]
+        let start = ["raw true", "resume", &prompt, "pause", "raw false", "new line"];
+        [&start[..], inside]
             .concat()
             .iter()
             .map(|one| (*one).to_owned())
@@ -276,7 +264,6 @@ async fn what_cancels_a_question_quietly() {
     for how in ["end", "error", "signal", "stop", "terminal", "drop"] {
         for hidden in [false, true] {
             let mut fake = Fake::new();
-            fake.lend();
             fake.put("half");
             let shown = prompt();
             let (send, stop) = watch::channel(false);
@@ -308,8 +295,8 @@ async fn what_cancels_a_question_quietly() {
                 ends.rotate_right(1);
             }
             let events = fake.events();
-            assert_eq!(events[4..7], ends, "{how}");
-            assert_eq!(events[7..], ["lender again"], "{how}: no SIGINT");
+            assert_eq!(events[3..6], ends, "{how}");
+            assert!(events[6..].is_empty(), "{how}: no SIGINT");
             assert_eq!(fake.terminal.stopped(), how == "terminal");
         }
     }
@@ -318,7 +305,6 @@ async fn what_cancels_a_question_quietly() {
 #[tokio::test]
 async fn a_stop_from_before_asks_nothing() {
     let fake = Fake::new();
-    fake.lend();
     let (_send, stop) = watch::channel(true);
     for hidden in [false, true] {
         let mut turn = fake.terminal.exclusive(hidden).await;
@@ -345,13 +331,12 @@ async fn a_stop_from_before_asks_nothing() {
 async fn without_raw_mode_nothing_is_read() {
     for hidden in [false, true] {
         let fake = Fake::made(true);
-        fake.lend();
         let mut turn = fake.terminal.exclusive(hidden).await;
         assert_eq!(turn.ask(PROMPT, None).await, Typed::Cancelled);
         assert_eq!(turn.ask(PROMPT, None).await, Typed::Cancelled);
         drop(turn);
         assert_eq!((fake.count("resume"), fake.count(&prompt())), (0, 0));
-        assert_eq!(fake.count("lender stop"), fake.count("lender again"));
+        assert_eq!(fake.count("raw false"), 0);
     }
 }
 
@@ -418,7 +403,6 @@ fn gates<const N: usize>() -> [Notify; N] {
 #[tokio::test]
 async fn a_block_keeps_raw_mode_to_its_end() {
     let fake = Fake::new();
-    fake.lend();
     let steps = gates::<2>();
     let types = async {
         fake.seen(&prompt(), 1).await;
@@ -452,10 +436,7 @@ async fn a_block_keeps_raw_mode_to_its_end() {
         "pause",
         "raw false",
     ];
-    assert_eq!(
-        fake.events(),
-        [&["lender stop"], &block[..], &["lender again"]].concat()
-    );
+    assert_eq!(fake.events(), block);
     fake.put("v\r");
     assert_eq!(ask(&fake.terminal, None).await, text("v"));
 }
@@ -548,7 +529,6 @@ async fn a_stop_does_not_wait_for_the_work() {
         ("scope", true),
     ] {
         let fake = Fake::new();
-        fake.lend();
         let (send, stop) = watch::channel(false);
         let work = async {
             let mut turn = fake.terminal.exclusive(true).await;
@@ -568,13 +548,13 @@ async fn a_stop_does_not_wait_for_the_work() {
             } else {
                 stops.await;
             }
-            fake.seen("lender again", 1).await;
+            fake.seen("raw false", 1).await;
             assert!(turn.ended());
             assert_eq!(turn.ask(PROMPT, None).await, Typed::Cancelled);
         };
         in_scope(&fake.terminal, Some(stop), None, work).await;
         let events = fake.events();
-        assert_eq!(events[events.len() - 3..], ["pause", "raw false", "lender again"]);
+        assert_eq!(events[events.len() - 2..], ["pause", "raw false"]);
         assert_eq!(fake.count("raw true"), 1);
     }
 }
@@ -647,12 +627,12 @@ async fn the_terminal_is_given_back_before_the_turn() {
     for how in ["end", "stop", "stop in a question"] {
         let fake = Fake::new();
         let (events, terminal) = (fake.console.events.clone(), fake.terminal.clone());
-        // The lender hears of it once raw mode is off.
+        // What the turn is at the moment at which raw mode goes off.
         let again = move || {
             let held = terminal.turn.try_lock().is_err();
             lock(&events).push(format!("given back, turn held: {held}"));
         };
-        fake.terminal.lend_input(Arc::new(|| {}), Arc::new(again));
+        *lock(&fake.console.given_back) = Some(Arc::new(again));
         let mut turn = fake.terminal.exclusive(true).await;
         fake.put("v\r");
         assert_eq!(turn.ask(PROMPT, None).await, text("v"));
@@ -830,14 +810,10 @@ async fn a_ctrl_c_in_a_scope_cancels_only_its_question() {
     assert_eq!((left.await.unwrap(), fake.count("SIGINT")), (Typed::Cancelled, 2));
 }
 
-// `before_block` is called once before the first prompt of each block of the work, never for a single question; and the
-// second lender takes the place of the first.
+// `before_block` is called once before the first prompt of each block of the work, never for a single question.
 #[tokio::test]
 async fn before_a_block_takes_the_input() {
     let fake = Fake::new();
-    fake.terminal
-        .lend_input(Arc::new(|| panic!("the first lender")), Arc::new(|| {}));
-    fake.lend();
     let events = fake.console.events.clone();
     let before: Call = Arc::new(move || lock(&events).push("before".to_owned()));
     let types = async {
@@ -868,18 +844,18 @@ async fn before_a_block_takes_the_input() {
     let told: Vec<String> = fake
         .events()
         .into_iter()
-        .filter(|one| one == "before" || one.starts_with("write") || one.starts_with("lender"))
+        .filter(|one| one == "before" || one.starts_with("write"))
         .collect();
-    let one = |events: &[&'static str]| [&["lender stop"], events, &["lender again"]].concat();
     let want = [
-        one(&["write single: "]),
-        vec!["before"],
-        one(&["write one: ", "write two: "]),
-        vec!["before"],
-        one(&["write three: "]),
-        one(&["write four: "]),
+        "write single: ",
+        "before",
+        "write one: ",
+        "write two: ",
+        "before",
+        "write three: ",
+        "write four: ",
     ];
-    assert_eq!(told, want.concat());
+    assert_eq!(told, want);
 }
 
 // test/vault-access.test.js, the cases with this terminal.
@@ -923,9 +899,8 @@ async fn the_questions_of_the_store() {
         "raw false",
     ];
     assert_eq!(fake.events(), block);
-    // Wrong, then right: raw mode stays on, and the lender is told once.
+    // Wrong, then right: raw mode stays on.
     clear();
-    fake.lend();
     fake.put("wrong\r");
     fake.put("pw\r");
     assert!(is_value(&store(&fake, &temp).await.read("secret", "A_TOKEN").await));
@@ -941,10 +916,7 @@ async fn the_questions_of_the_store() {
         "pause",
         "raw false",
     ];
-    assert_eq!(
-        fake.events(),
-        [&["lender stop"], &block[..], &["lender again"]].concat()
-    );
+    assert_eq!(fake.events(), block);
     // A Ctrl-C: outside a scope it stops the process; inside, the store is locked, and is asked for again.
     clear();
     fake.put("p\u{3}");
