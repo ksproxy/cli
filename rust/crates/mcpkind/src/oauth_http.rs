@@ -1,14 +1,172 @@
 //! src/kinds/mcp/oauth-http.js: what the browser login and the engine share of HTTP.
 
+use crate::fetch::{Fetch, FetchError, FetchRequest, header_of};
 use crate::params::{decode_component, search_params};
-use ksp_base::js;
+use ksp_base::traits::{Stop, stopped};
+use ksp_base::{Object, js};
 use serde_json::Value;
+use std::time::Duration;
 
 pub const NOT_HTTP: &str = "an address of the login is not an http or https address";
 pub const UNUSABLE: &str = "a server of the login gave an answer that cannot be used";
 /// The length from which a hidden text is matched anywhere in a text of the login; a shorter one only as a whole piece,
 /// so that a short secret does not end every login by matching an ordinary word of its addresses.
 pub const MIN_HIDDEN: usize = 8;
+
+pub const LOGIN_REQUEST: Duration = Duration::from_millis(30_000);
+pub const MAX_LOGIN_ANSWER_BYTES: usize = 1_048_576;
+const REDIRECT: &str = "a server of the login answered with a redirect, which is not followed";
+const UNREACHABLE: &str = "a server of the login could not be reached";
+
+/// How one request of the login is made. No request follows a redirect; the limit covers the whole answer.
+pub struct AskOptions<'a> {
+    pub method: &'a str,
+    /// Sent as a form.
+    pub form: Option<Vec<(String, String)>>,
+    /// Sent as JSON.
+    pub json: Option<Value>,
+    pub headers: &'a [(String, String)],
+    pub fetch: &'a dyn Fetch,
+    pub stop: Option<Stop>,
+    pub limit: Duration,
+}
+
+impl<'a> AskOptions<'a> {
+    pub fn new(fetch: &'a dyn Fetch) -> Self {
+        AskOptions {
+            method: "GET",
+            form: None,
+            json: None,
+            headers: &[],
+            fetch,
+            stop: None,
+            limit: LOGIN_REQUEST,
+        }
+    }
+}
+
+/// A redirect, or a server out of reach: a fixed text, and the fixed reason of the error when it has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskError {
+    pub error: &'static str,
+    pub reason: Option<&'static str>,
+}
+
+impl From<&'static str> for AskError {
+    fn from(error: &'static str) -> AskError {
+        AskError { error, reason: None }
+    }
+}
+
+/// An answer: `body` is its JSON object, or None where it is not JSON, not an object or too large. The body and the
+/// headers of an answer of the token address hold tokens, so it has no `Debug`.
+pub struct Answer {
+    pub status: u16,
+    pub body: Option<Object>,
+    pub headers: Vec<(String, String)>,
+}
+
+impl Answer {
+    pub fn header(&self, name: &str) -> Option<String> {
+        header_of(&self.headers, name)
+    }
+}
+
+fn set_header(headers: &mut Vec<(String, String)>, name: &str, value: &str) {
+    match headers.iter_mut().find(|(known, _)| known.eq_ignore_ascii_case(name)) {
+        Some((_, old)) => value.clone_into(old),
+        None => headers.push((name.to_ascii_lowercase(), value.to_owned())),
+    }
+}
+
+/// The reply and its body up to the limit; None for a body that is too large.
+async fn exchange(
+    url: &str,
+    method: &str,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+    fetch: &dyn Fetch,
+) -> Result<Result<Answer, AskError>, FetchError> {
+    let mut reply = fetch
+        .fetch(FetchRequest {
+            method,
+            url,
+            headers,
+            body,
+        })
+        .await?;
+    if (300..400).contains(&reply.status) {
+        return Ok(Err(REDIRECT.into()));
+    }
+    let mut text = Some(Vec::new());
+    while let Some(chunk) = reply.body.next().await? {
+        match &mut text {
+            Some(read) if read.len() + chunk.len() <= MAX_LOGIN_ANSWER_BYTES => read.extend_from_slice(&chunk),
+            _ => {
+                text = None;
+                break;
+            }
+        }
+    }
+    let text = text.map(|read| String::from_utf8_lossy(&read).into_owned());
+    let value = text.and_then(|text| js::parse(&text).or_else(|_| js::parse_lossy(&text)).ok());
+    let body = match value {
+        Some(Value::Object(object)) => Some(object),
+        _ => None,
+    };
+    Ok(Ok(Answer {
+        status: reply.status,
+        body,
+        headers: reply.headers,
+    }))
+}
+
+/// One request of the login.
+pub async fn ask_json(url: &str, options: AskOptions<'_>) -> Result<Answer, AskError> {
+    let AskOptions {
+        method,
+        form,
+        json,
+        headers: given,
+        fetch,
+        stop,
+        limit,
+    } = options;
+    let mut headers = vec![("accept".to_owned(), "application/json".to_owned())];
+    for (name, value) in given {
+        set_header(&mut headers, name, value);
+    }
+    let body = if let Some(form) = form {
+        set_header(&mut headers, "content-type", "application/x-www-form-urlencoded");
+        let pairs = form
+            .iter()
+            .map(|(n, v)| format!("{}={}", js::encode_form(n), js::encode_form(v)));
+        Some(pairs.collect::<Vec<_>>().join("&"))
+    } else {
+        json.map(|json| {
+            set_header(&mut headers, "content-type", "application/json");
+            js::stringify(&json)
+        })
+    };
+    let ended = async {
+        match stop {
+            Some(stop) => stopped(stop).await,
+            None => std::future::pending().await,
+        }
+    };
+    let out_of_reach = |reason| AskError {
+        error: UNREACHABLE,
+        reason,
+    };
+    tokio::select! {
+        biased;
+        () = ended => Err(out_of_reach(None)),
+        () = tokio::time::sleep(limit) => Err(out_of_reach(None)),
+        answer = exchange(url, method, &headers, body.as_deref().map(str::as_bytes), fetch) => {
+            answer.unwrap_or_else(|error| Err(out_of_reach(error.reason)))
+        }
+    }
+}
 
 /// What the `WWW-Authenticate` of a refused request asks for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

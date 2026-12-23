@@ -51,7 +51,7 @@ fn client_info() -> Value {
 }
 
 /// `_meta` of a 2026-07-28 request.
-fn modern_meta() -> Value {
+pub(crate) fn modern_meta() -> Value {
     json!({
         "io.modelcontextprotocol/protocolVersion": MODERN_VERSION,
         "io.modelcontextprotocol/clientInfo": client_info(),

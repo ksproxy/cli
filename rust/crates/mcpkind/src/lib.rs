@@ -3,7 +3,9 @@
 pub mod activity;
 pub mod answer;
 pub mod client;
+pub mod discover;
 pub mod export;
+pub mod fetch;
 pub mod index;
 pub mod oauth_http;
 mod params;

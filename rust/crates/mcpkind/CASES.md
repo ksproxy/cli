@@ -124,7 +124,7 @@ Also: `a_dropped_call_is_cancelled_and_gives_up_its_place`, `a_dropped_start_and
 
 ## test/oauth-discover.test.js
 
-The cases of the requests and of discovery follow with the transport. `tests/oauth.rs`: random texts decided by Node (`tests/random/oauth.mjs`).
+The requests and discovery: `tests/discover.rs`, against the stand-ins of `tests/common/`. `tests/oauth.rs`: random texts decided by Node (`tests/random/oauth.mjs`).
 
 | Case | Covered by |
 | --- | --- |
@@ -133,6 +133,30 @@ The cases of the requests and of discovery follow with the transport. `tests/oau
 | parseChallenge reads a Bearer challenge | answers: `the_texts_of_a_login_answer_as_node`; random |
 | parseChallenge reads the header as a list of challenges and takes the first Bearer one | answers: `the_texts_of_a_login_answer_as_node`; random |
 | parseChallenge stays fast on a header of 200,000 characters | `parse_challenge_stays_fast_on_a_long_header` |
+| the limits of a request of the login | `LOGIN_REQUEST`, `MAX_LOGIN_ANSWER_BYTES`: the constants; `an_answer_that_is_too_large_or_no_object_and_a_server_out_of_reach_give_their_text`, `the_time_limit_ends_a_server_that_sends_nothing_stops_or_trickles` |
+| discover follows the pointer of the 401, reads the metadata of the issuer and gives its four addresses | `discover_follows_the_pointer_and_reads_the_metadata_of_the_issuer` |
+| without a pointer, the two well-known places of the resource are tried in order | `without_a_pointer_the_two_well_known_places_are_tried_in_order` |
+| a server that asks for no login names no resource metadata | `a_server_that_asks_for_no_login_names_no_resource_metadata` |
+| a pointer to another origin, or to an address that is not http or holds a user name, is not followed | `a_pointer_to_another_origin_or_to_no_clean_address_is_not_followed` |
+| the resource and the issuer must match exactly | `the_resource_and_the_issuer_must_match_exactly` |
+| a root address matches its resource with or without the last /, and the resource is given as the metadata wrote it | `a_root_address_matches_its_resource_with_or_without_the_last_slash` |
+| any other way of writing the same address is another address | `any_other_way_of_writing_the_same_address_is_another_address` |
+| an address with a space, a control character or a character outside ASCII is refused, wherever a server gives it | `an_address_that_is_not_clean_is_refused_wherever_a_server_gives_it`; random |
+| the metadata of an issuer with a path, and without one, is asked at the places of the rules, in order | `the_metadata_of_an_issuer_is_asked_at_the_places_of_the_rules_in_order` |
+| no request of the login follows a redirect | `no_request_of_the_login_follows_a_redirect` |
+| plain http is found, not refused | `plain_http_is_found_and_an_address_is_checked_before_it_is_asked`; answers: `the_texts_of_a_login_answer_as_node` |
+| a registration and a revocation address may be left out; the two others may not | `a_registration_and_a_revocation_address_may_be_left_out` |
+| an address of the metadata is at most 2,048 characters long, required or optional | `an_address_of_the_metadata_is_at_most_2048_characters_long` |
+| the list of authorization servers must be a list of texts that is not empty; the first is the issuer | `the_authorization_servers_are_a_list_of_texts_and_the_first_is_the_issuer` |
+| the scopes: from the 401, from the two documents, and issInAnswer | `the_scopes_come_from_the_401_and_from_the_two_documents` |
+| scopesFor: the target first, then the 401, then the metadata, then none; offline_access once when the issuer lists it | `scopes_for_the_target_first_then_the_401_then_the_metadata`; answers: `scopes_for_answers_as_node`; `a_scope_name_is_printable_ascii_without_space_quote_and_backslash` |
+| an answer that is too large, one that is not a JSON object, and a server out of reach each give their text | `an_answer_that_is_too_large_or_no_object_and_a_server_out_of_reach_give_their_text` |
+| askJson sends a form or JSON, never follows, stops with the signal, and gives the headers | `ask_json_sends_a_form_or_json_stops_and_gives_the_headers` |
+| the time limit of a request ends a server that sends nothing, stops after the head, or sends a byte now and then | `the_time_limit_ends_a_server_that_sends_nothing_stops_or_trickles` |
+| loopbackFetch never follows a redirect past its guard | a test of the JavaScript fixture, not of ksproxy: the Rust test fetch follows no redirect (`tests/common/http.rs`) |
+| the stand-in of the authorization server: register, authorize, the code, the renewals, the refusals and the revocation | a test of the JavaScript fixture; the Rust stand-in (`tests/common/auth.rs`) is used by the tests of the login |
+| the stand-in of the authorization server: an unknown client, an error, no iss, a refused registration and a change of the answer | a test of the JavaScript fixture |
+| the OAuth mode of the MCP stand-in: a token that accept takes goes through; others get 401 or 403 | a test of the JavaScript fixture |
 
 ## Recorded calls where Node's 100 ms ran out
 
