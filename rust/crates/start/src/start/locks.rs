@@ -657,3 +657,16 @@ async fn the_values_of_the_variables_are_forgotten_after_the_opens() {
     session.signals.send(crate::signals::Signal::Interrupt);
     assert_eq!(session.ended().await, Ok(0));
 }
+
+// A refusal that comes while the session is written for the first time is in the file all the same.
+#[tokio::test(flavor = "current_thread")]
+async fn a_refusal_during_the_first_write_is_in_the_session_file() {
+    let session = Session::begin("first", &["say1"], None);
+    *lock(&session.kind.refused_in_files) = Some("say1");
+    session.ready().await;
+    let record = std::fs::read_to_string(session.at("s/session/session.json")).expect("the record");
+    let record = js::parse(&record).expect("JSON");
+    assert_eq!(record["targets"][0]["state"], "down", "{record}");
+    session.signals.send(crate::signals::Signal::Interrupt);
+    assert_eq!(session.ended().await, Ok(0));
+}

@@ -275,7 +275,6 @@ async fn the_summary_counts_a_target_that_opened_with_only_a_warn_row_as_with_a_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "a find for rust-start: no SKIPPED row and no target_skipped entry for the targets of a kind whose open panics"]
 async fn a_kind_whose_open_panics_skips_each_of_its_targets_with_a_fixed_text_and_the_run_ends() {
     let world = world(json!({
         "live": [{"name": "l1", "description": "shop live", "allow": ["ping"]}],

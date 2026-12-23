@@ -460,7 +460,6 @@ async fn after_a_reconnect_the_tools_file_holds_the_new_list_and_the_session_kee
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "with start: session.json still names the tools that the budget cut"]
 async fn a_reconnect_over_the_budget_of_the_session_cuts_only_its_own_list() {
     const SIZE: usize = 50_000;
     let names: Vec<String> = (0..14).map(|i| format!("t{i:02}")).collect();
