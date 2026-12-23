@@ -190,7 +190,7 @@ async fn an_error_while_a_message_is_handled_is_an_internal_error() {
         let error = json!({"code": -32603, "message": format!("Internal error: {problem}")});
         assert_eq!(got, json!({"jsonrpc": "2.0", "id": 5, "error": error}));
     }
-    assert_eq!(SERVER_VERSION, "0.26.0");
+    assert_eq!(SERVER_VERSION, "0.28.0");
 }
 
 /// An output that fails.

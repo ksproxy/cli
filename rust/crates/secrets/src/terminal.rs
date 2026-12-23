@@ -582,9 +582,6 @@ impl OwnerTerminal for Terminal {
         })
     }
 
-    // Node 0.28.0 has no `lendInput`: nothing calls this, which stays for as long as the trait declares it.
-    fn lend_input(&self, _stop: Call, _again: Call) {}
-
     fn stop(&self) {
         self.stop.send_replace(true);
     }
