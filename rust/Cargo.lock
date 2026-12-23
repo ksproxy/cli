@@ -881,6 +881,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ksp-session-tests"
+version = "0.26.0"
+dependencies = [
+ "ksp-agent",
+ "ksp-base",
+ "ksp-secrets",
+ "libc",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "ksp-sql"
 version = "0.26.0"
 dependencies = [
