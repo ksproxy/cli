@@ -1,0 +1,11 @@
+//! The command line, from the JavaScript tests that run `main` of src/cli.js. CASES.md says which test covers what.
+
+mod check;
+mod common;
+mod golden;
+mod list;
+mod other;
+mod project;
+mod random;
+mod show;
+mod words;
