@@ -17,3 +17,9 @@ test('freePorts: test files that run at the same time pick from parts of the ran
 test('freePorts: a file that runs alone has no number and gets ports too', async () => {
   for (const worker of [undefined, '']) assert.equal(new Set(await freePorts(3, worker)).size, 3);
 });
+
+test('freePorts: a later call of the same file gives no port that an earlier call gave, though nothing holds it yet', async () => {
+  const seen = [];
+  for (let i = 0; i < 40; i += 1) seen.push(...await freePorts(i % 2 === 0 ? 2 : 6));
+  assert.equal(new Set(seen).size, seen.length);
+});
