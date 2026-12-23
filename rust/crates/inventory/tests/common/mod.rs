@@ -350,5 +350,10 @@ pub fn beyond_the_parser(text: &str) -> bool {
     }
     let huge = |word: &str| word.parse::<f64>().is_ok_and(f64::is_infinite);
     let number = |c: char| !(c.is_ascii_digit() || "+-.eE".contains(c));
-    deepest >= 128 || text.split(number).any(huge) || text.contains("\\ud8")
+    // \ud8.. to \udff.: either half of a pair.
+    let half = || {
+        text.match_indices("\\ud")
+            .any(|(at, found)| text[at + found.len()..].starts_with(['8', '9', 'a', 'b', 'c', 'd', 'e', 'f']))
+    };
+    deepest >= 128 || text.split(number).any(huge) || half()
 }
