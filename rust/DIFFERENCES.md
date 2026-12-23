@@ -89,3 +89,7 @@ For a refused request, ksproxy also matches the rules with the request's body th
 ## A `decide` that throws
 
 Where `decide` of a kind throws, as on a session file that was edited, Node gives the agent `internal error: ...` for a kind that is not brokered and writes no line in the log. Rust refuses the call, with a line in the log. This holds for every kind.
+
+## A program that became another user, after its run
+
+A run ends with `kill EPERM` when its program refuses a signal, as one that became another user does (`sudo`). Rust then closes what it read from the program, so one that still writes ends at its next write (a broken pipe); Node keeps reading it while ksproxy runs. Example: `sudo tail -f log` ends with the next line of the log in Rust, and stays in Node.

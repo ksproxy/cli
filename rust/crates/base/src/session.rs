@@ -165,9 +165,10 @@ pub fn end_group(leader: i32) -> io::Result<()> {
 
 /// The repeats of `end_group`, for a caller that sends the first SIGKILL itself, as under a lock of its own: give it the
 /// leaders whose first `signal_group` succeeded, after the lock is let go. Many groups that end together take one call,
-/// and wait once. macOS answers 0 while anything of a group
-// lives, EPERM when only a dead leader is left and ESRCH when it is empty; the number of a group is given to no other
-// program while it has a member. Linux misses none, and answers 0 for a dead leader: nothing to repeat there.
+/// and wait once.
+// macOS answers 0 while anything of a group lives, EPERM when only a dead leader is left and ESRCH when it is empty; the
+// number of a group is given to no other program while it has a member. Linux misses none, and answers 0 for a dead
+// leader: nothing to repeat there.
 pub fn kill_again(leaders: &[i32]) {
     if !cfg!(target_os = "macos") {
         return;
@@ -234,6 +235,7 @@ mod tests {
     use super::*;
     use crate::answers;
     use serde_json::json;
+    use std::io::Read;
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;
@@ -465,7 +467,7 @@ mod tests {
     // A shell that forks a chain of shells, ended at a moment of its forking: nothing of it may hold the pipe.
     #[test]
     fn an_ended_group_leaves_no_program_that_was_being_forked() {
-        const CHAIN: &str = "f() { ( if [ $1 -gt 0 ]; then f $(($1-1)); else cat; fi; : ); }; f 6; :";
+        const CHAIN: &str = "echo; f() { ( if [ $1 -gt 0 ]; then f $(($1-1)); else cat; fi; : ); }; f 6; :";
         let env = crate::Env::new();
         let mut left = Vec::new();
         for n in 0..200u64 {
@@ -474,7 +476,10 @@ mod tests {
             shell.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
             let mut child = shell.spawn().unwrap();
             let group = i32::try_from(child.id()).unwrap();
-            let until = Instant::now() + Duration::from_micros(500 + (n * 37) % 12_000);
+            // The shell of a Mac takes 9 to 25 ms before it forks at all: the moment is taken from its first line on.
+            let mut first = [0; 1];
+            child.stdout.as_mut().unwrap().read_exact(&mut first).unwrap();
+            let until = Instant::now() + Duration::from_micros((n * 7919) % 3000);
             while Instant::now() < until {
                 std::hint::spin_loop();
             }
