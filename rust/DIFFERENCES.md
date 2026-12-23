@@ -108,6 +108,7 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 - Two CAs of one name, given or sent: Rust asks each what it may do and refuses at the first that may not sign, also when the chain goes through the other one.
 - A name written in another type of string than in the CA (PrintableString, UTF8String) is found for a CA of `extraCaFiles` or the system, not for a middle certificate or a built-in root.
 - A certificate with a critical `policyConstraints`, `inhibitAnyPolicy`, `nsCertType` or `ipAddrBlocks`: Node knows these, Rust refuses it.
+- Rust takes, and Node refuses: a server sends two middle certificates of one name, the first of which leads to no root, and the other one does. Node follows the first only. The chain that Rust takes is whole and each CA on it may sign. 1 of 20,000 random chains.
 - Node takes these and Rust refuses them: an authority key id that names another key; two CAs of one name with the wrong one first; a given middle certificate whose own issuer only the server sends; a given root whose subject is its issuer but that another key signed.
 
 ## The head of a reply, and proxies (send)
