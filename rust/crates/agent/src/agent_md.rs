@@ -50,12 +50,17 @@ pub fn claude_command(node: &str, bin: Option<&str>, project: Option<&str>, ever
 
 /// The hint at the end of start.
 pub fn connect_hint(project: Option<&str>, every: bool) -> String {
+    format!("Connect your agent (once): {}", connect_command(project, every))
+}
+
+/// The command of that hint alone.
+pub fn connect_command(project: Option<&str>, every: bool) -> String {
     let flag = if every {
         " --all-projects".to_owned()
     } else {
         project.map_or_else(String::new, |p| format!(" --project {p}"))
     };
-    format!("Connect your agent (once): ksproxy mcp-template claude{flag}")
+    format!("ksproxy mcp-template claude{flag}")
 }
 
 // One line under the section of a target whose output limit is not the default.

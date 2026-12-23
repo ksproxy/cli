@@ -19,6 +19,8 @@ use tokio::sync::watch;
 mod common;
 use common::{Counted, Learned, World, approved, diff_kinds, refused};
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 const SECRET: &str = "S3cr3t-value-0123456789";
 
 struct Call {
@@ -105,6 +107,7 @@ impl Call {
             review: &*review,
             stderr: &say,
             platform: ksp_base::paths::PLATFORM,
+            key_file: &NO_KEY,
         };
         let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": seconds});
         answer_call(
@@ -359,6 +362,7 @@ async fn a_call_that_ends_in_a_panic_has_its_log_entry() {
         review: &*review,
         stderr: &|_| {},
         platform: ksp_base::paths::PLATFORM,
+        key_file: &NO_KEY,
     };
     let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 60});
     let got = answer_call(&request, |_| panic!("made up: the list fails"), &ctx).await;
@@ -397,6 +401,7 @@ async fn a_panic_after_the_end_of_a_call_writes_no_second_entry() {
             review: &*review,
             stderr: &|_| {},
             platform: ksp_base::paths::PLATFORM,
+            key_file: &NO_KEY,
         };
         let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 60});
         let got = answer_call(&request, |_| Some(OpenState::Open(open)), &ctx).await;
@@ -427,7 +432,7 @@ impl SessionLink for Broke {
 async fn a_call_that_was_handed_to_the_session_is_not_logged_by_mcp() {
     let call = Call::new("handed");
     call.world.session(json!([call.target]));
-    let ctx = CallContext::new(&call.kinds, &Broke, &call.world.env, &|_| {});
+    let ctx = CallContext::new(&call.kinds, &Broke, &call.world.env, &|_| {}, &NO_KEY);
     let got = call_tool("fakeb_exec", &json!({"target": "db1", "command": "select"}), &ctx).await;
     assert!(got.is_error, "{}", got.text);
     assert_eq!(call.logged(), Vec::<String>::new());
@@ -538,6 +543,7 @@ async fn a_session_whose_scrub_fails_says_what_ran_and_shows_nothing() {
         review: &*review,
         stderr: &|_| {},
         platform: ksp_base::paths::PLATFORM,
+        key_file: &NO_KEY,
     };
     let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 1});
     let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
@@ -595,6 +601,7 @@ async fn a_request_that_is_too_deep_to_be_written_again_is_a_failed_call() {
         review: &*review,
         stderr: &|_| {},
         platform: ksp_base::paths::PLATFORM,
+        key_file: &NO_KEY,
     };
     let request = json!({"kind": "mcp", "name": "jira", "input": input, "timeoutSeconds": 1});
     let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
@@ -643,6 +650,7 @@ async fn a_call_is_counted_as_running_from_before_it_looks_for_a_reconnect() {
         review: &*review,
         stderr: &|_| {},
         platform: ksp_base::paths::PLATFORM,
+        key_file: &NO_KEY,
     };
     let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 1});
     let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
@@ -765,6 +773,7 @@ async fn a_call_is_counted_before_the_look_at_the_cut() {
         review: &*review,
         stderr: &|_| {},
         platform: ksp_base::paths::PLATFORM,
+        key_file: &NO_KEY,
     };
     let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 1});
     let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;

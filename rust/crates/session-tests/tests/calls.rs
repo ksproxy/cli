@@ -21,6 +21,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::watch;
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 // A session folder with one brokered target, and the server of its call socket.
 struct Session {
     root: String,
@@ -125,6 +127,7 @@ impl Session {
                     review: &*reviewer,
                     stderr: &stderr,
                     platform: paths::PLATFORM,
+                    key_file: &NO_KEY,
                 };
                 let list = |_: &str| {
                     // As a handler of `start` that fails while it looks the target up.
@@ -159,7 +162,7 @@ impl Session {
     // A call of `ksproxy mcp`; `leave` turns true when that process is about to end.
     async fn call(&self, args: Value, leave: Option<Stop>) -> Answer {
         let stderr = |_: &str| {};
-        let mut ctx = CallContext::new(&self.kinds, &Link, &self.env, &stderr);
+        let mut ctx = CallContext::new(&self.kinds, &Link, &self.env, &stderr, &NO_KEY);
         ctx.leave = leave;
         ctx.watch_session = true;
         call_tool("fakeb_exec", &args, &ctx).await
@@ -491,7 +494,7 @@ async fn a_client_that_leaves_a_session_that_does_not_answer() {
             stream
         };
         let stderr = |_: &str| {};
-        let mut ctx = CallContext::new(&session.kinds, &Link, &session.env, &stderr);
+        let mut ctx = CallContext::new(&session.kinds, &Link, &session.env, &stderr, &NO_KEY);
         ctx.leave = Some(leave);
         let tool = if brokered { "fakeb_exec" } else { "fake_exec" };
         let args = json!({"target": "db1", "command": "ls"});

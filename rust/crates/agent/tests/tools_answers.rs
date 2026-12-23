@@ -59,14 +59,14 @@ fn the_lists_and_the_texts_answer_as_node() {
                 definition: item["definition"].clone(),
             })
             .collect();
-        Ok::<_, Thrown>(tool_definitions(&kinds, inventory.as_ref(), &direct).into())
+        Ok::<_, Thrown>(tool_definitions(&kinds, inventory.as_ref(), &direct, None).into())
     });
     assert!(count >= 16);
     answers::check("tools", "noSessionText", |a| {
         Ok::<_, Thrown>(no_session_text(&env(&a[0]))?.into())
     });
     answers::check("tools", "directTools", |a| {
-        let tools = direct_tools(&kinds, &env(&a[0]));
+        let tools = direct_tools(&kinds, &env(&a[0]), None);
         Ok::<_, Thrown>(tools.iter().map(|t| t.definition.clone()).collect::<Vec<_>>().into())
     });
     answers::check("tools", "tunnelControl", |a| {

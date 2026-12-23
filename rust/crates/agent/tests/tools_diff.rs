@@ -12,6 +12,8 @@ use tokio::sync::watch;
 mod common;
 use common::diff_kinds;
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 // The folder of make.mjs: the length of a path decides where an output is cut.
 const W: &str = "/var/tmp/ksdiff";
 
@@ -153,6 +155,7 @@ async fn broker(kinds: &Kinds, env: &Env, platform: &str, one: &Value) -> (Strin
         review: &review,
         stderr: &|_| {},
         platform,
+        key_file: &NO_KEY,
     };
     let request = one["request"].clone();
     let answer = answer_call(&request, |asked| state.clone().filter(|_| asked == key), &ctx).await;
@@ -172,7 +175,7 @@ async fn call(kinds: &Kinds, env: &Env, platform: &str, one: &Value) -> (String,
         },
         review: reviewed(one),
     };
-    let mut ctx = CallContext::new(kinds, &link, env, &|_| {});
+    let mut ctx = CallContext::new(kinds, &link, env, &|_| {}, &NO_KEY);
     if let Some(prefix) = one["project"].as_str() {
         ctx.view = View {
             prefix: Some(prefix.to_owned()),

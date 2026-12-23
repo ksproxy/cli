@@ -12,7 +12,7 @@ use ksp_base::broker::Answer;
 use ksp_base::traits::{Boxed, Kinds, Opened, Stop};
 use ksp_base::{Env, Object, exec, js, paths, session};
 use ksp_wire::broker::{CallServer, CallServerOptions, GO_MARGIN, Link, REQUEST_TIMEOUT, start_call_server};
-use ksp_wire::listen::{Address, Event, Limits, ListenOptions, Listener};
+use ksp_wire::listen::{Address, Event, Limits, ListenOptions, Listener, Served};
 use ksp_wire::token::new_token;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -21,6 +21,8 @@ use std::net::TcpStream;
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
 
 struct Root(String);
 
@@ -93,6 +95,7 @@ fn call_server(kinds: &Arc<Kinds>, env: &Env, record: &Value) -> CallServer {
                     review: &*review,
                     stderr: &|_| {},
                     platform: paths::PLATFORM,
+                    key_file: &NO_KEY,
                 };
                 answer_call(&request, |_| Some(OpenState::Open(open)), &ctx).await
             })
@@ -101,6 +104,14 @@ fn call_server(kinds: &Arc<Kinds>, env: &Env, record: &Value) -> CallServer {
         go_margin: GO_MARGIN,
     })
     .expect("the call server")
+}
+
+// A project that the listener serves with everything of it.
+fn served(env: &Env) -> Served {
+    Served {
+        env: Arc::new(env.clone()),
+        only: None,
+    }
 }
 
 // A request as an agent sends it; the status and the body of the answer.
@@ -156,9 +167,11 @@ async fn each_path_reaches_the_targets_of_its_project() {
         }],
         tls: None,
         projects: HashMap::from([
-            (Some("shop".to_owned()), Arc::new(shop.clone())),
-            (Some("ops".to_owned()), Arc::new(ops.clone())),
+            (Some("shop".to_owned()), served(&shop)),
+            (Some("ops".to_owned()), served(&ops)),
         ]),
+        counts: None,
+        key_file: None,
         env: env.clone(),
         handle: Arc::new(move |handed| {
             let kinds = shared.clone();
@@ -173,12 +186,10 @@ async fn each_path_reaches_the_targets_of_its_project() {
                     env: &handed.env,
                     load_inventory: &load,
                     stderr: &|_| {},
+                    key_file: &NO_KEY,
+                    only: handed.only,
                 };
-                let how = How {
-                    origin: Some(handed.origin),
-                    signal: Some(handed.stop),
-                    stdio: false,
-                };
+                let how = How::listener(handed.origin, handed.stop);
                 handle_message(&handed.message, &backend, how, false).await
             })
         }),

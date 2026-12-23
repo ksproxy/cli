@@ -246,6 +246,9 @@ impl Kind for Fake {
             let stdout = format!("{}{mark}", result["stdout"].as_str().unwrap_or_default());
             result["stdout"] = stdout.into();
         }
+        if target.contains_key("shows_protected") {
+            result = serde_json::json!({"stdout": list(target.get("protected")).join(",")});
+        }
         let text = |key: &str| result[key].as_str().unwrap_or_default().to_owned();
         let flag = |key: &str| result[key] == true;
         let performed = Performed {

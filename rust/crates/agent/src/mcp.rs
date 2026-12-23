@@ -1,8 +1,9 @@
 //! src/mcp.js: the MCP protocol, one message at a time, and `ksproxy mcp` over stdin and stdout.
 
+use crate::expose::Only;
 use crate::session_tools::SessionStamp;
 use crate::stdio::{Lines, Output, Signals, StopSwitch, next_signal};
-use crate::tools::{self, CallContext, Stderr};
+use crate::tools::{self, CallContext, KeyFile, Stderr};
 use ksp_base::broker::Answer;
 use ksp_base::checks::InventoryError;
 use ksp_base::traits::{Boxed, Kinds, SessionLink, Stop};
@@ -64,15 +65,16 @@ pub fn may_have_mcp(inventory: Option<&Object>) -> bool {
 }
 
 /// The tool list of `tools/list`: the fixed tools for the inventory, then the tools of the live session.
-pub fn listed_tools(kinds: &Kinds, env: &Env, load: &LoadInventory) -> Result<Vec<Value>, String> {
+/// `only`: the targets that the caller sees.
+pub fn listed_tools(kinds: &Kinds, env: &Env, load: &LoadInventory, only: Option<&Only>) -> Result<Vec<Value>, String> {
     let inventory = inventory_for_tools(env, load)?;
     let direct = if may_have_mcp(inventory.as_ref()) {
-        tools::direct_tools(kinds, env)
+        tools::direct_tools(kinds, env, only)
     } else {
         Vec::new()
     };
     let inventory = inventory.map(Value::Object);
-    Ok(tools::tool_definitions(kinds, inventory.as_ref(), &direct))
+    Ok(tools::tool_definitions(kinds, inventory.as_ref(), &direct, only))
 }
 
 /// What a `tools/call` is made with.
@@ -85,6 +87,18 @@ pub struct How {
     /// The call of a server on stdin and stdout: the signal also ends the waits for `ksproxy start`, and a program
     /// that runs here ends with its session.
     pub stdio: bool,
+}
+
+impl How {
+    /// A message of the network listener. Its call runs as one of `ksproxy mcp` does, outside `start`: its waits for
+    /// the session end at the close of the listener, and a program that runs here ends with its session.
+    pub fn listener(origin: Object, stop: Stop) -> How {
+        How {
+            origin: Some(origin),
+            signal: Some(stop),
+            stdio: true,
+        }
+    }
 }
 
 /// What answers `initialize`, `tools/list` and `tools/call`: one project, or every project.
@@ -101,6 +115,10 @@ pub struct OneProject<'a> {
     pub env: &'a Env,
     pub load_inventory: &'a LoadInventory,
     pub stderr: &'a Stderr<'a>,
+    /// The key file of a listener that runs.
+    pub key_file: &'a KeyFile,
+    /// What the caller sees, for one of `ksproxy expose`; None for everything.
+    pub only: Option<Only>,
 }
 
 impl Backend for OneProject<'_> {
@@ -109,11 +127,12 @@ impl Backend for OneProject<'_> {
     }
 
     fn tools(&self) -> Result<Vec<Value>, String> {
-        listed_tools(self.kinds, self.env, self.load_inventory)
+        listed_tools(self.kinds, self.env, self.load_inventory, self.only.as_ref())
     }
 
     fn call<'a>(&'a self, name: &'a str, args: &'a Value, how: How) -> Boxed<'a, Answer> {
-        let mut context = CallContext::new(self.kinds, self.link, self.env, self.stderr);
+        let mut context = CallContext::new(self.kinds, self.link, self.env, self.stderr, self.key_file);
+        context.only.clone_from(&self.only);
         context.origin = how.origin;
         if how.stdio {
             context.leave.clone_from(&how.signal);
@@ -287,7 +306,7 @@ impl ListSource for OneList<'_> {
     }
 
     fn tools(&mut self) -> Result<Vec<Value>, String> {
-        listed_tools(self.kinds, self.env, self.load_inventory)
+        listed_tools(self.kinds, self.env, self.load_inventory, None)
     }
 }
 

@@ -1,6 +1,7 @@
 //! src/tools.js: the tools of the agent. What is listed, `list_targets`, the call that `ksproxy mcp` runs itself, the
 //! brokered call that `ksproxy start` carries out, and what of the output the agent gets.
 
+use crate::expose::Only;
 use crate::session_tools::{SessionTool, read_session_tools};
 use ksp_base::traits::{Kind, Kinds};
 use ksp_base::{Env, Object, audit, js, paths, session};
@@ -20,7 +21,7 @@ pub use brokered::{
     tunnel_control,
 };
 pub(crate) use call::join_all;
-pub use call::{CallContext, View, call_tool, listed_targets, target_state};
+pub use call::{CallContext, KeyFile, View, call_tool, listed_targets, target_state};
 pub use scrub::{drop_cut_folder, scrub_output};
 
 /// The reason of the refusal of a call to a target that the owner is connecting again with `ksproxy reconnect`.
@@ -50,19 +51,40 @@ fn list_targets_definition() -> Value {
     })
 }
 
+// Whether a caller sees a target: `only` of a caller of `ksproxy expose` gives what it sees, None is everything. A kind
+// or a name that is no text is given as "", which no entry of a list names.
+//
+// A target that a caller does not see does not exist for it: it is in no tool list and no `list_targets`, and a call to
+// it is answered as one to an unknown name. It is asked where those are made and nowhere else: the session is never
+// copied with fewer targets, as the scrub of an answer and the PATH of a local target need all of them.
+fn exposes(only: Option<&Only>, kind: Option<&Value>, name: Option<&Value>) -> bool {
+    let text = |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or_default().to_owned();
+    only.is_none_or(|only| only(&text(kind), &text(name)))
+}
+
 /// The tools to list. `inventory` None: it could not be read, and the tool of every kind is listed. `direct`: the
-/// tools of the live session, listed after those.
-pub fn tool_definitions(kinds: &Kinds, inventory: Option<&Value>, direct: &[SessionTool]) -> Vec<Value> {
+/// tools of the live session, listed after those. With `only`, the tool of a kind is listed when the caller sees a
+/// target of that kind in the inventory, and none when there is no inventory.
+pub fn tool_definitions(
+    kinds: &Kinds,
+    inventory: Option<&Value>,
+    direct: &[SessionTool],
+    only: Option<&Only>,
+) -> Vec<Value> {
     let listed = |kind: &dyn Kind| {
-        let holds = || {
-            inventory.is_none_or(|inventory| {
-                inventory
-                    .get(kind.names().key)
-                    .and_then(Value::as_array)
-                    .is_some_and(|targets| !targets.is_empty())
-            })
-        };
-        kind.listed() && (!kind.brokered() || holds())
+        if !kind.listed() {
+            return false;
+        }
+        let key = kind.names().key;
+        let targets = inventory
+            .and_then(|inventory| inventory.get(key))
+            .and_then(Value::as_array);
+        if let Some(only) = only {
+            let key = Value::from(key);
+            let mut targets = targets.into_iter().flatten();
+            return targets.any(|target| exposes(Some(only), Some(&key), target.get("name")));
+        }
+        !kind.brokered() || inventory.is_none() || targets.is_some_and(|targets| !targets.is_empty())
     };
     let kinds = kinds.iter().filter(|kind| listed(*kind)).map(Kind::definition);
     let direct = direct.iter().map(|item| item.definition.clone());
@@ -84,8 +106,9 @@ fn session_of(env: &Env) -> Result<Option<(String, Object)>, String> {
 }
 
 // The live session with the tools its MCP servers give the agent, less any whose name is that of a fixed tool or
-// comes more than once. Anything wrong gives no tools.
-fn session_tools(kinds: &Kinds, env: &Env) -> Option<(String, Object, Vec<SessionTool>)> {
+// comes more than once, and with `only` those of an mcp target that the caller does not see. Anything wrong gives no
+// tools.
+fn session_tools(kinds: &Kinds, env: &Env, only: Option<&Only>) -> Option<(String, Object, Vec<SessionTool>)> {
     let (dir, session) = session_of(env).ok()??;
     let read = read_session_tools(&dir, &Value::Object(session.clone()));
     let name = |item: &SessionTool| item.definition.get("name").and_then(Value::as_str).map(str::to_owned);
@@ -97,13 +120,20 @@ fn session_tools(kinds: &Kinds, env: &Env) -> Option<(String, Object, Vec<Sessio
     let tools = read
         .into_iter()
         .filter(|item| name(item).is_some_and(|n| !fixed(&n) && count.get(&Some(n)) == Some(&1)))
+        .filter(|item| exposes_direct(only, item))
         .collect();
     Some((dir, session, tools))
 }
 
+fn exposes_direct(only: Option<&Only>, item: &SessionTool) -> bool {
+    exposes(only, Some(&"mcp".into()), Some(&item.target.as_str().into()))
+}
+
 /// The tools that the live session of `env` gives the agent directly.
-pub fn direct_tools(kinds: &Kinds, env: &Env) -> Vec<SessionTool> {
-    session_tools(kinds, env).map(|(_, _, tools)| tools).unwrap_or_default()
+pub fn direct_tools(kinds: &Kinds, env: &Env, only: Option<&Only>) -> Vec<SessionTool> {
+    session_tools(kinds, env, only)
+        .map(|(_, _, tools)| tools)
+        .unwrap_or_default()
 }
 
 const MAX_REVIEW_WORDS: usize = 64;

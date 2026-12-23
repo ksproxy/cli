@@ -13,6 +13,8 @@ use std::os::unix::fs::symlink;
 mod common;
 use common::{Link, World, diff_kinds, recorded_kinds, routed_kinds};
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 #[test]
 fn parse_name_and_full_name_answer_as_node() {
     let count = answers::check("all-projects", "parseName", |a| {
@@ -71,7 +73,7 @@ fn tools_file(world: &World, project: &str, target: &str, tool: &str) {
 }
 
 fn all<'a>(world: &'a World, kinds: &'a Kinds, link: &'a Link) -> AllProjects<'a> {
-    AllProjects::new(kinds, link, &world.env, &load, &|_| {})
+    AllProjects::new(kinds, link, &world.env, &load, &|_| {}, &NO_KEY)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -199,7 +201,7 @@ async fn the_tool_list_names_the_targets_as_project_and_target() {
     let empty = |_: &str| -> Result<Object, InventoryError> {
         Ok(js::parse(r#"{"redis":[{}]}"#).unwrap().as_object().cloned().unwrap())
     };
-    let all = AllProjects::new(&kinds, &link, &world.env, &empty, &|_| {});
+    let all = AllProjects::new(&kinds, &link, &world.env, &empty, &|_| {}, &NO_KEY);
     let tools = all.tools().unwrap();
     let list = tools.iter().find(|t| t["name"] == "list_targets").unwrap();
     assert_eq!(list["inputSchema"]["properties"]["project"]["type"], "string");
