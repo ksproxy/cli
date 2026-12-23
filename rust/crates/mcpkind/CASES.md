@@ -122,6 +122,18 @@ The cases over HTTP follow with that transport. `activity_text` and `activity_of
 
 Also: `a_dropped_call_is_cancelled_and_gives_up_its_place`, `a_dropped_start_and_a_dropped_client_end_the_program` and `hostile_lines_change_nothing_about_the_answer_of_a_call` have no case in the JavaScript.
 
+## test/oauth-discover.test.js
+
+The cases of the requests and of discovery follow with the transport. `tests/oauth.rs`: random texts decided by Node (`tests/random/oauth.mjs`).
+
+| Case | Covered by |
+| --- | --- |
+| holdsHidden: a text of 8 characters or more anywhere; a shorter one only as a whole query value, path part or word | answers: `the_texts_of_a_login_answer_as_node`; random |
+| holdsHidden: a short text with a separator anywhere, a host label in any case, as written and decoded, and the port | answers: `the_texts_of_a_login_answer_as_node`; `the_port_and_the_host_are_read_as_they_are_written`; random |
+| parseChallenge reads a Bearer challenge | answers: `the_texts_of_a_login_answer_as_node`; random |
+| parseChallenge reads the header as a list of challenges and takes the first Bearer one | answers: `the_texts_of_a_login_answer_as_node`; random |
+| parseChallenge stays fast on a header of 200,000 characters | `parse_challenge_stays_fast_on_a_long_header` |
+
 ## Recorded calls where Node's 100 ms ran out
 
 `the_matching_of_rules_answers_as_node` (function `as_node_gives_up`). Node gives up on the slow pattern and counts it as matching, so the call is blocked. The engine of Rust finishes within its 400 ms and finds that the pattern does not match, so `blocked_call` gives no refusal: the allow list then decides (rust/DIFFERENCES.md, `regex(...)` rules). On a machine too slow for that, Rust answers as Node, with "400 ms" in the text. S is `.*.*.*.*.*.*.*.*.*.*.*.*`, `a*N` is N letters `a`.

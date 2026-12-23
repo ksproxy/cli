@@ -2,6 +2,7 @@
 //! over HTTP) with the credential it holds. Here: what a target is, what a call may do, and what is said of it.
 
 use crate::oauth_http::is_scope_name;
+use crate::params::search_params;
 use crate::pin::pin_problem;
 use crate::rules::{check_mcp_allow, check_mcp_block, check_pinned, decide_call, describe_rules, sorted_json};
 use ksp_base::allowlist::{Decision, Refused};
@@ -651,36 +652,6 @@ fn command_warnings(command: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// The names of the query of an address, decoded as `URLSearchParams` decodes them.
-fn query_names(url: &str) -> Vec<String> {
-    let search = js::url::parse(url).map_or_else(String::new, |url| url.search());
-    let pairs = search
-        .strip_prefix('?')
-        .unwrap_or(&search)
-        .split('&')
-        .filter(|pair| !pair.is_empty());
-    let decode = |name: &str| {
-        let mut out = Vec::new();
-        let mut bytes = name.bytes();
-        while let Some(byte) = bytes.next() {
-            if byte == b'%' {
-                let rest = bytes.clone().take(2).map(char::from).collect::<String>();
-                let hex = rest.len() == 2 && rest.bytes().all(|b| b.is_ascii_hexdigit());
-                if let Some(value) = hex.then(|| u8::from_str_radix(&rest, 16).ok()).flatten() {
-                    out.push(value);
-                    bytes.nth(1);
-                    continue;
-                }
-            }
-            out.push(if byte == b'+' { b' ' } else { byte });
-        }
-        String::from_utf8_lossy(&out).into_owned()
-    };
-    pairs
-        .map(|pair| decode(pair.split_once('=').map_or(pair, |(name, _)| name)))
-        .collect()
-}
-
 /// `/key|token|secret|password|passwd|auth|sig/i`.
 fn secret_query_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
@@ -697,7 +668,8 @@ fn url_warnings(url: &str) -> Vec<String> {
     let mut warnings: Vec<String> = paths
         .map(|at| format!("url.{at}: looks like a secret; {PATH_WHY}"))
         .collect();
-    for (i, name) in query_names(url).iter().enumerate() {
+    let search = js::url::parse(url).map_or_else(String::new, |url| url.search());
+    for (i, (name, _)) in search_params(&search).iter().enumerate() {
         let what = if secret_query_name(name) {
             "its name"
         } else if found.contains(&format!("query[{i}]")) {

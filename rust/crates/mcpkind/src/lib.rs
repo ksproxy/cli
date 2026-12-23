@@ -6,5 +6,6 @@ pub mod client;
 pub mod export;
 pub mod index;
 pub mod oauth_http;
+mod params;
 pub mod pin;
 pub mod rules;
