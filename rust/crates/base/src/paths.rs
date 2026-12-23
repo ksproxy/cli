@@ -1,7 +1,7 @@
 //! src/paths.js: the folders of ksproxy, the files in them, and the client programs.
 
 use crate::Env;
-use crate::js::{path, system_error};
+use crate::js::{error_code, path, system_error};
 use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -336,17 +336,33 @@ pub fn write_file_atomic(file: &str, text: &[u8], keep: impl FnOnce() -> bool) -
         out.set_permissions(Permissions::from_mode(0o600))
             .map_err(failed("chmod"))?;
         if !keep() {
-            fs::remove_file(&temporary).map_err(failed("unlink"))?;
+            remove_forced(&temporary)?;
             return Ok(false);
         }
         fs::rename(&temporary, file).map_err(|error| system_error(&error, "rename", &[&temporary, file]))?;
         Ok(true)
     })();
-    if written.is_err() {
-        // The error of the write is the one to give.
-        fs::remove_file(&temporary).ok();
+    // Node removes the temporary file after any failure, and an error of that takes the place of the first one.
+    written.map_err(|first| remove_forced(&temporary).err().unwrap_or(first))
+}
+
+// `fs.rmSync(file, { force: true })` of Node: a file that is not there is no error. It looks first, and an error of the
+// look is named by it; one of the removal is named by no step.
+fn remove_forced(file: &str) -> Result<(), String> {
+    let gone = |error: &io::Error| error.kind() == io::ErrorKind::NotFound;
+    match fs::symlink_metadata(file) {
+        Err(error) if gone(&error) => Ok(()),
+        Err(error) => Err(system_error(&error, "lstat", &[file])),
+        Ok(_) => match fs::remove_file(file) {
+            Err(error) if !gone(&error) => {
+                let text = error.to_string();
+                let what = text.split(" (os error").next().unwrap_or(&text);
+                let code = error_code(&error).unwrap_or("EUNKNOWN");
+                Err(format!("{code}, {what}: '{file}'"))
+            }
+            _ => Ok(()),
+        },
     }
-    written
 }
 
 // A variable that is set and not empty.
@@ -606,6 +622,71 @@ mod tests {
             renamed.contains(", rename '") && renamed.ends_with(&format!("' -> '{dir}/folder'")),
             "{renamed}"
         );
+    }
+
+    // Node removes the temporary file after any failure. Where it cannot even look for it, that error is the one that
+    // the write gives, in place of the first. The texts are those of Node 24 and 26.
+    #[test]
+    fn a_temporary_file_that_cannot_be_looked_for_gives_the_error() {
+        let dir = folder("cleanup");
+        std::fs::write(format!("{dir}/file"), "").unwrap();
+        std::os::unix::fs::symlink("loop", format!("{dir}/loop")).unwrap();
+        let said = |file: String, keep: &dyn Fn() -> bool, start: &str| {
+            let error = write_file_atomic(&file, b"x", keep).unwrap_err();
+            let start = format!("{start} '{file}.{}.", std::process::id());
+            assert!(error.starts_with(&start) && error.ends_with(".tmp'"), "{file}: {error}");
+        };
+        let long = "n".repeat(250);
+        for (file, start) in [
+            (format!("{dir}/file/x"), "ENOTDIR: not a directory, lstat"),
+            (format!("{dir}/file/y/x"), "ENOTDIR: not a directory, lstat"),
+            (
+                format!("{dir}/loop/x"),
+                "ELOOP: too many symbolic links encountered, lstat",
+            ),
+            (format!("{dir}/{long}"), "ENAMETOOLONG: name too long, lstat"),
+            (
+                format!("{dir}/{}/x", "m".repeat(300)),
+                "ENAMETOOLONG: name too long, lstat",
+            ),
+            // A temporary file that is not there is no error of its own: the first one stands.
+            (format!("{dir}/none/x"), "ENOENT: no such file or directory, open"),
+        ] {
+            said(file, &|| true, start);
+        }
+        // The folder becomes a file once the temporary file is written, whether it is kept or not.
+        for keep in [true, false] {
+            let inner = format!("{dir}/swapped-{keep}");
+            std::fs::create_dir(&inner).unwrap();
+            let swap = || {
+                std::fs::rename(&inner, format!("{inner}.moved")).unwrap();
+                std::fs::write(&inner, "").unwrap();
+                keep
+            };
+            said(format!("{inner}/x"), &swap, "ENOTDIR: not a directory, lstat");
+        }
+    }
+
+    // What is there and cannot be removed: Node names no step. Only for a user whom a folder can refuse.
+    #[test]
+    fn a_temporary_file_that_cannot_be_removed_gives_the_error() {
+        // SAFETY: geteuid only reads.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let dir = folder("locked");
+        for keep in [true, false] {
+            let inner = format!("{dir}/{keep}");
+            std::fs::create_dir(&inner).unwrap();
+            let lock = || {
+                std::fs::set_permissions(&inner, Permissions::from_mode(0o500)).unwrap();
+                keep
+            };
+            let error = write_file_atomic(&format!("{inner}/x"), b"x", lock).unwrap_err();
+            std::fs::set_permissions(&inner, Permissions::from_mode(0o700)).unwrap();
+            let start = format!("EACCES, Permission denied: '{inner}/x.{}.", std::process::id());
+            assert!(error.starts_with(&start) && error.ends_with(".tmp'"), "{keep}: {error}");
+        }
     }
 
     #[test]
