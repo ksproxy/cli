@@ -121,3 +121,23 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | connectLines: the web page, this machine, and the command that serves other machines | connect::tests::the_web_page_this_machine_and_other_machines |
 | connectLines: without --view the first line says so, and a page that has ended says ended | connect::tests::without_view_and_after_the_page_ended |
 | connectLines: the command for other machines has the flags of the projects of this start | connect::tests::the_flags_of_the_projects_of_this_start |
+
+## start-screen-boxes.test.js (`src/boxes/tests.rs`; recorded: `rowBox`, `targetBox`. A status of a target is one of five words here, so the recorded calls with another text as status have that line made up in the test)
+
+| Case | Rust test |
+| --- | --- |
+| rowBox: a finished call, with its status, exit code, duration, command, rule, review and sizes | boxes::tests::a_finished_call |
+| rowBox: the rule text comes from ruleText; a rule without ruleAt shows as it is; the project shows with several | boxes::tests::the_rule_text_and_the_project |
+| rowBox: a STARTED row shows what it has so far: no exit, no duration, no sizes | boxes::tests::a_started_row_shows_what_it_has_so_far |
+| rowBox: a refused call shows DENIED and its reason, never an exit code | boxes::tests::a_refused_call |
+| rowBox: a review reason, or model approved when there is none; a plain value is not a review | boxes::tests::a_review_reason_or_model_approved |
+| rowBox: an exit code that is not 0 is shown with the status; no exit code gives none; sizes of one stream only | boxes::tests::exit_codes_and_sizes |
+| rowBox: an event without a call (a log line that is no call) shows its whole text | boxes::tests::a_line_that_is_no_call_shows_its_whole_text |
+| rowBox: a line that a target said, and a row without an entry | boxes::tests::a_said_line_and_a_row_without_an_entry |
+| rowBox: a text with escape codes never shows raw, not in the title, the command, the reason or the review | boxes::tests::a_row_box_never_shows_a_raw_code |
+| targetBox: the status, the reason, the description and what is allowed | boxes::tests::a_target_box_has_status_reason_description_and_what_is_allowed |
+| targetBox: the fields of the web page and the allow and block rules of a known target | boxes::tests::a_known_target_has_its_fields_and_rules |
+| targetBox: a target that is not valid shows its status and its fields as set, no rules | boxes::tests::a_target_that_is_not_valid_has_no_rules |
+| targetBox: no host, URL, user, token, command or connection of a target, whatever the kind | boxes::tests::no_connection_of_a_target_is_shown |
+| targetBox: a text with escape codes never shows raw: name, kind, status, reason, description | boxes::tests::a_target_box_never_shows_a_raw_code |
+| the boxes on the screen: wrapped, drawn over the screen, no raw code in any line | boxes::tests::the_boxes_on_the_screen_show_no_raw_code |
