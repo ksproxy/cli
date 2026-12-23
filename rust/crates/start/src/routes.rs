@@ -76,7 +76,7 @@ impl Masters for SshHosts {
     fn open_again(&self, route: &Object, stop: Option<Stop>, again: Option<Again>) -> Boxed<'static, RouteOpen> {
         let again = again.map(|again| shared::Again {
             access: Arc::new(AgainOfCluster(again.access)),
-            name: None,
+            name: again.name,
         });
         ssh_open(route, |route| self.0.open_again(route, stop, again))
     }

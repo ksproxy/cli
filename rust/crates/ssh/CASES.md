@@ -902,3 +902,9 @@ A row that names another part is a case of that part's own files: its tests star
 | output just under the visible limit after scrubbing is shown whole and not marked as cut | `replay`, 2 |
 | a call whose output cannot be scrubbed is still audited as run, and the agent gets no output | `replay`, 2 |
 | a view changes no other answer: an allowed call, a refusal, wrong arguments, the list and an unknown tool | `replay`, 3 |
+
+## test/rules-at-kinds.test.js (ssh)
+
+| Case | Covered by |
+| --- | --- |
+| ssh: allow[N], block[N], none, check allow[N], check, reader and any | `rules_at::allow_block_none_check_reader_and_any` |

@@ -14,4 +14,5 @@ tokio.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true
+ksp-agent.workspace = true
 ksp-base = { workspace = true, features = ["answers"] }

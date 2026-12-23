@@ -218,7 +218,6 @@ fn named(pairs: &[(&str, &[&str])]) -> Named {
 }
 
 #[tokio::test]
-#[ignore = "needs owner_ports and table of rust-start-rows"]
 async fn all_named_and_picked_targets() {
     let kinds = ksp_kinds::all();
     let inventory = example();
@@ -252,7 +251,7 @@ async fn all_named_and_picked_targets() {
         [
             (
                 "Which kinds of proxy?".to_owned(),
-                vec!["ssh|2 server(s)".to_owned(), "http|1 service(s)".to_owned()]
+                vec!["ssh|2 server(s)".to_owned(), "http|1 http target(s)".to_owned()]
             ),
             (
                 "Which ssh targets?".to_owned(),
