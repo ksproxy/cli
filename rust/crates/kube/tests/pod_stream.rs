@@ -561,6 +561,21 @@ fn over_wire(capacity: usize) -> (PodStream, DuplexStream) {
     (stream, far)
 }
 
+// A connect that panics is a stream that failed, never one that ended well. Node gives a failure without a fixed
+// reason as "the proxy does not answer" (reasonOf).
+#[tokio::test]
+async fn a_connect_that_panics_ends_the_stream_with_a_reason() {
+    let mut stream = PodStream::over(LIMIT, async { panic!("a connect that panics") });
+    let handle = stream.handle();
+    assert_eq!(exited(&handle).await.as_deref(), Some(reasons::PROXY_GONE));
+    assert!(!handle.connected().await);
+    let mut read = [0u8; 1];
+    let error = tokio::io::AsyncReadExt::read(&mut stream, &mut read)
+        .await
+        .expect_err("a failure");
+    assert_eq!(error.to_string(), reasons::PROXY_GONE);
+}
+
 #[tokio::test]
 async fn a_connect_that_fails_and_one_that_never_comes() {
     let failed = PodStream::over(LIMIT, async { Err(reasons::NOT_FOUND) });

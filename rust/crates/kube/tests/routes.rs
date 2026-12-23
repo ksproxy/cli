@@ -101,6 +101,8 @@ struct State {
     close_wait: Option<Gate>,
     /// The next start of a proxy panics.
     panics: bool,
+    /// The next close of a proxy panics.
+    close_panics: bool,
 }
 
 struct OpenedWith {
@@ -238,7 +240,9 @@ impl Forwards for Io {
         let me = self.0.clone();
         let wait = me.state().close_wait.clone();
         me.log.lock().unwrap().push(format!("close {}", handle.socket()));
+        let panics = std::mem::take(&mut me.state().close_panics);
         Box::pin(async move {
+            assert!(!panics, "a close that panics");
             if let Some(gate) = wait {
                 gate.wait().await;
             }
@@ -1380,6 +1384,27 @@ async fn a_start_that_panics_leaves_the_cluster_to_be_opened_again() {
     w.io.state().panics = true;
     let first = w.clusters.open("k8s-dev", None).await;
     assert_eq!(first, refused("the forwards of k8s-dev: the start failed"));
+    assert_eq!(w.clusters.open_again("k8s-dev", None, None, None).await, ok());
+}
+
+// A close that panics costs its own cluster only: the others are closed, and no earlier open is told again.
+#[tokio::test]
+async fn a_close_that_panics_leaves_no_other_cluster_open() {
+    let w = world(Options::default());
+    assert_eq!(w.clusters.open("k8s-dev", None).await, ok());
+    assert_eq!(w.clusters.open("k8s-test", None).await, ok());
+    w.io.state().close_panics = true;
+    w.clusters.close_all().await;
+    assert_eq!((w.io.count("close "), w.io.state().closed), (2, 1));
+}
+
+#[tokio::test]
+async fn a_close_that_panics_leaves_no_open_that_reads_as_done() {
+    let w = world(Options::default());
+    assert_eq!(w.clusters.open("k8s-dev", None).await, ok());
+    w.io.state().close_panics = true;
+    assert!(w.clusters.close_cluster("k8s-dev").await);
+    assert_eq!(w.clusters.open("k8s-dev", None).await, refused(cluster_down("k8s-dev")));
     assert_eq!(w.clusters.open_again("k8s-dev", None, None, None).await, ok());
 }
 

@@ -10,6 +10,7 @@ use ksp_base::js;
 use ksp_base::traits::{Boxed, Duplex, RouteStream, Stop, StreamEnd, stopped};
 use serde_json::{Map, Value};
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, ready};
@@ -818,7 +819,7 @@ async fn run(
     let wire = tokio::select! {
         biased;
         () = until_destroyed(&mut destroy) => return,
-        wire = connect => wire,
+        wire = caught(connect) => wire,
         () = tokio::time::sleep(limit) => Err(reasons::SLOW),
     };
     let wire = match wire {
@@ -828,6 +829,17 @@ async fn run(
     };
     shared.connected.send_replace(true);
     pump(wire, far, gone).await;
+}
+
+/// `connect`, with a panic in it as a failure without a reason of its own, which `reasonOf` of Node gives as a proxy
+/// that does not answer. Without this the stream would read as one that ended well.
+async fn caught(connect: impl Future<Output = Result<Wire, &'static str>>) -> Result<Wire, &'static str> {
+    let mut connect = std::pin::pin!(connect);
+    std::future::poll_fn(|cx| {
+        // Nothing of `connect` is looked at again after a panic.
+        catch_unwind(AssertUnwindSafe(|| connect.as_mut().poll(cx))).unwrap_or(Poll::Ready(Err(reasons::PROXY_GONE)))
+    })
+    .await
 }
 
 async fn pump(wire: Wire, far: DuplexStream, gone: Gone) {

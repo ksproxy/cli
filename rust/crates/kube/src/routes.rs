@@ -549,7 +549,9 @@ impl ClusterForwards {
             proxy.handle.take()
         });
         if let Some(handle) = handle {
-            self.0.setup.forwards.close(handle).await;
+            // In a task of its own: a close that panics costs this proxy only, and its caller goes on.
+            let forwards = self.0.setup.forwards.clone();
+            let _ = tokio::spawn(async move { forwards.close(handle).await }).await;
         }
     }
 
