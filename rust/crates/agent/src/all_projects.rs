@@ -42,8 +42,8 @@ pub fn full_name(project: Option<&str>, target: &str) -> String {
 }
 
 /// The name of one tool of a proxied MCP server: `PROJECT__TARGET__TOOL`, or a shortened one of at most 50
-/// characters, when the plain name is longer or the project's name holds `__`. It fails for a shortened name while
-/// SHA-256 waits for its package.
+/// characters, when the plain name is longer or the project's name holds `__`. It fails as `sha256` does, which it
+/// does not.
 pub fn direct_name(project: Option<&str>, target: &str, tool: &str) -> Result<String, &'static str> {
     let owner = project.unwrap_or(PROJECT_DEFAULT);
     let plain = format!("{owner}__{target}__{tool}");
@@ -207,7 +207,6 @@ impl<'a> AllProjects<'a> {
         let mut found = Vec::new();
         for (project, env) in owners {
             for item in tools::direct_tools(self.kinds, &env) {
-                // A shortened name waits for SHA-256: until then the tool is not listed and not called.
                 if let Ok(name) = direct_name(project.as_deref(), &item.target, &item.tool) {
                     found.push((name, project.clone(), item));
                 }

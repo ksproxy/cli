@@ -3,7 +3,7 @@
 
 use ksp_agent::tools::{BrokerContext, CallContext, OpenState, OpenTarget, View, answer_call, call_tool};
 use ksp_base::traits::{Boxed, Certainty, Kinds, Opened, Reviewed};
-use ksp_base::{Env, Object, js, rules_id, stand_ins::StandInLink};
+use ksp_base::{Env, Object, js, stand_ins::StandInLink};
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
 use std::sync::Arc;
@@ -68,17 +68,12 @@ fn audit() -> Vec<String> {
         .collect()
 }
 
-// What Node wrote, with half a surrogate pair as U+FFFD (DIFFERENCES.md), and without rulesVersion while the hash
-// waits for its package.
+// What Node wrote, with half a surrogate pair as U+FFFD (DIFFERENCES.md).
 fn expected(one: &Value) -> (String, bool, Vec<String>) {
-    let hashed = rules_id::rules_id("ssh", None, None).is_some();
     let audit = one["audit"].as_array().expect("audit").iter().map(|line| {
-        let Ok(Value::Object(mut entry)) = js::parse_lossy(line.as_str().expect("a line")) else {
+        let Ok(Value::Object(entry)) = js::parse_lossy(line.as_str().expect("a line")) else {
             panic!("an audit line");
         };
-        if !hashed {
-            entry.shift_remove("rulesVersion");
-        }
         js::stringify(&entry.into())
     });
     let answer = &one["answer"];

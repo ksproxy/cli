@@ -453,11 +453,11 @@ The calls of the JavaScript tests of `tools.js` are not recorded and replayed: t
 | parseName makes no long list of a long text with many slashes | `all_projects`: parse_name_and_full_name_answer_as_node |
 | fullName writes the name that parseName reads | `all_projects`: parse_name_and_full_name_answer_as_node |
 | directName gives PROJECT__TARGET__TOOL, with default for the default project | `all_projects`: direct_name_answers_as_node |
-| directName gives a name of 50 characters as it is, and shortens a longer one to at most 50 | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
-| directName always shortens the name of a project that holds __, so it never reads as the name of another project | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
-| directName: a shortened name never holds __ and a plain one always does, so the two are never equal | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
+| directName gives a name of 50 characters as it is, and shortens a longer one to at most 50 | `all_projects`: direct_name_answers_as_node |
+| directName always shortens the name of a project that holds __, so it never reads as the name of another project | `all_projects`: direct_name_answers_as_node |
+| directName: a shortened name never holds __ and a plain one always does, so the two are never equal | `all_projects`: direct_name_answers_as_node |
 | directName never gives the name of a fixed tool | no fixed tool holds __ or ends in _ and 8 hex digits: `all_projects`: each_tool_of_an_mcp_server |
-| directName gives the same name each time, and another one for another project, target or tool | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
+| directName gives the same name each time, and another one for another project, target or tool | `all_projects`: direct_name_answers_as_node |
 
 ## test/all-projects.test.js
 
@@ -485,8 +485,8 @@ The calls of the JavaScript tests of `tools.js` are not recorded and replayed: t
 | a tool name of neither form that the tools of MCP servers have is answered without reading anything | `all_projects`: each_tool_of_an_mcp_server |
 | a refusal of a tool of an MCP server shows the full name of its target | `all_projects`: each_tool_of_an_mcp_server |
 | a tool of a project that stops between the list and the call, or between the routing and the run, is an unknown tool | `all_projects`: each_tool_of_an_mcp_server |
-| a long name, and a project whose name holds __, give a shortened name that calls the same tool | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
-| two tools that get one shortened name are both left out, and the name calls neither | waits for the package (sha256): `all_projects`: direct_name_answers_as_node |
+| a long name, and a project whose name holds __, give a shortened name that calls the same tool | `all_projects`: a_long_name_and_a_project_with_two_underscores_give_shortened_names_that_call_the_same_tool |
+| two tools that get one shortened name are both left out, and the name calls neither | `all_projects`: two_tools_with_one_shortened_name_are_both_left_out_and_the_name_calls_neither |
 | the stamp of the tool list changes with every inventory, project folder and session, and only with them | `all_projects`: the_stamp_changes |
 | the stamp changes when the process of a project ends without a word | `all_projects`: the_stamp_changes |
 | a file or a folder that cannot be looked at does not hide what changes in another project | `all_projects`: the_stamp_changes |
@@ -542,17 +542,11 @@ Line coverage is measured as `INTERFACES.md` says, read per line from `llvm-cov 
 
 | Line | Why |
 | --- | --- |
-| `all_projects.rs`, the hash of a shortened tool name (2 lines) | waits for the package (sha256) |
-| `tools/call.rs`, `rulesVersion` put on the entry | waits for the package (sha256) |
 | `all_projects.rs`, a tool of a session without a name; a listed target that is no object | cannot be: `read_session_tools` gives every tool a name, and the list builds objects |
 | `mcp_all.rs`, a queue whose next call has no turn | cannot be: every waiting call has one |
 | `stdio.rs`, the end of the stream of a signal | cannot be: it never ends |
 | `tools/brokered.rs`, no kind for a key that was just found | cannot be |
 | `tools/call.rs`, the end of the arm that only kills the program | cannot be: it never gives a value |
-
-## Tests that wait for the package
-
-`tools_diff` and `mcp_diff` take `rulesVersion` out of Node's entries while `rules_id::rules_id` gives None. `all_projects`: direct_name_answers_as_node takes Node's answer for a shortened name while `sha256` fails. Both compare in full by themselves once the package is there.
 
 ## Found in review
 
@@ -577,7 +571,7 @@ Line coverage is measured as `INTERFACES.md` says, read per line from `llvm-cov 
 | the first look at the tool list comes one poll after the start of the watch, in both servers | `mcp_serve`: a_change_before_the_first_look_is_announced; `mcp_all_serve`: the_first_look_of_every_project_comes_one_poll_after_the_start |
 | a client that sends more often than the poll still gets its notification, in both servers | `mcp_serve`, `mcp_all_serve`: messages_do_not_put_off_the_look_at_the_list |
 | a panic in the call of one project ends no server | `mcp_all_serve`: a_panic_in_the_call_of_one_project |
-| every project: a linked folder gives no tools; a tool without a short name is not listed | `all_projects`: a_linked_project_folder, a_tool_without_a_short_name |
+| every project: a linked folder gives no tools | `all_projects`: a_linked_project_folder |
 | every project: the call leaves at a stop, ends with its session, a second signal does not wait, a client that is gone starts no waiting call | `mcp_all_serve`: a_signal_ends_the_wait_for_the_reviewer, a_program_of_a_project_ends_with_its_session, a_second_signal, a_call_that_waits_behind_an_answer |
 | the scrub folds the case of folder names on darwin only, as Node | `tools_diff`: both recordings of `diff/make.mjs`, one with `process.platform` as darwin; each is played with that platform on every machine |
 | a folder under a long `TMPDIR` or a linked `/tmp` (a Mac) | the folders of the tests are under `/tmp`; `./mac-tmp.sh cargo test -p ksp-agent` passes |

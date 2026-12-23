@@ -6,7 +6,7 @@ use ksp_agent::mcp::{Backend, How};
 use ksp_base::answers::{self, Thrown};
 use ksp_base::checks::InventoryError;
 use ksp_base::traits::Kinds;
-use ksp_base::{Object, js, rules_id};
+use ksp_base::{Object, js};
 use serde_json::{Value, json};
 use std::os::unix::fs::symlink;
 
@@ -29,35 +29,16 @@ fn parse_name_and_full_name_answer_as_node() {
     assert_eq!(parse_name(&json!(["shop/web1"])), None);
 }
 
-// A shortened name holds a hash, which waits for the package: until it is there it is no name at all.
+// The recorded names hold the shortened ones too, with their hashes.
 #[test]
 fn direct_name_answers_as_node() {
-    let hashed = rules_id::sha256(b"").is_ok();
-    let mut shortened = 0;
     let count = answers::check("all-projects", "directName", |a| {
         let text = |i: usize| a[i].as_str().ok_or("not a text");
-        let name = direct_name(a[0].as_str(), text(1)?, text(2)?);
-        match name {
-            Ok(name) => Ok::<_, Thrown>(name.into()),
-            Err(_) => {
-                assert!(!hashed);
-                shortened += 1;
-                // Node's answer, so that the line passes: the test "waits for the package".
-                Ok(recorded_name(a))
-            }
-        }
+        direct_name(a[0].as_str(), text(1)?, text(2)?)
+            .map(Value::from)
+            .map_err(Thrown::from)
     });
-    assert!(count >= 60 && (hashed || shortened > 10), "{count} {shortened}");
-}
-
-// What Node answered for these parts.
-fn recorded_name(parts: &[Value]) -> Value {
-    let text = common::unpack(include_bytes!("../../../answers/all-projects.jsonl.gz"));
-    let found = text
-        .lines()
-        .map(|l| js::parse(l).expect("JSON"))
-        .find(|call| call["f"] == "directName" && call["a"].as_array().is_some_and(|a| a.as_slice() == parts));
-    found.expect("the call")["r"].clone()
+    assert!(count >= 60, "{count}");
 }
 
 fn load(_: &str) -> Result<Object, InventoryError> {
@@ -337,42 +318,93 @@ async fn a_linked_project_folder_gives_no_tools_to_the_list() {
     assert!(!names.contains(&json!("ops__jira__get")), "{names:?}");
 }
 
-// A tool whose name has to be shortened is not listed under its plain name while the hash waits for its package.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_tool_without_a_short_name_is_not_listed() {
-    let world = World::new("all-long-name");
-    let (kinds, link) = (routed_kinds(), Link::default());
-    let long = "t".repeat(40);
-    for name in ["shop", "a__b"] {
-        project(&world, name, "jira");
-    }
-    tools_file(&world, "shop", "jira", &long);
-    tools_file(&world, "a__b", "jira", "get");
-    let tool = json!({"kind": "mcp", "name": "jira", "state": "up", "tools": [format!("jira__{long}")]});
-    world.dir.write(
-        "st/p/shop/session/session.json",
-        js::stringify(&World::session_value(json!([tool]))),
-    );
-    let all = all(&world, &kinds, &link);
-    let names: Vec<String> = all
-        .tool_list()
+// The names of the tools of the session in the list, after those of the fixed tools.
+fn direct_names(all: &AllProjects<'_>) -> Vec<String> {
+    all.tool_list()
         .iter()
-        .filter_map(|t| t["name"].as_str().map(str::to_owned))
+        .filter_map(|t| t["name"].as_str())
+        .filter(|name| name.contains("__") || name.starts_with("shop_jira_") || name.starts_with("a_b_"))
+        .map(str::to_owned)
+        .collect()
+}
+
+// A project whose session has these tools of one MCP target.
+fn mcp_project(world: &World, name: &str, target: &str, tools: &[&str]) {
+    project(world, name, target);
+    let record = json!({"kind": "mcp", "name": target, "description": "", "allow": [], "state": "up",
+        "tools": tools.iter().map(|t| format!("{target}__{t}")).collect::<Vec<_>>()});
+    world.dir.write(
+        &format!("st/p/{name}/session/session.json"),
+        js::stringify(&World::session_value(json!([record]))),
+    );
+    let tools: Vec<Value> = tools
+        .iter()
+        .map(|tool| {
+            json!({"target": target, "tool": tool, "timeoutSeconds": 7, "definition":
+                {"name": format!("{target}__{tool}"), "description": "d", "inputSchema": {"type": "object"}}})
+        })
         .collect();
-    let plain = [format!("shop__jira__{long}"), "a__b__jira__get".to_owned()];
-    assert!(plain.iter().all(|name| !names.contains(name)), "{names:?}");
+    let file = json!({"version": 1, "pid": std::process::id(), "processStartedAt": null, "tools": tools});
+    world
+        .dir
+        .write(&format!("st/p/{name}/session/mcp-tools.json"), js::stringify(&file));
+}
+
+// The names are those that Node gives for these parts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_name_and_a_project_with_two_underscores_give_shortened_names_that_call_the_same_tool() {
+    let world = World::new("all-short");
+    let (kinds, link) = (routed_kinds(), Link::unheard());
+    let long = "get_issue_and_every_comment_of_the_board";
+    mcp_project(&world, "shop", "jira", &[long]);
+    mcp_project(&world, "a__b", "c", &["d"]);
+    mcp_project(&world, "a", "b", &["c__d"]);
+    let all = all(&world, &kinds, &link);
+    let names = [
+        "a__b__c__d",
+        "a_b_c_d_8ef441ff",
+        "shop_jira_get_issue_and_every_comment_of_0af266fc",
+    ];
+    assert_eq!(direct_names(&all), names);
     let listed = all
         .call("list_targets", &json!({"project": "shop"}), How::default())
         .await;
     let listed = js::parse(&listed.text).expect("JSON");
-    for name in listed["targets"][0]["tools"].as_array().expect("tools") {
-        assert!(
-            name.as_str().is_some_and(|n| n.len() <= 50 && !n.ends_with(&long)),
-            "{name}"
-        );
+    assert_eq!(listed["targets"][0]["tools"], json!([names[2]]));
+    for name in names {
+        all.call(name, &json!({}), How::default()).await;
     }
-    if rules_id::sha256(b"").is_err() {
-        assert_eq!(listed["targets"][0]["tools"], json!([]));
-        assert!(!names.iter().any(|n| n.starts_with("a_b_jira_")), "{names:?}");
-    }
+    let asked: Vec<(Value, Value)> = link
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|c| (c["request"]["name"].clone(), c["request"]["input"]["tool"].clone()))
+        .collect();
+    let want = [("b", "c__d"), ("c", "d"), ("jira", long)].map(|(t, tool)| (json!(t), json!(tool)));
+    assert_eq!(asked, want);
+    // Another hash is another name, and no tool.
+    let other = "shop_jira_get_issue_and_every_comment_of_0af266fd";
+    let got = all.call(other, &json!({}), How::default()).await;
+    assert_eq!(got.text, format!("unknown tool: {other}"));
+}
+
+// Found by trying, in test/all-projects.test.js: the starts and the 8 characters of the hashes of these two are the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_tools_with_one_shortened_name_are_both_left_out_and_the_name_calls_neither() {
+    let world = World::new("all-same-name");
+    let (kinds, link) = (routed_kinds(), Link::unheard());
+    let (one, two) = (
+        format!("{}00003269", "x".repeat(31)),
+        format!("{}00037164", "x".repeat(31)),
+    );
+    let name = format!("shop_jira_{}_6c50811f", "x".repeat(31));
+    mcp_project(&world, "shop", "jira", &[&one, "get_issue"]);
+    let all = all(&world, &kinds, &link);
+    assert_eq!(direct_names(&all), [name.as_str(), "shop__jira__get_issue"]);
+    mcp_project(&world, "shop", "jira", &[&one, "get_issue", &two]);
+    assert_eq!(direct_names(&all), ["shop__jira__get_issue"]);
+    let got = all.call(&name, &json!({}), How::default()).await;
+    assert_eq!(got.text, format!("unknown tool: {name}"));
+    assert!(link.calls.lock().unwrap().is_empty());
 }
