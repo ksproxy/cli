@@ -488,7 +488,6 @@ fn the_future_of_a_send_can_move_between_threads() {
 }
 
 #[test]
-#[ignore = "waits for checks::check_service_url"]
 fn a_base_url_is_validated_as_node_does() {
     answers::check(MODULE, "validateBaseUrl", |a| {
         validate_base_url(&a[0], a[1].as_str().ok_or("no place")?)
@@ -616,17 +615,27 @@ async fn an_https_request_asks_the_proxy_for_a_tunnel_and_goes_on_only_after_200
     .await;
     let want = "CONNECT web1.invalid:8443 HTTP/1.1\r\nhost: web1.invalid:8443\r\n\r\n";
     assert_eq!(*proxy.requests.lock().unwrap(), [want]);
-    // Node sends nothing for an IPv6 address.
+    // An IPv6 address keeps its brackets.
     let proxy = server(Then::Ends("")).await;
     let address = format!("http://127.0.0.1:{}", proxy.port);
-    let sent = through(
-        &proxies(&[("https_proxy", &address)]),
-        "https://[2001:db8::1]:9/",
-        get(),
-    )
-    .await;
-    assert_eq!(answer(&sent), NO_REPLY);
-    assert!(proxy.requests.lock().unwrap().is_empty());
+    through(&proxies(&[("https_proxy", &address)]), "https://[::1]/b/", get()).await;
+    let want = "CONNECT [::1]:443 HTTP/1.1\r\nhost: [::1]:443\r\n\r\n";
+    assert_eq!(*proxy.requests.lock().unwrap(), [want]);
+    // Node takes "200" only with a space or the end of the line behind it.
+    for reply in [
+        "HTTP/1.1 200x\r\n\r\n",
+        "HTTP/1.1 2000 ok\r\n\r\n",
+        "HTTP/1.1 200\tok\r\n\r\n",
+    ] {
+        let proxy = server(Then::Stays(reply)).await;
+        let address = format!("http://127.0.0.1:{}", proxy.port);
+        let sent = through(&proxies(&[("https_proxy", &address)]), "https://web1.invalid/", get()).await;
+        assert_eq!(answer(&sent), NO_REPLY, "{reply}");
+        assert_eq!(proxy.requests.lock().unwrap().len(), 1, "{reply}");
+    }
+    for line in ["HTTP/1.1 200\r\n\r\n", "HTTP/1.0 200 ok\r\n\r\n", "HTTP/1.1 200\n\r\n"] {
+        assert!(granted_line(line.as_bytes()), "{line}");
+    }
 }
 
 #[tokio::test]
@@ -712,4 +721,166 @@ async fn a_head_of_16384_bytes_of_status_text_names_and_values_is_too_long() {
     }
     let reason: &'static str = String::leak(format!("HTTP/1.1 200 {}\r\n\r\n", "s".repeat(16_384)));
     assert_eq!(answer(&reply_to(Then::Ends(reason), "HEAD").await), NO_REPLY);
+}
+
+/// Random bases and paths with what Node gives: tests/data/make-http-url-cases.mjs.
+#[test]
+fn random_addresses_are_built_as_node_builds_them() {
+    use std::io::Read as _;
+    let file = std::env::var("KSP_HTTP_URL_CASES")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/http-url-cases.json.gz").to_owned());
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(file).unwrap())
+        .read_to_string(&mut text)
+        .unwrap();
+    let cases = js::parse(&text).unwrap();
+    let text = |v: &Value| v.as_str().unwrap().to_owned();
+    let mut odd = Vec::new();
+    let mut count = 0;
+    for case in cases.as_array().unwrap() {
+        count += 1;
+        let base = text(&case[0]);
+        let segments: Vec<String> = case[1].as_array().unwrap().iter().map(text).collect();
+        let query: Vec<(String, String)> = case[2]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pair| (text(&pair[0]), text(&pair[1])))
+            .collect();
+        let built = build_url(&base, &segments, &query).ok();
+        let address = url_address(&base);
+        if built.as_deref() != case[3].as_str() || Some(address.as_str()) != case[4].as_str() {
+            odd.push(format!("{case} gave {built:?} {address}"));
+        }
+    }
+    assert!(count >= 4000);
+    assert!(odd.is_empty(), "{} differ: {:#?}", odd.len(), &odd[..odd.len().min(5)]);
+}
+
+// Review 41 of send, against Node: a method that is none of GET, HEAD, DELETE, OPTIONS and TRACE says that it sends no
+// body, in Node's spelling and as the last header.
+#[tokio::test]
+async fn a_method_of_an_own_word_without_a_body_says_its_length_as_node_does() {
+    let server = server(Then::Stays(OK)).await;
+    let to = options(server.port);
+    for method in ["PROPFIND", "MKCOL", "REPORT", "SEARCH", "PURGE", "LOCK", "FOO"] {
+        run(&to, json!({"method": method, "path": "/x"})).await;
+        let got = server.requests.lock().unwrap().last().unwrap().clone();
+        assert!(
+            got.ends_with("accept-encoding: gzip, deflate\r\nContent-Length: 0\r\n\r\n"),
+            "{got}"
+        );
+    }
+    run(&to, json!({"method": "PROPFIND", "path": "/x", "body": [1]})).await;
+    let got = server.requests.lock().unwrap().last().unwrap().clone();
+    assert!(
+        got.ends_with("content-length: 3\r\n\r\n[1]") && !got.contains("Content-Length"),
+        "{got}"
+    );
+    let used = proxies(&[(
+        "http_proxy",
+        &format!("http://us%40er:password1@127.0.0.1:{}", server.port),
+    )]);
+    through(&used, "http://web1.invalid/", json!({"method": "PURGE", "path": "/x"})).await;
+    let got = server.requests.lock().unwrap().last().unwrap().clone();
+    assert!(
+        got.ends_with("proxy-connection: close\r\nContent-Length: 0\r\n\r\n"),
+        "{got}"
+    );
+}
+
+#[tokio::test]
+async fn the_first_thousand_headers_of_a_reply_are_read_and_no_more() {
+    let reply = |before: usize, last: &str, body: &str| -> &'static str {
+        String::leak(format!(
+            "HTTP/1.1 200 OK\r\n{}{last}\r\n{body}",
+            "a: b\r\n".repeat(before)
+        ))
+    };
+    let headers = "content-type: t\r\ncontent-length: 2\r\n";
+    let sent = reply_to(Then::Ends(reply(999, headers, "abcd")), "GET").await;
+    assert_eq!(sent.performed.stdout, "HTTP 200\ncontent-type: t\n\nab");
+    // The length counts wherever it stands.
+    let sent = reply_to(Then::Ends(reply(1000, headers, "abcd")), "GET").await;
+    assert_eq!(sent.performed.stdout, "HTTP 200\ncontent-type: (none)\n\nab");
+    let sent = reply_to(Then::Ends(reply(2500, "content-encoding: gzip\r\n", "plain")), "GET").await;
+    assert_eq!(sent.performed.stdout, "HTTP 200\ncontent-type: (none)\n\nplain");
+    let long: &'static str = String::leak(format!(
+        "HTTP/1.1 200 OK\r\nx: {}\r\ncontent-length: 2\r\n\r\nab",
+        "v".repeat(16_366)
+    ));
+    assert_eq!(answer(&reply_to(Then::Ends(long), "GET").await), NO_REPLY);
+}
+
+#[tokio::test]
+async fn a_server_that_keeps_sending_early_replies_is_given_up() {
+    let reply = |early: usize| -> &'static str {
+        let interim = "HTTP/1.1 103 Early Hints\r\nlink: </a>\r\n\r\n".repeat(early);
+        String::leak(format!(
+            "{interim}HTTP/1.1 200 OK\r\ncontent-type: t\r\ncontent-length: 2\r\n\r\nab"
+        ))
+    };
+    let sent = reply_to(Then::Ends(reply(100)), "GET").await;
+    assert_eq!(sent.performed.stdout, "HTTP 200\ncontent-type: t\n\nab");
+    assert_eq!(answer(&reply_to(Then::Ends(reply(101)), "GET").await), NO_REPLY);
+    assert_eq!(answer(&reply_to(Then::Stays(reply(100_000)), "GET").await), NO_REPLY);
+}
+
+// A connection may take a part of the head only.
+#[tokio::test]
+async fn the_capitals_are_there_however_few_bytes_a_write_takes() {
+    let head = b"FOO / HTTP/1.1\r\nhost: h\r\ncontent-length: 0\r\n\r\n";
+    for room in [1, 3, 7, 1000] {
+        let (near, mut far) = tokio::io::duplex(room);
+        let mut stream = watched::Watched::new(Box::new(near), watched::Head::default(), true);
+        let write = async {
+            stream.write_all(head).await.unwrap();
+            drop(stream);
+        };
+        let mut got = Vec::new();
+        let (read, ()) = tokio::join!(far.read_to_end(&mut got), write);
+        read.unwrap();
+        assert_eq!(got, b"FOO / HTTP/1.1\r\nhost: h\r\nContent-Length: 0\r\n\r\n", "{room}");
+    }
+}
+
+#[tokio::test]
+async fn a_proxy_over_tls_is_sent_a_plain_request_inside_it() {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    crate::http::tls::trust_the_test_root();
+    let all = js::parse(include_str!("../../../tests/data/tls-cases.json")).unwrap();
+    let part = |part: &str| all["certificates"]["address"][part].as_str().unwrap().to_owned();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_slice(part("pem").as_bytes()).unwrap()],
+            PrivateKeyDer::from_pem_slice(part("key").as_bytes()).unwrap(),
+        )
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!(
+        "https://us%40er:password1@127.0.0.1:{}",
+        listener.local_addr().unwrap().port()
+    );
+    let serve = async {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut tls = tokio_rustls::TlsAcceptor::from(Arc::new(config))
+            .accept(socket)
+            .await
+            .unwrap();
+        let mut got = vec![0; 4096];
+        let n = tls.read(&mut got).await.unwrap();
+        tls.write_all(OK.as_bytes()).await.unwrap();
+        tls.flush().await.unwrap();
+        String::from_utf8_lossy(&got[..n]).into_owned()
+    };
+    let used = proxies(&[("http_proxy", &address)]);
+    let (sent, got) = tokio::join!(through(&used, "http://web1.invalid/p/", get()), serve);
+    assert_eq!(sent.performed.exit_code, Some(0));
+    assert!(got.starts_with("GET http://web1.invalid/p/x HTTP/1.1\r\n"), "{got}");
+    assert!(got.contains("proxy-authorization: Basic "));
 }

@@ -129,37 +129,68 @@ fn blocks(text: &str) -> Vec<&str> {
     found
 }
 
-// The DER bytes of a plain CERTIFICATE block, as OpenSSL reads its PEM form.
-fn der_of(block: &str) -> Option<Vec<u8>> {
-    let mut lines = block.split('\n').map(|line| line.trim_end_matches(|c: char| c <= ' '));
-    if lines.next()? != PLAIN_BEGIN {
-        return None;
-    }
-    let mut body = String::new();
-    let mut ended = false;
-    for line in lines {
-        if line == "-----END CERTIFICATE-----" {
-            ended = true;
+// One PEM block, as OpenSSL reads it after its begin line "-----BEGIN name-----": its bytes, and whether it has a
+// header. None where OpenSSL fails: no end line of the same name, no data, data that is no base64, or a second blank
+// line. What stands before the first blank line is the header.
+fn pem_block<'a>(name: &str, lines: &mut impl Iterator<Item = &'a str>) -> Option<(Vec<u8>, bool)> {
+    let end = format!("-----END {name}-----");
+    let (mut header, mut data, mut blank) = (false, String::new(), false);
+    loop {
+        let line = trimmed(lines.next()?);
+        if line.starts_with("-----END ") {
+            if line != end {
+                return None;
+            }
             break;
         }
-        body.push_str(line.trim_start_matches([' ', '\t']));
+        if line.is_empty() {
+            if blank {
+                return None;
+            }
+            blank = true;
+            header = !data.is_empty();
+            data.clear();
+        } else {
+            // Blanks, tabs and carriage returns are passed over; any other sign stays, and is no base64.
+            data.extend(line.chars().filter(|c| !matches!(c, ' ' | '\t' | '\r')));
+        }
     }
-    let data = body.trim_end_matches('=');
+    // The base64 ends at the first "-".
+    let body = data.split('-').next().unwrap_or_default();
+    let digits = body.trim_end_matches('=');
     let base64 = |b: u8| b.is_ascii_alphanumeric() || b == b'+' || b == b'/';
-    let whole = body.len().is_multiple_of(4) && body.len() - data.len() <= 2 && data.bytes().all(base64);
-    (ended && whole && !body.is_empty()).then(|| base64_decode(&body))
+    let whole = body.len().is_multiple_of(4) && body.len() - digits.len() <= 2 && digits.bytes().all(base64);
+    (whole && !body.is_empty()).then(|| (base64_decode(body), header))
+}
+
+// A line as OpenSSL looks at it: without the blanks and control characters at its end, and without bytes above ASCII
+// there, which its signed characters take for such.
+fn trimmed(line: &str) -> &str {
+    line.trim_end_matches(|c: char| c <= ' ' || !c.is_ascii())
+}
+
+// The certificate at the start of the bytes, its own bytes, and whether nothing follows it.
+fn read_der(bytes: &[u8]) -> Option<(X509, &[u8], bool)> {
+    let mut reader = SliceReader::new(bytes).ok()?;
+    let read = X509::decode(&mut reader).ok()?;
+    let used = usize::try_from(reader.position()).ok()?;
+    Some((read, bytes.get(..used)?, reader.is_finished()))
+}
+
+// The DER bytes of a plain CERTIFICATE block, as `new X509Certificate` of Node takes its PEM form.
+fn der_of(block: &str) -> Option<Vec<u8>> {
+    let mut lines = block.split('\n');
+    if trimmed(lines.next()?) != PLAIN_BEGIN {
+        return None;
+    }
+    let (der, header) = pem_block("CERTIFICATE", &mut lines)?;
+    (!header).then_some(der)
 }
 
 fn certificate(block: &str, written: &str) -> Option<Certificate> {
-    let der = der_of(block)?;
-    // One object is read; OpenSSL takes no notice of what follows it.
-    let mut reader = SliceReader::new(&der).ok()?;
-    let read = X509::decode(&mut reader).ok()?;
+    let bytes = der_of(block)?;
     // Nothing follows the certificate.
-    if !reader.is_finished() {
-        return None;
-    }
-    let der = der.as_slice();
+    let (read, der, _) = read_der(&bytes).filter(|(_, _, whole)| *whole)?;
     let encoded = base64_encode(der);
     let mut pem = format!("{PLAIN_BEGIN}\n");
     for line in encoded.as_bytes().chunks(64) {
@@ -178,7 +209,8 @@ fn certificate(block: &str, written: &str) -> Option<Certificate> {
 }
 
 // The short names that OpenSSL writes for the attributes of a name.
-const SHORT_NAMES: [(&str, &str); 34] = [
+const SHORT_NAMES: [(&str, &str); 35] = [
+    ("2.5.4.51", "houseIdentifier"),
     ("2.5.4.3", "CN"),
     ("2.5.4.4", "SN"),
     ("2.5.4.5", "serialNumber"),
@@ -338,6 +370,46 @@ fn pem_of_der(der: &[u8]) -> String {
     )
 }
 
+/// The DER of each certificate that Node reads of a file of `NODE_EXTRA_CA_CERTS`: every block is read, one that is no
+/// certificate is passed over, and the first that cannot be read ends the file. For the TLS connections and the bundle.
+pub(crate) fn extra_cas(text: &str) -> Vec<Vec<u8>> {
+    let mut found = Vec::new();
+    // Node's read takes a line for what stands before its byte 0, and a line that begins with one for the end.
+    let ended = |line: &&str| !line.starts_with('\0');
+    let mut lines = text
+        .split('\n')
+        .take_while(ended)
+        .map(|line| line.split('\0').next().unwrap_or_default());
+    // A byte order mark is taken away from the first line that the read of each block looks at.
+    let mut first = true;
+    while let Some(line) = lines.next() {
+        let line = if first {
+            line.strip_prefix('\u{feff}').unwrap_or(line)
+        } else {
+            line
+        };
+        first = false;
+        let line = trimmed(line);
+        let Some(name) = line
+            .strip_prefix("-----BEGIN ")
+            .and_then(|rest| rest.strip_suffix("-----"))
+        else {
+            continue;
+        };
+        first = true;
+        let Some((bytes, header)) = pem_block(name, &mut lines) else {
+            break;
+        };
+        if name == "CERTIFICATE" || name == "X509 CERTIFICATE" {
+            match read_der(&bytes).filter(|_| !header) {
+                Some((_, der, _)) => found.push(der.to_vec()),
+                None => break,
+            }
+        }
+    }
+    found
+}
+
 // The CAs of the system's store. None at all with an error is a failure, as a bundle without them could trust less than
 // psql and mysql trust without the extra CAs.
 fn system_cas() -> Result<Vec<String>, TrustError> {
@@ -358,8 +430,7 @@ fn default_cas(env: &Env) -> Vec<String> {
     if let Some(file) = env.get("NODE_EXTRA_CA_CERTS").filter(|file| !file.is_empty())
         && let Ok(text) = read_ca_text(file)
     {
-        let readable = blocks(&text).into_iter().map_while(|block| certificate(block, ""));
-        found.extend(readable.map(|one| one.pem));
+        found.extend(extra_cas(&text).iter().map(|der| pem_of_der(der)));
     }
     let option = env
         .get("NODE_OPTIONS")

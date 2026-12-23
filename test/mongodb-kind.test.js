@@ -246,6 +246,32 @@ test('the words: the command name, then the collection when the first value is a
   assert.deepEqual(words({ find: 'x'.repeat(255) }), ['find', 'x'.repeat(255)]);
 });
 
+test('a command whose value is an Extended JSON value other than a number is refused for every rule: the words hold a name', () => {
+  const message = 'the value of NAME must be the name of the collection as a text, or a number';
+  const values = [
+    { $uuid: '6aa7dc52-3d7c-4f36-9527-485347ba9d13' }, { $binary: { base64: 'aqfcUj18TzaVJ0hTR7qdEw==', subType: '04' } },
+    { $binary: 'aqfcUj18TzaVJ0hTR7qdEw==', $type: '04' }, { $symbol: 'x' }, { a: 1, $uuid: '6aa7dc52-3d7c-4f36-9527-485347ba9d13' },
+    { $numberLong: '1', $symbol: 'x' }, { $oid: '6aa7dc523d7c4f3695274853' }, { $other: 1 }, { _bsontype: 'Symbol', value: 'x' }, { $numberLong: '1', _bsontype: 'Symbol', value: 'x' },
+  ];
+  const open = target({ allow: ['...', 'regex(.*)'], writes: true, joins: true });
+  for (const value of values) {
+    for (const name of ['find', 'count', 'distinct', 'listIndexes', 'collStats', 'insert', 'update', 'delete', 'drop', 'ping', 'validate']) {
+      for (const command of [{ [name]: value }, { explain: { [name]: value } }]) {
+        const decision = steadyDecide(mongodb, open, { command });
+        assert.deepEqual([decision.allowed, decision.short, decision.reason, decision.unmatched], [false, 'bad collection name', message.replace('NAME', name), undefined], JSON.stringify(command));
+      }
+    }
+    assert.equal(steadyDecide(mongodb, open, { command: { aggregate: value, pipeline: [] } }).short, 'bad collection name');
+  }
+  // A number in its Extended JSON form is no name (getMore takes the id of a cursor so), and an object without such a key is
+  // one that the server refuses, or the user of usersInfo.
+  const words = (command) => judgeCommand(readCommand({ command })).words;
+  assert.deepEqual(words({ getMore: { $numberLong: '7532148291346' }, collection: 'orders' }), ['getMore']);
+  for (const key of ['$numberInt', '$numberDouble', '$numberDecimal']) assert.deepEqual(words({ ping: { [key]: '1' } }), ['ping']);
+  assert.deepEqual(words({ usersInfo: { user: 'reader', db: 'app' } }), ['usersInfo']);
+  assert.deepEqual(words({ find: 'orders', filter: { id: { $uuid: '6aa7dc52-3d7c-4f36-9527-485347ba9d13' } } }), ['find', 'orders']);
+});
+
 test('rules of every form decide on the words, case-sensitively', () => {
   assert.deepEqual(ask({ find: 'orders', filter: { status: 'open' } }), { allowed: true, rule: 'find orders', argv: ['find', 'orders'] });
   assert.equal(ask({ count: 'anything' }).rule, 'count *');

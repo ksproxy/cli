@@ -3,6 +3,9 @@
 //! No task is spawned: the connection is driven by the future of `send` itself, so that a `send` that ends or is dropped
 //! closes its socket.
 
+mod fetch;
+mod watched;
+
 use crate::checks::{InventoryError, check_service_url};
 use crate::http::auth::sent_value;
 use crate::http::decode::{Body, BodyReader};
@@ -11,8 +14,10 @@ use crate::http::proxy::{Proxies, Proxy};
 use crate::http::reason::reach_reason;
 use crate::http::request::{Refusal, Request};
 use crate::http::{tcp, tls};
+use crate::js::url;
 use crate::traits::{Duplex, Performed, Stop, Tunnel, stopped};
 use crate::{Env, js};
+pub use fetch::{Chunks, Fetch, FetchError, FetchRequest, NodeFetch, Reply, header_of};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::client::conn::http1;
@@ -27,7 +32,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 use tokio::time::Instant;
-use url::{Position, Url};
+use watched::{Head, Watched};
 
 const REACH_FAILED: &str = "the service could not be reached\n";
 const CUT_OFF: &str = "the reply was cut off\n";
@@ -41,9 +46,10 @@ const BAD_PORTS: &[u16] = &[
 ];
 const MAX_CODINGS: usize = 5;
 const NO_BODY: [u16; 3] = [204, 205, 304];
-/// What Node reads of the names and values of the headers of a reply, and how many of them it keeps.
+/// What Node reads of the status text and the names and values of the headers of a reply.
 const MAX_HEADER_BYTES: usize = 16 * 1024;
-const MAX_HEADERS: usize = 2000;
+/// As many headers as fit in that: how many of them are read is for `watched`.
+const MAX_HEADERS: usize = MAX_HEADER_BYTES;
 
 /// One request of a call or a check. It holds the headers with the credential, so it derives no `Debug`.
 pub struct Call<'a> {
@@ -82,41 +88,94 @@ fn leaves_base() -> Refusal {
     }
 }
 
-fn url_of(base_url: &str, segments: &[String], query: &[(String, String)]) -> Result<Url, Refusal> {
-    let base = Url::parse(base_url).map_err(|_| leaves_base())?;
-    let joined = format!("{}{}{}", &base[..Position::BeforePath], base.path(), segments.join("/"));
-    let mut url = Url::parse(&joined).map_err(|_| leaves_base())?;
+/// An address of a request, read as `new URL` reads it.
+struct Address {
+    /// "http:" or "https:".
+    protocol: String,
+    /// The host; an IPv6 address in brackets.
+    hostname: String,
+    /// Empty for the default port of the scheme.
+    port: String,
+    /// The path with the query, as it goes on the wire.
+    target: String,
+    href: String,
+}
+
+impl Address {
+    fn of(url: &url::Url) -> Address {
+        Address {
+            protocol: url.protocol(),
+            hostname: url.hostname(),
+            port: url.port(),
+            target: format!("{}{}", url.pathname(), url.search()),
+            href: url.href(),
+        }
+    }
+
+    fn secure(&self) -> bool {
+        self.protocol == "https:"
+    }
+
+    fn number(&self) -> u16 {
+        self.port.parse().unwrap_or(if self.secure() { 443 } else { 80 })
+    }
+
+    /// The host without the brackets of an IPv6 address.
+    fn host(&self) -> &str {
+        let name = self.hostname.as_str();
+        name.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(name)
+    }
+
+    /// The value of the header `host`, and what stands behind the scheme of a request to a proxy.
+    fn authority(&self) -> String {
+        if self.port.is_empty() {
+            self.hostname.clone()
+        } else {
+            format!("{}:{}", self.hostname, self.port)
+        }
+    }
+}
+
+fn url_of(base_url: &str, segments: &[String], query: &[(String, String)]) -> Result<Address, Refusal> {
+    let base = url::parse(base_url).ok_or_else(leaves_base)?;
+    let joined = format!("{}{}{}", base.origin(), base.pathname(), segments.join("/"));
+    let mut url = url::parse(&joined).ok_or_else(leaves_base)?;
     if !query.is_empty() {
         let pairs = query
             .iter()
             .map(|(n, v)| format!("{}={}", js::encode_form(n), js::encode_form(v)));
-        url.set_query(Some(&pairs.collect::<Vec<_>>().join("&")));
+        let search = pairs.collect::<Vec<_>>().join("&");
+        // `hash` is empty also for a "#" with nothing behind it, which the address keeps.
+        let fragment = if url.hash().is_empty() && url.href().ends_with('#') {
+            "#".into()
+        } else {
+            url.hash()
+        };
+        let set = format!("{}{}?{search}{fragment}", url.origin(), url.pathname());
+        url = url::parse(&set).ok_or_else(leaves_base)?;
     }
-    if url.origin() != base.origin() || !url.path().starts_with(base.path()) || url.fragment().is_some() {
+    if url.origin() != base.origin() || !url.pathname().starts_with(&base.pathname()) || !url.hash().is_empty() {
         return Err(leaves_base());
     }
-    Ok(url)
+    Ok(Address::of(&url))
 }
 
 /// The URL of a request: the origin and path of the base, then the segments, then the query. It keeps the base's origin
 /// and starts with its path, or the request is refused.
 pub fn build_url(base_url: &str, segments: &[String], query: &[(String, String)]) -> Result<String, Refusal> {
-    Ok(url_of(base_url, segments, query)?.into())
+    Ok(url_of(base_url, segments, query)?.href)
 }
 
 /// The host and port of a target's URL for a service tunnel, the port of its scheme when it names none; an IPv6 host
 /// keeps its brackets. Empty for what is no URL.
 pub fn url_address(base_url: &str) -> String {
-    let parts = Url::parse(base_url).ok().and_then(|url| {
-        let port = url.port_or_known_default()?;
-        Some(format!("{}:{port}", url.host_str()?))
-    });
-    parts.unwrap_or_default()
+    let address = url::parse(base_url).map(|url| Address::of(&url));
+    address.map_or_else(String::new, |a| format!("{}:{}", a.hostname, a.number()))
 }
 
 /// The headers in the order `fetch` sent them: host, connection close, the given ones with accept and the content type,
 /// those that `fetch` added unless a given one has the name, and the length. `None` for what Node refuses to send.
-fn request_headers(url: &Url, request: &Request, given: &[(String, String)]) -> Option<HeaderMap> {
+fn request_headers(url: &Address, request: &Request, given: &[(String, String)]) -> Option<HeaderMap> {
     fn set(list: &mut Vec<(String, String)>, name: &str, value: &str) {
         match list.iter_mut().find(|(known, _)| known == name) {
             Some((_, old)) => value.clone_into(old),
@@ -134,16 +193,12 @@ fn request_headers(url: &Url, request: &Request, given: &[(String, String)]) -> 
         set(&mut own, "content-type", "application/json");
     }
     let mut list = Vec::new();
-    let host = url.host_str()?;
-    let host = url
-        .port()
-        .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"));
-    set(&mut list, "host", &host);
+    set(&mut list, "host", &url.authority());
     set(&mut list, "connection", "close");
     for (name, value) in &own {
         set(&mut list, name, sent_value(value));
     }
-    let encodings = if url.scheme() == "https" {
+    let encodings = if url.secure() {
         "br, gzip, deflate"
     } else {
         "gzip, deflate"
@@ -190,12 +245,13 @@ fn http_failure(error: &hyper::Error) -> NoReply {
     NoReply(source.and_then(tcp::code_of))
 }
 
-type Connection = http1::Connection<TokioIo<Box<dyn Duplex>>, Full<Cursor<Vec<u8>>>>;
+type Connection = http1::Connection<TokioIo<Watched>, Full<Cursor<Vec<u8>>>>;
 
 /// The head of a reply, and its connection while it is not done.
-struct Reply {
+struct Answered {
     response: hyper::Response<Incoming>,
     connection: Option<Pin<Box<Connection>>>,
+    head: Head,
 }
 
 /// Waits for `work` while the connection, which gives it its data, is driven.
@@ -212,12 +268,6 @@ async fn driven<T>(connection: &mut Option<Pin<Box<Connection>>>, work: impl Fut
             _ = running => *connection = None,
         }
     }
-}
-
-/// The host of a URL without the brackets of an IPv6 address.
-fn host_of(url: &Url) -> Option<&str> {
-    let host = url.host_str()?;
-    Some(host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host))
 }
 
 /// The way of a request.
@@ -238,19 +288,26 @@ async fn secured(stream: Box<dyn Duplex>, host: &str) -> Result<Box<dyn Duplex>,
 }
 
 /// Asks the proxy for a tunnel to the target (CONNECT). Only a 200 gives one.
-async fn tunnelled(mut stream: Box<dyn Duplex>, url: &Url, proxy: &Proxy) -> Result<Box<dyn Duplex>, NoReply> {
-    // Node sends nothing for a target that is an IPv6 address.
-    let name = url
-        .host_str()
-        .filter(|name| !name.starts_with('['))
-        .ok_or(NoReply(None))?;
-    let port = url.port_or_known_default().ok_or(NoReply(None))?;
+async fn tunnelled(mut stream: Box<dyn Duplex>, url: &Address, proxy: &Proxy) -> Result<Box<dyn Duplex>, NoReply> {
+    let (name, port) = (&url.hostname, url.number());
     let login = proxy.authorization.as_ref();
     let login = login.map_or_else(String::new, |value| format!("proxy-authorization: {value}\r\n"));
     let ask = format!("CONNECT {name}:{port} HTTP/1.1\r\n{login}host: {name}:{port}\r\n\r\n");
     stream.write_all(ask.as_bytes()).await.map_err(|e| io_failure(&e))?;
     stream.flush().await.map_err(|e| io_failure(&e))?;
-    // Byte by byte, so that nothing of what follows is taken.
+    granted(stream).await
+}
+
+/// Whether the reply to a CONNECT starts with a status line that Node takes: 200, and then a space or the end of the line.
+fn granted_line(head: &[u8]) -> bool {
+    let rest = [&b"HTTP/1.1 200"[..], b"HTTP/1.0 200"]
+        .into_iter()
+        .find_map(|start| head.strip_prefix(start));
+    matches!(rest.and_then(<[u8]>::first), Some(b' ' | b'\r' | b'\n'))
+}
+
+/// Reads the reply to a CONNECT, byte by byte, so that nothing of what follows is taken. Only a 200 gives a tunnel.
+async fn granted(mut stream: Box<dyn Duplex>) -> Result<Box<dyn Duplex>, NoReply> {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
         if head.len() >= MAX_HEADER_BYTES {
@@ -258,18 +315,16 @@ async fn tunnelled(mut stream: Box<dyn Duplex>, url: &Url, proxy: &Proxy) -> Res
         }
         head.push(stream.read_u8().await.map_err(|e| io_failure(&e))?);
     }
-    let granted = head.starts_with(b"HTTP/1.1 200") || head.starts_with(b"HTTP/1.0 200");
-    if !granted || head.get(12).is_some_and(u8::is_ascii_digit) {
+    if !granted_line(&head) {
         return Err(NoReply(None));
     }
     Ok(stream)
 }
 
-async fn connect(url: &Url, way: Way<'_>) -> Result<Box<dyn Duplex>, NoReply> {
-    let host = host_of(url).ok_or(NoReply(None))?;
-    let secure = url.scheme() == "https";
+async fn connect(url: &Address, way: Way<'_>) -> Result<Box<dyn Duplex>, NoReply> {
+    let (host, secure) = (url.host(), url.secure());
     let stream = match way {
-        Way::Direct => open(host, url.port_or_known_default().ok_or(NoReply(None))?).await?,
+        Way::Direct => open(host, url.number()).await?,
         Way::Tunnel(tunnel) => tunnel.connect().await.map_err(|_| NoReply(None))?,
         Way::Proxy(proxy) => {
             let mut stream = open(&proxy.host, proxy.port).await?;
@@ -291,10 +346,10 @@ async fn connect(url: &Url, way: Way<'_>) -> Result<Box<dyn Duplex>, NoReply> {
 }
 
 /// Sends the request and waits for the head of the reply.
-async fn exchange(url: &Url, request: &Request, mut headers: HeaderMap, way: Way<'_>) -> Result<Reply, NoReply> {
+async fn exchange(url: &Address, request: &Request, mut headers: HeaderMap, way: Way<'_>) -> Result<Answered, NoReply> {
     // A plain request goes to the proxy itself, with the whole address as its target.
     let plain_proxy = match way {
-        Way::Proxy(proxy) if url.scheme() == "http" => Some(proxy),
+        Way::Proxy(proxy) if !url.secure() => Some(proxy),
         _ => None,
     };
     let target = match plain_proxy {
@@ -304,14 +359,23 @@ async fn exchange(url: &Url, request: &Request, mut headers: HeaderMap, way: Way
                 headers.insert("proxy-authorization", value);
             }
             headers.insert("proxy-connection", HeaderValue::from_static("close"));
-            &url[..Position::AfterQuery]
+            format!("{}//{}{}", url.protocol, url.authority(), url.target)
         }
-        None => &url[Position::BeforePath..Position::AfterQuery],
+        None => url.target.clone(),
     };
-    let stream = connect(url, way).await?;
+    // A method that is none of these says that it sends no body. Node adds that itself, as the last header and in
+    // capitals; POST, PUT and PATCH have it from `request_headers`, as http.js gives it to them.
+    let method = request.method.as_str();
+    let own = ["GET", "HEAD", "DELETE", "OPTIONS", "TRACE", "POST", "PUT", "PATCH"];
+    let capitals = request.body.is_none() && !own.contains(&method);
+    if capitals {
+        headers.append("content-length", HeaderValue::from_static("0"));
+    }
+    let head = Head::default();
+    let stream = Watched::new(connect(url, way).await?, head.clone(), capitals);
     let (mut sender, connection) = http1::Builder::new()
         .max_headers(MAX_HEADERS)
-        .max_buf_size(4 * MAX_HEADER_BYTES)
+        .max_buf_size(8 * MAX_HEADER_BYTES)
         .handshake(TokioIo::new(stream))
         .await
         .map_err(|e| http_failure(&e))?;
@@ -349,22 +413,16 @@ async fn exchange(url: &Url, request: &Request, mut headers: HeaderMap, way: Way
         .headers()
         .iter()
         .map(|(name, value)| name.as_str().len() + value.len());
-    let head = reason + names_and_values.sum::<usize>();
+    let counted = reason + names_and_values.sum::<usize>();
     // A switch of protocol, or a status below 100, is no usable answer.
-    if status < 100 || status == 101 || head >= MAX_HEADER_BYTES {
+    if status < 100 || status == 101 || counted >= MAX_HEADER_BYTES {
         return Err(NoReply(None));
     }
-    Ok(Reply { response, connection })
-}
-
-/// Every value of one header of the reply, joined by ", ", each byte as one character.
-fn header_of(headers: &HeaderMap, name: &str) -> Option<String> {
-    let values: Vec<String> = headers
-        .get_all(name)
-        .iter()
-        .map(|value| value.as_bytes().iter().map(|&b| char::from(b)).collect())
-        .collect();
-    (!values.is_empty()).then(|| values.join(", "))
+    Ok(Answered {
+        response,
+        connection,
+        head,
+    })
 }
 
 fn timed_out() -> Sent {
@@ -435,17 +493,14 @@ async fn send_through(call: Call<'_>, proxies: &Proxies) -> Result<Sent, Refusal
             () = stop => {}
         }
     });
-    let refused_port = url.port().is_some_and(|port| BAD_PORTS.contains(&port));
+    let refused_port = url.port.parse().is_ok_and(|port| BAD_PORTS.contains(&port));
     let headers = request_headers(&url, call.request, call.headers);
     let Some(headers) = headers.filter(|_| !refused_port) else {
         return Ok(unreachable(None));
     };
     let chosen = match call.tunnel {
         Some(_) => Ok(None),
-        None => {
-            let port = url.port_or_known_default().unwrap_or_default();
-            proxies.choose(url.scheme() == "https", host_of(&url).unwrap_or_default(), port)
-        }
+        None => proxies.choose(url.secure(), url.host(), url.number()),
     };
     let Ok(chosen) = chosen else {
         return Ok(unreachable(None));
@@ -460,9 +515,10 @@ async fn send_through(call: Call<'_>, proxies: &Proxies) -> Result<Sent, Refusal
         () = &mut ended => return Ok(timed_out()),
         reply = exchange(&url, call.request, headers, way) => reply,
     };
-    let Reply {
+    let Answered {
         response,
         mut connection,
+        head: seen,
     } = match reply {
         Ok(reply) => reply,
         Err(NoReply(code)) => return Ok(unreachable(code)),
@@ -471,14 +527,14 @@ async fn send_through(call: Call<'_>, proxies: &Proxies) -> Result<Sent, Refusal
     let encoding = if call.request.method == "HEAD" || NO_BODY.contains(&status) {
         None
     } else {
-        header_of(response.headers(), "content-encoding").filter(|value| !value.is_empty())
+        seen.header("content-encoding").filter(|value| !value.is_empty())
     };
     let codings = encoding.map(|value| js::lower(&value)).unwrap_or_default();
     let codings: Vec<&str> = codings.split(',').filter(|_| !codings.is_empty()).collect();
     if codings.len() > MAX_CODINGS {
         return Ok(unreachable(None));
     }
-    let kind = header_of(response.headers(), "content-type");
+    let kind = seen.header("content-type");
     let kind = kind.map_or_else(|| "(none)".into(), |kind| kind.replace(char::is_control, ""));
     let head = format!("HTTP {status}\ncontent-type: {kind}\n\n");
     let mut performed = Performed {

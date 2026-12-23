@@ -1,6 +1,6 @@
 # Recorded answers of the Node version
 
-Recorded from ksproxy 0.26.0 (`e3b8a5c`) with Node.js 26.15.1, the version that the program files hold. 0.25.1 refuses regex groups with the flag `i` on Node.js 24 and 25, so a recording there would hold those refusals.
+Recorded from ksproxy 0.26.0 (`f84fb88`) with Node.js 26.15.1, the version that the program files hold. 0.25.1 refuses regex groups with the flag `i` on Node.js 24 and 25, so a recording there would hold those refusals.
 
 One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. Never edit these files. Record them again.
 
@@ -48,15 +48,15 @@ A value that a test writes out can change too. Such a line is kept only when the
 
 ## Counts
 
-6,032 tests. 8 or 9 fail in the cloud container, with and without the recorder: the IPv6 `doctor` check of `http`, the remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`, and now and then `doctor` with a missing key.
+6,039 tests. 8 or 9 fail in the cloud container, with and without the recorder: the IPv6 `doctor` check of `http`, the remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`, and now and then `doctor` with a missing key.
 
 | | |
 | --- | --- |
-| Lines kept | 174,840 (12,436 `marked`, 536 with `after`) |
-| Calls dropped by the replays | 4,262 |
+| Lines kept | 175,467 (12,480 `marked`, 534 with `after`) |
+| Calls dropped by the replays | 4,264 |
 | Calls with half of a surrogate pair | 18 |
-| Functions and methods with a kept answer | 761 of 1006 called |
-| Size, packed | 4.9 MB (126 MB unpacked) |
+| Functions and methods with a kept answer | 762 of 1007 called |
+| Size, packed | 4.9 MB (127 MB unpacked) |
 
 ### By part (section 2 of the plan)
 
@@ -89,16 +89,16 @@ A value that a test writes out can change too. Such a line is kept only when the
 | --- | --- | --- | --- |
 | command | 6,367/28 | 568/2 | 7,791 |
 | elasticsearch | 2,011/0 | 228/0 | 2,985 |
-| http | 2,727/0 | 662/0 | 4,565 |
+| http | 2,729/0 | 667/0 | 4,591 |
 | kafka | 7,242/2 | 171/15 | 7,790 |
-| kubernetes | 5,807/108 | 215/25 | 8,147 |
+| kubernetes | 5,807/108 | 215/25 | 8,149 |
 | local | 6,838/1,959 | 303/10 | 7,974 |
 | mcp | 134/0 | 575/1 | 1,559 |
-| mongodb | 4,782/0 | 146/0 | 5,276 |
-| mysql | 9,813/0 | 384/16 | 11,004 |
-| postgres | 9,320/0 | 485/22 | 10,937 |
+| mongodb | 5,014/0 | 146/0 | 5,508 |
+| mysql | 9,873/0 | 384/16 | 11,064 |
+| postgres | 9,575/0 | 485/22 | 11,192 |
 | rabbitmq | 1,093/0 | 214/0 | 1,831 |
-| redis | 3,820/0 | 177/0 | 4,634 |
+| redis | 3,820/0 | 179/0 | 4,638 |
 | sqlite | 6,023/7 | 284/0 | 6,698 |
 | ssh | 10,838/0 | 427/5 | 13,451 |
 
@@ -164,7 +164,7 @@ The second replay dropped 28 lines (`droppedElsewhere`). A port needs its own te
 
 ## What still differs between two recordings
 
-Compared with `diff -r` after two whole runs of 0.26.0. All other files were the same byte for byte. A file whose only changes from one recording to the next are of these kinds keeps its old bytes.
+Compared with `diff -r` after two whole runs of 0.26.0. All other files were the same byte for byte. After `f84fb88` only the files of `sql`, `mongodb`, `postgres`, `mysql`, `redis`, `http`, `inventory` and `paths` took the new bytes. A file whose only changes from one recording to the next are of these kinds keeps its old bytes.
 
 | File | Lines that differ | Why |
 | --- | --- | --- |

@@ -3,6 +3,7 @@
 
 mod certificates;
 
+pub(crate) use certificates::extra_cas;
 pub use certificates::{
     BUNDLE_FILE, CaFile, Certificate, TrustError, Trusted, apply_extra_cas, bundle_text, has_expired, read_ca_text,
     read_extra_cas, remove_bundle, trust_lines, write_bundle,

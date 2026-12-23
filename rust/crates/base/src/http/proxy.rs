@@ -2,10 +2,10 @@
 //! with `NODE_USE_ENV_PROXY`, how NO_PROXY is read, and the logins that a reply may not show.
 
 use crate::connection_string::try_decoded;
+use crate::js::url;
 use crate::{Env, js};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
-use url::Url;
 
 /// The shortest password of a proxy login that is hidden on its own.
 const SHORT_PASSWORD: usize = 8;
@@ -91,6 +91,29 @@ pub fn widen_no_proxy(value: &str) -> String {
     entries.into_iter().flat_map(forms).collect::<Vec<_>>().join(",")
 }
 
+/// The options of NODE_OPTIONS as Node splits them: at spaces, a part in double quotes whole, with a backslash before
+/// a sign as that sign. In the name of an option "_" stands for "-".
+fn node_options(all: &str) -> Vec<String> {
+    let mut options = Vec::new();
+    let (mut one, mut quoted) = (String::new(), false);
+    let mut signs = all.chars();
+    while let Some(c) = signs.next() {
+        match c {
+            '"' => quoted = !quoted,
+            '\\' if quoted => one.extend(signs.next()),
+            ' ' if !quoted => options.push(std::mem::take(&mut one)),
+            c => one.push(c),
+        }
+    }
+    options.push(one);
+    for option in &mut options {
+        let end = option.find('=').unwrap_or(option.len());
+        let name = option[..end].replace('_', "-");
+        option.replace_range(..end, &name);
+    }
+    options
+}
+
 /// A proxy to send through. It holds the login, so it derives no `Debug`.
 pub(crate) struct Proxy {
     /// The connection to the proxy is TLS.
@@ -120,12 +143,92 @@ fn counted<'a>(lower: &'a Option<String>, upper: &'a Option<String>) -> Option<&
     lower.as_deref().or(upper.as_deref())
 }
 
+impl Proxy {
+    /// The proxy that an address names. A login that does not decode makes Node fail.
+    fn of(url: &url::Url) -> Result<Proxy, Unusable> {
+        let authorization = if url.username().is_empty() && url.password().is_empty() {
+            None
+        } else {
+            let user = try_decoded(&url.username()).ok_or(Unusable)?;
+            let password = try_decoded(&url.password()).ok_or(Unusable)?;
+            let login = js::base64_encode(format!("{user}:{password}").as_bytes());
+            Some(format!("Basic {login}"))
+        };
+        let secure = url.protocol() == "https:";
+        let name = url.hostname();
+        let name = name
+            .strip_prefix('[')
+            .and_then(|n| n.strip_suffix(']'))
+            .unwrap_or(&name);
+        Ok(Proxy {
+            tls: secure,
+            host: name.to_owned(),
+            port: url.port().parse().unwrap_or(if secure { 443 } else { 80 }),
+            authorization,
+        })
+    }
+}
+
+/// NO_PROXY as `fetch` reads it: `*` alone, or entries split at commas and white space; a name, `.name` or `*.name`
+/// covers the name and every name under it, on one port where the entry names one. It takes what Node 24 takes and what
+/// Node 26 takes beside it: one dot at the end and brackets count for nothing, on either side, `*` is an entry also in
+/// a list, and two colons make an address with no port.
+fn fetch_goes_direct(no_proxy: &str, hostname: &str, port: u16) -> bool {
+    let plain = |name: &str| {
+        let name = name.strip_suffix('.').unwrap_or(name);
+        let inner = name.strip_prefix('[').and_then(|rest| rest.strip_suffix(']'));
+        js::lower(inner.unwrap_or(name))
+    };
+    let host = plain(hostname);
+    let raw = js::lower(hostname);
+    let entries = no_proxy
+        .split(|c: char| c == ',' || js::is_space(c))
+        .filter(|entry| !entry.is_empty());
+    entries.map(js::lower).any(|entry| {
+        let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+        // An address without brackets has no port; one in brackets has the port behind them.
+        let has_port = entry.starts_with('[') || entry.matches(':').count() < 2;
+        let (name, wanted) = match entry.rsplit_once(':') {
+            Some((name, number)) if has_port && !name.is_empty() && digits(number) => {
+                // The port 0 counts as no port.
+                let number = number.parse::<u16>().ok();
+                (name, if number == Some(0) { Some(port) } else { number })
+            }
+            _ => (entry.as_str(), Some(port)),
+        };
+        // In Node 26 an entry that began with "*." covers only what is under the name, not the name itself.
+        let under_only = name.starts_with("*.");
+        let name = name
+            .strip_prefix("*.")
+            .or_else(|| name.strip_prefix('.'))
+            .unwrap_or(name);
+        let covers = |host: &str, name: &str| {
+            let before = host.strip_suffix(name);
+            before.is_some_and(|before| before.is_empty() || before.ends_with('.'))
+        };
+        // As Node 24, on the texts as they are (an empty name there covers a host that ends in a dot), and as Node 26.
+        let older = if name.is_empty() {
+            raw.ends_with('.')
+        } else {
+            covers(&raw, name)
+        };
+        let name = plain(name);
+        let itself = under_only && host == name;
+        let newer = name == "*" || (!name.is_empty() && !itself && covers(&host, &name));
+        wanted == Some(port) && (older || newer)
+    })
+}
+
 impl Proxies {
     pub fn from_env(env: &Env) -> Proxies {
-        let on = env.get("NODE_USE_ENV_PROXY").is_some_and(|value| value == "1")
-            || env
-                .get("NODE_OPTIONS")
-                .is_some_and(|all| all.split(' ').any(|one| one == "--use-env-proxy"));
+        // The option counts before the variable, and of the two options the last one.
+        let options = env.get("NODE_OPTIONS").map_or_else(Vec::new, |all| node_options(all));
+        let switched = options.iter().rev().find_map(|one| match one.as_str() {
+            "--use-env-proxy" => Some(true),
+            "--no-use-env-proxy" => Some(false),
+            _ => None,
+        });
+        let on = switched.unwrap_or_else(|| env.get("NODE_USE_ENV_PROXY").is_some_and(|value| value == "1"));
         if !on {
             return Proxies::default();
         }
@@ -160,27 +263,47 @@ impl Proxies {
         if !address.starts_with("http://") && !address.starts_with("https://") {
             return Ok(None);
         }
-        let url = Url::parse(address).map_err(|_| Unusable)?;
-        let authorization = if url.username().is_empty() && url.password().is_none_or(str::is_empty) {
-            None
-        } else {
-            let user = try_decoded(url.username()).ok_or(Unusable)?;
-            let password = try_decoded(url.password().unwrap_or_default()).ok_or(Unusable)?;
-            let login = js::base64_encode(format!("{user}:{password}").as_bytes());
-            Some(format!("Basic {login}"))
-        };
+        let url = url::parse(address).ok_or(Unusable)?;
+        let proxy = Proxy::of(&url)?;
         let no_proxy = counted(&self.no_lower, &self.no_upper).map(widen_no_proxy);
         if no_proxy.is_some_and(|list| !list.is_empty() && bypasses(&list, host, port)) {
             return Ok(None);
         }
-        let name = url.host_str().ok_or(Unusable)?;
-        let name = name.strip_prefix('[').and_then(|n| n.strip_suffix(']')).unwrap_or(name);
-        Ok(Some(Proxy {
-            tls: url.scheme() == "https",
-            host: name.to_owned(),
-            port: url.port_or_known_default().ok_or(Unusable)?,
-            authorization,
-        }))
+        Ok(Some(proxy))
+    }
+
+    /// The proxy of `fetch` for a request to `hostname`, an IPv6 address in brackets, at `port`: as undici 7 reads the
+    /// variables, which is what `send` imitates for `http` of Node. Loopback hosts go through the proxy too.
+    pub fn choose_for_fetch(
+        &self,
+        https: bool,
+        hostname: &str,
+        port: u16,
+    ) -> Result<Option<Proxy>, Option<&'static str>> {
+        let http = counted(&self.http_lower, &self.http_upper).filter(|value| !value.is_empty());
+        let chosen = if https {
+            counted(&self.https_lower, &self.https_upper)
+                .filter(|value| !value.is_empty())
+                .or(http)
+        } else {
+            http
+        };
+        let Some(address) = chosen else {
+            return Ok(None);
+        };
+        let no_proxy = counted(&self.no_lower, &self.no_upper).unwrap_or_default();
+        if fetch_goes_direct(no_proxy, &js::lower(hostname), port) {
+            return Ok(None);
+        }
+        // Unlike `http`, `fetch` takes the scheme in any case and fails on every other address.
+        let url = url::parse(address).ok_or(None)?;
+        // Node speaks SOCKS with such a proxy. It is not gone around: the request fails, and says why.
+        let socks = url.protocol().starts_with("socks");
+        if url.protocol() != "http:" && url.protocol() != "https:" {
+            let why = socks.then_some("the proxy is a SOCKS proxy, which ksproxy cannot use");
+            return Err(why);
+        }
+        Proxy::of(&url).map(Some).map_err(|_| None)
     }
 
     /// The forms of the logins of every proxy variable that a reply may show: the base64 of user and password that is
@@ -188,17 +311,13 @@ impl Proxies {
     pub fn login_forms(&self) -> Vec<String> {
         let variables = [&self.http_upper, &self.http_lower, &self.https_upper, &self.https_lower];
         let mut forms = Vec::new();
-        for url in variables
-            .into_iter()
-            .flatten()
-            .filter_map(|value| Url::parse(value).ok())
-        {
-            let (user, password) = (url.username(), url.password().unwrap_or_default());
+        for url in variables.into_iter().flatten().filter_map(|value| url::parse(value)) {
+            let (user, password) = (url.username(), url.password());
             if user.is_empty() && password.is_empty() {
                 continue;
             }
             let decoded = |part: &str| try_decoded(part).unwrap_or_else(|| part.to_owned());
-            let (user, password) = (decoded(user), decoded(password));
+            let (user, password) = (decoded(&user), decoded(&password));
             forms.push(js::base64_encode(format!("{user}:{password}").as_bytes()));
             let secret = if password.is_empty() { user } else { password };
             if js::len(&secret) >= SHORT_PASSWORD {
