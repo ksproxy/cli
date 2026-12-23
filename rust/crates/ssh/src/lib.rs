@@ -9,6 +9,7 @@ mod kind;
 pub mod listener;
 pub mod master;
 mod password_login;
+mod repeat;
 pub mod shared;
 pub mod ssh_askpass;
 pub mod stream;
