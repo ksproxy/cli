@@ -203,7 +203,7 @@ pub fn sqlite_findings(text: &str, words: &[String]) -> Vec<Finding> {
             found.push(finding(&[at, i], PRAGMA_REASON.to_owned(), "pragma"));
         }
     }
-    for (name, at) in called_functions(words, &FILE_FUNCTIONS, &[]) {
+    for (name, at) in called_functions(words, &FILE_FUNCTIONS, &[], None) {
         let reason =
             format!("the function {name} reads or writes files, or loads code, on the machine where sqlite3 runs");
         found.push(finding(&at, reason, "file function"));

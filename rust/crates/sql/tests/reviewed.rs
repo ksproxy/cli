@@ -12,3 +12,23 @@ fn sqlite_looks_for_into_two_words_before_the_bracket_after_an_alias() {
         Ok(Vec::new())
     );
 }
+
+// The cases of main 0.26.0 that read a property of a refusal, which the recorded calls do not hold.
+#[test]
+fn a_line_of_a_mysql_statement_that_starts_with_delimiter_is_refused_at_the_word() {
+    let message = "a line of a mysql statement may not start with \"delimiter\": the mysql client reads such a line in its own way; write a space before it";
+    for (text, at) in [
+        ("select 1\ndelimiter , 2", 9),
+        ("delimiters\nx", 0),
+        (" \n delimiters\nx", 3),
+        ("select '\u{1f600}'\nDELIMITER", 12),
+        ("\t\r\n delimiters\nx", 4),
+    ] {
+        let error = read_statement(text, Dialect::Mysql).expect_err(text);
+        assert_eq!(error.message, message, "{text:?}");
+        assert_eq!(error.short, "client command line", "{text:?}");
+        assert_eq!(error.at, Some(at), "{text:?}");
+    }
+    assert!(read_statement("select 1\n delimiter , 2", Dialect::Mysql).is_ok());
+    assert!(read_statement("select 1\ndelimiter , 2", Dialect::Postgres).is_ok());
+}

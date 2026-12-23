@@ -92,24 +92,24 @@ sql-kinds	secretFiles: the CA file of each target, so that no local target can r
 sql-kinds	the TLS settings of each client and mode; the statement stays the one argument the agent gives	15
 sql-kinds	the check at open runs select version() with the settings of a call, and the password only in the environment	6
 sql-kinds	the client is called with fixed options, the statement as one argument and the password only in its environment	21
-sql-kinds	the fixed refusals win over rules that name none of their words, in read-only and read-write mode	3193
+sql-kinds	the fixed refusals win over rules that name none of their words, in read-only and read-write mode	3299
 sql-kinds	the opening line, the secrets, open, the record and the notes	71
 sql-kinds	the tools are listed when the inventory holds a target of their kind, and AGENT.md lists them for a session	8
 sql-kinds	tls: prefer by default for every host, verify when the entry names a caFile; caFile: a path that only verify uses	101
 sql-kinds	tlsFailure: the fixed reason and way out for each TLS failure of the real clients, and null for any other	32
 sql-kinds	tlsFailure: the names of the target are taken out of the text first, so only the client's own words can match	13
-sql-kinds	what the fixed refusals leave to the rules	404
+sql-kinds	what the fixed refusals leave to the rules	440
 sql-named	a named word in one place does not name the same word in another place	44
 sql-named	judgeFindings: the first finding with a word that is not named is the refusal; with nothing named the first one	6
 sql-named	matchSqlWords: the words that a literal rule word took are named, not those of * or ...	25
 sql-named	mysql: --local-infile=1 only in the run of a call whose decision says so	3
-sql-named	mysql: a client word on a later line of another statement is judged as before, for every word of the client	1986
+sql-named	mysql: a client word on a later line of another statement is judged as before, for every word of the client, but delimiter at the start of a line is refused	2060
 sql-named	mysql: a statement that starts with a client word is one line, whatever the rules say	222
 sql-named	mysql: the client words and the fixed lists open by name; LOAD DATA LOCAL lets the client read a file only for that call	91
 sql-named	namedStatementWords: a regex rule names a word only through matchNamed	7
-sql-named	never wider: postgres and mysql refuse every fixed refusal under rules that name none of its words	3573
+sql-named	never wider: postgres and mysql refuse every fixed refusal under rules that name none of its words	3614
 sql-named	never wider: sqlite refuses every fixed refusal under rules that name none of its words, and keeps -safe	810
-sql-named	postgres: a rule that writes the word out passes the fixed list that tests it	114
+sql-named	postgres: a rule that writes the word out passes the fixed list that tests it	132
 sql-named	read-only stays: a write rule on a read-only target is refused with what it needs, and warned at load	152
 sql-named	sqlite: a dot command is one line, so neither SQL on a second line nor read-only nor -safe is passed by its rule	119
 sql-named	sqlite: a named word passes its list, and only such a call runs without -safe	187
@@ -134,6 +134,7 @@ sql-numbers	whole numbers, one letter after a number, and names with digits are 
 sql-reader	a * hole in a SQL rule matches one value: a number or one single-quoted string, never a name	170
 sql-reader	a * hole where only a name can stand gets a warning, as it can never match	3
 sql-reader	a hole next to rule words that look like part of a number takes the longest number, so it never allows more	13
+sql-reader	a line of a mysql statement may not start with delimiter, which the mysql client reads in its own way	26
 sql-reader	a regex rule that can match more than one word gets a warning: a wide part repeated with no upper bound, a [^...] that keeps the quote	49
 sql-reader	a rule is split by the same reader: * one word, \* the SQL star, ... the rest and only last	14
 sql-reader	a rule matches the lower-cased words: the SQL star, one word, the rest, brackets and regex	60
@@ -148,15 +149,15 @@ sql-reader	sqlite: a rule with a star where a name stands never matches, as the 
 sql-reader	sqlite: a single-quoted text where sqlite reads a name, or refuses it, is refused; where it reads a value, it is kept	411
 sql-reader	sqlite: a star in the arguments of a virtual table gets its own warning, as the module reads them its own way	9
 sql-reader	the bare star warning, and the warnings of an allow list by index	8
-sql-reader	the helpers of the fixed refusals: plainName, calledFunction, headWords and pairsAt	33
+sql-reader	the helpers of the fixed refusals: plainName, calledFunction, headWords and pairsAt	40
 sql-reader	the reader never throws anything but AllowError, and gives words that are non-empty strings	1200
 sql-reader	the sqlite reader never throws anything but AllowError, and lets no parameter mark or client end line through	1200
 sql-reader	the words of a sqlite statement: every quote form, a name in square brackets and a blob literal	19
 sql-reader	the words of a statement: lower-cased words, quoted words as written, each mark its own word	23
-sql-reader	the words of the mysql client at the start of a statement are left to the fixed list of the mysql kind, in any case	485
+sql-reader	the words of the mysql client at the start of a statement are left to the fixed list of the mysql kind, in any case	521
 sql-session	a TLS check that fails skips the target at start and fails it in doctor, with the reason and the way out; local targets cannot reach caFile	119
 sql-session	a server that takes read-only and writes all the same: start and doctor warn the owner, the agent never sees it	79
-sql-session	a session with postgres and mysql targets: the exact call, every fixed refusal before any start, limits, notes, no secret anywhere	3040
+sql-session	a session with postgres and mysql targets: the exact call, every fixed refusal before any start, limits, notes, no secret anywhere	3123
 sql-session	an unlisted statement goes to the reviewer; a fixed refusal never does; a client that is missing skips the target	77
 sql-session	block: a blocked statement stops in a call of a session and in ksproxy check, never starts a client and never reaches the reviewer	78
 sql-session	ksproxy check: the warning for a bare star, the verdict, the fixed refusals and the reviewer note	108

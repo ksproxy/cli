@@ -98,12 +98,26 @@ pub fn pairs_at(words: &[String], firsts: &[&str], seconds: &[&str]) -> Vec<[usi
 
 /// Each function called (a word followed by "(") whose plain name, alone or after its schema and a dot, is one of
 /// `names` or starts with one of `prefixes`, in order: the name, with its schema when it has one, and the index of the
-/// name, and of the schema too when only the name with its schema is listed.
-pub fn called_functions(words: &[String], names: &[&str], prefixes: &[&str]) -> Vec<(String, Vec<usize>)> {
+/// name, and of the schema too when only the name with its schema is listed. With `columns`, a listed name after a dot
+/// without "(" counts too, unless it is one of them: postgres also calls a function f as x.f.
+pub fn called_functions(
+    words: &[String],
+    names: &[&str],
+    prefixes: &[&str],
+    columns: Option<&[&str]>,
+) -> Vec<(String, Vec<usize>)> {
     let listed = |name: &str| names.contains(&name) || prefixes.iter().any(|p| name.starts_with(p));
     let mut called = Vec::new();
     for (i, word) in words.iter().enumerate() {
         if get(words, i + 1) != Some("(") {
+            if let Some(columns) = columns
+                && before(words, i, 1) == Some(".")
+            {
+                let name = plain_name(word);
+                if listed(&name) && !columns.contains(&name.as_str()) {
+                    called.push((name, vec![i]));
+                }
+            }
             continue;
         }
         let name = plain_name(word);
@@ -128,7 +142,7 @@ pub fn called_functions(words: &[String], names: &[&str], prefixes: &[&str]) -> 
 
 /// The name of the first of `called_functions`.
 pub fn called_function(words: &[String], names: &[&str], prefixes: &[&str]) -> Option<String> {
-    called_functions(words, names, prefixes)
+    called_functions(words, names, prefixes, None)
         .into_iter()
         .next()
         .map(|(name, _)| name)

@@ -33,7 +33,7 @@ pub const REST: &str = "...";
 pub const SQLITE_NAME_TEXT: &str = "a single-quoted text is allowed only where sqlite reads a value: here sqlite reads it as a name, such as a table, a column or an alias, or refuses it; quote a name with \"...\", backticks or [...]";
 /// Words the mysql client takes as its own command at the start of a line when no statement is pending; it reads the
 /// rest of the line as their arguments.
-pub const MYSQL_CLIENT_WORDS: [&str; 27] = [
+pub const MYSQL_CLIENT_WORDS: [&str; 29] = [
     "system",
     "source",
     "delimiter",
@@ -60,6 +60,8 @@ pub const MYSQL_CLIENT_WORDS: [&str; 27] = [
     "query_attributes",
     "ssl_session_data_print",
     "clear",
+    "costs",
+    "sandbox",
     "?",
 ];
 

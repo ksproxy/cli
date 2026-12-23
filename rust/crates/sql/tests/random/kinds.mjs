@@ -70,8 +70,40 @@ function sqliteStatement() {
   return chance(0.1) ? text.toUpperCase() : text;
 }
 
+// The forms of main 0.26.0: a name of the lists after a dot, with comments, quotes, line ends and dots around it.
+const DOTTED = ['pg_sleep', 'pg_sleep_for', 'pg_read_file', 'PG_READ_FILE', 'pg_stat_file', 'dblink', 'dblink_hosts', 'crosstab_x',
+  'lo_import', 'pg_advisory_lock', 'pg_try_advisory_x', 'schedule', 'SCHEDULE', 'unschedule', 'pg_file_settings', 'pg_read_x',
+  'sleep', 'load_file', 'size', 'a', 'set_config', 'query_to_xml', 'ts_stat'];
+const BEFORE_DOT = ['a', 't', '( a )', '(a)', '((a))', 'a[1]', 'x.y', 'cron.job', 'pg_catalog', '"T"', '`t`', "'x'", '1', '', ')', 'u&"a"'];
+const AROUND = ['', '', ' ', ' ', '\n', '\r\n', '\r', '\t', '/* c */', '/*\n*/', '-- c\n', '#c\n', '/*!*/', '..', '"', '`', "'", '$$'];
+
+function dottedName() {
+  let name = pick(DOTTED);
+  if (chance(0.2)) name = `"${name}"`;
+  else if (chance(0.05)) name = `\`${name}\``;
+  return `${pick(BEFORE_DOT)}${pick(AROUND)}.${pick(AROUND)}${name}`;
+}
+
+function dottedStatement() {
+  const head = pick(['select', 'select', 'select', 'update t set x =', 'delete from', 'insert into t values (', 'explain select', 'show', 'select * from t where']);
+  const names = Array.from({ length: many(3) }, () => dottedName() + pick(AROUND) + (chance(0.1) ? '(' : ''));
+  return `${head} ${names.join(pick([', ', ' ', ' from ', ' = ', ' as ']))}${chance(0.3) ? ' from t' : ''}`;
+}
+
+// A line that the mysql client may take as its delimiter command.
+function lineStatement() {
+  const words = [];
+  for (let i = many(7); i > 0; i -= 1) {
+    words.push(chance(0.35) ? pick(['delimiter', 'Delimiter', 'delimiters', 'delimiter_x', 'delimite', 'costs', 'sandbox']) : pick(['select', '1', ',', 'from', 't', '//', "'", '"', '`', 'a']));
+    words.push(pick(['', ' ', ' ', '\n', '\n', '\r\n', '\r', '\t', '\n ', ' \n', '; ', '-- x\n', '#\n', '/*\n*/']));
+  }
+  return (chance(0.3) ? pick([' ', '\n', '\t', '\r\n']) : '') + words.join(chance(0.7) ? '' : ' ');
+}
+
 function statement() {
   if (kindName === 'sqlite') return sqliteStatement();
+  if (chance(0.12)) return dottedStatement();
+  if (chance(kindName === 'mysql' ? 0.1 : 0.01)) return lineStatement();
   if (chance(0.25)) {
     const pool = () => pick([...HEADS, ...WORDS, ...VALUES, ...MARKS]);
     const words = pick(SHAPES).split(' ').map((w) => (w === '$' ? pool() : w));

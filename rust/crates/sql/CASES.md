@@ -1,6 +1,6 @@
 # The cases of the JavaScript tests of the part sql
 
-`replay` is `tests/replay.rs`: every call that the JavaScript test makes to a module of this part, against what Node answered (`tests/cases/record.sh` records them; of one function, the first 600 different calls of a test; `open`, `perform` and the doctor check are not recorded; `open`, `perform` and the doctor check are not recorded). The number is how many different calls. What a test asserts beyond these calls is named in its row.
+`replay` is `tests/replay.rs`: every call that the JavaScript test makes to a module of this part, against what Node answered (`tests/cases/record.sh` records them; of one function, the first 600 different calls of a test; `open`, `perform` and the doctor check are not recorded). The number is how many different calls. What a test asserts beyond these calls is named in its row.
 
 The other tests:
 
@@ -15,6 +15,7 @@ The other tests:
 No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` as a link, as a Mac does.
 
 
+
 ## test/sql-reader.test.js
 
 | Case | Covered by |
@@ -22,7 +23,8 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 | the words of a statement: lower-cased words, quoted words as written, each mark its own word | `replay`, 23 |
 | every refusal of the reader, with its short text, in both dialects | `replay`, 127 |
 | mysql: an open square bracket outside quotes is refused, in a statement and in a rule; postgres and sqlite read it as before | `replay`, 54 |
-| the words of the mysql client at the start of a statement are left to the fixed list of the mysql kind, in any case | `replay`, 485 |
+| the words of the mysql client at the start of a statement are left to the fixed list of the mysql kind, in any case | `replay`, 521 |
+| a line of a mysql statement may not start with delimiter, which the mysql client reads in its own way | `replay`, 26; the place of the refusal: `tests/reviewed.rs` |
 | the reader never throws anything but AllowError, and gives words that are non-empty strings | `replay`, 1200 |
 | a rule is split by the same reader: * one word, \* the SQL star, ... the rest and only last | `replay`, 14 |
 | a rule matches the lower-cased words: the SQL star, one word, the rest, brackets and regex | `replay`, 60 |
@@ -32,7 +34,7 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 | the bare star warning, and the warnings of an allow list by index | `replay`, 8 |
 | a * hole where only a name can stand gets a warning, as it can never match | `replay`, 3 |
 | a regex rule that can match more than one word gets a warning: a wide part repeated with no upper bound, a [^...] that keeps the quote | `replay`, 49 |
-| the helpers of the fixed refusals: plainName, calledFunction, headWords and pairsAt | `replay`, 33 |
+| the helpers of the fixed refusals: plainName, calledFunction, headWords and pairsAt | `replay`, 40 |
 | the words of a sqlite statement: every quote form, a name in square brackets and a blob literal | `replay`, 19 |
 | every refusal of the reader in sqlite, with its short text | `replay`, 100 |
 | the sqlite reader never throws anything but AllowError, and lets no parameter mark or client end line through | `replay`, 1200 |
@@ -81,16 +83,16 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 | matchSqlWords: the words that a literal rule word took are named, not those of * or ... | `replay`, 25 |
 | namedStatementWords: a regex rule names a word only through matchNamed | `replay`, 7 |
 | judgeFindings: the first finding with a word that is not named is the refusal; with nothing named the first one | `replay`, 6 |
-| never wider: postgres and mysql refuse every fixed refusal under rules that name none of its words | `replay`, 3573 |
+| never wider: postgres and mysql refuse every fixed refusal under rules that name none of its words | `replay`, 3614 |
 | never wider: sqlite refuses every fixed refusal under rules that name none of its words, and keeps -safe | `replay`, 810 |
 | a named word in one place does not name the same word in another place | `replay`, 44 |
-| postgres: a rule that writes the word out passes the fixed list that tests it | `replay`, 114 |
+| postgres: a rule that writes the word out passes the fixed list that tests it | `replay`, 132 |
 | mysql: the client words and the fixed lists open by name; LOAD DATA LOCAL lets the client read a file only for that call | `replay`, 91 |
 | mysql: --local-infile=1 only in the run of a call whose decision says so | `replay`, 3 |
 | sqlite: a named word passes its list, and only such a call runs without -safe | `replay`, 187 |
 | read-only stays: a write rule on a read-only target is refused with what it needs, and warned at load | `replay`, 152 |
 | mysql: a statement that starts with a client word is one line, whatever the rules say | `replay`, 222 |
-| mysql: a client word on a later line of another statement is judged as before, for every word of the client | `replay`, 1986 |
+| mysql: a client word on a later line of another statement is judged as before, for every word of the client, but delimiter at the start of a line is refused | `replay`, 2060 |
 | sqlite: a dot command is one line, so neither SQL on a second line nor read-only nor -safe is passed by its rule | `replay`, 119 |
 | ways: two words that a list tests together pass only when one alternative writes both | `replay`, 53 |
 | ways: a later way that names the word allows, and the second lock follows that way | `replay`, 30 |
@@ -124,8 +126,8 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 | psqlBin and mysqlBin: the override for tests, else the client name | `ksp-base` (`paths`); the overrides are what `tests/calls_*.rs` run |
 | an entry is validated into a target, with read-only on, the default port and the default client | `replay`, 25 |
 | every mistake in an entry is an inventory error; no value can become an option of the client | `replay`, 115 |
-| the fixed refusals win over rules that name none of their words, in read-only and read-write mode | `replay`, 3193 |
-| what the fixed refusals leave to the rules | `replay`, 404 |
+| the fixed refusals win over rules that name none of their words, in read-only and read-write mode | `replay`, 3299 |
+| what the fixed refusals leave to the rules | `replay`, 440 |
 | read-only is on unless the target says readOnly false: the writing first words, and a with or explain that holds one | `replay`, 804 |
 | mysql: SET STATEMENT ... FOR runs the statement after FOR, which the fixed refusals and read-only judge as a statement of its own | `replay`, 295 |
 | a read-only target refuses what takes or sets a value of a sequence, which TiDB and Vitess write all the same; reading one passes | `replay`, 419 |
@@ -151,7 +153,7 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 
 | Case | Covered by |
 | --- | --- |
-| a session with postgres and mysql targets: the exact call, every fixed refusal before any start, limits, notes, no secret anywhere | `replay`, 3040 |
+| a session with postgres and mysql targets: the exact call, every fixed refusal before any start, limits, notes, no secret anywhere | `replay`, 3123 |
 | an unlisted statement goes to the reviewer; a fixed refusal never does; a client that is missing skips the target | `replay`, 77 |
 | ksproxy check: the warning for a bare star, the verdict, the fixed refusals and the reviewer note | `replay`, 108 |
 | block: a blocked statement stops in a call of a session and in ksproxy check, never starts a client and never reaches the reviewer | `replay`, 78 |
@@ -337,7 +339,7 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 
 ## Lines without a test
 
-33 of 4080 lines (the commands of INTERFACES.md):
+34 of 4115 lines (the commands of INTERFACES.md):
 
 - `engines/sql/reader.rs`: the number that does not start at a digit (the callers call it only at one), and the refusal that already has its place (none of the reader has one there).
 - `engines/sql/words.rs`: the other arm of a window of two words.

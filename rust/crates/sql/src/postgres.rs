@@ -82,6 +82,9 @@ const TRANSACTION_WORDS: [&str; 16] = [
     "lock",
 ];
 /// Functions that read or write server files, run SQL given as text, reach other servers, or act on the server.
+/// Names on the lists that are columns too: cron.job.schedule, pg_catalog.pg_file_settings. A name of the lists after a
+/// dot counts as a call otherwise.
+const COLUMN_NAMES: [&str; 2] = ["schedule", "pg_file_settings"];
 const SERVER_FUNCTIONS: [&str; 33] = [
     "pg_stat_file",
     "lo_import",
@@ -244,12 +247,12 @@ pub fn postgres_findings(words: &[String]) -> Vec<Finding> {
         let reason = format!("\"{first}\" controls the transaction or a cursor; each statement runs on its own");
         found.push(finding(&[0], reason, "transaction control"));
     }
-    for (name, at) in called_functions(words, &SERVER_FUNCTIONS, &FUNCTION_PREFIXES) {
+    for (name, at) in called_functions(words, &SERVER_FUNCTIONS, &FUNCTION_PREFIXES, Some(&COLUMN_NAMES)) {
         let reason =
             format!("the function {name} reads or writes server files, runs SQL given as text, or acts on the server");
         found.push(finding(&at, reason, "server function"));
     }
-    for (name, at) in called_functions(words, &WAIT_FUNCTIONS, &WAIT_PREFIXES) {
+    for (name, at) in called_functions(words, &WAIT_FUNCTIONS, &WAIT_PREFIXES, Some(&COLUMN_NAMES)) {
         let reason = format!("the function {name} waits or takes a lock on the server");
         found.push(finding(&at, reason, "waiting function"));
     }

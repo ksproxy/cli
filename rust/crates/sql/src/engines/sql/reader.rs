@@ -4,6 +4,7 @@
 use super::sqlite_names::sqlite_name_at;
 use super::{Dialect, LITERAL_STAR, MAX_STATEMENT_BYTES, MYSQL_CLIENT_WORDS, REST, SQLITE_NAME_TEXT};
 use ksp_base::allowlist::AllowError;
+use ksp_base::js;
 
 /// The most characters of a number and of a word that a refusal shows.
 const SHOWN_PART: usize = 20;
@@ -438,6 +439,28 @@ fn is_end_line(line: &str) -> bool {
     line == "/" || line.eq_ignore_ascii_case("go")
 }
 
+const DELIMITER_LINE_TEXT: &str = "a line of a mysql statement may not start with \"delimiter\": the mysql client reads such a line in its own way; write a space before it";
+
+fn starts_with_delimiter(text: &str) -> bool {
+    const WORD: &[u8] = b"delimiter";
+    text.as_bytes()
+        .get(..WORD.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(WORD))
+}
+
+/// The place, in UTF-16 units, of the first "delimiter" that the mysql client may read as its command: the first word
+/// of the text when a line follows it, with any white space before it, or the start of a later line, also inside quotes.
+fn delimiter_line(text: &str) -> Option<usize> {
+    let first = js::trim_start(text);
+    if starts_with_delimiter(first) && first.contains('\n') {
+        return Some(js::len(text) - js::len(first));
+    }
+    text.match_indices('\n')
+        .map(|(at, _)| text.split_at(at + 1))
+        .find(|(_, after)| starts_with_delimiter(after))
+        .map(|(before, _)| js::len(before))
+}
+
 /// The words of one statement: unquoted words lower-cased, a quoted string or name one word as written, each
 /// punctuation mark one word. A command of the mysql client is one line, and the client reads the rest of the line as
 /// its arguments: a mysql statement whose first word is a client word may hold no line break.
@@ -451,6 +474,11 @@ pub fn read_statement(text: &str, dialect: Dialect) -> Result<Vec<String>, Allow
             ),
             "client command line",
         ));
+    }
+    if dialect == Dialect::Mysql
+        && let Some(at) = delimiter_line(text)
+    {
+        return Err(refused(DELIMITER_LINE_TEXT, "client command line").at(at));
     }
     if dialect == Dialect::Sqlite && text.split('\n').any(is_end_line) {
         return Err(refused(
