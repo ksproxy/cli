@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use ksp_base::answers::{self, Thrown};
 use ksp_base::stand_ins::StandInStore;
-use ksp_base::traits::Boxed;
+use ksp_base::traits::{Boxed, OwnerTerminal as _};
 use ksp_commands::portforward_cli::{
     ALL_OR_NAMES, LEAVE_RUNNING, NAMES_OF_ONE, NEEDS_TERMINAL, NONE_HERE, NOTHING_ANYWHERE, NOTHING_OPENED, PORT_GONE,
     not_here, parse_portforward_args, port_in_use,
@@ -646,4 +646,45 @@ async fn what_a_killed_run_left_is_cleaned_before_the_ports_open() {
     run.opened().await;
     assert!(!w.exists("st/f-gone01"), "{}", run.err());
     assert_eq!(run.stop(Signal::Interrupt).await.0, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn at_the_end_each_shared_connection_is_closed_and_no_program_gets_a_credential_variable() {
+    let mut w = Bench::new();
+    w.world
+        .env
+        .insert("CACHE_PASSWORD".into(), "Qcache-S3CR3T-value".into());
+    let env_file = w.at("ssh-env");
+    w.world.env.insert("KSPROXY_FAKE_ENV".into(), env_file);
+    let mut inventory = w.forwards();
+    inventory["targets"]["redis"] =
+        json!([{"name": "cache", "host": "192.0.2.31", "passwordEnv": "CACHE_PASSWORD", "allow": ["PING"]}]);
+    w.inventory(inventory);
+    let run = w.start(&["orders"]);
+    run.opened().await;
+    let given = w.read("ssh-env");
+    assert!(given.contains("PATH=") && !given.contains("Qcache"), "{given}");
+    assert_eq!(run.stop(Signal::Interrupt).await.0, 0);
+    let log = w.read("ssh.log");
+    assert!(log.lines().any(|line| line.contains("|-O|exit|")), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_a_question_of_the_terminal_too() {
+    let w = Bench::new();
+    let terminal = crate::common::no_terminal();
+    let signals = ProcessSignals::listen().unwrap();
+    let out = Arc::new(Keep::default());
+    let mut made = host(out.clone(), Arc::default());
+    made.terminal = Some(terminal.clone());
+    made.signals = Some(signals.clone());
+    made.read_store = Some(Arc::new(StandInStore::default()));
+    made.input_tty = Some(true);
+    let words = ["portforward", "orders"].map(str::to_owned).to_vec();
+    let done = tokio::spawn(run_with(words, w.env.clone(), made));
+    until("the ports to be open", || lock(&out.text).contains(LEAVE_RUNNING)).await;
+    assert!(!terminal.stopped());
+    signals.send(Signal::Interrupt);
+    assert_eq!(done.await.unwrap(), 0);
+    assert!(terminal.stopped());
 }
