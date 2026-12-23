@@ -90,7 +90,7 @@ impl Folder {
     }
 }
 
-/// Open, a difference of the part data: for a mongodb call that is null, Node refuses without a short text and Rust
+/// Left so (DIFFERENCES.md): for a mongodb call that is null, Node refuses without a short text and Rust
 /// gives the reason as the short text too.
 fn without_short(key: &str, input: &Value, node: &Value) -> bool {
     key == "mongodb" && input.is_null() && node.get("short").is_none()

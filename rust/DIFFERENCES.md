@@ -127,6 +127,9 @@ A program of a command or kafka call can leave a folder in its working folder th
 ## A mongodb target of a session file that was edited, or a call without its secret
 
 As for the other kinds: an `allow` or a `block` that is not a list of texts refuses every call, where Node goes on with what it holds. Where the variable of the connection string is not there, Node fails with `Cannot read properties of undefined`; Rust gives the text of a string that is no connection string.
+
+A mongodb call that is `null` is refused by both; Node gives the refusal no short text, and Rust gives the reason as the short text too.
+
 ## A SQL target of a session file with a rule that is no text
 
 `decide` of postgres and mysql refuses every call when `allow` or `block` of the target is not a list of texts. Node goes on where it does not reach that entry. Example: `"allow": ["select ...", 5]` in a session file that was edited by hand: Node allows `select 1`, Rust refuses it. The inventory never gives such a target.

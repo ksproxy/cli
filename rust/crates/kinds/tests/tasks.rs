@@ -177,7 +177,6 @@ async fn a_question_that_panics_is_not_left_open() {
 
 // kube/src/pod_stream.rs, the task that connects and copies. A stream that failed must not look like one that ended.
 #[tokio::test]
-#[ignore = "open: a fault of the part kube, reported: the stream ends as one that went well"]
 async fn a_pod_stream_that_panics_says_that_it_failed() {
     let stream = PodStream::over(LIMIT, async { panic!("a panic of the test: no connection") });
     let why = in_time("the stream", stream.handle().exited()).await;
@@ -200,7 +199,6 @@ done
 
 // mcpkind/src/client/stdio.rs, the task that reads the lines of a local server: it reports each answer.
 #[tokio::test]
-#[ignore = "open: a fault of the part mcpkind, reported: no later line of the server is read, and the next call ends the connection"]
 async fn a_server_whose_report_panics_is_still_heard() {
     let folder = Folder::new("m");
     let cwd = folder.0.to_str().expect("UTF-8");

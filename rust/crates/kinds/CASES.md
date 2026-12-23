@@ -62,7 +62,7 @@ An entry of every kind of the list, one set of names and ports, through `check_c
 `decide`, with random entries and calls, against Node (`tests/data/make-inventory.mjs`). `for_check` is what
 `ksproxy check` does before `decide`: it gives local the protected files and kafka the client programs. Nothing may be
 allowed here and refused there; every other answer is the same, but for one: a mongodb call that is null
-(`without_short`, open). Each kind has calls that are allowed and calls that are refused, and Node throws in none.
+(`without_short`, DIFFERENCES.md). Each kind has calls that are allowed and calls that are refused, and Node throws in none.
 
 ## What the hooks do
 
@@ -86,23 +86,24 @@ The four cases of 1fa4d19 and f84fb88. Their statements are in
 
 The parts ssh, kube and mcpkind start tasks. A panic in one is caught by tokio: the program lives, and the standard
 hook of Rust writes `thread '...' panicked at FILE:LINE:COLUMN:` and the message to stderr. `ksproxy` sets no hook yet.
+Where Node catches what the same function throws, the Rust code catches its panic.
 
 | Task | After a panic | Test |
 | --- | --- | --- |
 | ssh `listener.rs`, accepts | the port closes, `close()` ends | `a_listener_whose_stream_panics_still_closes` |
 | ssh `shared.rs`, one open | the next open tries again | `an_open_that_panics_leaves_the_connections_usable` |
 | ssh `askpass.rs`, one question | it costs its call only | `a_question_that_panics_ends_its_connection_only`, `..._is_not_left_open` |
-| kube `pod_stream.rs`, connects and copies | the stream ends with no reason, as one that went well (open) | `a_pod_stream_that_panics_says_that_it_failed` |
-| mcpkind `client/stdio.rs`, reads the server | no later line is read; the next call ends the connection (open) | `a_server_whose_report_panics_is_still_heard` |
+| kube `pod_stream.rs`, connects | the stream ends with "the proxy does not answer" | `a_pod_stream_that_panics_says_that_it_failed` |
+| kube `routes.rs`, closes a proxy | the other clusters are closed, and no earlier open is told again | ksp-kube `routes::a_close_that_panics_...` |
+| mcpkind, a report (`on_activity`) | nothing changes | `a_server_whose_report_panics_is_still_heard`, ksp-mcpkind `..._report_that_panics_...` |
+| mcpkind `client/http.rs`, renews a session | the next request renews again | ksp-mcpkind `http_client::a_renewal_that_panics_leaves_the_next_request_to_renew_again` |
+| mcpkind `client/http.rs`, answers a request of the server | its place is given back | ksp-mcpkind `http_client::an_answer_that_panics_gives_its_place_back` |
 
-Read in the source, with no test here (each open, if the reading is right):
+Read in the source, with no test here:
 
 | Task | After a panic |
 | --- | --- |
-| kube `routes.rs`, `close_all` | the clusters after the one that panicked are not closed, and the call reads as done |
-| kube `routes.rs`, `close_cluster` | the old result of the open stays: `open` reports success with no proxy |
 | kube `cluster.rs` and `forward.rs`, close an ssh of a dropped handle | the ssh may stay running |
-| mcpkind `client/http.rs`, renews a session | no renewal starts again until a reconnect |
-| mcpkind `client/http.rs`, answers a request of the server | one of 8 places is lost for good |
+| kube `pod_stream.rs`, copies both ways after the connect | the stream may end with no reason |
 
 The other tasks: by reading, nothing waits on them and nothing is left that another call needs.
