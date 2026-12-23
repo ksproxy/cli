@@ -146,6 +146,7 @@ pub(crate) struct Spec {
 }
 
 /// A kind built on the shared shape.
+#[derive(Clone, Copy)]
 pub struct Service(pub(crate) &'static Spec);
 
 /// The auth of an entry: basic from `userEnv` and `passwordEnv`, an API key from `apiKeyEnv`, or null. Both forms is an
