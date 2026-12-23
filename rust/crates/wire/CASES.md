@@ -149,3 +149,17 @@ The cases on the order of the lines of status (`lineSubjects`). The lines themse
 | a repeated kind and name in selected prints one line, the first | `the_lines_are_in_the_order_of_the_selection`, `random_log_read` |
 | a record that selected does not name is listed after the ones that it names | `the_lines_are_in_the_order_of_the_selection`, `random_log_read` |
 | a session without a usable selected prints the lines of today | `the_lines_are_in_the_order_of_the_selection`, `random_log_read` |
+
+## test/log-follow.test.js
+
+Recorded answers (`the_recorded_answers`): `renamedFile`. Random: `random_logs_are_followed_as_node_follows_them` (2,000 runs of what another process does to a log between two looks: appends of whole, cut, long and broken lines, renames, removals, a shorter file, a folder in its place, late writes into a renamed file, the rotation at a limit). In `tests/random/log-follow.mjs` the timer and the clock of Node are held. The drop and a stop half way: `a_follower_that_is_dropped_ends`, `a_drop_while_the_entries_come_cuts_them`, `a_stop_while_the_entries_come_cuts_them`. Lines without a test: none.
+
+| Case | Covered by |
+| --- | --- |
+| each entry comes with its place: device, inode and the byte where its line begins | `each_entry_comes_with_its_place` |
+| a file renamed by another process between two reads: its rest is read first, then the new file | `the_rest_of_a_renamed_file_is_read_before_the_new_one` |
+| a renamed file that cannot be read, or is gone, is left; the new file is read | `a_renamed_file_that_cannot_be_read_is_left` (as root it only checks that the file is read), `the_rest_of_a_renamed_file_is_read_before_the_new_one` |
+| renamedFile: a link that leads nowhere is passed over | `a_link_that_leads_nowhere_is_passed_over` |
+| a line longer than MAX_LINE_BYTES is dropped whole, and eachLine gives the end of the last whole line | `a_line_that_is_too_long_is_dropped_whole` |
+| a file renamed by another process with no new file yet: its rest is read, then the new file when it comes | `a_renamed_file_without_a_new_one_is_read_to_its_end` |
+| stop(false) reads nothing more and closes the renamed files it holds | `a_stop_without_a_read_reads_nothing_more`, `a_stop_closes_the_renamed_files` |

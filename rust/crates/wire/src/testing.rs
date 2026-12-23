@@ -50,3 +50,12 @@ pub fn names_in(dir: &str) -> Vec<String> {
     names.sort();
     names
 }
+
+/// Waits until `done` says so; fails after 30 seconds.
+pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !done() {
+        assert!(std::time::Instant::now() < end, "waited too long for {what}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
