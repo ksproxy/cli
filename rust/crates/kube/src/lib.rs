@@ -1,9 +1,16 @@
 //! The part `kube` of ksproxy: the kind `kubernetes` (src/kinds/kubernetes/), its port forwards and the pod streams
 //! of src/kinds/engines/pod-stream.js.
 
+pub mod cluster;
 pub mod forward;
+pub mod gate;
+mod kind;
+pub mod lock;
+mod reading;
 pub mod routes;
 pub mod stream;
+
+pub use kind::KubeKind;
 
 /// The verbs of kubectl that only read.
 pub const READ_VERBS: [&str; 10] = [

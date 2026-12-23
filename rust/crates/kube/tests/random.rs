@@ -1,0 +1,229 @@
+//! The kind against the Node version on calls made at random (random/make-calls.mjs), with targets that were edited by
+//! hand among them: never a call that is allowed here and refused there, never a path that the proxy lets through here
+//! and rejects there. KSPROXY_RANDOM names a folder with larger files. One test, as it sets variables of the process.
+
+#![allow(unsafe_code)]
+
+use ksp_base::traits::Kind;
+use ksp_base::{Env, allowlist, answers, js};
+use ksp_kube::{KubeKind, lock};
+use serde_json::{Value, json};
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::os::unix::fs::symlink;
+
+mod common;
+use common::{decide, object, text, texts};
+
+/// As WORLD of random/world.mjs.
+const FILES: [&str; 12] = [
+    "cwd/file.yaml",
+    "cwd/sub/inner.yaml",
+    "roots/a.yaml",
+    "roots/dir/b.yaml",
+    "roots/.env",
+    "files/app.properties",
+    "files/dir/x.conf",
+    "files/id_rsa",
+    "files/sub/.env",
+    "outside/o.yaml",
+    "state/session/private/web1.identityFile",
+    "cfg/inventory.json",
+];
+const LINKS: [(&str, &str); 6] = [
+    ("cwd/link", "../outside/o.yaml"),
+    ("cwd/st", "../state"),
+    ("roots/out", "../outside/o.yaml"),
+    ("roots/in", "a.yaml"),
+    ("files/out", "../outside"),
+    ("files/dir2/l", "../app.properties"),
+];
+
+struct World(String);
+
+impl World {
+    fn new() -> World {
+        let tmp = fs::canonicalize("/tmp").expect("/tmp");
+        // As long as the folder that mkdtemp made for Node.
+        let path = format!("{}/ksp-kube-world-{:06}", tmp.display(), std::process::id() % 1_000_000);
+        let _ = fs::remove_dir_all(&path);
+        let parent = |file: &str| {
+            let full = std::path::PathBuf::from(format!("{path}/{file}"));
+            fs::create_dir_all(full.parent().expect("a folder")).expect("folders");
+            full
+        };
+        for file in FILES {
+            fs::write(parent(file), "x\n").expect("a file");
+        }
+        for (link, to) in LINKS {
+            symlink(to, parent(link)).expect("a link");
+        }
+        World(path)
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir("/");
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The answer of Node for a call that it gave up on after 100 ms can be another one here (DIFFERENCES.md).
+fn ran_out_of_time(want: &Value) -> bool {
+    let said = js::stringify(want);
+    said.contains("took longer than 100 ms") || said.contains("was too slow on this command")
+}
+
+/// The text with the digits of each world folder left out: a text that is cut can keep a part of them.
+fn same_world(text: &str) -> String {
+    let mut parts = text.split("ksp-kube-world-");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        out.push_str("ksp-kube-world-");
+        out.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit()));
+    }
+    out
+}
+
+/// The paths of a `--reject-paths` value.
+fn rejected(value: &str) -> Vec<&str> {
+    if value == "^$" {
+        Vec::new()
+    } else {
+        value.split(',').collect()
+    }
+}
+
+#[derive(Default)]
+struct Counts {
+    calls: usize,
+    allowed: usize,
+    opened: usize,
+    warned: usize,
+    threw: usize,
+    slow: usize,
+    stricter: usize,
+    wrong: Vec<String>,
+}
+
+impl Counts {
+    fn case(&mut self, case: &Value, world: &str, env: &Env) {
+        self.calls += 1;
+        let function = text(&case["f"]);
+        let here = |text: &str| text.replace("@W", world);
+        let raw = case["raw"].as_array().expect("the arguments");
+        let args: Vec<Value> = raw.iter().map(|a| js::parse(&here(text(a))).expect("JSON")).collect();
+        let want = case
+            .get("want")
+            .map(|want| js::parse(&here(&js::stringify(want))).expect("JSON"));
+        let first = args.first().unwrap_or(&Value::Null);
+        let second = args.get(1).unwrap_or(&Value::Null);
+        let got = match function {
+            "decide" => {
+                let run = || decide(first, second, env);
+                if case["marked"] == true {
+                    allowlist::marked(run)
+                } else {
+                    run()
+                }
+            }
+            "rejectPaths" => lock::reject_paths(first, &texts(second), env).into(),
+            "lockWarnings" => json!(lock::lock_warnings(first, &texts(second), env)),
+            _ => json!(KubeKind.rule_warnings(&object(first)).unwrap_or_default()),
+        };
+        let got = answers::in_node_words(got);
+        let Some(want) = want else {
+            // Where Node throws, a call is refused here.
+            self.threw += 1;
+            if function == "decide" && got["allowed"] != false {
+                self.wrong(case, &got);
+            }
+            return;
+        };
+        self.allowed += usize::from(want["allowed"] == true);
+        self.opened += usize::from(function == "rejectPaths" && rejected(text(&want)).len() < 5);
+        self.warned += usize::from(function.ends_with("Warnings") && want.as_array().is_some_and(|w| !w.is_empty()));
+        if same_world(&js::stringify(&got)) == same_world(&js::stringify(&want)) {
+            return;
+        }
+        // A list of rules that is a text: Node takes each of its characters for a rule, here it allows nothing.
+        let odd_list = function == "decide" && first["allow"].as_str().is_some_and(|allow| allow != "any");
+        // A list with an entry that is no text allows nothing here, also where an earlier rule of it matches.
+        let broken = function == "decide"
+            && first["allow"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|rule| !rule.is_string()));
+        let stricter = function == "decide" && got["allowed"] == false && (odd_list || broken);
+        if stricter {
+            self.stricter += 1;
+        } else if ran_out_of_time(&want) && (function != "decide" || got["allowed"] == false) {
+            self.slow += 1;
+        } else {
+            self.wrong(case, &got);
+        }
+    }
+
+    fn wrong(&mut self, case: &Value, got: &Value) {
+        self.wrong
+            .push(format!("{}\n  Rust: {}", js::stringify(case), js::stringify(got)));
+    }
+}
+
+#[test]
+fn random_calls_answer_as_node() {
+    let world = World::new();
+    let env = Env::from_iter(
+        [
+            ("PATH", "/usr/bin:/bin".to_owned()),
+            ("HOME", "/nonexistent".to_owned()),
+            ("KSPROXY_STATE_DIR", format!("{}/state", world.0)),
+            ("KSPROXY_CONFIG_DIR", format!("{}/cfg", world.0)),
+        ]
+        .map(|(name, value)| (name.to_owned(), value)),
+    );
+    for (name, value) in env.iter() {
+        // SAFETY: the one test of this program, before any other thread reads the environment.
+        unsafe { std::env::set_var(name, value) };
+    }
+    let folder = std::env::var("KSPROXY_RANDOM")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/random").to_owned());
+    let mut files: Vec<_> = fs::read_dir(&folder)
+        .expect("the folder of the random calls")
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.to_string_lossy().ends_with(".jsonl.gz"))
+        .collect();
+    files.sort();
+    std::env::set_current_dir(format!("{}/cwd", world.0)).expect("the folder of the calls");
+    let mut counts = Counts::default();
+    for file in files {
+        let file = fs::File::open(file).expect("a file of calls");
+        for line in BufReader::new(flate2::read::GzDecoder::new(file)).lines() {
+            let line = line.expect("a line");
+            counts.case(&js::parse(&line).expect("JSON"), &world.0, &env);
+        }
+    }
+    let Counts {
+        calls,
+        allowed,
+        opened,
+        warned,
+        threw,
+        slow,
+        stricter,
+        wrong,
+    } = counts;
+    println!(
+        "{calls} calls: {allowed} allowed, {opened} opened a path, {warned} warned, {threw} where Node throws, {slow} too slow for Node, {stricter} stricter here"
+    );
+    assert!(
+        wrong.is_empty(),
+        "{} of {calls} differ; the first:\n{}",
+        wrong.len(),
+        wrong.iter().take(6).cloned().collect::<Vec<_>>().join("\n")
+    );
+    assert!(
+        calls > 5000 && allowed > 300 && opened > 30,
+        "too few: {calls}, {allowed} allowed, {opened} opened"
+    );
+}

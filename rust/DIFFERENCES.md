@@ -85,3 +85,11 @@ Where `decide` of a kind throws, as on a session file that was edited, Node give
 ## A program that became another user, after its run
 
 A run ends with `kill EPERM` when its program refuses a signal, as one that became another user does (`sudo`). Where another process of its group took the signal, the program has 1 s after a kill to end with its own code, and `kill EPERM` comes only then; Node waits for such a program without end, but for the output limit: there it signals again at the next output, and gives `kill EPERM` then if the group has no other member left. Rust then closes what it read from the program, so one that still writes ends at its next write (a broken pipe); Node keeps reading it while ksproxy runs. Example: `sudo tail -f log` ends with the next line of the log in Rust, and stays in Node.
+
+## A kubernetes target that was edited in the session file
+
+Where `allow` is neither `"any"` nor a list of texts, every call is refused. Node takes a text such as `"get"` as the rules `g`, `e` and `t`, and a list with an entry that is no text works up to that entry.
+
+## What a rule of a cluster opens in the proxy, for two rules that no one writes
+
+`ksproxy` tries a sample command of a `regex(...)` rule to see whether it opens a path of the proxy. Where Rust cannot make the sample, the path stays closed, also where Node opens it: a sample over about a million characters (`regex(get secrets ((a{1000}){1000}){2})`), and one that holds half of a surrogate pair (`regex(get secrets 😀?)`).
