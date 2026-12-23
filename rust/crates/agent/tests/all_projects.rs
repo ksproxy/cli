@@ -410,3 +410,34 @@ async fn two_tools_with_one_shortened_name_are_both_left_out_and_the_name_calls_
     assert_eq!(got.text, format!("unknown tool: {name}"));
     assert!(link.calls.lock().unwrap().is_empty());
 }
+
+// src/all-projects.js gives each call the key file of a listener, as src/tools.js does for one project.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_of_every_project_gets_the_key_file_of_a_listener() {
+    let world = World::new("all-key");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    project(&world, "shop", "one");
+    let target = json!({"kind": "fake", "name": "one", "description": "", "allow": "any", "state": "up",
+        "protected": ["/made-up/other"], "shows_protected": 1});
+    world.dir.write(
+        "st/p/shop/session/session.json",
+        js::stringify(&World::session_value(json!([target]))),
+    );
+    let key_file = |_: &ksp_base::Env| Some("/made-up/key.pem".to_owned());
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &key_file);
+    let ask = async |command: &str| {
+        let args = json!({"target": "shop/one", "command": command});
+        all.call("fake_exec", &args, How::default()).await
+    };
+    // The command of the call is made with the file among the protected ones, and its rules are asked so.
+    assert_eq!(
+        ask("ls").await.text,
+        "exit code: 0\n--- stdout ---\n/made-up/other,/made-up/key.pem"
+    );
+    let refused = ask("cat /made-up/key.pem").await;
+    assert!(
+        refused.is_error && refused.text.starts_with("REFUSED"),
+        "{}",
+        refused.text
+    );
+}
