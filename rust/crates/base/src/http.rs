@@ -1,4 +1,4 @@
-//! src/kinds/engines/http.js: the http engine. Only the TLS connection and `hideSecrets` are here so far.
+//! src/kinds/engines/http.js: the http engine.
 
 pub mod auth;
 pub mod decode;
@@ -9,5 +9,8 @@ pub mod proxy;
 pub mod reason;
 pub mod request;
 pub mod rule;
+pub mod send;
 pub mod tcp;
 pub mod tls;
+
+pub use send::{Call, Sent, build_url, send, url_address, validate_base_url};

@@ -1,6 +1,8 @@
 //! The body of a reply of src/kinds/engines/http.js: decoded as `fetch` decoded it, and read up to a limit that counts
 //! the decoded bytes. A reply that stops too early gives its text, as Node gives it.
 
+mod packed;
+
 use crate::js;
 use flate2::{Crc, Decompress, FlushDecompress, Status};
 use std::fmt;
@@ -67,7 +69,7 @@ trait Stage: Send {
     fn write(&mut self, data: &[u8], meter: &mut Meter<'_>) -> io::Result<()>;
 
     /// The reply is over: what was not looked at yet is looked at, here and in the stages behind this one.
-    fn end(&mut self) -> io::Result<()> {
+    fn end(&mut self, _meter: &mut Meter<'_>) -> io::Result<()> {
         Ok(())
     }
 }
@@ -247,11 +249,11 @@ impl Stage for Inflate {
         Ok(())
     }
 
-    fn end(&mut self) -> io::Result<()> {
+    fn end(&mut self, meter: &mut Meter<'_>) -> io::Result<()> {
         if let Some(stream) = self.stream.as_mut().filter(|_| !self.ended) {
             stream.end()?;
         }
-        self.next.end()
+        self.next.end(meter)
     }
 }
 
@@ -462,11 +464,11 @@ impl Stage for Gunzip {
         Ok(())
     }
 
-    fn end(&mut self) -> io::Result<()> {
+    fn end(&mut self, meter: &mut Meter<'_>) -> io::Result<()> {
         if matches!(self.state, Gzip::Body(_)) {
             self.stream.end()?;
         }
-        self.next.end()
+        self.next.end(meter)
     }
 }
 
@@ -480,15 +482,6 @@ impl Stage for Checked<'_> {
     fn write(&mut self, data: &[u8], meter: &mut Meter<'_>) -> io::Result<()> {
         self.crc.update(data);
         self.next.write(data, meter)
-    }
-}
-
-/// A coding that is not built yet: br and zstd wait for their packages.
-struct NotBuilt;
-
-impl Stage for NotBuilt {
-    fn write(&mut self, _data: &[u8], _meter: &mut Meter<'_>) -> io::Result<()> {
-        Err(io::Error::new(io::ErrorKind::Unsupported, "not built in yet"))
     }
 }
 
@@ -526,7 +519,8 @@ impl BodyReader {
                         ended: false,
                         next: first,
                     }),
-                    _ => Box::new(NotBuilt),
+                    "br" => Box::new(packed::Brotli::new(first)),
+                    _ => Box::new(packed::Zstd::new(first)),
                 };
             }
         }
@@ -569,7 +563,12 @@ impl BodyReader {
     /// The text of what was read. The decoders are not asked for the end of their input, so a reply that stops too early
     /// is no error.
     pub fn finish(mut self) -> Body {
-        if !self.failed && !self.kept.sink().over && self.first.end().is_err() {
+        // Also after a break: a decoder may hold text that it has not given yet.
+        let mut meter = Meter {
+            left: &mut self.work,
+            halt: &|| false,
+        };
+        if !self.kept.sink().over && self.first.end(&mut meter).is_err() && !self.kept.sink().over {
             self.failed = true;
         }
         let sink = self.kept.sink();

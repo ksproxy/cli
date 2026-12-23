@@ -3,7 +3,7 @@
 use crate::Env;
 use crate::js::{error_code, system_error};
 use crate::session::{self, end_group, signal as send, signal_group};
-use crate::started::{Noted, Program, starting};
+use crate::started::{Noted, Program, starting, take_signals_back};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
@@ -50,6 +50,12 @@ pub fn keep_inherited_from_programs() {
         }
     }
     mark_close_on_exec();
+}
+
+/// What `main` calls first, before any thread.
+pub fn at_start() {
+    keep_inherited_from_programs();
+    take_signals_back();
 }
 
 // The program gets 0, 1 and 2 and no other descriptor: ksproxy hands over none on purpose. The child marks each one
