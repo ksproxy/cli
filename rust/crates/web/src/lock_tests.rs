@@ -99,6 +99,10 @@ struct World {
     _control: UnixListener,
     _outside: UnixListener,
     other: TcpListener,
+    // A socket without a file, of a program that is not the page.
+    abstract_name: String,
+    #[cfg(target_os = "linux")]
+    _abstract: UnixListener,
 }
 
 fn world() -> World {
@@ -133,7 +137,17 @@ fn world() -> World {
     std::os::unix::fs::symlink(dir.join("state/vault/secret"), dir.join("state/logs/link")).unwrap();
     let control = UnixListener::bind(dir.join("state/s/ctl-sock")).unwrap();
     let outside = UnixListener::bind(dir.join("out/sock")).unwrap();
+    let abstract_name = dir.join("abstract");
+    #[cfg(target_os = "linux")]
+    let _abstract = {
+        use std::os::linux::net::SocketAddrExt;
+        let address = std::os::unix::net::SocketAddr::from_abstract_name(&abstract_name).unwrap();
+        UnixListener::bind_addr(&address).unwrap()
+    };
     World {
+        abstract_name,
+        #[cfg(target_os = "linux")]
+        _abstract,
         dir,
         _control: control,
         _outside: outside,
@@ -153,6 +167,7 @@ fn tried(world: &World, locked: bool) -> Vec<(String, String)> {
         ("OUT", world.dir.join("out")),
         ("OTHER_PORT", world.other.local_addr().unwrap().port().to_string()),
         ("SLEEPER", sleeper.id().to_string()),
+        ("ABSTRACT", world.abstract_name.clone()),
     ];
     let mut child = second(if locked { "locked" } else { "open" }, &vars);
     let mut said = BufReader::new(child.stdout.take().unwrap()).lines();
@@ -179,7 +194,7 @@ fn tried(world: &World, locked: bool) -> Vec<(String, String)> {
     tries
 }
 
-const MAY: [&str; 13] = [
+const MAY: [&str; 14] = [
     "read the inventory",
     "read a project",
     "read a project made later",
@@ -193,9 +208,10 @@ const MAY: [&str; 13] = [
     "see that a process lives",
     "start a thread",
     "tell the local time",
+    "ask for its own limits",
 ];
 
-const MAY_NOT: [&str; 25] = [
+const MAY_NOT: [&str; 59] = [
     "read another file of the folders",
     "read the secret store",
     "read the store through a link",
@@ -221,6 +237,40 @@ const MAY_NOT: [&str; 25] = [
     "name a process for signals by FIOSETOWN",
     "name a process for signals by SIOCSPGRP",
     "set the owner of a file the x32 way",
+    "set a limit of another process",
+    "bind another process to processors",
+    "set the scheduler of another process",
+    "set the scheduling values of another process",
+    "set the scheduling attributes of another process",
+    "set the priority of another process",
+    "set the priority of a group",
+    "set the disk priority of a process",
+    "move the memory of another process",
+    "take a namespace of its own",
+    "join a namespace",
+    "make a userfault descriptor",
+    "use a key ring",
+    "add a key",
+    "ask for a key",
+    "make shared memory",
+    "make a semaphore set",
+    "make a message queue",
+    "open a message queue",
+    "make secret memory",
+    "watch files",
+    "watch a file",
+    "watch the mounts",
+    "set the attributes of a file by its call",
+    "set the flags of a file",
+    "set the flags of a file the 32-bit way",
+    "set the attributes of a file by ioctl",
+    "make a pair of network sockets",
+    "make an io ring",
+    "read the memory of a process",
+    "set an extended attribute",
+    "connect to an abstract socket",
+    "advise on the memory of another process",
+    "free the memory of another process",
 ];
 
 #[test]
@@ -271,11 +321,11 @@ fn the_folders_that_are_missing_are_made_before_the_page_starts() {
         ("KSPROXY_STATE_DIR".to_string(), dir.join("state")),
     ]
     .into();
-    // Nothing is made where there is no folder of ksproxy at all.
+    // The state folder is made, with those above it: the first start has none. A configuration folder is not.
     prepare(&env);
-    assert!(!std::path::Path::new(&dir.join("state")).exists());
+    assert!(std::path::Path::new(&dir.join("state/s")).is_dir());
+    assert!(!std::path::Path::new(&dir.join("config")).exists());
     std::fs::create_dir_all(dir.join("config")).unwrap();
-    std::fs::create_dir_all(dir.join("state/logs")).unwrap();
     prepare(&env);
     for made in [
         "config/projects",
@@ -330,7 +380,7 @@ fn inside() {
 
 // From now on the call that makes a Landlock ruleset answers as on a kernel that does not have it.
 #[cfg(target_os = "linux")]
-fn without_landlock() {
+pub(crate) fn without_landlock() {
     use seccompiler::{BpfProgram, SeccompAction, SeccompFilter};
     // landlock_create_ruleset, on every machine.
     let rules = std::collections::BTreeMap::from([(444i64, vec![])]);
@@ -441,6 +491,21 @@ fn tries(env: &Env, listener: &TcpListener) {
     for (name, could) in owners(std::os::fd::AsRawFd::as_raw_fd(&file), pid) {
         tell(name, could);
     }
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit writes into the struct that it is given.
+    tell(
+        "ask for its own limits",
+        unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) } == 0,
+    );
+    for (name, could) in of_another(pid) {
+        tell(name, could);
+    }
+    for (name, could) in further(&var("ABSTRACT"), &format!("{config}/inventory.json")) {
+        tell(name, could);
+    }
     tell("make a socket the x32 way", x32_passes(41, libc::AF_INET));
     // 520 is execve of x32; with no program named it starts nothing.
     tell("start a program the x32 way", x32_passes(520, 0));
@@ -518,4 +583,154 @@ fn owners(_: i32, _: libc::pid_t) -> [(&'static str, bool); 6] {
         "set the owner of a file the x32 way",
     ]
     .map(|name| (name, open))
+}
+
+// The calls that change another process, each with what changes nothing for it, and whether it was taken.
+#[cfg(target_os = "linux")]
+fn of_another(pid: libc::pid_t) -> [(&'static str, bool); 9] {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // struct sched_attr: its size, then nothing set: the normal scheduler.
+    let attributes: [u32; 14] = [56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let parameters = libc::sched_param { sched_priority: 0 };
+    // SAFETY: every pointer is to a value of the size that the call reads or writes, which lives through the call.
+    unsafe {
+        let mut processors: libc::cpu_set_t = std::mem::zeroed();
+        libc::sched_getaffinity(pid, std::mem::size_of::<libc::cpu_set_t>(), &raw mut processors);
+        let priority = libc::getpriority(libc::PRIO_PROCESS, pid.cast_unsigned());
+        let own = libc::getpriority(libc::PRIO_PGRP, 0);
+        [
+            (
+                "set a limit of another process",
+                libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &raw mut limit) == 0,
+            ),
+            (
+                "bind another process to processors",
+                libc::sched_setaffinity(pid, std::mem::size_of::<libc::cpu_set_t>(), &raw const processors) == 0,
+            ),
+            (
+                "set the scheduler of another process",
+                libc::syscall(
+                    libc::SYS_sched_setscheduler,
+                    pid,
+                    libc::SCHED_OTHER,
+                    &raw const parameters,
+                ) == 0,
+            ),
+            (
+                "set the scheduling values of another process",
+                libc::syscall(libc::SYS_sched_setparam, pid, &raw const parameters) == 0,
+            ),
+            (
+                "set the scheduling attributes of another process",
+                libc::syscall(libc::SYS_sched_setattr, pid, attributes.as_ptr(), 0) == 0,
+            ),
+            (
+                "set the priority of another process",
+                libc::setpriority(libc::PRIO_PROCESS, pid.cast_unsigned(), priority) == 0,
+            ),
+            (
+                "set the priority of a group",
+                libc::setpriority(libc::PRIO_PGRP, 0, own) == 0,
+            ),
+            // IOPRIO_WHO_PROCESS, and no class of its own.
+            (
+                "set the disk priority of a process",
+                libc::syscall(libc::SYS_ioprio_set, 1, pid, 0) == 0,
+            ),
+            // No pages are named: nothing moves.
+            (
+                "move the memory of another process",
+                libc::syscall(libc::SYS_move_pages, pid, 0, 0, 0, 0, 0) == 0,
+            ),
+        ]
+    }
+}
+
+// The macOS sandbox has no filter of calls; what it does with these is not tried here.
+#[cfg(not(target_os = "linux"))]
+fn of_another(_: libc::pid_t) -> [(&'static str, bool); 9] {
+    let open = std::env::var(MODE).is_ok_and(|mode| mode == "open");
+    [
+        "set a limit of another process",
+        "bind another process to processors",
+        "set the scheduler of another process",
+        "set the scheduling values of another process",
+        "set the scheduling attributes of another process",
+        "set the priority of another process",
+        "set the priority of a group",
+        "set the disk priority of a process",
+        "move the memory of another process",
+    ]
+    .map(|name| (name, open))
+}
+
+// Whether a call gets past the filter: what the kernel then says of arguments that make nothing does not matter.
+#[cfg(target_os = "linux")]
+fn passes(number: libc::c_long, arguments: [i64; 4]) -> bool {
+    let [a, b, c, d] = arguments;
+    // SAFETY: the calls of the tests take numbers, or null pointers that they refuse.
+    let answer = unsafe { libc::syscall(number, a, b, c, d, 0i64, 0i64) };
+    answer >= 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EPERM)
+}
+
+#[cfg(target_os = "linux")]
+fn further(abstract_name: &str, file: &str) -> Vec<(&'static str, bool)> {
+    use std::os::fd::AsRawFd;
+    use std::os::linux::net::SocketAddrExt;
+    let file = std::fs::File::open(file).unwrap();
+    let fd = i64::from(file.as_raw_fd());
+    let ioctl = |request: i64| passes(libc::SYS_ioctl, [fd, request, 0, 0]);
+    // Landlock holds these sockets from its version 6 (Linux 6.12) on.
+    // SAFETY: with no attributes and the flag for it, the call only tells the version.
+    let version = unsafe { libc::syscall(libc::SYS_landlock_create_ruleset, 0, 0, 1) };
+    let open = std::env::var(MODE).is_ok_and(|mode| mode == "open");
+    let address = std::os::unix::net::SocketAddr::from_abstract_name(abstract_name).unwrap();
+    let connected = UnixStream::connect_addr(&address).is_ok();
+    let own = i64::from(std::process::id());
+    vec![
+        ("take a namespace of its own", passes(libc::SYS_unshare, [0; 4])),
+        ("join a namespace", passes(libc::SYS_setns, [-1, 0, 0, 0])),
+        (
+            "make a userfault descriptor",
+            passes(libc::SYS_userfaultfd, [-1, 0, 0, 0]),
+        ),
+        ("use a key ring", passes(libc::SYS_keyctl, [-1, 0, 0, 0])),
+        ("add a key", passes(libc::SYS_add_key, [0; 4])),
+        ("ask for a key", passes(libc::SYS_request_key, [0; 4])),
+        ("make shared memory", passes(libc::SYS_shmget, [0, 0, 0, 0])),
+        ("make a semaphore set", passes(libc::SYS_semget, [0, -1, 0, 0])),
+        // A queue that is not there is not made without IPC_CREAT.
+        ("make a message queue", passes(libc::SYS_msgget, [0x6b73_7031, 0, 0, 0])),
+        ("open a message queue", passes(libc::SYS_mq_open, [0; 4])),
+        ("make secret memory", passes(libc::SYS_memfd_secret, [-1, 0, 0, 0])),
+        ("watch files", passes(libc::SYS_inotify_init1, [-1, 0, 0, 0])),
+        ("watch a file", passes(libc::SYS_inotify_add_watch, [-1, 0, 0, 0])),
+        ("watch the mounts", passes(libc::SYS_fanotify_init, [-1, -1, 0, 0])),
+        ("set the attributes of a file by its call", passes(469, [-1, 0, 0, 0])),
+        ("set the flags of a file", ioctl(0x4008_6602)),
+        ("set the flags of a file the 32-bit way", ioctl(0x4004_6602)),
+        ("set the attributes of a file by ioctl", ioctl(0x401c_5820)),
+        (
+            "make a pair of network sockets",
+            passes(libc::SYS_socketpair, [i64::from(libc::AF_INET), 1, 0, 0]),
+        ),
+        ("make an io ring", passes(libc::SYS_io_uring_setup, [0; 4])),
+        (
+            "read the memory of a process",
+            passes(libc::SYS_process_vm_readv, [own, 0, 0, 0]),
+        ),
+        ("set an extended attribute", passes(libc::SYS_fsetxattr, [-1, 0, 0, 0])),
+        ("connect to an abstract socket", connected && (open || version >= 6)),
+        ("advise on the memory of another process", passes(440, [-1, 0, 0, 0])),
+        ("free the memory of another process", passes(448, [-1, 0, 0, 0])),
+    ]
+}
+
+#[cfg(not(target_os = "linux"))]
+fn further(_: &str, _: &str) -> Vec<(&'static str, bool)> {
+    let open = std::env::var(MODE).is_ok_and(|mode| mode == "open");
+    MAY_NOT[34..].iter().map(|name| (*name, open)).collect()
 }

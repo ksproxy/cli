@@ -338,8 +338,11 @@ impl Run {
             return;
         }
         // The full screen gives the terminal back first: CLOSING and the rows after it are lines on the screen.
-        if !ended && let Some(screen) = &self.screen {
-            screen.close();
+        if !ended {
+            self.close_screen();
+            // The page is told of a stop that was asked, not of a run that ended on its own and leaves the others to
+            // run.
+            self.tell_page(&serde_json::json!({ "stopping": true }));
         }
         // A stop ends the table without a summary: every line after it is a log line.
         if !ended && let Some(table) = self.out.table() {
@@ -353,6 +356,13 @@ impl Run {
             self.terminal.stop();
         }
         self.stop.send_replace(true);
+    }
+
+    /// `screen.close()`. A panic of it keeps nothing from the run: the stop and the clean-up go on.
+    pub fn close_screen(&self) {
+        if let Some(screen) = &self.screen {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| screen.close())).ok();
+        }
     }
 
     /// The `ctx.onRefused` of the entry whose refusal this is.
@@ -381,10 +391,9 @@ impl Run {
                 return;
             };
             mark_refused(record, reason);
+            // Written again once the session is live: the first write may have taken the record before this.
             if !self.session_live.load(Ordering::SeqCst) {
-                if self.first_written.load(Ordering::SeqCst) {
-                    self.stale.store(true, Ordering::SeqCst);
-                }
+                self.stale.store(true, Ordering::SeqCst);
                 return;
             }
             let record = record.clone();
@@ -414,26 +423,36 @@ impl Run {
         let Some(facts) = self.facts.get() else {
             return Ok(());
         };
+        let open: Vec<(&'static str, Arc<Opened>)> = lock(&self.slots)
+            .iter()
+            .filter(|slot| slot.state == SlotState::Open)
+            .filter_map(|slot| Some((slot.kind.names().key, slot.entry.as_ref()?.0.clone())))
+            .collect();
+        let mut made = Vec::new();
+        for kind in kinds {
+            let entries: Vec<&Opened> = open
+                .iter()
+                .filter(|(key, _)| *key == kind.names().key)
+                .map(|(_, opened)| &**opened)
+                .collect();
+            let files = kind.session_files(&entries, &facts.env);
+            let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
+            made.push((kind.names().key, names, files));
+        }
+        // A kind may cut what it lists when it makes its files (the tools of mcp), and the record names what is listed.
+        self.list_again(kinds);
+        // The records after the files: a refusal that came meanwhile is in them.
         let ports = self.owners.get().map(|owners| owners.list());
-        let (targets, open): (Vec<Value>, Vec<(&'static str, Arc<Opened>)>) = {
-            let slots = lock(&self.slots);
-            let targets = slots
-                .iter()
-                .filter_map(|slot| {
-                    let mut record = slot.record.clone()?;
-                    if slot.state == SlotState::Connecting {
-                        record.insert("state".into(), "connecting".into());
-                    }
-                    Some(record.into())
-                })
-                .collect();
-            let open = slots
-                .iter()
-                .filter(|slot| slot.state == SlotState::Open)
-                .filter_map(|slot| Some((slot.kind.names().key, slot.entry.as_ref()?.0.clone())))
-                .collect();
-            (targets, open)
-        };
+        let targets: Vec<Value> = lock(&self.slots)
+            .iter()
+            .filter_map(|slot| {
+                let mut record = slot.record.clone()?;
+                if slot.state == SlotState::Connecting {
+                    record.insert("state".into(), "connecting".into());
+                }
+                Some(record.into())
+            })
+            .collect();
         let (dir, session) = {
             let mut held = lock(&self.record);
             let Some(held) = held.as_mut() else {
@@ -447,20 +466,13 @@ impl Run {
             held.session.insert("targets".into(), targets.into());
             (held.dir.clone(), held.session.clone())
         };
-        for kind in kinds {
-            let entries: Vec<&Opened> = open
-                .iter()
-                .filter(|(key, _)| *key == kind.names().key)
-                .map(|(_, opened)| &**opened)
-                .collect();
-            let files = kind.session_files(&entries, &facts.env);
-            let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
-            for name in kind_files.get(kind.names().key).into_iter().flatten() {
+        for (key, names, files) in made {
+            for name in kind_files.get(key).into_iter().flatten() {
                 if !names.contains(name) {
                     std::fs::remove_file(js::path::join(&[&dir, name])).ok();
                 }
             }
-            kind_files.insert(kind.names().key.to_owned(), names);
+            kind_files.insert(key.to_owned(), names);
             for file in files {
                 write_file(&js::path::join(&[&dir, &file.name]), &file.text)?;
             }
@@ -471,6 +483,32 @@ impl Run {
             &agent_md_text(&self.kinds, &session),
         )?;
         session::write_session(&dir, &session)
+    }
+
+    // The `tools` of the record of each open slot of these kinds, as the kind gives them now.
+    fn list_again(&self, kinds: &[Arc<dyn Kind>]) {
+        let Some(facts) = self.facts.get() else {
+            return;
+        };
+        let count = lock(&self.slots).len();
+        for at in 0..count {
+            let found = lock(&self.slots).get(at).and_then(|slot| {
+                let asked = kinds.iter().any(|kind| kind.names().key == slot.kind.names().key);
+                let listed = slot.record.as_ref().is_some_and(|record| record.contains_key("tools"));
+                let open = slot.state == SlotState::Open && asked && listed;
+                Some((slot.key.clone(), super::Recorded::of(slot).filter(|_| open)?))
+            });
+            let Some((key, of)) = found else {
+                continue;
+            };
+            let reviewed = lock(&self.review_targets).contains_key(&key);
+            let Some(tools) = super::record_of(facts, &of, reviewed).shift_remove("tools") else {
+                continue;
+            };
+            if let Some(record) = lock(&self.slots).get_mut(at).and_then(|slot| slot.record.as_mut()) {
+                record.insert("tools".into(), tools);
+            }
+        }
     }
 
     /// The health item of an open slot, from its record and its refusal.
@@ -523,19 +561,15 @@ impl Run {
     }
 }
 
-/// What `work` gives, or the text of the panic that ended it at any step; after that it is not looked at again. What
-/// `work` held is dropped with it.
+/// What `work` gives, or what is said of a panic that ended it at any step; after that it is not looked at again. What
+/// `work` held is dropped with it. **The text of a panic can hold a value: it goes nowhere.**
 pub(super) async fn caught<F: std::future::Future>(work: F) -> Result<F::Output, String> {
     let mut work = std::pin::pin!(work);
     std::future::poll_fn(
         |cx| match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work.as_mut().poll(cx))) {
             Ok(Poll::Ready(done)) => Poll::Ready(Ok(done)),
             Ok(Poll::Pending) => Poll::Pending,
-            Err(panic) => {
-                let text = panic.downcast_ref::<&str>().map(|text| (*text).to_owned());
-                let text = text.or_else(|| panic.downcast_ref::<String>().cloned());
-                Poll::Ready(Err(text.unwrap_or_else(|| "internal error".to_owned())))
-            }
+            Err(_) => Poll::Ready(Err("internal error".to_owned())),
         },
     )
     .await

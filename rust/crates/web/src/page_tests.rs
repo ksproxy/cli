@@ -240,13 +240,18 @@ mod whole {
     fn inside() {
         if std::env::var_os(MODE).is_some() {
             println!();
+            #[cfg(target_os = "linux")]
+            if std::env::var(MODE).is_ok_and(|mode| mode == "old") {
+                crate::lock::tests::without_landlock();
+            }
             println!("CODE {}", run_page(Env::from_process(), ksp_kinds::all()));
+            println!("HEAP {}", crate::lock::most_heap());
         }
     }
 
     fn request(port: u16, text: &str, enough: &str) -> String {
         let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        socket.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(240))).unwrap();
         socket.write_all(text.as_bytes()).unwrap();
         let mut got = Vec::new();
         let mut buffer = vec![0; 65536];
@@ -258,20 +263,57 @@ mod whole {
         String::from_utf8_lossy(&got).into_owned()
     }
 
-    #[test]
-    fn the_locked_page_serves_its_files_and_the_log_and_ends_with_its_input() {
+    struct Running {
+        dir: TempDir,
+        child: std::process::Child,
+        input: Option<std::process::ChildStdin>,
+        output: BufReader<std::process::ChildStdout>,
+    }
+
+    impl Running {
+        // The next line of the page that holds `start`, from there on.
+        fn line_with(&mut self, start: &str) -> String {
+            let mut line = String::new();
+            loop {
+                line.clear();
+                assert!(self.output.read_line(&mut line).unwrap() > 0, "no line with {start}");
+                if let Some(at) = line.find(start) {
+                    return line.split_off(at);
+                }
+            }
+        }
+
+        // The port and the key of the ready line.
+        fn ready(&mut self) -> (u16, String) {
+            let ready = js::parse(&self.line_with("{\"ready\"")).unwrap();
+            let port = u16::try_from(ready["ready"]["port"].as_u64().unwrap()).unwrap();
+            (port, ready["ready"]["key"].as_str().unwrap().to_owned())
+        }
+    }
+
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    // The page process with one ssh target and an empty log folder.
+    fn running() -> Running {
+        started("1", |_, _| {})
+    }
+
+    fn started(mode: &str, before: impl FnOnce(&TempDir, &mut Env)) -> Running {
         let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("c")).unwrap();
         std::fs::create_dir_all(dir.join("s/logs")).unwrap();
-        std::fs::write(
-            dir.join("c/inventory.json"),
-            r#"{"ssh":[{"name":"web1","host":"192.0.2.10","user":"deploy"}]}"#,
-        )
-        .unwrap();
+        let inventory = r#"{"ssh":[{"name":"web1","host":"192.0.2.10"}]}"#;
+        std::fs::write(dir.join("c/inventory.json"), inventory).unwrap();
         let mut env = env(&dir);
+        before(&dir, &mut env);
         // Made here as the side of start makes them.
         crate::lock::prepare(&env);
-        env.insert(MODE.into(), "1".into());
+        env.insert(MODE.into(), mode.into());
         // For the coverage of the run: its profile goes where that of the test goes.
         if let Ok(file) = std::env::var("LLVM_PROFILE_FILE") {
             env.insert("LLVM_PROFILE_FILE".into(), file);
@@ -290,21 +332,20 @@ mod whole {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = ksp_base::started::spawn_alone(|| command.spawn()).unwrap();
-        let mut input = child.stdin.take().unwrap();
-        let mut output = BufReader::new(child.stdout.take().unwrap());
-        let mut line_with = move |start: &str| {
-            let mut line = String::new();
-            loop {
-                line.clear();
-                assert!(output.read_line(&mut line).unwrap() > 0, "no line with {start}");
-                if let Some(at) = line.find(start) {
-                    return line.split_off(at);
-                }
-            }
-        };
-        let ready = js::parse(&line_with("{\"ready\"")).unwrap();
-        let port = u16::try_from(ready["ready"]["port"].as_u64().unwrap()).unwrap();
-        let key = ready["ready"]["key"].as_str().unwrap().to_owned();
+        let input = child.stdin.take();
+        let output = BufReader::new(child.stdout.take().unwrap());
+        Running {
+            dir,
+            child,
+            input,
+            output,
+        }
+    }
+
+    #[test]
+    fn the_locked_page_serves_its_files_and_the_log_and_ends_with_its_input() {
+        let mut page = running();
+        let (port, key) = page.ready();
         let head = format!("Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n");
 
         let index = request(port, &format!("GET / HTTP/1.1\r\n{head}\r\n"), "</html>");
@@ -326,7 +367,7 @@ mod whole {
         };
         read_until("\"web1\"");
         let entry = r#"{"ts":"2026-12-17T10:00:00.000Z","event":"call","tool":"ssh_exec","kind":"ssh","target":"web1","command":"uptime-of-the-test","decision":"allowed"}"#;
-        std::fs::write(dir.join("s/logs/audit.log"), format!("{entry}\n")).unwrap();
+        std::fs::write(page.dir.join("s/logs/audit.log"), format!("{entry}\n")).unwrap();
         read_until("uptime-of-the-test");
 
         // A rule test goes out on standard output, and the answer of start comes back.
@@ -336,15 +377,170 @@ mod whole {
             body.len()
         );
         let asked = std::thread::spawn(move || request(port, &test, "from-start"));
-        let sent = js::parse(&line_with("{\"test\"")).unwrap();
+        let sent = js::parse(&page.line_with("{\"test\"")).unwrap();
         assert_eq!(sent["test"]["name"], "web1");
-        input
+        page.input
+            .as_mut()
+            .unwrap()
             .write_all(b"{\"tested\":{\"id\":1,\"answer\":{\"ok\":true,\"note\":\"from-start\"}}}\n")
             .unwrap();
         assert!(asked.join().unwrap().starts_with("HTTP/1.1 200 OK\r\n"));
 
-        drop(input);
-        assert_eq!(line_with("CODE ").trim_end_matches('\n'), "CODE 0");
-        assert!(child.wait().unwrap().success());
+        // The end of its input ends it.
+        drop(page.input.take());
+        assert_eq!(page.line_with("CODE ").trim_end_matches('\n'), "CODE 0");
+        // The page set the limit of its heap.
+        assert_eq!(
+            page.line_with("HEAP ").trim_end_matches('\n'),
+            format!("HEAP {MOST_HEAP}")
+        );
+        assert!(page.child.wait().unwrap().success());
+    }
+
+    // The real process is locked: it has the filters of seccomp, and it does not read a file of its folders that is a
+    // link to a place outside of them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_real_page_process_is_locked() {
+        let entry = |command: &str| long_line(0, 'y').replace(&format!("0 {}", "y".repeat(3490)), command);
+        let mut page = started("1", |dir, _| {
+            std::fs::create_dir_all(dir.join("outside")).unwrap();
+            std::fs::write(dir.join("outside/old.log"), entry("line-from-outside")).unwrap();
+            std::os::unix::fs::symlink(
+                dir.join("outside/old.log"),
+                dir.join("s/logs/audit-20261201-100000.log"),
+            )
+            .unwrap();
+            std::fs::write(dir.join("s/logs/audit.log"), entry("line-from-inside")).unwrap();
+        });
+        let (port, key) = page.ready();
+        let head = format!("Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n");
+        let picture = request(
+            port,
+            &format!("GET /api/stream HTTP/1.1\r\n{head}\r\n"),
+            "line-from-inside",
+        );
+        assert!(!picture.contains("line-from-outside"), "{picture}");
+        // The lock is of the thread that called run_page and of those it started.
+        let filters = |status: std::path::PathBuf| -> u32 {
+            let text = std::fs::read_to_string(status).unwrap_or_default();
+            let line = text.lines().find_map(|line| line.strip_prefix("Seccomp_filters:"));
+            line.map_or(0, |count| count.trim_ascii().parse().unwrap())
+        };
+        let process = format!("/proc/{}", page.child.id());
+        let outer = filters(format!("{process}/status").into());
+        let tasks = std::fs::read_dir(format!("{process}/task")).unwrap();
+        let most = tasks
+            .map(|task| filters(task.unwrap().path().join("status")))
+            .max()
+            .unwrap();
+        assert_eq!(most, outer + 2, "one filter for clone3, one for the rest");
+    }
+
+    // The first start ever: there is no state folder yet, and what start writes into it later shows.
+    #[test]
+    fn a_state_folder_that_does_not_exist_yet_is_made_and_read() {
+        let mut state = String::new();
+        let mut page = started("1", |dir, env| {
+            state = dir.join("not/there");
+            env.insert("KSPROXY_STATE_DIR".into(), state.clone());
+        });
+        let (port, key) = page.ready();
+        let env: Env = [("KSPROXY_STATE_DIR".to_string(), state.clone())].into();
+        let session = ksp_base::paths::session_dir(&env).unwrap();
+        ksp_base::paths::ensure_dir(&session).unwrap();
+        let file = serde_json::json!({"version": 1, "pid": std::process::id(), "startedAt": "2026-12-17T10:00:00.000Z",
+            "targets": [{"kind": "ssh", "name": "web1", "state": "up"}]});
+        ksp_base::session::write_session(&session, &file).unwrap();
+        std::fs::create_dir_all(format!("{state}/logs")).unwrap();
+        std::fs::write(format!("{state}/logs/audit.log"), long_line(7, 'y')).unwrap();
+        let head = format!("Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n");
+        let text = format!("GET /api/stream HTTP/1.1\r\n{head}\r\n");
+        let mut got = request(port, &text, "\"7 y");
+        if !got.contains("\"state\":\"up\"") {
+            got = request(port, &text, "\"state\":\"up\"");
+        }
+        assert!(got.contains("\"state\":\"up\""));
+    }
+
+    // A kernel without Landlock: no page at all.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_page_that_cannot_be_locked_does_not_run() {
+        let mut page = started("old", |_, _| {});
+        // A page that would run all the same ends with its input, and the test with it.
+        drop(page.input.take());
+        let mut said = String::new();
+        page.output.read_to_string(&mut said).unwrap();
+        assert!(said.contains("CODE 1") && !said.contains("ready"), "{said}");
+    }
+
+    // A line of the log whose command is cut to the longest cell.
+    fn long_line(n: usize, letter: char) -> String {
+        let command = format!("{n} {}", letter.to_string().repeat(3490));
+        let entry = serde_json::json!({"ts": "2026-12-17T10:00:00.000Z", "event": "call", "tool": "ssh_exec",
+            "kind": "ssh", "target": "web1", "command": command, "decision": "allowed"});
+        js::stringify(&entry) + "\n"
+    }
+
+    // A tab that asks for the stream and never reads.
+    fn deaf(port: u16, head: &str) -> TcpStream {
+        let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        socket
+            .write_all(format!("GET /api/stream HTTP/1.1\r\n{head}\r\n").as_bytes())
+            .unwrap();
+        socket
+    }
+
+    // The page lives while `tabs` tabs are opened that never read, each on a picture of other lines.
+    fn lives_with_deaf_tabs(tabs: usize, letter: char) {
+        let mut page = running();
+        let log = page.dir.join("s/logs/audit.log");
+        let mut written = 0;
+        let mut add = |count: usize| {
+            let text: String = (written..written + count).map(|n| long_line(n, letter)).collect();
+            written += count;
+            let mut file = std::fs::File::options().create(true).append(true).open(&log).unwrap();
+            file.write_all(text.as_bytes()).unwrap();
+        };
+        add(2000);
+        let (port, key) = page.ready();
+        let head = format!("Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n");
+        let mut open = Vec::new();
+        for tab in 0..tabs {
+            open.push(deaf(port, &head));
+            // Enough new lines that the next tab's picture shares little with this one; only four tabs are taken.
+            if tab < 5 {
+                add(500);
+            }
+            std::thread::sleep(Duration::from_millis(400));
+            assert!(
+                page.child.try_wait().unwrap().is_none(),
+                "the page ended with {} tabs",
+                open.len()
+            );
+        }
+        for _ in 0..2 {
+            add(500);
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        // It still answers, a new tab too once the deaf ones are cut or gone.
+        drop(open);
+        let index = request(port, &format!("GET / HTTP/1.1\r\n{head}\r\n"), "</html>");
+        assert!(index.starts_with("HTTP/1.1 200 OK\r\n"), "{index}");
+        add(1);
+        let last = format!("\"{} {letter}", written - 1);
+        request(port, &format!("GET /api/stream HTTP/1.1\r\n{head}\r\n"), &last);
+        assert!(page.child.try_wait().unwrap().is_none(), "the page ended");
+    }
+
+    #[test]
+    fn eight_tabs_that_do_not_read_do_not_end_the_page() {
+        lives_with_deaf_tabs(8, 'y');
+    }
+
+    #[test]
+    fn twenty_tabs_that_do_not_read_with_japanese_text_do_not_end_the_page() {
+        lives_with_deaf_tabs(20, '日');
     }
 }

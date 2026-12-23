@@ -1,6 +1,6 @@
 # The cases of the JavaScript tests: `ksp-start`, the rows half
 
-The half of `ksp-start` with the table and rows, the owner's ports, the rule tester and reconnect. The other half has `CASES.md`. "with start": the case runs a whole start; it is done when the other half is in.
+The half of `ksp-start` with the table and rows, the owner's ports, the rule tester and reconnect. The other half has `CASES.md`. A name of a test of another crate has the crate in front of it.
 
 ## test/start-live.test.js (`src/live_tests.rs`)
 
@@ -110,7 +110,7 @@ Whole starts against the stand-in ssh; the part that `Rows` does alone is tested
 | Case | Test |
 | --- | --- |
 | hideRoute hides hosts, addresses and paths; the fixed reasons stay | ksp-inventory `portforward::tests`; the reasons: `the_fixed_reasons_of_a_stream_are_shown_as_they_are` |
-| routeSaid; the texts of start name the port forward | routeSaid: ksp-inventory; the texts of start.js (`routeText`, `forwardGoneText`, `goneTextOf`): with start |
+| routeSaid; the texts of start name the port forward | routeSaid: ksp-inventory; the texts of start.js, through a real start: rows_forward_cluster `the_trial_and_the_calls_of_a_redis_through_a_cluster_go_over_pod_streams` (the route in the log), `the_proxy_of_the_forwards_goes_and_a_reconnect_of_the_cluster_brings_the_target_back` and `a_cluster_that_is_not_picked_opens_for_the_port_only` (the two texts of a forward that is gone) |
 | hideRoute keeps the text of a missing secret | ksp-inventory `portforward::tests` |
 
 ## Tests of the ports that run a whole start
@@ -135,30 +135,30 @@ Whole starts against the stand-in ssh; the part that `Rows` does alone is tested
 
 | Case | Test |
 | --- | --- |
-| ksproxy start --portforward with one entry of each of the four forms: each port answers; the rows and the log show name and description only; the agent sees none | with start |
-| a new cluster: what a killed run left of it is closed by the next start; it goes and comes back with the reconnect of its port | with start |
-| a redis target through a new cluster opens it for the port forwards only; the cluster goes and comes back with a reconnect of the target | with start |
-| a port of a port forward that another project holds, and the tunnel port of a new cluster that another file names, are SKIPPED with the reason | with start |
-| Ctrl-C while doctor opens a new cluster of a port forward: it gets no line, nothing more is checked, and nothing is left | with start |
-| a reconnect of a port reads the ports of the other projects again: one that another file names since the start is SKIPPED | with start |
-| a reconnect of a port through a new cluster: one that answers keeps its tunnel; one whose proxy is gone reads the ports again, and a tunnel port that another file names since the start is SKIPPED | with start |
-| ksproxy doctor tests each new server and cluster of the port forwards, without a host or a path; list names them with their description | with start |
+| ksproxy start --portforward with one entry of each of the four forms: each port answers; the rows and the log show name and description only; the agent sees none | rows_forwards `each_of_the_four_forms_opens_its_port_and_the_agent_sees_none` |
+| a new cluster: what a killed run left of it is closed by the next start; it goes and comes back with the reconnect of its port | rows_forwards `what_a_killed_run_left_of_a_new_cluster_is_closed_and_the_reconnect_of_its_port_opens_it_again` |
+| a redis target through a new cluster opens it for the port forwards only; the cluster goes and comes back with a reconnect of the target | rows_forwards `a_redis_target_through_a_new_cluster_comes_back_with_a_reconnect_of_the_target` |
+| a port of a port forward that another project holds, and the tunnel port of a new cluster that another file names, are SKIPPED with the reason | rows_forwards `a_port_and_a_tunnel_port_that_another_project_names_are_skipped_with_the_reason` |
+| Ctrl-C while doctor opens a new cluster of a port forward: it gets no line, nothing more is checked, and nothing is left | ksproxy `forwards_doctor` `ctrl_c_while_doctor_opens_a_new_cluster_of_a_port_forward_leaves_nothing` |
+| a reconnect of a port reads the ports of the other projects again: one that another file names since the start is SKIPPED | rows_forwards `a_reconnect_of_a_port_reads_the_ports_of_the_other_projects_again` |
+| a reconnect of a port through a new cluster: one that answers keeps its tunnel; one whose proxy is gone reads the ports again, and a tunnel port that another file names since the start is SKIPPED | rows_forwards `a_new_cluster_that_answers_keeps_its_tunnel_and_one_that_is_gone_reads_the_ports_again` |
+| ksproxy doctor tests each new server and cluster of the port forwards, without a host or a path; list names them with their description | ksproxy `forwards_doctor` `doctor_tests_each_new_server_and_cluster_and_list_names_them_with_their_description` |
 
 ### test/portforward-cluster-start.test.js
 
 | Case | Test |
 | --- | --- |
-| a redis target through a cluster: the trial and the calls go over pod streams; nothing of the entry reaches the agent | with start |
-| a way through a cluster that opens slowly: the OPENING row of its target shows the description alone; one that fails ends with SKIPPED | with start |
-| a cluster whose rules write: nothing about a moved service, for a target or a port of the owner; a login that fails skips the target | with start |
-| the proxy of the forwards goes: the target is down; a reconnect of the cluster opens it again, and the target comes back | with start |
-| Ctrl-C while the proxy of the forwards starts: the stop ends that start at once, and the proxy is gone | with start |
-| ksproxy doctor of a target through a cluster opens only the proxy of the forwards, and passes | with start |
-| ksproxy doctor of a target through a cluster with an ssh tunnel opens that tunnel too, and says when it cannot | with start |
-| a cluster that does not open skips its targets; a reconnect of a cluster that fails leaves them down; a failed reopen of the forwards is a WARN | with start |
-| a port whose namespace the login may not read is skipped with the reason; a failed stream of an open port says one WARN | with start |
-| a kubernetes target that is not picked opens for the port forwards only: no row, proxy or line of it for the agent; its health and reconnect are those of the port | with start |
-| session.json follows the state of a port of the owner: down when its cluster goes, up again after a reconnect of the cluster | with start |
+| a redis target through a cluster: the trial and the calls go over pod streams; nothing of the entry reaches the agent | rows_forward_cluster `the_trial_and_the_calls_of_a_redis_through_a_cluster_go_over_pod_streams` |
+| a way through a cluster that opens slowly: the OPENING row of its target shows the description alone; one that fails ends with SKIPPED | rows_forward_cluster `a_slow_way_through_a_cluster_shows_an_opening_row_and_one_that_fails_ends_with_skipped` |
+| a cluster whose rules write: nothing about a moved service, for a target or a port of the owner; a login that fails skips the target | rows_forward_cluster `a_cluster_whose_rules_write_says_nothing_of_a_moved_service_and_a_refused_login_skips_the_target` |
+| the proxy of the forwards goes: the target is down; a reconnect of the cluster opens it again, and the target comes back | rows_forward_cluster `the_proxy_of_the_forwards_goes_and_a_reconnect_of_the_cluster_brings_the_target_back` |
+| Ctrl-C while the proxy of the forwards starts: the stop ends that start at once, and the proxy is gone | rows_forward_cluster `ctrl_c_while_the_proxy_of_the_forwards_starts_ends_that_start_at_once` |
+| ksproxy doctor of a target through a cluster opens only the proxy of the forwards, and passes | ksproxy `forwards_doctor` `doctor_of_a_target_through_a_cluster_opens_only_the_proxy_of_the_forwards_and_passes` |
+| ksproxy doctor of a target through a cluster with an ssh tunnel opens that tunnel too, and says when it cannot | ksproxy `forwards_doctor` `doctor_of_a_target_through_a_cluster_with_a_tunnel_opens_that_tunnel_too_and_says_when_it_cannot` |
+| a cluster that does not open skips its targets; a reconnect of a cluster that fails leaves them down; a failed reopen of the forwards is a WARN | rows_forward_cluster `a_cluster_that_does_not_open_skips_its_targets_and_a_failed_reopen_of_the_forwards_is_a_warning` |
+| a port whose namespace the login may not read is skipped with the reason; a failed stream of an open port says one WARN | rows_forward_cluster `a_namespace_that_may_not_be_read_skips_the_port_and_a_failed_stream_says_one_warning` |
+| a kubernetes target that is not picked opens for the port forwards only: no row, proxy or line of it for the agent; its health and reconnect are those of the port | rows_forward_cluster `a_cluster_that_is_not_picked_opens_for_the_port_only` |
+| session.json follows the state of a port of the owner: down when its cluster goes, up again after a reconnect of the cluster | rows_forward_cluster `session_json_follows_the_state_of_a_port_of_the_owner` |
 
 ## test/rule-tester.test.js (`src/rule_tester_tests.rs`)
 
@@ -190,8 +190,8 @@ Whole starts against the stand-in ssh; the part that `Rows` does alone is tested
 
 | Case | Test |
 | --- | --- |
-| start --view answers the tests of its page | with start |
-| several projects share one page | with start |
+| start --view answers the tests of its page | ksproxy `start_rule_tester` `the_page_of_start_tries_a_command_reads_a_line_and_gets_examples_with_no_audit_entry_and_no_field`; a line of a target that did not open: `rule_tester_tests` `a_line_has_marks_only_when_deciding_again_agrees`; dropped lines: `garbage_is_dropped_and_counted_and_a_known_project_gets_its_tester`; no tester after the end: `a_project_is_tested_on_its_targets_while_it_is_registered` |
+| several projects share one page | ksproxy `start_rule_tester` `several_projects_share_one_page_and_each_test_goes_to_the_start_of_its_project` |
 
 ## test/reconnect-cli.test.js (`src/reconnect_cli_tests.rs`)
 
@@ -286,51 +286,54 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 | Case | Test |
 | --- | --- |
-| a remembered login still good: UP, no login message, no opener | with start |
-| a login whose renewal was refused: start logs in again through the address that ksproxy reconnect shows and opens | with start |
-| start without a terminal: the address of ksproxy reconnect is the way, and no paste question is asked | with start |
-| the paste in the terminal of start ends the login as at the begin; the pasted address is shown nowhere | with start |
-| Ctrl-C at the paste question cancels only it: start runs on, and the answer of the browser still ends the login | with start |
-| no answer within the wait of the login: SKIPPED with the reason of the browser login, and start runs on | with start |
-| a stop during the login of a reconnect ends it at once: no line of the target after CLOSING, the port is free | with start |
-| a store that must be made, with a passphrase: one wait before the first prompt, two prompts, then UP and the login remembered | with start |
-| a store that must be made with the keychain stand-in: no wait and no question | with start |
-| Ctrl-C at the new passphrase cancels only the question: start runs on, the target is up, the login is not remembered | with start |
-| a store that must be made without a terminal: nothing is asked, no wait, the target is up, and the login is not remembered with C10 | with start |
-| a locked passphrase store that holds the ended login: one wait, the passphrase, then the login address, then UP | with start |
-| a login is per project and target: a reconnect in shop renews shop/cloudflare only | with start |
-| no token, code, verifier or secret on the socket but the one login message, in an output, the log or the session files | with start |
-| the pasted address of a login is shown nowhere | with start |
-| a stop at the paste question of a login (no answer of the browser yet): no line of the target after CLOSING | with start |
-| a stop while a login waits for the browser in a start without a terminal: no line of the target after CLOSING | with start |
-| a stop at the passphrase of a locked store that holds the ended login: no line of the target after CLOSING | with start |
-| a stop while start trades the code of a login: no line of the target after CLOSING, and no login is written | with start |
-| a renewal of the old entry under way at a reconnect after a damaged item writes nothing: the store keeps the new login | with start |
-| a renewal of the old entry under way at a reconnect, with a login still good: the rotated tokens reach the store and the new entry | with start |
+| a remembered login still good: UP, no login message, no opener | reconnect_login `a_remembered_login_still_good_is_up_with_no_login_message` |
+| a login whose renewal was refused: start logs in again through the address that ksproxy reconnect shows and opens | reconnect_login `a_login_whose_renewal_was_refused_is_made_again_through_the_address_for_the_command` |
+| start without a terminal: the address of ksproxy reconnect is the way, and no paste question is asked | reconnect_login `without_a_terminal_the_address_of_the_command_is_the_way_and_no_paste_is_asked` |
+| the paste in the terminal of start ends the login as at the begin; the pasted address is shown nowhere | reconnect_login `the_paste_in_the_terminal_of_start_ends_the_login_and_is_shown_nowhere` |
+| Ctrl-C at the paste question cancels only it: start runs on, and the answer of the browser still ends the login | reconnect_login `a_ctrl_c_at_the_paste_question_cancels_only_it` |
+| no answer within the wait of the login: SKIPPED with the reason of the browser login, and start runs on | reconnect_login `no_answer_within_the_wait_of_the_login_skips_the_target_and_start_runs_on` |
+| a stop during the login of a reconnect ends it at once: no line of the target after CLOSING, the port is free | reconnect_login `a_stop_during_the_login_of_a_reconnect_ends_it_at_once` |
+| a store that must be made, with a passphrase: one wait before the first prompt, two prompts, then UP and the login remembered | reconnect_login `a_store_that_must_be_made_waits_once_asks_twice_and_remembers_the_login` |
+| a store that must be made with the keychain stand-in: no wait and no question | reconnect_login `a_store_that_the_keychain_makes_needs_no_wait_and_no_question` |
+| Ctrl-C at the new passphrase cancels only the question: start runs on, the target is up, the login is not remembered | reconnect_login `a_ctrl_c_at_the_new_passphrase_leaves_the_target_up_and_the_login_not_remembered` |
+| a store that must be made without a terminal: nothing is asked, no wait, the target is up, and the login is not remembered with C10 | reconnect_login `without_a_terminal_a_store_that_must_be_made_is_not_made_and_the_target_is_up` |
+| a locked passphrase store that holds the ended login: one wait, the passphrase, then the login address, then UP | reconnect_login `a_locked_store_with_the_ended_login_waits_asks_the_passphrase_then_gives_the_address` |
+| a login is per project and target: a reconnect in shop renews shop/cloudflare only | reconnect_login `a_login_is_per_project_and_target` |
+| no token, code, verifier or secret on the socket but the one login message, in an output, the log or the session files | reconnect_login `no_token_code_or_secret_is_on_the_socket_in_an_output_the_log_or_the_session_files` |
+| the pasted address of a login is shown nowhere | reconnect_login `the_paste_in_the_terminal_of_start_ends_the_login_and_is_shown_nowhere` |
+| a stop (SIGINT and SIGTERM) at the new passphrase of a store that a login makes: no line of the target after CLOSING, no store | reconnect_login `a_stop_at_the_new_passphrase_of_a_store_that_a_login_makes_leaves_no_store` |
+| a stop at the paste question of a login (no answer of the browser yet): no line of the target after CLOSING | reconnect_login `a_stop_at_the_paste_question_of_a_login` |
+| a stop while a login waits for the browser in a start without a terminal: no line of the target after CLOSING | reconnect_login `a_stop_while_a_login_waits_for_the_browser_without_a_terminal` |
+| a stop at the passphrase of a locked store that holds the ended login: no line of the target after CLOSING | reconnect_login `a_stop_at_the_passphrase_of_a_locked_store_that_holds_the_ended_login` |
+| a stop while start trades the code of a login: no line of the target after CLOSING, and no login is written | reconnect_login `a_stop_while_start_trades_the_code_of_a_login_writes_no_login` |
+| a renewal of the old entry under way at a reconnect after a damaged item writes nothing: the store keeps the new login | reconnect_login `a_renewal_of_the_old_entry_after_a_damaged_item_writes_nothing` |
+| a renewal of the old entry under way at a reconnect, with a login still good: the rotated tokens reach the store and the new entry | reconnect_login `a_renewal_of_the_old_entry_with_a_login_still_good_reaches_the_store_and_the_new_entry` |
 
 ### test/reconnect-secrets.test.js
 
+The cases under `passphrase::` are Linux only: they are about a store that a passphrase locks, and a Mac keeps its secrets in the keychain, which has none. The others run on both.
+
 | Case | Test |
 | --- | --- |
-| storeOfReconnect: each use tells first, the text of a store without a terminal becomes C10, the rest is the store | with start |
-| storeOfReconnect: the store has the five methods it wraps and the four it passes through, and no other | with start |
-| the variable: a reconnect opens with the value it had when start began, also after the environment changed | with start |
-| the command: run again at a reconnect, without the terminal and outside its lock; its new value opens the target | with start |
-| the command: a command that exits 3 at a reconnect gives its text, and it ran again | with start |
-| the store: a value remembered after start began opens the target at a reconnect; a keychain store asks nothing and sends no wait | with start |
-| no question: a name that nothing gives is not set at a reconnect, and nothing is asked | with start |
-| the passphrase: the wait comes before the prompt, the question is asked in the terminal of start, then UP | with start |
-| the passphrase: without a terminal the reconnect is C10, with no wait message | with start |
-| the passphrase: three wrong answers at one reconnect lock the store, and the next reconnect asks again | with start |
-| Ctrl-C at the passphrase of a reconnect cancels only the question: start runs on, raw mode is off | with start |
-| a stop ends a passphrase question of a reconnect at once, and start closes as usual | with start |
-| the passphrase: a target that needs two names from the store gets one wait and one question | with start |
-| a reconnect of one target runs no command of another target and asks nothing for it | with start |
-| no secret on the control socket, in an output or in a log: a variable, a command, the store and the passphrase | with start |
-| startMany: a reconnect asked while another project is in its begin waits untouched, then runs once all are ready | with start |
-| a browser login remembered in a locked store: Ctrl-C at the passphrase cancels only it, the right one opens, no terminal is C10 | with start |
-| a reconnect whose new value is short: the command prints UP on stdout alone, and exits 0 | with start |
-| a reconnect whose short value is refused sends no warning: the open failed, so start wrote none | with start |
+| storeOfReconnect: each use tells first, the text of a store without a terminal becomes C10, the rest is the store | no counterpart: the wrapper is private to start; that a use tells first and that a locked store without a terminal has its own text: reconnect_secrets `passphrase::the_passphrase_is_asked_in_the_terminal_of_start_and_the_store_stays_unlocked`, `passphrase::without_a_terminal_a_locked_store_is_said_with_no_wait` |
+| storeOfReconnect: the store has the five methods it wraps and the four it passes through, and no other | no counterpart: the trait `Store` makes the wrapper have every method |
+| the variable: a reconnect opens with the value it had when start began, also after the environment changed | reconnect_secrets `a_variable_has_at_a_reconnect_the_value_it_had_when_start_began` |
+| the command: run again at a reconnect, without the terminal and outside its lock; its new value opens the target | reconnect_secrets `a_command_runs_again_at_a_reconnect_without_the_terminal_and_its_new_value_opens_the_target` |
+| the command: a command that exits 3 at a reconnect gives its text, and it ran again | reconnect_secrets `a_command_that_exits_3_at_a_reconnect_gives_its_text` |
+| the store: a value remembered after start began opens the target at a reconnect; a keychain store asks nothing and sends no wait | reconnect_secrets `a_value_remembered_after_the_begin_opens_at_a_reconnect_and_a_keychain_asks_nothing` |
+| no question: a name that nothing gives is not set at a reconnect, and nothing is asked | reconnect_secrets `a_name_that_nothing_gives_is_not_set_at_a_reconnect_and_nothing_is_asked` |
+| the passphrase: the wait comes before the prompt, the question is asked in the terminal of start, then UP | reconnect_secrets `passphrase::the_passphrase_is_asked_in_the_terminal_of_start_and_the_store_stays_unlocked` |
+| the passphrase: without a terminal the reconnect is C10, with no wait message | reconnect_secrets `passphrase::without_a_terminal_a_locked_store_is_said_with_no_wait` |
+| the passphrase: three wrong answers at one reconnect lock the store, and the next reconnect asks again | reconnect_secrets `passphrase::three_wrong_answers_lock_the_store_and_the_next_reconnect_asks_again` |
+| Ctrl-C at the passphrase of a reconnect cancels only the question: start runs on, raw mode is off | reconnect_secrets `passphrase::a_ctrl_c_at_the_passphrase_cancels_only_the_question` |
+| a stop ends a passphrase question of a reconnect at once, and start closes as usual | reconnect_secrets `passphrase::a_stop_ends_a_passphrase_question_of_a_reconnect_at_once` |
+| the passphrase: a target that needs two names from the store gets one wait and one question | reconnect_secrets `passphrase::a_target_that_needs_two_names_from_the_store_gets_one_wait_and_one_question` |
+| a reconnect of one target runs no command of another target and asks nothing for it | reconnect_secrets `a_reconnect_runs_no_command_of_another_target_and_asks_nothing_for_it` |
+| no secret on the control socket, in an output or in a log: a variable, a command, the store and the passphrase | reconnect_secrets `passphrase::no_secret_is_on_the_control_socket_in_an_output_or_in_a_file` |
+| startMany: a reconnect asked while another project is in its begin waits untouched, then runs once all are ready | reconnect_secrets `passphrase::a_reconnect_waits_for_the_begin_of_another_project_and_runs_once_all_are_ready` |
+| a browser login remembered in a locked store: Ctrl-C at the passphrase cancels only it, the right one opens, no terminal is C10 | reconnect_secrets `passphrase::a_browser_login_in_a_locked_store_is_opened_by_the_passphrase_of_a_reconnect` |
+| a reconnect whose new value is short: the command prints UP on stdout alone, and exits 0 | reconnect_secrets `a_reconnect_whose_new_value_is_short_says_up_alone` |
+| a reconnect whose short value is refused sends no warning: the open failed, so start wrote none | reconnect_secrets `a_short_value_that_is_refused_gets_no_warning` |
 
 ### test/reconnect-projects.test.js
 
@@ -344,50 +347,50 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 | Case | Test |
 | --- | --- |
-| a reviewed target keeps its review after a reconnect: REVIEW follows UP, and a call outside its rules still asks the reviewer | with start |
-| a reviewed target skipped at start while no target had review: UP, then the WARN C15, which is the result, and no review | with start |
-| a review service that could not start does not run: a reconnect of a reviewed target says C15, as its result | with start |
-| the key of the reviewer at a reconnect: none needed, held, never looked up, and a lookup that failed | with start |
-| the entry of review is out while a reconnect runs and after it failed, and back after one that opened | with start |
-| a reconnect of a brokered target while calls are off says calls are off again after UP and after its review line, as its result | with start |
-| review off and calls off at one reconnect: the earlier WARN comes as an error, the last WARN is the result | with start |
-| the warning of the open and review off at one reconnect: the warning of the open comes as an error, review off is the result | with start |
-| a call to a connecting brokered target is refused at once: before its rules, the review service and call_start | with start |
-| a reconnect with the call service and no review prints no line after its result | with start |
-| the audit log has target_reconnect before target_opening for each reconnect, and ksproxy log shows REOPEN | with start |
-| a short value with review off and calls off: review off on stderr, calls off on stdout, nothing about the value | with start |
+| a reviewed target keeps its review after a reconnect: REVIEW follows UP, and a call outside its rules still asks the reviewer | reconnect_review `a_reviewed_target_keeps_its_review_after_a_reconnect` |
+| a reviewed target skipped at start while no target had review: UP, then the WARN C15, which is the result, and no review | reconnect_review `a_target_skipped_while_no_target_had_review_says_review_is_off_as_its_result` |
+| a review service that could not start does not run: a reconnect of a reviewed target says C15, as its result | reconnect_review `a_review_service_that_could_not_start_leaves_review_off_at_a_reconnect` |
+| the key of the reviewer at a reconnect: none needed, held, never looked up, and a lookup that failed | reconnect_review `the_key_of_the_reviewer_at_a_reconnect_is_the_one_that_the_begin_gave` |
+| the entry of review is out while a reconnect runs and after it failed, and back after one that opened | reconnect_review `the_entry_of_review_is_out_while_a_reconnect_runs_and_after_it_failed`; its step of a kind that fails: `a_step_that_fails_after_the_review_was_given_back_takes_the_entry_out_again` |
+| a reconnect of a brokered target while calls are off says calls are off again after UP and after its review line, as its result | reconnect_review `a_reconnect_while_calls_are_off_says_so_again_as_its_result` |
+| review off and calls off at one reconnect: the earlier WARN comes as an error, the last WARN is the result | reconnect_review `review_off_and_calls_off_at_one_reconnect_give_the_last_warning_as_its_result` |
+| the warning of the open and review off at one reconnect: the warning of the open comes as an error, review off is the result | reconnect_review `the_warning_of_the_open_comes_as_an_error_before_review_off` |
+| a call to a connecting brokered target is refused at once: before its rules, the review service and call_start | reconnect_review `a_call_to_a_connecting_brokered_target_is_refused_before_its_rules_and_the_reviewer` |
+| a reconnect with the call service and no review prints no line after its result | reconnect_review `a_reconnect_with_calls_and_no_review_prints_no_line_after_its_result` |
+| the audit log has target_reconnect before target_opening for each reconnect, and ksproxy log shows REOPEN | reconnect_review `the_log_has_the_reconnect_before_the_opening_and_shows_reopen` |
+| a short value with review off and calls off: review off on stderr, calls off on stdout, nothing about the value | reconnect_review `a_short_value_with_review_and_calls_off_is_in_no_output` |
 
 ### test/reconnect-kinds.test.js
 
 | Case | Test |
 | --- | --- |
-| kubernetes: a reconnect keeps the proxy port, in kubeconfig and in the record, and the old proxy process is gone | with start |
-| kubernetes: a port that another project took meanwhile skips the target at its reconnect, with the text of start | with start |
-| mcp: after a reconnect the tools file holds the new tool list, the session keeps its pid, and ksproxy mcp is told once | with start |
-| mcp: when the budget of a session runs out at a reconnect, only the list of the target connected again is cut, and each UP count is what the file gives | with start |
-| closeCluster: a proxy that ignores SIGTERM gets SIGKILL, and its exit is waited for before closeCluster ends | with start |
-| kubernetes: a reconnect of a target whose proxy ignores SIGTERM ends UP, and the old proxy is gone | with start |
-| kubernetes behind a jump host: a reconnect closes its own ssh connection, so its local port is free for the new one, with the same ports and nothing left | with start |
-| kubernetes behind a jump host: a stop during the ssh of its reconnect ends that ssh at once, and nothing is left | with start |
-| kubernetes behind a jump host: the ssh of a reconnect cannot ask a question, and the ssh at the begin of start is as before | with start |
-| kubernetes with fileRoots: a reconnect keeps the record, and --from-file gets the same four answers after it | with start |
-| kubernetes with fileRoots: an inventory file that could not be read when start began keeps --from-file refused after a reconnect that follows its fix | with start |
-| kubernetes with fileRoots: while lab is connecting, --from-file is refused as every call, and the record keeps fileRoots and protected | with start |
+| kubernetes: a reconnect keeps the proxy port, in kubeconfig and in the record, and the old proxy process is gone | rows_reconnect_kinds `a_reconnect_keeps_the_proxy_port_and_the_old_proxy_is_gone` |
+| kubernetes: a port that another project took meanwhile skips the target at its reconnect, with the text of start | rows_reconnect_kinds `a_port_that_another_project_took_meanwhile_skips_the_cluster_with_the_text_of_start` |
+| mcp: after a reconnect the tools file holds the new tool list, the session keeps its pid, and ksproxy mcp is told once | rows_reconnect_kinds `after_a_reconnect_the_tools_file_holds_the_new_list_and_the_session_keeps_its_pid` |
+| mcp: when the budget of a session runs out at a reconnect, only the list of the target connected again is cut, and each UP count is what the file gives | rows_reconnect_kinds `a_reconnect_over_the_budget_of_the_session_cuts_only_its_own_list` |
+| closeCluster: a proxy that ignores SIGTERM gets SIGKILL, and its exit is waited for before closeCluster ends | ksp-kube `a_proxy_that_ignores_sigterm_gets_sigkill` |
+| kubernetes: a reconnect of a target whose proxy ignores SIGTERM ends UP, and the old proxy is gone | rows_reconnect_kinds `a_reconnect_keeps_the_proxy_port_and_the_old_proxy_is_gone` |
+| kubernetes behind a jump host: a reconnect closes its own ssh connection, so its local port is free for the new one, with the same ports and nothing left | rows_reconnect_jump `a_reconnect_closes_its_own_ssh_connection_so_that_its_local_port_is_free_for_the_new_one` |
+| kubernetes behind a jump host: a stop during the ssh of its reconnect ends that ssh at once, and nothing is left | rows_reconnect_jump `a_stop_during_the_ssh_of_a_reconnect_ends_that_ssh_at_once` |
+| kubernetes behind a jump host: the ssh of a reconnect cannot ask a question, and the ssh at the begin of start is as before | rows_reconnect_jump `the_ssh_of_a_reconnect_cannot_ask_a_question_and_that_of_the_begin_of_start_is_as_before` |
+| kubernetes with fileRoots: a reconnect keeps the record, and --from-file gets the same four answers after it | rows_reconnect_kinds `from_file_gets_the_same_four_answers_after_a_reconnect` |
+| kubernetes with fileRoots: an inventory file that could not be read when start began keeps --from-file refused after a reconnect that follows its fix | rows_reconnect_kinds `an_inventory_that_could_not_be_read_at_the_begin_keeps_from_file_refused_after_its_fix` |
+| kubernetes with fileRoots: while lab is connecting, --from-file is refused as every call, and the record keeps fileRoots and protected | rows_reconnect_kinds `while_the_cluster_is_connecting_from_file_is_refused_as_every_call` |
 
 ### test/reconnect-tunnel.test.js
 
 | Case | Test |
 | --- | --- |
-| the log reader gives nothing for a log that is made but still empty | with start |
-| the shared connection is opened again only when it is down | with start |
-| two reconnects at the same time while the shared connection is down open one new connection | with start |
-| a first server that failed at start: a reconnect opens it once it lets ksproxy in, and the other target stays skipped until its own reconnect | with start |
-| a reconnect during a stop opens no shared connection, also when it outlives the wait of the stop, and nothing is left | with start |
-| a stop during the reconnect of an ssh target ends its ssh at once, and nothing is left | with start |
-| a stop during the -M of a shared connection that a reconnect opens ends that ssh at once, and nothing is left | with start |
-| a stop while a reconnect waits in its tunnel step for the -M that another reconnect started: no line of it after CLOSING | with start |
-| a stop during the route step of a reconnect: the target is not opened, and no line or audit entry of it comes after CLOSING | with start |
-| options cannot switch BatchMode off: the setting is refused in the inventory | with start |
+| the log reader gives nothing for a log that is made but still empty | no counterpart: a case of a helper of the JavaScript file |
+| the shared connection is opened again only when it is down | reconnect_tunnel `the_shared_connection_is_opened_again_only_when_it_is_down` |
+| two reconnects at the same time while the shared connection is down open one new connection | reconnect_tunnel `two_reconnects_while_the_shared_connection_is_down_open_one_new_connection` |
+| a first server that failed at start: a reconnect opens it once it lets ksproxy in, and the other target stays skipped until its own reconnect | reconnect_tunnel `a_first_server_that_failed_at_start_is_opened_by_a_reconnect_once_it_lets_ksproxy_in` |
+| a reconnect during a stop opens no shared connection, also when it outlives the wait of the stop, and nothing is left | reconnect_tunnel `a_reconnect_during_a_stop_opens_no_shared_connection_also_when_it_outlives_the_wait` |
+| a stop during the reconnect of an ssh target ends its ssh at once, and nothing is left | reconnect_tunnel `a_stop_during_the_reconnect_of_an_ssh_target_ends_its_ssh_at_once` |
+| a stop during the -M of a shared connection that a reconnect opens ends that ssh at once, and nothing is left | reconnect_tunnel `a_stop_during_the_m_of_a_shared_connection_of_a_reconnect_ends_that_ssh_at_once` |
+| a stop while a reconnect waits in its tunnel step for the -M that another reconnect started: no line of it after CLOSING | reconnect_tunnel `a_stop_while_a_reconnect_waits_for_the_m_of_another_leaves_no_line_of_it` |
+| a stop during the route step of a reconnect: the target is not opened, and no line or audit entry of it comes after CLOSING | reconnect_tunnel `a_stop_during_the_route_step_of_a_reconnect_does_not_open_the_target` |
+| options cannot switch BatchMode off: the setting is refused in the inventory | reconnect_tunnel `options_cannot_switch_batch_mode_off` |
 
 ### test/server-change-start.test.js
 

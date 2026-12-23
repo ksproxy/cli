@@ -3,6 +3,7 @@
 //! one record, and the rule test. Requests are read as the server of Node reads them (`ksp_wire::http`). Nothing here
 //! writes the key, the Authorization header or a body to a log, a file or an error text, and no cookie is read or set.
 
+use std::collections::VecDeque;
 use std::net::{SocketAddr, TcpListener};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -28,7 +29,8 @@ use crate::tester_route::{MAX_TEST_BODY, is_place};
 pub(crate) trait PageState: Send + Sync {
     fn open(&self, on_change: OnChange);
     fn close(&self);
-    fn picture(&self) -> Vec<Value>;
+    /// The lines of the whole state, encoded, without their ends.
+    fn picture(&self) -> Vec<Arc<str>>;
     fn projects(&self) -> Vec<String>;
     fn older(&self, project: &str, at: &str) -> Option<Vec<Value>>;
     fn record(&self, project: &str, at: &str) -> Option<Value>;
@@ -43,7 +45,7 @@ impl PageState for State {
         State::close(self);
     }
 
-    fn picture(&self) -> Vec<Value> {
+    fn picture(&self) -> Vec<Arc<str>> {
         State::picture(self)
     }
 
@@ -165,15 +167,15 @@ impl Shared {
     }
 
     // One change of the state, as one JSON line, for every tab.
-    fn change(&self, value: &Value) {
-        let line = js::stringify(value) + "\n";
+    fn change(&self, line: &Arc<str>) {
         let tabs = self.tabs().clone();
         for tab in tabs {
             let over = {
                 let mut waiting = lock(&tab.waiting);
-                waiting.text.push_str(&line);
+                waiting.bytes += line.len() + 1;
+                waiting.lines.push_back(Arc::clone(line));
                 // A tab that takes the change now is not cut, only one whose queue stays over the limit.
-                waiting.held && waiting.text.len() > MAX_QUEUE
+                waiting.held && waiting.bytes > MAX_QUEUE
             };
             tab.more.notify_one();
             if over {
@@ -185,7 +187,9 @@ impl Shared {
 
 // The changes that wait for a tab.
 struct Waiting {
-    text: String,
+    // The lines, each shared with every other tab, and their bytes with their ends.
+    lines: VecDeque<Arc<str>>,
+    bytes: usize,
     // Whether the tab cannot take them now: its picture is being made, or a piece is being written.
     held: bool,
 }
@@ -280,8 +284,10 @@ struct Reply {
     // Headers after Content-Length.
     extra: &'static str,
     body: Vec<u8>,
-    // The connection closes after it, whatever the request says.
+    // The connection closes after it, whatever the request says: `extra` says it,
     last: bool,
+    // or the header at its usual place does.
+    close: bool,
 }
 
 impl Reply {
@@ -292,6 +298,7 @@ impl Reply {
             extra: "",
             body,
             last: false,
+            close: false,
         }
     }
 
@@ -605,7 +612,7 @@ impl Connection {
     }
 
     async fn send(&mut self, reply: Reply, head: &Head) -> Result<(), Stop> {
-        let keep = head.keep_alive && !reply.last;
+        let keep = head.keep_alive && !reply.last && !reply.close;
         let connection = match (reply.last, keep) {
             (true, _) => "",
             (false, true) => KEEP,
@@ -645,8 +652,10 @@ impl Connection {
         let newest = line.ends_with(b" HTTP/1.1");
         // Node refuses this before anything else, without the headers of the page.
         if newest && head.host.is_none() {
+            // The end of its chunks, but none after HEAD.
+            let end = if head.method == "HEAD" { "" } else { "0\r\n\r\n" };
             let text = format!(
-                "HTTP/1.1 400 Bad Request\r\n{CLOSE}{}Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+                "HTTP/1.1 400 Bad Request\r\n{CLOSE}{}Transfer-Encoding: chunked\r\n\r\n{end}",
                 date()
             );
             self.write(text.as_bytes()).await?;
@@ -661,15 +670,13 @@ impl Connection {
             self.shared.answer(&head)
         } else {
             let mut reply = Reply::error(417, "not supported");
-            if expect == Expect::Continue {
-                reply.extra = CLOSE;
-                reply.last = true;
-            }
+            reply.close = expect == Expect::Continue;
             Answer::Reply(reply)
         };
         match answer {
             Answer::Reply(reply) => {
-                let last = reply.last;
+                // The body that a 100-continue waits to send never comes.
+                let last = reply.last || reply.close;
                 self.send(reply, &head).await?;
                 if last {
                     return Err(Stop::End);
@@ -748,11 +755,12 @@ impl Connection {
     }
 
     // A new tab with the picture for it. An error is the refusal, or nothing for a tab that is gone already.
-    fn open_tab(&self) -> Result<(Listed, Vec<Value>), Option<Reply>> {
+    fn open_tab(&self) -> Result<(Listed, Vec<Arc<str>>), Option<Reply>> {
         let shared = &self.shared;
         let tab = Arc::new(Tab {
             waiting: Mutex::new(Waiting {
-                text: String::new(),
+                lines: VecDeque::new(),
+                bytes: 0,
                 held: true,
             }),
             more: Notify::new(),
@@ -774,9 +782,9 @@ impl Connection {
         let items = catch_unwind(AssertUnwindSafe(|| {
             if first {
                 let changes = Arc::downgrade(shared);
-                shared.state.open(Box::new(move |value| {
+                shared.state.open(Box::new(move |line| {
                     if let Some(shared) = changes.upgrade() {
-                        shared.change(value);
+                        shared.change(line);
                     }
                 }));
             }
@@ -791,23 +799,26 @@ impl Connection {
 }
 
 // Writes the picture in pieces and then the changes, until the tab takes nothing for the stall time.
-async fn feed(output: &mut OwnedWriteHalf, tab: &Tab, items: Vec<Value>, limits: PageLimits, chunked: bool) {
-    let mut items = items.into_iter();
+async fn feed(output: &mut OwnedWriteHalf, tab: &Tab, items: Vec<Arc<str>>, limits: PageLimits, chunked: bool) {
+    // What is being written, first the picture: taken from the queue, it counts no more, as in Node.
+    let mut sending: VecDeque<Arc<str>> = items.into();
     loop {
-        let mut piece = String::new();
-        while piece.len() < limits.chunk {
-            let Some(item) = items.next() else {
-                break;
-            };
-            piece += &js::stringify(&item);
-            piece.push('\n');
-        }
         {
             let mut waiting = lock(&tab.waiting);
-            if piece.is_empty() {
-                piece = std::mem::take(&mut waiting.text);
+            if sending.is_empty() {
+                sending = std::mem::take(&mut waiting.lines);
+                waiting.bytes = 0;
             }
-            waiting.held = !piece.is_empty();
+            waiting.held = !sending.is_empty();
+        }
+        // A piece at a time is copied out of the shared lines.
+        let mut piece = String::new();
+        while piece.len() < limits.chunk {
+            let Some(line) = sending.pop_front() else {
+                break;
+            };
+            piece += &line;
+            piece.push('\n');
         }
         if piece.is_empty() {
             tab.more.notified().await;

@@ -29,6 +29,11 @@ struct Server {
 }
 
 // One request of the protocol of Redis: its words.
+// The file of a socket is there a moment before it takes a connection.
+fn listens(socket: &str) -> bool {
+    std::os::unix::net::UnixStream::connect(socket).is_ok()
+}
+
 fn words(from: &mut impl BufRead) -> Option<Vec<String>> {
     let mut line = String::new();
     let number = |line: &mut String, from: &mut dyn BufRead| -> Option<usize> {
@@ -110,8 +115,7 @@ async fn begin(world: World, env: &Env, kind: &str, names: &[&str]) -> Run {
     let term = launch(env, options, plain(), |_, _| {});
     term.shows("Leave this running").await;
     let socket = world.state("s/ctl-sock");
-    term.until("the control socket", |_| std::path::Path::new(&socket).exists())
-        .await;
+    term.until("the control socket", |_| listens(&socket)).await;
     Run { world, term }
 }
 

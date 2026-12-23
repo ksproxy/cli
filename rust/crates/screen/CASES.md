@@ -257,6 +257,13 @@ Each version on a real terminal of its own, with the same keys; the screens are 
 
 The page of `c` with `--view` waits for `ksp_web::page`: the Root tests have it.
 
+## What Node does with an error that nothing caught
+
+| What | Rust test |
+| --- | --- |
+| a panic while it draws, or of the task of `r` or `s`: the terminal is back, the line `ksproxy: internal error` is written, `start` is told and ends | tests::a_panic_while_it_draws_gives_the_terminal_back_and_tells_start, tests::a_panic_of_a_task_of_r_tells_start, tests::a_screen_that_ends_well_has_not_failed |
+| a terminal that nobody reads: `leave` has a limit, a stop ends start | tests::a_terminal_that_nobody_reads_holds_no_stop, tests::a_slow_terminal_loses_no_row, through_start: a_stop_ends_start_when_nobody_reads_the_terminal |
+
 ## Lines that no test runs
 
 | Lines | Why |

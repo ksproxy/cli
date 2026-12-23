@@ -12,7 +12,7 @@ const END: &str = "because each server on the way would read it";
 #[ignore = "Root: needs all four parts of wave 2"]
 fn a_long_warn_of_start_is_kept_whole_in_the_log() {
     let world = World::new(
-        r#"{"ssh":[{"name":"web1","host":"web1.example.com","user":"deploy","description":"web box","jumps":["ssh deploy@192.0.2.20"],"allow":["cat /var/log/a$b"]}]}"#,
+        r#"{"ssh":[{"name":"web1","host":"web1.example.com","description":"web box","jumps":["ssh deploy@192.0.2.20"],"allow":["cat /var/log/a$b"]}]}"#,
     );
     let start = Start::new(&world, &["start", "--all"]);
     let warns = || {

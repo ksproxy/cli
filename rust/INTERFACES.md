@@ -44,6 +44,7 @@ What a session that writes one part needs. It may change only its own crate and 
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`.
 - `./mac-check.sh`: clippy for both Mac targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`; no Mac is needed). A plain `cargo check --target ...-apple-darwin` stops in the C code of `aws-lc-sys`.
+- `./tools/node-tests.sh PROGRAM [REF]`: the test files of Node that start ksproxy, against a built program; the root runs it at every merge.
 - Author and committer are those of the last commit of `origin/main`, for merges too (`git config user.name` and `user.email` from `git log -1 origin/main`). No attribution line, no real host, login or name.
 - Recorded files hold no home folder, no path and no user name of your machine; the tests also run with another `HOME` and not as root.
 - **The Mac.** What differs there: `stat -c` and other GNU options are missing (`ls -ld`); there is no `/proc` (`/dev/fd`); `/tmp` is a link to `/private/tmp`, so compare real paths, and replay recorded `/tmp` folders with `answers::check_in_real_tmp` (`check_marked_in_real_tmp` for calls with a mark), which keeps the length of the recorded paths; `./mac-tmp.sh cargo test --workspace --no-fail-fast` shows on Linux what such a link breaks, so no Mac run is needed for it; a terminal sets `PENDIN` in its flags by itself; `ps` and the machine are slow, so wait for the whole of what you expect, not for its first sign, and test how a time grows, not how many seconds it takes.
@@ -1169,6 +1170,8 @@ pub trait StreamEnd: Send + Sync {
 
 `traits::Store` is what the sources of secrets and the browser login see of the store: `read`, `write`, `item_path` (`StoreRead::{Missing, Value { value, written }, Failed { error, damaged }}`). `ksp-secrets` implements it for `VaultAccess`; a reconnect may put its own `Store` around the `VaultAccess`. `list`, `remove` and `names_if_open` stay on `VaultAccess`, for commands and start. A browser login gets it as `ctx.login.store`; `stand_ins::StandInStore` keeps one in memory for tests.
 
+`ksp_secrets::terminal::spawn_within(work) -> JoinHandle` is `tokio::spawn` for a task that is begun inside an open and can ask a question or reach the store: it takes the scope of `ctrl_c_cancels` along, as the AsyncLocalStorage of Node does; a plain spawn loses it.
+
 ```rust
 pub trait Store: Send + Sync {
     fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead>;
@@ -1176,6 +1179,8 @@ pub trait Store: Send + Sync {
     fn item_path<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>>;
 }
 ```
+
+- `ksp_secrets::secret_sources::SecretSources::forget_held(&self)`: forgets the values of the variables (`Sources::held`); `start` calls it once its targets are open, then `clear`.
 
 ## `fetch`
 
@@ -2195,7 +2200,7 @@ The others:
 | `process::{open_page, Page, PageEvent}` | `start` (`--view`), one page per start process | `Page` kills the process and closes its pipes, without waiting; a dropped `open_page` does too |
 | `page::run_page` | `ksproxy`, in the page process | ends with its standard input |
 
-**The lock of the page** (`ksp_web::lock`; the trial on the branch `rust-lock`, `rust/trials/lock/page/`, has a working form). The page listens first, then locks itself, then reads. Under the lock it reads only `inventory.json` and `projects/` of the configuration folder and `session/`, `logs/`, `p/` and `listen/` of the state folder, a folder made later too; it writes nothing and starts no program and no process; of the network it keeps its own port and the control sockets of the running starts (`s/`, `p/NAME/s/`), and it can ask whether a process lives (signal 0). Linux: `landlock` for files, network and signals, `seccompiler` for no new process or program, nothing opened for writing and no socket but a local one. macOS: `sandbox_init` with a profile of its own that begins with `(deny default)`, declared as an `extern` function (no package). The 64 MB of Node's heap limit are a counter in the allocator, which `run_page` switches on. Without the lock there is no page: the reasons are those of `src/web/process.js`. What Linux does with an `inventory.json` that an editor replaced is decided in `ksp_web::lock` alone, so no signature hangs on it.
+**The lock of the page** (`ksp_web::lock`; the trial on the branch `rust-lock`, `rust/trials/lock/page/`, has a working form). The page listens first, then locks itself, then reads. Under the lock it reads only `inventory.json` and `projects/` of the configuration folder and `session/`, `logs/`, `p/` and `listen/` of the state folder, a folder made later too; it writes nothing and starts no program and no process; of the network it keeps its own port; it asks the control sockets of the running starts (`s/`, `p/NAME/s/`), but can reach every unix socket of the owner's user (before Linux 7.1; from 7.1 every one in `s/` and `p/`); and it can ask whether a process lives (signal 0). Linux: `landlock` for files, network and signals, `seccompiler` for no new process or program, nothing opened for writing and no socket but a local one. macOS: `sandbox_init` with a profile of its own that begins with `(deny default)`, declared as an `extern` function (no package). The 64 MB of Node's heap limit are a counter in the allocator, which `run_page` switches on. Without the lock there is no page: the reasons are those of `src/web/process.js`. What Linux does with an `inventory.json` that an editor replaced is decided in `ksp_web::lock` alone, so no signature hangs on it.
 
 The lines between `start` and the page are the JSON of Node: `{project}`, `{ended}`, `{secrets}`, `{remembered}`, `{stopping}`, `{tested}` to it, `{ready}` (inside `open_page`) and `{test}` from it.
 

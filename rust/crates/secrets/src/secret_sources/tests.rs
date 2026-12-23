@@ -788,3 +788,17 @@ async fn with_the_store_of_ksproxy() {
         unasked("OTHER is not set")
     );
 }
+
+// start forgets the values of the variables once its targets are open (`held.clear()`).
+#[tokio::test]
+async fn a_forgotten_variable_is_not_given_again() {
+    let project = Project {
+        held: vec![(NAME, VALUE)],
+        ..Project::default()
+    };
+    let made = make(project);
+    assert_eq!(plain(made.sources.lookup(NAME, "web1").await), value(VALUE, "env"));
+    made.sources.forget_held();
+    made.sources.clear();
+    assert!(made.sources.lookup(NAME, "web1").await.is_err());
+}
