@@ -11,6 +11,8 @@ use ksp_base::js;
 use serde_json::Value;
 
 const SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/fake-ssh.sh");
+// The one that also makes the shared connections that doctor opens.
+const MASTER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/ssh-master.sh");
 
 // `\d` of the pattern at the start of `text`, where `#` is a digit: the length that matches.
 fn matches(text: &[char], pattern: &str) -> Option<usize> {
@@ -24,7 +26,9 @@ fn matches(text: &[char], pattern: &str) -> Option<usize> {
 // What differs from run to run, as `steady` of make.mjs.
 fn steady(text: &str, base: &str) -> String {
     let pid = format!("session pid {},", std::process::id());
+    let running = format!("(pid {})", std::process::id());
     let text = text.replace(base, "@BASE@").replace(&pid, "session pid @PID@,");
+    let text = text.replace(&running, "(pid @PID@)");
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
     let mut at = 0;
@@ -122,7 +126,8 @@ async fn command_lines_made_at_random_answer_as_node() {
         let index = usize::try_from(case["world"].as_u64().unwrap()).unwrap();
         build(worlds[index].as_array().unwrap(), &world);
         let mut env = world.env.clone();
-        env.insert("KSPROXY_SSH".into(), SSH.into());
+        let ssh = if case["opens"] == true { MASTER } else { SSH };
+        env.insert("KSPROXY_SSH".into(), ssh.into());
         for (name, value) in case["env"].as_object().unwrap() {
             env.insert(name.clone(), value.as_str().unwrap().to_owned());
         }

@@ -19,6 +19,8 @@ use ksp_start::signals::ProcessSignals;
 use ksp_start::targets::without_variables;
 use ksp_wire::log_format::RuleFinder;
 
+use crate::DoctorLimits;
+use crate::doctor::doctor;
 use crate::secrets_cli::{SecretStore, name_of_set, secrets_command};
 use crate::validate::validate;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -63,6 +65,8 @@ pub struct Host {
     pub read_store: Option<Arc<dyn Store>>,
     /// The signals of the process; None: it listens itself.
     pub signals: Option<ProcessSignals>,
+    /// The times of `doctor`.
+    pub doctor_limits: DoctorLimits,
     /// `fetch`, with which `secrets forget` tells the server of a login that it is over.
     pub fetch: Arc<dyn Fetch>,
     /// How long `secrets forget` waits for the lock of a login, and how old a lock is taken over.
@@ -86,6 +90,7 @@ impl Host {
             vault: None,
             read_store: None,
             signals: None,
+            doctor_limits: DoctorLimits::default(),
             fetch: Arc::new(NodeFetch),
             lock_limits: LoginLimits::default(),
             stdio: Mutex::new(None),
@@ -415,10 +420,11 @@ pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String>
                 Ok(parsed) => parsed,
                 Err(code) => return Ok(code),
             };
-            if let Err(code) = projects_of(host, &taken, &env)? {
-                return Ok(code);
-            }
-            todo!("doctor")
+            let projects = match projects_of(host, &taken, &env)? {
+                Ok(projects) => projects,
+                Err(code) => return Ok(code),
+            };
+            doctor(host, &projects, taken.all_projects, &parsed, &root()).await
         }
         "validate" => {
             if let Some(word) = taken.rest.first() {

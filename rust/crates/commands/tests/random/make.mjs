@@ -13,6 +13,8 @@ const { main } = await import(path.join(root, 'src/cli.js'));
 const { BIN_PATH } = await import(path.join(root, 'src/start.js'));
 const PROGRAM = '/opt/ksproxy/ksproxy';
 const SSH = path.join(here, '../cli/fake-ssh.sh');
+// The one that also makes the shared connections that doctor opens.
+const MASTER = path.join(here, '../cli/ssh-master.sh');
 
 let seed = Number(process.argv[2] ?? 1);
 const COUNT = Number(process.argv[3] ?? 3000);
@@ -128,7 +130,31 @@ const worlds = [
   [file('cfg/projects', 'a file'), file('st/logs/audit.log', logText(10)), file('st/session/session.json', '{ broken')],
   [file('cfg/inventory.json', JSON.stringify({ targets: { ssh: [ssh('web1')] } }), 0o666)],
   [json('cfg/inventory.json', CREDENTIALS), json('cfg/projects/shop.json', { targets: { http: [http('jira', { token: key('env', 'JIRA_TOKEN') })] } }), file('kube.yaml', 'x\n')],
+  // For doctor: targets that open without a network, and targets that cannot open.
+  [
+    json('cfg/inventory.json', {
+      targets: {
+        ssh: [ssh('web1'), ssh('web2', []), { ...ssh('jmp', ['uptime']), jumps: ['ssh user@bastion1'] }],
+        local: [{ name: 'infra', cwd: '@BASE@/work', allow: ['cat *'] }, { name: 'gone', cwd: '@BASE@/nowhere', allow: [] }, { name: 'keys', cwd: '@BASE@/keys', allow: ['ls'] }],
+        command: [{ name: 'deploy', program: '/bin/echo', args: ['x'], allow: ['x'] }, { name: 'lost', program: '@BASE@/no-program', args: ['x'], allow: ['x'] }],
+        http: [http('jira', { token: key('env', 'JIRA_TOKEN') })],
+      },
+      portforwards: {
+        ssh: [
+          { name: 'db', target: 'web1', to: 'db1.example.com:5432', localPort: 15432 },
+          { name: 'far', host: 'bastion2.example.com', to: 'db2.example.com:5432', localPort: 15433 },
+          { name: 'near', host: 'bastion1.example.com', to: 'db2.example.com:5432', localPort: 15434, identityFile: '@BASE@/keys/k' },
+        ],
+      },
+    }),
+    json('cfg/projects/shop.json', { ssh: [ssh('web1'), ssh('old1')] }),
+    json('cfg/projects/live.json', { ssh: [ssh('web1')] }),
+    file('st/p/live/session/session.json', session([])),
+    file('work/a.txt', 'a\n'), file('keys/k', 'a made-up key\n', 0o600),
+  ],
 ];
+const DOCTOR = worlds.length - 1;
+const RUN = ['--ssh', 'web1', '--ssh=web2,jmp', '--local', 'infra', '--local=gone,keys', '--command=deploy', '--http=jira', 'lost', 'deploy', 'web1', 'jmp', 'infra', 'nope', '--all', '-v'];
 
 const PROJECT = ['--project', '--project=shop', '--project=default', '--project=ops', '--project=nope', '--project=', '--project=Bad', '--project=a,b', '--project=a,a', 'shop', 'default', '--all-projects'];
 const JUNK = ['', '-', '--', 'x', '--bogus', '=', '--all-projects=1', '\u001b[2J', 'ü', 'a\nb', '--help', '-h'];
@@ -139,7 +165,7 @@ const START = ['--ssh', '--ssh=web1', '--kube', 'lab', '--local=', '--all', '-v'
 const LOG = ['-n', '1', '2', '7', '0', '5000', '5001', 'abc', '--denied', '--json', '--from', '192.0.2.10', 'agent', '--log-format', '--log-format=json', '--log-format', '{time} {status} {name} {command}', '{id}|{kind}|{project}|{target}|{duration}|{date}|{tool}', '{nope}', '{'];
 
 function line() {
-  const command = pick(['secrets', 'secrets', 'secrets', 'list', 'list', 'check', 'check', 'check', 'check', 'log', 'log', 'log', 'status', 'token', 'init', 'mcp-template', 'start', 'doctor', 'validate', 'mcp', '--version', '--help', '-h', 'nope', '']);
+  const command = pick(['secrets', 'secrets', 'secrets', 'list', 'list', 'check', 'check', 'check', 'check', 'log', 'log', 'log', 'status', 'token', 'init', 'mcp-template', 'start', 'doctor', 'open', 'open', 'validate', 'mcp', '--version', '--help', '-h', 'nope', '']);
   const maybe = (list, chance = 0.35) => (random() < chance ? some(list, 2) : []);
   const mix = (...parts) => {
     const words = parts.flat();
@@ -155,6 +181,7 @@ function line() {
     case 'mcp-template': return mix(command, maybe(['claude', 'json'], 0.9), maybe(PROJECT), maybe(['claude', 'json', 'x'], 0.15));
     // Only lines that end as a usage error or as the text of the moved options: nothing is opened.
     case 'start': case 'doctor': return [command, ...maybe(PROJECT), ...some(START, 4), '--bogus', '--bogus'];
+    case 'open': return ['doctor', ...pick([[], [], ['--project=shop'], ['--project', 'shop,default'], ['--all-projects'], ['--project=live'], ['--project=live,shop'], ['--project=nope']]), ...some(RUN, 3)];
     case 'validate': return mix(command, maybe(PROJECT), maybe(['x', '--all', '\u001b', '--verbose', '--all-projects'], 0.3));
     case 'mcp': return [command, ...maybe(PROJECT), pick(['--all', '--all-project', '--all-projects=x'])];
     case 'secrets': return mix(command, some(['set', 'forget', 'list', 'TOKEN', 'PATH', 'lower', 'KSPROXY_X', 'shop/web1', 'Shop/a', 'shop/', 'a/b/c', 'v', 'sk-live-x', '', '--from-file', '--from-file=', '/nowhere', '--help', '-h', '--project'], 4), maybe(['x', '--from-file'], 0.1));
@@ -178,6 +205,7 @@ function build(world, base) {
 const steady = (text, base) => text
   .replaceAll(base, '@BASE@')
   .replaceAll(`session pid ${process.pid},`, 'session pid @PID@,')
+  .replaceAll(`(pid ${process.pid})`, '(pid @PID@)')
   .replace(/\d{4}-\d\d-\d\d/g, '@DATE@')
   .replace(/(?<![0-9])\d\d:\d\d:\d\d(\.\d+Z)?/g, '@TIME@')
   .replace(/\.\d+\.[0-9a-f]{12}\.tmp/g, '.@TMP@');
@@ -204,8 +232,13 @@ process.umask(0o022);
 const cases = [];
 for (let i = 0; i < COUNT; i += 1) {
   const args = line().filter((word, at) => at > 0 || word !== undefined);
-  const world = args[0] === 'validate' ? pick([6, 6, 6, 1, 0, 3, 5]) : args[0] === 'log' || args[0] === 'status' || args[0] === 'check' ? pick([1, 1, 1, 1, 0, 2, 3, 4]) : Math.floor(random() * worlds.length);
+  const opens = args[0] === 'doctor' && args.at(-1) !== '--bogus';
+  const world = opens ? DOCTOR : args[0] === 'validate' ? pick([6, 6, 6, 1, 0, 3, 5]) : args[0] === 'log' || args[0] === 'status' || args[0] === 'check' ? pick([1, 1, 1, 1, 0, 2, 3, 4]) : Math.floor(random() * worlds.length);
   const extra = {};
+  if (opens) {
+    if (random() < 0.3) extra.KSPROXY_FAKE_FAIL = pick(['web1.example.com', 'web2.example.com', 'bastion2.example.com']);
+    if (random() < 0.5) extra.JIRA_TOKEN = 'jira-value';
+  }
   if (world === 6) {
     for (const [name, value] of Object.entries(SET)) if (random() < 0.7) extra[name] = value;
     if (random() < 0.3) extra.JIRA_TOKEN = 'jira-value';
@@ -218,7 +251,7 @@ for (let i = 0; i < COUNT; i += 1) {
 
   const base = fs.realpathSync(fs.mkdtempSync('/tmp/ksm-'));
   build(worlds[world], base);
-  const env = { PATH: process.env.PATH, KSPROXY_CONFIG_DIR: `${base}/cfg`, KSPROXY_STATE_DIR: `${base}/st`, KSPROXY_SSH: SSH, ...extra };
+  const env = { PATH: process.env.PATH, KSPROXY_CONFIG_DIR: `${base}/cfg`, KSPROXY_STATE_DIR: `${base}/st`, KSPROXY_SSH: opens ? MASTER : SSH, ...extra };
   const stream = () => ({ text: '', isTTY: false, columns: undefined, write(t) { this.text += t; return true; } });
   const stdout = stream();
   stdout.isTTY = tty;
@@ -243,7 +276,7 @@ for (let i = 0; i < COUNT; i += 1) {
   // The program file of the Node version takes no flag of Node and has no script.
   const own = (text) => text.replaceAll(` --disable-sigusr1 ${BIN_PATH} `, ' ')
     .replaceAll(`"--disable-sigusr1",\n        ${JSON.stringify(BIN_PATH)},\n        `, '');
-  cases.push({ world, args, env: extra, tty, columns, code, out: steady(own(stdout.text), base), err: steady(stderr.text, base), changed });
+  cases.push({ world, args, opens, env: extra, tty, columns, code, out: steady(own(stdout.text), base), err: steady(stderr.text, base), changed });
   fs.rmSync(base, { recursive: true, force: true });
 }
 
