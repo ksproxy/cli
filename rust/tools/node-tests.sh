@@ -18,10 +18,12 @@ files='agent-md-extra cli doctor-leftovers e2e-processes expose-run guard kube-g
   projects-sessions reconnect-cli secrets-cli self ssh-askpass ssh-askpass-server start-many start started
   web-page-process web-page-run web-page-store web-state-parts web-state'
 
-# Failures that are not a fault of the program, as "file: name of the test".
+# Failures that are not a fault of the program, as "file: name of the test": two look for the script of Node, and Node
+# gives a child sockets as its standard streams, while the page reads the pipes that start gives it.
 known=$(cat <<'KNOWN'
 self: bin/ksproxy.js hands the process to runEntry
 start: start --all opens
+web-page-process: main.js runs the page
 KNOWN
 )
 
@@ -30,21 +32,20 @@ trap 'rm -rf "$dir"' EXIT
 git -C "$repo" archive "$ref" | tar -x -C "$dir"
 cp "$program" "$dir/ksproxy-rust"
 
-# What makes a script of the tree become the program: become PART
+# What makes a script of the tree become the program. The path is absolute: a test copies a script elsewhere.
 become() {
   cat <<EOF2
 import { fileURLToPath as programPath } from 'node:url';
 const become = (env) => {
   process.removeAllListeners('warning');
-  const program = programPath(new URL('$1ksproxy-rust', import.meta.url));
-  process.execve(program, ['ksproxy', ...process.argv.slice(2)], env);
+  process.execve('$dir/ksproxy-rust', ['ksproxy', ...process.argv.slice(2)], env);
 };
 EOF2
 }
-{ echo '#!/usr/bin/env -S node --disable-sigusr1'; become ../; echo 'become(process.env);'; } > "$dir/bin/ksproxy.js"
-{ become ../../; echo "become({ ...process.env, KSPROXY_PART: 'page' });"; } > "$dir/src/web/main.js"
+{ echo '#!/usr/bin/env -S node --disable-sigusr1'; become; echo 'become(process.env);'; } > "$dir/bin/ksproxy.js"
+{ become; echo "become({ ...process.env, KSPROXY_PART: 'page' });"; } > "$dir/src/web/main.js"
 {
-  become ../
+  become
   echo "if (process.argv[1] === programPath(import.meta.url)) become({ ...process.env, KSPROXY_PART: 'askpass' });"
   git -C "$repo" show "$ref:src/ssh-askpass.js" | sed '1{/^#!/d}'
 } > "$dir/src/ssh-askpass.js"
