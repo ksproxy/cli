@@ -83,7 +83,8 @@ A run ends with `kill EPERM` when its program refuses a signal, as one that beca
 
 ## A line of an MCP server that Node reads and `js::parse` does not
 
-A message with 128 levels of arrays and objects or more, with a number that no f64 holds or with half a surrogate pair counts as a line that is not JSON: the call in flight ends with `the MCP server sent a line that is not JSON`, and a tools/list with such a page fails, so the target does not open. Node reads it; there a tool whose schema is deeper than 64 levels only stays out of the list. Example: one tool of a server with a schema nested 200 levels deep.
+A message with 128 levels of arrays and objects or more, or with a number that no f64 holds, counts as a line that is not JSON: the call in flight ends with `the MCP server sent a line that is not JSON`, and a tools/list with such a page fails, so the target does not open. Node reads it; there a tool whose schema is deeper than 64 levels only stays out of the list. Example: one tool of a server with a schema nested 200 levels deep.
 ## A few addresses of odd shapes
 
 `js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
+Half a surrogate pair in a server's line, which a server in JavaScript writes where it cut a text in the middle of a character, is read as U+FFFD, not refused. A tool whose schema holds U+FFFD in a key or in a value other than a description or a title is left out, as Node leaves out one with such a half; so is a tool that really holds U+FFFD there, which Node exports.

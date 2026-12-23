@@ -1230,11 +1230,7 @@ async fn hostile_lines_change_nothing_about_the_answer_of_a_call() {
         (json!("a"), json!(2.5))
     );
     // A line that is deeper than ksproxy reads, or no JSON at all, ends the call in flight and nothing else.
-    for raw in [
-        format!("{}\n", "[".repeat(100_000)),
-        "{\"id\":\u{1}}\n".to_owned(),
-        "\"\\ud800\"\n".to_owned(),
-    ] {
+    for raw in [format!("{}\n", "[".repeat(100_000)), "{\"id\":\u{1}}\n".to_owned()] {
         let outcome = call(&client, "tool_1", json!({ "standIn": { "raw": raw } })).await;
         assert_eq!(
             outcome,
@@ -1242,4 +1238,16 @@ async fn hostile_lines_change_nothing_about_the_answer_of_a_call() {
         );
         assert!(!result(call(&client, "tool_2", json!({})).await).1);
     }
+}
+
+// Many servers are JavaScript and cut a text in the middle of a character: JSON.stringify writes the half as an escape,
+// which is read as U+FFFD, as ksproxy would write it. The call must not wait for its time limit.
+#[tokio::test]
+async fn half_a_surrogate_pair_in_a_line_is_read_as_a_replacement_character() {
+    let (_server, client) = open(json!({ "era": "legacy" })).await;
+    // The first call has the id 2; this line answers it before the stand-in does.
+    let text = r#"cut \ud83d, \udc00 alone, whole \ud83d\ude00, written \\ud800"#;
+    let raw = format!("{{\"id\":2,\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}]}}}}\n");
+    let got = first_text(&client, "tool_1", json!({ "standIn": { "raw": raw } })).await;
+    assert_eq!(got, "cut \u{fffd}, \u{fffd} alone, whole 😀, written \\ud800");
 }

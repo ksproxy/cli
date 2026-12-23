@@ -204,3 +204,25 @@ fn an_entry_that_keeps_its_list_is_counted_first_and_never_cut() {
     assert_eq!(shown, [(1, "t1")]);
     assert_eq!(cuts, [(0, 1)]);
 }
+
+// What was half a surrogate pair in a line of the server is U+FFFD here. Node holds such a half for a hidden character
+// and leaves the tool out, so a schema with U+FFFD in a key or a value stays out too.
+#[test]
+fn a_schema_with_a_replacement_character_is_not_exported() {
+    let target = json!({ "name": "t", "allow": ["a", "b", "c"], "arguments": {} });
+    let tool = |name: &str, schema: Value| json!({ "name": name, "inputSchema": schema });
+    let tools = [
+        tool("a", json!({ "type": "object", "properties": { "k\u{fffd}": {} } })),
+        tool(
+            "b",
+            json!({ "type": "object", "properties": { "k": { "enum": ["\u{fffd}"] } } }),
+        ),
+        tool("c", json!({ "type": "object", "title": "\u{fffd}" })),
+    ];
+    let got = export_tools(target.as_object().unwrap(), &index_tools(&tools), &[]).unwrap();
+    assert_eq!(
+        got.exported.iter().map(|one| one.tool.as_str()).collect::<Vec<_>>(),
+        ["c"]
+    );
+    assert_eq!(got.notes.len(), 2);
+}

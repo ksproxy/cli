@@ -8,6 +8,7 @@ use super::{Hidden, STOPPED, hidden_now};
 use crate::activity::OnActivity;
 use ksp_base::started::{self, Program};
 use ksp_base::{Env, exec, js, session};
+use serde_json::Value;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -105,12 +106,18 @@ impl Lines {
     }
 }
 
+/// A message of a server. Many are JavaScript and cut a text in the middle of a character; JSON.stringify then writes
+/// half a surrogate pair as an escape, which is read as U+FFFD, as ksproxy would write it.
+pub(crate) fn message_of(text: &str) -> Result<Value, js::NotJson> {
+    js::parse(text).or_else(|_| js::parse_lossy(text))
+}
+
 fn received(session: &Session, line: &[u8]) {
     let text = String::from_utf8_lossy(line);
     if js::trim(&text).is_empty() {
         return;
     }
-    match js::parse(&text) {
+    match message_of(&text) {
         Ok(message) => session.receive(&message, line.len()),
         Err(_) => session.fault(Outcome::NotJson),
     }

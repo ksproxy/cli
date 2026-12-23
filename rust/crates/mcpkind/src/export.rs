@@ -53,16 +53,18 @@ pub fn clean_text(text: &str, hidden: &[String]) -> String {
 }
 
 /// Whether a schema holds a hidden character in a key, or in a text that is not the value of a description or a title.
+/// U+FFFD counts as one: half a surrogate pair of the server's line is read as it, and Node holds that half for hidden.
 /// It keeps its own stack.
 fn schema_hides_text(schema: &Value) -> bool {
+    let hidden = |text: &str| text.contains(|c| is_hidden(c) || c == '\u{fffd}');
     let mut stack = vec![(schema, false)];
     while let Some((item, is_text)) = stack.pop() {
         match item {
-            Value::String(text) if !is_text && text.contains(is_hidden) => return true,
+            Value::String(text) if !is_text && hidden(text) => return true,
             Value::Array(items) => stack.extend(items.iter().map(|child| (child, false))),
             Value::Object(object) => {
                 for (key, child) in object {
-                    if key.contains(is_hidden) {
+                    if hidden(key) {
                         return true;
                     }
                     stack.push((child, TEXT_KEYS.contains(&key.as_str())));
