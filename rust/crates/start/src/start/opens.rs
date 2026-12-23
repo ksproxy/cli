@@ -926,7 +926,7 @@ async fn opened(
         run.out.say("nothing could be opened");
         return Ok(1);
     }
-    reviews_and_session(run, begin, &held, &open, forward_ports, audit_file).await
+    reviews_and_session(run, begin, held, &open, forward_ports, audit_file).await
 }
 
 /// What the server of a target with `uriEnv` is, only in memory.
@@ -966,7 +966,7 @@ pub(super) fn review_text(target: &Object) -> (String, String) {
 async fn reviews_and_session(
     run: &Arc<Run>,
     begin: &mut Begin,
-    held: &Env,
+    held: Env,
     open: &[usize],
     forward_ports: Vec<i64>,
     audit_file: &str,
@@ -1062,9 +1062,12 @@ async fn reviews_and_session(
             let tunnel = cluster.get("tunnel").and_then(Value::as_object);
             tunnel.cloned().unwrap_or_default()
         }));
-        let kept = kept_values(&facts.selection.targets, held, &connections);
+        let kept = kept_values(&facts.selection.targets, &held, &connections);
         *lock(&run.kept) = kept;
     }
+    // The values of the variables are held no longer: a reconnect has what was kept of them.
+    drop(held);
+    sources.forget_held();
     sources.clear();
     if run.is_stopping() {
         return Ok(run.ended_by_stop().await);
@@ -1345,8 +1348,24 @@ async fn session_part(
         ready();
     }
     let mut stopped = run.stopped();
-    stopped.wait_for(|stopped| *stopped).await.ok();
-    Ok(run.ended_by_stop().await)
+    let failed = async {
+        match &run.screen {
+            // A project of start_many: that one watches the screen it opened.
+            Some(screen) if begin.every_ready.is_none() => screen.failed().await,
+            _ => std::future::pending().await,
+        }
+    };
+    let stop = async {
+        stopped.wait_for(|stopped| *stopped).await.ok();
+    };
+    let words = tokio::select! {
+        () = stop => None,
+        words = failed => Some(words),
+    };
+    Ok(match words {
+        None => run.ended_by_stop().await,
+        Some(words) => run.ended_by_error(&words).await,
+    })
 }
 
 async fn last_lines(

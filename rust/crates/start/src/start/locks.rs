@@ -49,25 +49,26 @@ impl Looks {
         let Some(run) = self.run.get().and_then(Weak::upgrade) else {
             return;
         };
-        macro_rules! free {
-            ($($name:ident),*) => {
-                $(if matches!(run.$name.try_lock(), Err(TryLockError::WouldBlock)) {
-                    lock(&self.found).push(format!("{call} under {}", stringify!($name)));
-                })*
-            };
-        }
-        free!(slots, calls, review_targets, record, kept, user_names, reviewer_keys);
-        // The follower of the log writes on a thread of its own: its hold ends, one of the caller never does.
-        let held = || {
+        // Another thread (the follower of the log, a connection) may hold a lock for a moment: its hold ends, one of
+        // the caller never does.
+        let held = |is_held: &dyn Fn() -> bool| {
             (0..400).all(|_| {
-                let held = run.out.writing_held();
+                let held = is_held();
                 if held {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 held
             })
         };
-        if writing && held() {
+        macro_rules! free {
+            ($($name:ident),*) => {
+                $(if held(&|| matches!(run.$name.try_lock(), Err(TryLockError::WouldBlock))) {
+                    lock(&self.found).push(format!("{call} under {}", stringify!($name)));
+                })*
+            };
+        }
+        free!(slots, calls, review_targets, record, kept, user_names, reviewer_keys);
+        if writing && held(&|| run.out.writing_held()) {
             lock(&self.found).push(format!("{call} under writing"));
         }
     }
@@ -219,6 +220,8 @@ impl Kind for Prying {
 
 struct Screen {
     looks: Arc<Looks>,
+    /// Turns true when the work of the screen fails.
+    broken: tokio::sync::watch::Sender<bool>,
     registered: Mutex<Option<Registered>>,
 }
 
@@ -239,6 +242,15 @@ impl ScreenHost for Screen {
     }
     fn close(&self) {
         self.looks.at("screen.close", true);
+    }
+    fn failed(&self) -> Boxed<'static, String> {
+        let mut broken = self.broken.subscribe();
+        Box::pin(async move {
+            if broken.wait_for(|broken| *broken).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            "internal error".to_owned()
+        })
     }
 }
 
@@ -326,7 +338,7 @@ impl Session {
             .map(|name| json!({ "name": name, "allow": ["say *"], "review": { "reviewer": "r1" } }))
             .collect();
         let inventory = json!({
-            "reviewers": { "r1": { "baseUrl": "https://example.com/v1", "model": "made-up" } },
+            "reviewers": { "r1": { "baseUrl": "https://example.com/v1", "model": "made-up", "keyEnv": "RKEY" } },
             "targets": { "echo": targets },
         });
         std::fs::write(at("c/inventory.json"), js::stringify(&inventory)).expect("written");
@@ -337,7 +349,10 @@ impl Session {
         ]
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value))
-        .chain([("KSPROXY_HEALTH_MS".to_owned(), "200".to_owned())])
+        .chain([
+            ("KSPROXY_HEALTH_MS".to_owned(), "200".to_owned()),
+            ("RKEY".to_owned(), "made-up-key".to_owned()),
+        ])
         .collect();
 
         let looks = Arc::new(Looks::default());
@@ -351,6 +366,7 @@ impl Session {
         });
         let screen = Arc::new(Screen {
             looks: looks.clone(),
+            broken: Default::default(),
             registered: Mutex::default(),
         });
         let stream = || {
@@ -603,6 +619,41 @@ async fn a_refusal_while_the_session_becomes_live_is_shown_once() {
             .count()
     };
     assert_eq!((downs("say1"), downs("say2")), (1, 1), "{text}");
+    session.signals.send(crate::signals::Signal::Interrupt);
+    assert_eq!(session.ended().await, Ok(0));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_screen_whose_work_fails_ends_the_start_as_an_error_does() {
+    let session = Session::begin("screen", &["say1"], None);
+    session.ready().await;
+    let (err, file) = (session.err.clone(), session.at("s/session/session.json"));
+    session.screen.broken.send_replace(true);
+    assert_eq!(session.ended().await, Ok(1));
+    let text = lock(&err.text).clone();
+    assert!(
+        text.contains("error: internal error") && text.contains("CLOSED"),
+        "{text}"
+    );
+    assert!(!std::path::Path::new(&file).exists());
+}
+
+// `held.clear()`: the values of the variables are gone once the targets are open, and a reconnect has its own.
+#[tokio::test(flavor = "current_thread")]
+async fn the_values_of_the_variables_are_forgotten_after_the_opens() {
+    let session = Session::begin("held", &["say1"], None);
+    session.ready().await;
+    let run = session.looks.run.get().and_then(Weak::upgrade).expect("the run");
+    let sources = run.sources.get().expect("the sources");
+    assert!(sources.lookup("RKEY", "the reviewer r1").await.is_err());
+    lock(&session.err.text).clear();
+    assert!(session.reconnect()("say1".to_owned(), Arc::new(|_| true)).await);
+    let text = lock(&session.err.text).clone();
+    assert!(
+        text.contains("reviewer r1, accepts") && !text.contains("review is off"),
+        "{text}"
+    );
+    drop(run);
     session.signals.send(crate::signals::Signal::Interrupt);
     assert_eq!(session.ended().await, Ok(0));
 }

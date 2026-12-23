@@ -131,6 +131,8 @@ struct Entry {
 /// A value is never put in a text.
 pub struct SecretSources {
     with: Sources,
+    // `Sources::held`, which can be forgotten while the sources are shared.
+    held: Mutex<Env>,
     cache: Mutex<Vec<Arc<Entry>>>,
     kept: Mutex<Vec<Arc<Item>>>,
     now: fn() -> i64,
@@ -174,8 +176,9 @@ impl SecretSources {
     /// The option `beforeStore` of the JavaScript is left to the caller, who puts it into the `Store` that it gives: such a
     /// call must run once, before the first read of the store, and when it fails, that read must not happen and gives its
     /// error (`StoreRead::Failed`); the next read then calls it again.
-    pub fn new(with: Sources) -> Self {
+    pub fn new(mut with: Sources) -> Self {
         SecretSources {
+            held: Mutex::new(std::mem::take(&mut with.held)),
             with,
             cache: Mutex::default(),
             kept: Mutex::default(),
@@ -281,8 +284,9 @@ impl SecretSources {
     // The four sources of an old field, in order. A value from the store loses one final line end, as that of a source
     // object does: `secrets set --from-file` keeps the file whole.
     async fn find(&self, name: &str, about: &str, entry: &Entry) -> Got {
-        if let Some(value) = self.with.held.get(name).filter(|value| !value.is_empty()) {
-            return Ok((value.clone().into(), "env"));
+        let held = lock(&self.held).get(name).filter(|value| !value.is_empty()).cloned();
+        if let Some(value) = held {
+            return Ok((value.into(), "env"));
         }
         let not_set = format!("{name} is not set");
         if let Some(command) = self.with.commands.get(name) {
@@ -315,14 +319,15 @@ impl SecretSources {
 
     // A variable that is set but empty is not set.
     fn read_env(&self, key: &str) -> Got {
-        let Some(value) = self.with.held.get(key).filter(|value| !value.is_empty()) else {
+        let held = lock(&self.held).get(key).filter(|value| !value.is_empty()).cloned();
+        let Some(value) = held else {
             return no(format!("env {key} is not set"));
         };
         // A byte that is not UTF-8 is read as U+FFFD: the value would be another one than the owner set.
         if value.contains('\u{fffd}') {
             return no(format!("env {key} holds {UNUSABLE_VALUE}"));
         }
-        usable(value.clone().into_bytes(), "env", &format!("env {key}"), "")
+        usable(value.into_bytes(), "env", &format!("env {key}"), "")
     }
 
     async fn read_bash(&self, line: &str) -> Got {
@@ -453,6 +458,12 @@ impl SecretSources {
             });
         }
         out
+    }
+
+    /// Forgets the values of the variables (`held.clear()` of start, once its targets are open); a result that was
+    /// given stays until `clear`.
+    pub fn forget_held(&self) {
+        lock(&self.held).clear();
     }
 
     /// Forgets every result.

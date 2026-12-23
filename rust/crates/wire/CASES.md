@@ -370,6 +370,8 @@ The tests are in `src/listen/tests.rs` and `src/listen/tests/server.rs`. Recorde
 | clientBook: programs behind one address keep their own names, told apart by the User-Agent | `programs_behind_one_address_keep_their_own_names` |
 | clientName: a short name of a long text does not keep the long text in memory | a name of Rust is a copy of its own, never a view of the long text |
 
+The parser is `ksp_wire::http`, for the page server too: its limits are in `tests/http_parser.rs`, and `tests/random_http.rs` holds 12,000 random heads against a Node server with the options of `src/web/server.js`.
+
 ## test/listen-limits.test.js
 
 | Case | Covered by |

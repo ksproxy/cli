@@ -554,3 +554,10 @@ fn a_torn_last_line_does_not_swallow_the_next_record() {
     empty.record(&changed, VERSION, LATER).unwrap();
     assert!(!empty.text().contains("\n\n"));
 }
+
+#[test]
+fn a_rule_with_a_number_is_searched_for_the_hidden_pieces_too() {
+    let dir = state();
+    let targets = json!({"mcp": [{"name": "m", "url": "https://mcp.example.com/mcp", "allow": [{"tool": "get", "arguments": {"n": 1, "b": true}}]}]});
+    assert_eq!(dir.record(&targets, VERSION, NOW), Ok(1));
+}
