@@ -336,3 +336,36 @@ fn the_call_of_a_line_of_the_log_for_a_line_test() {
     }
     assert_eq!(state.test_line("default", "1:1:1"), None);
 }
+
+// The one that waits is out of time when the one with start is answered: it is not sent.
+#[tokio::test]
+async fn a_waiting_test_whose_time_is_up_is_not_sent() {
+    // The time of the clock moves without the timers hearing of it.
+    struct Still(std::sync::atomic::AtomicI64);
+    impl Clock for Still {
+        fn now(&self) -> i64 {
+            self.0.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn until(&self, _: i64) -> Boxed<'static, ()> {
+            Box::pin(std::future::pending())
+        }
+    }
+    let clock = Arc::new(Still(std::sync::atomic::AtomicI64::new(0)));
+    let (asker, sent) = asker(clock.clone(), Arc::new(Fake), Limits::default());
+    let first = asker.ask(&body("a"));
+    let second = asker.ask(&body("b"));
+    clock.0.store(2000, std::sync::atomic::Ordering::SeqCst);
+    asker.answer(&json!({"id": 1, "answer": {"ok": true}}));
+    assert_eq!(first.await.0, 200);
+    assert_eq!(second.await, failed("timeout"));
+    assert_eq!(sent.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn the_state_of_the_page_is_what_the_test_reads() {
+    let dir = TempDir::new();
+    let env: Env = [("KSPROXY_STATE_DIR".to_string(), dir.path().to_string())].into();
+    let state: Arc<dyn TestState> = Arc::new(State::new(env, kinds(), Options::default()));
+    assert!(state.projects().is_empty());
+    assert_eq!(state.test_line("default", "1:1:1"), None);
+}

@@ -335,3 +335,18 @@ fn the_text_of_an_error_names_no_path_and_no_value() {
     assert_eq!(out_name(None), "default");
     assert_eq!(label_of(&kinds(), "kubernetes"), "kube");
 }
+
+// Two raw entries of one name, two targets of one name in a session, and a name with a sign that no inventory takes.
+#[test]
+fn of_two_of_one_key_the_later_counts_in_the_place_of_the_first() {
+    let (_root, project) = project(
+        &json!({"ssh": [{"name": "web1", "description": "a", "host": 1}, {"name": "db1", "host": 1}, {"name": "web1", "host": 2}]}),
+    );
+    let items = items_of(&kinds(), &project);
+    assert_eq!(
+        items.iter().map(|item| item.key.as_str()).collect::<Vec<_>>(),
+        ["ssh:web1", "ssh:db1"]
+    );
+    assert_eq!(items[0].at, 2);
+    assert_eq!(compare_names("a-b", "a_b"), Ordering::Greater);
+}
