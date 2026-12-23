@@ -447,6 +447,8 @@ async fn a_port_that_something_holds_or_another_project_names_is_skipped() {
         "{err}"
     );
     assert!(err.ends_with(&format!("{NOTHING_OPENED}\n")), "{err}");
+    // A port that is busy is skipped before its route opens: no ssh connects for it.
+    assert_eq!(w.masters_log(), "", "{err}");
     let first = w.start(&["orders", "cache-route"]);
     first.opened().await;
     assert!(has_row(
@@ -497,6 +499,8 @@ async fn a_route_that_stops_answering_is_down_and_up_again_once_it_answers() {
     );
     until("the UP line", || run.err().contains("its route answers again\n")).await;
     TcpStream::connect(("127.0.0.1", w.ports[1])).unwrap();
+    // One open row in the log, however often the port is up.
+    assert_eq!(w.entries(), ["portforward_open orders"]);
     assert_eq!(run.stop(Signal::Interrupt).await.0, 0);
     assert_eq!(w.folders(), Vec::<String>::new());
 }
@@ -739,4 +743,25 @@ async fn the_programs_and_the_clean_up_get_no_credential_variable() {
             "a program got {credential}: {given}"
         );
     }
+}
+
+// Ctrl-C ends a wait for a program of the run at once: the kubectl of a cluster that does not start.
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_c_ends_a_cluster_that_does_not_start() {
+    let mut w = Bench::new();
+    let started = w.at("started");
+    w.put("kube.yaml", "apiVersion: v1\n");
+    let ports = free_ports(1);
+    let kubectl = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/slow-kubectl.sh");
+    w.world.env.insert("KSPROXY_KUBECTL".into(), kubectl.into());
+    w.world.env.insert("KSPROXY_FAKE_STARTED".into(), started.clone());
+    w.inventory(json!({"portforwards": {"kubernetes": [
+        {"name": "svc", "kubeconfig": w.at("kube.yaml"), "to": "db.shop.svc:5432", "localPort": ports[0]},
+    ]}}));
+    let run = w.start(&["--all"]);
+    until("the program", || std::path::Path::new(&started).exists()).await;
+    run.signals.send(Signal::Interrupt);
+    let (code, _, err) = run.end().await;
+    assert_eq!(code, 0, "{err}");
+    assert!(err.ends_with("0 ports closed\n"), "{err}");
 }

@@ -1215,8 +1215,17 @@ async fn a_port_forward_with_a_new_server_is_tried_and_with_names_it_is_not() {
     w.world
         .env
         .insert("KSPROXY_FAKE_FAIL".into(), "bastion2.example.com".into());
+    // What ssh says names the server: the line of doctor does not.
+    let said = "ssh: connect to host bastion2.example.com port 22: Connection refused\\n";
+    w.world.env.insert("KSPROXY_FAKE_SAY".into(), said.into());
     let r = w.doctor(&["--project", "fwd"]).await;
     let lines = brief(&r.out);
+    let far = lines
+        .iter()
+        .find(|line| line.starts_with("fwd far FAIL "))
+        .cloned()
+        .unwrap_or_default();
+    assert!(!far.contains("bastion2"), "{far}");
     assert_eq!(r.code, 1, "{}", r.out);
     assert_eq!(
         lines[2..lines.len() - 1],
@@ -1224,7 +1233,7 @@ async fn a_port_forward_with_a_new_server_is_tried_and_with_names_it_is_not() {
             "-- inventory WARN portforward \"svc\": kubeconfig is old; write \"credentials\": { \"kubeconfig\": { \"from\": \"file\", \"key\": \"...\" } }",
             "ssh web1 OK connected",
             "fwd db OK connected",
-            "fwd far FAIL ssh exited with code 255",
+            far.as_str(),
             "fwd svc FAIL the forwards of svc: the kubectl proxy of the forwards did not start, and said nothing",
         ]
     );
