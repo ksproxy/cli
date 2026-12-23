@@ -11450,7 +11450,8 @@ flowchart TD
 flowchart TD
     D1["the stream is destroyed"] --> D2{"the child is gone already?"}
     D2 -->|"yes"| D3["done at once"]
-    D2 -->|"no"| D4{"the output of the child ended already?"}
+    D2 -->|"no"| D9["read what is left of its output, and drop it: a child whose output stays paused never closes"]
+    D9 --> D4{"the output of the child ended already?"}
     D4 -->|"yes"| D5["it is ending by itself: close its input, then kill after EXIT_GRACE_MS, 1 s, if it is still there"]
     D4 -->|"no"| D6["its user went away: kill now"]
     D5 --> D7["a kill marks the child as killed by the stream, so it is no failure"]

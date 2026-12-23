@@ -269,6 +269,8 @@ export function openStream(args, env = process.env) {
         return;
       }
       afterExit = () => callback(err);
+      // A child that ended by itself while its output was paused closes only when that output is read.
+      child.stdout.resume();
       if (outputEnded) {
         // The end of its input lets a child that is ending go at once, before the time is up.
         child.stdin.destroy();

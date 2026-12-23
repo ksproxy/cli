@@ -239,7 +239,9 @@ test('openStream: destroying the stream kills the child at once, and close comes
   server.close();
 });
 
-test('openStream: destroyed with much output that nobody read, the stream closes at once and its child is forgotten', async () => {
+// A stream whose service sent more than fits, so that every pipe on the way is full and the output of the child is
+// paused, with the list of started programs open. act gets the stream and the pid of its child.
+async function withUnreadOutput(act) {
   const held = [];
   const server = await service((sock) => {
     held.push(sock);
@@ -247,11 +249,11 @@ test('openStream: destroyed with much output that nobody read, the stream closes
   });
   const { dir, env, socket } = setup(server.port);
   openList(env, Object.assign(new EventEmitter(), { pid: process.pid }));
-  const listed = () => fs.readdirSync(path.join(dir, 'started'));
-  const s = openStream(streamArgs({ socket, jumps: [], to: 'db:1' }), env);
+  const listed = () => fs.readdirSync(path.join(dir, 'started')).length;
   try {
+    const s = openStream(streamArgs({ socket, jumps: [], to: 'db:1' }), env);
     await until(() => s.readableLength >= s.readableHighWaterMark, 'a full buffer');
-    // Every pipe on the way fills: what the service could send stays the same for a while.
+    // What the service could not send yet stays the same once the pipes are full.
     let left = -1;
     await until(() => {
       const same = held[0].writableLength === left;
@@ -259,16 +261,29 @@ test('openStream: destroyed with much output that nobody read, the stream closes
       return same;
     }, 'full pipes', 10000, 200);
     const [pid] = pids(env);
-    assert.equal(listed().length, 1);
-    s.destroy();
-    await until(() => s.closed, 'the close of the stream', 3000);
+    assert.equal(listed(), 1);
+    await act(s, pid);
+    await until(() => s.closed, 'the close of the stream');
     assert.equal(alive(pid), false);
-    assert.deepEqual(await s.exited, { reason: null });
-    assert.deepEqual(listed(), []);
+    assert.equal(listed(), 0);
+    return await s.exited;
   } finally {
     endListed();
     server.close();
   }
+}
+
+test('openStream: destroyed with much output that nobody read, the stream closes and its child is forgotten', async () => {
+  assert.deepEqual(await withUnreadOutput((s) => s.destroy()), { reason: null });
+});
+
+test('openStream: a child that ended while its output waited is forgotten too, once the stream is destroyed', async () => {
+  await withUnreadOutput(async (s, pid) => {
+    process.kill(pid, 'SIGKILL');
+    await until(() => !alive(pid), 'the end of the child');
+    s.on('error', () => {});
+    s.destroy();
+  });
 });
 
 test('openStream: a child whose output ended is told that its input ended, and goes before the time is up', async () => {
