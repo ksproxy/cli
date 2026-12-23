@@ -143,9 +143,9 @@ Builds the program file of each platform and tries it (`scripts/build-binary.mjs
 
 The checks of the Rust version (`rust/`), while it is built beside the Node version.
 
-- Starts on a push to the branch `rust` and to the branches `rust-node-*` and `rust-mac-*`. The branches of single parts are tested in their own containers, so they do not wait for a runner.
+- Starts on a push to the branch `rust` only: once a whole group of parts (a branch `rust-node-*`) is merged there. The parts, and their merges into a group, are tested in their own containers, so they use no runner.
 - On Linux: `cargo fmt --check`, `cargo clippy` with warnings as errors, and `cargo test --workspace`.
-- On macOS for `rust` and for `rust-mac-*`, so that a part can try the Mac before it is merged (`git push origin HEAD:refs/heads/rust-mac-NAME`); no other branch waits for a Mac. It runs on `macos-15-intel`: the Apple silicon machines are short, and four runs in a row got none. The program files are still built and tried on both.
+- On macOS the same but the format. It runs on `macos-15-intel`: the Apple silicon machines are short, and four runs in a row got none. The program files are still built and tried on both.
 - `rustup toolchain install` installs the version, `clippy` and `rustfmt` that `rust/rust-toolchain.toml` names. No action of another publisher is used for it.
 - `--locked`: a build that would change `rust/Cargo.lock` fails.
 - `--no-fail-fast`: a failure in one crate does not hide those of the others, so one run on a Mac tells all.

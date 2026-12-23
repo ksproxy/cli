@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - rust
-      - "rust-node-*"
-      - "rust-mac-*"
 
 permissions:
   contents: read
@@ -41,7 +39,6 @@ jobs:
         run: cargo deny check
   macos:
     name: rust on macOS
-    if: github.ref == 'refs/heads/rust' || startsWith(github.ref, 'refs/heads/rust-mac-')
     runs-on: macos-15-intel
     timeout-minutes: 30
     defaults:
