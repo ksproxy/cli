@@ -4,7 +4,7 @@
 
 use ksp_base::js;
 use ksp_base::started::{Claim, RawMode};
-use ksp_base::traits::Stop;
+use ksp_base::traits::{Boxed, Stop};
 use std::any::Any;
 use std::collections::BTreeSet;
 use std::io::{self, Write};
@@ -37,49 +37,59 @@ pub trait Screen: Send + Sync {
     fn raw(&self) -> io::Result<Box<dyn Any + Send>>;
 }
 
-/// The pieces of the input as they come; the end of them is the end of the input.
-pub struct Chunks {
-    receive: mpsc::Receiver<io::Result<Vec<u8>>>,
-    reader: Option<Reader>,
+/// Where the pieces of the input come from. The picker pulls: it asks for a piece only when it takes it, so that what is
+/// behind the piece that ends the picker stays with the source.
+pub trait Source: Send {
+    /// The next piece, None at the end of the input. Cancel safe: a future dropped before it is ready has taken nothing.
+    fn next(&mut self) -> Boxed<'_, Option<io::Result<Vec<u8>>>>;
 }
 
-// The thread that reads standard input, one piece for each that is asked for, so that nothing is read ahead of the
-// picker and taken from the next question.
+impl Source for mpsc::Receiver<io::Result<Vec<u8>>> {
+    fn next(&mut self) -> Boxed<'_, Option<io::Result<Vec<u8>>>> {
+        Box::pin(self.recv())
+    }
+}
+
+/// The pieces of the input as they come; the end of them is the end of the input. Its drop drops the source.
+pub struct Chunks {
+    source: Option<Box<dyn Source>>,
+}
+
+// Standard input, read by a thread of its own: one piece for each that is asked for, so that nothing is read ahead of
+// the picker and taken from the next question. Its drop ends the thread and waits for it: after that nothing reads.
 struct Reader {
+    // Taken by the drop, which ends the thread.
+    running: Option<Running>,
+    receive: mpsc::Receiver<io::Result<Vec<u8>>>,
+    asked: bool,
+}
+
+struct Running {
     ask: std::sync::mpsc::Sender<()>,
     // A byte in this pipe ends a wait for the input.
     wake: io::PipeWriter,
     thread: std::thread::JoinHandle<()>,
-    asked: bool,
 }
 
-impl From<mpsc::Receiver<io::Result<Vec<u8>>>> for Chunks {
-    fn from(receive: mpsc::Receiver<io::Result<Vec<u8>>>) -> Chunks {
-        Chunks { receive, reader: None }
+impl Source for Reader {
+    // Cancel safe: a piece that was asked for is asked for once, and waits in the channel.
+    fn next(&mut self) -> Boxed<'_, Option<io::Result<Vec<u8>>>> {
+        Box::pin(async {
+            if let Some(running) = &self.running
+                && !self.asked
+            {
+                self.asked = running.ask.send(()).is_ok();
+            }
+            let chunk = self.receive.recv().await;
+            self.asked = false;
+            chunk
+        })
     }
 }
 
-impl Chunks {
-    // Cancel safe: a piece that was asked for is asked for once.
-    async fn recv(&mut self) -> Option<io::Result<Vec<u8>>> {
-        if let Some(reader) = &mut self.reader
-            && !reader.asked
-        {
-            reader.asked = reader.ask.send(()).is_ok();
-        }
-        let chunk = self.receive.recv().await;
-        if let Some(reader) = &mut self.reader {
-            reader.asked = false;
-        }
-        chunk
-    }
-
-    // Ends the reader and waits for it: after this nothing reads the input.
-    fn stop(&mut self) {
-        if let Some(Reader {
-            ask, mut wake, thread, ..
-        }) = self.reader.take()
-        {
+impl Drop for Reader {
+    fn drop(&mut self) {
+        if let Some(Running { ask, mut wake, thread }) = self.running.take() {
             drop(ask);
             wake.write_all(&[0]).ok();
             thread.join().ok();
@@ -87,9 +97,25 @@ impl Chunks {
     }
 }
 
-impl Drop for Chunks {
-    fn drop(&mut self) {
-        self.stop();
+impl From<mpsc::Receiver<io::Result<Vec<u8>>>> for Chunks {
+    fn from(receive: mpsc::Receiver<io::Result<Vec<u8>>>) -> Chunks {
+        Chunks::from_source(Box::new(receive))
+    }
+}
+
+impl Chunks {
+    pub fn from_source(source: Box<dyn Source>) -> Chunks {
+        Chunks { source: Some(source) }
+    }
+
+    // As cancel safe as the source.
+    async fn recv(&mut self) -> Option<io::Result<Vec<u8>>> {
+        self.source.as_mut()?.next().await
+    }
+
+    // Drops the source: after this nothing reads the input.
+    fn stop(&mut self) {
+        self.source = None;
     }
 }
 
@@ -426,16 +452,11 @@ fn standard_input() -> io::Result<Chunks> {
             }
         }
     });
-    let reader = Reader {
-        ask,
-        wake,
-        thread,
-        asked: false,
-    };
-    Ok(Chunks {
+    Ok(Chunks::from_source(Box::new(Reader {
+        running: Some(Running { ask, wake, thread }),
         receive,
-        reader: Some(reader),
-    })
+        asked: false,
+    })))
 }
 
 /// The picker of this process (`checkbox`): with keys when standard input is a terminal, else with numbers. The screen

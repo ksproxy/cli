@@ -322,3 +322,7 @@ A server of the older era answers `initialize` with status 200 and its headers, 
 ## A fault of the program itself
 
 Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value.
+
+## A resize, with standard output and standard error on two terminals
+
+`ksproxy start` rewrites a STARTED row in place only while the window was not resized since. Node learns of a resize for each stream. Rust has the one signal of the window, which makes the rows of both terminals final. Example: stdout and stderr on two windows, the one of stderr is resized; Node still rewrites a row of stdout, Rust prints the result as a new row with the same call id.

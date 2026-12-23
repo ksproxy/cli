@@ -1199,6 +1199,17 @@ pub trait Fetch: Send + Sync { fn fetch<'a>(&'a self, request: FetchRequest<'a>)
 - There is no time limit: drop the future, or the `Reply`, and its connection is closed. No task is spawned.
 - `Reply::header(name)` and `header_of(headers, name)` are `headers.get(name)`.
 
+## The picker (`ksp-inventory`, `select`)
+
+```rust
+pub trait Source: Send { fn next(&mut self) -> Boxed<'_, Option<std::io::Result<Vec<u8>>>>; }
+impl Chunks { pub fn from_source(source: Box<dyn Source>) -> Chunks; }
+impl From<tokio::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>> for Chunks
+```
+
+- The program has one reader of the terminal for the picker, the questions and the screen: it gives the picker a `Source` of it. `next` is called only when the picker takes the piece, and is cancel safe: a future dropped before it is ready has taken nothing. None is the end of the input.
+- The source is dropped by the drop of `Chunks`, and by `raw_checkbox` as it ends, before raw mode is taken back.
+
 ## Not there yet
 
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
