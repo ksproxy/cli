@@ -208,4 +208,22 @@ mod tests {
             assert!(session::pid_gone(pid), "{group}");
         }
     }
+
+    // test/kube-forward.test.js: a proxy whose group is gone, or that leads none, gets the signal alone.
+    #[tokio::test]
+    async fn a_signal_to_the_group_of_a_proxy_that_leads_none_reaches_the_proxy() {
+        let env = Env::from_iter([("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
+        let proxy = Proxy::start(Start {
+            program: "sleep",
+            args: &["60".to_owned()],
+            env: &env,
+            log: File::create("/dev/null").expect("a log"),
+            group: false,
+            listed_group: false,
+            started_at: None,
+        })
+        .expect("sleep");
+        proxy.signal_group(libc::SIGTERM);
+        assert!(proxy.wait(Duration::from_secs(20)).await);
+    }
 }

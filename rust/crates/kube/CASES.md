@@ -3,6 +3,7 @@
 - `replay` is `tests/replay.rs`: every call that the JavaScript tests make to the kind, with the files that were there, against what Node answered (`tests/cases/record.sh`). The number is how many different calls.
 - `answers` is `tests/answers.rs`: the recorded answers of `rust/answers/`, which hold the calls of these tests to the functions of `cluster.js`, `index.js` and `routes.js`.
 - `cluster` is `tests/cluster.rs`, with a stand-in kubectl (`tests/common/fake-kubectl.sh`); `cases` is `tests/cases.rs`.
+- `forward` is `tests/forward.rs`, with a stand-in kubectl that serves a fake API server (`tests/common/api.rs`).
 - `routes` is `tests/routes.rs`, `contract` is `tests/contract.rs`, `random` is `tests/random.rs` (random calls against Node; `KSPROXY_RANDOM` names a folder with more of them).
 - What a case asserts beyond the part (the program that then runs, the text of a tool answer, the log, the screen) is covered by the part that does it.
 
@@ -210,20 +211,20 @@ test/kind-contract.js: `contract`.
 
 | Case | Covered by |
 | --- | --- |
-| forwardAcceptPaths opens only what the streams of the places need, each path once | waits: the step forward |
-| openForwardProxy starts kubectl proxy on a socket file, in a group of its own, with no kuberc; close ends it all | waits: the step forward |
-| openForwardProxy with version: GET /version passes too and is the first answer; an answer that is no version, or a missing kubeconfig, is said without a path | waits: the step forward |
-| openForwardProxy replaces a socket file left by an earlier run, and gives the reason of a bad first answer | waits: the step forward |
-| openForwardProxy fails, and leaves nothing, when kubectl exits, is missing, or does not listen in time | waits: the step forward |
-| openForwardProxy: a stop while the proxy starts ends the start at once and leaves nothing; one before it starts nothing | waits: the step forward |
-| openForwardProxy writes the pid file of the proxy before it asks ps for its start time | waits: the step forward |
-| with ownTunnel (doctor, whose folder goes) a proxy that did not start is told by the last lines of its log, with nothing to hide | waits: the step forward |
-| closeForwardProxy kills a proxy that ignores SIGTERM within its limit | waits: the step forward |
-| closeForwardProxy signals the proxy alone when its group is gone | waits: the step forward |
-| reapStaleProxies stops a proxy of the forwards that a killed run left, by its pid file | waits: the step forward |
-| a proxy of the forwards that a killed run left and that stays up after SIGTERM gets the SIGKILL with its whole group | waits: the step forward |
-| openForwardProxy gives a failure, and leaves nothing, when a step throws; closeForwardProxy never throws | waits: the step forward |
-| with its own tunnel, a port of the tunnel that something holds already stops the open before ssh runs, and gets no connection | waits: the step forward |
+| forwardAcceptPaths opens only what the streams of the places need, each path once | `answers` (`forward`: `the_accept_paths_the_probe_path_and_the_words_answer_as_node`) |
+| openForwardProxy starts kubectl proxy on a socket file, in a group of its own, with no kuberc; close ends it all | `forward`: `the_proxy_starts_on_a_socket_file_in_a_group_of_its_own_with_no_kuberc_and_close_ends_it_all`; `findPod` through it: the step pod-stream |
+| openForwardProxy with version: GET /version passes too and is the first answer; an answer that is no version, or a missing kubeconfig, is said without a path | `forward`: `with_the_version_it_is_the_first_answer_and_a_missing_kubeconfig_is_said_without_its_path` |
+| openForwardProxy replaces a socket file left by an earlier run, and gives the reason of a bad first answer | `forward`: `a_socket_file_of_an_earlier_run_is_replaced_and_a_bad_first_answer_is_given` |
+| openForwardProxy fails, and leaves nothing, when kubectl exits, is missing, or does not listen in time | `forward`: `a_kubectl_that_exits_is_missing_or_does_not_listen_in_time_leaves_nothing` |
+| openForwardProxy: a stop while the proxy starts ends the start at once and leaves nothing; one before it starts nothing | `forward`: `a_stop_while_the_proxy_starts_ends_the_start_at_once_and_one_before_it_starts_nothing` |
+| openForwardProxy writes the pid file of the proxy before it asks ps for its start time | the file is written before and after `process_start_time` (`Opening::steps`); a `ps` that waits cannot be put in its place. `forward`: `the_proxy_starts_on_a_socket_file_in_a_group_of_its_own_with_no_kuberc_and_close_ends_it_all` |
+| with ownTunnel (doctor, whose folder goes) a proxy that did not start is told by the last lines of its log, with nothing to hide | `forward`: `with_the_own_tunnel_a_proxy_that_did_not_start_is_told_by_the_last_lines_of_its_log`; `random` (`logTail` on random logs) |
+| closeForwardProxy kills a proxy that ignores SIGTERM within its limit | `forward`: `a_proxy_that_ignores_sigterm_is_killed_within_the_limit_of_the_close` |
+| closeForwardProxy signals the proxy alone when its group is gone | `src/process.rs`: `a_signal_to_the_group_of_a_proxy_that_leads_none_reaches_the_proxy` |
+| reapStaleProxies stops a proxy of the forwards that a killed run left, by its pid file | `forward`: `a_proxy_of_the_forwards_that_a_killed_run_left_is_stopped_by_its_pid_file_with_its_group` |
+| a proxy of the forwards that a killed run left and that stays up after SIGTERM gets the SIGKILL with its whole group | `forward`: `a_proxy_of_the_forwards_that_a_killed_run_left_is_stopped_by_its_pid_file_with_its_group` |
+| openForwardProxy gives a failure, and leaves nothing, when a step throws; closeForwardProxy never throws | `forward`: `a_step_that_fails_gives_a_failure_and_leaves_nothing` |
+| with its own tunnel, a port of the tunnel that something holds already stops the open before ssh runs, and gets no connection | `forward`: `a_port_of_the_own_tunnel_that_is_held_stops_before_ssh_runs_and_gets_no_connection` |
 
 ## test/pod-stream.test.js
 

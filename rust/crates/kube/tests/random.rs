@@ -6,6 +6,7 @@
 
 use ksp_base::traits::Kind;
 use ksp_base::{Env, allowlist, answers, js};
+use ksp_kube::forward::tail_text;
 use ksp_kube::{KubeKind, lock};
 use serde_json::{Value, json};
 use std::fs;
@@ -104,6 +105,7 @@ struct Counts {
     threw: usize,
     slow: usize,
     stricter: usize,
+    tails: usize,
     wrong: Vec<String>,
 }
 
@@ -114,6 +116,14 @@ impl Counts {
         let here = |text: &str| text.replace("@W", world);
         let raw = case["raw"].as_array().expect("the arguments");
         let args: Vec<Value> = raw.iter().map(|a| js::parse(&here(text(a))).expect("JSON")).collect();
+        if function == "logTail" {
+            self.tails += 1;
+            let got = tail_text(args.first().map_or("", text).as_bytes());
+            if case["want"].as_str() != Some(got.as_str()) {
+                self.wrong(case, &got.into());
+            }
+            return;
+        }
         let want = case
             .get("want")
             .map(|want| js::parse(&here(&js::stringify(want))).expect("JSON"));
@@ -211,10 +221,11 @@ fn random_calls_answer_as_node() {
         threw,
         slow,
         stricter,
+        tails,
         wrong,
     } = counts;
     println!(
-        "{calls} calls: {allowed} allowed, {opened} opened a path, {warned} warned, {threw} where Node throws, {slow} too slow for Node, {stricter} stricter here"
+        "{calls} calls: {allowed} allowed, {opened} opened a path, {warned} warned, {threw} where Node throws, {slow} too slow for Node, {stricter} stricter here, {tails} logs"
     );
     assert!(
         wrong.is_empty(),

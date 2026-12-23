@@ -3,10 +3,9 @@
 //! keeps that proxy, one per cluster, and `RouteMasters` puts it and the ssh connections behind one set of calls.
 
 use crate::forward::{FORWARD_START_MS, ForwardHandle, ForwardOptions, Forwards, Keys, Place, TunnelPassword};
-use crate::stream::RouteStream;
 use ksp_base::checks::CLUSTER_HOST;
 use ksp_base::password_login::{Found, NotFound};
-use ksp_base::traits::{Askpass, Boxed, SecretFiles, Stop, stopped};
+use ksp_base::traits::{Askpass, Boxed, RouteStream, SecretFiles, Stop, stopped};
 use ksp_base::{Env, Object, allowlist, js, login_texts, paths};
 use serde_json::Value;
 use std::future::Future;

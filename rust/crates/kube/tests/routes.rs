@@ -1,14 +1,13 @@
 //! The cases of test/kube-routes.test.js (CASES.md), with stand-ins for the proxies of the forwards, their health and
 //! their streams.
 
-use ksp_base::traits::{Boxed, Stop, stopped};
+use ksp_base::traits::{Boxed, RouteStream, Stop, StreamEnd, stopped};
 use ksp_base::{Env, Object, js};
 use ksp_kube::forward::{ForwardHandle, ForwardOpen, ForwardOptions, Forwards, Place};
 use ksp_kube::routes::{
     ASK_REUSE_MS, Access, Again, Cluster, ClusterForwards, Masters, Passwords, Proxy, RouteMasters, RouteOpen, Setup,
     cluster_down, forwards_again, moved_warning, not_open, open_may_ask, own_cluster_down, places_through,
 };
-use ksp_kube::stream::RouteStream;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -176,9 +175,24 @@ impl tokio::io::AsyncWrite for Fake {
     }
 }
 
-impl RouteStream for Fake {
-    fn exited(&self) -> Boxed<'static, Option<String>> {
+struct Ended;
+
+impl StreamEnd for Ended {
+    fn destroy(&self) {}
+    fn exited(&self) -> Boxed<'_, Option<String>> {
         Box::pin(std::future::ready(None))
+    }
+    fn closed(&self) -> Boxed<'_, ()> {
+        Box::pin(std::future::ready(()))
+    }
+    fn broken(&self) -> Boxed<'_, ()> {
+        Box::pin(std::future::pending())
+    }
+}
+
+impl RouteStream for Fake {
+    fn handle(&self) -> Arc<dyn StreamEnd> {
+        Arc::new(Ended)
     }
 }
 
