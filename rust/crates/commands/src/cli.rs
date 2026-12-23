@@ -21,9 +21,12 @@ use ksp_wire::log_format::RuleFinder;
 
 use crate::DoctorLimits;
 use crate::doctor::doctor;
+use crate::expose_cli::{Choice, NEEDS_LISTEN, NEEDS_WHAT, expose, list_and_flag, parse_expose_args};
 use crate::portforward_cli::{parse_portforward_args, portforward};
 use crate::secrets_cli::{SecretStore, name_of_set, secrets_command};
 use crate::validate::validate;
+use ksp_agent::expose::parse_expose;
+use ksp_base::projects::project_names;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 pub mod args;
@@ -72,6 +75,12 @@ pub struct Host {
     pub picker: Option<Arc<dyn ksp_start::targets::Picker>>,
     /// Whether standard input is a terminal, for `portforward`; None: what standard input of this process is.
     pub input_tty: Option<bool>,
+    /// What `expose` reads typed lines from; None: standard input of this process.
+    pub input: Option<ksp_start::input::Input>,
+    /// The clock of `expose`; None: that of the machine.
+    pub now: Option<ksp_wire::listener_lines::Now>,
+    /// How often `expose` looks whether its token expires soon.
+    pub warn_every: std::time::Duration,
     /// `fetch`, with which `secrets forget` tells the server of a login that it is over.
     pub fetch: Arc<dyn Fetch>,
     /// How long `secrets forget` waits for the lock of a login, and how old a lock is taken over.
@@ -98,6 +107,9 @@ impl Host {
             doctor_limits: DoctorLimits::default(),
             picker: None,
             input_tty: None,
+            input: None,
+            now: None,
+            warn_every: ksp_wire::listener_lines::WARN_EVERY,
             fetch: Arc::new(NodeFetch),
             lock_limits: LoginLimits::default(),
             stdio: Mutex::new(None),
@@ -357,6 +369,71 @@ async fn secrets(host: &Host, args: &[String], env: &Env) -> Result<i32, String>
     Ok(secrets_command(args, host, terminal, vault).await)
 }
 
+// `ksproxy expose`: the words are read, then what it needs is asked for, before any inventory is. --project and
+// --all-projects are read as for start. What it serves is a list, or the flags of start for the projects they name.
+async fn expose_words(host: &Host, words: &[String], env: &Env) -> Result<i32, String> {
+    let take = Take {
+        list: true,
+        env: Some(env),
+        all_projects: true,
+        ..Take::default()
+    };
+    let taken = match take_project(words, take) {
+        Ok(taken) => taken,
+        Err(message) => return Ok(host.usage_error(&message)),
+    };
+    let several = taken.all_projects || taken.projects.len() > 1;
+    let plan = match parse_expose_args(&taken.rest, &host.kinds, several) {
+        Ok(plan) => plan,
+        Err(message) => return Ok(host.usage_error(&message)),
+    };
+    for (missing, text) in [
+        (plan.listen.is_empty(), NEEDS_LISTEN),
+        (!plan.all && plan.named.is_empty() && plan.words.is_empty(), NEEDS_WHAT),
+    ] {
+        if missing {
+            host.err(text);
+            return Ok(1);
+        }
+    }
+    let beside = words
+        .iter()
+        .map(|word| word.split('=').next().unwrap_or_default())
+        .find(|flag| {
+            matches!(*flag, "--all" | ALL_PROJECTS | "--project")
+                || flag
+                    .strip_prefix("--")
+                    .is_some_and(|flag| host.kinds.by_flag(flag).is_some())
+        });
+    if !plan.words.is_empty()
+        && let Some(flag) = beside
+    {
+        return Ok(host.usage_error(&list_and_flag(flag)));
+    }
+    let choice = if !plan.words.is_empty() {
+        match parse_expose(&host.kinds, &plan.words) {
+            Ok(entries) => Choice::List(entries),
+            Err(message) => return Ok(host.usage_error(&text::sanitize_for_terminal(&message))),
+        }
+    } else if taken.all_projects {
+        Choice::Every
+    } else {
+        Choice::Flags(taken.projects.clone())
+    };
+    // As for start, a line that does not say default is not refused for an old project of that name: the flags then mean
+    // inventory.json, and take_project has refused --project default. A list that names default is refused, and
+    // --all-projects when it serves the default.
+    let has_default = match &choice {
+        Choice::Every => project_names(env).0.contains(&None),
+        Choice::List(entries) => entries.iter().any(|entry| entry.project.is_none()),
+        Choice::Flags(_) => false,
+    };
+    if has_default && let Some(old) = args::old_default_refusal(env)? {
+        return Ok(host.usage_error(&old));
+    }
+    expose(host, choice, plan, env).await
+}
+
 /// `main`: the exit code, or the text of the error that the command line ends with.
 pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String> {
     let (command, words) = match argv.split_first() {
@@ -373,18 +450,7 @@ pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String>
             return Ok(0);
         }
         "token" => return files::token(host, words, &root()),
-        "expose" => {
-            let take = Take {
-                list: true,
-                env: Some(&env),
-                all_projects: true,
-                ..Take::default()
-            };
-            return match take_project(words, take) {
-                Err(message) => Ok(host.usage_error(&message)),
-                Ok(_) => todo!("expose"),
-            };
-        }
+        "expose" => return expose_words(host, words, &root()).await,
         "secrets" => return secrets(host, words, &root()).await,
         _ => {}
     }

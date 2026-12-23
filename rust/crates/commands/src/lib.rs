@@ -12,6 +12,7 @@ use ksp_start::io::Io;
 
 pub mod cli;
 mod doctor;
+pub mod expose_cli;
 pub mod portforward_cli;
 pub mod secrets_cli;
 mod validate;

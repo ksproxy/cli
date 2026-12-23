@@ -599,3 +599,36 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | --- | --- |
 | two postgres targets through one ssh entry open through one shared connection; a call gets the host of "to" and a loopback port | part start |
 | a certificate that does not verify: the way out names the "to" of the portforward, not a "host" that the target does not have, at start and in doctor | part start |
+
+## test/expose-command.test.js
+
+| Case | Covered by |
+| --- | --- |
+| expose: what it needs, and each word that cannot be read, before anything listens | `what_expose_needs_and_each_word_that_cannot_be_read_before_anything_listens` |
+| expose: an inventory that does not load, no inventory at all, nothing to serve, an old project named default | `an_inventory_that_does_not_load_no_inventory_nothing_to_serve_and_an_old_project_named_default` |
+| a list: the lines of the preview, the counts, the log rows, calls through the running start, and Ctrl-C | `a_list_gives_the_preview_the_counts_and_the_log_rows_and_ends_at_ctrl_c`; calls through a running start: Root |
+| --all-projects --all: every project with a target; a project without one is not served, and a start that begins later is | `all_projects_all_serves_each_project_with_a_target`; a start that begins later: Root |
+| a token that is there: its dates and the addresses; --new-token and a typed new-token; without a terminal no token | `a_token_that_is_there_shows_its_dates_and_without_a_terminal_none_is_made` |
+| a port that is taken, a second expose, and a log that cannot be written | `a_port_that_is_taken_a_second_expose_and_a_log_that_cannot_be_written` |
+| a closed output and a crash end it with 1, and the program of a call that runs does not stay | `a_closed_output_ends_it_with_1`; a panic: DIFFERENCES.md; the program of a call: Root |
+| TLS: https, and the key file of expose refused to every local target while it runs, a local agent too | Root |
+| a brokered call inside start keeps the key file of a listener that runs, and no longer once it is gone | part agent: the tools read `listen_status::key_file` |
+| --all-projects --all: tools/list is that of ksproxy mcp, whatever the inventory file says by now | `tools_list_of_all_projects_all_stays_that_of_mcp_whatever_the_file_says_by_now` |
+| each check before it listens: the first failure is printed, exit 1, and the running token stays as it is | `each_check_before_it_listens_is_the_one_line_and_the_token_stays_as_it_is` |
+| a token that cannot be made once it listens: the listener is closed again, exit 1 | `a_token_that_cannot_be_made_once_it_listens_closes_the_listener_again` |
+| the expiry warning: at the start and on each tick of host.limits.warnMs | `a_token_that_expires_soon_is_said_at_the_start_and_on_each_tick` |
+| expose: the flags of start that are not enough, or that do not go together | `the_flags_of_start_that_are_not_enough_or_that_do_not_go_together` |
+| expose: a target or a project that does not exist is said as start says it | `a_target_or_a_project_that_does_not_exist_is_said_as_start_says_it` |
+| expose with the flags of start: what each line serves, and nothing of the rest | `the_flags_of_start_serve_what_they_name_and_nothing_of_the_rest` |
+| expose --all and a kind flag without --project serve inventory.json beside an old project named default | `an_old_project_named_default_changes_nothing_for_a_line_that_does_not_say_default` |
+| expose --project a,b --all leaves out the projects without a target, and says so only when none is left | `projects_without_a_target_are_left_out_and_said_only_when_none_is_left` |
+
+## test/listen-origin.test.js
+
+| Case | Covered by |
+| --- | --- |
+| entries written for a call with an origin carry from and client; without one they are as before | part agent |
+| start copies a valid origin into its entry and drops an invalid one, and the call still runs | part start |
+| the call socket request carries origin only when given, and a server accepts it with or without | part wire |
+| the log line shows from after the target, and leaves a line without from as it was | part wire: the log line |
+| log --from keeps only the entries of that address, with --denied, --json and -n | `log_shows_the_rule_of_a_call_from_the_rules_history_and_only_the_entries_of_from`, `log_denied_and_json_work_across_files` |

@@ -25,7 +25,7 @@ pub(crate) fn old_default_refusal(env: &Env) -> Result<Option<String>, String> {
 }
 
 // `^(FLAG|...)(?:=(.*))?$`: the flag, and the value after "=". `.` takes no end of a line.
-fn valued_flag<'a, 'f>(word: &'a str, flags: &[&'f str]) -> Option<(&'f str, Option<&'a str>)> {
+pub(crate) fn valued_flag<'a, 'f>(word: &'a str, flags: &[&'f str]) -> Option<(&'f str, Option<&'a str>)> {
     flags.iter().find_map(|flag| {
         let rest = word.strip_prefix(flag)?;
         if rest.is_empty() {
@@ -44,6 +44,31 @@ fn listener_flag(word: &str) -> Option<&'static str> {
             word.strip_prefix(flag)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
         })
+}
+
+/// `namesFlag`: `arg` as `--FLAG=a,b` or `--FLAG a,b` for one of `flags`, and its names; None when it is none of them.
+/// `at` is past `arg`, and then past its value too.
+pub(crate) fn names_flag(
+    args: &[String],
+    at: &mut usize,
+    arg: &str,
+    flags: &[&str],
+) -> Result<Option<(String, Vec<String>)>, String> {
+    let dashed: Vec<String> = flags.iter().map(|flag| format!("--{flag}")).collect();
+    let dashed: Vec<&str> = dashed.iter().map(String::as_str).collect();
+    let Some((flag, joined)) = valued_flag(arg, &dashed) else {
+        return Ok(None);
+    };
+    let value = joined.or_else(|| {
+        *at += 1;
+        args.get(*at - 1).map(String::as_str)
+    });
+    let Some(value) = value else {
+        return Err(format!("{flag} needs a comma-separated list of names"));
+    };
+    let names = value.split(',').map(js::trim).filter(|name| !name.is_empty());
+    let key = flag.trim_start_matches('-').to_owned();
+    Ok(Some((key, names.map(str::to_owned).collect())))
 }
 
 // One value of --extra-ca-file, as written and as an absolute path.
@@ -243,25 +268,13 @@ pub fn parse_start_args(args: &[String], kinds: &Kinds, several: bool, doctor: b
                     }
                     continue;
                 }
-                let dashed: Vec<String> = flags.iter().map(|flag| format!("--{flag}")).collect();
-                let dashed: Vec<&str> = dashed.iter().map(String::as_str).collect();
-                let Some((flag, joined)) = valued_flag(arg, &dashed) else {
-                    if doctor && !arg.starts_with('-') {
-                        taken.names.push(arg.clone());
-                        continue;
-                    }
+                if let Some((key, names)) = names_flag(args, &mut at, arg, &flags).map_err(NotTaken::Error)? {
+                    taken.named.entry(key).or_default().extend(names);
+                } else if doctor && !arg.starts_with('-') {
+                    taken.names.push(arg.clone());
+                } else {
                     return error(format!("unknown option for {command}: {arg}"));
-                };
-                let value = joined.or_else(|| {
-                    at += 1;
-                    args.get(at - 1).map(String::as_str)
-                });
-                let Some(value) = value else {
-                    return error(format!("{flag} needs a comma-separated list of names"));
-                };
-                let names = value.split(',').map(js::trim).filter(|name| !name.is_empty());
-                let key = flag.trim_start_matches('-').to_owned();
-                taken.named.entry(key).or_default().extend(names.map(str::to_owned));
+                }
             }
         }
     }
