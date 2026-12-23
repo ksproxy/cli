@@ -454,7 +454,12 @@ struct Target {
     // Signal the programs below it too (`tree` with `terminal`).
     tree: bool,
     below: Vec<(i32, f64)>,
+    // The group took a kill and the program itself refused it: until when it may still end, and why the run is over then.
+    unanswered: Option<(Instant, String)>,
 }
+
+// How long such a program has, as one that waits for its helper (`sudo -u` back to the own user) takes a moment to end.
+const END_WAIT: Duration = Duration::from_secs(1);
 
 impl Target {
     // Why the run is over, when the program itself refuses the signal, as one that became another user does (`sudo`):
@@ -466,8 +471,18 @@ impl Target {
             if self.exited {
                 return None;
             }
-            // A group that took the signal may have done so by another member alone, so the program is asked too.
-            return refusal(to_program(pid, if sent.is_ok() { 0 } else { signal }));
+            // A group that took the signal may have done so by another member alone, so the program is asked too: the
+            // signal reached what it could, and after a kill the program has a moment to end.
+            if sent.is_ok() {
+                if signal == libc::SIGKILL
+                    && let Some(why) = refusal(to_program(pid, 0))
+                {
+                    self.unanswered.get_or_insert((Instant::now() + END_WAIT, why));
+                }
+                return None;
+            }
+            // Its time runs: a group that is empty of others by now says nothing new.
+            return refusal(to_program(pid, signal)).filter(|_| self.unanswered.is_none());
         }
         if self.exited {
             return None;
@@ -650,6 +665,7 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
         exited: false,
         tree: options.tree && options.terminal,
         below: Vec::new(),
+        unanswered: None,
     };
     let program = Program {
         program: file,
@@ -681,7 +697,10 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
     let (mut kill_at, mut grace_at) = (None, None);
     let mut refused = None;
     while refused.is_none() && (!ending.target.exited || stdout.is_some() || stderr.is_some()) {
+        let unanswered = ending.target.unanswered.as_ref().filter(|_| !ending.target.exited);
+        let give_up = unanswered.map(|&(until, _)| until);
         tokio::select! {
+            () = at(give_up) => refused = ending.target.unanswered.take().map(|(_, why)| why),
             () = stopped(&mut options.stop) => {
                 options.stop = None;
                 refused = ending.target.signal(libc::SIGKILL).await;
@@ -1366,6 +1385,9 @@ mod tests {
                 signal(i32::try_from(pid).unwrap(), libc::SIGKILL).ok();
                 drop(stop);
                 assert!(started.elapsed() < Duration::from_secs(10), "{way} {terminal}");
+                if another_member {
+                    assert!(started.elapsed() >= END_WAIT, "{way}: it had a moment to end");
+                }
                 assert_eq!(ran.spawn_error.as_deref(), Some("kill EPERM"), "{way} {terminal}");
                 assert_eq!((ran.exit_code, ran.signal, ran.cut_off), (None, None, false));
                 assert_eq!(ran.timed_out, way == "time limit");
@@ -1374,6 +1396,39 @@ mod tests {
                     "as Node, which keeps none"
                 );
             }
+        }
+    }
+
+    // As `sudo -u` back to the own user: the group takes the signal, and the program, which refuses it, ends by itself
+    // a moment after its helper. It has its own code and output.
+    #[tokio::test]
+    async fn a_program_that_refuses_the_signal_has_a_moment_to_end() {
+        let env = env();
+        // The way, the time limit, and how long the program runs.
+        for (way, limit, runs) in [
+            ("time limit", 300, "0.4"),
+            ("time limit, ends after the kill", 100, "2.35"),
+            ("stop", 30_000, "0.1"),
+            ("output limit", 30_000, "0.1"),
+        ] {
+            let (stop, told) = watch::channel(way == "stop");
+            let options = Options {
+                timeout: Duration::from_millis(limit),
+                stop: Some(told),
+                max_bytes: if way == "output limit" { 3 } else { 100 },
+                stop_at_limit: way == "output limit",
+                ..Options::new(&env)
+            };
+            LEADER_REFUSED.set(true);
+            // More output after a while, which asks for the signal again.
+            let line = format!("echo ready; sleep {runs}; echo more; exit 5");
+            let ran = script(&line, options).await;
+            LEADER_REFUSED.set(false);
+            drop(stop);
+            assert_eq!(ran.spawn_error, None, "{way}");
+            assert_eq!(ran.exit_code, Some(5), "{way}");
+            assert_eq!(ran.stdout_bytes, 11, "{way}");
+            assert_eq!(ran.timed_out, way.starts_with("time limit"), "{way}");
         }
     }
 
