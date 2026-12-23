@@ -1030,7 +1030,8 @@ mod tests {
         }
     }
 
-    // A program left behind that never stops writing does not hold the run.
+    // Programs left behind that never stop writing, one on each pipe, so that there is always something to read: the run
+    // is left soon after the grace all the same. They end at their next write, the pipes being closed.
     #[tokio::test]
     async fn output_without_end_after_the_grace_is_left() {
         let env = env();
@@ -1040,11 +1041,9 @@ mod tests {
             ..Options::new(&env)
         };
         let started = Instant::now();
-        let ran = script("set -m; while :; do echo x >&2; done & echo $!", options).await;
-        let pid: i32 = text(&ran.stdout).trim_ascii().parse().unwrap();
-        signal(pid, libc::SIGKILL).ok();
+        let ran = script("cat /dev/zero & cat /dev/zero >&2 & exit 0", options).await;
         assert!(ran.cut_off && ran.truncated);
-        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
     }
 
     #[tokio::test]
