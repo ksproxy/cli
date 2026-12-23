@@ -125,9 +125,9 @@ impl Scratch {
     /// A folder whose path has exactly `length` bytes, where the temporary folder leaves room for that: an answer that
     /// holds places in a text depends on the length of the folder that the text names.
     pub fn sized(n: usize, length: usize) -> Self {
-        // The real folder, whose length is what counts: /tmp of a Mac is a link to /private/tmp.
-        let tmp = std::env::temp_dir();
-        let tmp = std::fs::canonicalize(&tmp).unwrap_or(tmp);
+        // In /tmp, as the temporary folder of a Mac is too long for the recorded lengths; and the real folder, whose
+        // length is what counts, as /tmp of a Mac is a link to /private/tmp.
+        let tmp = std::fs::canonicalize("/tmp").expect("/tmp");
         let mut name = format!("k{}-{n}-", std::process::id());
         let short = length.saturating_sub(tmp.as_os_str().len() + 1 + name.len());
         name.push_str(&"x".repeat(short));
