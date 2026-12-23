@@ -3,6 +3,7 @@
 use super::*;
 use crate::testing::wait_for;
 use crate::token::{Token, new_token, revoke_token, token_path};
+use ksp_base::traits::stopped;
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::os::fd::AsRawFd;
@@ -38,6 +39,9 @@ pub(in crate::listen) struct World {
     events: Arc<Mutex<Vec<Event>>>,
     clock: Arc<AtomicI64>,
     calls: Arc<Calls>,
+    only: Option<Only>,
+    counts: Option<Value>,
+    key_file: Option<String>,
 }
 
 pub(in crate::listen) fn world() -> World {
@@ -48,6 +52,9 @@ pub(in crate::listen) fn world() -> World {
         dir,
         events: Arc::default(),
         clock: Arc::default(),
+        only: None,
+        counts: None,
+        key_file: None,
         calls: Arc::new(Calls {
             seen: Mutex::default(),
             ends: Semaphore::new(0),
@@ -79,6 +86,20 @@ fn handle(calls: Arc<Calls>) -> Handle {
                     ok("done".into())
                 }
                 Some("panic") => panic!("a handler that fails"),
+                // A call as `ksproxy mcp` runs it: its wait ends at the stop, and it answers then.
+                Some("waits") => {
+                    calls
+                        .seen
+                        .lock()
+                        .unwrap()
+                        .push((message.clone(), handed.origin.clone(), handed.stop.clone()));
+                    stopped(handed.stop.clone()).await;
+                    // Long, so that it takes many writes.
+                    ok(format!("{}the session did not answer", "x".repeat(4 << 20)).into())
+                }
+                Some("only") => ok(handed
+                    .only
+                    .map_or(json!("all"), |only| json!([only("echo", "say"), only("echo", "other")]))),
                 Some("project") => ok(handed.env.get("KSPROXY_PROJECT").map_or("none", |v| v).into()),
                 _ => ok(json!({})),
             }
@@ -92,7 +113,15 @@ impl World {
         ListenOptions {
             addresses: vec![address("127.0.0.1", 0)],
             tls: None,
-            projects: HashMap::from([(None, Arc::new(self.env.clone()))]),
+            projects: HashMap::from([(
+                None,
+                Served {
+                    env: Arc::new(self.env.clone()),
+                    only: self.only.clone(),
+                },
+            )]),
+            counts: self.counts.clone(),
+            key_file: self.key_file.clone(),
             env: self.env.clone(),
             handle: handle(self.calls.clone()),
             on_event: Arc::new(move |event| {
@@ -564,7 +593,7 @@ async fn listen_json_shows_the_clients_and_goes_at_the_close() {
     );
     let me = std::process::id();
     let started = session::process_start_time(me as i32);
-    let record = json!({"version": 1, "pid": me, "processStartedAt": started, "addresses": listener.bound(), "tls": false, "clients": []});
+    let record = json!({"version": 1, "pid": me, "processStartedAt": started, "addresses": listener.bound(), "tls": false, "keyFile": null, "clients": []});
     assert_eq!(
         fs::read_to_string(&world.file).unwrap(),
         js::stringify_pretty(&record) + "\n"
@@ -595,7 +624,7 @@ async fn listen_json_shows_the_clients_and_goes_at_the_close() {
     );
 
     let second = Listener::start(world.options(Limits::default())).await.err();
-    assert_eq!(second, Some(format!("another ksproxy start is listening (pid {me})")));
+    assert_eq!(second, Some(format!("another ksproxy expose is listening (pid {me})")));
     assert!(shows());
     listener.close().await;
     assert!(!fs::exists(&world.file).unwrap());
@@ -1240,7 +1269,10 @@ async fn each_project_gets_its_own_environment() {
         .map(|name| {
             (
                 Some(name.to_owned()),
-                Arc::new(paths::with_project(&world.env, Some(name))),
+                Served {
+                    env: Arc::new(paths::with_project(&world.env, Some(name))),
+                    only: None,
+                },
             )
         })
         .into();
@@ -1446,4 +1478,110 @@ async fn tls_material_that_makes_no_server_gives_the_claim_back() {
     let mut options = world.options(Limits::default());
     options.tls = Some(good);
     Listener::start(options).await.unwrap().close().await;
+}
+
+// test/listen.test.js: the clientInfo of _meta, and the User-Agent until a message names the client.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_is_named_by_its_meta_or_its_user_agent() {
+    let world = world();
+    let token = world.token();
+    let listener = world.start(Limits::default()).await;
+    let port = port_of(&listener);
+    let ask = async |body: Value, agent: &str| {
+        let body = js::stringify(&body);
+        let extra = if agent.is_empty() {
+            String::new()
+        } else {
+            format!("User-Agent: {agent}\r\n")
+        };
+        let text = head(port, Some(token.as_str()), body.len(), &extra) + &body;
+        assert_eq!(send(port, &text).await.status, 200);
+        listener.clients()[0]["client"].as_str().unwrap().to_owned()
+    };
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
+    // A byte that starts a terminal sequence goes, and at most 64 characters stay.
+    let long = format!("ag\u{9b}31ment {}", "x".repeat(100));
+    assert_eq!(ask(ping.clone(), &long).await, format!("ag31ment {}", "x".repeat(55)));
+    let meta = json!({"_meta": {"io.modelcontextprotocol/clientInfo": {"name": "new-agent", "version": "2.1"}}});
+    let discover = json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": meta});
+    assert_eq!(ask(discover, "").await, "new-agent 2.1");
+    let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "test-agent", "version": "1.0"}}});
+    let agent = "claude-code/2.1 (cli)";
+    assert_eq!(ask(ping.clone(), agent).await, agent);
+    assert_eq!(ask(init, agent).await, "test-agent 1.0");
+    for params in [
+        json!(null),
+        json!([]),
+        json!({"_meta": null}),
+        json!({"_meta": {"io.modelcontextprotocol/clientInfo": "x"}}),
+    ] {
+        let mut odd = ping.clone();
+        odd["params"] = params;
+        assert_eq!(
+            ask(odd, agent).await,
+            "test-agent 1.0",
+            "a name that a message gave stays"
+        );
+    }
+    listener.close().await;
+}
+
+// The handler gets what of the project is exposed, and listen.json says what the listener was started with.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_exposed_reaches_the_handler_and_listen_json() {
+    let mut world = world();
+    world.only = Some(Arc::new(|kind: &str, name: &str| kind == "echo" && name == "say"));
+    world.counts = Some(json!([{"project": "default", "targets": "1 of 2 targets: echo/say"}]));
+    world.key_file = Some("/made-up/key.pem".into());
+    let token = world.token();
+    let listener = world.start(Limits::default()).await;
+    let port = port_of(&listener);
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"only"}"#;
+    let answer = send(port, &message(port, token.as_str(), body)).await;
+    assert_eq!(answer.body, r#"{"jsonrpc":"2.0","id":1,"result":[true,false]}"#);
+    let record = read(&world.file);
+    assert_eq!(record["keyFile"], "/made-up/key.pem");
+    assert_eq!(record["counts"], world.counts.clone().unwrap());
+    let keys: Vec<&String> = record.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "version",
+            "pid",
+            "processStartedAt",
+            "addresses",
+            "tls",
+            "keyFile",
+            "counts",
+            "clients"
+        ]
+    );
+    listener.close().await;
+}
+
+// A call whose wait ends at the stop is answered before the close cuts the connections.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_ends_at_the_stop_gets_its_answer_out() {
+    let world = world();
+    let token = world.token();
+    for round in 1..=20 {
+        let listener = world
+            .start(Limits {
+                close_wait: LONG,
+                ..Limits::default()
+            })
+            .await;
+        let port = port_of(&listener);
+        let body = r#"{"jsonrpc":"2.0","id":1,"method":"waits"}"#;
+        let client = Client::new(port, &message(port, token.as_str(), body)).await;
+        world.call_runs(round).await;
+        let from = Instant::now();
+        let (answer, ()) = tokio::join!(client.all(), listener.close());
+        assert!(from.elapsed() < LONG);
+        assert!(
+            answer.ends_with("did not answer\"}"),
+            "round {round}: {} bytes",
+            answer.len()
+        );
+    }
 }

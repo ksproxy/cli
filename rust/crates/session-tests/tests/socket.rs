@@ -17,6 +17,8 @@ use ksp_wire::broker::{CallServerOptions, GO_MARGIN, Handle, Link, REQUEST_TIMEO
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 // `live` of test/fixtures/kind-live.js, as far as a call needs it.
 struct Live;
 
@@ -138,6 +140,8 @@ async fn rust_mcp(world: &World) -> Vec<String> {
         env: &world.env,
         load_inventory: &load,
         stderr: &stderr,
+        key_file: &NO_KEY,
+        only: None,
     };
     let mut answers = Vec::new();
     for call in calls() {
@@ -241,6 +245,7 @@ fn a_call_of_mcp_of_node_is_carried_out_by_a_session_of_rust() {
                     review: &*review,
                     stderr: &|_| {},
                     platform: paths::PLATFORM,
+                    key_file: &NO_KEY,
                 };
                 answer_call(&request, |_| Some(OpenState::Open(open)), &ctx).await
             })

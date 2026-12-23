@@ -4,11 +4,13 @@
 use super::contain::{contain, contain_future};
 use super::output::{self, Ended, Fit, Given};
 use super::{
-    CONNECTING_WHY, LIST_TARGETS, ROUTED_TOOL, ReviewRoute, Stderr, js_string, review_route, scrub, session_of,
-    session_tools, write_audit,
+    CONNECTING_WHY, LIST_TARGETS, ROUTED_TOOL, ReviewRoute, Stderr, exposes, exposes_direct, js_string, review_route,
+    scrub, session_of, session_tools, write_audit,
 };
+use crate::expose::Only;
 use ksp_base::broker::{self, Answer, call_failed, call_refusal};
 use ksp_base::checks::{DEFAULT_OUTPUT_KIB, output_kib};
+use ksp_base::local_folder::{self, FOLDER_HOLDS_PROTECTED};
 use ksp_base::session::{self, SESSION_FILE};
 use ksp_base::text::clip;
 use ksp_base::traits::{
@@ -16,6 +18,7 @@ use ksp_base::traits::{
 };
 use ksp_base::{Env, Object, allowlist, exec, js, paths, rules_id};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::future::Future;
 use std::pin::Pin;
 use std::task::Poll;
@@ -46,6 +49,10 @@ impl View {
     }
 }
 
+/// The TLS key file of a listener that runs on the state folder of `env`, or None: `withListenerKey` of src/tools.js
+/// reads it from listen.json. It is that of the part wire (`listen_status::key_file`), which every program gives.
+pub type KeyFile = dyn Fn(&Env) -> Option<String> + Send + Sync;
+
 /// What a call is made with.
 pub struct CallContext<'a> {
     pub kinds: &'a Kinds,
@@ -62,6 +69,10 @@ pub struct CallContext<'a> {
     pub view: View,
     /// True for a call that `ksproxy mcp` runs: a program that runs here ends with its session.
     pub watch_session: bool,
+    /// What the caller sees, for a caller of `ksproxy expose`; None for everything.
+    pub only: Option<Only>,
+    /// The key file of a listener that runs, which no target may reach.
+    pub key_file: &'a KeyFile,
     /// The system whose rules for folder names the scrub follows (`process.platform`): that of the machine, except in
     /// a test.
     pub platform: &'a str,
@@ -69,12 +80,20 @@ pub struct CallContext<'a> {
 
 impl<'a> CallContext<'a> {
     /// The context with the defaults of `callTool`.
-    pub fn new(kinds: &'a Kinds, link: &'a dyn SessionLink, env: &'a Env, stderr: &'a Stderr<'a>) -> Self {
+    pub fn new(
+        kinds: &'a Kinds,
+        link: &'a dyn SessionLink,
+        env: &'a Env,
+        stderr: &'a Stderr<'a>,
+        key_file: &'a KeyFile,
+    ) -> Self {
         CallContext {
             kinds,
             link,
             env,
             stderr,
+            key_file,
+            only: None,
             origin: None,
             signal: None,
             leave: None,
@@ -325,13 +344,19 @@ fn list_of(session: &Object) -> &[Value] {
 }
 
 // The names of the open targets of a kind, as the view shows them.
-fn list_open(session: &Object, kind: &str, view: &View) -> Result<String, String> {
+fn list_open(session: &Object, kind: &str, view: &View, only: Option<&Only>) -> Result<String, String> {
     let mut names = Vec::new();
     for target in list_of(session) {
+        if target.is_null() {
+            return Err(NULL_TARGET.to_owned());
+        }
         if field(target, "kind").is_none_or(|k| k != kind) {
             continue;
         }
         let name = field(target, "name");
+        if !exposes(only, Some(&kind.into()), name) {
+            continue;
+        }
         names.push(match (&view.prefix, name) {
             // In a list, a name that is missing or null is written as nothing.
             (None, None | Some(Value::Null)) => String::new(),
@@ -439,17 +464,24 @@ pub async fn listed_targets(
     env: &Env,
     stderr: &Stderr<'_>,
     origin: Option<&Object>,
+    only: Option<&Only>,
 ) -> Result<Vec<Value>, String> {
     let mut entry = Object::new();
     entry.insert("event".into(), "list".into());
     entry.extend(origin_fields(origin));
     write_audit(env, &entry, stderr);
-    let targets = list_of(session).iter().map(|t| listed_target(kinds, t, env)).collect();
+    let seen = |target: &&Value| target.is_null() || exposes(only, field(target, "kind"), field(target, "name"));
+    let targets = list_of(session)
+        .iter()
+        .filter(seen)
+        .map(|t| listed_target(kinds, t, env))
+        .collect();
     join_all(targets).await.into_iter().collect()
 }
 
 async fn list_targets(session: &Object, ctx: &CallContext<'_>) -> Result<Answer, String> {
-    let targets = listed_targets(ctx.kinds, session, ctx.env, ctx.stderr, ctx.origin.as_ref()).await?;
+    let only = ctx.only.as_ref();
+    let targets = listed_targets(ctx.kinds, session, ctx.env, ctx.stderr, ctx.origin.as_ref(), only).await?;
     let mut out = Object::new();
     if let Some(started) = session.get("startedAt") {
         out.insert("startedAt".into(), started.clone());
@@ -483,6 +515,35 @@ fn session_gone(dir: &str, session: &Object) -> bool {
             _ => true,
         }
     })
+}
+
+/// The target with the key file of a listener that runs among its protected files, for the kinds that have that list.
+pub(super) fn with_listener_key<'a>(target: &'a Object, env: &Env, key_file: &KeyFile) -> Cow<'a, Object> {
+    if !target.get("protected").is_some_and(Value::is_array) {
+        return Cow::Borrowed(target);
+    }
+    let Some(file) = key_file(env) else {
+        return Cow::Borrowed(target);
+    };
+    let mut guarded = target.clone();
+    if let Some(Value::Array(protected)) = guarded.get_mut("protected") {
+        protected.push(file.into());
+    }
+    Cow::Owned(guarded)
+}
+
+// Whether the folder of a local target holds the key file of a listener, and nothing that it keeps already: such a call
+// is refused with the text with which start refuses a folder that holds a protected file.
+fn holds_listener_key(kind: &dyn Kind, guarded: &Object, target: &Object, env: &Env, platform: &str) -> bool {
+    let problem = |of: &Object| {
+        let cwd = of.get("cwd").and_then(Value::as_str).unwrap_or_default();
+        let protected = of.get("protected").and_then(Value::as_array).into_iter().flatten();
+        let protected: Vec<String> = protected.filter_map(|file| file.as_str().map(str::to_owned)).collect();
+        local_folder::local_folder_problem(cwd, env, &protected, platform)
+    };
+    kind.names().key == "local"
+        && problem(guarded).is_some_and(|why| why == FOLDER_HOLDS_PROTECTED)
+        && problem(target).is_none()
 }
 
 // Ends when `stop` turns true; never when there is none or it can no longer turn.
@@ -622,14 +683,19 @@ async fn exec_tool(
             break;
         }
     }
-    let Some(target) = found else {
+    let shown_to_caller = |_: &&Object| exposes(ctx.only.as_ref(), Some(&names.key.into()), Some(&name.into()));
+    let hidden = found.is_some_and(|target| !shown_to_caller(&target));
+    let Some(target) = found.filter(shown_to_caller) else {
         // The log keeps the short names, whatever the view shows.
         let unknown = |view: &View| -> Result<String, String> {
             let shown = clip(&view.target(name), 64);
-            let open = list_open(session, names.key, view)?;
+            let open = list_open(session, names.key, view, ctx.only.as_ref())?;
             Ok(format!("unknown {} \"{shown}\". Open targets: {open}", names.noun))
         };
         let (text, logged) = (unknown(&ctx.view)?, unknown(&View::default())?);
+        if hidden {
+            return Ok(call.refuse(text, "not exposed", Some("this target is not exposed")));
+        }
         return Ok(call.refuse(text, "unknown target", Some(&logged)));
     };
     if target.get("state").is_some_and(|s| s == "connecting") {
@@ -640,7 +706,13 @@ async fn exec_tool(
         return Ok(send_call(ctx, &mut call, kind, session, name, detail, seconds).await);
     }
 
-    let Some((first, fields)) = decide_marked(kind, target, &detail, ctx.env) else {
+    let guarded = with_listener_key(target, ctx.env, ctx.key_file);
+    let changed = matches!(guarded, Cow::Owned(_));
+    if changed && holds_listener_key(kind, &guarded, target, ctx.env, ctx.platform) {
+        let text = call_refusal(FOLDER_HOLDS_PROTECTED, Some((names.word, name))).text;
+        return Ok(call.refuse(text, "folder not allowed", Some(FOLDER_HOLDS_PROTECTED)));
+    }
+    let Some((first, fields)) = decide_marked(kind, &guarded, &detail, ctx.env) else {
         let text = "internal error: the call could not be decided";
         return Ok(call.refuse(text, "internal error", None));
     };
@@ -666,7 +738,7 @@ async fn exec_tool(
     // The limit comes from the session file, which start wrote from the inventory; it is never more than 4 MiB.
     let visible = output::visible_limit(&Value::Object(target.clone()));
     let spec = kind.command(
-        target,
+        &guarded,
         &decided,
         &CommandCtx {
             dir,
@@ -792,7 +864,7 @@ async fn call_direct(name: &str, args: &Value, ctx: &CallContext<'_>) -> Result<
     if !name.contains("__") {
         return Ok(unknown);
     }
-    let Some((dir, session, tools)) = session_tools(ctx.kinds, ctx.env) else {
+    let Some((dir, session, tools)) = session_tools(ctx.kinds, ctx.env, None) else {
         return Ok(unknown);
     };
     let Some(item) = tools
@@ -801,14 +873,20 @@ async fn call_direct(name: &str, args: &Value, ctx: &CallContext<'_>) -> Result<
     else {
         return Ok(unknown);
     };
-    if !args.is_object() {
-        return Ok(answer("invalid arguments: expected an object", true));
-    }
     let mut routed = Object::new();
     routed.insert("target".into(), item.target.as_str().into());
     routed.insert("tool".into(), item.tool.as_str().into());
     routed.insert("arguments".into(), args.clone());
     routed.insert("timeout_seconds".into(), item.timeout_seconds.into());
+    // A tool of a target that the caller does not see is an unknown tool; it goes through all the same, which refuses
+    // it and writes that in the log.
+    if !exposes_direct(ctx.only.as_ref(), item) {
+        exec_tool(ROUTED_TOOL, &routed, &session, &dir, ctx).await?;
+        return Ok(unknown);
+    }
+    if !args.is_object() {
+        return Ok(answer("invalid arguments: expected an object", true));
+    }
     exec_tool(ROUTED_TOOL, &routed, &session, &dir, ctx).await
 }
 

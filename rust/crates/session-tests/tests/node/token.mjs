@@ -1,4 +1,4 @@
-// One call of src/token.js on the state folder, as the listener and `start --listen --new-token` of Node make it.
+// One call of src/token.js on the state folder, as the listener and `expose --new-token` of Node make it.
 //   node token.mjs new | node token.mjs check TOKEN | node token.mjs use ADDRESS
 import { checkToken, newToken, noteUse } from '../../../../../src/token.js';
 

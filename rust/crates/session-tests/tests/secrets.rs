@@ -16,6 +16,8 @@ use ksp_wire::broker::{CallServerOptions, GO_MARGIN, Link, REQUEST_TIMEOUT, star
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 const PASSWORD: &str = "made-up-Passw0rd-7f3a9c";
 
 // A brokered kind of a database whose server says the password back.
@@ -205,6 +207,7 @@ async fn a_password_of_the_store_is_in_no_answer_and_in_no_file() {
                     review: &*review,
                     stderr: &|_| {},
                     platform: paths::PLATFORM,
+                    key_file: &NO_KEY,
                 };
                 answer_call(&request, |_| Some(OpenState::Open(open)), &ctx).await
             })
@@ -215,7 +218,7 @@ async fn a_password_of_the_store_is_in_no_answer_and_in_no_file() {
     .expect("the call server");
 
     let stderr = |_: &str| {};
-    let ctx = CallContext::new(&call_kinds, &Link, &env, &stderr);
+    let ctx = CallContext::new(&call_kinds, &Link, &env, &stderr, &NO_KEY);
     let mut answers = Vec::new();
     for sql in ["select 1", "fail"] {
         let args = json!({"target": "db1", "sql": sql});

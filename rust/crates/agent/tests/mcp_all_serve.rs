@@ -19,6 +19,8 @@ use tokio::sync::mpsc;
 mod common;
 use common::{Late, Link, World, diff_kinds};
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 fn load(_: &str) -> Result<Object, InventoryError> {
     Err(InventoryError("not read".to_owned()))
 }
@@ -126,7 +128,7 @@ where
         text: String::new(),
     };
     let (send, mut signals) = mpsc::unbounded_channel();
-    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
     let serving = serve_all(input, output, &all, &world.env, LIST_POLL, &mut signals);
     let talking = talk(world.clone(), client, send);
     let (code, client) = tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(serving, talking) })
@@ -247,7 +249,7 @@ async fn an_answer_that_cannot_be_written_stops_the_calls_of_every_project() {
     let (kinds, link) = (diff_kinds(), Link::default());
     let (mut mine, input) = tokio::io::duplex(1 << 16);
     let (_send, mut signals) = mpsc::unbounded_channel();
-    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
     let serving = serve_all(input, OneAnswer(0), &all, &world.env, LIST_POLL, &mut signals);
     let talking = async {
         let lines = format!("{}{}{}{}", ping(9), call(1, "shop"), call(2, "shop"), call(3, "ops"));
@@ -285,7 +287,7 @@ async fn an_input_that_fails_is_a_client_that_is_gone() {
     let world = World::new("all-input");
     let (kinds, link) = (diff_kinds(), Link::default());
     let (_send, mut signals) = mpsc::unbounded_channel();
-    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
     let serving = serve_all(Failing, Vec::new(), &all, &world.env, LIST_POLL, &mut signals);
     let code = tokio::time::timeout(Duration::from_secs(10), serving)
         .await
@@ -437,7 +439,7 @@ async fn a_call_that_waits_behind_an_answer_that_cannot_be_written_never_starts(
     let (kinds, link) = (diff_kinds(), Link::default());
     let (mut mine, input) = tokio::io::duplex(1 << 16);
     let (_send, mut signals) = mpsc::unbounded_channel();
-    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
     let serving = serve_all(input, OneAnswer(1), &all, &world.env, LIST_POLL, &mut signals);
     let talking = async {
         mine.write_all(format!("{}{}", call(1, "shop"), call(2, "shop")).as_bytes())
@@ -484,7 +486,7 @@ async fn silent(name: &str, line: String, numbers: &[i32]) -> i32 {
     let kinds = diff_kinds();
     let (mut mine, input) = tokio::io::duplex(1 << 16);
     let (send, mut signals) = mpsc::unbounded_channel();
-    let all = AllProjects::new(&kinds, &Silent, &world.env, &load, &|_| {});
+    let all = AllProjects::new(&kinds, &Silent, &world.env, &load, &|_| {}, &NO_KEY);
     let serving = serve_all(input, Vec::new(), &all, &world.env, LIST_POLL, &mut signals);
     let talking = async {
         mine.write_all(line.as_bytes()).await.unwrap();
@@ -524,7 +526,7 @@ async fn a_client_that_is_gone_shows_late_and_still_starts_no_further_call() {
     let (kinds, link) = (diff_kinds(), Link::default());
     let (mut mine, input) = tokio::io::duplex(1 << 16);
     let (_send, mut signals) = mpsc::unbounded_channel();
-    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
     let lines = format!("{}{}{}", ping(1), call_of(2, "shop", "no"), call(3, "shop"));
     // Sent after the server has been up for longer than the wait: the time counts from the answer, not from the start.
     let talking = async {
@@ -556,7 +558,7 @@ async fn the_first_look_of_every_project_comes_one_poll_after_the_start() {
         };
         Ok(js::parse(text).unwrap().as_object().cloned().unwrap())
     };
-    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
     let (mut mine, input) = tokio::io::duplex(1 << 16);
     let (output, theirs) = tokio::io::duplex(1 << 16);
     let (send, mut signals) = mpsc::unbounded_channel();
@@ -592,7 +594,7 @@ async fn messages_do_not_put_off_the_look_at_the_list() {
     let world = World::new("all-busy");
     project(&world, "shop");
     let (kinds, link) = (diff_kinds(), Link::default());
-    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
     let (mut mine, input) = tokio::io::duplex(1 << 16);
     let (output, theirs) = tokio::io::duplex(1 << 16);
     let (send, mut signals) = mpsc::unbounded_channel();

@@ -51,7 +51,7 @@ fn refuse_live(file: &str) -> Result<(), String> {
 }
 
 fn listening_text(pid: i32) -> String {
-    format!("another ksproxy start is listening (pid {pid})")
+    format!("another ksproxy expose is listening (pid {pid})")
 }
 
 // Moves the file in the way to listen.json.PID.RANDOM.old, a name of this process alone, then removes it. One that is

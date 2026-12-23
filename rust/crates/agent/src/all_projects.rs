@@ -3,7 +3,7 @@
 
 use crate::mcp::{Backend, How, LoadInventory, inventory_for_tools, may_have_mcp};
 use crate::session_tools::{SessionStamp, SessionTool, file_stamp};
-use crate::tools::{self, CallContext, Stderr, View};
+use crate::tools::{self, CallContext, KeyFile, Stderr, View};
 use ksp_base::broker::Answer;
 use ksp_base::checks::is_target_name;
 use ksp_base::mcp_names::MAX_NAME;
@@ -134,6 +134,7 @@ pub struct AllProjects<'a> {
     root: Env,
     load_inventory: &'a LoadInventory,
     stderr: &'a Stderr<'a>,
+    key_file: &'a KeyFile,
 }
 
 impl<'a> AllProjects<'a> {
@@ -144,6 +145,7 @@ impl<'a> AllProjects<'a> {
         env: &Env,
         load_inventory: &'a LoadInventory,
         stderr: &'a Stderr<'a>,
+        key_file: &'a KeyFile,
     ) -> Self {
         AllProjects {
             kinds,
@@ -151,6 +153,7 @@ impl<'a> AllProjects<'a> {
             root: with_project(env, None),
             load_inventory,
             stderr,
+            key_file,
         }
     }
 
@@ -206,7 +209,7 @@ impl<'a> AllProjects<'a> {
         };
         let mut found = Vec::new();
         for (project, env) in owners {
-            for item in tools::direct_tools(self.kinds, &env) {
+            for item in tools::direct_tools(self.kinds, &env, None) {
                 if let Ok(name) = direct_name(project.as_deref(), &item.target, &item.tool) {
                     found.push((name, project.clone(), item));
                 }
@@ -298,7 +301,7 @@ impl<'a> AllProjects<'a> {
             return failed(call.gone);
         }
         let env = with_project(&self.root, call.project.as_deref());
-        let mut context = CallContext::new(self.kinds, self.link, &env, self.stderr);
+        let mut context = CallContext::new(self.kinds, self.link, &env, self.stderr, self.key_file);
         context.origin = how.origin;
         if how.stdio {
             context.leave.clone_from(&how.signal);
@@ -362,7 +365,7 @@ impl<'a> AllProjects<'a> {
     async fn list_one(&self, live: &projects::LiveSession, origin: Option<&Object>) -> Result<Vec<Value>, String> {
         let empty = Object::new();
         let session = live.session.as_object().unwrap_or(&empty);
-        let shown = tools::listed_targets(self.kinds, session, &live.env, self.stderr, origin).await?;
+        let shown = tools::listed_targets(self.kinds, session, &live.env, self.stderr, origin, None).await?;
         shown
             .into_iter()
             .map(|target| listed_here(live.project.as_deref(), target))
@@ -373,7 +376,7 @@ impl<'a> AllProjects<'a> {
     pub fn tool_list(&self) -> Vec<Value> {
         let known = self.inventories();
         let union = self.union(&known);
-        let fixed = tools::tool_definitions(self.kinds, union.as_ref(), &[]);
+        let fixed = tools::tool_definitions(self.kinds, union.as_ref(), &[], None);
         let direct = self.direct(&known);
         fixed
             .into_iter()

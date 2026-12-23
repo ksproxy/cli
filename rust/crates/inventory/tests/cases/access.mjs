@@ -120,8 +120,8 @@ const said = (run) => {
 };
 
 function outcome(files, options, what) {
-  const { problems, warn } = access.inspectFiles(files, options);
-  return { problems, warn, lines: access.refusalLines(problems, what), line: access.refusalText(problems, what) };
+  const { problems } = access.inspectFiles(files, options);
+  return { problems, lines: access.refusalLines(problems, what), line: access.refusalText(problems, what) };
 }
 
 function made() {
@@ -195,7 +195,7 @@ function real() {
   const fsModule = { ...fs, lstatSync: (name) => (walked.push(name), fs.lstatSync(name)) };
   const result = outcome(files, { fsModule, uid: process.getuid(), gid: 4242, missing }, 'the inventory');
   // A case that leads out of the folder says something of what is above it, which is not the same on every system and
-  // for every user who runs the test: it is made anew. So is one that warns only by who owns that.
+  // for every user who runs the test: it is made anew. So is one that walks only there.
   const inside = (name) => name === root || name.startsWith(`${root}/`);
   const target = ([, name, to]) => path.resolve(root, path.dirname(name), to.replace('@R', root));
   const leaves = !files.every((file) => inside(path.resolve(file))) || !nodes.filter(([type]) => type === 'l').every((node) => inside(target(node)))

@@ -22,6 +22,8 @@ use tokio::sync::mpsc;
 mod common;
 use common::{Late, Link, World, diff_kinds};
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 fn load(_file: &str) -> Result<Object, InventoryError> {
     Err(InventoryError("not read".to_owned()))
 }
@@ -70,6 +72,8 @@ where
         env: &world.env,
         load_inventory: &load,
         stderr: &say,
+        key_file: &NO_KEY,
+        only: None,
     };
     let watch = ListWatch::new(OneList {
         kinds,
@@ -186,7 +190,7 @@ async fn an_error_while_a_message_is_handled_is_an_internal_error() {
         let error = json!({"code": -32603, "message": format!("Internal error: {problem}")});
         assert_eq!(got, json!({"jsonrpc": "2.0", "id": 5, "error": error}));
     }
-    assert_eq!(SERVER_VERSION, "0.26.0");
+    assert_eq!(SERVER_VERSION, "0.28.0");
 }
 
 /// An output that fails.
@@ -459,6 +463,8 @@ async fn a_signal_ends_the_wait_for_the_reviewer() {
         env: &world.env,
         load_inventory: &load,
         stderr: &|_| {},
+        key_file: &NO_KEY,
+        only: None,
     };
     let (mut client, input) = tokio::io::duplex(4096);
     let line = call_line(1, "fake_exec", json!({"target": "one", "command": "ls"}));
@@ -552,6 +558,8 @@ fn the_list_of_one_project_is_watched_through_its_session() {
         env: &world.env,
         load_inventory: &load,
         stderr: &|_| {},
+        key_file: &NO_KEY,
+        only: None,
     };
     watch.gave(&Value::Array(backend.tools().unwrap()));
     assert_eq!(watch.tick(), None);

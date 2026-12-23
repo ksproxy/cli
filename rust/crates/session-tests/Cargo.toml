@@ -12,6 +12,7 @@ publish.workspace = true
 ksp-base = { workspace = true, features = ["answers"] }
 ksp-agent.workspace = true
 ksp-inventory.workspace = true
+ksp-local.workspace = true
 ksp-secrets.workspace = true
 ksp-wire.workspace = true
 libc.workspace = true

@@ -4,7 +4,7 @@
 mod common;
 
 use ksp_base::{Env, paths, time};
-use ksp_wire::listen::{Address, Handle, Limits, ListenOptions, Listener};
+use ksp_wire::listen::{Address, Handle, Limits, ListenOptions, Listener, Served};
 use ksp_wire::token::new_token;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -105,7 +105,10 @@ async fn random_requests_are_answered_as_node_answers_them() {
     let env = Env::from([("KSPROXY_STATE_DIR".into(), dir.clone())]);
     let token = new_token(&env, time::now_ms()).unwrap();
     let handle: Handle = Arc::new(|handed| Box::pin(async move { answer(&handed.message) }));
-    let served = Arc::new(env.clone());
+    let served = Served {
+        env: Arc::new(env.clone()),
+        only: None,
+    };
     let listener = Listener::start(ListenOptions {
         addresses: vec![Address {
             host: "127.0.0.1".into(),
@@ -113,6 +116,8 @@ async fn random_requests_are_answered_as_node_answers_them() {
         }],
         tls: None,
         projects: HashMap::from([(None, served.clone()), (Some("shop".into()), served)]),
+        counts: None,
+        key_file: None,
         env,
         handle,
         on_event: Arc::new(|_| Ok(())),

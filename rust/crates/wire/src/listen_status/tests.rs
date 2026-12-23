@@ -209,3 +209,51 @@ fn a_pipe_in_the_place_of_the_file_is_not_waited_for() {
         .expect("it waits at the pipe");
     assert_eq!(got, None);
 }
+
+// test/listen-status.test.js, "status says what expose serves of each project, cleaned; counts of another shape are
+// left out"
+#[test]
+fn status_says_what_expose_serves_of_each_project() {
+    let (_dir, env, file) = world();
+    let counts = json!([{"project": "default", "targets": "2 of 6 targets: local/work, ssh/dev"}, {"project": "sta\u{1b}ging", "targets": "all 3 targets"}]);
+    write(&file, &record(json!({"clients": [], "counts": counts})));
+    assert_eq!(
+        lines(&env)[2..],
+        [
+            "exposed default: 2 of 6 targets: local/work, ssh/dev",
+            "exposed sta\\u001bging: all 3 targets",
+        ]
+    );
+    for bad in [
+        json!(5),
+        json!([null]),
+        json!([{"project": "a"}]),
+        json!([{"targets": "x"}]),
+        // One bad row, and no row is shown.
+        json!([{"project": "a", "targets": "x"}, null]),
+    ] {
+        write(&file, &record(json!({"clients": [], "counts": bad.clone()})));
+        assert_eq!(lines(&env).len(), 2, "{}", js::stringify(&bad));
+    }
+}
+
+// src/tools.js, withListenerKey: the key file of a listener that runs, by signal 0 alone.
+#[test]
+fn the_key_file_of_a_listener_that_runs() {
+    let (_dir, env, file) = world();
+    assert_eq!(key_file(&env), None);
+    write(
+        &file,
+        &record(json!({"keyFile": "/made-up/key.pem", "processStartedAt": 1})),
+    );
+    assert_eq!(key_file(&env), Some("/made-up/key.pem".to_owned()));
+    for none in [json!(null), json!(5), json!(["/x"])] {
+        write(&file, &record(json!({"keyFile": none})));
+        assert_eq!(key_file(&env), None);
+    }
+    write(
+        &file,
+        &record(json!({"keyFile": "/made-up/key.pem", "pid": 2_147_483_000})),
+    );
+    assert_eq!(key_file(&env), None, "a listener that is gone");
+}

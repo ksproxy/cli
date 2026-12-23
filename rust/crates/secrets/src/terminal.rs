@@ -231,12 +231,6 @@ fn quiet(scope: Option<&Arc<Scope>>) -> bool {
     scope.is_some_and(|scope| scope.is_active())
 }
 
-#[derive(Clone)]
-struct Lender {
-    stop: Call,
-    again: Call,
-}
-
 /// The terminal of one process. Every question is asked in a turn, one after the other, so that raw mode has one owner.
 ///
 /// A block of hidden questions (`exclusive(true)`), such as the tries of a passphrase, owns raw mode from its first
@@ -250,7 +244,6 @@ pub struct Terminal {
     console: Arc<dyn Console>,
     turn: Arc<tokio::sync::Mutex<()>>,
     stop: watch::Sender<bool>,
-    lender: Mutex<Option<Lender>>,
 }
 
 impl Terminal {
@@ -267,16 +260,11 @@ impl Terminal {
             console,
             turn: Arc::default(),
             stop: watch::Sender::new(false),
-            lender: Mutex::default(),
         }
     }
 
-    // Takes the input and raw mode: the lender is told first.
+    // Takes the input and raw mode.
     fn take(&self, line: bool) -> Taken {
-        let holder = lock(&self.lender).clone();
-        if let Some(holder) = &holder {
-            (holder.stop)();
-        }
         let raw = self.console.raw().ok();
         // Without raw mode nothing is read: what is typed would be shown.
         let keys = raw.as_ref().and_then(|_| self.console.keys().ok());
@@ -284,7 +272,6 @@ impl Terminal {
             console: self.console.clone(),
             raw,
             keys,
-            holder,
             line,
             interrupt: false,
         }
@@ -344,13 +331,12 @@ async fn maybe(stop: Option<Stop>) {
     }
 }
 
-// The input and raw mode while a question or a block has them. Its drop gives them back, tells the process of a Ctrl-C,
-// and then the lender.
+// The input and raw mode while a question or a block has them. Its drop gives them back and tells the process of a
+// Ctrl-C.
 struct Taken {
     console: Arc<dyn Console>,
     raw: Option<Box<dyn Any + Send>>,
     keys: Option<Box<dyn Keys>>,
-    holder: Option<Lender>,
     // A question on its own ends its line once raw mode is off.
     line: bool,
     interrupt: bool,
@@ -375,9 +361,6 @@ impl Drop for Taken {
         // Only now, so that a program that ends at once never leaves the terminal raw.
         if self.interrupt {
             self.console.interrupt();
-        }
-        if let Some(holder) = &self.holder {
-            (holder.again)();
         }
     }
 }
@@ -447,7 +430,6 @@ impl Turn for TerminalTurn<'_> {
             let terminal = self.terminal;
             let scope = live_scope();
             let own_stop = stop.as_ref().is_some_and(|stop| *stop.borrow());
-            // A question that takes no input gives nothing to lend back.
             if own_stop || self.ended() || terminal.is_ended(scope.as_ref()) {
                 return Typed::Cancelled;
             }
@@ -598,10 +580,6 @@ impl OwnerTerminal for Terminal {
             let _ends = Ends(scope.clone());
             SCOPE.scope(scope, work).await;
         })
-    }
-
-    fn lend_input(&self, stop: Call, again: Call) {
-        *lock(&self.lender) = Some(Lender { stop, again });
     }
 
     fn stop(&self) {

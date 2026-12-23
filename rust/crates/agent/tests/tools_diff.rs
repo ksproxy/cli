@@ -1,6 +1,7 @@
 //! Random calls of the tools against Node (tests/diff/make.mjs): the answer and the audit log, byte for byte.
 //! KSP_DIFF names another file of cases, for a longer run.
 
+use ksp_agent::expose::{exposed_of, parse_expose};
 use ksp_agent::tools::{BrokerContext, CallContext, OpenState, OpenTarget, View, answer_call, call_tool};
 use ksp_base::traits::{Boxed, Certainty, Kinds, Opened, Reviewed};
 use ksp_base::{Env, Object, js, stand_ins::StandInLink};
@@ -11,6 +12,8 @@ use tokio::sync::watch;
 
 mod common;
 use common::diff_kinds;
+
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
 
 // The folder of make.mjs: the length of a path decides where an output is cut.
 const W: &str = "/var/tmp/ksdiff";
@@ -153,6 +156,7 @@ async fn broker(kinds: &Kinds, env: &Env, platform: &str, one: &Value) -> (Strin
         review: &review,
         stderr: &|_| {},
         platform,
+        key_file: &NO_KEY,
     };
     let request = one["request"].clone();
     let answer = answer_call(&request, |asked| state.clone().filter(|_| asked == key), &ctx).await;
@@ -172,7 +176,7 @@ async fn call(kinds: &Kinds, env: &Env, platform: &str, one: &Value) -> (String,
         },
         review: reviewed(one),
     };
-    let mut ctx = CallContext::new(kinds, &link, env, &|_| {});
+    let mut ctx = CallContext::new(kinds, &link, env, &|_| {}, &NO_KEY);
     if let Some(prefix) = one["project"].as_str() {
         ctx.view = View {
             prefix: Some(prefix.to_owned()),
@@ -180,6 +184,12 @@ async fn call(kinds: &Kinds, env: &Env, platform: &str, one: &Value) -> (String,
         };
     }
     ctx.origin = one["origin"].as_object().cloned();
+    // What a caller of `ksproxy expose` sees.
+    if let Some(words) = one["only"].as_array() {
+        let words: Vec<&str> = words.iter().filter_map(Value::as_str).collect();
+        let entries = parse_expose(kinds, &words).expect("entries");
+        ctx.only = exposed_of(Some(&entries), None);
+    }
     ctx.platform = platform;
     let args = js::parse_lossy(one["args"].as_str().expect("args")).expect("JSON");
     let answer = call_tool(one["name"].as_str().expect("a name"), &args, &ctx).await;

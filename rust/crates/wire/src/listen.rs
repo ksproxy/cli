@@ -1,4 +1,4 @@
-//! The network listener of `ksproxy start` (src/listen.js): MCP over HTTP, on loopback or private addresses of this
+//! The network listener of `ksproxy expose` (src/listen.js): MCP over HTTP, on loopback or private addresses of this
 //! machine, behind the global token. Each request is checked in a fixed order before its body is read, then its one
 //! message goes to the handler, with the environment of the project that its path names. Nothing here writes the token,
 //! the Authorization header or a body to a log, a file, an event or an error.
@@ -35,6 +35,11 @@ use tokio_rustls::TlsAcceptor;
 
 const CLIENT_MAX: usize = 64;
 const UNKNOWN_CLIENT: &str = "unknown";
+/// The programs of one address whose names are remembered.
+const PROGRAMS_MAX: usize = 20;
+// Where a request of the MCP version 2026-07-28, which has no `initialize`, names its client: this key of
+// `params._meta`.
+const META_CLIENT: &str = "io.modelcontextprotocol/clientInfo";
 
 /// The limits of the listener.
 #[derive(Debug, Clone)]
@@ -106,6 +111,20 @@ pub struct Handed {
     pub origin: Object,
     /// The close of the listener: a call that runs a program here ends it.
     pub stop: Stop,
+    /// What of the project a caller sees and calls.
+    pub only: Option<Only>,
+}
+
+/// Which targets of a project are exposed, by the key of the kind and the name; `exposedOf` of src/expose.js.
+pub type Only = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
+/// A project that the listener serves.
+#[derive(Clone)]
+pub struct Served {
+    /// The environment that serves it.
+    pub env: Arc<Env>,
+    /// What of it is exposed; None for everything.
+    pub only: Option<Only>,
 }
 
 /// What answers a message: `mcp::handle_message` of the part agent.
@@ -118,8 +137,12 @@ pub type OnEvent = Arc<dyn Fn(Event) -> Result<(), String> + Send + Sync>;
 pub struct ListenOptions {
     pub addresses: Vec<Address>,
     pub tls: Option<Tls>,
-    /// The projects that this start runs, None for the default, with the environment that serves each.
-    pub projects: HashMap<Option<String>, Arc<Env>>,
+    /// The projects that it serves, None for the default.
+    pub projects: HashMap<Option<String>, Served>,
+    /// What listen.json says of what is exposed.
+    pub counts: Option<Value>,
+    /// The TLS key file as an absolute path, which no target may reach while the listener runs.
+    pub key_file: Option<String>,
     /// The root environment, for the token and listen.json.
     pub env: Env,
     pub handle: Handle,
@@ -133,7 +156,8 @@ pub struct ListenOptions {
 struct Shared {
     limits: Limits,
     book: Mutex<Book>,
-    projects: HashMap<Option<String>, Arc<Env>>,
+    projects: HashMap<Option<String>, Served>,
+    record: Record,
     hosts: HashSet<String>,
     tls: Option<TlsAcceptor>,
     env: Env,
@@ -144,11 +168,12 @@ struct Shared {
     turn: Arc<tokio::sync::Mutex<()>>,
     // How many messages are handled now.
     running: watch::Sender<usize>,
+    // How many answers of a handler are still to be written.
+    answering: watch::Sender<usize>,
     // Something changed that listen.json shows.
     change: watch::Sender<()>,
     stop: watch::Sender<bool>,
     bound: Vec<String>,
-    started: Option<i64>,
 }
 
 impl Shared {
@@ -170,7 +195,7 @@ impl Shared {
     }
 
     fn text(&self) -> String {
-        listen_text(self.started, &self.bound, self.tls.is_some(), self.book().list())
+        listen_text(&self.record, &self.bound, self.book().list())
     }
 }
 
@@ -204,13 +229,25 @@ impl Drop for Seat {
     }
 }
 
-fn listen_text(started: Option<i64>, bound: &[String], tls: bool, clients: Vec<Value>) -> String {
+// What listen.json says from the start to the end.
+struct Record {
+    started: Option<i64>,
+    tls: bool,
+    key_file: Option<String>,
+    counts: Option<Value>,
+}
+
+fn listen_text(said: &Record, bound: &[String], clients: Vec<Value>) -> String {
     let mut record = json!({"version": 1, "pid": std::process::id()});
-    if let Some(started) = started {
+    if let Some(started) = said.started {
         record["processStartedAt"] = started.into();
     }
     record["addresses"] = bound.into();
-    record["tls"] = tls.into();
+    record["tls"] = said.tls.into();
+    record["keyFile"] = said.key_file.clone().into();
+    if let Some(counts) = &said.counts {
+        record["counts"] = counts.clone();
+    }
     record["clients"] = clients.into();
     js::stringify_pretty(&record) + "\n"
 }
@@ -237,6 +274,20 @@ pub fn client_name(info: Option<&Value>) -> String {
     }
 }
 
+// The client name that a message gives, unknown when it gives none: the `clientInfo` of an `initialize`, or the one in
+// the `_meta` of any other request.
+fn named_by(message: &Value) -> String {
+    let params = message.get("params");
+    let info = if message.get("method").and_then(Value::as_str) == Some("initialize") {
+        params.and_then(|params| params.get("clientInfo"))
+    } else {
+        params
+            .and_then(|params| params.get("_meta"))
+            .and_then(|meta| meta.get(META_CLIENT))
+    };
+    client_name(info)
+}
+
 fn origin(from: &str, client: &str) -> Object {
     [("from", from), ("client", client)]
         .map(|(key, value)| (key.to_owned(), value.into()))
@@ -245,7 +296,7 @@ fn origin(from: &str, client: &str) -> Object {
 }
 
 // The errors are those of Node's OpenSSL, and name no file and no part of the key.
-fn tls_acceptor(tls: &Tls) -> Result<TlsAcceptor, String> {
+pub(crate) fn tls_acceptor(tls: &Tls) -> Result<TlsAcceptor, String> {
     const NO_CERTIFICATE: &str = "error:0480006C:PEM routines::no start line";
     const BAD_CERTIFICATE: &str = "error:068000A8:asn1 encoding routines::wrong tag";
     const BAD_KEY: &str = "error:1E08010C:DECODER routines::unsupported";
@@ -309,6 +360,8 @@ impl Listener {
             addresses,
             tls,
             projects,
+            counts,
+            key_file,
             env,
             handle,
             on_event,
@@ -319,10 +372,16 @@ impl Listener {
         let claim = move || {
             let started = i32::try_from(std::process::id()).ok();
             let started = started.and_then(session::process_start_time);
-            let claim = Claim::new(&file, &listen_text(started, &[], has_tls, Vec::new()))?;
-            Ok((claim, started))
+            let record = Record {
+                started,
+                tls: has_tls,
+                key_file,
+                counts,
+            };
+            let claim = Claim::new(&file, &listen_text(&record, &[], Vec::new()))?;
+            Ok((claim, record))
         };
-        let (claim, started) = blocking(claim).await?;
+        let (claim, record) = blocking(claim).await?;
         let tls = tls.map(|tls| tls_acceptor(&tls)).transpose()?;
         let (mut listeners, mut bound, mut hosts) = (Vec::new(), Vec::new(), HashSet::new());
         for address in &addresses {
@@ -343,10 +402,11 @@ impl Listener {
             now,
             turn: Arc::default(),
             running: watch::Sender::new(0),
+            answering: watch::Sender::new(0),
             change: watch::Sender::new(()),
             stop: watch::Sender::new(false),
             bound,
-            started,
+            record,
         });
         let claim = Arc::new(claim);
         write(&shared, &claim).await;
@@ -449,8 +509,12 @@ async fn run(
     let ended = async {
         stopped(end).await;
         shared.stop.send_replace(true);
-        let mut running = shared.running.subscribe();
-        let none = running.wait_for(|running| *running == 0);
+        // The calls that end at the stop are answered, and their answers written, before the connections are cut.
+        let (mut running, mut answering) = (shared.running.subscribe(), shared.answering.subscribe());
+        let none = async {
+            running.wait_for(|running| *running == 0).await.ok();
+            answering.wait_for(|answering| *answering == 0).await.ok();
+        };
         timeout(shared.limits.close_wait, none).await.ok();
     };
     let files = async {

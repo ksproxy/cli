@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex};
 mod common;
 use common::{BOOM, Learned, Link, World, diff_kinds, refused, routed_kinds};
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 static SHOWN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn entries(world: &World) -> Vec<(String, String)> {
@@ -58,7 +60,7 @@ async fn reach(method: &str, on: On, number: usize) -> (String, Vec<(String, Str
         On::Run(..) | On::List(_) => {
             world.session(json!([target("fake", "one"), target("fakeb", "db1")]));
             world.output("out\n", "");
-            let ctx = CallContext::new(&kinds, &link, &world.env, &say);
+            let ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
             let (tool, args) = match on {
                 On::List(_) => ("list_targets", json!({})),
                 _ => ("fake_exec", json!({"target": "one", "command": "ls"})),
@@ -68,7 +70,7 @@ async fn reach(method: &str, on: On, number: usize) -> (String, Vec<(String, Str
         }
         On::Object(..) => {
             world.session(json!([{"kind": "mcp", "name": "jira", "allow": [], "state": "up"}]));
-            let ctx = CallContext::new(&kinds, &link, &world.env, &say);
+            let ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
             *BOOM.lock().unwrap() = kept(method);
             call_tool("mcp_call", &json!({"target": "jira", "tool": "get"}), &ctx)
                 .await
@@ -94,6 +96,7 @@ async fn reach(method: &str, on: On, number: usize) -> (String, Vec<(String, Str
                 review: &*approve,
                 stderr: &say,
                 platform: ksp_base::paths::PLATFORM,
+                key_file: &NO_KEY,
             };
             *BOOM.lock().unwrap() = kept(method);
             answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx)
@@ -109,6 +112,8 @@ async fn reach(method: &str, on: On, number: usize) -> (String, Vec<(String, Str
                 env: &world.env,
                 load_inventory: &load,
                 stderr: &say,
+                key_file: &NO_KEY,
+                only: None,
             };
             let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
             *BOOM.lock().unwrap() = kept(method);
@@ -142,8 +147,10 @@ async fn loaded(world: &World, link: &Link, kinds: &Kinds, method: &str) -> Stri
         env: &world.env,
         load_inventory: &load,
         stderr: &say,
+        key_file: &NO_KEY,
+        only: None,
     };
-    let all = AllProjects::new(kinds, link, &world.env, &load, &say);
+    let all = AllProjects::new(kinds, link, &world.env, &load, &say, &NO_KEY);
     let mut answers = Vec::new();
     for boom in ["", method] {
         *BOOM.lock().unwrap() = kept(boom);
@@ -222,7 +229,7 @@ async fn a_panic_of_a_kind_ends_no_server_and_its_text_is_written_nowhere() {
     std::fs::create_dir_all(world.dir.at("st/p/shop/logs")).unwrap();
     let (kinds, link) = (diff_kinds(), Link::default());
     let load = |_: &str| -> Result<Object, InventoryError> { Err(InventoryError(String::new())) };
-    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
     for method in ["state", "list_fields"] {
         *BOOM.lock().unwrap() = kept(method);
         let got = all.call("list_targets", &json!({}), How::default()).await;
@@ -254,6 +261,7 @@ async fn a_panic_of_a_kind_ends_no_server_and_its_text_is_written_nowhere() {
         review: &*review,
         stderr: &|_| {},
         platform: ksp_base::paths::PLATFORM,
+        key_file: &NO_KEY,
     };
     let extras =
         json!({"panics": "later", "learns": "token", "result": {"exitCode": 0, "stdout": "out", "stderr": ""}});
@@ -299,7 +307,7 @@ const NOT_SHOWN: &str = "exit code: 0\nthe output could not be shown";
 const NOT_REACHED: &str = "names tool brokered tool_bullet detail_text sample free_sample ports secret_files \
     reap_stale prepare opening_message password_way ssh_may_ask count open close_limit close on_close_timeout record \
     session_files state_of down_message back_message doctor review_server_check for_check check_extra check_input \
-    rule_warnings has_word_places word_places agent_section probe user_forms value_problem tunnel_to tunnel_checks_certificate";
+    rule_warnings has_word_places word_places agent_section probe value_problem tunnel_to";
 
 #[derive(Clone, Copy)]
 enum On {

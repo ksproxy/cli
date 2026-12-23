@@ -29,6 +29,47 @@ A text that one kind gives (its bullet, its hint, its section of `AGENT.md`, its
 | an empty allowlist is described, a folder that is down is reported | the part local |
 | the guide and its off-limits list cover all three kinds | the_guide_answers_as_node |
 
+## test/expose.test.js
+
+The tests are in `tests/expose.rs`, with recorded answers (`the_recorded_answers`).
+
+| Case | Covered by |
+| --- | --- |
+| parseExpose reads a project, a kind of a project and one target | a_project_a_kind_of_a_project_and_one_target_are_read |
+| parseExpose takes a kind by its key or by its flag of start | the same |
+| parseExpose counts an entry given twice once, however it is written | the same |
+| parseExpose names a word that is no kind of target | every_other_form_is_refused |
+| parseExpose refuses every other form | the same |
+| exposeProblem is null when every entry matches a target | the_first_entry_that_matches_nothing_is_named |
+| exposeProblem names the first entry that matches nothing | the same |
+| exposedOf is null for a project of which nothing is named | what_of_a_project_is_exposed |
+| exposedOf says for each target of a project whether it is named | the same |
+| exposedOf with entries null, for --all-projects --all, gives everything | the same |
+| countText counts the exposed targets of an inventory and names them | the_exposed_targets_are_counted_and_named |
+
+## test/expose-filter.test.js
+
+The tests are in `tests/expose_filter.rs`. Random calls with `only` against Node: `tools_diff`.
+
+| Case | Covered by |
+| --- | --- |
+| a tool of a kind is listed only when a target of that kind is exposed, also for the kinds always listed | a_tool_of_a_kind_is_listed_only_when_a_target_of_it_is_exposed |
+| directTools gives the tools of the exposed mcp targets only | the_direct_tools_are_those_of_the_exposed_mcp_targets |
+| an inventory that cannot be read lists what is certain and nothing of a hidden target | a_backend_of_one_project_passes_what_is_exposed_to_its_list_and_calls |
+| list_targets shows the exposed targets only | list_targets_shows_the_exposed_targets_only |
+| oneProject passes only to every call, and handleMessage answers with it | a_backend_of_one_project_passes_what_is_exposed_to_its_list_and_calls |
+| ${what} that is not exposed gets the answer of an unknown name | a_target_that_is_not_exposed_gets_the_answer_of_an_unknown_name |
+| ${what} that is not exposed and a name that no target has get the same answer to wrong arguments | the same |
+| a hidden target is answered with the view of the caller | the same |
+| a name that no target has keeps the short reason of an unknown target | the same |
+| without only, every target answers as before | the same |
+| a direct tool of an mcp target that is not exposed is an unknown tool, and the log says why | a_direct_tool_of_a_target_that_is_not_exposed_is_an_unknown_tool_and_logged |
+| a direct tool of an exposed mcp target goes to start as before | the same |
+| the paths of a target that is not exposed are still scrubbed from an answer | the_folders_of_a_target_that_is_not_exposed_are_still_replaced_in_an_answer |
+| the folder of a local target that is not exposed is still out of PATH | the part local, which gets the whole session: `only` is asked about names alone |
+
+`test/expose-command.test.js` and `test/expose-run.test.js` are runs of `ksproxy expose`: the part commands. The key file of a listener: the_key_file_of_a_listener_is_off_limits_to_every_target.
+
 ## Beyond the JavaScript tests
 
 | Case | Covered by |
@@ -155,7 +196,7 @@ The calls of the JavaScript tests of `tools.js` are not recorded and replayed: t
 | an ssh call is refused while its target is connecting, and nothing is run or asked | `tools_diff` |
 | a tool TARGET__TOOL of mcp-tools.json is refused likewise, without a connection to the call socket | `tools_calls`: a_target_that_is_connecting_refuses_its_direct_tool |
 | a record that is up is untouched: the call runs as it does today | `tools_diff` |
-| the listener of --listen gives the same refusal | the part wire and the part commands; `targetState`: `tools_calls` |
+| the listener of expose gives the same refusal | the part wire and the part commands; `targetState`: `tools_calls` |
 | list_targets and status show connecting, and status exits 1 | the part wire and the part commands; `targetState`: `tools_calls` |
 | a target of a kind whose state is asked from its own connection is shown connecting before the kind is asked | `tools_calls`: a_brokered_record_is_up_only_while |
 | a brokered record that says connecting is connecting also when no call service listens | `tools_calls`: a_brokered_record_is_up_only_while |

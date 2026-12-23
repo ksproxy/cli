@@ -11,13 +11,15 @@ use tokio::sync::watch;
 mod common;
 use common::{Link, World, approved, diff_kinds, named_kinds, routed_kinds};
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 fn fake(name: &str) -> Value {
     json!({"kind": "fake", "name": name, "description": "", "allow": "any", "state": "up"})
 }
 
 async fn call(world: &World, kinds: &Kinds, link: &Link, name: &str, args: Value) -> Answer {
     let say = |line: &str| world.say(line);
-    let ctx = CallContext::new(kinds, link, &world.env, &say);
+    let ctx = CallContext::new(kinds, link, &world.env, &say, &NO_KEY);
     call_tool(name, &args, &ctx).await
 }
 
@@ -98,7 +100,7 @@ async fn a_program_ends_with_its_session_and_the_call_is_refused_once() {
     world.session(json!([fake("one")]));
     fifo(&world, "out");
     let say = |line: &str| world.say(line);
-    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     ctx.watch_session = true;
     let remove = async {
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -125,7 +127,7 @@ async fn a_session_file_of_another_session_ends_the_program_too() {
     world.session(json!([fake("one")]));
     fifo(&world, "out");
     let say = |line: &str| world.say(line);
-    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     ctx.watch_session = true;
     let replace = async {
         let mut other = World::session_value(json!([]));
@@ -145,7 +147,7 @@ async fn a_signal_kills_the_program_and_the_call_is_not_marked_as_ended_by_the_s
     world.session(json!([fake("one")]));
     fifo(&world, "out");
     let say = |line: &str| world.say(line);
-    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     let (send, signal) = watch::channel(false);
     ctx.signal = Some(signal);
     ctx.watch_session = true;
@@ -186,7 +188,7 @@ async fn a_brokered_call_goes_to_the_session_which_logs_it() {
     assert_eq!(got.text, "exit code: 0");
     assert!(world.audit().is_empty(), "start writes the entry");
     let say = |_: &str| {};
-    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     ctx.origin = json!({"from": "192.0.2.1", "client": "c", "more": 1})
         .as_object()
         .cloned();
@@ -419,9 +421,16 @@ async fn list_targets_logs_one_entry_and_nothing_without_a_session() {
     let session = World::session_value(json!([fake("one")]));
     let say = |_: &str| {};
     let origin = json!({"from": "192.0.2.1", "client": "c"}).as_object().cloned();
-    let shown = listed_targets(&kinds, session.as_object().unwrap(), &world.env, &say, origin.as_ref())
-        .await
-        .unwrap();
+    let shown = listed_targets(
+        &kinds,
+        session.as_object().unwrap(),
+        &world.env,
+        &say,
+        origin.as_ref(),
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(shown.len(), 1);
     assert_eq!(events(&world), [("list".into(), String::new())]);
     assert_eq!(world.audit()[0]["from"], "192.0.2.1");
@@ -459,7 +468,7 @@ async fn a_view_shows_its_names_and_its_text_and_changes_nothing_in_the_log() {
     let world = World::new("view");
     let (kinds, link) = (diff_kinds(), Link::default());
     let say = |_: &str| {};
-    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     ctx.view = View {
         prefix: Some("shop/".into()),
         gone: Some("shop is gone".into()),
@@ -488,7 +497,7 @@ async fn a_project_name_that_breaks_the_rule_is_an_internal_error() {
     let mut env = world.env.clone();
     env.insert("KSPROXY_PROJECT".into(), "Not A Project".into());
     let say = |_: &str| {};
-    let ctx = CallContext::new(&kinds, &link, &env, &say);
+    let ctx = CallContext::new(&kinds, &link, &env, &say, &NO_KEY);
     let got = call_tool("list_targets", &json!({}), &ctx).await;
     assert!(got.is_error && got.text.starts_with("internal error: "), "{}", got.text);
 }
@@ -499,7 +508,7 @@ fn a_call_can_cross_threads() {
     fn crosses<T: Send>(_: &T) {}
     let (world, kinds, link) = (World::new("send"), diff_kinds(), Link::default());
     let say = |_: &str| {};
-    let ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     let args = json!({});
     crosses(&call_tool("list_targets", &args, &ctx));
 }
@@ -511,7 +520,7 @@ async fn goes_on(name: &str, watch_session: bool, meanwhile: fn(&World)) {
     world.session(json!([fake("one")]));
     fifo(&world, "out");
     let say = |line: &str| world.say(line);
-    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     let (send, signal) = watch::channel(false);
     ctx.signal = Some(signal);
     ctx.watch_session = watch_session;
@@ -561,7 +570,7 @@ async fn a_call_ends_when_the_process_of_its_session_is_gone() {
     world.write_session(&session);
     fifo(&world, "out");
     let say = |line: &str| world.say(line);
-    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     ctx.watch_session = true;
     let end = async {
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -614,7 +623,7 @@ async fn a_session_file_that_loses_its_start_time_is_that_of_another_session() {
     world.session(json!([fake("one")]));
     fifo(&world, "out");
     let say = |line: &str| world.say(line);
-    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     ctx.watch_session = true;
     let replace = async {
         let mut other = World::session_value(json!([]));
@@ -687,7 +696,7 @@ async fn a_view_lists_a_target_without_a_name_as_undefined() {
     let world = World::new("view-nameless");
     let (kinds, link) = (diff_kinds(), Link::default());
     let say = |_: &str| {};
-    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     ctx.view = View {
         prefix: Some("shop/".into()),
         gone: None,
@@ -741,7 +750,7 @@ async fn cut_folder(name: &str, lines: usize, extra: &str, signal_after: bool) -
         fifo(&world, "err");
     }
     let say = |line: &str| world.say(line);
-    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say);
+    let mut ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     let (send, signal) = watch::channel(false);
     ctx.signal = Some(signal);
     let stop = async {
@@ -796,7 +805,7 @@ fn a_tool_of_the_session_with_a_taken_name_is_neither_listed_nor_routed() {
         .dir
         .write("st/session/mcp-tools.json", ksp_base::js::stringify(&file));
     let names = |kinds: &Kinds| -> Vec<Value> {
-        let tools = ksp_agent::tools::direct_tools(kinds, &world.env);
+        let tools = ksp_agent::tools::direct_tools(kinds, &world.env, None);
         tools.into_iter().map(|t| t.definition["name"].clone()).collect()
     };
     assert_eq!(names(&named_kinds()), [json!("jira__once")]);

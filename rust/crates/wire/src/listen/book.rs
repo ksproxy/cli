@@ -1,7 +1,7 @@
 //! What the listener keeps of each client address, in memory: its record, its wrong tokens of the last minute, its
 //! block, its refused events and its open connections.
 
-use super::{Event, Limits, UNKNOWN_CLIENT};
+use super::{Event, Limits, PROGRAMS_MAX, UNKNOWN_CLIENT};
 use ksp_base::time;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -14,6 +14,8 @@ const REFUSED_PER_TICK: usize = 10;
 struct Record {
     from: String,
     client: String,
+    // User-Agent and the last name given with it, the oldest first: the programs of one address differ in it.
+    names: Vec<(String, String)>,
     first_seen: i64,
     last_call: Option<i64>,
     calls: u64,
@@ -77,6 +79,7 @@ impl Book {
             self.records.push(Record {
                 from: from.into(),
                 client: UNKNOWN_CLIENT.into(),
+                names: Vec::new(),
                 first_seen: now,
                 last_call: None,
                 calls: 0,
@@ -180,9 +183,23 @@ impl Book {
         due
     }
 
-    /// The name that a client gave itself.
-    pub(super) fn named(&mut self, from: &str, client: &str, now: i64) {
-        self.record(from, now).client = client.into();
+    /// The client name of a message, whose program is its User-Agent. A message without a name gets the last one that
+    /// came with this program, else the program itself.
+    pub(super) fn named(&mut self, from: &str, client: &str, program: &str, now: i64) {
+        let record = self.record(from, now);
+        let known = record.names.iter().position(|(name, _)| name == program);
+        if client != UNKNOWN_CLIENT {
+            // The one that was named now is the newest.
+            if let Some(at) = known {
+                record.names.remove(at);
+            }
+            if record.names.len() >= PROGRAMS_MAX {
+                record.names.remove(0);
+            }
+            record.names.push((program.into(), client.into()));
+        }
+        let name = record.names.iter().find(|(name, _)| name == program);
+        record.client = name.map_or_else(|| program.into(), |(_, client)| client.clone());
     }
 
     /// One message handed on: counted, with its project. Gives the name of the client for the origin of the call, and

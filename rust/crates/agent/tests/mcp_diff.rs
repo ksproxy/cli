@@ -19,6 +19,8 @@ use tokio::io::{AsyncRead, ReadBuf};
 mod common;
 use common::{diff_kinds, recorded_kinds};
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 // The folder of make.mjs.
 const W: &str = "/var/tmp/ksmcp";
 
@@ -231,7 +233,7 @@ async fn stream(kinds: &Kinds, one: &Value) -> ((String, Vec<String>), (String, 
     let (_send, mut signals) = tokio::sync::mpsc::unbounded_channel();
     let code = match projects {
         Some(_) => {
-            let all = AllProjects::new(kinds, &NoSession, &env, &load, &|_| {});
+            let all = AllProjects::new(kinds, &NoSession, &env, &load, &|_| {}, &NO_KEY);
             serve_all(input, &mut output, &all, &env, LIST_POLL, &mut signals).await
         }
         None => {
@@ -241,6 +243,8 @@ async fn stream(kinds: &Kinds, one: &Value) -> ((String, Vec<String>), (String, 
                 env: &env,
                 load_inventory: &load,
                 stderr: &|_| {},
+                key_file: &NO_KEY,
+                only: None,
             };
             let watch = ListWatch::new(OneList {
                 kinds,

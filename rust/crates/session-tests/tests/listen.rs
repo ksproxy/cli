@@ -12,7 +12,7 @@ use ksp_base::broker::Answer;
 use ksp_base::traits::{Boxed, Kinds, Opened, Stop};
 use ksp_base::{Env, Object, exec, js, paths, session};
 use ksp_wire::broker::{CallServer, CallServerOptions, GO_MARGIN, Link, REQUEST_TIMEOUT, start_call_server};
-use ksp_wire::listen::{Address, Event, Limits, ListenOptions, Listener};
+use ksp_wire::listen::{Address, Event, Limits, ListenOptions, Listener, Served};
 use ksp_wire::token::new_token;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -21,6 +21,8 @@ use std::net::TcpStream;
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
 
 struct Root(String);
 
@@ -93,6 +95,7 @@ fn call_server(kinds: &Arc<Kinds>, env: &Env, record: &Value) -> CallServer {
                     review: &*review,
                     stderr: &|_| {},
                     platform: paths::PLATFORM,
+                    key_file: &NO_KEY,
                 };
                 answer_call(&request, |_| Some(OpenState::Open(open)), &ctx).await
             })
@@ -101,6 +104,14 @@ fn call_server(kinds: &Arc<Kinds>, env: &Env, record: &Value) -> CallServer {
         go_margin: GO_MARGIN,
     })
     .expect("the call server")
+}
+
+// A project that the listener serves with everything of it.
+fn served(env: &Env) -> Served {
+    Served {
+        env: Arc::new(env.clone()),
+        only: None,
+    }
 }
 
 // A request as an agent sends it; the status and the body of the answer.
@@ -156,9 +167,11 @@ async fn each_path_reaches_the_targets_of_its_project() {
         }],
         tls: None,
         projects: HashMap::from([
-            (Some("shop".to_owned()), Arc::new(shop.clone())),
-            (Some("ops".to_owned()), Arc::new(ops.clone())),
+            (Some("shop".to_owned()), served(&shop)),
+            (Some("ops".to_owned()), served(&ops)),
         ]),
+        counts: None,
+        key_file: None,
         env: env.clone(),
         handle: Arc::new(move |handed| {
             let kinds = shared.clone();
@@ -173,12 +186,10 @@ async fn each_path_reaches_the_targets_of_its_project() {
                     env: &handed.env,
                     load_inventory: &load,
                     stderr: &|_| {},
+                    key_file: &NO_KEY,
+                    only: handed.only,
                 };
-                let how = How {
-                    origin: Some(handed.origin),
-                    signal: Some(handed.stop),
-                    stdio: false,
-                };
+                let how = How::listener(handed.origin, handed.stop);
                 handle_message(&handed.message, &backend, how, false).await
             })
         }),
@@ -355,6 +366,96 @@ async fn each_path_reaches_the_targets_of_its_project() {
         !std::path::Path::new(&paths::listen_dir(&env).expect("the folder"))
             .join("listen.json")
             .exists()
+    );
+    server.close().await;
+}
+
+// test/listen-limits.test.js, "close ends the wait for a running brokered call at once": the call of the session goes
+// on, the listener answers its client and waits for it no more.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_close_ends_the_wait_for_a_running_brokered_call() {
+    let root = Root(format!("/tmp/ksn-{}", paths::random_hex(5).expect("random bytes")));
+    let env: Env = [
+        ("PATH", std::env::var("PATH").expect("PATH")),
+        ("HOME", root.0.clone()),
+        ("KSPROXY_STATE_DIR", format!("{}/st", root.0)),
+        ("KSPROXY_CONFIG_DIR", format!("{}/cfg", root.0)),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), value))
+    .collect();
+    let shop = paths::with_project(&env, Some("shop"));
+    project(&shop, &json!([target("fakeb", "v1", "shop vault")]));
+    std::fs::create_dir_all(paths::socket_dir(&shop).expect("the folder")).expect("the folder");
+    let running = Arc::new(tokio::sync::Notify::new());
+    let runs = running.clone();
+    let server = start_call_server(CallServerOptions {
+        socket: &paths::call_socket_path(&shop).expect("the socket"),
+        handle: Arc::new(move |_, _| -> Boxed<'static, Answer> {
+            runs.notify_one();
+            Box::pin(std::future::pending())
+        }),
+        request_timeout: REQUEST_TIMEOUT,
+        go_margin: GO_MARGIN,
+    })
+    .expect("the call server");
+    let kinds = Arc::new(diff_kinds::diff_kinds());
+    let token = new_token(&env, now_ms()).expect("a token");
+    let listener = Listener::start(ListenOptions {
+        addresses: vec![Address {
+            host: "127.0.0.1".to_owned(),
+            port: 0,
+        }],
+        tls: None,
+        projects: HashMap::from([(Some("shop".to_owned()), served(&shop))]),
+        counts: None,
+        key_file: None,
+        env: env.clone(),
+        handle: Arc::new(move |handed| {
+            let kinds = kinds.clone();
+            Box::pin(async move {
+                let load = |_: &str| Ok(Object::new());
+                let backend = OneProject {
+                    kinds: &kinds,
+                    link: &Link,
+                    env: &handed.env,
+                    load_inventory: &load,
+                    stderr: &|_| {},
+                    key_file: &NO_KEY,
+                    only: handed.only,
+                };
+                let how = How::listener(handed.origin, handed.stop);
+                handle_message(&handed.message, &backend, how, false).await
+            })
+        }),
+        on_event: Arc::new(|_| Ok(())),
+        now: Arc::new(now_ms),
+        limits: Limits {
+            close_wait: Duration::from_secs(60),
+            ..Limits::default()
+        },
+    })
+    .await
+    .expect("the listener");
+    let port: u16 = listener.bound()[0]
+        .rsplit_once(':')
+        .and_then(|(_, port)| port.parse().ok())
+        .expect("a port");
+    let params = json!({"name": "fakeb_exec", "arguments": {"target": "v1", "command": "read a"}});
+    let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params});
+    let token = token.as_str().to_owned();
+    let client = tokio::spawn(async move { post(port, "/p/shop/mcp", &token, message).await });
+    tokio::time::timeout(Duration::from_secs(10), running.notified())
+        .await
+        .expect("the call runs");
+    let from = Instant::now();
+    listener.close().await;
+    assert!(from.elapsed() < Duration::from_secs(10), "{:?}", from.elapsed());
+    let (status, body) = client.await.expect("the client");
+    assert_eq!(status, 200);
+    assert!(
+        body.contains("REFUSED (fakeb v1): the session did not answer"),
+        "{body}"
     );
     server.close().await;
 }

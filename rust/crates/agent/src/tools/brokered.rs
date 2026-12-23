@@ -2,11 +2,11 @@
 
 use super::call::{
     CallEntry, STOPPED_DURING, allowed_fields, audited_detail, decide_marked, detail_problem, origin_fields,
-    output_failed, review_step, stop_of,
+    output_failed, review_step, stop_of, with_listener_key,
 };
 use super::contain::{contain, contain_future};
 use super::output::{self, Ended, Fit, Given};
-use super::{CONNECTING_WHY, Stderr, js_string, scrub};
+use super::{CONNECTING_WHY, KeyFile, Stderr, js_string, scrub};
 use ksp_base::broker::{Answer, answer_bytes, call_failed, call_refusal};
 use ksp_base::traits::{Boxed, CallCtx, Decided, Kind, Kinds, Opened, Performed, Reviewed, Stop, Tunnel};
 use ksp_base::{Env, Object, mcp_names, paths, refs, rules_id, shared};
@@ -126,6 +126,8 @@ pub struct BrokerContext<'a> {
     pub stderr: &'a Stderr<'a>,
     /// As `CallContext::platform`; `paths::PLATFORM` in the program.
     pub platform: &'a str,
+    /// The key file of a listener that runs, which no target may reach.
+    pub key_file: &'a KeyFile,
 }
 
 // The origin that a call socket request carried: from and client when each is 1 to 64 printable ASCII characters.
@@ -167,6 +169,8 @@ enum Outcome {
 struct Run {
     kind: Arc<dyn Kind>,
     open: Arc<OpenTarget>,
+    // The record, with the key file of a listener among its protected files.
+    target: Object,
     decided: Decided,
     env: Env,
     time_limit: Duration,
@@ -181,6 +185,7 @@ async fn perform_within(run: Run, signal: Stop) -> Outcome {
     let Run {
         kind,
         open,
+        target,
         decided,
         env,
         time_limit,
@@ -202,7 +207,7 @@ async fn perform_within(run: Run, signal: Stop) -> Outcome {
             opened: &open.opened,
         };
         // The record, not the inventory target, which is only in `opened`.
-        contain_future(async { kind.perform(&open.target, &decided, ctx).await }).await
+        contain_future(async { kind.perform(&target, &decided, ctx).await }).await
     });
     let limit = async {
         tokio::time::sleep(time_limit).await;
@@ -276,7 +281,9 @@ async fn brokered_call(
         return failed(&mut call);
     }
 
-    let Some((first, fields)) = decide_marked(kind, &open.target, &input, ctx.env) else {
+    // A target with a file on this machine keeps the key file of a listener that runs, here as in `callTool`.
+    let guarded = with_listener_key(&open.target, ctx.env, ctx.key_file);
+    let Some((first, fields)) = decide_marked(kind, &guarded, &input, ctx.env) else {
         return failed(&mut call);
     };
     let review_on = open.target.get("review") == Some(&Value::Bool(true));
@@ -327,6 +334,7 @@ async fn brokered_call(
     let run = Run {
         kind: shared_kind,
         open: open.clone(),
+        target: guarded.into_owned(),
         decided,
         env: ctx.env.clone(),
         time_limit: Duration::from_secs(seconds),

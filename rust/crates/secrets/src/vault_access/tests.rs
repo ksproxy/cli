@@ -104,8 +104,6 @@ impl OwnerTerminal for FakeTerminal {
         work
     }
 
-    fn lend_input(&self, _stop: Arc<dyn Fn() + Send + Sync>, _again: Arc<dyn Fn() + Send + Sync>) {}
-
     fn stop(&self) {
         self.stopped.store(true, Ordering::SeqCst);
     }

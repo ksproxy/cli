@@ -116,7 +116,7 @@ The recorded answers of src/vault.js: `vault::the_recorded_answers`.
 | a passphrase question inside ctrlCCancels: Ctrl-C gives the store is locked without SIGINT, and forgetLock asks again | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
 | a passphrase question inside ctrlCCancels ends at once when its stop fires | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
 | a passphrase question outside ctrlCCancels: Ctrl-C stops the process as before | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
-| unlock: wrong then right keeps raw mode on between the tries, and the lender is told once | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
+| unlock: wrong then right keeps raw mode on between the tries | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
 | unlock: text typed between two tries is the next try, never echoed, and a Ctrl-C there (2 cases) | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
 | making a store: its questions are one block, raw mode on once | `terminal::the_questions_of_the_store`, `terminal::a_ctrl_c_in_a_block` |
 | namesIfOpen: no store gives [], and it never asks, calls a program or makes the store | `vault_access::without_a_store_nothing_runs_and_nothing_is_asked` |
@@ -345,9 +345,9 @@ Random typing against Node (`tests/cases/terminal.mjs`): one question with rando
 | ctrlCCancels: stop ends a waiting question at once, and it reads nothing more | `terminal::the_questions_of_the_store`, `terminal::a_stop_ends_a_block` |
 | ctrlCCancels: a stop that fired before asks nothing, and the stop of the terminal still ends a question | `terminal::what_cancels_a_question_quietly` |
 | ctrlCCancels: a throw of fn reaches the caller, and Ctrl-C stops the process again afterwards | the work of Rust does not throw; the scope ends with it also when it is dropped |
-| lendInput: ask calls stop before it takes the input and again after it gave it back | `terminal::a_question_shows_nothing_and_gives_the_terminal_back` |
-| lendInput: an ask that takes no input calls neither, and a second lender takes the place of the first | `terminal::a_stop_from_before_asks_nothing`, `terminal::before_a_block_takes_the_input` |
-| lendInput and ctrlCCancels: a Ctrl-C inside fn gives the input back and emits no SIGINT | `terminal::a_ctrl_c_in_a_scope_cancels_only_its_question` |
+| ask: raw mode goes off and the input is paused after the answer, and after an error of the input | `terminal::a_question_shows_nothing_and_gives_the_terminal_back` |
+| ask: a stop that fired before, or the stop of the terminal, cancels the question | `terminal::a_stop_from_before_asks_nothing` |
+| ctrlCCancels: a Ctrl-C inside fn cancels the question and emits no SIGINT | `terminal::a_ctrl_c_in_a_scope_cancels_only_its_question` |
 | ctrlCCancels: a question asked after fn ended, by a timer made inside fn, sees neither the scope stop nor its Ctrl-C rule | `terminal::a_ctrl_c_in_a_scope_cancels_only_its_question` |
 | ctrlCCancels: a question left open when fn ended is not ended by the scope stop afterwards | `terminal::a_ctrl_c_in_a_scope_cancels_only_its_question` |
 | a block: right at the first try keeps raw mode until the key is computed, and drops what was typed then | `terminal::a_block_keeps_raw_mode_to_its_end`, `terminal::on_a_real_terminal` |
@@ -363,10 +363,9 @@ Random typing against Node (`tests/cases/terminal.mjs`): one question with rando
 | a block: a stop that fired before takes no input, and a block that asks nothing takes none either | `terminal::a_stop_from_before_asks_nothing` |
 | a block: the end of input between two tries cancels the next question quietly | `terminal::random_typing_is_read_as_in_node` |
 | a block: a throw while the key is computed, or a raw mode that cannot be set, ends with raw mode off | `terminal::without_raw_mode_nothing_is_read`; a panic of the work, and a turn that is dropped: `terminal::on_a_real_terminal`, `terminal::what_cancels_a_question_quietly` |
-| a block: a lender whose stop throws: no input is taken and nothing is given back | a lender of Rust does not throw |
-| a block: the lender is told once per block, before raw mode goes on and after it went off | `terminal::a_block_keeps_raw_mode_to_its_end` |
-| a single question keeps the events of before, and its lender is told around it | `terminal::a_question_shows_nothing_and_gives_the_terminal_back` |
-| a block: a terminal already gone at the end does not hide the answer, and the lender is told | as `a terminal that is already gone does not hide the result` |
+| a block: raw mode goes on once and off once, however many questions it asks | `terminal::a_block_keeps_raw_mode_to_its_end` |
+| a single question keeps the events of before | `terminal::a_question_shows_nothing_and_gives_the_terminal_back` |
+| a block: a terminal already gone at the end does not hide the answer | as `a terminal that is already gone does not hide the result` |
 | ctrlCCancels: beforeBlock is called once before the first prompt of each block of fn, and never for a single question | `terminal::before_a_block_takes_the_input` |
 
 ## test/exec-terminal.test.js

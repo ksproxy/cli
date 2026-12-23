@@ -5,6 +5,7 @@ pub mod broker;
 pub mod control;
 pub mod listen;
 pub mod listen_status;
+pub mod listener_lines;
 pub mod log_follow;
 pub mod log_format;
 pub mod log_read;

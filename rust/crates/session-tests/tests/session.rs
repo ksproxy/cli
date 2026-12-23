@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
+const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
+
 // The echo kind runs its program in `ksproxy mcp`, so no call reaches for the way to the session.
 struct NoLink;
 
@@ -64,6 +66,8 @@ fn rust_mcp(world: &World, calls: &[Value]) -> Vec<String> {
         env: &world.env,
         load_inventory: &load,
         stderr: &stderr,
+        key_file: &NO_KEY,
+        only: None,
     };
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
     calls
