@@ -318,3 +318,7 @@ On purpose, and no difference for `send`: with a `socks://` proxy variable the `
 ## The `-v` line of an `initialize` whose answer has no body
 
 A server of the older era answers `initialize` with status 200 and its headers, then never sends a body. At the time limit Node writes `answer cut off` in the line of `start -v`, and Rust `no answer within N s`. Only that line differs.
+
+## A fault of the program itself
+
+Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value.

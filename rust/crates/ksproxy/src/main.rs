@@ -1,1 +1,69 @@
-fn main() {}
+//! The program `ksproxy` (src/entry.js, bin/ksproxy.js): which part of ksproxy this process is, and the runtime it runs
+//! in. See "Wave 2" of rust/INTERFACES.md.
+
+use std::io::Write;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ksp_base::self_part::{Part, take_part};
+use ksp_base::{Env, exec, started};
+
+/// How long the end of the runtime waits for what runs on a blocking thread.
+const RUNTIME_END: Duration = Duration::from_millis(100);
+
+fn main() -> ExitCode {
+    // First, before any thread, as Node does at its own start.
+    exec::at_start();
+    // The message of a panic can hold a value: never print it.
+    std::panic::set_hook(Box::new(|_| complain("internal error")));
+    let mut env = Env::from_process();
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    let code = match take_part(&mut env) {
+        // No runtime here: the page locks the process before it makes a thread.
+        Some(Part::Page) => ksp_web::page::run_page(env, ksp_kinds::all()),
+        Some(Part::Askpass) => askpass(&args, &env),
+        None => command_line(args, env),
+    };
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
+}
+
+/// A line on standard error. It never panics: a standard error that is closed must not abort the process.
+fn complain(text: &str) {
+    writeln!(std::io::stderr(), "ksproxy: {text}").ok();
+}
+
+/// The helper of the saved ssh passwords, which ssh runs.
+fn askpass(args: &[String], env: &Env) -> i32 {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+    let Ok(runtime) = runtime else { return 1 };
+    runtime.block_on(ksp_ssh::ssh_askpass::main(args, env, |text| {
+        std::io::stdout().write_all(text.as_bytes()).ok();
+    }))
+}
+
+fn command_line(args: Vec<String>, env: Env) -> i32 {
+    // What this process starts is listed, and ended when the guard drops.
+    let _list = match started::open_list(&env) {
+        Ok(list) => list,
+        Err(error) => {
+            complain(&error.to_string());
+            return 1;
+        }
+    };
+    // Several threads: `decide` runs in `block_in_place`.
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build();
+    let runtime = match runtime {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            complain(&error.to_string());
+            return 1;
+        }
+    };
+    let code = runtime.block_on(ksp_commands::run(args, env, Arc::new(ksp_kinds::all())));
+    runtime.shutdown_timeout(RUNTIME_END);
+    code
+}

@@ -17,6 +17,7 @@ ksp-mcpkind.workspace = true
 ksp-local.workspace = true
 ksp-secrets.workspace = true
 ksp-inventory.workspace = true
+ksp-kinds.workspace = true
 ksp-wire.workspace = true
 ksp-agent.workspace = true
 ksp-start.workspace = true
