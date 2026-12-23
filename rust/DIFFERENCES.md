@@ -322,3 +322,7 @@ A server of the older era answers `initialize` with status 200 and its headers, 
 ## A fault of the program itself
 
 Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value.
+
+## The web page and a file nested 128 levels deep
+
+The page of `start --view` reads `session.json` and the audit log with `js::parse`, so it takes a session file with 128 levels of arrays and objects, or more, as no session, and passes over such a line of the log; it shows less, never more. Node reads both. Example: a `session.json` whose `startedAt` is a list nested 200 deep: Node shows the session with no start time, Rust `stopped`.
