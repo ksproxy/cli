@@ -27,6 +27,7 @@ The other functions of index.js are methods of `ksp_base::traits::Kinds` (`by_ke
 | the definition: name, the name argument, the detail argument; an object call | `check` |
 | `auditedDetail` and `detailText` only for an object call | `check`, on what the two give |
 | `sample` is a list, `validate` sets `kind` | type; `check_validate` |
+| (not in the JavaScript) `record` gives the key of its own kind | `every_kind_records_its_own_key` |
 | `shownSecrets` names variables of `secrets` | `check_validate` |
 | (not in the JavaScript) each kind writes the functions that the kind of Node has | `every_kind_writes_the_hooks_that_the_kind_of_node_has` |
 
@@ -58,14 +59,29 @@ src/kinds/index.js.
 
 ## One inventory of every kind (`tests/inventory.rs`)
 
-An entry of every kind of the list, one set of names and ports, through `check_common`, `validate` and `decide`, with
-random entries and calls, against Node (`tests/data/make-inventory.mjs`). Nothing may be allowed here and refused
-there; every other answer is the same, but for one: a mongodb call that is null (`without_short`, open).
+An entry of every kind of the list, one set of names and ports, through `check_common`, `validate`, `for_check` and
+`decide`, with random entries and calls, against Node (`tests/data/make-inventory.mjs`). `for_check` is what
+`ksproxy check` does before `decide`: it gives local the protected files and kafka the client programs. Nothing may be
+allowed here and refused there; every other answer is the same, but for one: a mongodb call that is null
+(`without_short`, open). Each kind has calls that are allowed and calls that are refused, and Node throws in none.
+
+## What the hooks do
+
+`every_kind_writes_the_hooks_that_the_kind_of_node_has` sees only that a function is written. What these do is held by
+tests of their parts, each seen to fail with a fault planted:
+
+| What | Test of the part |
+| --- | --- |
+| redis: the password is a secret | ksp-data `redis_kind`, `redis_random`, `redis_replay` |
+| redis: `hidden_forms` | ksp-data `redis_kind`, `redis_replay` |
+| redis: `tunnel_to` | ksp-data `redis_kind`, `redis_random`, `redis_replay` |
+| ssh: `state` | ksp-ssh `open::a_target_opens_answers_and_closes_by_its_pid` |
+| elasticsearch, rabbitmq: `hidden_now` | ksp-http `entries::elasticsearch_targets_as_node`, `rabbitmq_targets_as_node` |
 
 ## What main refuses since 0.26.0 (`tests/refused_by_node.rs`)
 
-The four cases of 1fa4d19 and f84fb88; those of postgres and mysql are ignored until the part sql has them. Then add
-their statements to `tests/data/make-inventory.mjs` too.
+The four cases of 1fa4d19 and f84fb88; Their statements are
+in `tests/data/make-inventory.mjs` too.
 
 ## Tasks that a kind starts by itself (`tests/tasks.rs`)
 

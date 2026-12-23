@@ -13,7 +13,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 
 use ksp_base::checks::check_common;
-use ksp_base::traits::ValidateCtx;
+use ksp_base::traits::{ForCheckCtx, ValidateCtx};
 use ksp_base::{Env, Object, js};
 use serde_json::{Value, json};
 
@@ -99,10 +99,11 @@ fn without_short(key: &str, input: &Value, node: &Value) -> bool {
 #[test]
 fn an_inventory_of_every_kind_answers_as_node() {
     let kinds = ksp_kinds::all();
-    let (mut inventories, mut entries, mut calls, mut allowed) = (0, 0, 0, 0);
+    let (mut inventories, mut entries) = (0, 0);
+    // By kind: the calls allowed, refused, and those where Node threw.
+    let mut counts: BTreeMap<String, [u32; 3]> = BTreeMap::new();
     let mut looser = Vec::new();
     let mut other = Vec::new();
-    let mut seen_kinds = BTreeSet::new();
     let mut folder: Option<Folder> = None;
     for line in files().iter().flat_map(lines) {
         let line = js::parse(&line).expect("JSON");
@@ -120,7 +121,6 @@ fn an_inventory_of_every_kind_answers_as_node() {
         for item in line["entries"].as_array().expect("entries") {
             let key = item["kind"].as_str().expect("a kind");
             let kind = kinds.by_key(key).unwrap_or_else(|| panic!("{key} is not in the list"));
-            seen_kinds.insert(key.to_owned());
             entries += 1;
             let index = usize::try_from(item["index"].as_u64().expect("a number")).expect("an index");
             let entry = folder.here(&item["entry"]);
@@ -158,13 +158,57 @@ fn an_inventory_of_every_kind_answers_as_node() {
                     continue;
                 }
             };
+            // As `ksproxy check` prepares a target before `decide`; a kind without the hook gives it as it is.
+            let secret_files: Vec<String> = folder
+                .here(&line["secretFiles"])
+                .as_array()
+                .expect("files")
+                .iter()
+                .map(|file| file.as_str().expect("a file").to_owned())
+                .collect();
+            let ctx = ForCheckCtx {
+                env: &env,
+                secret_files: &secret_files,
+                secret_files_problem: None,
+                route: None,
+            };
+            let target = match (kind.for_check(&target, &ctx), item.get("refusal")) {
+                (Ok(checked), None) => {
+                    let node = item
+                        .get("checked")
+                        .map_or_else(|| folder.written(target.clone()), js::stringify);
+                    let ours = folder.written(checked.clone());
+                    if ours != node {
+                        other.push(format!("for_check {}: {ours} | Node {node}", what()));
+                    }
+                    checked
+                }
+                (Ok(_), Some(node)) => {
+                    looser.push(format!("for_check takes {}: Node {}", what(), js::stringify(node)));
+                    continue;
+                }
+                (Err(refusal), node) => {
+                    let node = node.map(js::stringify).unwrap_or_default();
+                    if js::stringify(&folder.back(&refusal).into()) != node {
+                        other.push(format!("for_check {}: refused with {refusal} | Node {node}", what()));
+                    }
+                    continue;
+                }
+            };
             for call in item["calls"].as_array().expect("calls") {
-                calls += 1;
                 let input = folder.here(&call[0]);
-                let decided = kind.decide(&target, &input, &env);
-                allowed += u32::from(decided.is_allowed());
+                // local decides for the system of the recording, so that the file replays on another one.
+                let decided = if key == "local" {
+                    let platform = line["platform"].as_str().expect("a system");
+                    ksp_local::LocalKind.decide_on(&target, &input, &env, platform)
+                } else {
+                    kind.decide(&target, &input, &env)
+                };
                 let ours = folder.back(&js::stringify(&decided.to_json()));
                 let node = &call[1];
+                let count = counts.entry(key.to_owned()).or_default();
+                count[usize::from(!decided.is_allowed())] += 1;
+                count[2] += u32::from(node.get("e").is_some());
                 let said = || {
                     format!(
                         "decide {key} {} on {}: {ours} | Node {}",
@@ -182,7 +226,10 @@ fn an_inventory_of_every_kind_answers_as_node() {
             }
         }
     }
-    println!("{inventories} inventories, {entries} entries, {calls} calls, {allowed} allowed");
+    println!("{inventories} inventories, {entries} entries");
+    for (key, [allowed, refused, thrown]) in &counts {
+        println!("{key}: {allowed} allowed, {refused} refused, {thrown} thrown by Node");
+    }
     let first = |list: &[String]| list.iter().take(8).cloned().collect::<Vec<_>>().join("\n");
     assert!(
         looser.is_empty(),
@@ -191,10 +238,14 @@ fn an_inventory_of_every_kind_answers_as_node() {
         first(&looser)
     );
     assert!(other.is_empty(), "{} answers differ:\n{}", other.len(), first(&other));
-    assert_eq!(
-        seen_kinds.len(),
-        kinds.iter().count(),
-        "an entry of every kind: {seen_kinds:?}"
-    );
-    assert!(entries > 0 && allowed > 0 && calls > allowed);
+    for kind in kinds.iter() {
+        let key = kind.names().key;
+        let [allowed, refused, thrown] = counts.get(key).copied().unwrap_or_default();
+        assert!(
+            allowed > 0 && refused > 0,
+            "{key}: {allowed} allowed, {refused} refused"
+        );
+        assert_eq!(thrown, 0, "{key}: Node threw");
+    }
+    assert!(entries > 0);
 }

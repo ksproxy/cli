@@ -4,6 +4,9 @@
 //
 //   node crates/kinds/tests/data/make-inventory.mjs SEED COUNT > OUT.jsonl
 //
+// A target goes through forCheck of its kind before decide, as ksproxy check does it: that gives local the protected
+// files and kafka the client programs.
+//
 // The kinds are those of tests/common (the ones that all() holds); "@B" stands for a folder that the test makes.
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -30,10 +33,10 @@ const some = (min, max, make) => Array.from({ length: min + Math.floor(random() 
 
 const FOLDER = {
   dirs: ['work/sub', 'st/run', 'cfg', 'bin', 'data'],
-  files: ['work/a.txt', 'work/sub/b.txt', 'st/key', 'data/shop.db', 'data/client.properties'],
-  programs: ['bin/report', 'bin/usage', 'bin/psql', 'bin/mysql', 'bin/sqlite3', 'bin/mongosh', 'bin/kafka-topics.sh',
+  files: ['work/a.txt', 'work/sub/b.txt', 'data/secret.txt', 'st/key', 'data/shop.db', 'data/client.properties'],
+  programs: ['bin/report', 'bin/usage', 'bin/cat', 'bin/ls', 'bin/df', 'bin/psql', 'bin/mysql', 'bin/sqlite3', 'bin/mongosh', 'bin/kafka-topics.sh',
     'bin/kafka-consumer-groups.sh', 'bin/kafka-configs.sh', 'bin/kafka-acls.sh', 'bin/kafka-console-consumer.sh'],
-  links: [['work/to-st', '@B/st'], ['data/link.db', '@B/data/shop.db']],
+  links: [['work/to-st', '@B/st'], ['work/to-secret', '@B/data/secret.txt'], ['data/link.db', '@B/data/shop.db']],
 };
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ksp-kinds-inventory-')));
 for (const dir of FOLDER.dirs) fs.mkdirSync(path.join(base, dir), { recursive: true });
@@ -43,6 +46,8 @@ for (const [at, to] of FOLDER.links) fs.symlinkSync(to.replace('@B', base), path
 const here = (text) => text.replaceAll('@B', base);
 const back = (text) => text.replaceAll(base, '@B');
 const env = { KSPROXY_STATE_DIR: '@B/st', KSPROXY_CONFIG_DIR: '@B/cfg', HOME: '/nonexistent-ks/home', PATH: '@B/bin' };
+// The files with credentials of the run, which no call of a local target may reach.
+const SECRET_FILES = ['@B/data/secret.txt'];
 
 const list = JSON.parse(fs.readFileSync(new URL('list.json', import.meta.url), 'utf8'));
 // The samples of the list, with the folders of this test in place of those under `~/` and /opt.
@@ -68,10 +73,25 @@ const ODD = [undefined, null, true, false, 0, 1, -1, 1.5, 70000, '', ' ', 'x', '
   '@B/work/to-st', 'relative/path', [], ['x'], [1], {}, { a: 'b' }, 'a'.repeat(70), 6379, 16443, 8001, 'web1', 'é'];
 const NAMES = ['web1', 'db1', 'shop', 'es-logs', 'a', 'A', 'x_y', ''];
 
+// Rules and calls of a kind's own, so that each kind has calls that are allowed and calls that are refused.
+const OWN = {
+  local: { rules: ['ls ...', 'cat ...', 'cat a.txt', 'df -h'], calls: ['ls', 'ls -l', 'cat a.txt', 'cat sub/b.txt', 'cat @B/data/secret.txt', 'cat to-secret', 'cat ../st/key', 'df -h', 'rm a.txt'] },
+  ssh: { rules: ['df -h', 'cat ...', 'systemctl status *'], calls: ['df -h', 'cat a.txt', 'systemctl status x', 'rm -rf x', 'df -h; rm x'] },
+  command: { rules: ['usage *', 'summary', '...'], calls: ['usage x', 'summary', 'usage a b', 'x y'] },
+  kafka: {
+    rules: ['topics --list', 'topics ...', 'topics --delete --topic *', 'topics --create --topic *', 'groups --describe --group *'],
+    calls: ['topics --list', 'topics --delete --topic x', 'topics --create --topic x', 'groups --describe --group g1', 'topics --bootstrap-server x --list'],
+  },
+  redis: { rules: ['GET *', 'KEYS user:*', 'INFO ...'], calls: ['GET k', 'KEYS user:1', 'INFO', 'DEL k'] },
+};
+const own = (key) => (OWN[key] !== undefined && chance(0.5) ? OWN[key] : undefined);
+
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
 function entry(key) {
   const out = clone(good[key]);
-  if (chance(0.6)) out.allow = rules();
+  const mine = own(key);
+  if (mine !== undefined) out.allow = mine.rules.filter(() => chance(0.7));
+  else if (chance(0.6)) out.allow = rules();
   if (chance(0.3)) out.block = chance(0.05) ? 'any' : some(0, 3, () => pick(RULES));
   if (chance(0.25)) out.name = pick(NAMES);
   // Changes: a field taken away, given an odd value, or taken over from the entry of another kind.
@@ -90,7 +110,7 @@ function entry(key) {
   return chance(0.01) ? pick([null, 'x', [], 1]) : out;
 }
 
-const sql = () => pick(['select * from orders', 'select * from orders where id = 1', 'show tables', 'delete from orders',
+const sql = () => pick(['select nextval (s)', 'select a.nextval', 'select 1\ndelimiter x', 'sandbox', 'costs', 'select cron.schedule', 'select x.pg_sleep', 'select t.pg_read_file from t', 'select * from orders', 'select * from orders where id = 1', 'show tables', 'delete from orders',
   'select 1; drop table orders', 'describe customers', 'explain select * from orders', 'select * from orders -- x', '.tables', 'pragma x']);
 const words = () => some(1, 4, () => pick(['df', '-h', 'ls', '-l', 'a.txt', 'cat', 'rm', '-rf', 'x', 'usage', 'summary', '..',
   '@B/st/key', 'to-st/key', 'status', '*', ';', '|', '$(id)', '--list', 'topics', 'groups', '--describe', '--group', 'g1', 'GET', 'KEYS', 'user:1'])).join(' ');
@@ -112,6 +132,7 @@ function call(key) {
   // The call of another kind reaches a tool too: an agent can send anything.
   if (chance(0.12)) return clone(CALL[pick(kinds).key]());
   if (chance(0.03)) return pick([1, null, true, '', [], {}, 'a'.repeat(4097)]);
+  if (OWN[key] !== undefined && chance(0.5)) return pick(OWN[key].calls);
   return CALL[key]();
 }
 // The SQL reader cuts a path into words, so that the folder of this test could not be written back as "@B".
@@ -143,19 +164,37 @@ for (let n = 0; n < Number(countText); n += 1) {
       entries.push(item);
     }
   }
+  const envHere = Object.fromEntries(Object.entries(env).map(([name, value]) => [name, here(value)]));
   for (const { target, item } of targets) {
+    const kind = kinds.find((one) => one.key === item.kind);
+    let judged = target;
+    if (kind.forCheck !== undefined) {
+      try {
+        const prepared = kind.forCheck(target, {
+          env: envHere, secretFiles: SECRET_FILES.map(here), secretFilesProblem: null, route: null,
+        });
+        if (prepared.refusal !== undefined) {
+          item.refusal = back(prepared.refusal);
+          continue;
+        }
+        judged = prepared.target;
+        item.checked = JSON.parse(back(JSON.stringify(judged)));
+      } catch (error) {
+        item.refusal = message(error);
+        continue;
+      }
+    }
     for (let i = 0; i < 6; i += 1) {
       const input = callOf(item.kind);
       let answer;
       try {
-        answer = kinds.find((kind) => kind.key === item.kind).decide(target, JSON.parse(here(JSON.stringify(input))),
-          Object.fromEntries(Object.entries(env).map(([name, value]) => [name, here(value)])));
+        answer = kind.decide(judged, JSON.parse(here(JSON.stringify(input))), envHere);
       } catch (error) {
         answer = message(error);
       }
       item.calls.push([input, JSON.parse(back(JSON.stringify(answer)))]);
     }
   }
-  if (!process.stdout.write(`${JSON.stringify({ folder: FOLDER, env, entries })}\n`)) await once(process.stdout, 'drain');
+  if (!process.stdout.write(`${JSON.stringify({ folder: FOLDER, env, secretFiles: SECRET_FILES, platform: process.platform, entries })}\n`)) await once(process.stdout, 'drain');
 }
 fs.rmSync(base, { recursive: true, force: true });

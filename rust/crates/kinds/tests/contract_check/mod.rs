@@ -26,8 +26,10 @@ pub struct Facts {
     pub back_message: &'static str,
     pub cut_hint: Option<&'static str>,
     pub close: Option<(&'static str, u128)>,
-    /// `audited_detail` and `detail_text` give something.
-    pub has_audit: bool,
+    /// `audited_detail` gives something.
+    pub audits: bool,
+    /// `detail_text` gives something.
+    pub tells: bool,
     pub brokered: bool,
     pub tunnel: TunnelWay,
     pub hooks: BTreeSet<&'static str>,
@@ -131,7 +133,8 @@ pub fn facts(kind: &dyn Kind) -> Facts {
         back_message: kind.back_message(),
         cut_hint: kind.cut_hint(),
         close: kind.close_limit().map(|c| (c.name, c.limit.as_millis())),
-        has_audit: kind.audited_detail(&call).is_some() || kind.detail_text(recorded).is_some(),
+        audits: kind.audited_detail(&call).is_some(),
+        tells: kind.detail_text(recorded).is_some(),
         brokered: kind.brokered(),
         tunnel: kind.tunnel_way(),
         hooks: hooks(names.key).unwrap_or_default(),
@@ -268,11 +271,11 @@ pub fn check(kind: &Facts, list: &[Facts]) -> Result<(), String> {
             !argument(kind.detail_key),
             "detailKey of an object call is not an argument"
         );
-        hold!(kind.has_audit, "auditedDetail and detailText");
+        hold!(kind.audits && kind.tells, "auditedDetail and detailText");
     } else {
         hold!(argument(kind.detail_key), "definition has the detail argument");
         hold!(
-            !kind.has_audit,
+            !kind.audits && !kind.tells,
             "auditedDetail and detailText are only for an object call"
         );
     }
@@ -280,7 +283,7 @@ pub fn check(kind: &Facts, list: &[Facts]) -> Result<(), String> {
 }
 
 /// The entries go through `check_common` and `validate`, as the core does, and give targets of this kind.
-pub fn check_validate(kind: &dyn Kind, entries: &[Value]) {
+pub fn check_validate(kind: &dyn Kind, entries: &[Value]) -> Vec<Object> {
     let key = kind.names().key;
     assert!(
         !entries.is_empty(),
@@ -288,6 +291,7 @@ pub fn check_validate(kind: &dyn Kind, entries: &[Value]) {
     );
     let mut seen = BTreeMap::new();
     let (reviewers, mut ports) = (Object::new(), BTreeSet::new());
+    let mut targets = Vec::new();
     for (i, entry) in entries.iter().enumerate() {
         let place = check_common(key, entry, i, &mut seen).unwrap_or_else(|e| panic!("{}", e.0));
         let entry = entry.as_object().expect("an object");
@@ -309,5 +313,7 @@ pub fn check_validate(kind: &dyn Kind, entries: &[Value]) {
             shown.iter().all(|name| env.contains(name)),
             "{key}: shownSecrets names variables of secrets"
         );
+        targets.push(target);
     }
+    targets
 }

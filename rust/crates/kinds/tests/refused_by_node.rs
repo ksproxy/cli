@@ -1,5 +1,4 @@
-//! Calls that Node refuses since 1fa4d19 and f84fb88 of main, on a target with the widest rule. Those of postgres and
-//! mysql wait for the part sql.
+//! Calls that Node refuses since 1fa4d19 and f84fb88 of main, on a target with the widest rule.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,7 +31,6 @@ fn a_mongodb_value_in_extended_json_that_is_no_number_is_refused() {
 }
 
 #[test]
-#[ignore = "open: waits for the part sql"]
 fn the_client_commands_of_mariadb_are_refused() {
     assert!(allowed("mysql", json!("select 1")));
     for statement in ["costs", "sandbox"] {
@@ -41,7 +39,6 @@ fn the_client_commands_of_mariadb_are_refused() {
 }
 
 #[test]
-#[ignore = "open: waits for the part sql"]
 fn a_later_line_that_starts_with_delimiter_is_refused() {
     assert!(allowed("mysql", json!("select 1\nfrom t")));
     for statement in ["select 1\ndelimiter x", "select 1 from t where a='\ndelimiter'"] {
@@ -50,7 +47,6 @@ fn a_later_line_that_starts_with_delimiter_is_refused() {
 }
 
 #[test]
-#[ignore = "open: waits for the part sql"]
 fn a_listed_function_after_a_dot_is_refused() {
     assert!(allowed("postgres", json!("select x.id from t")));
     for statement in ["select x.pg_sleep", "select t.pg_read_file from t"] {

@@ -9,8 +9,9 @@ use contract_check::{Facts, check, facts};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use ksp_base::Env;
 use ksp_base::stand_ins::EchoKind;
-use ksp_base::traits::{Detail, TunnelWay};
+use ksp_base::traits::{Detail, Opened, RecordCtx, TunnelWay};
 use serde_json::json;
 
 /// The entries of a kind whose sample is empty, as test/kinds-contract.test.js gives them.
@@ -117,8 +118,10 @@ fn the_check_refuses_each_kind_of_mistake() {
         &|f| f.detail = Detail::Object,
         "detailKey of an object call is not an argument",
     );
-    bad("ssh", &|f| f.has_audit = true, "only for an object call");
-    bad("http", &|f| f.has_audit = false, "auditedDetail and detailText");
+    bad("ssh", &|f| f.audits = true, "only for an object call");
+    bad("ssh", &|f| f.tells = true, "only for an object call");
+    bad("http", &|f| f.audits = false, "auditedDetail and detailText");
+    bad("http", &|f| f.tells = false, "auditedDetail and detailText");
     bad("ssh", &|f| _ = f.hooks.remove("command"), "command");
     bad(
         "ssh",
@@ -206,5 +209,33 @@ fn every_kind_writes_the_hooks_that_the_kind_of_node_has() {
     let postgres = real.by_key("postgres").expect("postgres");
     for entry in postgres.sample() {
         assert_eq!(postgres.tunnel_problem(&entry), None);
+    }
+}
+
+/// What `record` gives is the target of the session file: its `kind` is the key of the kind, also where two kinds
+/// share one `impl`.
+#[test]
+fn every_kind_records_its_own_key() {
+    let env = Env::default();
+    for kind in ksp_kinds::all().iter() {
+        let key = kind.names().key;
+        let mut entries: Vec<serde_json::Value> = kind.sample().into_iter().map(Into::into).collect();
+        if entries.is_empty() {
+            entries = entries_of(key);
+        }
+        for target in contract_check::check_validate(kind, &entries) {
+            let opened = Opened {
+                target,
+                ..Opened::default()
+            };
+            let ctx = RecordCtx {
+                env: &env,
+                selected: &[],
+                secret_files: &[],
+                reviewed: false,
+            };
+            let record = kind.record(&opened, &ctx);
+            assert_eq!(record.get("kind"), Some(&json!(key)), "{key}");
+        }
     }
 }
