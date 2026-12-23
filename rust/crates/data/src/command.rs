@@ -255,7 +255,7 @@ fn check_env(value: Option<&Value>, place: &str) -> Checked<(Object, Object)> {
                     "{name} makes a program run other code, another file or another program; name another variable"
                 ));
             }
-            if checks::secret_strength(name, text) == Some("strong") {
+            if checks::is_strong_secret(name, text) {
                 return fail(
                     "looks like a secret; remember it with ksproxy secrets set NAME and write { \"from\": \"secret\", \"key\": NAME }"
                         .into(),
