@@ -2020,3 +2020,25 @@ async fn the_cancel_of_a_call_out_of_time_is_sent_before_the_answer_also_when_th
     let sent: Vec<String> = server.requests()[from..].iter().map(|r| r.method.clone()).collect();
     assert_eq!(sent, ["POST", "POST", "DELETE"]);
 }
+
+#[tokio::test]
+async fn a_server_that_never_answers_the_cancel_holds_the_answer_of_a_call_half_a_second_at_most() {
+    let given = json!({ "era": "legacy", "slowCallMs": 60000, "hang": ["notifications/cancelled"] });
+    let (server, client) = open(given).await;
+    let started = Instant::now();
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(20),
+        client.call_tool("tool_1", &Map::new(), within(300)),
+    )
+    .await;
+    assert_eq!(outcome.expect("the answer is held"), Outcome::TimedOut);
+    // The limit of the call and the half second, with a second for a slow machine; the cancel itself is given up only
+    // after 2 seconds.
+    let took = started.elapsed();
+    assert!(
+        took >= Duration::from_millis(700),
+        "the cancel was not waited for: {took:?}"
+    );
+    assert!(took < Duration::from_millis(1800), "{took:?}");
+    wait_for("the cancel", || !server.cancels().is_empty()).await;
+}
