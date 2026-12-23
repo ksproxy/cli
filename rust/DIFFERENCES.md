@@ -84,7 +84,11 @@ A run ends with `kill EPERM` when its program refuses a signal, as one that beca
 
 ## A few addresses of odd shapes
 
-`js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
+`js::url` reads an address as `new URL` of Node does, checked on millions made at random. Where they differ:
+
+- `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`.
+- `file:/a.b/%2e%2E/a:/..`: a drive that comes first only after `..` is left by the next `..` in Rust and kept by Node.
+- A path that holds all of `x0--`, `x1--` to `x9--` is read by the package `url` alone: `a:/..` then keeps `a:`.
 
 ## The CA bundle of psql and mysql with `extraCaFiles`
 
@@ -138,3 +142,4 @@ Rust follows `fetch` of Node 22 (undici 6), and its reading of NO_PROXY as kspro
 - More than 100 early replies (1xx) before the reply, or more than 64 KiB of them, are a failure; Node waits.
 - A piece of a compressed body that unpacks to more than 128 MB is a failure.
 
+- A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.

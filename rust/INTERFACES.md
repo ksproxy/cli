@@ -2053,7 +2053,7 @@ The folders of the projects and the live sessions.
 - `checks::check_service_url(value: &Value, at: &str) -> Checked<String>`: the `href` of a service URL.
 - `checks::plain_http_warnings(value: &str, field: &str) -> Vec<String>`, `checks::LOCAL_HOSTS`.
 - `checks::address_findings(href) -> Vec<Finding { at, hide }>`, `checks::shown_address(href) -> Option<String>` (None for no URL), `checks::query_values`, `checks::address_hidden`, `checks::address_warnings(href, field, why)`.
-- `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: always Ok; use it, and no package of your own, for a hash.
+- `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: always Ok; use it for a hash. Only `token.rs` of wire keeps `sha2` itself (it cannot fail there).
 
 - `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. Always Some (None was the answer while SHA-256 was missing; code written for None keeps working).
 - `rules_id::rules_id_text(kind, allow, block) -> String`: what is hashed.
