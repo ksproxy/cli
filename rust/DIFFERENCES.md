@@ -377,3 +377,10 @@ A call that still waits for its review when `ksproxy start` is stopped is writte
 
 - A browser that closes its sending side after a rule test still gets the answer; from Node it gets nothing.
 - A tab that reads gets a burst of changes of 12 MB whole; Node can cut it, as its queue passes 8 MB.
+## A stop signal before the projects of several projects begin
+
+While `ksproxy start` of several projects opens the page of `--view` or shows the picker, Node has no handler for SIGINT, so its process ends by the signal; also for SIGTERM and SIGHUP while the page opens. Rust ends with the exit code that a shell gives such an end (130, 143, 129), not by the signal. Example: `kill -INT` at the picker; a program that waits for ksproxy sees "exit 130" where Node gives "killed by SIGINT".
+
+## Several projects: the rows of a stop
+
+The projects run at the same time, on several threads. When two projects fail at the same moment, Rust can stop the second before it wrote the `SKIPPED` row of its target, so its reason is not shown; Node shows both. The `CLOSING` rows of the projects come in any order; Node writes them in the order of the projects in most runs. Example: `ksproxy start --project shop,ops --all` with both servers down, or Ctrl-C while both run.

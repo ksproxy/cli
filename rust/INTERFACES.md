@@ -1169,6 +1169,8 @@ pub trait StreamEnd: Send + Sync {
 
 `traits::Store` is what the sources of secrets and the browser login see of the store: `read`, `write`, `item_path` (`StoreRead::{Missing, Value { value, written }, Failed { error, damaged }}`). `ksp-secrets` implements it for `VaultAccess`; a reconnect may put its own `Store` around the `VaultAccess`. `list`, `remove` and `names_if_open` stay on `VaultAccess`, for commands and start. A browser login gets it as `ctx.login.store`; `stand_ins::StandInStore` keeps one in memory for tests.
 
+`ksp_secrets::terminal::spawn_within(work) -> JoinHandle` is `tokio::spawn` for a task that is begun inside an open and can ask a question or reach the store: it takes the scope of `ctrl_c_cancels` along, as the AsyncLocalStorage of Node does; a plain spawn loses it.
+
 ```rust
 pub trait Store: Send + Sync {
     fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead>;
