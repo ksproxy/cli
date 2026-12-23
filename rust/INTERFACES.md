@@ -17,7 +17,8 @@ What a session that writes one part needs. It may change only its own crate and 
 
 **Processes and the terminal:**
 
-- `main` calls `exec::at_start()` first, before any thread, as Node does at its own start: a descriptor that ksproxy inherited (`3<secret` in the shell that started it) goes to no program it starts, while ksproxy itself still reads `/dev/fd/N`; a signal that was handed over ignored (`nohup`, `&` in a script) has its default again. A test helper that stands for ksproxy calls it too.
+- `main` calls `exec::at_start()` first, before any thread, as Node does at its own start: a descriptor that ksproxy inherited (`3<secret` in the shell that started it) goes to no program it starts, while ksproxy itself still reads `/dev/fd/N`; a signal that was handed over ignored (`nohup`, `&` in a script) has its default again, and none stays blocked. A test helper that stands for ksproxy calls it too.
+- A bind that only looks whether a port is free holds `started::starting()` while its listener lives: a program that another thread forks holds the listener until its exec, and the port seems taken (seen in 1,640 of 3,000 looks).
 - A process group is ended with `session::end_group(leader)`, never with one SIGKILL: macOS misses a child that is being forked while the signal goes through the group. It blocks a few ms as a rule, 100 ms at most, needs no runtime, and no lock is held around it. Who must send the first SIGKILL under a lock sends it with `session::signal_group` there, and after the lock calls `session::kill_again(&leaders)` once, with those whose kill succeeded.
 - Run a program with `exec::run`. Where a part must spawn by itself: build it with `exec::command` (the whole environment, nothing inherited; on macOS also no descriptor but 0, 1 and 2, so a start that must hand one over has to say so to the trunk), take `started::starting()` before the spawn and give it the program (`Starting::noted`); `None` means ksproxy is ending, so start nothing. A program that runs on its own gets a session of its own (`setsid`), never only a group.
 - `exec::run_sync`, `exec::programs_below` and `exec::end_programs` block: from async code call them in `tokio::task::spawn_blocking`.
@@ -1168,6 +1169,18 @@ pub trait StreamEnd: Send + Sync {
 ```
 
 `traits::fetch_private(files, target, key, value, lookup, stop)` is `fetchPrivate` of src/secret-file.js.
+
+## The secret store
+
+`traits::Store` is what the sources of secrets and the browser login see of the store: `read`, `write`, `item_path` (`StoreRead::{Missing, Value { value, written }, Failed { error, damaged }}`). `ksp-secrets` implements it for `VaultAccess`; a reconnect may put its own `Store` around the `VaultAccess`. `list`, `remove` and `names_if_open` stay on `VaultAccess`, for commands and start.
+
+```rust
+pub trait Store: Send + Sync {
+    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead>;
+    fn write<'a>(&'a self, kind: &'a str, name: &'a str, value: &'a Value) -> Boxed<'a, Result<(), String>>;
+    fn item_path<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>>;
+}
+```
 
 ## Not there yet
 

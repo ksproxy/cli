@@ -923,6 +923,52 @@ pub struct Master {
     pub unused_secrets: Vec<String>,
 }
 
+/// The store of remembered secrets and browser logins (`vaultAccess` of src/vault-access.js): written by the part
+/// secrets (`VaultAccess`), used by start, mcpkind and secrets. `start` puts its own around it for a reconnect
+/// (`storeOfReconnect`), which is told of each use before it happens.
+///
+/// `kind` is `secret` or `login`. Each function may unlock the store first, which can run a keychain program or ask for
+/// the passphrase in a turn of the terminal: never call one while a turn is held, it would wait for itself. A future that
+/// is dropped at a question gives the terminal back and keeps nothing. An error is a finished text, which holds no value
+/// and no path.
+pub trait Store: Send + Sync {
+    /// The remembered thing of this name. It never makes the store.
+    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead>;
+
+    /// Writes a thing in place of the one of the same kind and name, and makes the store when there is none.
+    fn write<'a>(&'a self, kind: &'a str, name: &'a str, value: &'a Value) -> Boxed<'a, Result<(), String>>;
+
+    /// The file of a thing, whether it is there or not. It makes the store when there is none.
+    fn item_path<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>>;
+}
+
+/// What `Store::read` found. `Debug` hides the value.
+#[derive(Clone, PartialEq)]
+pub enum StoreRead {
+    Missing,
+    Value {
+        /// A text for a secret, an object for a login; the store can hold any JSON.
+        value: Value,
+        /// When it was written, as `toISOString` gives it.
+        written: String,
+    },
+    Failed {
+        error: String,
+        /// A damaged login, which the next login replaces: it tells it from an error of the store.
+        damaged: bool,
+    },
+}
+
+impl std::fmt::Debug for StoreRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StoreRead::Missing => f.write_str("Missing"),
+            StoreRead::Value { written, .. } => write!(f, "Value(***, {written})"),
+            StoreRead::Failed { error, damaged } => write!(f, "Failed({error}, damaged {damaged})"),
+        }
+    }
+}
+
 /// The private files of a session, of a secret that is a whole file (`secretFiles` of src/secret-file.js): written by the
 /// part secrets. What a word of a command may not reach is `file_limits`, not this.
 pub trait SecretFiles: Send + Sync {
@@ -1570,5 +1616,21 @@ mod tests {
         assert!(files.paths().is_empty(), "nothing was written");
         let got = fetch_private(Some(&files), target, key, "secret KEY", Some(found), None).await;
         assert_eq!(files.paths(), [got.unwrap()]);
+    }
+
+    #[test]
+    fn a_read_of_the_store_hides_its_value() {
+        let value = StoreRead::Value {
+            value: json!("kept-to-itself"),
+            written: "2026-01-02T03:04:05.000Z".into(),
+        };
+        let failed = StoreRead::Failed {
+            error: "locked".into(),
+            damaged: false,
+        };
+        assert_eq!(
+            format!("{value:?} {failed:?} {:?}", StoreRead::Missing),
+            "Value(***, 2026-01-02T03:04:05.000Z) Failed(locked, damaged false) Missing"
+        );
     }
 }
