@@ -77,6 +77,17 @@ make('root-bound', { ext: [...CA, 'nameConstraints = critical,permitted;DNS:exam
 make('outside-bound', { issuer: 'root-bound', ext: LEAF });
 make('small-key', { issuer: 'root', ext: LEAF, bits: 1024 });
 make('ca-as-leaf', { issuer: 'root', ext: ['basicConstraints = CA:TRUE', ...names(`DNS:${HOST}`)] });
+make('middle-no-sign', { issuer: 'root', ext: ['basicConstraints = critical,CA:TRUE', 'keyUsage = critical,digitalSignature'] });
+make('leaf-no-sign', { issuer: 'middle-no-sign', ext: LEAF });
+make('for-crl', { issuer: 'root', ext: ['keyUsage = critical,cRLSign', ...names(`DNS:${HOST}`)] });
+make('for-any', { issuer: 'root', ext: ['extendedKeyUsage = anyExtendedKeyUsage', ...names(`DNS:${HOST}`)] });
+make('root-bare', { ext: [] });
+make('under-bare', { issuer: 'root-bare', ext: LEAF });
+make('own-client', { ext: ['basicConstraints = CA:TRUE', 'extendedKeyUsage = clientAuth', ...names(`DNS:${HOST}`)] });
+make('own-crl', { ext: ['keyUsage = critical,cRLSign', ...names(`DNS:${HOST}`)] });
+make('mail-type', { issuer: 'root', ext: ['nsCertType = email', ...names(`DNS:${HOST}`)] });
+make('own-odd', { ext: ['basicConstraints = CA:TRUE', '1.3.6.1.4.1.55555.1 = critical,ASN1:UTF8String:x', ...names(`DNS:${HOST}`)] });
+make('odd', { issuer: 'root', ext: ['1.3.6.1.4.1.55555.1 = critical,ASN1:UTF8String:x', ...names(`DNS:${HOST}`)] });
 
 // [case, what the server shows (the first has the key), the extra CAs, the host asked for]
 const CASES = [
@@ -117,6 +128,15 @@ const CASES = [
   ['a name outside what the root may sign', ['outside-bound'], ['root-bound'], HOST],
   ['an RSA key of 1024 bits', ['small-key'], ['root'], HOST],
   ['a CA certificate as leaf under a root', ['ca-as-leaf'], ['root'], HOST],
+  ['a middle that may not sign certificates', ['leaf-no-sign', 'middle-no-sign'], ['root'], HOST],
+  ['a leaf that may only sign lists', ['for-crl'], ['root'], HOST],
+  ['a leaf for any use', ['for-any'], ['root'], HOST],
+  ['a root that says nothing of itself', ['under-bare'], ['root-bare'], HOST],
+  ['a self-signed certificate for clients only, as extra CA', ['own-client'], ['own-client'], HOST],
+  ['a self-signed certificate that may only sign lists, as extra CA', ['own-crl'], ['own-crl'], HOST],
+  ['a leaf of another kind of use', ['mail-type'], ['root'], HOST],
+  ['an extension that has to be understood and is not', ['odd'], ['root'], HOST],
+  ['the same in a self-signed certificate given as extra CA', ['own-odd'], ['own-odd'], HOST],
 ];
 
 async function verdict([, shown, extra, host]) {

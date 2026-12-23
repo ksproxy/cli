@@ -19,6 +19,10 @@ pub fn accepts(name: &str, dns: &[&str], ips: &[IpAddr]) -> bool {
     }
     // One dot at the end goes, as in the names: not a second one.
     let host = labels(name);
+    // Node turns the name into ASCII first, and what is no name then matches nothing: a broken xn-- label.
+    if !matches!(url::Host::parse(name), Ok(url::Host::Domain(domain)) if domain.eq_ignore_ascii_case(name)) {
+        return false;
+    }
     // Node reads a name whose last label is a number as another spelling of an IPv4 address, or as no name.
     !labels(bare).last().is_some_and(|last| is_number(last)) && dns.iter().any(|pattern| matches(&host, pattern))
 }
