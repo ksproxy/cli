@@ -66,7 +66,9 @@ fn fake_kubectl() {
         let mut term = signal(SignalKind::terminate()).expect("a handler");
         let mut int = signal(SignalKind::interrupt()).expect("a handler");
         if let Some(file) = set("KSP_FAKE_BROWSER") {
-            let mut browser = program("sleep").arg("600").stdout(Stdio::null()).spawn().expect("sleep");
+            let mut sleep = program("sleep");
+            sleep.arg("600").stdout(Stdio::null());
+            let mut browser = started::spawn_alone(|| sleep.spawn()).expect("sleep");
             append(&file, &browser.id().to_string());
             std::thread::spawn(move || browser.wait());
         }
@@ -233,10 +235,9 @@ async fn until(check: impl Fn() -> bool) {
 }
 
 // A program that is started while a test has a listener of a look at a port, such as that of `port_held`, holds it
-// until its exec, and the port seems taken. So each start of a program of these tests holds `started::starting()`.
+// until its exec, and the port seems taken. So each start of a program of these tests is made alone.
 fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
-    let _starting = started::starting();
-    command.spawn()
+    started::spawn_alone(|| command.spawn())
 }
 
 /// `Command::output`, which holds the lock of the starts for the start alone.

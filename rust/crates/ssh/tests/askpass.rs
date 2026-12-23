@@ -26,8 +26,8 @@ mod common;
 mod world;
 use common::{lines, none_differ, random_files, text};
 use world::{
-    Gave, NAME, Scratch, Soon, VALUE, World, always, gave, helper_program, mode, names, other, raw, read, result, run,
-    socket, token, until, why,
+    Gave, NAME, Scratch, Soon, VALUE, World, always, gave, helper_program, mode, names, other, output, raw, read,
+    result, run, socket, token, until, why,
 };
 
 const Q_PASSWORD: &str = "alice@web1's password: ";
@@ -904,7 +904,7 @@ async fn an_answer_that_was_read_is_always_given() {
 #[test]
 fn a_command_of_a_test_has_no_inherited_variable() {
     // `run` of these tests is built on `exec::command`, as the port is.
-    let out = exec::command("/usr/bin/env", &Env::new()).output().expect("env");
+    let out = output(&mut exec::command("/usr/bin/env", &Env::new()));
     assert!(out.stdout.is_empty());
 }
 

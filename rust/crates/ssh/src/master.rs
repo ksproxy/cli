@@ -742,14 +742,14 @@ mod tests {
         let mut env = Env::from_process();
         env.insert("KSPROXY_STATE_DIR".into(), folder);
         let _list = started::open_list(&env).unwrap();
-        let mut ssh = exec::command("sleep", &env).arg("60").spawn().unwrap();
+        let mut ssh = sleeper(&env);
         started::end_listed();
         let mut running = Running(None);
         running.note(ssh.id(), "sleep", "/s");
         assert!(running.0.is_none());
         assert_eq!(ssh.wait().unwrap().code(), None);
         // The same for a connection whose pid is known only then.
-        let mut ssh = exec::command("sleep", &env).arg("60").spawn().unwrap();
+        let mut ssh = sleeper(&env);
         let pid = i32::try_from(ssh.id()).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
         runtime.block_on(list("/late", pid, &env));
@@ -789,6 +789,12 @@ mod tests {
         }
     }
 
+    fn sleeper(env: &Env) -> std::process::Child {
+        let mut command = exec::command("sleep", env);
+        command.arg("60");
+        started::spawn_alone(|| command.spawn()).unwrap()
+    }
+
     const STARTS: &str = "master::tests::a_ksproxy_that_lists_a_start";
 
     /// Run by the test below in a process of its own, which has a list.
@@ -801,7 +807,7 @@ mod tests {
         let mut env = Env::from_process();
         env.insert("KSPROXY_STATE_DIR".into(), folder.clone());
         let list = started::open_list(&env).unwrap();
-        let mut ssh = exec::command("sleep", &env).arg("60").spawn().unwrap();
+        let mut ssh = sleeper(&env);
         let pid = i32::try_from(ssh.id()).unwrap();
         let program = |started_at| Program {
             program: "sleep",

@@ -1534,3 +1534,27 @@ async fn the_opener_is_not_in_our_process_group() {
     let (group, pid) = ksp_base::js::trim(&written).split_once(' ').unwrap();
     assert_eq!(group, pid, "a group of its own");
 }
+
+/// How long `start` took while another program was being started for half a second.
+fn beside_a_slow_start(start: impl FnOnce()) -> std::time::Duration {
+    let (begun, wait) = std::sync::mpsc::channel();
+    std::thread::scope(|threads| {
+        threads.spawn(move || {
+            ksp_base::started::spawn_alone(|| {
+                begun.send(()).expect("the test waits");
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            });
+        });
+        wait.recv().expect("the slow start");
+        let from = std::time::Instant::now();
+        start();
+        from.elapsed()
+    })
+}
+
+#[tokio::test]
+async fn the_browser_is_not_started_while_another_program_is() {
+    let (_folder, env) = programs();
+    let took = beside_a_slow_start(|| assert!(open_browser("https://auth.example.com/x", &env, "darwin")));
+    assert!(took >= Duration::from_millis(400), "{took:?}");
+}

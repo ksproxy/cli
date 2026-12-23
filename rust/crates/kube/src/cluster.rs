@@ -631,7 +631,8 @@ mod tests {
                             continue;
                         }
                         let starting = started::starting();
-                        let child = ksp_base::exec::command("true", &env).spawn();
+                        let mut command = ksp_base::exec::command("true", &env);
+                        let child = started::spawn_alone(|| command.spawn());
                         drop(starting);
                         if let Ok(mut child) = child {
                             let _ = child.wait();

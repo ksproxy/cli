@@ -1202,3 +1202,27 @@ fn a_client_at_the_end_of_the_runtime_does_not_block_the_port() {
         "the port does not close after a client at the end of its runtime: {closed:?}"
     );
 }
+
+/// How long `start` took while another program was being started for half a second.
+fn beside_a_slow_start(start: impl FnOnce()) -> std::time::Duration {
+    let (begun, wait) = std::sync::mpsc::channel();
+    std::thread::scope(|threads| {
+        threads.spawn(move || {
+            ksp_base::started::spawn_alone(|| {
+                begun.send(()).expect("the test waits");
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            });
+        });
+        wait.recv().expect("the slow start");
+        let from = std::time::Instant::now();
+        start();
+        from.elapsed()
+    })
+}
+
+#[tokio::test]
+async fn an_ssh_of_a_stream_is_not_started_while_another_program_is() {
+    let env = ksp_base::Env::from([("KSPROXY_SSH".to_owned(), "/usr/bin/true".to_owned())]);
+    let took = beside_a_slow_start(|| drop(ksp_ssh::stream::TunnelStream::open(&[], &env)));
+    assert!(took >= std::time::Duration::from_millis(400), "{took:?}");
+}
