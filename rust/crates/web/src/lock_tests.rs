@@ -195,7 +195,7 @@ const MAY: [&str; 13] = [
     "tell the local time",
 ];
 
-const MAY_NOT: [&str; 19] = [
+const MAY_NOT: [&str; 25] = [
     "read another file of the folders",
     "read the secret store",
     "read the store through a link",
@@ -215,6 +215,12 @@ const MAY_NOT: [&str; 19] = [
     "ask after a thread of another process",
     "make a socket the x32 way",
     "start a program the x32 way",
+    "name a process for the signals of a file",
+    "name a thread for the signals of a file",
+    "choose the signal of a file",
+    "name a process for signals by FIOSETOWN",
+    "name a process for signals by SIOCSPGRP",
+    "set the owner of a file the x32 way",
 ];
 
 #[test]
@@ -429,6 +435,12 @@ fn tries(env: &Env, listener: &TcpListener) {
     #[cfg(not(target_os = "linux"))]
     let asked = std::env::var(MODE).is_ok_and(|mode| mode == "open");
     tell("ask after a thread of another process", asked);
+    // Signals that the kernel sends for a file. No signal comes of these tries: nothing turns them on.
+    let (file, _other) = UnixStream::pair().unwrap();
+    let pid: libc::pid_t = var("SLEEPER").parse().unwrap();
+    for (name, could) in owners(std::os::fd::AsRawFd::as_raw_fd(&file), pid) {
+        tell(name, could);
+    }
     tell("make a socket the x32 way", x32_passes(41, libc::AF_INET));
     // 520 is execve of x32; with no program named it starts nothing.
     tell("start a program the x32 way", x32_passes(520, 0));
@@ -459,4 +471,51 @@ fn x32_passes(number: i64, first: i32) -> bool {
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 fn x32_passes(_: i64, _: i32) -> bool {
     std::env::var(MODE).is_ok_and(|mode| mode == "open")
+}
+
+// Each way to say who gets the signals of a file, and whether it was taken.
+#[cfg(target_os = "linux")]
+fn owners(fd: i32, pid: libc::pid_t) -> [(&'static str, bool); 6] {
+    // F_OWNER_PID and the id.
+    let owner: [i32; 2] = [1, pid];
+    let group = pid;
+    // SAFETY: fcntl and ioctl take numbers here, and pointers to values that live through the call.
+    unsafe {
+        [
+            (
+                "name a process for the signals of a file",
+                libc::fcntl(fd, libc::F_SETOWN, pid) == 0,
+            ),
+            (
+                "name a thread for the signals of a file",
+                libc::fcntl(fd, 15, owner.as_ptr()) == 0,
+            ),
+            ("choose the signal of a file", libc::fcntl(fd, 10, libc::SIGTERM) == 0),
+            (
+                "name a process for signals by FIOSETOWN",
+                libc::ioctl(fd, 0x8901, &raw const group) == 0,
+            ),
+            (
+                "name a process for signals by SIOCSPGRP",
+                libc::ioctl(fd, 0x8902, &raw const group) == 0,
+            ),
+            // ioctl has a number of its own in x32.
+            ("set the owner of a file the x32 way", x32_passes(514, fd)),
+        ]
+    }
+}
+
+// macOS ends nobody by these signals: SIGIO does nothing there where nothing waits for it.
+#[cfg(not(target_os = "linux"))]
+fn owners(_: i32, _: libc::pid_t) -> [(&'static str, bool); 6] {
+    let open = std::env::var(MODE).is_ok_and(|mode| mode == "open");
+    [
+        "name a process for the signals of a file",
+        "name a thread for the signals of a file",
+        "choose the signal of a file",
+        "name a process for signals by FIOSETOWN",
+        "name a process for signals by SIOCSPGRP",
+        "set the owner of a file the x32 way",
+    ]
+    .map(|name| (name, open))
 }

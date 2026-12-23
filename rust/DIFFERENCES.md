@@ -333,6 +333,13 @@ The page of `start --view` reads `session.json` and the audit log with `js::pars
 ## A resize, with standard output and standard error on two terminals
 
 `ksproxy start` rewrites a STARTED row in place only while the window was not resized since. Node learns of a resize for each stream. Rust has the one signal of the window, which makes the rows of both terminals final. Example: stdout and stderr on two windows, the one of stderr is resized; Node still rewrites a row of stdout, Rust prints the result as a new row with the same call id.
+## The web page and a file that JavaScript reads and Rust does not
+
+The page of `start --view` reads `session.json`, the audit log and the inventory with `js::parse`. A file with 128 levels of arrays and objects or more, or with a number too large for a double such as `1e400`, is not read: a session file counts as no session, such a line of the log is passed over, and of such an inventory no target is listed. Node reads all of them: it shows the session and the line, and lists the targets of the inventory with every value `[hidden]`. The page shows less, never more. Example: a `session.json` whose `startedAt` is a list nested 200 deep: Node shows the session with no start time, Rust `stopped`.
+
+## A time in the audit log or a session file that ksproxy does not write
+
+The page reads a time in the ISO 8601 form, as ksproxy writes it. Node uses `Date.parse`, which reads more: a `ts` such as `2026-09-21 14:00:00` or `Sep 21 2026 14:00 GMT` has a time in Node and is not counted here.
 
 ## The web page is locked into itself
 

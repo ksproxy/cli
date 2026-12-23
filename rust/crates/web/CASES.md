@@ -361,4 +361,6 @@ Landlock versions are asked for up to 9; what a kernel does not know is left out
 | Landlock, abstract unix sockets (6) | 6.12 | the page can connect to an abstract unix socket of another program |
 | Landlock, unix sockets by path (9) | 7.1 | the page can connect to any unix socket file that the owner's user can, not only to the control sockets |
 
+seccomp allows `kill` with signal 0 only and `tgkill` for this process only, and refuses to say who gets the signals of a file (`F_SETOWN`, `F_SETOWN_EX`, `F_SETSIG`, `FIOSETOWN`, `SIOCSPGRP`). The macOS sandbox does not stop `F_SETOWN`; the signal that comes of it there is SIGIO, which does nothing where nothing waits for it.
+
 The last two rows are what an older kernel leaves open. The permission flags of Node 24 do not limit sockets either.
