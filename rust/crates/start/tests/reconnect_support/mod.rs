@@ -5,6 +5,7 @@
 
 pub mod again;
 pub mod tty;
+pub mod tvs;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::{Arc, Mutex};
