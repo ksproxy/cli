@@ -31,3 +31,24 @@ Tests in `tests/rules_history_boundary.rs`. A crate reaches only what its `Cargo
 | --- | --- |
 | no module that decides imports the rules history, directly or through another module | no_crate_that_decides_reaches_the_rules_history |
 | the walk finds an import of the history where there is one, and tools.js reaches the pure id | the_walk_finds_the_history_where_it_is_used |
+
+## test/web-fields.test.js
+
+Tests in `src/fields_tests.rs`, with the recorded answers of `web.fields` (answers_as_node). The inventories of
+test/web-fixtures.js are in `tests/data/fixtures.json`.
+
+| Test | Rust |
+| --- | --- |
+| the fields of a target of each kind: only those of the list, never a marked value, never a connection | the_fields_of_a_target_of_each_kind |
+| the list of fields: the description, the names of the credential variables, read-only, the TLS mode, the limits and the name of a portforward | the_list_of_fields |
+| every field name of the list is a key of the targets of its kind, as validated or as written in the file | every_field_name_is_a_key_of_the_targets_of_its_kind |
+| a target with only what it needs shows its needed fields: every default is left out | every_default_is_left_out |
+| a field of a later version is not shown; a value of another type in a field of the list shows as set | a_later_field_is_not_shown_and_a_value_of_another_type_shows_as_set |
+| an entry of a file that is not valid shows each field of the list that it has as set, and no other | an_entry_of_a_file_that_is_not_valid_shows_each_field_of_the_list_as_set |
+| the rules of a target, whole: allow any, word rules, mcp rules with arguments, and block | the_rules_of_a_target_whole |
+| the fields give no warnings of ksproxy check | the_fields_of_a_target_of_each_kind (a row is a name and a value; no other function gives a target's text) |
+| jsonOf: the entry as written, name first, each key shown only by the allowlist, every other value exactly [hidden] | json_of_shows_a_key_only_by_the_list_and_every_other_value_is_hidden |
+| jsonOf: the fields that the table shows show as written; the credential variables only as names; rules whole | json_of_shows_the_fields_of_the_table_as_written, json_of_shows_of_a_source_only_where_its_value_comes_from |
+| jsonOf: allow any stays any; a value of the wrong type is hidden; a later field is hidden; a list is one value | json_of_hides_a_value_of_the_wrong_type_and_a_later_field |
+| jsonOf: an entry of a file that is not valid shows its name and every other value as [hidden], rules included | json_of_an_entry_that_is_not_valid_shows_its_name_only |
+| jsonOf: where the entry as written is not there, the keys of the validated target follow the same allowlist; none at all gives null | json_of_without_the_entry_follows_the_validated_target |
