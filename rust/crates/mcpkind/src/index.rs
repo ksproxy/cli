@@ -6,8 +6,9 @@ use crate::pin::pin_problem;
 use crate::rules::{check_mcp_allow, check_mcp_block, check_pinned, decide_call, describe_rules, sorted_json};
 use ksp_base::allowlist::{Decision, Refused};
 use ksp_base::checks::{
-    Checked, InventoryError, LOADER_PREFIXES, check_header_fields, check_integer, check_keys, check_program,
-    check_secret_variable, header_warnings, secret_strength, text_holds_secret,
+    Checked, InventoryError, LOADER_PREFIXES, address_findings, check_header_fields, check_integer, check_keys,
+    check_program, check_secret_variable, header_warnings, plain_http_warnings, secret_strength, shown_address,
+    text_holds_secret,
 };
 use ksp_base::http::auth::{Auth, auth_problem, encoded_forms, secret_headers_problem, trimmed_forms};
 use ksp_base::http::hide::hide_secrets;
@@ -49,6 +50,8 @@ const REMOTE_KEYS: [&str; 8] = [
 ];
 const LOGINS: [&str; 4] = ["none", "token", "basic", "oauth"];
 const WHOLE_COMMAND: &str = "the command is written whole to session.json and the log, so put the secret in env with { \"from\": \"secret\", \"key\": NAME }";
+const PATH_WHY: &str = "the log and session.json show it as [hidden], but the inventory file holds it as written";
+const QUERY_WHY: &str = "the log and session.json hold the origin and the path only, and answers hide its value when it has 8 characters or more, but the inventory file holds it as written; give the secret through login \"token\" or \"basic\" with credentials.token, which start holds and hides";
 const HOLD_IT: &str = "write { \"from\": \"secret\", \"key\": NAME } so that start holds it and hides it";
 const MAX_WORDS: usize = 50;
 const MAX_WORD_BYTES: usize = 1024;
@@ -148,19 +151,21 @@ fn check_server_env(value: Option<&Value>, place: &str) -> Checked<Object> {
 
 /// The URL of a remote server: http or https; no user, password or fragment.
 fn check_url(value: &Value, place: &str) -> Checked<String> {
-    let Ok(url) = url::Url::parse(&js::to_text(value)) else {
+    let Some(url) = js::url::parse(&js::to_text(value)) else {
         return fail(format!("{place}: url: must be a URL"));
     };
-    if url.scheme() != "https" && url.scheme() != "http" {
+    if !matches!(url.protocol().as_str(), "https:" | "http:") {
         return fail(format!("{place}: url: must use http or https"));
     }
-    let given = |part: Option<&str>| part.is_some_and(|part| !part.is_empty());
-    if !url.username().is_empty() || given(url.password()) || given(url.fragment()) {
+    if [url.username(), url.password(), url.hash()]
+        .iter()
+        .any(|part| !part.is_empty())
+    {
         return fail(format!(
             "{place}: url: must not contain a user name, a password or a fragment"
         ));
     }
-    Ok(url.into())
+    Ok(url.href())
 }
 
 /// The scopes of a browser login: 1 to 64 scope names, or null when left out.
@@ -306,16 +311,16 @@ fn keys_of(target: &Object, key: &str) -> Option<Vec<Value>> {
     Some(object.keys().map(|name| name.as_str().into()).collect())
 }
 
-/// The address of a remote target as the record and the lines show it. `shownAddress` of src/checks.js, which hides the
-/// pieces of the path that look like a secret, is not in ksp-base yet: until then none of the address is shown.
-fn shown_address(_url: &str) -> String {
-    "[address not shown yet]".to_owned()
+/// The address of a remote target as the record and the lines show it. A validated target has a URL; for what is none,
+/// where Node throws, nothing of it is shown.
+fn shown(url: &str) -> String {
+    shown_address(url).unwrap_or_default()
 }
 
 /// The server part of a record of a remote target.
 fn remote_record(target: &Object, record: &mut Object) {
     let field = |key: &str| target.get(key).cloned().unwrap_or_default();
-    record.insert("url".into(), shown_address(text_of(target, "url")).into());
+    record.insert("url".into(), shown(text_of(target, "url")).into());
     record.insert("login".into(), field("login"));
     let own: &[&str] = if text_of(target, "login") == "oauth" {
         &["scopes"]
@@ -435,7 +440,7 @@ pub fn opening_message(target: &Object) -> String {
             "oauth" => "browser login".to_owned(),
             _ => "no login".to_owned(),
         };
-        return format!("{}, {login}", shown_address(text_of(target, "url")));
+        return format!("{}, {login}", shown(text_of(target, "url")));
     }
     let words: Vec<String> = list_of(target, "command").iter().map(js::to_text).collect();
     let mut shown = words.clone();
@@ -646,13 +651,74 @@ fn command_warnings(command: &[Value]) -> Vec<String> {
         .collect()
 }
 
+/// The names of the query of an address, decoded as `URLSearchParams` decodes them.
+fn query_names(url: &str) -> Vec<String> {
+    let search = js::url::parse(url).map_or_else(String::new, |url| url.search());
+    let pairs = search
+        .strip_prefix('?')
+        .unwrap_or(&search)
+        .split('&')
+        .filter(|pair| !pair.is_empty());
+    let decode = |name: &str| {
+        let mut out = Vec::new();
+        let mut bytes = name.bytes();
+        while let Some(byte) = bytes.next() {
+            if byte == b'%' {
+                let rest = bytes.clone().take(2).map(char::from).collect::<String>();
+                let hex = rest.len() == 2 && rest.bytes().all(|b| b.is_ascii_hexdigit());
+                if let Some(value) = hex.then(|| u8::from_str_radix(&rest, 16).ok()).flatten() {
+                    out.push(value);
+                    bytes.nth(1);
+                    continue;
+                }
+            }
+            out.push(if byte == b'+' { b' ' } else { byte });
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    pairs
+        .map(|pair| decode(pair.split_once('=').map_or(pair, |(name, _)| name)))
+        .collect()
+}
+
+/// `/key|token|secret|password|passwd|auth|sig/i`.
+fn secret_query_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["key", "token", "secret", "password", "passwd", "auth", "sig"]
+        .iter()
+        .any(|word| name.contains(word))
+}
+
+/// The warnings of a url: each piece of its path and each value of its query that looks like a secret, and each query
+/// name that looks like one, by its index, never the name or the value.
+fn url_warnings(url: &str) -> Vec<String> {
+    let found = once(address_findings(url).into_iter().map(|finding| finding.at));
+    let paths = found.iter().filter(|at| at.starts_with("path"));
+    let mut warnings: Vec<String> = paths
+        .map(|at| format!("url.{at}: looks like a secret; {PATH_WHY}"))
+        .collect();
+    for (i, name) in query_names(url).iter().enumerate() {
+        let what = if secret_query_name(name) {
+            "its name"
+        } else if found.contains(&format!("query[{i}]")) {
+            "its value"
+        } else {
+            continue;
+        };
+        warnings.push(format!("url.query[{i}]: {what} looks like a secret; {QUERY_WHY}"));
+    }
+    warnings
+}
+
 /// The warnings of start and check.
 pub fn rule_warnings(target: &Object) -> Vec<String> {
     let allow = list_of(target, "allow");
     let mut warnings = crate::rules::regex_warnings(allow, "allow").unwrap_or_default();
     warnings.extend(crate::rules::mcp_block_warnings(allow, block_of(target)).unwrap_or_default());
     if target.contains_key("url") {
-        // The warnings about the address itself (`urlWarnings`, `plainHttpWarnings`) wait for ksp-base.
+        let url = text_of(target, "url");
+        warnings.extend(url_warnings(url));
+        warnings.extend(plain_http_warnings(url, "url"));
         warnings.extend(header_warnings(
             target.get("headers").and_then(Value::as_object),
             "headers",

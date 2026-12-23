@@ -4,7 +4,6 @@ use super::*;
 use ksp_base::answers::{self, Thrown};
 use ksp_base::{Env, allowlist, js};
 use serde_json::{Map, Value, json};
-use std::io::{BufRead, BufReader};
 
 const MODULE: &str = "kinds.mcp.index";
 
@@ -33,34 +32,6 @@ fn check(function: &str, port: impl Fn(&[Value]) -> Result<Value, Thrown>) -> us
         let run = || port(a).map(answers::in_node_words);
         if marking { allowlist::marked(run) } else { run() }
     })
-}
-
-/// Every recorded call of a function but those of a URL target: its shown address and the warnings about its address
-/// wait for `checks` of the trunk (CASES.md), and `answers::check` takes this over then. `target` finds the target.
-fn check_but_urls(
-    function: &str,
-    target: impl Fn(&[Value]) -> &Value,
-    port: impl Fn(&[Value]) -> Result<Value, Thrown>,
-) {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../answers/kinds.mcp.index.jsonl.gz");
-    let file = std::fs::File::open(path).expect("the recorded answers");
-    let mut count = 0;
-    for line in BufReader::new(flate2::read::GzDecoder::new(file)).lines() {
-        let pair = js::parse(&line.expect("a line")).expect("JSON");
-        let args = pair["a"].as_array().expect("the arguments");
-        if pair["f"] != function || target(args).get("url").is_some() {
-            continue;
-        }
-        count += 1;
-        let got = port(args).expect("an answer");
-        assert_eq!(
-            js::stringify(&got),
-            js::stringify(&pair["r"]),
-            "{function}{}",
-            pair["a"]
-        );
-    }
-    assert!(count > 0, "no recorded call of {function}");
 }
 
 #[test]
@@ -178,19 +149,23 @@ fn a_url_is_read_as_node_reads_it() {
 }
 
 #[test]
-fn the_lines_of_a_local_target_answer_as_node() {
-    let first: fn(&[Value]) -> &Value = |a| &a[0];
-    check_but_urls("default.openingMessage", first, |a| {
-        Ok(opening_message(object(&a[0])?).into())
+fn the_lines_of_a_target_answer_as_node() {
+    check("default.openingMessage", |a| Ok(opening_message(object(&a[0])?).into()));
+    check("default.ruleWarnings", |a| Ok(rule_warnings(object(&a[0])?).into()));
+    check("default.record", |a| {
+        Ok(record_of(object(&a[0]["target"])?, &texts(&a[0]["live"]["toolNames"])).into())
     });
-    check_but_urls("default.ruleWarnings", first, |a| {
-        Ok(rule_warnings(object(&a[0])?).into())
-    });
-    check_but_urls(
-        "default.record",
-        |a| &a[0]["target"],
-        |a| Ok(record_of(object(&a[0]["target"])?, &texts(&a[0]["live"]["toolNames"])).into()),
-    );
+}
+
+// A query name is read as `URLSearchParams` reads it before it is tried.
+#[test]
+fn a_query_name_that_looks_like_a_secret_is_named_by_its_place() {
+    let target = json!({ "allow": [], "url": "https://a.example/m?&plain=1&%74%4Fken=x&a+key=2&%zz=3&Sig" });
+    let named: Vec<String> = rule_warnings(target.as_object().unwrap())
+        .iter()
+        .map(|w| w.split(':').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(named, ["url.query[1]", "url.query[2]", "url.query[4]"]);
 }
 
 // The order of the variables of an environment does not reach the program, so the two are compared as maps.

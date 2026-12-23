@@ -57,11 +57,11 @@ The cases of `open`, `perform`, `probe`, `close` and `sessionFiles` follow with 
 | --- | --- |
 | validate: a local and a remote target, with their defaults | answers: `validate_answers_as_node`; `a_target_of_a_url_and_of_a_command_is_made_with_its_defaults` |
 | validate: every inventory error | answers: `validate_answers_as_node`; `a_url_is_read_as_node_reads_it` |
-| the names, the secrets, their hidden forms, the warnings and the agent notes of a target | answers: `what_a_local_target_needs_and_says_answers_as_node`, `the_notes_of_a_target_answer_as_node`, `the_lines_of_a_local_target_answer_as_node`; the part of a url target waits for `checks` |
+| the names, the secrets, their hidden forms, the warnings and the agent notes of a target | answers: `what_a_local_target_needs_and_says_answers_as_node`, `the_notes_of_a_target_answer_as_node`, `the_lines_of_a_target_answer_as_node` |
 | checkInput, auditedDetail and detailText: the call of ksproxy check, and what the audit keeps | answers: `the_notes_of_a_target_answer_as_node` |
-| ruleWarnings: a url query name or a command word that seems to hold a secret, named by field and index, never the value | answers: `the_lines_of_a_local_target_answer_as_node`; the url part waits for `checks::address_findings` |
-| a url with a secret in its path or its query: warnings by place, the record and the opening line without it, answers hide it | waits for `checks::shown_address`, `address_hidden`, `address_findings` |
-| a plain env value of a local server that looks like a secret gets a warning by its name, never the value | answers: `the_lines_of_a_local_target_answer_as_node` |
+| ruleWarnings: a url query name or a command word that seems to hold a secret, named by field and index, never the value | answers: `the_lines_of_a_target_answer_as_node`; `a_query_name_that_looks_like_a_secret_is_named_by_its_place` |
+| a url with a secret in its path or its query: warnings by place, the record and the opening line without it, answers hide it | answers: `the_lines_of_a_target_answer_as_node`; that the answers hide it follows with `open` |
+| a plain env value of a local server that looks like a secret gets a warning by its name, never the value | answers: `the_lines_of_a_target_answer_as_node` |
 | a local server hides the percent and form forms of a secret, and the token after a scheme word | answers: `what_a_local_target_needs_and_says_answers_as_node` |
 | tailLines: secrets hidden again and each line clipped; the engine already dropped a cut secret from the whole text | answers: `the_notes_of_a_target_answer_as_node` |
 
