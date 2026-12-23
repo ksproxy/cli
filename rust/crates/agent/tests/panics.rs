@@ -307,7 +307,7 @@ const NOT_SHOWN: &str = "exit code: 0\nthe output could not be shown";
 const NOT_REACHED: &str = "names tool brokered tool_bullet detail_text sample free_sample ports secret_files \
     reap_stale prepare opening_message password_way ssh_may_ask count open close_limit close on_close_timeout record \
     session_files state_of down_message back_message doctor review_server_check for_check check_extra check_input \
-    rule_warnings has_word_places word_places agent_section probe user_forms value_problem tunnel_to tunnel_checks_certificate";
+    rule_warnings has_word_places word_places agent_section probe value_problem tunnel_to";
 
 #[derive(Clone, Copy)]
 enum On {
