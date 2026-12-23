@@ -55,6 +55,10 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
 - **A name written twice** as in `(?<a>(?<a>x)|y)`: Node 26 and Rust refuse the rule, Node 24 takes it.
 - **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26. The engine here misses none: 0 wrong answers against Node.js 26 in 12 million pairs with single characters, classes and escapes, half of them in such a group, and in 1.6 million pairs with random patterns; and each UTF-16 unit against each other one. So `caseGroupProblem` and `withCaseGroups` are not ported, and the 40 recorded answers of `caseGroupProblem` are not checked.
 
+## A refusal that points past the last word, in the rule tester
+
+While the rule tester marks, Node throws where a refusal of a SQL target stands on a word that the statement does not have. Rust refuses with the reason and without that mark. Example: the postgres statement `copy t to`, and the sqlite statement `.`. Both refuse the call.
+
 ## A `ts` of the log that is not in ISO form
 
 `Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. In listen.json such a time makes the whole file one of a wrong shape, so status shows no listener. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.
@@ -62,6 +66,20 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
 ## A `file:` URL in a word of a command
 
 The check of what a word reaches reads a `file:` URL without the package `url`: as it is written, and as a URL parser makes its path: tabs and newlines dropped, `\` taken as `/`, "." and ".." taken out. A host in the URL that Node refuses is skipped here, so its path is checked where Node checks only what is written. After a drive letter of Windows (`file:c:...`) the parser does more than Rust: it matters only for a state folder under `/c:`.
+
+## The kind `local` and a broken session
+
+- A local target of the session with no `cwd`, an empty one or one that is no text allows no call, also none without an argument: `this target's folder is not acceptable`. Node takes the folder that it runs in for an empty one. Example: allow `uptime`, `cwd` left out. `ksproxy start` never writes such a target.
+- Where Node fails with an error of its own, the call is refused with that text. Example: a block rule that is a number (`a block rule must be a string`).
+- An allowed call on a target with no `cwd`, an empty one or one that is no text starts nothing: `no folder to run in`. Node starts the program in the folder that ksproxy runs in.
+## The kind `ssh` and a broken session
+
+`ksproxy start` never writes such a target; only an edited session file holds one.
+
+- A list of rules that is a text and not `"any"` allows nothing: `allow must be "any" or an array of rule strings`. Node takes each character of the text for a rule. Example: `"allow": "w"` allows the command `w` in Node.
+- A target whose name is no text starts nothing: `a target without a name`. Node hands the name to the start of the program, which fails.
+- Where Node fails with an error of its own, the call is refused with a text. Example: a block rule that is a number (`a block rule must be a string`), or a rule of `allow` that is a number, when no rule before it allows the call.
+A Mac takes the other case of a name for the same file. There the check of what a word reaches takes no notice of the case of the state folder and of the system folders. Example: with the state folder `/Users/user/.local/state/ksproxy`, the word `/users/USER/.local/state/KSPROXY/x` is refused.
 
 ## The log after a write that stopped half way
 
@@ -83,6 +101,14 @@ For a refused request, ksproxy also matches the rules with the request's body th
 
 A target name over 64 UTF-16 units is cut for the answer and the log. When the cut falls between the two units of a character outside the basic plane, Node writes the half that is left as `\ud83d` in the JSON line, Rust writes U+FFFD. Example: the unknown server `"` + 40 times 😀 + `"` in a call of `ssh_exec`. The call is refused in both.
 
+## A redis target of a session file that was edited
+
+A target that no inventory gives is refused here where Node goes on with what it holds:
+
+- `allow` that is not `"any"` and not a list of texts: every call is refused. Node walks what is there. Example: `"allow": ["GET *", 5]` lets Node run `GET k`; `"allow": "G"` is read letter by letter.
+- A `host` that is no text, a `port` or `db` that is no whole number in range: nothing is sent. Node can send a command all the same, such as `SELECT null` for `"db": null`.
+- A `host` that is the empty text: Node connects to this machine, Rust says the server could not be reached.
+- What is only listed or written differs too: the record of a target with `"block": {"length": 1}` holds no `block`; a missing `userEnv` or `passwordEnv` names no variable where Node lists `null`; and the tunnel address of `"host": ["a"]` is an error where Node gives `a:6379`.
 ## A `decide` that throws
 
 Where `decide` of a kind throws, as on a session file that was edited, Node gives the agent `internal error: ...` for a kind that is not brokered and writes no line in the log. Rust refuses the call, with a line in the log. This holds for every kind.
@@ -91,6 +117,50 @@ Where `decide` of a kind throws, as on a session file that was edited, Node give
 
 A run ends with `kill EPERM` when its program refuses a signal, as one that became another user does (`sudo`). Where another process of its group took the signal, the program has 1 s after a kill to end with its own code, and `kill EPERM` comes only then; Node waits for such a program without end, but for the output limit: there it signals again at the next output, and gives `kill EPERM` then if the group has no other member left. Rust then closes what it read from the program, so one that still writes ends at its next write (a broken pipe); Node keeps reading it while ksproxy runs. Example: `sudo tail -f log` ends with the next line of the log in Rust, and stays in Node.
 ## A request line that Node reads and Rust does not
+## A command target of a session file that was edited
+
+As for redis, a target that no inventory gives is refused here where Node goes on with what it holds: an `allow` that is not `"any"` and not a list of texts, or a `block` with a rule that is no text, refuses every call. Example: `"allow": ["list ...", 5]` lets Node run `list a`.
+
+A `file:` URL with a host that Node cannot read, such as `file://call%2Fid`, is checked here as a path (above), so a word of a command target with such a URL can be refused where Node passes it on.
+
+## A kafka target of a session file that was edited
+
+As for redis and command: an `allow` or a `block` that is not a list of texts refuses every call, where Node goes on with what it holds, and a `bootstrap` that is no text starts no client. Half a surrogate pair that an escape of a client file makes is U+FFFD in what is hidden.
+
+## A program that leaves a locked folder in its working folder
+
+A program of a command or kafka call can leave a folder in its working folder that its owner may not read (`mkdir x; chmod 000 x; touch`). Node then fails to remove the working folder and answers with an error in place of the result (as a user other than root). Rust takes the folder back, removes it and gives the result.
+
+## A mongodb target of a session file that was edited, or a call without its secret
+
+As for the other kinds: an `allow` or a `block` that is not a list of texts refuses every call, where Node goes on with what it holds. Where the variable of the connection string is not there, Node fails with `Cannot read properties of undefined`; Rust gives the text of a string that is no connection string.
+
+A mongodb call that is `null` is refused by both; Node gives the refusal no short text, and Rust gives the reason as the short text too.
+
+## A SQL target of a session file with a rule that is no text
+
+`decide` of postgres and mysql refuses every call when `allow` or `block` of the target is not a list of texts. Node goes on where it does not reach that entry. Example: `"allow": ["select ...", 5]` in a session file that was edited by hand: Node allows `select 1`, Rust refuses it. The inventory never gives such a target.
+
+## A target of a session file with a list that is no list of texts
+
+The kinds on the http engine (`http`, `elasticsearch`, `rabbitmq`) refuse every request of a target whose `allow` is neither `"any"` nor a list of texts, or whose `block` list holds something that is no text. Node reads such a list as far as it can. `ksproxy start` never writes one. Example: `"allow": ["GET /x", 5]` and `GET /x`: Node allows it, Rust refuses with `allow must be "any" or an array of rule strings`.
+## A line of an MCP server that Node reads and `js::parse` does not
+
+A message with 128 levels of arrays and objects or more, or with a number that no f64 holds, counts as a line that is not JSON: the call in flight ends with `the MCP server sent a line that is not JSON`, and a tools/list with such a page fails, so the target does not open. Node reads it; there a tool whose schema is deeper than 64 levels only stays out of the list. Example: one tool of a server with a schema nested 200 levels deep.
+## A kubernetes target that was edited in the session file
+
+Where `allow` is neither `"any"` nor a list of texts, every call is refused. Node takes a text such as `"get"` as the rules `g`, `e` and `t`, and a list with an entry that is no text works up to that entry. The notes for the agents then name none of the entries of such a list, where Node shows them.
+
+## What a rule of a cluster opens in the proxy, for two rules that no one writes
+
+`ksproxy` tries a sample command of a `regex(...)` rule to see whether it opens a path of the proxy. Where Rust cannot make the sample, the path stays closed, also where Node opens it: a sample over about a million characters (`regex(get secrets ((a{1000}){1000}){2})`), and one that holds half of a surrogate pair (`regex(get secrets 😀?)`).
+
+## Several callers that wait for one proxy of a cluster
+
+Node answers them in the order in which they came. Here their order is that of the threads: with a reconnect (`close_cluster`) and the end of the run (`close_all`) waiting for one start, the one that finds no proxy left returns while the other still closes it.
+## The port of the proxy of a cluster
+
+The port is looked at again right before `kubectl proxy` is started (the login of a tunnel can take long), and then `port 8001 is already in use`. A proxy that has ended when the first answer is there `did not start`, whatever answered on its port.
 
 Rust answers `-32700 Parse error` and carries out nothing, Node carries the message out:
 
@@ -117,6 +187,20 @@ With r = 1 and N of 65536 or more in vault/key.json, the unlock fails in Node wi
 
 When the input fails in the middle of a hidden question, or raw mode cannot be set, Node ends the command with the error of the system. Rust takes the question as cancelled, and reads nothing without raw mode. Example: the terminal window is closed while the passphrase is asked.
 ## A few addresses of odd shapes
+
+`js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
+
+## Half a surrogate pair in a line of an MCP server
+
+Half a surrogate pair in a server's line, which a server in JavaScript writes where it cut a text in the middle of a character, is read as U+FFFD, not refused. A tool whose schema holds U+FFFD in a key or in a value other than a description or a title is left out, as Node leaves out one with such a half; so is a tool that really holds U+FFFD there, which Node exports.
+
+## The date of `Retry-After` of an MCP server
+
+A date in `Retry-After` is read in the three forms of an HTTP date, all as GMT. Node uses `Date.parse`, which reads the form `Sun Nov  6 08:49:37 1994` as local time and reads much that is no HTTP date: `-1` is a date of 2001 there, so it says `retry after 0 seconds`, and Rust names no time. Nothing is allowed or refused by it.
+
+## A request to the listener of a browser login that holds `<` or `>`
+
+The listener reads the request line as `hyper` does, which takes no `<` or `>` in an address: such a request gets 400 and the wait goes on. Node reads it. A browser writes these signs as `%3C` and `%3E`, which both read. Example: `GET /callback?state=S&code=<x>`.
 
 `js::url` reads an address as `new URL` of Node does, checked on millions made at random. Where they differ:
 
@@ -216,7 +300,14 @@ Rust follows `fetch` of Node 24.24 (undici 7), and of Node 26 where the two diff
 
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
 
+## The end of a remembered browser login written by hand
+
+`expiresAt` of a remembered login is read in the ISO 8601 form, as ksproxy writes it. Node uses `Date.parse`, which reads more. A login with another form counts as none, and the next start logs in in the browser again. Example: `December 5 2026 10:00`.
 ## A SOCKS proxy
 
 On purpose, and no difference for `send`: with a `socks://` proxy variable the `http` engines go direct, as `http` of Node does. `fetch` refuses such a request and says why, where Node speaks SOCKS with the proxy.
 
+
+## The `-v` line of an `initialize` whose answer has no body
+
+A server of the older era answers `initialize` with status 200 and its headers, then never sends a body. At the time limit Node writes `answer cut off` in the line of `start -v`, and Rust `no answer within N s`. Only that line differs.
