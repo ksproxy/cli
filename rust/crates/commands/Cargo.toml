@@ -19,6 +19,7 @@ ksp-secrets.workspace = true
 ksp-inventory.workspace = true
 ksp-wire.workspace = true
 ksp-agent.workspace = true
+jiff.workspace = true
 libc.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

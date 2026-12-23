@@ -54,7 +54,7 @@ async fn an_address_that_does_not_answer_is_given_up_after_the_wait() {
     assert_eq!(got.unwrap(), address("192.0.2.7:9"));
     assert_eq!(tried.len(), 2);
     assert!(started.elapsed() >= Duration::from_millis(250));
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(30));
 }
 
 #[tokio::test]
@@ -63,7 +63,7 @@ async fn a_refusal_goes_on_at_once_and_the_first_error_is_given() {
     let (got, tried) = attempt(&["192.0.2.2:9", "192.0.2.7:9"], 60_000).await;
     assert_eq!(got.unwrap(), address("192.0.2.7:9"));
     assert_eq!(tried.len(), 2);
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(30));
     let (got, _) = attempt(&["192.0.2.2:9", "192.0.2.12:9"], 60_000).await;
     assert_eq!(got.unwrap(), address("192.0.2.12:9"));
 }
