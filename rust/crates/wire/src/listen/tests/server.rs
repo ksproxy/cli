@@ -31,7 +31,7 @@ impl Calls {
     }
 }
 
-struct World {
+pub(in crate::listen) struct World {
     dir: Dir,
     env: Env,
     file: String,
@@ -40,7 +40,7 @@ struct World {
     calls: Arc<Calls>,
 }
 
-fn world() -> World {
+pub(in crate::listen) fn world() -> World {
     let dir = Dir::new("listen");
     World {
         env: dir.env(),
@@ -107,7 +107,7 @@ impl World {
         }
     }
 
-    async fn start(&self, limits: Limits) -> Listener {
+    pub(in crate::listen) async fn start(&self, limits: Limits) -> Listener {
         Listener::start(self.options(limits)).await.unwrap()
     }
 
@@ -1102,6 +1102,55 @@ async fn a_refusal_arrives_while_the_body_is_still_coming() {
         assert_eq!(answer_of(&got).status, status);
     }
     listener.close().await;
+}
+
+// How long a client that is refused and then drips on keeps its place.
+async fn drips_on(listener: &Listener, port: u16) -> Duration {
+    let before = listener.shared.book().open();
+    let from = Instant::now();
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let text = head(port, None, 1 << 30, "").replace("/mcp", "/nope");
+    stream.write_all(text.as_bytes()).await.unwrap();
+    let mut got = [0; 12];
+    stream.read_exact(&mut got).await.unwrap();
+    assert_eq!(&got, b"HTTP/1.1 404");
+    while listener.shared.book().open() > before {
+        stream.write_all(b"x").await.ok();
+        tokio::time::sleep(ms(5)).await;
+    }
+    from.elapsed()
+}
+
+// Whether it is so in one of a few tries: a machine under load can be slow by itself.
+async fn once(listener: &Listener, port: u16, is_so: fn(Duration) -> bool) -> bool {
+    for _ in 0..5 {
+        if is_so(drips_on(listener, port).await) {
+            return true;
+        }
+    }
+    false
+}
+
+// Those that drip must not fill the places: with half of them taken, a refused client is closed at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_half_of_the_places_taken_a_closing_connection_is_not_read_on() {
+    for (max_connections, max_per_address) in [(4, 16), (64, 4)] {
+        let world = world();
+        let listener = world
+            .start(Limits {
+                max_connections,
+                max_per_address,
+                ..Limits::default()
+            })
+            .await;
+        let port = port_of(&listener);
+        // One of four: it is read on for as long as it drips, up to a second.
+        assert!(once(&listener, port, |time| time >= ms(900)).await);
+        let _kept = Client::new(port, "").await;
+        until("one open connection", || listener.shared.book().open() == 1).await;
+        assert!(once(&listener, port, |time| time < ms(500)).await);
+        listener.close().await;
+    }
 }
 
 // A client that never stops sending is cut all the same.

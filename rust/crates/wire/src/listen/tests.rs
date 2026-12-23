@@ -8,7 +8,7 @@ use serde_json::json;
 use std::fs;
 use std::io;
 
-mod server;
+pub(super) mod server;
 
 const T0: i64 = 1_795_341_600_000; // 2026-11-22T10:00:00Z
 
