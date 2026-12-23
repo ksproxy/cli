@@ -1432,6 +1432,64 @@ mod tests {
         }
     }
 
+    // Each further signal leaves the moment as it is: a program that writes on is asked for again and again.
+    #[tokio::test]
+    async fn the_moment_of_a_program_that_writes_on_is_not_set_anew() {
+        let env = env();
+        let options = Options {
+            timeout: Duration::from_millis(30_000),
+            max_bytes: 3,
+            stop_at_limit: true,
+            ..Options::new(&env)
+        };
+        LEADER_REFUSED.set(true);
+        let run = script("while :; do echo more; sleep 0.05; done", options);
+        // A run whose moment is set anew never ends.
+        let ran = tokio::time::timeout(Duration::from_secs(10), run)
+            .await
+            .expect("over in its moment");
+        LEADER_REFUSED.set(false);
+        assert_eq!(ran.spawn_error.as_deref(), Some("kill EPERM"));
+    }
+
+    // The group took the first kill, and by the next signal no other member is left to take it: the moment still runs.
+    #[tokio::test]
+    async fn a_later_refusal_of_the_group_does_not_cut_the_moment_short() {
+        let env = env();
+        let (stop, told) = watch::channel(true);
+        let options = Options {
+            timeout: Duration::from_millis(200),
+            stop: Some(told),
+            ..Options::new(&env)
+        };
+        LEADER_REFUSED.set(true);
+        let (ran, ()) = tokio::join!(script("sleep 0.5; exit 5", options), async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            LEADER_REFUSED.set(false);
+            REFUSED.set(true);
+        });
+        REFUSED.set(false);
+        drop(stop);
+        assert_eq!((ran.spawn_error, ran.exit_code, ran.timed_out), (None, Some(5), true));
+    }
+
+    // A program that ended within its moment has its own end, however long what it left holds the output.
+    #[tokio::test]
+    async fn a_program_that_ended_in_its_moment_is_not_given_up() {
+        let env = env();
+        let (stop, told) = watch::channel(true);
+        let options = Options {
+            grace: Duration::from_millis(2000),
+            stop: Some(told),
+            ..Options::new(&env)
+        };
+        LEADER_REFUSED.set(true);
+        let ran = script("sleep 60 & sleep 0.3; exit 5", options).await;
+        LEADER_REFUSED.set(false);
+        drop(stop);
+        assert_eq!((ran.spawn_error, ran.exit_code, ran.cut_off), (None, Some(5), true));
+    }
+
     // A program that ends by itself about when its time is up: it has its own end, never a refusal.
     #[tokio::test]
     async fn a_program_that_ends_at_its_time_limit_refuses_nothing() {
