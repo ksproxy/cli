@@ -6,7 +6,8 @@ import zlib from 'node:zlib';
 import kind from '../../../../../src/kinds/redis/index.js';
 import { marked } from '../../../../../src/allowlist.js';
 
-const [out, seedText, countText] = process.argv.slice(2);
+// The committed redis-kind.jsonl.gz is made with the seed and count given here: node redis.mjs redis-kind.jsonl.gz
+const [out, seedText = 'seed-1', countText = '5000'] = process.argv.slice(2);
 let state = [...seedText].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261) || 1;
 function random() {
   state ^= state << 13; state >>>= 0;
