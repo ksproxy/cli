@@ -245,8 +245,29 @@ mod system {
             vec![one(condition(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, own)?)?],
         );
         // clone3 hides its flags behind a pointer. ENOSYS makes the C library use clone.
-        apply(BTreeMap::from([(libc::SYS_clone3, Vec::new())]), libc::ENOSYS)?;
+        let mut missing = BTreeMap::from([(libc::SYS_clone3, Vec::new())]);
+        #[cfg(target_arch = "x86_64")]
+        {
+            add_x32(&mut missing, &[]);
+            // The calls that x32 has numbers of its own for: execve, ptrace, rt_sigqueueinfo, rt_tgsigqueueinfo,
+            // process_vm_readv, process_vm_writev and execveat.
+            add_x32(&mut rules, &[520, 521, 524, 536, 539, 540, 545]);
+        }
+        apply(missing, libc::ENOSYS)?;
         apply(rules, libc::EPERM)
+    }
+
+    // x32 is a second way into the kernel of x86_64 that the filter sees as the same machine: its numbers have a bit
+    // of their own. Each rule counts for them too, and its own numbers are refused whole.
+    #[cfg(target_arch = "x86_64")]
+    fn add_x32(rules: &mut BTreeMap<i64, Vec<SeccompRule>>, own: &[i64]) {
+        const X32: i64 = 0x4000_0000;
+        let same: Vec<_> = rules
+            .iter()
+            .map(|(call, of_call)| (call | X32, of_call.clone()))
+            .collect();
+        rules.extend(same);
+        rules.extend(own.iter().map(|call| (call | X32, Vec::new())));
     }
 
     // From now on the calls of the rules answer with the error.

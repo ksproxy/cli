@@ -344,3 +344,21 @@ Tests in `src/tester_route_tests.rs`.
 ## test/web-page-run.test.js
 
 Stays JavaScript: it runs the files of the page, which the program holds unchanged.
+
+### What the lock needs of a Linux kernel
+
+Landlock versions are asked for up to 9; what a kernel does not know is left out without a word.
+
+| Feature | Since | Without it |
+| --- | --- | --- |
+| Landlock, files (version 1) | 5.13, and switched on | no page |
+| seccomp filters | 3.17 (`CONFIG_SECCOMP_FILTER`) | no page |
+| `TSYNC` or threads | not needed | the lock is set while the process has one thread |
+| Landlock, moving files between folders (2) | 5.19 | nothing: seccomp refuses rename and link |
+| Landlock, truncate (3) | 6.2 | nothing: seccomp refuses truncate and ftruncate, and opening to write |
+| Landlock, TCP (4) | 6.7 | nothing: seccomp allows no socket but `AF_UNIX`, and no bind or listen |
+| Landlock, ioctl on devices (5) | 6.10 | an ioctl on a device that the page can open; it can open the files of its folders only |
+| Landlock, abstract unix sockets (6) | 6.12 | the page can connect to an abstract unix socket of another program |
+| Landlock, unix sockets by path (9) | 7.1 | the page can connect to any unix socket file that the owner's user can, not only to the control sockets |
+
+The last two rows are what an older kernel leaves open. The permission flags of Node 24 do not limit sockets either.
