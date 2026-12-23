@@ -1309,25 +1309,24 @@ async fn session_part(
     };
     *lock(&run.follower) = Some(Arc::new(follower));
     run.start_health(health_every(&facts.env), facts.env.clone());
-    run.session_live.store(true, Ordering::SeqCst);
+    // The session is live and the refusals kept from the open are taken in one step: a later one shows its own line.
+    let kept: Vec<(&'static str, String, String)> = {
+        let slots = lock(&run.slots);
+        run.session_live.store(true, Ordering::SeqCst);
+        open.iter()
+            .filter_map(|at| slots.get(*at)?.refusal.as_ref())
+            .filter_map(|r| Some((r.label, r.name.clone(), r.reason()?)))
+            .collect()
+    };
     // A record made down after the first write is written now.
     if run.stale.load(Ordering::SeqCst) {
         run.write_session_files(&[])?;
     }
-    // The refusals kept from the open, written to the log now; their DOWN lines are shown after the last lines.
-    let kept_downs: Vec<Object> = {
-        let refused: Vec<(&'static str, String, String)> = {
-            let slots = lock(&run.slots);
-            open.iter()
-                .filter_map(|at| slots.get(*at)?.refusal.as_ref())
-                .filter_map(|r| Some((r.label, r.name.clone(), r.reason()?)))
-                .collect()
-        };
-        refused
-            .into_iter()
-            .map(|(label, name, reason)| run.out.record(down_entry(label, &name, &reason)))
-            .collect()
-    };
+    // Written to the log now; their DOWN lines are shown after the last lines.
+    let kept_downs: Vec<Object> = kept
+        .into_iter()
+        .map(|(label, name, reason)| run.out.record(down_entry(label, &name, &reason)))
+        .collect();
     release.send_replace(Some((ready, kept_downs)));
 
     // The control socket of the owner's reconnect requests, once the session is ready, and the screen.
