@@ -617,7 +617,7 @@ fn each_missing_part_of_a_string_and_the_parts_of_the_entry_that_win() {
     for uri in ["redis://redis1", "redis://:@redis1", "redis://@redis1"] {
         let (target, values, notes) = made(json!({}), uri, &[]).unwrap();
         assert!(target["passwordEnv"].is_null() && values.is_empty(), "{uri}");
-        assert_eq!(notes, ["SHOP_CACHE_URI holds no login"]);
+        assert!(notes.is_empty(), "{uri}: {notes:?}");
     }
     let (target, values, _) = made(json!({ "passwordEnv": "P" }), "redis://u@redis1", &[("P", "entry")]).unwrap();
     assert_eq!(
@@ -654,10 +654,7 @@ fn options_that_are_not_used_give_a_note() {
     .unwrap();
     assert_eq!(notes, ["SHOP_CACHE_URI: not used: connect_timeout and 2 more"]);
     let (.., notes) = made(json!({}), "redis://redis1?x=1", &[]).unwrap();
-    assert_eq!(
-        notes,
-        ["SHOP_CACHE_URI: not used: 1 option", "SHOP_CACHE_URI holds no login"]
-    );
+    assert_eq!(notes, ["SHOP_CACHE_URI: not used: 1 option"]);
 }
 
 #[test]

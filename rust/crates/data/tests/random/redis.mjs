@@ -143,14 +143,13 @@ for (let i = 0; i < Number(countText); i += 1) {
     if (chance(0.7)) secrets.P = pick(['pw', 'p"w\u0001', '']);
     const raw = [JSON.stringify(t), JSON.stringify(secrets), JSON.stringify(chance(0.5))];
     const [a, b, c] = raw.map((text) => JSON.parse(text));
-    const f = pick(['record', 'openingMessage', 'agentSection', 'secrets', 'tunnelTo', 'userForms', 'valueProblem', 'ruleWarnings']);
+    const f = pick(['record', 'openingMessage', 'agentSection', 'secrets', 'tunnelTo', 'valueProblem', 'ruleWarnings']);
     const calls = {
       record: () => kind.record({ target: a }, { reviewed: c }),
       openingMessage: () => kind.openingMessage(a),
       agentSection: () => kind.agentSection(a),
       secrets: () => kind.secrets(a),
       tunnelTo: () => kind.tunnelTo(a, b),
-      userForms: () => kind.userForms(a, b),
       valueProblem: () => kind.valueProblem(a, b),
       ruleWarnings: () => kind.ruleWarnings(a),
     };

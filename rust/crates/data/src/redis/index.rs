@@ -1,7 +1,7 @@
 //! The redis kind (src/kinds/redis/index.js): ksproxy start speaks the Redis protocol itself through the resp engine and
 //! holds the password. A target with `uriEnv` takes its connection from a string in a variable (connection.rs).
 
-use super::connection::{self, redis_connection, secret_forms, string_forms, uri_env};
+use super::connection::{self, redis_connection, string_forms, uri_env};
 use super::words;
 use ksp_base::allowlist::{
     Allow, AllowError, Decision, Refusal, allow_warnings, decide_named_with, describe_allow, field_warnings,
@@ -515,10 +515,6 @@ impl Kind for RedisKind {
         })
     }
 
-    fn tunnel_checks_certificate(&self, target: &Object) -> bool {
-        target.get("tls") == Some(&Value::Bool(true))
-    }
-
     /// What open would refuse in these values, before it connects anywhere: it names the source and never a value.
     fn value_problem(&self, target: &Object, secrets: &Env, _tunnelled: bool) -> Option<String> {
         redis_connection(target, secrets, &host_of_a_string).err()
@@ -531,19 +527,6 @@ impl Kind for RedisKind {
         if uri_env(target).is_some() {
             forms.extend(string_forms(target, secrets));
         }
-        forms
-    }
-
-    /// The forms that are only the user of the string, which start does not count in its warning on short secrets. A
-    /// form that is also a form of a secret is left out of this list, so it is counted.
-    fn user_forms(&self, target: &Object, secrets: &Env) -> Vec<String> {
-        if uri_env(target).is_none() {
-            return Vec::new();
-        }
-        let mut secret = escaped(secrets);
-        secret.extend(secret_forms(target, secrets));
-        let mut forms = connection::user_forms(target, secrets);
-        forms.retain(|form| !secret.contains(form));
         forms
     }
 

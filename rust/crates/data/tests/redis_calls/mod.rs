@@ -103,13 +103,11 @@ pub fn call(function: &str, a: &[Value]) -> Result<Value, String> {
             out
         }
         "hiddenForms" => json!(hidden_forms(first, second)),
-        "userForms" => json!(RedisKind.user_forms(&object(first), &env(second))),
         "valueProblem" => json!(RedisKind.value_problem(&object(first), &env(second), false)),
         "tunnelTo" => match RedisKind.tunnel_to(&object(first), &env(second)) {
             Ok(to) => json!(to),
             Err(error) => json!({ "error": error }),
         },
-        "tunnelChecksCertificate" => RedisKind.tunnel_checks_certificate(&object(first)).into(),
         "open" => open(first, &env(&second["secrets"])),
         "record" => {
             let env = env(&second["env"]);

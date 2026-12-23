@@ -4,8 +4,8 @@
 //! never has a part of the string.
 
 use ksp_base::connection_string::{
-    Checks, ConnectionString, Level, NO_LOGIN, REDIS_STRINGS, TLS_UNKNOWN, USER_WITHOUT_PASSWORD, Used, describe,
-    hidden_parts, read_connection_string, tls_asked, unused_note, unused_options,
+    Checks, ConnectionString, Level, REDIS_STRINGS, TLS_UNKNOWN, USER_WITHOUT_PASSWORD, Used, describe, hidden_parts,
+    read_connection_string, tls_asked, unused_note, unused_options,
 };
 use ksp_base::resp::escape_text;
 use ksp_base::string_target::hidden_entries;
@@ -63,7 +63,7 @@ fn read(text: &str, check_host: &dyn Fn(&str) -> Result<(), String>) -> Result<C
 /// The target that a connection uses, filled from the string of `uriEnv`, or an error text that names the variable and
 /// never a part of the string. The entry wins for each part it names (db, userEnv and passwordEnv). An entry that does
 /// not name tls has none, so a string that asks for TLS is refused. A user without a password is refused; a password
-/// without a user is sent alone; no login at all gives a note. A target without `uriEnv` is the same object.
+/// without a user is sent alone; no login at all is a server without one. A target without `uriEnv` is the same object.
 pub fn redis_connection(
     target: &Object,
     secrets: &Env,
@@ -110,10 +110,7 @@ pub fn redis_connection(
     if read.scheme == "rediss" && target.get("tls") == Some(&Value::Bool(false)) {
         unused.known.insert(0, "rediss");
     }
-    let mut notes: Vec<String> = unused_note(&unused).iter().map(|note| describe(&name, note)).collect();
-    if password_env.as_ref() == null {
-        notes.push(describe(&name, NO_LOGIN));
-    }
+    let notes: Vec<String> = unused_note(&unused).iter().map(|note| describe(&name, note)).collect();
     let mut filled = target.clone();
     let db = target.get("db").filter(|db| !db.is_null()).cloned();
     let database = || read.database.parse::<u32>().unwrap_or(0).into();
