@@ -223,3 +223,128 @@ async fn a_rule_test_goes_to_start_and_its_answer_comes_back() {
     p.input = None;
     assert_eq!(p.end().await, 0);
 }
+
+// test/web-page-process.test.js, "main.js runs the page": the real `run_page`, locked, in a process of its own, with
+// pipes as start makes them.
+mod whole {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+    use std::process::Stdio;
+
+    const MODE: &str = "KSP_PAGE_TEST";
+
+    // What the second process does. No test of its own.
+    #[test]
+    #[ignore = "run by the test below in a process of its own"]
+    fn inside() {
+        if std::env::var_os(MODE).is_some() {
+            println!();
+            println!("CODE {}", run_page(Env::from_process(), ksp_kinds::all()));
+        }
+    }
+
+    fn request(port: u16, text: &str, enough: &str) -> String {
+        let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+        socket.write_all(text.as_bytes()).unwrap();
+        let mut got = Vec::new();
+        let mut buffer = vec![0; 65536];
+        while !String::from_utf8_lossy(&got).contains(enough) {
+            let read = socket.read(&mut buffer).unwrap();
+            assert!(read > 0, "closed before {enough}: {}", String::from_utf8_lossy(&got));
+            got.extend_from_slice(&buffer[..read]);
+        }
+        String::from_utf8_lossy(&got).into_owned()
+    }
+
+    #[test]
+    fn the_locked_page_serves_its_files_and_the_log_and_ends_with_its_input() {
+        let dir = TempDir::new();
+        std::fs::create_dir_all(dir.join("c")).unwrap();
+        std::fs::create_dir_all(dir.join("s/logs")).unwrap();
+        std::fs::write(
+            dir.join("c/inventory.json"),
+            r#"{"ssh":[{"name":"web1","host":"192.0.2.10","user":"deploy"}]}"#,
+        )
+        .unwrap();
+        let mut env = env(&dir);
+        // Made here as the side of start makes them.
+        crate::lock::prepare(&env);
+        env.insert(MODE.into(), "1".into());
+        // For the coverage of the run: its profile goes where that of the test goes.
+        if let Ok(file) = std::env::var("LLVM_PROFILE_FILE") {
+            env.insert("LLVM_PROFILE_FILE".into(), file);
+        }
+        let program = std::env::current_exe().unwrap();
+        let mut command = ksp_base::exec::command(program.to_str().unwrap(), &env);
+        command.args([
+            "page::tests::whole::inside",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ]);
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = ksp_base::started::spawn_alone(|| command.spawn()).unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let mut line_with = move |start: &str| {
+            let mut line = String::new();
+            loop {
+                line.clear();
+                assert!(output.read_line(&mut line).unwrap() > 0, "no line with {start}");
+                if let Some(at) = line.find(start) {
+                    return line.split_off(at);
+                }
+            }
+        };
+        let ready = js::parse(&line_with("{\"ready\"")).unwrap();
+        let port = u16::try_from(ready["ready"]["port"].as_u64().unwrap()).unwrap();
+        let key = ready["ready"]["key"].as_str().unwrap().to_owned();
+        let head = format!("Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n");
+
+        let index = request(port, &format!("GET / HTTP/1.1\r\n{head}\r\n"), "</html>");
+        assert!(index.starts_with("HTTP/1.1 200 OK\r\n"), "{index}");
+        // The picture holds the target of the inventory, and then a line that is written now.
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+        stream
+            .write_all(format!("GET /api/stream HTTP/1.1\r\n{head}\r\n").as_bytes())
+            .unwrap();
+        let mut got = Vec::new();
+        let mut read_until = |text: &str| {
+            let mut buffer = vec![0; 65536];
+            while !String::from_utf8_lossy(&got).contains(text) {
+                let read = stream.read(&mut buffer).unwrap();
+                assert!(read > 0, "closed before {text}");
+                got.extend_from_slice(&buffer[..read]);
+            }
+        };
+        read_until("\"web1\"");
+        let entry = r#"{"ts":"2026-12-17T10:00:00.000Z","event":"call","tool":"ssh_exec","kind":"ssh","target":"web1","command":"uptime-of-the-test","decision":"allowed"}"#;
+        std::fs::write(dir.join("s/logs/audit.log"), format!("{entry}\n")).unwrap();
+        read_until("uptime-of-the-test");
+
+        // A rule test goes out on standard output, and the answer of start comes back.
+        let body = r#"{"mode":"examples","project":"default","kind":"ssh","name":"web1"}"#;
+        let test = format!(
+            "POST /api/test HTTP/1.1\r\n{head}Origin: http://127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let asked = std::thread::spawn(move || request(port, &test, "from-start"));
+        let sent = js::parse(&line_with("{\"test\"")).unwrap();
+        assert_eq!(sent["test"]["name"], "web1");
+        input
+            .write_all(b"{\"tested\":{\"id\":1,\"answer\":{\"ok\":true,\"note\":\"from-start\"}}}\n")
+            .unwrap();
+        assert!(asked.join().unwrap().starts_with("HTTP/1.1 200 OK\r\n"));
+
+        drop(input);
+        assert_eq!(line_with("CODE ").trim_end_matches('\n'), "CODE 0");
+        assert!(child.wait().unwrap().success());
+    }
+}

@@ -44,7 +44,8 @@ fn without(value: Value, key: &str) -> Value {
 }
 
 struct World {
-    root: TempDir,
+    // Keeps the folders.
+    _root: TempDir,
     env: Env,
 }
 
@@ -55,7 +56,7 @@ fn world_of(projects: &[(&str, Value)]) -> World {
         ("KSPROXY_STATE_DIR".to_string(), root.join("state")),
     ]
     .into();
-    let world = World { root, env };
+    let world = World { _root: root, env };
     for (name, raw) in projects {
         world.write_inventory(name, raw);
     }

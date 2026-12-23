@@ -432,7 +432,7 @@ struct LogState {
 }
 
 // The whole log again, back to the file that holds the last session_start, or all of it when none does.
-fn full_scan(kinds: &Kinds, file: &str) -> Arc<LogState> {
+fn full_scan(file: &str) -> Arc<LogState> {
     let started = |entry: &Object| entry.get("event").is_some_and(|event| event == "session_start");
     let (current, entries) = read_back(file, |read| read.iter().any(started));
     let mut tally = Tally::default();
@@ -448,18 +448,18 @@ fn full_scan(kinds: &Kinds, file: &str) -> Arc<LogState> {
 
 // The tally of the log: what the last view read goes on with the lines that came after it while the current file is the
 // same one and did not get shorter; with no file then and none now, it stays. Anything else is read whole again.
-fn scan_log(kinds: &Kinds, file: &str, previous: Option<&Arc<LogState>>) -> Arc<LogState> {
+fn scan_log(file: &str, previous: Option<&Arc<LogState>>) -> Arc<LogState> {
     let Some(previous) = previous else {
-        return full_scan(kinds, file);
+        return full_scan(file);
     };
     let Some(more) = read_lines(file, previous.offset) else {
         return match previous.id {
             None => Arc::clone(previous),
-            Some(_) => full_scan(kinds, file),
+            Some(_) => full_scan(file),
         };
     };
     if previous.id != Some(more.id) || more.size < previous.offset {
-        return full_scan(kinds, file);
+        return full_scan(file);
     }
     let mut tally = previous.tally.clone();
     for entry in &more.entries {
@@ -608,6 +608,8 @@ pub(crate) struct TargetView {
 }
 
 pub(crate) struct View {
+    /// Only the recorded answers of Node are compared with it.
+    #[cfg_attr(not(test), expect(dead_code))]
     pub project: Option<String>,
     pub word: &'static str,
     /// Of the session file while the session runs.
@@ -724,7 +726,7 @@ pub(crate) async fn session_view(kinds: &Kinds, env: &Env, project: &Project, op
     let cache = options.last.map(|last| &last.cache);
     let log = options.tally.is_none().then(|| {
         let file = paths::audit_log_path(&own).unwrap_or_default();
-        scan_log(kinds, &file, cache.and_then(|cache| cache.log.as_ref()))
+        scan_log(&file, cache.and_then(|cache| cache.log.as_ref()))
     });
     let none = Tally::default();
     let tally = options.tally.or(log.as_ref().map(|log| &log.tally)).unwrap_or(&none);
