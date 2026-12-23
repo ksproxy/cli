@@ -1149,7 +1149,7 @@ pub struct Trace {
 ## Not there yet
 
 - The engines that are not in yet: the HTTP client over a stream (`send`), `validateBaseUrl` (the package `url`), br and zstd replies.
-- Waiting still: the certificates of `trust`.
+- `trust::CaFile { written, path }`, `trust::apply_extra_cas(files, env, say, trust)` (for `trust` give `http::tls::add_extra_cas`) -> `Option<Trusted>`; `trust::write_bundle(dir, trusted)`, `trust::remove_bundle(dir)`, `trust::read_extra_cas`, `trust::trust_lines`, `trust::has_expired`, `trust::bundle_text`.
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
 - **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
 - The tunnel engine and the port forwards of a cluster are not behind a trait of their own: `ssh` has the engine, `start` builds `ctx.tunnel` with it.
