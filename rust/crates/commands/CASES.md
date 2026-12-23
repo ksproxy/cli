@@ -654,6 +654,30 @@ No call gets a credential variable of any inventory (test/expose-run.test.js): `
 | start-interactive-cli: --interactive with --log-format is a usage error, and so is a start without a terminal or with TERM=dumb; -i is the short form | `interactive_needs_a_terminal_on_input_and_error_and_takes_no_log_format` |
 | start-web: --view needs a terminal on standard error, and is an unknown option anywhere else | `view_needs_a_terminal_on_standard_error` |
 
+## The halves of other test files whose `start` cases are in ksp-start (`tests/cli/kinds.rs`)
+
+| JavaScript case | Covered by |
+| --- | --- |
+| call-start: the log line shows a call_start as STARTED; `ksproxy log` shows one only when no call of its callId was read, with --denied, --from, --json, -n; a direct and a brokered call that have not ended show STARTED in `ksproxy log` | `log_shows_a_call_start_only_when_no_call_of_its_id_was_read_and_every_flag_works_on_it` |
+| call-start: `ksproxy log` pairs a call_start in a rotated file with its end | `log_pairs_a_call_start_in_a_rotated_file_with_its_end_in_a_newer_one` |
+| call-start: `ksproxy status` counts the calls and no call_start | `status_counts_the_calls_of_the_session_and_no_call_start` |
+| broker-start: status shows a brokered target down when the call socket is gone | `status_shows_a_brokered_target_down_when_the_call_socket_is_gone` |
+| projects-hints: check with --project after the kind | `check_with_project_after_the_kind_says_where_the_flag_goes_in_both_spellings` |
+| projects-secrets: the `check` halves (another inventory file, one that cannot be read, extra CA files) | `check_refuses_a_local_folder_that_holds_a_file_another_inventory_file_names`, `check_refuses_every_local_target_while_another_inventory_file_cannot_be_read`, `check_refuses_a_local_folder_that_holds_an_extra_ca_file_of_this_inventory_or_of_another` |
+| kube-from-file: the three `check` cases | `check_kube_decides_from_file_...`, `the_two_inputs_of_the_review_are_refused_by_check_with_allow_any`, `check_kube_allows_a_file_under_a_root_named_kube_...` |
+| mcp-start: check with the kind word mcp; the `check` half of block; of plain http | `check_takes_the_kind_word_mcp_...`, `check_says_which_block_rule_refuses_an_mcp_call_...`, `check_of_a_remote_server_over_plain_http_...` (a `1e999` is refused one check earlier, DIFFERENCES.md) |
+| mcp-start: doctor of a local server | `doctor_of_a_local_server_lists_its_tools_...` |
+| mcp-oauth-start: the two doctor cases | `doctor_finds_a_remembered_login_ok_...`, `doctor_fails_a_renewal_that_fails_...` |
+| mcp-wide: what check, secrets and doctor print | `check_secrets_and_doctor_show_no_secret_header_or_token_of_a_remote_server` |
+| mcp-direct: the listener half of "each project lists and routes only its own tools" | `each_project_lists_and_routes_only_its_own_tools_through_the_listener` (through `expose`) |
+| redis-tunnel, http-tunnel: `ksproxy doctor` on tunnelled targets | `doctor_on_a_tunnelled_redis_target_...`, `doctor_on_a_tunnelled_target_of_each_http_kind_passes` |
+| start-sources: the two doctor cases of the store (Linux only: a passphrase store) | `passphrase::doctor_uses_a_remembered_value_...`, `passphrase::without_a_terminal_a_passphrase_store_is_locked_...` |
+| start-sources: doctor of one project and the credential variables of another | `doctor.rs`: `the_command_and_the_store_get_no_credential_variable_and_what_they_give_is_hidden` |
+| kind-live: check by the key; no argument reads as a flag; the usage | `check_finds_a_target_of_a_kind_without_a_flag_...`, `the_usage_shows_no_flag_for_a_kind_without_one_...` |
+| rules-history-start: what `log` shows of a call, with and without the history | `log_shows_the_text_of_a_rule_from_the_history_...` |
+
+`tests/cli/kinds.rs` needs the example `mcp_doctor_stand_in` (a link to the stand-in of ksp-mcpkind): the tests of the package build it, a run of the one test target does not.
+
 ## Lines without a test
 
 Line coverage of `src/` with rustup's llvm-tools is 96% (`-C instrument-coverage`). Each line that no test runs is one of these:

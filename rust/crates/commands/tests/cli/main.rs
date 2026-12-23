@@ -9,8 +9,21 @@ mod expose_more;
 mod expose_process;
 mod expose_random;
 mod golden;
+// The stand-ins of other parts that the cases of kinds.rs need; they name each other from the root of this program.
+#[path = "../../../start/tests/kinds2_support/auth.rs"]
+mod auth;
+#[path = "../../../mcpkind/tests/common/http.rs"]
+mod http;
+mod kinds;
 mod list;
+#[path = "../../../start/tests/support/live_kind.rs"]
+mod live_kind;
+#[path = "../../../mcpkind/tests/common/mcp.rs"]
+mod mcp_http;
 mod other;
+#[path = "../../../mcpkind/tests/common/owner.rs"]
+#[allow(dead_code)]
+mod owner;
 mod portforward;
 mod project;
 mod random;
