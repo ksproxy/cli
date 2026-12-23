@@ -384,7 +384,9 @@ impl Verifier {
         if own && let Some(code) = leaf.out_of_date(now) {
             return Err(code);
         }
-        let mut all: Vec<CertificateDer<'_>> = intermediates.to_vec();
+        // Only what was read here: a certificate that the library reads and this does not would sign with nobody asking
+        // what it may do.
+        let mut all: Vec<CertificateDer<'_>> = sent.iter().map(|one| one.der.clone()).collect();
         all.extend(self.others.iter().map(|one| one.der.clone()));
         let chain: Vec<&Known> = std::iter::once(&leaf).chain(&sent).chain(&self.others).collect();
         let other = self.with_other_writings(&chain);

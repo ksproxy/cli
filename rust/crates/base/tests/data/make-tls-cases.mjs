@@ -29,7 +29,7 @@ let serial = 1;
 const certs = {};
 
 // A certificate `name` with these extensions, signed by `issuer` or by itself.
-function make(name, { issuer, ext = [], dates = LONG, bits, subject = `/CN=${name} for tests`, keyOf, printable = false }) {
+function make(name, { issuer, ext = [], dates = LONG, bits, subject = `/CN=${name} for tests`, keyOf, printable = false, long = false }) {
   const key = bits === undefined ? ['ec', '-pkeyopt', 'ec_paramgen_curve:P-256'] : [`rsa:${bits}`];
   // The string type of the names: UTF8String as a rule, PrintableString with `printable`.
   fs.writeFileSync(at('req.cnf'), `[req]\ndistinguished_name = dn\nstring_mask = ${printable ? 'default' : 'utf8only'}\n[dn]\n`);
@@ -40,7 +40,9 @@ function make(name, { issuer, ext = [], dates = LONG, bits, subject = `/CN=${nam
     openssl('req', '-config', 'req.cnf', '-new', '-key', `${name}.key`, '-out', `${name}.csr`, '-subj', subject);
   }
   serial += 1;
-  fs.writeFileSync(at('serial'), `${serial.toString(16).padStart(4, '0')}\n`);
+  // With `long`, a serial number of 40 bytes: longer than the standard allows, and than the reading of ksproxy takes.
+  const number = serial.toString(16).padStart(4, '0');
+  fs.writeFileSync(at('serial'), `${long ? '7f'.repeat(38) : ''}${number}\n`);
   fs.writeFileSync(at('ca.cnf'), [
     '[ca]', 'default_ca = one', '[one]', 'database = index', 'serial = serial', 'new_certs_dir = .', 'default_md = sha256',
     'policy = any', 'unique_subject = no', 'email_in_dn = no', 'preserve = yes', `string_mask = ${printable ? 'default' : 'utf8only'}`, '[any]', 'commonName = supplied', '[ext]',
@@ -125,6 +127,12 @@ make('root-utf8', { ext: CA, subject: '/CN=Company Root for tests' });
 make('root-printable', { ext: CA, subject: '/CN=Company Root for tests', keyOf: 'root-utf8', printable: true });
 make('leaf-of-printable', { issuer: 'root-printable', ext: LEAF, printable: true });
 
+// Middles that the reading of ksproxy cannot read and the TLS library can (review 41e of the engines).
+make('long-no-sign', { issuer: 'root', ext: ['basicConstraints = critical,CA:TRUE', 'keyUsage = critical,digitalSignature'], long: true });
+make('leaf-under-long-no-sign', { issuer: 'long-no-sign', ext: LEAF });
+make('long-good', { issuer: 'root', ext: CA, long: true });
+make('leaf-under-long-good', { issuer: 'long-good', ext: LEAF });
+
 // [case, what the server shows (the first has the key), the extra CAs, the host asked for]
 const CASES = [
   ['a chain to an extra root', ['leaf', 'middle'], ['root'], HOST],
@@ -187,6 +195,8 @@ const CASES = [
   ['an expired CA of the name of a signer of path length 0', ['leaf-of-short-middle', 'middle-of-short'], ['same-past', 'same-short'], HOST],
   ['two middles of one name, the good one first', ['leaf-of-twin', 'twin-good', 'twin-bad', 'middle-no-sign'], ['root'], HOST],
   ['two middles of one name, the bad one first', ['leaf-of-twin', 'twin-bad', 'twin-good', 'middle-no-sign'], ['root'], HOST],
+  ['a middle with a serial number of 40 bytes that may not sign', ['leaf-under-long-no-sign', 'long-no-sign'], ['root'], HOST],
+  ['a middle with a serial number of 40 bytes', ['leaf-under-long-good', 'long-good'], ['root'], HOST],
   ['the name of the CA in another string type', ['leaf-of-printable'], ['root-utf8'], HOST],
 ];
 

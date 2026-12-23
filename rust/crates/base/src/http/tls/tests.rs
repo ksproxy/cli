@@ -100,7 +100,15 @@ async fn verdict(all: &Value, case: &Value) -> String {
 }
 
 /// The cases in which Rust refuses what Node takes, or gives another code: each is in DIFFERENCES.md.
-const STRICTER: [(&str, &str); 7] = [
+const STRICTER: [(&str, &str); 9] = [
+    (
+        "a middle with a serial number of 40 bytes that may not sign",
+        "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    ),
+    (
+        "a middle with a serial number of 40 bytes",
+        "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    ),
     ("two CAs of one name, a leaf under the good one", "INVALID_PURPOSE"),
     ("two CAs of one name, the good one second", "INVALID_PURPOSE"),
     ("two middles of one name, the good one first", "UNSPECIFIED"),
