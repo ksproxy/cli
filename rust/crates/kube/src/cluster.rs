@@ -13,7 +13,6 @@ use ksp_base::{Env, Object, js, paths, session, started};
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io;
-use std::net::TcpListener;
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -389,11 +388,7 @@ async fn write_pid_file(name: &str, program: &str, pid: i32, group: bool, env: &
 
 /// Whether a bind of 127.0.0.1 at the port fails because something holds it. It makes no connection.
 pub fn port_held(port: u16) -> bool {
-    // No program is started while the listener of the look is there: one that another thread forks in that moment
-    // would hold it until its exec, and the port would seem taken.
-    let _no_start = started::starting();
-    let bound = TcpListener::bind(("127.0.0.1", port));
-    bound.is_err_and(|error| error.kind() == io::ErrorKind::AddrInUse)
+    started::port_is_held(port)
 }
 
 /// A connection whose own port is that port met itself, which loopback can do when nothing listens there.
@@ -625,11 +620,16 @@ mod tests {
         let port = ports::free_port(30_000);
         let done = Arc::new(Flag::new(false));
         let starts: Vec<_> = (0..4)
-            .map(|_| {
+            .map(|n| {
                 let done = done.clone();
                 std::thread::spawn(move || {
                     let env = Env::from_iter([("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
                     while !done.load(Ordering::SeqCst) {
+                        // As `ps` is run for the start time of a proxy: without `Starting`.
+                        if n % 2 == 0 {
+                            ksp_base::exec::run_sync("true", &[], &env, Duration::from_secs(5));
+                            continue;
+                        }
                         let starting = started::starting();
                         let child = ksp_base::exec::command("true", &env).spawn();
                         drop(starting);
