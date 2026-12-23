@@ -63,6 +63,31 @@ impl Rows {
         todo!()
     }
 
+    /// Whether rows can be rewritten and ids shown on this stream.
+    pub(crate) fn is_terminal(&self, name: Which) -> bool {
+        todo!()
+    }
+
+    /// What a row is, for the screen.
+    pub(crate) fn record(&self, row: RowInfo) {
+        todo!()
+    }
+
+    /// Whole lines of start's own log: past any prefix of a project, and counted.
+    pub(crate) fn text(&self, name: Which, text: &str) {
+        todo!()
+    }
+
+    /// The STARTED row of a call, kept for its end.
+    pub(crate) fn started(&self, name: Which, row: Started) {
+        todo!()
+    }
+
+    /// The STARTED row of a call that ended; None for a call that has none.
+    pub(crate) fn take(&self, call_id: &str) -> Option<Slot> {
+        todo!()
+    }
+
     /// The next key: every row has one, from 1.
     pub fn id(&self) -> u64 {
         todo!()

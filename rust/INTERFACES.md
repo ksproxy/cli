@@ -2113,7 +2113,7 @@ The others:
 | the lock of the page (no file of its own in Node) | `ksp_web::lock` |
 | `web/page/` | not ported: its files go into the program unchanged (`include_bytes!`) |
 | `rules-history.js` | `ksp_web::rules_history` |
-| `start.js` | `ksp_start`: `start`, and `open`, `targets`, `routes`, `askpass` for what others take from it |
+| `start.js` | `ksp_start`: `start`; `open`, `targets`, `routes`, `askpass` for what others take from it; the control socket and the order of a reconnect in `reconnect` |
 | `start-many.js` | `ksp_start::many`; `loadProject`, `runningSession`, `notRunning`, `servedEnvs`, `nameOf` in `targets` |
 | `start-live.js`, `start-table.js` | `ksp_start::live`, `ksp_start::table` |
 | `reconnect-cli.js` | `ksp_start::reconnect_cli` |
@@ -2388,6 +2388,16 @@ pub struct Rows(Arc<()>);
 impl Rows {
     pub fn new(io: &Io, env: &Env, signals: &ProcessSignals, observe: Option<Observe>) -> Rows;
 
+    pub(crate) fn is_terminal(&self, name: Which) -> bool;
+
+    pub(crate) fn record(&self, row: RowInfo);
+
+    pub(crate) fn text(&self, name: Which, text: &str);
+
+    pub(crate) fn started(&self, name: Which, row: Started);
+
+    pub(crate) fn take(&self, call_id: &str) -> Option<Slot>;
+
     pub fn id(&self) -> u64;
 
     pub fn attach(&self, sink: Arc<dyn Sink>);
@@ -2448,6 +2458,15 @@ impl StartTable {
     pub fn header(&self, width: Option<usize>) -> Option<String>;
 
     pub fn row(&self, entry: &Object, project: Option<&str>, width: Option<usize>, color: bool) -> String;
+
+    pub(crate) fn said(
+        &self,
+        kind: &str,
+        target: &str,
+        text: &str,
+        project: Option<&str>,
+        width: Option<usize>,
+    ) -> String;
 
     pub fn finish<'a>(&'a self, project: Option<&'a str>, write: &'a (dyn Fn(&str) + Send + Sync)) -> Boxed<'a, ()>;
 
@@ -2684,6 +2703,8 @@ pub struct OwnerForward {
 
 pub fn owner_forwards(inventory: &Inventory) -> Vec<OwnerForward>;
 
+pub(crate) fn without_local_port(inventory: &Inventory, names: &[String]) -> Option<String>;
+
 pub async fn port_busy(port: u16) -> bool;
 
 pub type Taken = Arc<dyn Fn(u16, bool) -> Boxed<'static, Option<String>> + Send + Sync>;
@@ -2711,6 +2732,12 @@ impl OwnerPorts {
     pub async fn check(&self);
 
     pub fn count(&self) -> usize;
+
+    pub(crate) fn has(&self, name: &str) -> bool;
+
+    pub(crate) fn list(&self) -> Vec<Value>;
+
+    pub(crate) async fn reconnect(&self, name: &str, stop: Stop, again: Option<Again>) -> Vec<Message>;
 
     pub async fn close_all(&self);
 }
@@ -2782,17 +2809,31 @@ Test first, as in wave 1: recorded answers, then the cases of the JavaScript tes
 
 The other `web-page-*` tests test the JavaScript of the page and stay as they are.
 
-**start:**
+**start** is written by two sessions, since it is the longest; no file is edited by both.
+
+- `rust-start`: `lib.rs`, `io`, `signals`, `input`, `targets`, `routes`, `askpass`, `open`, `start`, `many`, `screen_host`.
+- `rust-start-rows`: `live`, `table`, `owner_ports`, `rule_tester`, `reconnect` (the control socket and the order of a reconnect), `reconnect_cli`.
+
+`rust-start`:
 
 | Files, in this order | Tests of `test/` | Root |
 | --- | --- | --- |
-| `io`, `signals`, `input`, `live`, `table` | start-live, start-table, start-ids | |
+| `io`, `signals`, `input` | | |
 | `targets`, `routes`, `askpass`, `open` (then `commands` can go on with `doctor`) | start-units, tunnel-open, tunnel-run-open, ssh-password, ssh-password-routes | |
-| `start`: the opens, the session files, the log lines | start-inproc, start-inproc2, start-lines, start-said, start-sources, cli-inproc (its start parts), tunnel-start, tunnel-run-start, ssh-password-start, ssh-password-tunnels, ssh-init-start, private-files-start, identity-file-start, credentials-start, call-start, broker-start, mcp-start, mcp-oauth-start, mcp-wide, the `*-kind`, `*-tunnel` and `sql-*` tests as far as they start a session, trust-start, kube-from-file, local-programs, kinds-echo, kind-live, refused-many, projects-hints, projects-secrets, projects-ports | e2e-processes, started, free-ports |
-| `owner_ports` | owner-ports, owner-ports-start, portforward-flag, portforwards-start, portforward-cluster-start, portforward-texts | |
-| reconnect and the control socket, `reconnect_cli` | reconnect-* , refused-status | reconnect-cli (where it starts the program) |
-| `many` | start-many, start-many-order, kind-live-projects, owner-ports-projects, projects-sessions | start-many and projects-sessions, where they start the program |
-| `rule_tester`, `--view` | rule-tester, start-rule-tester, start-web, start-web-secrets | |
+| `start`: the opens, the session files, the log lines | start-inproc, start-inproc2, start-lines, start-said, start-sources, start-logs, start-no-connection, stale-order, cli-inproc (its start parts), tunnel-start, tunnel-run-start, ssh-password-start, ssh-password-tunnels, ssh-init-start, private-files-start, identity-file-start, credentials-start, call-start, broker-start, local-start, protect-start, review-start, refused-start, output-limit-start, rules-history-start, mcp-start, mcp-verbose-start, mcp-oauth-start, mcp-wide, the `*-kind`, `*-tunnel` and `sql-*` tests as far as they start a session, trust-start, kube-from-file, local-programs, kinds-echo, kind-live, refused-many, projects-hints, projects-secrets, projects-ports | e2e-processes, started, free-ports |
+| `start`: `--view` | start-web, start-web-secrets | |
+| `many` | start-many, start-many-order, kind-live-projects, projects-sessions | start-many and projects-sessions, where they start the program |
+
+`rust-start-rows`:
+
+| Files, in this order | Tests of `test/` | Root |
+| --- | --- | --- |
+| `live`, `table` (first: `rust-start` waits for them) | start-live, start-table, start-ids | |
+| `owner_ports` | owner-ports, owner-ports-start, owner-ports-projects, portforward-flag, portforwards-start, portforward-cluster-start, portforward-texts | |
+| `rule_tester` | rule-tester, start-rule-tester | |
+| `reconnect`, `reconnect_cli` | reconnect-cli, reconnect-start, reconnect-login, reconnect-secrets, reconnect-projects, reconnect-review, reconnect-kinds, reconnect-tunnel, server-change-start | reconnect-cli (where it starts the program) |
+
+A test of `rust-start-rows` that starts a session passes once `rust-start` is in.
 
 **screen:**
 
@@ -2807,9 +2848,95 @@ The other `web-page-*` tests test the JavaScript of the page and stay as they ar
 
 | Files, in this order | Tests of `test/` | Root |
 | --- | --- | --- |
-| `cli`: the words, the usage (test/golden/usage.txt), `init`, `list`, `check`, `token`, `status`, `log`, `mcp`, `mcp-template` | golden, list-command, log-format-cli, log-files, rules-cli, review-cli, token, listen-status, unknown-kind, unique-names-cli, jumps-cli, json-place-cli, mcp-template, examples-doc, agent-setup-doc, protect-cli, projects-cli, inventory-access-run | self |
+| `cli`: the words, the usage (test/golden/usage.txt), `init`, `list`, `check`, `token`, `status`, `log`, `mcp`, `mcp-template` | cli, local-cli, refused-status, golden, list-command, log-format-cli, log-files, rules-cli, review-cli, token, listen-status, unknown-kind, unique-names-cli, jumps-cli, json-place-cli, mcp-template, examples-doc, agent-setup-doc, protect-cli, projects-cli, inventory-access-run | self |
 | `secrets_cli`, `validate` | secrets-cli, secrets-from-file, validate | secrets-cli (where it starts the program) |
 | `doctor` (after `targets` to `open` of `start`) | doctor, trust-doctor, trust-cli, identity-file-protect | doctor-leftovers |
 | `portforward_cli` (after `owner_ports`) | portforward-cli, portforward-projects, portforward-start | |
 | `expose_cli` | expose-command, listen-origin | expose-run, extra-ca-env-proxy |
 | `cli`: `start` and `reconnect` | the usage and argument cases of start, start-no-listen | |
+
+### The test files that stand in no table above
+
+Every other file of `test/` is named by a `CASES.md` of wave 1, or here.
+
+**Of wave 1, and named by no `CASES.md`:** the part named here reads each case, sees whether the crate already has its test, and writes what is missing.
+
+| Test | Of | Read by |
+| --- | --- | --- |
+| hidden-forms | the hiding of a secret in an answer (`ksp-agent`, `ksp-http`, `ksp-data`) | `rust-start` |
+| secret-wiring | header names and hidden forms of the http, data and mcp kinds (secrets' CASES.md gives it to them) | `rust-start` |
+| review-hook-order | the order of the word checks before a review (`ksp-agent`; wire's CASES.md gives it to other parts) | `rust-start` |
+| rules-at-kinds | `ruleAt` of every kind (base's CASES-rules.md names it in a list) | `rust-start-rows` |
+| target-count | the count of the UP line (`ksp_base::traits::count_of`) | `rust-start` |
+| local-exec | `cwd` and `minimal_env` of `ksp_base::exec` | `rust-start` |
+| local | `ksp_base::local_folder` (its functions are in CASES-engines.md of base) | `commands` |
+| projects-paths | `ksp_base::paths` | `commands` |
+
+**Checked by the recorded answers:** local-audit, review-audit (the fields of a log line: `rust/answers/audit.jsonl.gz`, `log-format.jsonl.gz`).
+
+**Stay JavaScript,** since they test no file of `src/` that is ported:
+
+| Tests | What they test |
+| --- | --- |
+| guard, steady, mcp-server-tools-file | the harness and a stand-in server of the JavaScript tests themselves |
+| e2e-host-values, e2e-stream-leaks | the driver of e2e/ |
+| install-script, release-workflow | install.sh, the workflow and scripts/build-binary.mjs |
+| site, docs-contents | the site and the documents |
+| logic-docs | docs/LOGIC.md against `src/`, until that document names the Rust modules |
+| web-page-commands, web-page-dom, web-page-dropdown, web-page-json, web-page-marks, web-page-pager, web-page-panels, web-page-pretty, web-page-rules, web-page-run, web-page-store, web-page-test-parts, web-page-test-popup, web-page-test-views, web-page-theme, web-page-views | the JavaScript of the page, which goes into the program unchanged |
+
+Three of the page's tests compare it with the program, by importing `src/`. Once `src/` is gone each reads a file in `test/golden/` in place of the import, and a Rust test holds the crate to the same file:
+
+| Test | Imports now | Reads then | Rust side |
+| --- | --- | --- | --- |
+| web-page-store | `claudeCommand`, `mcpConfig`, `projectUrl`, `nameOf` | agent-text.json: inputs and texts | `ksp_agent::agent_md`, `ksp_wire::listener_lines::project_url`, `ksp_start::targets::name_of` |
+| web-page-views | `claudeCommand`, `mcpConfig`, `logFields` | agent-text.json, and log-fields.json: entries and cells | `ksp_agent::agent_md`, `ksp_base::audit::log_fields` |
+| web-page-commands | the fields of `--log-format`, the kinds and their flags | program-words.json (usage.txt it reads already) | `ksp_wire::log_format::FIELDS`, `ksp_kinds::all` |
+
+The files are written from the Node functions while they are there, by the session that removes `src/`.
+
+## Between the two sessions of `start`
+
+Inside the crate, so that the two never edit one file. `Rows`, `StartTable` and `OwnerPorts` have their `pub(crate)` functions above; the others:
+
+```rust
+// ksp_start::reconnect
+pub(crate) struct Done {
+    pub label: String,
+    pub said: String,
+    pub earlier: Vec<String>,
+    pub open: bool,
+}
+
+pub(crate) trait Run: Send + Sync {
+    fn ready(&self) -> Boxed<'_, bool>;
+
+    fn port(&self, name: &str, send: Reply) -> Option<Boxed<'static, Vec<Message>>>;
+
+    fn target(&self, name: &str, send: Reply) -> Result<Boxed<'static, Done>, String>;
+}
+
+pub(crate) fn reconnect(run: Arc<dyn Run>) -> Reconnect;
+
+pub(crate) fn control_server(socket: &str, handle: Reconnect) -> Result<ControlServer, String>;
+
+// ksp_start::rule_tester
+pub(crate) enum Tested {
+    Open(Object),
+    NotOpen(String),
+}
+
+pub(crate) type TargetOf = Arc<dyn Fn(&str, &str) -> Option<Tested> + Send + Sync>;
+
+pub(crate) struct TestRouter(Arc<()>);
+
+impl TestRouter {
+    pub(crate) fn new(send: Arc<dyn Fn(Value) + Send + Sync>) -> TestRouter;
+
+    pub(crate) fn on_line(&self, line: &Object);
+
+    pub(crate) fn register(&self, project: &str, kinds: Arc<Kinds>, env: Env, target_of: TargetOf) -> Registration;
+}
+
+pub(crate) struct Registration(());
+```

@@ -44,6 +44,18 @@ impl StartTable {
         todo!()
     }
 
+    /// A line that a target says, while the table runs; cut at `width` when one is given.
+    pub(crate) fn said(
+        &self,
+        kind: &str,
+        target: &str,
+        text: &str,
+        project: Option<&str>,
+        width: Option<usize>,
+    ) -> String {
+        todo!()
+    }
+
     /// Ends once every project finished, or the table was closed; the one that finishes last writes the summary.
     pub fn finish<'a>(&'a self, project: Option<&'a str>, write: &'a (dyn Fn(&str) + Send + Sync)) -> Boxed<'a, ()> {
         todo!()

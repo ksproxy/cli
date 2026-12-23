@@ -7,6 +7,9 @@ use ksp_base::opening_line::Opening;
 use ksp_base::traits::{Boxed, Stop};
 use ksp_base::{Object, audit};
 use ksp_inventory::inventory::Inventory;
+use ksp_kube::routes::Again;
+use ksp_wire::control::Message;
+use serde_json::Value;
 
 use crate::routes::Routes;
 
@@ -25,6 +28,11 @@ pub struct OwnerForward {
 
 /// `ownerForwards`: those with a `localPort`.
 pub fn owner_forwards(inventory: &Inventory) -> Vec<OwnerForward> {
+    todo!()
+}
+
+/// `withoutLocalPort`: the refusal of the first of `names` that is a forward without `localPort`.
+pub(crate) fn without_local_port(inventory: &Inventory, names: &[String]) -> Option<String> {
     todo!()
 }
 
@@ -73,6 +81,21 @@ impl OwnerPorts {
 
     /// How many are not skipped.
     pub fn count(&self) -> usize {
+        todo!()
+    }
+
+    /// Whether `name` is a port of this run.
+    pub(crate) fn has(&self, name: &str) -> bool {
+        todo!()
+    }
+
+    /// `{ name, description, state }` of each, for `session.json`.
+    pub(crate) fn list(&self) -> Vec<Value> {
+        todo!()
+    }
+
+    /// Closes the port, opens its route again and then the port; the messages for `ksproxy reconnect`.
+    pub(crate) async fn reconnect(&self, name: &str, stop: Stop, again: Option<Again>) -> Vec<Message> {
         todo!()
     }
 
