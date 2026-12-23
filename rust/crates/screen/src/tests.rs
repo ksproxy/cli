@@ -981,7 +981,7 @@ async fn no_key_of_a_piece_follows_the_one_that_quits() {
 
 #[tokio::test]
 async fn signals_that_were_missed_are_taken_as_a_resize() {
-    let mut w = fixture();
+    let w = fixture();
     w.screen.open().expect("open");
     // More than the channel holds, before the screen reads one.
     for _ in 0..200 {
