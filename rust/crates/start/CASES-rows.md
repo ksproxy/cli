@@ -286,27 +286,28 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 | Case | Test |
 | --- | --- |
-| a remembered login still good: UP, no login message, no opener | with start |
-| a login whose renewal was refused: start logs in again through the address that ksproxy reconnect shows and opens | with start |
-| start without a terminal: the address of ksproxy reconnect is the way, and no paste question is asked | with start |
-| the paste in the terminal of start ends the login as at the begin; the pasted address is shown nowhere | with start |
-| Ctrl-C at the paste question cancels only it: start runs on, and the answer of the browser still ends the login | with start |
-| no answer within the wait of the login: SKIPPED with the reason of the browser login, and start runs on | with start |
-| a stop during the login of a reconnect ends it at once: no line of the target after CLOSING, the port is free | with start |
-| a store that must be made, with a passphrase: one wait before the first prompt, two prompts, then UP and the login remembered | with start |
-| a store that must be made with the keychain stand-in: no wait and no question | with start |
-| Ctrl-C at the new passphrase cancels only the question: start runs on, the target is up, the login is not remembered | with start |
-| a store that must be made without a terminal: nothing is asked, no wait, the target is up, and the login is not remembered with C10 | with start |
-| a locked passphrase store that holds the ended login: one wait, the passphrase, then the login address, then UP | with start |
-| a login is per project and target: a reconnect in shop renews shop/cloudflare only | with start |
-| no token, code, verifier or secret on the socket but the one login message, in an output, the log or the session files | with start |
-| the pasted address of a login is shown nowhere | with start |
-| a stop at the paste question of a login (no answer of the browser yet): no line of the target after CLOSING | with start |
-| a stop while a login waits for the browser in a start without a terminal: no line of the target after CLOSING | with start |
-| a stop at the passphrase of a locked store that holds the ended login: no line of the target after CLOSING | with start |
-| a stop while start trades the code of a login: no line of the target after CLOSING, and no login is written | with start |
-| a renewal of the old entry under way at a reconnect after a damaged item writes nothing: the store keeps the new login | with start |
-| a renewal of the old entry under way at a reconnect, with a login still good: the rotated tokens reach the store and the new entry | with start |
+| a remembered login still good: UP, no login message, no opener | reconnect_login `a_remembered_login_still_good_is_up_with_no_login_message` |
+| a login whose renewal was refused: start logs in again through the address that ksproxy reconnect shows and opens | reconnect_login `a_login_whose_renewal_was_refused_is_made_again_through_the_address_for_the_command` |
+| start without a terminal: the address of ksproxy reconnect is the way, and no paste question is asked | reconnect_login `without_a_terminal_the_address_of_the_command_is_the_way_and_no_paste_is_asked` |
+| the paste in the terminal of start ends the login as at the begin; the pasted address is shown nowhere | reconnect_login `the_paste_in_the_terminal_of_start_ends_the_login_and_is_shown_nowhere` |
+| Ctrl-C at the paste question cancels only it: start runs on, and the answer of the browser still ends the login | reconnect_login `a_ctrl_c_at_the_paste_question_cancels_only_it` |
+| no answer within the wait of the login: SKIPPED with the reason of the browser login, and start runs on | reconnect_login `no_answer_within_the_wait_of_the_login_skips_the_target_and_start_runs_on` |
+| a stop during the login of a reconnect ends it at once: no line of the target after CLOSING, the port is free | reconnect_login `a_stop_during_the_login_of_a_reconnect_ends_it_at_once` |
+| a store that must be made, with a passphrase: one wait before the first prompt, two prompts, then UP and the login remembered | with start: reconnect_login `a_store_that_must_be_made_waits_once_asks_twice_and_remembers_the_login` (ignored: mcpkind writes the login without the scope of the reconnect) |
+| a store that must be made with the keychain stand-in: no wait and no question | reconnect_login `a_store_that_the_keychain_makes_needs_no_wait_and_no_question` |
+| Ctrl-C at the new passphrase cancels only the question: start runs on, the target is up, the login is not remembered | with start: reconnect_login `a_ctrl_c_at_the_new_passphrase_leaves_the_target_up_and_the_login_not_remembered` (ignored: mcpkind writes the login without the scope of the reconnect) |
+| a store that must be made without a terminal: nothing is asked, no wait, the target is up, and the login is not remembered with C10 | reconnect_login `without_a_terminal_a_store_that_must_be_made_is_not_made_and_the_target_is_up` |
+| a locked passphrase store that holds the ended login: one wait, the passphrase, then the login address, then UP | reconnect_login `a_locked_store_with_the_ended_login_waits_asks_the_passphrase_then_gives_the_address` |
+| a login is per project and target: a reconnect in shop renews shop/cloudflare only | reconnect_login `a_login_is_per_project_and_target` |
+| no token, code, verifier or secret on the socket but the one login message, in an output, the log or the session files | reconnect_login `no_token_code_or_secret_is_on_the_socket_in_an_output_the_log_or_the_session_files` |
+| the pasted address of a login is shown nowhere | reconnect_login `the_paste_in_the_terminal_of_start_ends_the_login_and_is_shown_nowhere` |
+| a stop (SIGINT and SIGTERM) at the new passphrase of a store that a login makes: no line of the target after CLOSING, no store | reconnect_login `a_stop_at_the_new_passphrase_of_a_store_that_a_login_makes_leaves_no_store` |
+| a stop at the paste question of a login (no answer of the browser yet): no line of the target after CLOSING | reconnect_login `a_stop_at_the_paste_question_of_a_login` |
+| a stop while a login waits for the browser in a start without a terminal: no line of the target after CLOSING | reconnect_login `a_stop_while_a_login_waits_for_the_browser_without_a_terminal` |
+| a stop at the passphrase of a locked store that holds the ended login: no line of the target after CLOSING | reconnect_login `a_stop_at_the_passphrase_of_a_locked_store_that_holds_the_ended_login` |
+| a stop while start trades the code of a login: no line of the target after CLOSING, and no login is written | reconnect_login `a_stop_while_start_trades_the_code_of_a_login_writes_no_login` |
+| a renewal of the old entry under way at a reconnect after a damaged item writes nothing: the store keeps the new login | reconnect_login `a_renewal_of_the_old_entry_after_a_damaged_item_writes_nothing` |
+| a renewal of the old entry under way at a reconnect, with a login still good: the rotated tokens reach the store and the new entry | reconnect_login `a_renewal_of_the_old_entry_with_a_login_still_good_reaches_the_store_and_the_new_entry` |
 
 ### test/reconnect-secrets.test.js
 

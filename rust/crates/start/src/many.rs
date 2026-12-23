@@ -798,6 +798,14 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         own.rows = Some(rows.clone());
         own.terminal = Some(terminal.clone());
         own.extra_ca_files = host.extra_ca_files.clone();
+        // `...host` of Node: what a test replaced goes to every start.
+        own.limits = host.limits.clone();
+        own.hooks.picker = host.hooks.picker.clone();
+        own.hooks.open_browser = host.hooks.open_browser.clone();
+        own.hooks.fail_review = host.hooks.fail_review.clone();
+        own.hooks.fail_calls = host.hooks.fail_calls.clone();
+        own.hooks.control = host.hooks.control.clone();
+        own.hooks.review_client = host.hooks.review_client.clone();
         let env_of = paths::with_project(&env, project.as_deref());
         let start = (hooks.start)(one.options, env_of, own, Some(given));
         let over = session(
