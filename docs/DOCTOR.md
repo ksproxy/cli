@@ -94,7 +94,16 @@ $ ksproxy doctor --project a --all-projects
 --all-projects and --project cannot be given together
 ```
 
-Each one is followed by the usage of ksproxy and exit code 2. A name that is not in the inventory:
+Each one is followed by the usage of ksproxy and exit code 2.
+
+The options of the network are those of [`ksproxy expose`](NETWORK-ACCESS.md) now. Doctor ends with exit code 1:
+
+```text
+$ ksproxy doctor --listen 127.0.0.1:7443
+doctor has no --listen any more: run "ksproxy expose --all --listen HOST:PORT" beside ksproxy start
+```
+
+A name that is not in the inventory:
 
 ```text
 $ ksproxy doctor nosuch

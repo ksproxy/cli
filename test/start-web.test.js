@@ -6,7 +6,7 @@ import { WEB_NEEDS_TERMINAL, main } from '../src/cli.js';
 import { CAN_CHANGE } from '../src/inventory-access.js';
 import { WEB_ENDED, openWebPage, webFailed, webLine } from '../src/start.js';
 import {
-  cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, stopWith, waitFor,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 
 const ADDRESS = `http://127.0.0.1:52144/#k=${'ab'.repeat(32)}`;
@@ -390,20 +390,19 @@ test('--view with several projects: one page, one line before everything, each p
   assert.equal(page.closed, 1);
 });
 
-test('--view with --all-projects and --listen: the page is told every project, and the listener works', async () => {
+test('--view with --all-projects: the page is told every project', async () => {
   const w = await projectsWorld();
   const events = [];
   const page = fakePage({ events });
-  const [port] = await freePorts(1);
   const proc = fakeProcess();
   proc.stderr.isTTY = true;
   proc.stderr.onWrite = (text) => events.push(`err ${text.trimEnd()}`);
   proc.stdout.isTTY = true;
   proc.stdout.columns = 240;
-  const done = main(['start', '--all-projects', '--all', '--view', '--listen', `127.0.0.1:${port}`], w.env, {
+  const done = main(['start', '--all-projects', '--all', '--view'], w.env, {
     process: proc, openPage: page.openPage, limits: { followMs: 50 },
   });
-  await waitFor(() => /\[listen\] listening/.test(proc.stdout.text), 20000, 'the listener');
+  await waitFor(() => page.sent.filter((line) => 'project' in line).length === 3, 20000, 'every project at the page');
   assert.deepEqual(page.sent.filter((line) => 'project' in line).map((line) => line.project).sort(), [null, 'ops', 'shop']);
   proc.emit('SIGINT');
   assert.equal(await done, 0);

@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import vault, { control as vaultControl } from './fixtures/kind-brokered.js';
-import { selfSigned } from './fixtures/self-signed.js';
 import { clock } from '../src/audit.js';
 import { CAN_CHANGE } from '../src/inventory-access.js';
 import { main } from '../src/cli.js';
@@ -16,10 +15,8 @@ import {
   withProject,
 } from '../src/paths.js';
 import { writeSession } from '../src/session.js';
-import { newToken, tokenPath } from '../src/token.js';
-import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
-  cleanupAll, fakeProcess, freePorts, listenerTotal, makeWorld, waitFor,
+  cleanupAll, fakeProcess, listenerTotal, makeWorld, waitFor,
 } from './start-helpers.js';
 import { logLine } from './log-line.js';
 import { withoutOldFields } from './start-helpers.js';
@@ -30,7 +27,6 @@ const SSH_LOG_KEY = ['KSPROXY', 'FAKE', 'SSH', 'LOG'].join('_');
 const SSH_FAIL_KEY = ['KSPROXY', 'FAKE', 'SSH', 'FAIL', 'HOST'].join('_');
 const VAULT_VAR = 'VAULT_SHOP_TOKEN';
 const VAULT_VALUE = 'Qshop-S3CR3T-doctor-test-value';
-const NO_TERMINAL = 'a new token is shown only on a terminal: run this expose once with its output on a terminal';
 
 // What the tests steer and read back of the vault targets: a gate that holds an open, the names that wait at one, that
 // were closed and checked, what each check saw, and the checks that hang.
@@ -325,22 +321,10 @@ test('every argument form of start selects in doctor the targets that start open
 
 test('every pre-check of start fails, one run reports them all, and the targets it can reach are still checked', async () => {
   const w = await world();
-  const busy = net.createServer();
-  await new Promise((resolve) => { busy.listen(0, '127.0.0.1', resolve); });
-  servers.push(busy);
-  const busyAt = `127.0.0.1:${busy.address().port}`;
   const opsSession = path.join(stateOf(w, 'ops'), 'session');
   writeSession(opsSession, { version: 1, pid: process.pid, targets: [] });
   const opsText = fs.readFileSync(path.join(opsSession, 'session.json'), 'utf8');
-  fs.mkdirSync(listenDir(w.env), { recursive: true });
-  fs.writeFileSync(listenPath(w.env), JSON.stringify({ version: 1, pid: process.ppid }));
-  fs.writeFileSync(tokenPath(w.env), 'not a token file');
-  const key = path.join(w.base, 'key.pem');
-  fs.writeFileSync(key, 'not a key');
-  const cert = path.join(w.base, 'missing-cert.pem');
-  const r = await runDoctor([
-    '--project', 'shop,nope,ops', '--all', '--listen', '192.0.2.10:7443', '--listen', busyAt, '--tls-cert', cert, '--tls-key', key,
-  ], w);
+  const r = await runDoctor(['--project', 'shop,nope,ops', '--all'], w);
   assert.equal(r.code, 1);
   const missing = projectFile(w, 'nope');
   assert.deepEqual(brief(r.out), [
@@ -351,27 +335,15 @@ test('every pre-check of start fails, one run reports them all, and the targets 
     '-- shop session OK no session is running',
     '-- nope session OK no session is running',
     `-- ops session FAIL a session of project ops is running (pid ${process.pid}): start would stop here; see ksproxy status`,
-    '-- listen FAIL --listen: 192.0.2.10 is not a loopback or private address of this machine',
-    `-- listen FAIL cannot listen on ${busyAt}: listen EADDRINUSE: address already in use ${busyAt}`,
-    `-- tls FAIL --tls-cert: cannot read ${cert}`,
-    `-- listener FAIL another ksproxy expose is listening (pid ${process.ppid})`,
-    `-- token FAIL cannot read ${tokenPath(w.env)}: run expose with --new-token to replace it`,
     'ssh shop/web1 OK connected',
     'loc shop/infra OK folder checks passed',
     'vlt shop/v1 OK read 1 secret',
     '3 of 3 targets OK',
   ]);
-  // The running session, the listener and the token are left as they were, and nothing of ops was opened.
+  // The running session is left as it was, and nothing of ops was opened.
   assert.equal(fs.readFileSync(path.join(opsSession, 'session.json'), 'utf8'), opsText);
-  assert.equal(fs.readFileSync(tokenPath(w.env), 'utf8'), 'not a token file');
-  assert.equal(JSON.parse(fs.readFileSync(listenPath(w.env), 'utf8')).pid, process.ppid);
   assert.equal(sshCalls(w).some((argv) => argv.includes('web1.ops.example')), false);
-  assert.equal(busy.listening, true);
   assert.deepEqual(doctorFolders(w), []);
-  // The TLS pair must also make a context together.
-  fs.writeFileSync(cert, 'not a certificate');
-  const pair = await runDoctor(['--project', 'ops', '--local', 'infra', '--listen', '192.0.2.10:7443', '--tls-cert', cert, '--tls-key', key], w);
-  assert.match(pair.out, /^\d\d:\d\d:\d\d {2}-- {4}tls {9}FAIL {14}--tls-cert and --tls-key cannot be used together: /m);
 });
 
 test('a running session of one project: that project fails and opens nothing, the other one is checked', async () => {
@@ -473,63 +445,11 @@ test('--all-projects with one project file only: each line of it still names its
 test('--all-projects with every project running: one line that says so, exit 0, and nothing is checked', async () => {
   const w = await world({ vaults: [] });
   for (const project of [null, 'shop', 'ops']) runsElsewhere(w, project);
-  const [port] = await freePorts(1);
-  const r = await runDoctor(['--all-projects', '--listen', `127.0.0.1:${port}`, '--new-token'], w);
+  const r = await runDoctor(['--all-projects'], w);
   assert.deepEqual([r.code, r.out, r.err], [0, 'every project is already running: nothing to check\n', '']);
   assert.deepEqual(sshCalls(w), []);
   assert.deepEqual(doctorFolders(w), []);
   assert.equal(listenerTotal(r.proc), 0);
-});
-
-test('--listen: each address is bound for a moment and closed, the TLS pair is read, and no token or listener file is made', async () => {
-  const w = await world({ vaults: [] });
-  const [port] = await freePorts(1);
-  const at = `127.0.0.1:${port}`;
-  const pair = selfSigned('localhost');
-  const cert = path.join(w.base, 'cert.pem');
-  const key = path.join(w.base, 'key.pem');
-  fs.writeFileSync(cert, pair.cert);
-  fs.writeFileSync(key, pair.key);
-  const listenLines = (r) => brief(r.out).filter((line) => /^-- (?:listen|tls|listener|token) /.test(line));
-  const first = await runDoctor(['--project', 'ops', '--all', '--listen', at, '--tls-cert', cert, '--tls-key', key], w, { process: ttyProcess() });
-  assert.equal(first.code, 0, first.out);
-  assert.deepEqual(listenLines(first), [
-    `-- listen OK ${at}`,
-    '-- tls OK the certificate and the key work together',
-    '-- listener OK no other listener is running',
-    '-- token OK start would make a new token',
-  ]);
-  assert.equal(brief(first.out).at(-1), '2 of 2 targets OK');
-  await portFree(port);
-  assert.equal(fs.existsSync(tokenPath(w.env)), false, 'no token is made');
-  assert.equal(fs.existsSync(listenPath(w.env)), false, 'no listener file is made');
-
-  // With a token: it can be used, and --new-token is accepted and changes nothing.
-  newToken(w.env);
-  const tokenText = fs.readFileSync(tokenPath(w.env), 'utf8');
-  const kept = await runDoctor(['--project', 'ops', '--listen', at], w);
-  assert.equal(kept.code, 0, kept.out);
-  assert.deepEqual(listenLines(kept), [`-- listen OK ${at}`, '-- listener OK no other listener is running', '-- token OK the token can be used']);
-  const renewed = await runDoctor(['--project', 'ops', '--listen', at, '--new-token'], w, { process: ttyProcess() });
-  assert.equal(renewed.code, 0);
-  assert.equal(listenLines(renewed).at(-1), '-- token OK start would make a new token');
-  assert.equal(fs.readFileSync(tokenPath(w.env), 'utf8'), tokenText, 'the token is unchanged');
-  // A new token while stdout is not a terminal is what start refuses.
-  const piped = await runDoctor(['--project', 'ops', '--listen', at, '--new-token'], w);
-  assert.equal(piped.code, 1);
-  assert.equal(listenLines(piped).at(-1), `-- token FAIL ${NO_TERMINAL}`);
-
-  // The TLS key file is protected as start protects it: a local folder that holds it is refused.
-  fs.renameSync(key, path.join(w.base, 'proj-ops', 'key.pem'));
-  const inside = path.join(w.base, 'proj-ops', 'key.pem');
-  const guarded = await runDoctor(['--project', 'ops', '--local', 'infra', '--listen', at, '--tls-cert', cert, '--tls-key', inside], w);
-  assert.equal(guarded.code, 1);
-  assert.deepEqual(brief(guarded.out).slice(-3), [
-    `loc infra SKIPPED ${HOLDS}`,
-    `loc infra FAIL ${HOLDS}`,
-    '0 of 1 targets OK',
-  ]);
-  assertNothingWritten(w, 'ops');
 });
 
 test('target names: one name means one target, names with a kind flag, an unknown name, and names with several projects', async () => {
@@ -739,8 +659,6 @@ test('the command line: start\'s usage errors, exit 2, and the doctor line of th
   const w = await world();
   for (const [args, message] of [
     [['--bogus'], 'unknown option for doctor: --bogus'],
-    [['--tls-cert', 'x'], '--new-token, --tls-cert and --tls-key work only with --listen'],
-    [['--listen', '127.0.0.1:1', '--tls-key', 'x'], '--tls-cert and --tls-key go together'],
     [['--project', 'shop,ops', '--ssh', 'web1'], '--ssh names targets of one project; use it with a single --project'],
     [['--project', 'shop,shop'], '--project names shop twice'],
     [['--ssh'], '--ssh needs a comma-separated list of names'],
@@ -793,9 +711,7 @@ test('with several projects every line of doctor has the columns of the log, as 
   const shop = inventoryOf(w, 'shop', ['v1']);
   shop.ssh.push({ name: 'warehouse-eu', host: 'warehouse-eu.shop.example', allow: ['uptime'] });
   writeInventory(w, 'shop', shop);
-  const [port] = await freePorts(1);
-  const at = `127.0.0.1:${port}`;
-  const r = await runDoctor(['--project', 'shop,ops', '--all', '--listen', at], w, { process: ttyProcess() });
+  const r = await runDoctor(['--project', 'shop,ops', '--all'], w, { process: ttyProcess() });
   assert.equal(r.code, 0, r.out);
   assert.equal(r.err, '');
   assert.ok(!r.out.includes('[shop]') && !r.out.includes('[ops]'), r.out);
@@ -807,9 +723,6 @@ test('with several projects every line of doctor has the columns of the log, as 
     row('--', 'ops inventory', 'OK', `loaded ${projectFile(w, 'ops')}`, width),
     row('--', 'shop session', 'OK', 'no session is running', width),
     row('--', 'ops session', 'OK', 'no session is running', width),
-    row('--', 'listen', 'OK', at, width),
-    row('--', 'listener', 'OK', 'no other listener is running', width),
-    row('--', 'token', 'OK', 'start would make a new token', width),
     row('ssh', 'shop/web1', 'OK', 'connected', width),
     row('ssh', 'shop/warehouse-eu', 'OK', 'connected', width),
     row('loc', 'shop/infra', 'OK', 'folder checks passed', width),
@@ -821,8 +734,7 @@ test('with several projects every line of doctor has the columns of the log, as 
   // Three lines spelled out: the check of a project is the project, a space and the check; a target is PROJECT/TARGET; a
   // check of the whole run is the check alone.
   assert.equal(lines[1], `--    shop inventory     OK                loaded ${projectFile(w, 'shop')}`);
-  assert.equal(lines[5], `--    listen             OK                ${at}`);
-  assert.equal(lines[11], 'vlt   shop/v1            OK                read 1 secret');
+  assert.equal(lines[8], 'vlt   shop/v1            OK                read 1 secret');
 });
 
 test('names have no upper width: two projects that start alike, each with a long target, stay whole in one column', async () => {
@@ -835,9 +747,7 @@ test('names have no upper width: two projects that start alike, each with a long
     inventory.ssh = [{ name: target, host: `${target}.example`, allow: ['uptime'] }];
     writeInventory(w, project, inventory);
   }
-  const [port] = await freePorts(1);
-  const at = `127.0.0.1:${port}`;
-  const r = await runDoctor(['--project', `${first},${second}`, '--all', '--listen', at], w, { process: ttyProcess() });
+  const r = await runDoctor(['--project', `${first},${second}`, '--all'], w, { process: ttyProcess() });
   assert.equal(r.code, 0, r.out + r.err);
   const width = `${first}/${target}`.length;
   assert.ok(width > 40, 'longer than the width that start gives its names');
@@ -848,9 +758,6 @@ test('names have no upper width: two projects that start alike, each with a long
     row('--', `${second} inventory`, 'OK', `loaded ${projectFile(w, second)}`, width),
     row('--', `${first} session`, 'OK', 'no session is running', width),
     row('--', `${second} session`, 'OK', 'no session is running', width),
-    row('--', 'listen', 'OK', at, width),
-    row('--', 'listener', 'OK', 'no other listener is running', width),
-    row('--', 'token', 'OK', 'start would make a new token', width),
     row('ssh', `${first}/${target}`, 'OK', 'connected', width),
     row('loc', `${first}/infra`, 'OK', 'folder checks passed', width),
     row('ssh', `${second}/${target}`, 'OK', 'connected', width),

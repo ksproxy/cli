@@ -11,7 +11,7 @@ import { reapDoctorFolders } from '../src/doctor-folder.js';
 import { portListening } from '../src/kinds/kubernetes/cluster.js';
 import { processStartTime } from '../src/session.js';
 import {
-  alive, cleanupAll, fakeProcess, freePorts, killRecordedProxies, launch, makeWorld, ready, stopWith, waitFor,
+  alive, cleanupAll, fakeProcess, killRecordedProxies, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { withoutOldFields } from './start-helpers.js';
 
@@ -275,39 +275,3 @@ test('the clean-up of leftovers leaves the folder vault of the store and its fil
   for (const [name, text] of Object.entries(files)) assert.equal(fs.readFileSync(path.join(vault, name), 'utf8'), text);
 });
 
-test('a connection that arrives while doctor binds a --listen address is closed, and the check does not wait for it', async () => {
-  const w = await world([]);
-  const [port] = await freePorts(1);
-  const original = net.createServer;
-  const clients = [];
-  // The server of the check closes only once a client has connected and the server has taken it in.
-  net.createServer = (...args) => {
-    const server = original(...args);
-    const close = server.close.bind(server);
-    server.close = (callback) => {
-      server.once('connection', () => setImmediate(() => close(callback)));
-      const client = net.connect(port, '127.0.0.1');
-      client.on('error', () => {});
-      clients.push(client);
-      return server;
-    };
-    return server;
-  };
-  let timer;
-  try {
-    const proc = fakeProcess();
-    proc.stdout.isTTY = true;
-    const run = main(['doctor', '--ssh', 'web1', '--listen', `127.0.0.1:${port}`], w.env, { process: proc });
-    const late = new Promise((resolve) => { timer = setTimeout(() => resolve('still waiting'), 10000); });
-    assert.equal(await Promise.race([run, late]), 0, proc.stdout.text);
-    assert.ok(brief(proc.stdout.text).includes(`-- listen OK 127.0.0.1:${port}`), proc.stdout.text);
-    assert.equal(clients.length, 1);
-  } finally {
-    clearTimeout(timer);
-    net.createServer = original;
-    for (const client of clients) client.destroy();
-  }
-  const server = net.createServer();
-  await new Promise((resolve) => { server.listen(port, '127.0.0.1', resolve); });
-  await new Promise((resolve) => { server.close(resolve); });
-});

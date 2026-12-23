@@ -159,16 +159,6 @@ export const COMMANDS = Object.freeze([
       ],
       examples: ['ksproxy expose --all --listen 127.0.0.1:8443', 'ksproxy expose default/ssh --listen 127.0.0.1:8443'],
     }),
-  command('start-listen', 'Network', 'start --listen', 'start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]',
-    'Serves its projects over HTTP on the local network.', {
-      options: [
-        option('--listen HOST:PORT', 'The IP address of this machine and the port to listen on, such as 127.0.0.1:8443. A program needs the token to use it.'),
-        option('--new-token', 'Make a new token.'),
-        option('--tls-cert FILE', 'The certificate file, for an encrypted address. It goes with --tls-key.'),
-        option('--tls-key FILE', 'The key file of the certificate.'),
-      ],
-      examples: ['ksproxy start --all --listen 127.0.0.1:8443', 'ksproxy start --all --listen 127.0.0.1:8443 --tls-cert cert.pem --tls-key key.pem'],
-    }),
   command('secrets', 'Secrets', 'secrets', 'secrets', 'Lists the names that the store remembers, with a hint or size of each.', {
     examples: ['ksproxy secrets'],
   }),

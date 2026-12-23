@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **Breaking: `ksproxy start` and `ksproxy doctor` have no `--listen`, `--new-token`, `--tls-cert` or `--tls-key` any more.** The network is served by `ksproxy expose`, in a second terminal. The token stays the same, so with the same address and projects your clients keep working.
+- **Breaking: `ksproxy start` and `ksproxy doctor` have no `--listen`, `--new-token`, `--tls-cert` or `--tls-key` any more.** The network is served by `ksproxy expose`, in a second terminal. One of these options given to `start` or `doctor` ends with exit code 1 and the line to run. The token stays the same, so with the same address and projects your clients keep working.
 
   | Before | Now: first terminal | Now: second terminal |
   |---|---|---|

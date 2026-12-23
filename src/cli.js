@@ -52,15 +52,14 @@ export const WEB_NEEDS_TERMINAL = '--view needs a terminal';
 const START_INDENT = '        ';
 const USAGE_WIDTH = 78;
 const PROJECT_USAGE = '[--project NAME]';
-// The last item of the start lines: the extra CA files, which doctor and the listener take as start ... too.
+// The last item of the start lines: the extra CA files, which doctor takes as start ... too.
 const EXTRA_CA_USAGE = '[--extra-ca-file FILE]...';
 const DESCRIPTION_INDENT = ' '.repeat(44);
 const ALL_PROJECTS = '--all-projects';
 const INTERACTIVE_NEEDS_TERMINAL = '--interactive needs a terminal';
-// The lines of the usage that name what start can do beyond one project: several projects, every one, and the listener.
+// The lines of the usage that name what start can do beyond one project: several projects and every one.
 const START_MANY_USAGE = `${'  start ... --project a,b'.padEnd(DESCRIPTION_INDENT.length)}run several projects in one start`;
 const START_EVERY_USAGE = `${`  start ... ${ALL_PROJECTS}`.padEnd(DESCRIPTION_INDENT.length)}run every project in one start`;
-const START_LISTEN_USAGE = '  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]';
 // The line of the format of the live log lines, which start takes and doctor does not.
 const START_FORMAT_USAGE = `${'  start ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`;
 // The line of the format of the lines of ksproxy log, as --json for a program.
@@ -117,8 +116,6 @@ ${startUsage()}
 ${DESCRIPTION_INDENT}pick targets, open them, stay in the foreground
 ${START_MANY_USAGE}
 ${START_EVERY_USAGE}
-${START_LISTEN_USAGE}
-${DESCRIPTION_INDENT}serve its projects over HTTP on the local network
 ${START_FORMAT_USAGE}
 ${DOCTOR_USAGE}
 ${VALIDATE_USAGE}
@@ -229,14 +226,21 @@ export function takeProject(args, {
   return named ? { ...taken, named: given } : taken;
 }
 
-// The start options that take a value: --listen, given once per address, the two TLS files, given once each,
-// --extra-ca-file, given once per file, and --log-format, given once, which doctor does not take. VALUE_NEEDS says what
-// each needs when its value is missing or empty.
-const VALUE_FLAG = /^(--listen|--tls-cert|--tls-key|--extra-ca-file|--log-format)(?:=(.*))?$/;
+// The start options that take a value: --extra-ca-file, given once per file, and --log-format, given once, which doctor
+// does not take. VALUE_NEEDS says what each needs when its value is missing or empty.
+const VALUE_FLAG = /^(--extra-ca-file|--log-format)(?:=(.*))?$/;
 const LOG_FORMAT_FLAG = /^--log-format(?:=(.*))?$/;
-const VALUE_NEEDS = {
-  '--listen': 'HOST:PORT', '--tls-cert': 'a file', '--tls-key': 'a file', '--extra-ca-file': 'a path', '--log-format': 'a pattern or json',
+const VALUE_NEEDS = { '--extra-ca-file': 'a path', '--log-format': 'a pattern or json' };
+
+// The options that start and doctor had for the listener, each with what to write after ksproxy expose instead.
+const LISTENER_FLAG = /^(--listen|--new-token|--tls-cert|--tls-key)(?:=|$)/;
+const TLS_WAY = ' --tls-cert FILE --tls-key FILE';
+const EXPOSE_WAY = {
+  '--listen': '', '--new-token': ' --new-token', '--tls-cert': TLS_WAY, '--tls-key': TLS_WAY,
 };
+
+// Why start or doctor does not take flag, an option of the listener, and what to run for it.
+const movedText = (command, flag) => `${command} has no ${flag} any more: run "ksproxy expose --all --listen HOST:PORT${EXPOSE_WAY[flag]}" beside ${command === 'start' ? 'it' : 'ksproxy start'}`;
 
 // One value of --extra-ca-file as checkExtraCaFiles of the inventory gives an entry: { written, path }, written the
 // value as given, path absolute and normalised; or { error } when it is neither absolute nor after ~/.
@@ -258,8 +262,8 @@ function setLogFormat(options, value) {
   return null;
 }
 
-// The arguments of start: options, the object start takes as before, and for the listener the --listen values, whether
-// --new-token was given, and the TLS files or null. count is the number of projects: a kind flag names targets of one.
+// The arguments of start: options, the object start takes as before. count is the number of projects: a kind flag names
+// targets of one. An option that start had for the listener gives { moved }, the text that says what to run instead.
 // command is start or doctor: doctor takes the same arguments, and a word that does not start with a dash is a target
 // name for it, kept in names; start refuses such a word as before. Only the kinds that have a flag give an option, and
 // --portforward, which names ports of the owner, read as their flags are; doctor checks no port of the owner, so it
@@ -271,11 +275,8 @@ function parseStartArgs(args, count, command = 'start') {
   const options = {
     ...Object.fromEntries(flags.map((flag) => [flag, null])), all: false, verbose: false,
   };
-  const listen = [];
   const plain = [];
   const extraCaFiles = [];
-  const files = { '--tls-cert': null, '--tls-key': null };
-  let newToken = false;
   const flagPattern = new RegExp(`^(--(?:${flags.join('|')}))(?:=(.*))?$`);
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -295,10 +296,8 @@ function parseStartArgs(args, count, command = 'start') {
       options.interactive = true;
       continue;
     }
-    if (arg === '--new-token') {
-      newToken = true;
-      continue;
-    }
+    const gone = LISTENER_FLAG.exec(arg);
+    if (gone) return { moved: movedText(command, gone[1]) };
     const valued = VALUE_FLAG.exec(arg);
     if (valued) {
       const [, flag] = valued;
@@ -309,19 +308,13 @@ function parseStartArgs(args, count, command = 'start') {
         value = args[i];
       }
       if (value === undefined || value === '') return { error: `${flag} needs ${VALUE_NEEDS[flag]}` };
-      if (flag === '--listen') {
-        listen.push(value);
-      } else if (flag === '--extra-ca-file') {
+      if (flag === '--extra-ca-file') {
         const entry = extraCaFile(value);
         if (entry.error !== undefined) return entry;
         extraCaFiles.push(entry);
-      } else if (flag === '--log-format') {
+      } else {
         const refused = setLogFormat(options, value);
         if (refused !== null) return refused;
-      } else if (files[flag] !== null) {
-        return { error: `${flag} given twice` };
-      } else {
-        files[flag] = value;
       }
       continue;
     }
@@ -341,18 +334,11 @@ function parseStartArgs(args, count, command = 'start') {
     const key = match[1].slice(2);
     options[key] = [...(options[key] ?? []), ...names];
   }
-  const { '--tls-cert': cert, '--tls-key': key } = files;
   if (options.interactive === true && options.logFormat !== undefined) return { error: '--interactive cannot be used with --log-format' };
-  if (listen.length === 0 && (newToken || cert !== null || key !== null)) {
-    return { error: '--new-token, --tls-cert and --tls-key work only with --listen' };
-  }
-  if ((cert === null) !== (key === null)) return { error: '--tls-cert and --tls-key go together' };
   const named = count > 1 ? flags.find((flag) => options[flag] !== null) : undefined;
   if (named !== undefined) return { error: `--${named} names targets of one project; use it with a single --project` };
   if (count > 1 && plain.length > 0) return { error: NAMES_OF_ONE };
-  return {
-    options, listen, newToken, tls: cert === null ? null : { cert, key }, names: plain, extraCaFiles,
-  };
+  return { options, names: plain, extraCaFiles };
 }
 
 // The projects of start and doctor, from what takeProject gave: { projects }, or with --all-projects
@@ -637,7 +623,7 @@ function check(args, env, ctx) {
   return 1;
 }
 
-const NEW_TOKEN_HINT = 'make a new one with new-token in the start terminal, or start with --new-token';
+const NEW_TOKEN_HINT = 'run expose with --new-token to replace it';
 
 // What ksproxy token revoke prints for each result of revokeToken but unreadable.
 const REVOKE_TEXTS = {
@@ -655,13 +641,13 @@ function token(args, env, ctx) {
   }
   const { state, record } = revoke ? { state: revokeToken(env), record: null } : tokenState(env);
   if (state === 'unreadable') {
-    ctx.err(`cannot read ${tokenPath(env)}: no request is let in while it cannot be read; start with --new-token to replace it`);
+    ctx.err(`cannot read ${tokenPath(env)}: no request is let in while it cannot be read; run expose with --new-token to replace it`);
     return 1;
   }
   if (revoke) {
     ctx.out(REVOKE_TEXTS[state]);
   } else if (state === 'none') {
-    ctx.out('no token yet: start with --listen to make one');
+    ctx.out('no token yet: run ksproxy expose to make one');
   } else {
     for (const line of tokenLines(record)) ctx.out(line);
   }
@@ -754,6 +740,10 @@ export async function main(argv, env = process.env, host = {}) {
       return init(projectEnv, ctx);
     case 'start': {
       const parsed = parseStartArgs(taken.rest, projectCount(taken));
+      if (parsed.moved) {
+        ctx.err(parsed.moved);
+        return 1;
+      }
       if (parsed.error) return usageError(ctx, parsed.error);
       // The address of the page would stand in a file or in a service's log: --view wants a terminal on standard error.
       if (parsed.options.web === true && proc.stderr.isTTY !== true) {
@@ -775,9 +765,9 @@ export async function main(argv, env = process.env, host = {}) {
       const withScreen = screen === null ? host : { ...host, screen, rows: screen.rows, terminal: screen.terminal };
       if (screen !== null) routeMasterStderr((line) => screen.say(line));
       try {
-        // One project without --listen runs exactly as before, with the files of --extra-ca-file; anything more, and
-        // --all-projects always, runs through startMany.
-        if (taken.projects.length === 1 && parsed.listen.length === 0) {
+        // One project runs exactly as before, with the files of --extra-ca-file; anything more, and --all-projects
+        // always, runs through startMany.
+        if (taken.projects.length === 1) {
           return await start(parsed.options, projectEnv, { ...withScreen, extraCaFiles: parsed.extraCaFiles });
         }
         const chosen = projectsOf(taken, env, ctx);
@@ -790,6 +780,10 @@ export async function main(argv, env = process.env, host = {}) {
     }
     case 'doctor': {
       const parsed = parseStartArgs(taken.rest, projectCount(taken), command);
+      if (parsed.moved) {
+        ctx.err(parsed.moved);
+        return 1;
+      }
       if (parsed.error) return usageError(ctx, parsed.error);
       const chosen = projectsOf(taken, env, ctx);
       if (chosen.code !== undefined) return chosen.code;

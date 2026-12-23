@@ -1798,9 +1798,9 @@ export async function start(options, startEnv = process.env, host = {}) {
     // them, and with every other live session for the ports.
     const inventories = otherInventories(env);
     const { files, problem: secretFilesProblem } = everySecretFile(inventory, inventories);
-    // startMany adds the TLS key file of its listener, and the files of --extra-ca-file come last: no local target may
-    // reach them either. The extra CA files of the inventories are among files already.
-    const secretFiles = [...files, ...(host.secretFiles ?? []), ...extraCaFiles.map((entry) => entry.path)];
+    // The files of --extra-ca-file come last: no local target may reach them either. The extra CA files of the
+    // inventories are among files already.
+    const secretFiles = [...files, ...extraCaFiles.map((entry) => entry.path)];
     const ports = usedPorts(env, inventories);
     // A name that no variable gives comes from its command, the store or one question, see src/secret-sources.js. A
     // command and a keychain program get no credential variable of any valid inventory file (everyCredential of
@@ -2685,7 +2685,8 @@ export async function start(options, startEnv = process.env, host = {}) {
       });
       controlStart = Promise.resolve().then(() => openControl({ socket: controlSocketPath(env), handle: reconnectRequest }));
       if (!(await controlStart.then(() => true, () => false))) say(CONTROL_OFF);
-      // startMany starts its listener once every session it runs has come this far, its last lines printed.
+      // host.ready: startMany goes on, with its one hint and the screen of --interactive, once every session it runs has
+      // come this far, its last lines printed.
       await lastLines;
       // A start of its own opens the screen of --interactive now; startMany opens it once every project is ready.
       if (host.several !== true) host.screen?.connect({ local: connectCommand({ project }) });

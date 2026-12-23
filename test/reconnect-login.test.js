@@ -20,7 +20,7 @@ import {
   loopbackFetch, startAuthStandIn, startHttpStandIn, playUser,
 } from './fixtures/mcp-server.js';
 import {
-  fakeProcess, freePorts, registerRun, waitFor,
+  fakeProcess, registerRun, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { rowRe } from './start-rows.js';
@@ -578,10 +578,8 @@ test('no token, code, verifier or secret on the socket but the one login message
   }
 });
 
-// startMany with --listen: the reader of new-token is a readline on the input of the terminal. While the paste
-// question of a reconnect's login takes the input, that reader is closed, so the pasted address never reaches it.
-const NEW_TOKEN_SHOWN = '[listen] a new token was made; it is shown only now';
-test('startMany --listen: the pasted address never reaches the new-token reader, is shown nowhere, and new-token works afterwards', LIMIT, async () => {
+// The pasted address of a login is a secret of the question: no output of start or of the command holds it.
+test('the pasted address of a login is shown nowhere', LIMIT, async () => {
   const w = await world({ project: 'shop' });
   const inventory = w.inventoryOf();
   inventory.mcp = inventory.mcp.filter((t) => t.name !== 'keep');
@@ -590,9 +588,7 @@ test('startMany --listen: the pasted address never reaches the new-token reader,
   stdin.isTTY = true;
   stdin.raw = [];
   stdin.setRawMode = (on) => { stdin.raw.push(on); };
-  const [port] = await freePorts(1);
-  const run = launch(w, { argv: ['start', '--project', 'shop', '--all', '--listen', `127.0.0.1:${port}`], more: { stdin, stdoutTty: true } });
-  await waitFor(() => run.proc.stdout.text.includes(NEW_TOKEN_SHOWN), 30000, 'the listener and its token');
+  const run = launch(w, { argv: ['start', '--project', 'shop', '--all'], more: { stdin, stdoutTty: true } });
   const shopEnv = withProject(w.env, 'shop');
   await waitFor(() => fs.existsSync(controlSocketPath(shopEnv)), 20000, 'the control socket of shop');
   await w.end('shop/cloudflare');
@@ -606,10 +602,6 @@ test('startMany --listen: the pasted address never reaches the new-token reader,
   assert.equal(r.stdout, 'mcp cloudflare UP\n');
   const code = back.searchParams.get('code');
   for (const text of [run.proc.stdout.text, run.proc.stderr.text, r.stdout, r.stderr]) assert.ok(!text.includes(code));
-  assert.equal(countOf(run.proc.stdout.text, NEW_TOKEN_SHOWN), 1, 'no new token');
-  assert.equal(countOf(run.proc.stdout.text, '[listen] type new-token'), 0, 'the reader said nothing');
-  stdin.write('new-token\n');
-  await waitFor(() => countOf(run.proc.stdout.text, NEW_TOKEN_SHOWN) === 2, 20000, 'a new token');
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
 });
