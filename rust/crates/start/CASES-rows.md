@@ -115,13 +115,57 @@ Every case runs a whole start. The part that `Rows` does is tested above.
 
 ## Tests of the ports that run a whole start
 
-| File | Cases |
+### test/owner-ports-start.test.js
+
+| Case | Test |
 | --- | --- |
-| test/owner-ports-start.test.js | all 3: with start |
-| test/owner-ports-projects.test.js | all 2: with start |
-| test/portforward-flag.test.js | all 3: with start (the usage and the flag are of the command line and `targets`) |
-| test/portforwards-start.test.js | all 9: with start (doctor and list cases are of commands) |
-| test/portforward-cluster-start.test.js | all 12: with start |
+| --all opens the ports of the owner below the targets, with no word on the open port; the port works without a call; the agent never sees it | with start |
+| a project with only ports of the owner starts; a port that is taken is skipped, and then nothing could be opened | with start |
+| ksproxy start --portforward NAME opens only that port, with no picker and no target; with a kind flag both open | with start |
+
+### test/owner-ports-projects.test.js
+
+| Case | Test |
+| --- | --- |
+| the ports of every project are rows of the one table, which stays as it is when a port goes down and comes back; a project with only ports is not left out | with start |
+| --all-projects: a project whose open things are only ports, and that ends on its own, stops the others, as one with a target does | with start |
+
+### test/portforward-flag.test.js
+
+| Case | Test |
+| --- | --- |
+| --portforward without a value, with several projects, or on doctor is a usage error before anything is read | with start |
+| --portforward lists are joined, trimmed and checked against the section: a wrong name or one without localPort stops start | with start |
+| the usage names --portforward on the start lines | with start |
+
+### test/portforwards-start.test.js
+
+| Case | Test |
+| --- | --- |
+| ksproxy start --portforward with one entry of each of the four forms: each port answers; the rows and the log show name and description only; the agent sees none | with start |
+| a new cluster: what a killed run left of it is closed by the next start; it goes and comes back with the reconnect of its port | with start |
+| a redis target through a new cluster opens it for the port forwards only; the cluster goes and comes back with a reconnect of the target | with start |
+| a port of a port forward that another project holds, and the tunnel port of a new cluster that another file names, are SKIPPED with the reason | with start |
+| Ctrl-C while doctor opens a new cluster of a port forward: it gets no line, nothing more is checked, and nothing is left | with start |
+| a reconnect of a port reads the ports of the other projects again: one that another file names since the start is SKIPPED | with start |
+| a reconnect of a port through a new cluster: one that answers keeps its tunnel; one whose proxy is gone reads the ports again, and a tunnel port that another file names since the start is SKIPPED | with start |
+| ksproxy doctor tests each new server and cluster of the port forwards, without a host or a path; list names them with their description | with start |
+
+### test/portforward-cluster-start.test.js
+
+| Case | Test |
+| --- | --- |
+| a redis target through a cluster: the trial and the calls go over pod streams; nothing of the entry reaches the agent | with start |
+| a way through a cluster that opens slowly: the OPENING row of its target shows the description alone; one that fails ends with SKIPPED | with start |
+| a cluster whose rules write: nothing about a moved service, for a target or a port of the owner; a login that fails skips the target | with start |
+| the proxy of the forwards goes: the target is down; a reconnect of the cluster opens it again, and the target comes back | with start |
+| Ctrl-C while the proxy of the forwards starts: the stop ends that start at once, and the proxy is gone | with start |
+| ksproxy doctor of a target through a cluster opens only the proxy of the forwards, and passes | with start |
+| ksproxy doctor of a target through a cluster with an ssh tunnel opens that tunnel too, and says when it cannot | with start |
+| a cluster that does not open skips its targets; a reconnect of a cluster that fails leaves them down; a failed reopen of the forwards is a WARN | with start |
+| a port whose namespace the login may not read is skipped with the reason; a failed stream of an open port says one WARN | with start |
+| a kubernetes target that is not picked opens for the port forwards only: no row, proxy or line of it for the agent; its health and reconnect are those of the port | with start |
+| session.json follows the state of a port of the owner: down when its cluster goes, up again after a reconnect of the cluster | with start |
 
 ## test/rule-tester.test.js (`src/rule_tester_tests.rs`)
 
@@ -155,3 +199,218 @@ Every case runs a whole start. The part that `Rows` does is tested above.
 | --- | --- |
 | start --view answers the tests of its page | with start |
 | several projects share one page | with start |
+
+## test/reconnect-cli.test.js (`src/reconnect_cli_tests.rs`)
+
+| Case | Test |
+| --- | --- |
+| a wrong line of arguments is a usage error | `a_wrong_line_of_arguments_is_a_usage_error_and_sends_nothing` (the usage print: commands) |
+| the errors of --project | commands (`takeProject` of the command line) |
+| no live session | `no_live_session_gives_the_text_of_status_for_the_project_asked` |
+| one session, one request; selected but not among the targets; the exit code is the end; two WARN lines; the wait for the passphrase; a text from the socket; a start that closes before the end | `one_session_that_selects_the_target_gets_the_request_and_its_end_is_the_exit_code` |
+| two projects that select the name | `more_than_one_session_that_selects_the_name_is_not_asked` |
+| no running session selects the name | `a_name_that_no_session_selects_is_not_asked` |
+| a session file without selected | `a_session_file_without_a_selection_cannot_be_asked` |
+| entries of selected that are not named | `entries_of_the_selection_without_a_name_are_passed_over_and_the_forwards_count` |
+| no control socket; a socket path too long | `no_control_socket_or_a_path_too_long_for_one_is_the_text_of_a_start_without` |
+| a login address is printed and opened; then a closed connection; only the href | `a_login_address_is_printed_and_opened_and_the_request_goes_on` |
+| an address that is not http or https | `an_address_that_is_none_of_a_browser_ends_the_request_at_once` |
+| the opener gets no credential variable | `the_opener_gets_no_credential_variable_and_its_failure_is_dropped` |
+| the real command ends by itself | Root: `ksproxy/tests/reconnect.rs` |
+| the real command opens the address | Root: `ksproxy/tests/reconnect.rs` |
+| the command can be called without the host options | `the_command_can_be_called_as_the_command_line_calls_it` |
+| the usage lists the command | commands (the usage) |
+
+## The server side of a reconnect (`src/reconnect_tests.rs`)
+
+No JavaScript test reaches it without a whole start. The tests use a stand-in `Run`: `a_target_left_open_says_its_earlier_warnings_first_and_ends_with_0`, `a_target_left_closed_ends_with_1_without_the_earlier_warnings`, `a_name_that_is_refused_gets_its_error_and_1`, `a_port_of_the_owner_is_reconnected_by_its_own_way`, `a_stop_before_the_sessions_are_ready_does_nothing_and_closes`, `a_reconnect_that_fails_inside_ends_with_1`, `a_control_socket_that_cannot_be_made_is_an_error`.
+
+## The files of reconnect that run a whole start
+
+### test/reconnect-start.test.js
+
+| Case | Test |
+| --- | --- |
+| session.json lists the whole selection in selected, in selection order, and a skipped target is in no record | with start |
+| the call service starts when a brokered target is selected, also when none of them opened | with start |
+| a refusal writes session.json and AGENT.md again through the one writer, and not the files of the kinds | with start |
+| nothing is written once a stop began: a stop while the session is written leaves no record behind | with start |
+| reconnect: the target is closed and opened again, one result line, and the record, the files and the calls follow | with start |
+| reconnect: the WARN of an open replaces UP in the result line | with start |
+| reconnect: a target skipped at start opens, in selection order; a failed reconnect leaves it out again | with start |
+| reconnect: an open target whose reconnect fails leaves the record, the files of its kind, the calls and the health loop | with start |
+| reconnect: a target that left the record after a failed reconnect is passed over by the health loop | with start |
+| reconnect: a name that is not selected is refused, and nothing is opened or closed | with start |
+| a name is one target: an inventory with ssh web1 and agn web1 does not load, so start never has two slots of one name | with start |
+| a call during a reconnect is refused at once | with start |
+| the health check leaves a reconnecting target alone, then checks its new entry | with start |
+| a second reconnect of the same target is refused; a reconnect of another target runs at the same time | with start |
+| no other target is touched by a reconnect | with start |
+| the session serves the same targets at the same addresses after a reconnect of each target | with start |
+| ksproxy never reconnects by itself: not after a DOWN of the health check, not after a refused credential | with start |
+| plan 3 together with a reconnect: the new entry is up, and a refusal of an old entry changes nothing | with start |
+| the call service starts with every brokered target skipped, and serves one that a reconnect opens | with start |
+| start with nothing opened ends as before and opens no control socket | with start |
+| a reconnect-shaped line on the call socket is an unreadable call, and nothing is opened or closed | with start |
+| when the control socket cannot be opened, start says so after READY and runs on | with start |
+| a reconnect takes a value that a variable gave at start, runs the command of another value again, and never shows either | with start |
+| reconnect: the tools file of mcp goes when the only mcp target fails its reconnect | with start |
+| the stop signal of an entry that a reconnect closed, and of an open that failed, is dropped: only the signal of the open entry fires at the stop | with start |
+| the result line is clipped: a reason of 5000 characters gives a line of at most 2000 characters, then the end | with start |
+| a reconnect whose first write of the session record throws ends skipped, and its old entry is closed | with start |
+| a reconnect whose record of the kind throws ends skipped, and its new entry is closed | with start |
+| a reconnect whose open throws ends skipped, for an open target and for one skipped at start | with start |
+| a reconnect whose close throws ends skipped, and its old entry gets one more close | with start |
+| a reconnect whose close throws again at its one more close still ends skipped, with one result line | with start |
+| a reconnect whose second write of the session record throws ends skipped, its new entry closed and its record gone | with start |
+| stopSignals: drop forgets one signal, so that fire leaves it alone | with start |
+| a running call gets a short wait, then fails: the close comes after the wait and after the call ended | with start |
+| a running call that does not see its signal: the old entry is closed after about two times callWaitMs, while the call still runs | with start |
+| a reconnect whose first write of the session record throws cuts a running call before it closes the old entry | with start |
+| a call that ends within the wait is answered as usual, and a call to another target runs meanwhile | with start |
+| the health check drops the result of a probe of the old entry that was running when the reconnect began | with start |
+| a stop during a reconnect waits for it and leaves nothing open: a stop during its open | with start |
+| at the begin of start, an open that fails at a stop is SKIPPED stopped, as before | with start |
+| a stop during the close of the old entry of a reconnect waits for that close, and a request after it finds nothing listening | with start |
+| a stop during the wait for a running call ends the wait at once and leaves nothing open | with start |
+| a stop during a reconnect: an open that still ends ok during the stop is closed | with start |
+| a stop waits at most reconnectStopMs for a reconnect, which then writes nothing after the end of the session | with start |
+| a step that throws during a stop still ends the reconnect skipped, before the end of the session, with nothing left open | with start |
+| a refusal of the credential during the own open of a reconnect fails it: the new entry is closed and the target skipped | with start |
+| a reconnect whose command left before the end still completes: the target is up and the record is written | with start |
+| the catch of a reconnect drops the stop signal of the entry it held: a failed open leaves no signal for the stop | with start |
+| the catch of a reconnect retires the refusal of its new entry: a late refusal after a failed second write prints no DOWN | with start |
+| the agent side: a call of ksproxy mcp to a connecting brokered target is refused at once, and a skipped one is unknown | with start |
+| a call that runs on the target when a stop comes during the wait of its reconnect is ended by the stop, not cut | with start |
+| a call that runs on another target when a stop comes during a reconnect is cut by the stop at once | with start |
+| a fatal error during a reconnect whose open never ends: start returns within reconnectStopMs, the open is not awaited | with start |
+| a refusal during the own open of a reconnect drops the stop signal of the new entry | with start |
+| a reconnect outlived by the wait of the stop: a step that throws after that writes no line and no audit entry | with start |
+| a reconnect outlived by the wait of the stop: a say of its kind after that is not printed | with start |
+
+### test/reconnect-login.test.js
+
+| Case | Test |
+| --- | --- |
+| a remembered login still good: UP, no login message, no opener | with start |
+| a login whose renewal was refused: start logs in again through the address that ksproxy reconnect shows and opens | with start |
+| start without a terminal: the address of ksproxy reconnect is the way, and no paste question is asked | with start |
+| the paste in the terminal of start ends the login as at the begin; the pasted address is shown nowhere | with start |
+| Ctrl-C at the paste question cancels only it: start runs on, and the answer of the browser still ends the login | with start |
+| no answer within the wait of the login: SKIPPED with the reason of the browser login, and start runs on | with start |
+| a stop during the login of a reconnect ends it at once: no line of the target after CLOSING, the port is free | with start |
+| a store that must be made, with a passphrase: one wait before the first prompt, two prompts, then UP and the login remembered | with start |
+| a store that must be made with the keychain stand-in: no wait and no question | with start |
+| Ctrl-C at the new passphrase cancels only the question: start runs on, the target is up, the login is not remembered | with start |
+| a store that must be made without a terminal: nothing is asked, no wait, the target is up, and the login is not remembered with C10 | with start |
+| a locked passphrase store that holds the ended login: one wait, the passphrase, then the login address, then UP | with start |
+| a login is per project and target: a reconnect in shop renews shop/cloudflare only | with start |
+| no token, code, verifier or secret on the socket but the one login message, in an output, the log or the session files | with start |
+| the pasted address of a login is shown nowhere | with start |
+| a stop at the paste question of a login (no answer of the browser yet): no line of the target after CLOSING | with start |
+| a stop while a login waits for the browser in a start without a terminal: no line of the target after CLOSING | with start |
+| a stop at the passphrase of a locked store that holds the ended login: no line of the target after CLOSING | with start |
+| a stop while start trades the code of a login: no line of the target after CLOSING, and no login is written | with start |
+| a renewal of the old entry under way at a reconnect after a damaged item writes nothing: the store keeps the new login | with start |
+| a renewal of the old entry under way at a reconnect, with a login still good: the rotated tokens reach the store and the new entry | with start |
+
+### test/reconnect-secrets.test.js
+
+| Case | Test |
+| --- | --- |
+| storeOfReconnect: each use tells first, the text of a store without a terminal becomes C10, the rest is the store | with start |
+| storeOfReconnect: the store has the five methods it wraps and the four it passes through, and no other | with start |
+| the variable: a reconnect opens with the value it had when start began, also after the environment changed | with start |
+| the command: run again at a reconnect, without the terminal and outside its lock; its new value opens the target | with start |
+| the command: a command that exits 3 at a reconnect gives its text, and it ran again | with start |
+| the store: a value remembered after start began opens the target at a reconnect; a keychain store asks nothing and sends no wait | with start |
+| no question: a name that nothing gives is not set at a reconnect, and nothing is asked | with start |
+| the passphrase: the wait comes before the prompt, the question is asked in the terminal of start, then UP | with start |
+| the passphrase: without a terminal the reconnect is C10, with no wait message | with start |
+| the passphrase: three wrong answers at one reconnect lock the store, and the next reconnect asks again | with start |
+| Ctrl-C at the passphrase of a reconnect cancels only the question: start runs on, raw mode is off | with start |
+| a stop ends a passphrase question of a reconnect at once, and start closes as usual | with start |
+| the passphrase: a target that needs two names from the store gets one wait and one question | with start |
+| a reconnect of one target runs no command of another target and asks nothing for it | with start |
+| no secret on the control socket, in an output or in a log: a variable, a command, the store and the passphrase | with start |
+| startMany: a reconnect asked while another project is in its begin waits untouched, then runs once all are ready | with start |
+| a browser login remembered in a locked store: Ctrl-C at the passphrase cancels only it, the right one opens, no terminal is C10 | with start |
+| a reconnect whose new value is short: the command prints UP on stdout alone, and exits 0 | with start |
+| a reconnect whose short value is refused sends no warning: the open failed, so start wrote none | with start |
+
+### test/reconnect-projects.test.js
+
+| Case | Test |
+| --- | --- |
+| startMany with shop and ops: each has its own control socket, web1 alone is C3 and sends nothing, --project shop touches only shop | with start |
+| --all-projects: a reconnect that waits for every project goes on once the one that cannot open is left out | with start |
+| two start runs, one per project, on one state folder: each has its own control socket, and stopping one leaves the other | with start |
+
+### test/reconnect-review.test.js
+
+| Case | Test |
+| --- | --- |
+| a reviewed target keeps its review after a reconnect: REVIEW follows UP, and a call outside its rules still asks the reviewer | with start |
+| a reviewed target skipped at start while no target had review: UP, then the WARN C15, which is the result, and no review | with start |
+| a review service that could not start does not run: a reconnect of a reviewed target says C15, as its result | with start |
+| the key of the reviewer at a reconnect: none needed, held, never looked up, and a lookup that failed | with start |
+| the entry of review is out while a reconnect runs and after it failed, and back after one that opened | with start |
+| a reconnect of a brokered target while calls are off says calls are off again after UP and after its review line, as its result | with start |
+| review off and calls off at one reconnect: the earlier WARN comes as an error, the last WARN is the result | with start |
+| the warning of the open and review off at one reconnect: the warning of the open comes as an error, review off is the result | with start |
+| a call to a connecting brokered target is refused at once: before its rules, the review service and call_start | with start |
+| a reconnect with the call service and no review prints no line after its result | with start |
+| the audit log has target_reconnect before target_opening for each reconnect, and ksproxy log shows REOPEN | with start |
+| a short value with review off and calls off: review off on stderr, calls off on stdout, nothing about the value | with start |
+
+### test/reconnect-kinds.test.js
+
+| Case | Test |
+| --- | --- |
+| kubernetes: a reconnect keeps the proxy port, in kubeconfig and in the record, and the old proxy process is gone | with start |
+| kubernetes: a port that another project took meanwhile skips the target at its reconnect, with the text of start | with start |
+| mcp: after a reconnect the tools file holds the new tool list, the session keeps its pid, and ksproxy mcp is told once | with start |
+| mcp: when the budget of a session runs out at a reconnect, only the list of the target connected again is cut, and each UP count is what the file gives | with start |
+| closeCluster: a proxy that ignores SIGTERM gets SIGKILL, and its exit is waited for before closeCluster ends | with start |
+| kubernetes: a reconnect of a target whose proxy ignores SIGTERM ends UP, and the old proxy is gone | with start |
+| kubernetes behind a jump host: a reconnect closes its own ssh connection, so its local port is free for the new one, with the same ports and nothing left | with start |
+| kubernetes behind a jump host: a stop during the ssh of its reconnect ends that ssh at once, and nothing is left | with start |
+| kubernetes behind a jump host: the ssh of a reconnect cannot ask a question, and the ssh at the begin of start is as before | with start |
+| kubernetes with fileRoots: a reconnect keeps the record, and --from-file gets the same four answers after it | with start |
+| kubernetes with fileRoots: an inventory file that could not be read when start began keeps --from-file refused after a reconnect that follows its fix | with start |
+| kubernetes with fileRoots: while lab is connecting, --from-file is refused as every call, and the record keeps fileRoots and protected | with start |
+
+### test/reconnect-tunnel.test.js
+
+| Case | Test |
+| --- | --- |
+| the log reader gives nothing for a log that is made but still empty | with start |
+| the shared connection is opened again only when it is down | with start |
+| two reconnects at the same time while the shared connection is down open one new connection | with start |
+| a first server that failed at start: a reconnect opens it once it lets ksproxy in, and the other target stays skipped until its own reconnect | with start |
+| a reconnect during a stop opens no shared connection, also when it outlives the wait of the stop, and nothing is left | with start |
+| a stop during the reconnect of an ssh target ends its ssh at once, and nothing is left | with start |
+| a stop during the -M of a shared connection that a reconnect opens ends that ssh at once, and nothing is left | with start |
+| a stop while a reconnect waits in its tunnel step for the -M that another reconnect started: no line of it after CLOSING | with start |
+| a stop during the route step of a reconnect: the target is not opened, and no line or audit entry of it comes after CLOSING | with start |
+| options cannot switch BatchMode off: the setting is refused in the inventory | with start |
+
+### test/server-change-start.test.js
+
+| Case | Test |
+| --- | --- |
+| a reconnect whose credential is refused leaves the kept server as it was: the next one compares with the server last used | with start |
+| a target skipped at start has no server to compare with: its first reconnect gives no line, the next one to another server does | with start |
+| mongodb, which has uriEnv too, never gets the line, and its tunnelTo is not called for it | with start |
+
+## Lines without a test
+
+Measured with `-C instrument-coverage` over the six modules: 1771 lines, 53 without a test.
+
+| Lines | Why |
+| --- | --- |
+| `Rows::new` (live) | `ProcessSignals` is of the other half; tested with a receiver through `with_signals`. With start |
+| `OwnerPorts::new` and `Ways` for `Routes` (owner_ports) | a `Routes` needs `SshHosts`, of the other half. With start |
+| `reconnect_cli::Hooks::own`, the opener | it opens a real browser, and uses `without_variables` of the other half. Root: `ksproxy/tests/reconnect.rs` |
+| the waits after a failed `accept` (owner_ports) | no test can make `accept` fail |
+| a said line without fields (table), an input that is no list after `input_typed` (rule_tester), a checked address that is no URL and `Message::End` in the closure of `ask_control` (reconnect_cli) | no input reaches them |
