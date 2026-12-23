@@ -102,6 +102,28 @@ fn cleaned(list: Option<&Value>) -> String {
     texts.map(sanitize_for_terminal).collect::<Vec<_>>().join(", ")
 }
 
+/// The TLS key file of a listener that runs, as listen.json names it, or None. The live check sends signal 0 alone, so no
+/// ps starts. `ksproxy mcp` and `ksproxy start` keep it from every target.
+pub fn key_file(env: &Env) -> Option<String> {
+    let alive = |process: &Value| {
+        let pid = process.get("pid").and_then(session::pid_of);
+        pid.is_some_and(session::pid_alive)
+    };
+    let record = read_listener(env, alive)?;
+    record.get("keyFile")?.as_str().map(str::to_owned)
+}
+
+// What `ksproxy expose` serves of each project, when the record has it in the shape it writes, else no line.
+fn count_lines(record: &Object) -> Vec<String> {
+    let line = |count: &Value| {
+        let text = |key: &str| count.get(key)?.as_str().map(sanitize_for_terminal);
+        Some(format!("exposed {}: {}", text("project")?, text("targets")?))
+    };
+    let counts = record.get("counts").and_then(Value::as_array);
+    let lines = counts.and_then(|counts| counts.iter().map(line).collect());
+    lines.unwrap_or_default()
+}
+
 /// The lines of status for the listener, or none when no live listener has written a file of the right shape. `now` is
 /// in milliseconds since 1970.
 pub fn listener_lines(env: &Env, now: i64) -> Vec<String> {
@@ -117,6 +139,7 @@ pub fn listener_lines(env: &Env, now: i64) -> Vec<String> {
         format!("listening on {} ({scheme})", cleaned(record.get("addresses"))),
         token_line(env, now),
     ];
+    lines.extend(count_lines(&record));
     let mut refused = Vec::new();
     for client in record.get("clients").and_then(Value::as_array).into_iter().flatten() {
         let text = |key: &str| sanitize_for_terminal(client.get(key).and_then(Value::as_str).unwrap_or_default());
