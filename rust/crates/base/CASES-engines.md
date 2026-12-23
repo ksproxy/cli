@@ -207,7 +207,7 @@ Test: `http::send::tests`: the request on the wire (from test/http-transport.tes
 
 Proxies: `http::proxy::tests` (4,000 random cases from Node 24, tests/data/make-http-proxy-cases.mjs) and the bytes on the wire in `http::send::tests`, as recorded from Node 26, and over TLS.
 
-br and zstd: `http::decode::tests`, with 28 bodies and what Node 26 gives for them (tests/data/make-http-decode-cases.mjs, which also makes random ones).
+br and zstd: `http::decode::tests`, with the bodies and what Node 24 gives for them (tests/data/make-http-decode-cases.mjs, which also makes random ones), and bodies with changed bytes (tests/data/make-http-damage-seeds.mjs; KSP_DAMAGED says how many).
 
 Open: `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).
 
