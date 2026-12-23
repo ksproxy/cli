@@ -428,6 +428,17 @@ async fn is_closed(socket: &mut TcpStream) {
         .expect("the end of the connection");
 }
 
+/// Waits until nothing answers at the port: another program can have it for a moment, and a drop closes it a little later.
+async fn is_shut(port: u16) {
+    for _ in 0..1000 {
+        if TcpStream::connect((HOST, port)).soon().await.is_err() {
+            return;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    panic!("port {port} still answers");
+}
+
 async fn says(socket: &mut TcpStream, text: &str) {
     socket.write_all(text.as_bytes()).soon().await.unwrap();
     let mut got = vec![0; text.len()];
@@ -494,7 +505,7 @@ async fn a_mebibyte_passes_through_the_port_and_nothing_is_left_after_the_close(
     for other in &mut others {
         is_closed(other).soon().await;
     }
-    assert!(TcpStream::connect((HOST, listener.port())).soon().await.is_err());
+    is_shut(listener.port()).await;
     listener.close().soon().await;
 }
 
@@ -663,7 +674,7 @@ async fn a_port_that_is_dropped_leaves_nothing() {
     drop(listener);
     is_closed(&mut socket).soon().await;
     until("the end of the ssh", || all_gone(&fake)).await;
-    assert!(TcpStream::connect((HOST, port)).soon().await.is_err());
+    is_shut(port).await;
     drop(hold);
 }
 
