@@ -168,14 +168,14 @@ targets, broken ones too, through `validate`, `record` and the other functions (
 | connectOf: nothing for an entry without a tunnel, so that a target without one connects as before | ksp-base, part engines (send takes the tunnel of the opened target) |
 | a call through a tunnel sends what a direct call sends but for the Host header, which names the real host | send::a_call_through_a_tunnel_names_the_real_host |
 | the doctor of elasticsearch and rabbitmq works on the entry of the trial, { kind, target } and the tunnel | send::the_doctor_of_elasticsearch, send::the_doctor_of_rabbitmq (the same code with a tunnel: opened.tunnel) |
-| https through the tunnel: the certificate is checked against the real name, and nothing is sent to a server that fails it | waits: a TLS server in this crate's tests |
+| https through the tunnel: the certificate is checked against the real name, and nothing is sent to a server that fails it | tls_trusted::a_certificate_for_another_name_is_refused_with_a_trusted_root, tls_refused::an_untrusted_certificate_is_refused_before_anything_is_sent |
 | the server name of tunnelConnect is the host of the request, never sent for an address | ksp-base, part engines (http::tls: no server name for an address) |
 | connect() that throws is a clean failed call and a failed check, with no unhandled rejection | reach::a_tunnel_with_no_answer_in_time_no_stream_or_a_stop_before_it; send: ksp-base, part engines |
 | a header that cannot be sent makes no stream, or one that is destroyed at once | ksp-base, part engines (send) |
 | a stream that ends early or fails ends the call at once with the fixed text, plain and with TLS, and no child is left | reach (the check); send: ksp-base, part engines |
 | a reply that breaks, a redirect and the read limit destroy the stream and leave no child | ksp-base, part engines (send) |
 | the time limit and the stop signal destroy the stream and leave no child, plain and with TLS | reach; send::a_large_a_slow_and_a_silent_reply_end_at_their_limits, send::a_call_that_is_dropped_closes_its_socket |
-| the http doctor through a tunnel: OPTIONS * over plain http, the handshake over https, and each way it fails | reach::through_a_tunnel_over_plain_http, reach::a_tunnel_with_no_answer_in_time_no_stream_or_a_stop_before_it, reach::a_check_that_is_dropped_closes_its_socket; https: reach::no_handshake_in_time_and_a_stop, reach::a_server_that_speaks_no_tls_fails_the_handshake; a handshake that passes or fails on the name waits: a TLS server in this crate's tests |
+| the http doctor through a tunnel: OPTIONS * over plain http, the handshake over https, and each way it fails | reach::through_a_tunnel_over_plain_http, reach::a_tunnel_with_no_answer_in_time_no_stream_or_a_stop_before_it, reach::a_check_that_is_dropped_closes_its_socket; https: reach::no_handshake_in_time_and_a_stop, reach::a_server_that_speaks_no_tls_fails_the_handshake; a handshake that passes or fails on the name: tls_trusted |
 | a proxy of the environment is never used through a tunnel, even when Node is told to use one | ksp-base, send::tests::a_host_of_no_proxy_is_asked_direct_and_a_tunnel_never_uses_a_proxy |
 | a real start of a tunnelled target of each kind: the trial, then calls; nothing of the route in a file, a list or an answer | the program's parts (start, commands, agent), not this crate |
 | a trial that fails skips the target with the layer: the route, or the service | the program's parts (start, commands, agent), not this crate |
@@ -201,14 +201,14 @@ targets, broken ones too, through `validate`, `record` and the other functions (
 | Case | Covered by |
 | --- | --- |
 | caSigned gives a made-up root CA and a certificate for the host that it signed, and no more | a helper of the JavaScript tests, not of ksproxy |
-| with the default CAs, every kind refuses the server as untrusted, directly and through a tunnel, before it sends anything | waits: a TLS server in this crate's tests |
-| after applyExtraCas with a file that holds the proxy CA, every kind trusts the server, directly and through a tunnel | waits: a TLS server in this crate's tests |
+| with the default CAs, every kind refuses the server as untrusted, directly and through a tunnel, before it sends anything | tls_refused::an_untrusted_certificate_is_refused_before_anything_is_sent, tls_trusted::every_kind_trusts_the_server_directly_and_through_a_tunnel (the kinds of this part; redis and mcp are other parts' kinds) |
+| after applyExtraCas with a file that holds the proxy CA, every kind trusts the server, directly and through a tunnel | tls_refused::an_untrusted_certificate_is_refused_before_anything_is_sent, tls_trusted::every_kind_trusts_the_server_directly_and_through_a_tunnel (the kinds of this part; redis and mcp are other parts' kinds) |
 
 ## test/extra-ca-env-proxy.test.js
 
 | Case | Covered by |
 | --- | --- |
-| the extra CAs are trusted inside the CONNECT tunnel of a proxy of the environment, and only they make the service trusted there | waits: a TLS server in this crate's tests |
+| the extra CAs are trusted inside the CONNECT tunnel of a proxy of the environment, and only they make the service trusted there | tls_trusted::the_extra_cas_are_trusted_inside_the_tunnel_of_a_proxy |
 
 ## test/doctor-hooks-services.test.js
 
@@ -298,16 +298,15 @@ targets, broken ones too, through `validate`, `record` and the other functions (
 | http doctor: the host is down | reach::a_host_that_is_down_and_a_name_that_does_not_resolve |
 | http doctor: a name that does not resolve has a code in its detail | reach::a_host_that_is_down_and_a_name_that_does_not_resolve |
 | http doctor: no answer in time, and Ctrl-C | reach::no_handshake_in_time_and_a_stop (a handshake that is never answered), reach::a_tunnel_with_no_answer_in_time_no_stream_or_a_stop_before_it |
-| http doctor: https passes when the handshake works | waits: a TLS server in this crate's tests |
-| http doctor: the TLS handshake fails for an untrusted certificate, a wrong name and a plain-text server | reach::a_server_that_speaks_no_tls_fails_the_handshake; untrusted and wrong name waits: a TLS server in this crate's tests |
+| http doctor: https passes when the handshake works | tls_trusted::every_kind_trusts_the_server_directly_and_through_a_tunnel |
+| http doctor: the TLS handshake fails for an untrusted certificate, a wrong name and a plain-text server | reach::a_server_that_speaks_no_tls_fails_the_handshake; tls_refused::an_untrusted_certificate_is_refused_before_anything_is_sent, tls_trusted::a_certificate_for_another_name_is_refused_with_a_trusted_root |
 | codeOf shows a code of capital letters, digits and _, and else says error | reach::a_code_is_shown_only_in_its_plain_form (recorded calls) |
 
 ## Lines without a test
 
-Line coverage of `cargo test -p ksp-http` is 1,836 of 1,840 lines. The four others:
+Line coverage of `cargo test -p ksp-http` is 1,839 of 1,841 lines. The two others:
 
 | Line | Why |
 | --- | --- |
-| reach.rs, the two `Ok(_) => answers()` after `tls::connect` | waits: a TLS server in this crate's tests |
-| pattern.rs, a group opener with flags and no ":" | no valid regular expression has it |
 | elasticsearch.rs, the end of the walk over a body | a value that is no array and no object was passed over above |
+| pattern.rs, one line that the summary of llvm-cov counts | its line listing (`show`, lcov) names no line of this file that did not run |
