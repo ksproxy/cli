@@ -469,8 +469,9 @@ mod tests {
         let text = (0..40_000).map(|n| format!("w{n}")).collect::<Vec<_>>().join(" ");
         let start = std::time::Instant::now();
         assert_eq!(text_pieces(&text).len(), 40_001);
+        // 0.2 s here; comparing each piece with every other takes 27 s.
         assert!(
-            start.elapsed() < std::time::Duration::from_secs(1),
+            start.elapsed() < std::time::Duration::from_secs(10),
             "{:?}",
             start.elapsed()
         );
