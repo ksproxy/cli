@@ -1,9 +1,13 @@
 //! test/kube-group.test.js: a Ctrl-C at the terminal while the kubectl proxy of a cluster is probed.
 
+#[path = "support/compare.rs"]
+mod compare;
 #[path = "support/fake.rs"]
 mod fake;
 #[path = "support/kinds.rs"]
 mod kinds;
+#[path = "support/kubectl.rs"]
+mod kubectl;
 #[path = "support/session.rs"]
 mod session;
 mod support;
@@ -12,7 +16,8 @@ use std::io::Read;
 use std::net::TcpListener;
 use std::time::Duration;
 
-use kinds::{inventory, rows, until};
+use compare::{Script, compare};
+use kinds::{inventory, ready, rows, stop, until};
 use ksp_start::signals::Signal;
 use serde_json::json;
 use session::{World, run};
@@ -91,4 +96,78 @@ async fn a_ctrl_c_that_ends_the_proxy_while_it_is_probed_closes_without_a_line_o
     );
     assert!(!std::path::Path::new(&pid_file).exists());
     until("the proxy to be gone", || ksp_base::session::pid_gone(pid)).await;
+}
+
+#[test]
+fn fake_kubectl() {
+    kubectl::proxy();
+}
+
+// A cluster that rejects the credential, with `fileRoots`.
+fn rejected(port: u16) -> World {
+    let mut world = World::new(&json!({}));
+    let kubeconfig = world.folder.at("kube.yaml");
+    std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("a kubeconfig");
+    inventory(
+        &world,
+        &json!({ "targets": { "kubernetes": [
+            { "name": "lab", "kubeconfig": kubeconfig, "proxyPort": port, "allow": ["get ..."],
+              "fileRoots": [world.folder.path()] },
+        ] } }),
+    );
+    let script = world.folder.script("kubectl", kubectl::SCRIPT);
+    let own = std::env::current_exe().expect("this program");
+    for (name, value) in [
+        ("KSPROXY_KUBECTL", script.as_str()),
+        ("KSP_EXE", own.to_str().expect("UTF-8")),
+        ("KSP_FAKE_STATUS", "401"),
+    ] {
+        world.env.insert(name.to_owned(), value.to_owned());
+    }
+    world
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_open_keeps_of_a_cluster_is_warned_about_and_recorded() {
+    let world = rejected(free_port());
+    let running = run(&world.env, kinds::all(), |_| {});
+    ready(&running).await;
+    let lines = rows(&running.err.text());
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("kube WARN lab ") && !line.contains("is old")),
+        "{lines:?}"
+    );
+    let session = world.session().expect("a session");
+    let lab = &session["targets"][0];
+    assert_eq!(lab["state"], "auth");
+    assert_eq!(lab["fileRoots"], json!([world.folder.path()]), "{lab}");
+    assert!(
+        lab["protected"].is_array() && lab.get("protectedProblem").is_none(),
+        "{lab}"
+    );
+    stop(running).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Node: KSPROXY_NODE"]
+async fn a_cluster_that_rejects_the_credential_is_that_of_node() {
+    // The same port for both, which run one after the other: it is in the lines.
+    let port = free_port();
+    let (ours, theirs) = (rejected(port), rejected(port));
+    let script = Script {
+        format: None,
+        calls: Vec::new(),
+        reconnects: vec!["lab".to_owned()],
+        stop: Signal::Interrupt,
+    };
+    compare(&ours, &theirs, &script).await;
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind(("127.0.0.1", 0))
+        .and_then(|listener| listener.local_addr())
+        .expect("a port")
+        .port()
 }

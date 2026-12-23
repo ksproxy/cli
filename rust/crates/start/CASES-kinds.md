@@ -109,3 +109,5 @@ local-cli: the command line and `check`, which are not in this crate.
 | JavaScript | Test |
 | --- | --- |
 | kube-group: a Ctrl-C at the terminal while the proxy is probed | `a_ctrl_c_that_ends_the_proxy_while_it_is_probed_closes_without_a_line_of_the_cluster` |
+| (what open keeps: the warn state, the protected files) | `what_open_keeps_of_a_cluster_is_warned_about_and_recorded` |
+| (the CA bundle that open keeps, `tests/kinds_sql.rs`) | `the_bundle_of_the_extra_cas_that_open_keeps_reaches_every_call` |

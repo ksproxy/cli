@@ -686,3 +686,52 @@ async fn a_session_with_postgres_and_mysql_targets_is_that_of_node() {
     };
     compare(&ours, &theirs, &script).await;
 }
+
+// What open keeps for the calls (`extras.caBundle`): the bundle of the extra CAs.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_bundle_of_the_extra_cas_that_open_keeps_reaches_every_call() {
+    let cases = js::parse(include_str!("../../base/tests/certificates/cases.json")).expect("JSON");
+    let pem = cases
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|case| case["result"][0]["pem"].as_str())
+        .expect("a certificate")
+        .to_owned();
+    let folder = fake::Folder::new();
+    let ca = folder.at("ca.pem");
+    std::fs::write(&ca, &pem).expect("written");
+    let (world, _) = sql_world(&json!({ "targets": {
+        "postgres": [
+            pg(&json!({ "tls": "verify" })),
+            pg(&json!({ "name": "far", "tls": "verify", "tunnel": { "host": "bastion1" } })),
+        ],
+        "mysql": [my(&json!({ "tls": "verify" }))],
+    } }));
+    let flag = ksp_base::trust::CaFile {
+        written: ca.clone(),
+        path: ca.clone(),
+    };
+    let running = run(&world.env, options(&["shop", "far"], &["crm"]), |host| {
+        host.extra_ca_files = vec![flag];
+    });
+    ready(&running).await;
+    let env = agent(&world);
+    let ask = async |tool: &str, name: &str| call(&env, tool, json!({ "target": name, "query": "select 1" })).await.1;
+    for name in ["shop", "far"] {
+        let answer = ask("postgres_query", name).await;
+        let root = var(&answer, "PGSSLROOTCERT").unwrap_or_default();
+        assert!(root.ends_with(".pem"), "{name}: {answer}");
+        let root = root.replace("<ksproxy>", &world.state(""));
+        let text = std::fs::read_to_string(&root).unwrap_or_default();
+        assert!(text.contains(&pem), "{name}: {root}");
+    }
+    let answer = ask("mysql_query", "crm").await;
+    assert!(
+        words(&answer)
+            .iter()
+            .any(|word| word.starts_with("--ssl-ca=") && word.ends_with(".pem")),
+        "{answer}"
+    );
+    stop(running).await;
+}
