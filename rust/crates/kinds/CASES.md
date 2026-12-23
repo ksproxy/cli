@@ -56,6 +56,11 @@ which is wave 2. `kind-again.test.js` and `kind-live.test.js` check two kinds of
 `tests/node_list.rs` against `tests/data/list.json`, which `tests/data/make-list.mjs` records from
 src/kinds/index.js.
 
+`tests/hook_answers.rs` replays the recorded answers of Node for each hook through `all()`. Not replayed: a call where
+Node throws (the trait has no error form), `ports` of entries that are not numbers, and `record` and `count` where they
+need what `open` holds (ksp-kube `answers`, ksp-mcpkind `kind`). `decide`, `validate` and `for_check` are held by
+`inventory`; `command`, `prepare`, `open`, `doctor` and `perform` by the parts.
+
 ## One inventory of every kind (`tests/inventory.rs`)
 
 An entry of every kind of the list, one set of names and ports, through `check_common`, `validate`, `for_check` and

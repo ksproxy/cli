@@ -53,10 +53,6 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
 - **A name written twice** as in `(?<a>(?<a>x)|y)`: Node 26 and Rust refuse the rule, Node 24 takes it.
 - **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26. The engine here misses none: 0 wrong answers against Node.js 26 in 12 million pairs with single characters, classes and escapes, half of them in such a group, and in 1.6 million pairs with random patterns; and each UTF-16 unit against each other one. So `caseGroupProblem` and `withCaseGroups` are not ported, and the 40 recorded answers of `caseGroupProblem` are not checked.
 
-## An address that Node cannot read, in the check for secrets
-
-A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text that `new URL` refuses for another reason counts as a secret in Rust and not in Node when it has a user part, or a query name that looks like a secret (`https://we%b1/?api_key=1`): a plain header with such a value is refused, or a description gets a warning.
-
 ## A refusal that points past the last word, in the rule tester
 
 While the rule tester marks, Node throws where a refusal of a SQL target stands on a word that the statement does not have. Rust refuses with the reason and without that mark. Example: the postgres statement `copy t to`, and the sqlite statement `.`. Both refuse the call.
@@ -158,6 +154,9 @@ The port is looked at again right before `kubectl proxy` is started (the login o
 ## A few addresses of odd shapes
 
 `js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
+
+## Half a surrogate pair in a line of an MCP server
+
 Half a surrogate pair in a server's line, which a server in JavaScript writes where it cut a text in the middle of a character, is read as U+FFFD, not refused. A tool whose schema holds U+FFFD in a key or in a value other than a description or a title is left out, as Node leaves out one with such a half; so is a tool that really holds U+FFFD there, which Node exports.
 
 ## The date of `Retry-After` of an MCP server
