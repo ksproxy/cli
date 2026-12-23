@@ -96,7 +96,7 @@ test('exposedOf says for each target of a project whether it is named', () => {
   assert.equal(whole('ssh', 'web1'), true);
 });
 
-test('exposedOf with entries null, for --all, gives everything', () => {
+test('exposedOf with entries null, for --all-projects --all, gives everything', () => {
   assert.equal(exposedOf(null, null)('ssh', 'web1'), true);
   assert.equal(exposedOf(null, 'staging')('mcp', 'notes'), true);
 });

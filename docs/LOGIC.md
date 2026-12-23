@@ -3499,7 +3499,7 @@ flowchart TD
     E4 -->|"yes"| E5{"a list beside --all, --all-projects, --project or a kind flag?"}
     E5 -->|"yes"| U2["usageError: a list and the first of them cannot be given together, 2"]
     E5 -->|"no"| E6["the choice: entries of parseExpose for a list, entries null for --all-projects --all,<br/>else the projects of takeProject"]
-    E6 --> E7{"the list cannot be read, or an old project named default while the default is served?"}
+    E6 --> E7{"the list cannot be read, or an old project named default while a list names default<br/>or --all-projects serves it?"}
     E7 -->|"yes"| U1
     E7 -->|"no"| E8["exposeCommand, then the process exits with its code"]
 ```
@@ -3618,7 +3618,7 @@ This diagram shows the flag `--all-projects`. An error ends `takeProject` at onc
 ```mermaid
 flowchart TD
     A1["takeProject, --all-projects"] --> A2{"allProjects, the command takes the flag?"}
-    A2 -->|"no"| A3["ERROR: --all-projects works only with start, doctor, portforward, mcp and mcp-template, also when it comes twice or beside --project"]
+    A2 -->|"no"| A3["ERROR: --all-projects works only with start, doctor, validate, portforward, expose, mcp and mcp-template, also when it comes twice or beside --project"]
     A2 -->|"yes"| A4{"--all-projects already given?"}
     A4 -->|"yes"| A5["ERROR: --all-projects given twice"]
     A4 -->|"no"| A6{"--project already given?"}
@@ -4579,7 +4579,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O1["exposedOf of the entries and a project, null for default"] --> O2{"entries null, as for --all?"}
+    O1["exposedOf of the entries and a project, null for default"] --> O2{"entries null, as for --all-projects --all?"}
     O2 -->|"yes"| O3["a function that is always true"]
     O2 -->|"no"| O4{"any entry of this project?"}
     O4 -->|"no"| O5["null: nothing of the project is exposed"]

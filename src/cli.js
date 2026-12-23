@@ -194,7 +194,7 @@ export function takeProject(args, {
     const arg = args[i];
     if (beforeKind && !arg.startsWith('-')) open = false;
     if (open && arg === ALL_PROJECTS) {
-      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor, validate, portforward, mcp and mcp-template` };
+      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor, validate, portforward, expose, mcp and mcp-template` };
       if (every) return { error: `${ALL_PROJECTS} given twice` };
       if (given) return { error: ALL_AND_ONE };
       every = true;
@@ -704,11 +704,12 @@ async function expose(args, env, ctx, host) {
   if (plan.words.length > 0) choice = parseExpose(plan.words);
   else choice = taken.allProjects ? { entries: null } : { projects: taken.projects };
   if (choice.error !== undefined) return usageError(ctx, sanitizeForTerminal(choice.error));
-  // The default is inventory.json, as for every command, unless an old project of that name is still there.
-  let hasDefault;
-  if (choice.projects !== undefined) hasDefault = choice.projects.includes(null);
-  else if (choice.entries === null) hasDefault = projectNames(env).names.includes(null);
-  else hasDefault = choice.entries.some((entry) => entry.project === null);
+  // As for start, a line that does not say default is not refused for an old project of that name: the flags then mean
+  // inventory.json, and takeProject has refused --project default. A list that names default is refused, and
+  // --all-projects when it serves the default.
+  let hasDefault = false;
+  if (choice.entries === null) hasDefault = projectNames(env).names.includes(null);
+  else if (choice.projects === undefined) hasDefault = choice.entries.some((entry) => entry.project === null);
   const old = hasDefault ? oldDefaultRefusal(env) : null;
   if (old !== null) return usageError(ctx, old);
   const code = await exposeCommand(choice, plan, env, { ...host, process: ctx.proc });

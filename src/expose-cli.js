@@ -184,8 +184,8 @@ export async function exposeCommand(choice, plan, env, host) {
   const counted = projects.map(({ project, inventory, only }) => ({
     project, inventory, targets: countText(only, inventory),
   }));
-  // With --all-projects --all the listener gets no only at all: its list of tools is then that of ksproxy mcp, whatever the inventory
-  // file says by now, and a call reaches whatever the session holds.
+  // With --all-projects --all the listener gets no only at all: its list of tools is then that of ksproxy mcp,
+  // whatever the inventory file says by now, and a call reaches whatever the session holds.
   const filterOf = (only) => (entries === null ? undefined : only);
 
   const { promise: over, resolve: end } = Promise.withResolvers();

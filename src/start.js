@@ -165,9 +165,9 @@ export function namesByKind(options) {
   }));
 }
 
-// The flag of a kind, or another flag of names, at args[i]: --FLAG a,b or --FLAG=a,b, FLAG one of flags. Gives { key, names,
-// at }, at the index of the last word it took; { error } when the list is missing; or null for any other word. start,
-// doctor and expose read their flags of names with it.
+// The flag of a kind, or another flag of names, at args[i]: --FLAG a,b or --FLAG=a,b, FLAG one of flags. Gives { key,
+// names, at }, at the index of the last word it took; { error } when the list is missing; or null for any other word.
+// start, doctor and expose read their flags of names with it.
 export function namesFlag(args, i, flags) {
   const match = new RegExp(`^--(${flags.join('|')})(?:=(.*))?$`).exec(args[i]);
   if (!match) return null;

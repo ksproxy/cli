@@ -63,7 +63,7 @@ export function exposeProblem(entries, inventories) {
 }
 
 // What of one project is exposed: null when nothing of it is named, else a function (kind, name) => boolean, kind by its
-// key. entries null means everything, as --all says.
+// key. entries null means everything, as --all-projects --all says.
 export function exposedOf(entries, project) {
   if (entries === null) return () => true;
   const own = entries.filter((entry) => entry.project === project);

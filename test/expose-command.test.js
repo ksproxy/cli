@@ -179,7 +179,7 @@ test('expose: an inventory that does not load, no inventory at all, nothing to s
   assert.deepEqual(await refusedRun(w, ['expose', '--all-projects', '--all', ...listen]), { code: 1, out: '', err: 'no project has anything to open\n' });
   assert.deepEqual(await refusedRun(w, ['expose', '--all', ...listen]), { code: 1, out: '', err: 'default: the project default has no target\n' });
   writeInventory(w, 'default', { ssh: [sshTarget('web1')] });
-  for (const words of [['--all'], ['--all-projects', '--all'], ['--ssh', 'web1'], ['--project', 'default', '--all'], ['default/ssh']]) {
+  for (const words of [['--all-projects', '--all'], ['--project', 'default', '--all'], ['--project=default', '--ssh', 'web1'], ['default/ssh']]) {
     const { code, err } = await refusedRun(w, ['expose', ...words, ...listen]);
     assert.equal(code, 2);
     assert.match(err, /an old project named default is still here/);
@@ -610,4 +610,17 @@ test('expose with the flags of start: what each line serves, and nothing of the 
   assert.doesNotMatch(unknown, /web1/);
   assert.equal(await stop(served), 0);
   assert.equal(await stop(session), 0);
+});
+
+// An old project named default changes nothing for a line that does not say default: it means inventory.json, as for start.
+test('expose --all and a kind flag without --project serve inventory.json beside an old project named default', async () => {
+  const w = await world();
+  writeInventory(w, 'default', { ssh: [sshTarget('old1')] });
+  const ways = [[['--all'], 'all 3 targets'], [['--ssh', 'db1'], '1 of 3 targets: ssh/db1']];
+  for (const [args, count] of ways) {
+    const served = await exposeOf(w, [...args, '--new-token']);
+    assert.match(served.proc.stdout.text, new RegExp(`^\\[listen\\] default: ${count}$`, 'm'));
+    assert.equal(await stop(served), 0);
+    [w.port] = await freePorts(1);
+  }
 });

@@ -52,10 +52,11 @@ export function secretVarOf(target) {
   return found !== null && !found.env && !found.file && NAME.test(found.name) ? found.name : null;
 }
 
-// The controller of the screen. proc is the real process; label what the header says of the projects; several says that
-// the names are PROJECT/TARGET; serves the flags with which expose serves those projects; makeTerminal makes the real terminal of the questions before the screen opens;
-// term and clock are given by a test. Gives { rows, terminal, targets, register, connect, open, close }, which start and startMany take as host.rows,
-// host.terminal and host.screen.
+// The controller of the screen. proc is the real process; label what the header says of the projects; several says
+// that the names are PROJECT/TARGET; serves the flags with which expose serves those projects; makeTerminal makes the
+// real terminal of the questions before the screen opens; term and clock are given by a test. Gives { rows, terminal,
+// targets, register, connect, open, close }, which start and startMany take as host.rows, host.terminal and
+// host.screen.
 export function makeScreen({
   process: proc, env, label, several = false, serves = '--all', clock = realClock, makeTerminal, term: given,
 }) {
