@@ -665,3 +665,15 @@ Line coverage of `src/` with rustup's llvm-tools is 96% (`-C instrument-coverage
 | `expose_cli.rs`, `portforward_cli.rs`, `doctor.rs`, `validate.rs`: SIGWINCH, SIGCONT, a hang-up of `validate`, the channel of signals closed or behind | these signals change nothing; the arm is empty |
 | the fall-backs to the signals and the keychain of this machine when the host gives none | a test must not take them: the program (Root) |
 | `cli/files.rs` an error of `init` that is no refusal to write; `cli/show.rs` a session that is no object; `secrets_cli.rs` a date that cannot be shown; `validate.rs` a bash path with a byte 0, a refused value that names no item, a format without a field; `cli/args.rs` the text of a `--log-format` without a value in a place that the caller never reaches | guards of states that the code before them does not let through |
+
+## Planted faults
+
+Faults were put into `src/` one at a time, and the tests of the crate run for each. These no test sees:
+
+| Fault | Why |
+| --- | --- |
+| a close left out: the routes of `doctor` and `portforward`, the ports of `portforward`, the private files and the stop of the check of `doctor`, the listener of a refused `expose` | the value that is dropped closes it too |
+| the reason of the end of `portforward` not passed through `hide_route` | every reason is a fixed text |
+| `-i`: the lines of ssh not given back, the screen not closed; `start`: the terminal of the host not passed on | `start` closes the screen itself, and nothing outside sees the rest |
+| `doctor` logs in through a browser | needs a server of a browser login: not tested |
+| `expose` serves with the credential variables, or without naming the TLS key file | seen by a call that a running start carries out, and with TLS: the Root cases |
