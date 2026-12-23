@@ -27,14 +27,16 @@ impl Drop for Closed {
     }
 }
 
+// The key, the number of files, the state and the asker that the server was started with.
+type Given = Arc<Mutex<Option<(String, usize, Arc<State>, Arc<Asker>)>>>;
+
 struct Page {
     // Keeps the folders.
     _dir: TempDir,
     input: Option<DuplexStream>,
     output: Option<DuplexStream>,
     run: JoinHandle<i32>,
-    // What the server was started with.
-    setup: Arc<Mutex<Option<(String, usize, Arc<State>, Arc<Asker>)>>>,
+    setup: Given,
     closed: Arc<AtomicUsize>,
 }
 
