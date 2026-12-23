@@ -873,6 +873,10 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         all_well &= code.is_ok_and(|code| code == 0);
     }
     let failed = lock(&run.progress).failed;
+    // The page passes the word of the stop on before it goes.
+    if page.is_some() && run.stopping() {
+        tokio::time::sleep(crate::start::LAST_WORD).await;
+    }
     Ok(i32::from(failed || !all_well))
 }
 
