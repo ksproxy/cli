@@ -14,5 +14,6 @@ mod read;
 pub mod rules_history;
 mod state;
 mod tally;
+mod tester_route;
 #[cfg(test)]
 mod testing;
