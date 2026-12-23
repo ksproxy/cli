@@ -8,6 +8,7 @@ mod expose;
 mod expose_more;
 mod expose_process;
 mod expose_random;
+mod expose_run;
 mod golden;
 mod list;
 mod other;

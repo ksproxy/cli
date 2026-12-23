@@ -227,7 +227,7 @@ impl Run {
 }
 
 // One request to the listener: the status and the body.
-async fn rpc(port: u16, token: &str, target: &str, message: Value) -> (u16, String) {
+pub(crate) async fn rpc(port: u16, token: &str, target: &str, message: Value) -> (u16, String) {
     let body = js::stringify(&message);
     let request = format!(
         "POST {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
