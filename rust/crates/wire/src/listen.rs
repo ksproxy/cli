@@ -23,6 +23,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Poll;
 use std::time::Duration;
@@ -159,9 +160,13 @@ impl Shared {
         self.change.send_replace(());
     }
 
-    // Never while the book is locked: the owner may look at the clients.
+    // Never while the book is locked: the owner may look at the clients. A panic of the owner's function is an error of
+    // it: it must not end the task of the listener.
     fn tell(&self, events: impl IntoIterator<Item = Event>) -> Result<(), String> {
-        events.into_iter().try_for_each(|event| (self.on_event)(event))
+        events.into_iter().try_for_each(|event| {
+            let told = catch_unwind(AssertUnwindSafe(|| (self.on_event)(event)));
+            told.unwrap_or_else(|_| Err("the event failed inside".into()))
+        })
     }
 
     fn text(&self) -> String {

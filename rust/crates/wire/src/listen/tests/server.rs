@@ -129,6 +129,14 @@ async fn until(what: &str, done: impl FnMut() -> bool) {
     tokio::task::block_in_place(|| wait_for(what, done));
 }
 
+// Nothing listens on the port any more. Another test may have been given it meanwhile, and lets it go again.
+async fn refuses(port: u16) {
+    until("the port to be closed", || {
+        TcpStream::connect(("127.0.0.1", port)).is_err()
+    })
+    .await;
+}
+
 fn port_of(listener: &Listener) -> u16 {
     listener.bound()[0].rsplit_once(':').unwrap().1.parse().unwrap()
 }
@@ -592,7 +600,7 @@ async fn listen_json_shows_the_clients_and_goes_at_the_close() {
     listener.close().await;
     assert!(!fs::exists(&world.file).unwrap());
     listener.close().await;
-    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+    refuses(port).await;
     assert_eq!(listener.clients()[0]["calls"], 3);
 }
 
@@ -971,7 +979,7 @@ async fn a_listener_that_is_dropped_ends() {
     drop(listener);
     assert_eq!(client.all().await + &idle.all().await, "");
     until("listen.json to go", || !fs::exists(&world.file).unwrap()).await;
-    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+    refuses(port).await;
 }
 
 // The runtime ends without a close, as when ksproxy start fails: the file goes too.
@@ -1023,6 +1031,95 @@ async fn the_report_timer_goes_on_after_an_event_that_fails() {
         assert_eq!(tokio::join!(asked.0, asked.1, asked.2), (401, 401, 401));
         until("the report", || sum(&world.events()) == round * 3).await;
     }
+    listener.close().await;
+}
+
+// A panic of the owner's function is as an error of it: at a tick of the timer, and in a request.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_that_panics_does_not_end_the_listener() {
+    let world = world();
+    let token = world.token();
+    let mut options = world.options(Limits {
+        wrong_window: ms(100),
+        ..Limits::default()
+    });
+    let events = world.events.clone();
+    options.on_event = Arc::new(move |event| {
+        events.lock().unwrap_or_else(PoisonError::into_inner).push(event);
+        panic!("the terminal is gone");
+    });
+    let listener = Listener::start(options).await.unwrap();
+    let port = port_of(&listener);
+    let wrong = message(port, "ksp_wrong", PING);
+    // The event of the first one is given at once, and cuts the request; the second one waits for the timer.
+    assert_eq!(Client::new(port, &wrong).await.all().await, "");
+    assert_eq!(ping(port, "ksp_wrong").await, 401);
+    let told = || world.events.lock().unwrap_or_else(PoisonError::into_inner).len();
+    until("the report", || told() == 2).await;
+    tokio::time::sleep(ms(250)).await;
+    // The first message of the address has an event too.
+    assert_eq!(
+        Client::new(port, &message(port, token.as_str(), PING))
+            .await
+            .all()
+            .await,
+        ""
+    );
+    assert_eq!(ping(port, token.as_str()).await, 200);
+    assert!(fs::exists(&world.file).unwrap());
+    listener.close().await;
+}
+
+// The answer to a request whose body is still coming arrives: the listener reads on for a moment before it closes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_arrives_while_the_body_is_still_coming() {
+    let world = world();
+    let token = world.token();
+    let listener = world.start(Limits::default()).await;
+    let port = port_of(&listener);
+    let most = 1 << 30;
+    for (text, status) in [
+        (head(port, Some(token.as_str()), most, ""), 413),
+        (head(port, Some("ksp_wrong"), most, ""), 401),
+        (head(port, Some(token.as_str()), most, "").replace("/mcp", "/nope"), 404),
+    ] {
+        // None when the listener closed too early.
+        let sent = move || {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream.write_all(text.as_bytes()).unwrap();
+            let (from, piece) = (Instant::now(), vec![b'x'; 65_536]);
+            while from.elapsed() < ms(300) {
+                stream.write_all(&piece).ok()?;
+            }
+            let mut got = String::new();
+            stream.read_to_string(&mut got).ok()?;
+            Some(got)
+        };
+        // On a machine under load this client itself can stand still for longer than the listener waits.
+        let tries = move || (0..5).find_map(|_| sent());
+        let got = tokio::task::spawn_blocking(tries).await.unwrap();
+        let got = got.expect("the listener closed while the body came");
+        assert_eq!(answer_of(&got).status, status);
+    }
+    listener.close().await;
+}
+
+// A client that never stops sending is cut all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_sends_on_after_its_refusal_is_cut() {
+    let world = world();
+    let listener = world.start(Limits::default()).await;
+    let port = port_of(&listener);
+    let floods = move || {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.write_all(head(port, None, 1 << 30, "").as_bytes()).unwrap();
+        let (from, piece) = (Instant::now(), vec![b'x'; 65_536]);
+        while stream.write_all(&piece).is_ok() {
+            assert!(from.elapsed() < LONG, "never cut");
+        }
+    };
+    tokio::task::spawn_blocking(floods).await.unwrap();
+    until("its place to be free", || listener.shared.book().open() == 0).await;
     listener.close().await;
 }
 

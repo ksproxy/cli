@@ -17,6 +17,9 @@ use tokio::time::{Instant, timeout, timeout_at};
 
 /// What Node adds to the time that an idle connection may stay open.
 const IDLE_BUFFER: Duration = Duration::from_millis(1000);
+/// How long a closing connection is still read: until nothing came for `QUIET`, and at most `LINGER`.
+const QUIET: Duration = Duration::from_millis(50);
+const LINGER: Duration = Duration::from_millis(1000);
 const BUSY: &str = "too many calls at once; try again soon";
 
 /// An answer. A refusal is plain text, and the connection is closed after it, so a body that was not read is not read
@@ -198,6 +201,11 @@ impl Drop for Running {
             runtime.spawn(std::mem::replace(&mut self.call, Box::pin(std::future::ready(None))));
         }
     }
+}
+
+// The check of a token, on a thread of its own: None lets the request in. One that fails inside lets nothing in.
+async fn off_thread(check: impl FnOnce() -> Result<Option<Reply>, End> + Send + 'static) -> Result<Option<Reply>, End> {
+    tokio::task::spawn_blocking(check).await.unwrap_or(Err(End::Cut))
 }
 
 struct Connection<S> {
@@ -478,7 +486,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
     async fn admit(&self, authorization: Option<String>, at: i64) -> Result<Option<Reply>, End> {
         let turn = self.shared.turn.clone().lock_owned().await;
         let (shared, from) = (self.shared.clone(), self.from.clone());
-        let checked = tokio::task::spawn_blocking(move || {
+        off_thread(move || {
             let _turn = turn;
             let blocked = shared.book().blocked_ms(&from, at);
             if blocked > 0 {
@@ -498,18 +506,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
             }
             let header = Some(("WWW-Authenticate", "Bearer"));
             Ok(Some(refuse_with(401, token_text(verdict), header)))
-        });
-        // A check that failed inside lets nothing in.
-        checked.await.unwrap_or(Err(End::Cut))
+        })
+        .await
     }
 
     // Ends our side, and the connection with the drop.
     async fn hang_up(&mut self) {
         self.stream.shutdown().await.ok();
-        // What is there unread would break the connection for a client that did not read its answer yet.
-        for _ in 0..16 {
+        // What comes after the close would break the connection for a client that did not read its answer yet: it is
+        // read until nothing came for a moment, and never for long.
+        let until = Instant::now() + LINGER;
+        loop {
             self.buffer.clear();
-            if timeout(Duration::ZERO, self.fill()).await != Ok(true) {
+            let quiet = Instant::now() + QUIET;
+            if timeout_at(until.min(quiet), self.fill()).await != Ok(true) {
                 break;
             }
         }
@@ -567,5 +577,19 @@ mod tests {
             assert_eq!(bearer_of(Some(header)), token, "{header}");
         }
         assert_eq!(bearer_of(None), None);
+    }
+
+    #[tokio::test]
+    async fn a_check_that_fails_inside_lets_nothing_in() {
+        assert!(matches!(off_thread(|| Ok(None)).await, Ok(None)));
+        assert!(matches!(off_thread(|| panic!("the check fails")).await, Err(End::Cut)));
+    }
+
+    #[test]
+    fn a_host_is_read_without_its_interface() {
+        let key = |value: &str| host_key(value, "80");
+        assert_eq!(key("[FE80::1%en0]:7443").as_deref(), Some("[fe80::1]:7443"));
+        assert_eq!(key("[0:0::1%lo]").as_deref(), Some("[::1]:80"));
+        assert_eq!((key("[%lo]:1"), key("[127.0.0.1]:1")), (None, None));
     }
 }

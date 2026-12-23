@@ -497,6 +497,23 @@ fn the_words_of_a_chunked_body() {
     assert_eq!((count, taken), (10_696, 191));
 }
 
+// 16 digits are a size, and one more does not wrap to a small one.
+#[test]
+fn the_size_of_a_chunk_has_64_bits() {
+    let read = |size: &str| {
+        let mut parser = super::http::Parser::new();
+        let head = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
+        assert!(matches!(parser.next(head), Ok((_, Some(super::http::Part::Head(_))))));
+        parser.next(format!("{size}\r\nab").as_bytes()).map(|(used, _)| used)
+    };
+    for size in ["2", "1000000000000028", "ffffffffffffffff", "0000000000000000002"] {
+        assert_eq!(read(size), Ok(size.len() + 4), "{size}");
+    }
+    for size in ["10000000000000028", "10000000000000002", "fffffffffffffffff"] {
+        assert_eq!(read(size), Err(super::http::Bad::Request), "{size}");
+    }
+}
+
 // Heads that a looser reader takes, and odd ones that Node takes too (asked of Node 24.24).
 #[test]
 fn heads_at_the_edge_of_the_grammar() {
@@ -508,6 +525,8 @@ fn heads_at_the_edge_of_the_grammar() {
     for text in [
         "POST / HTTP/1.1\nHost: a\n\n",
         "POST / HTTP/1.1\r\nHost: a\n\r\n",
+        "POST / HTTP/1.1\r\nHost: a\r\n\n",
+        "POST / HTTP/1.1\r\n\n",
         "POST / HTTP/1.1\r\nHost: a\r\n b\r\n\r\n",
         "POST / HTTP/1.1\r\nHost : a\r\n\r\n",
         "POST / HTTP/1.1\r\n: a\r\n\r\n",
