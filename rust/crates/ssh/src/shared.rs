@@ -11,6 +11,7 @@ use ksp_base::password_login::{Found, LookUp, Next, NotFound, look_up_login};
 use ksp_base::refs::is_secret_ref;
 use ksp_base::traits::{Askpass, Boxed, MasterOpen, PasswordLogin, SecretFiles, Stop, fetch_private};
 use ksp_base::{Env, Object, exec, js, paths, rules_id};
+use ksp_secrets::terminal::spawn_within;
 use serde_json::{Value, json};
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -456,7 +457,8 @@ impl Inner {
                 socket: entry.socket.clone(),
             };
             let (inner, route) = (self.clone(), route.clone());
-            tokio::spawn(async move {
+            // Within the scope of a reconnect: the open looks up its password and its key.
+            spawn_within(async move {
                 let work = async {
                     if again {
                         inner.reopened(&one, &route, &how).await

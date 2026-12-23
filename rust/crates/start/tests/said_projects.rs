@@ -8,6 +8,8 @@
 mod fake;
 #[path = "support/kubectl_rows.rs"]
 mod kubectl;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "said_support/mod.rs"]
 mod said_support;
 #[path = "support/session.rs"]
@@ -190,13 +192,8 @@ impl Held {
     }
 
     fn lab(&self) -> Value {
-        json!({"name": "lab", "kubeconfig": self.kubeconfig, "proxyPort": free_port(), "allow": ["get ..."]})
+        json!({"name": "lab", "kubeconfig": self.kubeconfig, "proxyPort": pick::free_port(), "allow": ["get ..."]})
     }
-}
-
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a port");
-    listener.local_addr().expect("a port").port()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -349,7 +346,7 @@ fn also_used(target: &str, port: u16, by: &str) -> String {
 async fn two_projects_that_name_one_proxy_port_started_at_the_same_moment_open_neither_cluster() {
     let made = ports();
     let world = &made.world;
-    let port = free_port();
+    let port = pick::free_port();
     for who in ["shop", "ops"] {
         let inventory = json!({"ssh": [web_of(who)], "kubernetes": [made.cluster("lab", port)]});
         write(world, Some(who), &inventory);
@@ -372,7 +369,7 @@ async fn two_projects_that_name_one_proxy_port_started_at_the_same_moment_open_n
 async fn after_the_proxy_of_a_running_project_died_another_project_with_that_port_is_refused() {
     let made = ports();
     let world = &made.world;
-    let port = free_port();
+    let port = pick::free_port();
     let shop_has = json!({"ssh": [web_of("shop")], "kubernetes": [made.cluster("lab", port)]});
     write(world, Some("shop"), &shop_has);
     let shop = started(world, Some("shop")).await;
@@ -420,7 +417,7 @@ async fn after_the_proxy_of_a_running_project_died_another_project_with_that_por
 async fn a_tunnel_port_named_in_another_file_is_refused_the_same_way_in_both_directions() {
     let made = ports();
     let world = &made.world;
-    let [a, b, c, d, e, f] = [(); 6].map(|()| free_port());
+    let [a, b, c, d, e, f] = [(); 6].map(|()| pick::free_port());
     let shop = json!({"kubernetes": [made.tunnelled("lab", a, b), made.tunnelled("lab2", d, e)]});
     write(world, Some("shop"), &shop);
     let ops = json!({"ssh": [web_of("ops")],
@@ -439,7 +436,7 @@ async fn a_tunnel_port_named_in_another_file_is_refused_the_same_way_in_both_dir
 async fn another_inventory_file_that_cannot_be_read_refuses_every_cluster_and_the_other_targets_open() {
     let made = ports();
     let world = &made.world;
-    let (port, other) = (free_port(), free_port());
+    let (port, other) = (pick::free_port(), pick::free_port());
     let shop = json!({"ssh": [web_of("shop")], "kubernetes": [made.cluster("lab", port), made.cluster("lab2", other)]});
     write(world, Some("shop"), &shop);
     let ops = file_of(world, Some("ops"));
@@ -488,7 +485,7 @@ async fn another_inventory_file_that_cannot_be_read_refuses_every_cluster_and_th
 async fn a_default_user_with_one_inventory_file_opens_the_cluster_as_before() {
     let made = ports();
     let world = &made.world;
-    let inventory = json!({"ssh": [web_of("default")], "kubernetes": [made.cluster("lab", free_port())]});
+    let inventory = json!({"ssh": [web_of("default")], "kubernetes": [made.cluster("lab", pick::free_port())]});
     write(world, None, &inventory);
     let run = started(world, None).await;
     assert_eq!(skipped(&run), Vec::<String>::new());

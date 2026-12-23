@@ -7,6 +7,8 @@ mod fake;
 mod kinds;
 #[path = "support/kubectl.rs"]
 mod kubectl;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "support/session.rs"]
 mod session;
 mod support;
@@ -35,13 +37,6 @@ fn has(lines: &[String], wanted: &str) {
 
 fn begins(lines: &[String], wanted: &str) {
     assert!(lines.iter().any(|line| line.starts_with(wanted)), "{wanted}: {lines:?}");
-}
-
-fn port() -> u16 {
-    std::net::TcpListener::bind(("127.0.0.1", 0))
-        .and_then(|listener| listener.local_addr())
-        .expect("a port")
-        .port()
 }
 
 // What the agent can read: the files of the session folder but the private ones, and the list of the targets.
@@ -184,15 +179,15 @@ async fn a_tunnel_of_a_cluster_opens_with_its_key_and_settings_and_a_missing_key
     let kubeconfig = k.world.folder.at("kube.yaml");
     std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("a kubeconfig");
     let cluster = |name: &str, tunnel: Value| {
-        json!({ "name": name, "kubeconfig": kubeconfig, "proxyPort": port(), "description": "lab cluster",
+        json!({ "name": name, "kubeconfig": kubeconfig, "proxyPort": pick::free_port(), "description": "lab cluster",
             "allow": ["get ..."], "tunnel": tunnel })
     };
     inventory(
         &k.world,
         &json!({ "targets": { "kubernetes": [
-            cluster("lab", json!({ "host": "tunhost", "localPort": port(), "remote": "127.0.0.1:6443",
+            cluster("lab", json!({ "host": "tunhost", "localPort": pick::free_port(), "remote": "127.0.0.1:6443",
                 "identityFile": k.key, "options": [OPTION, WARN] })),
-            cluster("gone", json!({ "host": "tunhost", "localPort": port(), "remote": "127.0.0.1:6443",
+            cluster("gone", json!({ "host": "tunhost", "localPort": pick::free_port(), "remote": "127.0.0.1:6443",
                 "identityFile": k.gone })),
         ] } }),
     );
@@ -380,10 +375,10 @@ exec '{wrapped}' "$@"
     inventory(
         &world,
         &json!({ "targets": { "kubernetes": [
-            { "name": "lab", "proxyPort": port(), "allow": ["get ..."], "credentials": { "kubeconfig": env("LAB_KUBECONFIG") },
-              "tunnel": { "host": "tunhost", "localPort": port(), "remote": "127.0.0.1:6443",
+            { "name": "lab", "proxyPort": pick::free_port(), "allow": ["get ..."], "credentials": { "kubeconfig": env("LAB_KUBECONFIG") },
+              "tunnel": { "host": "tunhost", "localPort": pick::free_port(), "remote": "127.0.0.1:6443",
                 "credentials": { "identityFile": { "from": "bash", "args": "printf made-up-tunnel-key" } } } },
-            { "name": "bad", "proxyPort": port(), "allow": ["get ..."], "credentials": { "kubeconfig": env("BAD_KUBECONFIG") } },
+            { "name": "bad", "proxyPort": pick::free_port(), "allow": ["get ..."], "credentials": { "kubeconfig": env("BAD_KUBECONFIG") } },
         ] } }),
     );
     world.env.insert("LAB_KUBECONFIG".into(), kubeconfig(json!({})));
@@ -616,7 +611,7 @@ async fn old_fields_are_warned_about_once_also_of_a_reviewer_and_of_a_port_forwa
             "targets": { "command": [{ "name": "report", "program": "true", "allow": ["x"],
                 "env": { "A": { "fromEnv": "OLD_A" } }, "review": { "reviewer": "r1", "policy": "reads only" } }] },
             "reviewers": { "r1": { "baseUrl": "https://web1.example.com", "model": "m", "keyEnv": "OLD_KEY" } },
-            "portforwards": { "ssh": [{ "name": "pf1", "to": "127.0.0.1:5432", "localPort": port(),
+            "portforwards": { "ssh": [{ "name": "pf1", "to": "127.0.0.1:5432", "localPort": pick::free_port(),
                 "host": "web1.example.com", "identityFile": "/keys/none" }] },
         }),
     );

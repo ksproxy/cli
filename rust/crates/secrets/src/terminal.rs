@@ -258,6 +258,50 @@ pub struct Terminal {
     console: Arc<dyn Console>,
     turn: Arc<tokio::sync::Mutex<()>>,
     stop: watch::Sender<bool>,
+    line: Arc<PromptLine>,
+}
+
+// The line of the screen that a prompt began. One question is open at a time, so one state serves them all.
+struct PromptLine {
+    console: Arc<dyn Console>,
+    state: Mutex<LineState>,
+}
+
+#[derive(Default)]
+struct LineState {
+    // A prompt was written and its line has not ended.
+    open: bool,
+    // `stop` ended the line: the question does not end it again.
+    ended: bool,
+}
+
+impl PromptLine {
+    fn prompt(&self, text: &str) {
+        let mut state = lock(&self.state);
+        self.console.write(text);
+        *state = LineState {
+            open: true,
+            ended: false,
+        };
+    }
+
+    // At the end of a question, also of one that never wrote its prompt.
+    fn end(&self) {
+        let mut state = lock(&self.state);
+        state.open = false;
+        if !std::mem::take(&mut state.ended) {
+            self.console.write("\n");
+        }
+    }
+
+    // At a stop, before the task of the question runs: what is said next is not behind the prompt.
+    fn end_now(&self) {
+        let mut state = lock(&self.state);
+        if std::mem::take(&mut state.open) {
+            self.console.write("\n");
+            state.ended = true;
+        }
+    }
 }
 
 impl Terminal {
@@ -271,6 +315,10 @@ impl Terminal {
     /// A terminal on other streams.
     pub fn with(console: Arc<dyn Console>) -> Self {
         Terminal {
+            line: Arc::new(PromptLine {
+                console: console.clone(),
+                state: Mutex::default(),
+            }),
             console,
             turn: Arc::default(),
             stop: watch::Sender::new(false),
@@ -286,7 +334,7 @@ impl Terminal {
             console: self.console.clone(),
             raw,
             keys,
-            line,
+            line: line.then(|| self.line.clone()),
             interrupt: false,
         }
     }
@@ -301,7 +349,7 @@ impl Terminal {
     ) -> (End, Typed) {
         // Before the prompt, so that a signal at the first moment is heard.
         let mut hung_up = self.console.hung_up();
-        self.console.write(prompt);
+        self.line.prompt(prompt);
         let mut typing = Typing::new(MAX_TYPED_BYTES);
         let mut stops = Box::pin(async {
             tokio::select! {
@@ -352,7 +400,7 @@ struct Taken {
     raw: Option<Box<dyn Any + Send>>,
     keys: Option<Box<dyn Keys>>,
     // A question on its own ends its line once raw mode is off.
-    line: bool,
+    line: Option<Arc<PromptLine>>,
     interrupt: bool,
 }
 
@@ -369,8 +417,8 @@ impl Taken {
 impl Drop for Taken {
     fn drop(&mut self) {
         self.release();
-        if self.line {
-            self.console.write("\n");
+        if let Some(line) = &self.line {
+            line.end();
         }
         // Only now, so that a program that ends at once never leaves the terminal raw.
         if self.interrupt {
@@ -380,11 +428,11 @@ impl Drop for Taken {
 }
 
 // Ends the line of a question of a block, also of one that is dropped.
-struct Line<'a>(&'a dyn Console);
+struct Line<'a>(&'a PromptLine);
 
 impl Drop for Line<'_> {
     fn drop(&mut self) {
-        self.0.write("\n");
+        self.0.end();
     }
 }
 
@@ -481,7 +529,7 @@ impl Turn for TerminalTurn<'_> {
             let Some(keys) = open.taken.as_mut().and_then(|taken| taken.keys.as_mut()) else {
                 return Typed::Cancelled;
             };
-            let line = Line(&*terminal.console);
+            let line = Line(&terminal.line);
             let (end, answer) = terminal.read(&mut **keys, prompt, stop, scope.as_ref()).await;
             drop(line);
             // The process is told at the end of the block, once raw mode is off.
@@ -598,6 +646,7 @@ impl OwnerTerminal for Terminal {
 
     fn stop(&self) {
         self.stop.send_replace(true);
+        self.line.end_now();
     }
 
     fn stopped(&self) -> bool {

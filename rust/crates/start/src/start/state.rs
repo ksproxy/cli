@@ -211,6 +211,8 @@ pub(super) struct Run {
     pub calls_off: AtomicBool,
     pub review_runs: AtomicBool,
     pub cleaned: tokio::sync::OnceCell<()>,
+    /// When the page was told of the stop.
+    pub told_stop: OnceLock<std::time::Instant>,
     /// A step of the clean-up panicked.
     pub broke: AtomicBool,
     /// The clean-up panics.
@@ -294,6 +296,7 @@ impl Run {
             calls_off: AtomicBool::new(false),
             review_runs: AtomicBool::new(false),
             cleaned: tokio::sync::OnceCell::new(),
+            told_stop: OnceLock::new(),
             broke: AtomicBool::new(false),
             #[cfg(test)]
             fail_clean_up: AtomicBool::new(false),
@@ -342,6 +345,15 @@ impl Run {
         if let Some(reason) = reason {
             lock(&self.reason).get_or_insert_with(|| reason.to_owned());
         }
+        // A stop ends the table without a summary: every line after it is a log line. Before the run says that it stops:
+        // a clean-up that hears it goes on at once, and would let the table write a summary that the handler of Node,
+        // which runs in one piece, never lets through.
+        if !ended
+            && !self.is_stopping()
+            && let Some(table) = self.out.table()
+        {
+            table.close();
+        }
         if self.stopping.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -351,10 +363,7 @@ impl Run {
             // The page is told of a stop that was asked, not of a run that ended on its own and leaves the others to
             // run.
             self.tell_page(&serde_json::json!({ "stopping": true }));
-        }
-        // A stop ends the table without a summary: every line after it is a log line.
-        if !ended && let Some(table) = self.out.table() {
-            table.close();
+            let _ = self.told_stop.set(std::time::Instant::now());
         }
         if ended {
             if let Some(tell) = &self.ended {

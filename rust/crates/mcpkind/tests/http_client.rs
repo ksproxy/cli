@@ -9,11 +9,14 @@ use common::mcp::*;
 use ksp_base::http::NodeFetch;
 use ksp_base::http::{Chunks, Fetch, FetchError, FetchRequest, Reply};
 use ksp_base::traits::Boxed;
+use ksp_base::traits::OwnerTerminal;
 use ksp_mcpkind::client::{
     Again, CallOptions, Client, ConnectError, End, Headers, Health, HttpError, HttpOptions, OnUnauthorized, Outcome,
     Report, ReportKind, WaitOptions, connect_http,
 };
 use ksp_mcpkind::oauth_http::Challenge;
+use ksp_secrets::cleared::Cleared;
+use ksp_secrets::terminal::{Console, Keys, Terminal};
 use serde_json::{Map, Value, json};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -2108,4 +2111,135 @@ async fn a_report_that_panics_changes_no_call() {
     })
     .await;
     assert_eq!(text_of(call(&client, json!({})).await), "called tool_1 with {}");
+}
+
+// The terminal of a process whose input holds one Ctrl-C, and the Ctrl-C that it passed on to the process.
+#[derive(Default)]
+struct Typed {
+    interrupts: AtomicUsize,
+}
+
+struct OneCtrlC(bool);
+
+impl Keys for OneCtrlC {
+    fn next(&mut self) -> Boxed<'_, std::io::Result<Cleared>> {
+        Box::pin(async move {
+            if std::mem::replace(&mut self.0, true) {
+                std::future::pending::<()>().await;
+            }
+            Ok(Cleared::from("\u{3}".to_owned()))
+        })
+    }
+    fn end(&mut self) -> Vec<Cleared> {
+        Vec::new()
+    }
+}
+
+impl Console for Typed {
+    fn is_terminal(&self) -> bool {
+        true
+    }
+    fn raw(&self) -> std::io::Result<Box<dyn std::any::Any + Send>> {
+        Ok(Box::new(()))
+    }
+    fn keys(&self) -> std::io::Result<Box<dyn Keys>> {
+        Ok(Box::new(OneCtrlC(false)))
+    }
+    fn write(&self, _: &str) {}
+    fn interrupt(&self) {
+        self.interrupts.fetch_add(1, Ordering::SeqCst);
+    }
+    fn hung_up(&self) -> Boxed<'_, ()> {
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test]
+async fn the_headers_of_a_cancel_are_made_inside_the_scope_of_the_call() {
+    let console = Arc::new(Typed::default());
+    let terminal = Arc::new(Terminal::with(console.clone()));
+    let asks = Arc::new(AtomicBool::new(false));
+    let answered = Arc::new(Mutex::new(Vec::new()));
+    let made: Headers = {
+        let (terminal, asks, answered) = (terminal.clone(), asks.clone(), answered.clone());
+        Arc::new(move || {
+            let (terminal, asks, answered) = (terminal.clone(), asks.clone(), answered.clone());
+            Box::pin(async move {
+                // As a login that is renewed with a store that is locked: a question before the headers are there.
+                if asks.load(Ordering::SeqCst) {
+                    let (_keep, stop) = watch::channel(false);
+                    let answer = terminal.ask_alone("passphrase: ", stop).await;
+                    let cancelled = matches!(answer, ksp_base::traits::Typed::Cancelled);
+                    answered.lock().unwrap().push(cancelled);
+                }
+                Ok(vec![("authorization".to_owned(), AUTH.to_owned())])
+            })
+        })
+    };
+    let given = json!({ "era": "legacy", "slowCallMs": 60000 });
+    let (server, client) = open_with(given, |options| options.headers = made).await;
+    let (stopper, stopped) = stop();
+    let with = CallOptions {
+        stop: Some(stopped),
+        ..within(60000)
+    };
+    let no_arguments = Map::new();
+    let work = Box::pin(async {
+        let (pending, ()) = tokio::join!(client_call(&client, &no_arguments, with), async {
+            wait_for("the call to arrive", || server.calls().len() == 1).await;
+            asks.store(true, Ordering::SeqCst);
+            stopper.send_replace(true);
+        });
+        assert_eq!(pending, Outcome::TimedOut);
+        wait_for("the question of the cancel", || !answered.lock().unwrap().is_empty()).await;
+    });
+    terminal.ctrl_c_cancels(None, None, work).await;
+    assert_eq!(*answered.lock().unwrap(), [true]);
+    // The Ctrl-C cancelled the question and nothing else.
+    assert_eq!(console.interrupts.load(Ordering::SeqCst), 0);
+}
+
+// Makes one call inside the scope of a reconnect. The headers of the second request of that call ask a question, as a
+// login that is renewed with a locked store does; the first is the call itself. The request is sent by a task that the
+// call began, so the Ctrl-C typed there cancels the question and nothing else only if that task counts for the scope.
+async fn asked_in_the_second_request(given: Value) {
+    let console = Arc::new(Typed::default());
+    let terminal = Arc::new(Terminal::with(console.clone()));
+    // Not counted before the call: connecting makes requests of its own.
+    let requests = Arc::new(AtomicUsize::new(100));
+    let answered = Arc::new(Mutex::new(Vec::new()));
+    let made: Headers = {
+        let (terminal, requests, answered) = (terminal.clone(), requests.clone(), answered.clone());
+        Arc::new(move || {
+            let (terminal, requests, answered) = (terminal.clone(), requests.clone(), answered.clone());
+            Box::pin(async move {
+                if requests.fetch_add(1, Ordering::SeqCst) == 1 {
+                    let (_keep, stop) = watch::channel(false);
+                    let answer = terminal.ask_alone("passphrase: ", stop).await;
+                    let cancelled = matches!(answer, ksp_base::traits::Typed::Cancelled);
+                    answered.lock().unwrap().push(cancelled);
+                }
+                Ok(vec![("authorization".to_owned(), AUTH.to_owned())])
+            })
+        })
+    };
+    let (_server, client) = open_with(given, |options| options.headers = made).await;
+    requests.store(0, Ordering::SeqCst);
+    let work = Box::pin(async {
+        client.call_tool("tool_1", &Map::new(), within(20000)).await;
+        wait_for("the question", || !answered.lock().unwrap().is_empty()).await;
+    });
+    terminal.ctrl_c_cancels(None, None, work).await;
+    assert_eq!(*answered.lock().unwrap(), [true]);
+    assert_eq!(console.interrupts.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn the_headers_of_an_answer_to_the_server_are_made_inside_the_scope_of_the_call() {
+    asked_in_the_second_request(json!({ "era": "legacy", "sse": true, "pingClient": true })).await;
+}
+
+#[tokio::test]
+async fn the_headers_of_a_session_renewal_are_made_inside_the_scope_of_the_call() {
+    asked_in_the_second_request(json!({ "era": "legacy", "expireAt": [1] })).await;
 }

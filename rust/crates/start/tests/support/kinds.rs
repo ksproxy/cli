@@ -115,6 +115,8 @@ pub async fn row(running: &Running, wanted: &str) {
 /// Starts to the last lines. A start that ends first is a panic with what it said.
 pub async fn ready(running: &Running) {
     assert!(running.ready_or_ended().await, "it ended: {}", running.err.text());
+    // The READY row is written just after the last of those lines.
+    running.said(" READY ").await;
 }
 
 pub async fn stop(running: Running) {

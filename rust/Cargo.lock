@@ -814,6 +814,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ksp-base",
+ "ksp-secrets",
  "libc",
  "serde_json",
  "sha2",
@@ -924,6 +925,7 @@ version = "0.28.0"
 dependencies = [
  "flate2",
  "ksp-base",
+ "ksp-secrets",
  "libc",
  "serde_json",
  "tokio",

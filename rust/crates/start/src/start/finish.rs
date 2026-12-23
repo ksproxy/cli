@@ -32,8 +32,12 @@ impl Run {
     }
 
     async fn clean_up(self: &Arc<Self>) {
-        // A stop that was asked, which the page of this run is told of; a project of start_many leaves the page to it.
-        let told = self.stopping.load(Ordering::SeqCst) && self.ended.is_none() && self.page.get().is_some();
+        // The page of this run, when it was told of a stop; a project of start_many leaves the page to that one.
+        let told = self
+            .told_stop
+            .get()
+            .copied()
+            .filter(|_| self.ended.is_none() && self.page.get().is_some());
         // Dropped last, also when a step before it panics.
         let _remains = Remains(self.folders.get().cloned());
         #[cfg(test)]
@@ -112,7 +116,10 @@ impl Run {
                 })
                 .collect();
             for one in closing {
-                one.await.ok();
+                // A close that panicked: the others go on, and the run gives 1.
+                if one.await.is_err() {
+                    self.broke.store(true, Ordering::SeqCst);
+                }
             }
         }
         if let Some(masters) = self.masters.get() {
@@ -126,8 +133,8 @@ impl Run {
         if let Some(askpass) = askpass {
             askpass.close().await;
         }
-        if told {
-            tokio::time::sleep(super::page::LAST_WORD).await;
+        if let Some(told) = told {
+            tokio::time::sleep(super::page::left_of(told, std::time::Instant::now())).await;
         }
     }
 
