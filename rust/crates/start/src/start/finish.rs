@@ -28,12 +28,15 @@ impl Run {
         self.request_stop(None, true);
         // A run that ended before its summary: its own table ends without one; its part of a shared table is done, so
         // that no other project waits for it.
-        if self.ended.is_none() {
-            if let Some(table) = self.out.table() {
+        if let Some(table) = self.out.table() {
+            if self.ended.is_none() {
                 table.close();
+            } else {
+                // Not awaited: the table does the rest, also the held part of a project that is left out.
+                let out = self.out.clone();
+                let write = move |text: &str| out.write(crate::live::Which::Stderr, text, true);
+                drop(table.finish(self.out.project.as_deref(), &write));
             }
-        } else {
-            self.finish_table().await;
         }
         // The control socket before the other steps: no reconnect request is taken from now on.
         let control = lock(&self.control).take();
