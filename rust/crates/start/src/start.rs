@@ -461,7 +461,11 @@ pub(crate) async fn start_in(
         begin.ready = Some(session.ready);
         begin.shared_page = Some(session.web);
     }
-    let result = opens::run(&run, begin).await;
+    // A panic ends the run as an error does, with everything closed.
+    let result = match state::caught(Box::pin(opens::run(&run, begin))).await {
+        Ok(result) => result,
+        Err(panic) => Ok(run.ended_by_error(&panic).await),
+    };
     lock(&run.kept).clear();
     lock(&run.reviewer_keys).clear();
     if let Some(sources) = run.sources.get() {

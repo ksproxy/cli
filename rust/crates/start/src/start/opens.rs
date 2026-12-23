@@ -220,6 +220,18 @@ impl Run {
         }
     }
 
+    // The run ended by an error of its own: it is the reason, also after a stop, while CLOSING is not said yet.
+    pub(super) async fn ended_by_error(self: &Arc<Self>, error: &str) -> i32 {
+        if !self.closing_shown.load(Ordering::SeqCst) {
+            *lock(&self.reason) = Some(format!("error: {error}"));
+        }
+        self.request_stop(None, false);
+        self.announce_closing();
+        self.cleanup().await;
+        self.announce_closed();
+        1
+    }
+
     // The run ended by its own stop: the lines of the end, the clean-up, and the exit code.
     async fn ended_by_stop(self: &Arc<Self>) -> i32 {
         self.announce_closing();
@@ -622,13 +634,7 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
 
     match opened(run, &mut begin, held, forward_ports, &audit_file).await {
         Ok(code) => Ok(code),
-        Err(error) => {
-            lock(&run.reason).get_or_insert_with(|| format!("error: {error}"));
-            run.announce_closing();
-            run.cleanup().await;
-            run.announce_closed();
-            Ok(1)
-        }
+        Err(error) => Ok(run.ended_by_error(&error).await),
     }
 }
 

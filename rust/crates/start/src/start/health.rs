@@ -10,7 +10,7 @@ use serde_json::Value;
 use tokio::sync::watch;
 
 use super::output::lock;
-use super::state::{Health, HealthTask, Run, SlotState, TUNNEL_GONE, down_entry, entry};
+use super::state::{Health, HealthTask, Run, SlotState, TUNNEL_GONE, caught, down_entry, entry};
 
 // The time a probe may take; Node gives none.
 const PROBE_LIMIT: Duration = Duration::from_secs(30);
@@ -43,7 +43,8 @@ impl Run {
                     continue;
                 }
                 busy.send_replace(true);
-                run.check_once(&env).await;
+                // A round that fails inside is not the last one.
+                let _ = caught(Box::pin(run.check_once(&env))).await;
                 busy.send_replace(false);
             }
         });
