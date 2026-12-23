@@ -681,3 +681,7 @@ notice the fault, a test fails on it now. These no test sees, and nobody would n
 | the reason of the end of `portforward` not passed through `hide_route` | every reason is a fixed text |
 | `-i`: the lines of ssh not given back, the screen not closed | `start` closes the screen itself, and the process ends |
 | `start`: the terminal of the host not passed on | only a test gives the host a terminal |
+| `doctor`: the line of a port forward that failed not passed through `hide_route` | what a route says when it fails names no host |
+| `portforward`: the routes are not told to stop at Ctrl-C | the ports stop waiting by themselves, and the run ends as fast |
+| `portforward`: a port opened again is logged as opened again | a port that is back says so with another event, so there is one row in both |
+| `portforward`: the command of a saved password is not told to stop | needs a saved password, so the program: a Root case |
