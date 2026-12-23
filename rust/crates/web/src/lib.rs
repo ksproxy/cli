@@ -8,3 +8,5 @@ pub mod fields;
 pub mod page;
 pub mod process;
 pub mod rules_history;
+#[cfg(test)]
+mod testing;
