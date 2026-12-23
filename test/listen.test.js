@@ -6,6 +6,8 @@ import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import vault from './fixtures/kind-brokered.js';
 import { selfSigned } from './fixtures/self-signed.js';
@@ -488,6 +490,27 @@ test('clientBook: programs behind one address keep their own names, told apart b
   assert.equal(call('unknown', 'a/1'), 'a/1');
   assert.equal(call('unknown', 'b/2'), 'agent-b 3');
   assert.equal(call('unknown', 'more/18'), 'more 18');
+  // A name given again pushes out no other one: b/2 is the oldest now.
+  call('more 5', 'more/5');
+  assert.equal(call('unknown', 'b/2'), 'agent-b 3');
+  // The names belong to one address.
+  book.named('192.0.2.32', 'unknown', 'b/2', at);
+  assert.equal(book.called('192.0.2.32', 'shop', at), 'b/2');
+});
+
+test('clientName: a short name of a long text does not keep the long text in memory', () => {
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc');
+  const used = () => {
+    gc();
+    return process.memoryUsage().heapUsed;
+  };
+  const before = used();
+  const names = [];
+  for (let i = 0; i < 100; i += 1) names.push(clientName({ name: `${i} ${'x'.repeat(500000)}` }));
+  const grown = used() - before;
+  assert.equal(names[99], `99 ${'x'.repeat(61)}`);
+  assert.ok(grown < 10000000, `${grown} bytes more for 100 names of 64 characters`);
 });
 
 test('the client record, the connected event and listen.json: its contents, its mode, its updates and its removal', async () => {

@@ -149,7 +149,9 @@ function hostKey(value, defaultPort) {
 // The client name of a clientInfo: name and version, printable ASCII only, at most 64 characters.
 export function clientName(info) {
   const parts = isObject(info) ? [info.name, info.version].filter((part) => typeof part === 'string') : [];
-  const text = parts.join(' ').replace(/[^\x20-\x7e]/g, '').slice(0, CLIENT_MAX).trim();
+  const start = parts.join(' ').replace(/[^\x20-\x7e]/g, '').slice(0, CLIENT_MAX);
+  // A copy: a slice would keep the whole text of the request in memory for as long as the name is remembered.
+  const text = Buffer.from(start).toString('latin1').trim();
   return text === '' ? UNKNOWN_CLIENT : text;
 }
 

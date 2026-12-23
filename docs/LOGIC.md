@@ -8707,13 +8707,13 @@ flowchart TD
     M1["clientName of clientInfo"] --> M2{"an object?"}
     M2 -->|"no"| M5["unknown"]
     M2 -->|"yes"| M3["name and version, those that are texts, joined by a space"]
-    M3 --> M4["only printable ASCII kept, clipped to CLIENT_MAX, 64, then trimmed"]
+    M3 --> M4["only printable ASCII kept, clipped to CLIENT_MAX, 64, copied, so the long text is not kept, then trimmed"]
     M4 --> M6{"empty?"}
     M6 -->|"yes"| M5
     M6 -->|"no"| M7["that text"]
 ```
 
-A client record, in memory and in `listen.json`: `{ from, client, firstSeen, lastCall, calls, projects, open, wrong }`. An address gets a record at its first wrong token or its first message; open connections alone make none. The connected event comes once per address in a run, after its first message that passed the token and parsed, so an `initialize` gives it the client name, and so does the first request of the MCP version 2026-07-28, which names its client in `_meta` (`io.modelcontextprotocol/clientInfo`). Most later requests give no name: each gets the last name that came with the same `User-Agent`, so two programs behind one address keep their own names in the log, while the record shows the program of the last message. A client that gave no name since the start, such as one that goes on after a restart of ksproxy, is shown by its `User-Agent`, and one without that header as `unknown`.
+A client record, in memory and in `listen.json`: `{ from, client, firstSeen, lastCall, calls, projects, open, wrong }`. An address gets a record at its first wrong token or its first message; open connections alone make none. The connected event comes once per address in a run, after its first message that passed the token and parsed, so an `initialize` gives it the client name, and so does the first request of the MCP version 2026-07-28, which names its client in `_meta` (`io.modelcontextprotocol/clientInfo`). Most later requests give no name: each gets the last name that came with the same `User-Agent`, so two programs behind one address keep their own names in the log when that header differs, while the record shows the program of the last message. A client that gave no name since the start, such as one that goes on after a restart of ksproxy, is shown by its `User-Agent`, and one without that header as `unknown`.
 
 ### listen.json and close
 
