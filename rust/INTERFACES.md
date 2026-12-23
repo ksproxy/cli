@@ -17,7 +17,7 @@ What a session that writes one part needs. It may change only its own crate and 
 
 **Processes and the terminal:**
 
-- `main` calls `exec::keep_inherited_from_programs()` first, before any thread: a descriptor that ksproxy inherited (`3<secret` in the shell that started it) then goes to no program it starts, as in Node; ksproxy itself still reads `/dev/fd/N`.
+- `main` calls `exec::at_start()` first, before any thread, as Node does at its own start: a descriptor that ksproxy inherited (`3<secret` in the shell that started it) goes to no program it starts, while ksproxy itself still reads `/dev/fd/N`; a signal that was handed over ignored (`nohup`, `&` in a script) has its default again. A test helper that stands for ksproxy calls it too.
 - A process group is ended with `session::end_group(leader)`, never with one SIGKILL: macOS misses a child that is being forked while the signal goes through the group. It blocks a few ms as a rule, 100 ms at most, needs no runtime, and no lock is held around it. Who must send the first SIGKILL under a lock sends it with `session::signal_group` there, and after the lock calls `session::kill_again(&leaders)` once, with those whose kill succeeded.
 - Run a program with `exec::run`. Where a part must spawn by itself: build it with `exec::command` (the whole environment, nothing inherited; on macOS also no descriptor but 0, 1 and 2, so a start that must hand one over has to say so to the trunk), take `started::starting()` before the spawn and give it the program (`Starting::noted`); `None` means ksproxy is ending, so start nothing. A program that runs on its own gets a session of its own (`setsid`), never only a group.
 - `exec::run_sync`, `exec::programs_below` and `exec::end_programs` block: from async code call them in `tokio::task::spawn_blocking`.
@@ -1147,7 +1147,7 @@ pub struct Trace {
 ## Not there yet
 
 - The engines that are not in yet: the HTTP client over a stream (`send`), `validateBaseUrl` (the package `url`), br and zstd replies.
-- **Waits for a package, with its final signature, so that it can be called now:** `rules_id::sha256` (and so the name of the tunnel's socket, the tool names of all-projects, the version id of rules) and `checks::check_service_url`. Each **fails** until then, and never gives a wrong value. A test that needs one is listed in `CASES.md` as "waits for the package".
+- **Waits for its URL reading:** `checks::check_service_url` **fails** until then, and never gives a wrong value. A test that needs it is listed in `CASES.md` as "waits for the package".
 - Waiting for a package too: the certificates of `trust`, `plainHttpWarnings`, the findings of an address.
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
 - **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
@@ -2014,9 +2014,9 @@ The folders of the projects and the live sessions.
 
 - `paths::random_bytes(bytes: usize) -> io::Result<Vec<u8>>`: the random source of the system, for a key, a token or a name (`randomBytes`); `paths::random_hex` gives them as hex. No part writes its own.
 - `checks::check_service_url(value: &Value, at: &str) -> Checked<String>`: the `href` of a service URL; waits for the package `url`.
-- `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: waits for its package.
+- `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: always Ok; use it, and no package of your own, for a hash.
 
-- `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. **None until `sha256` has its package:** write no `rulesVersion` then, record no history, and never take two None for a match (rule-tester, rules-history compare a known id with it: no match).
+- `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. Always Some (None was the answer while SHA-256 was missing; code written for None keeps working).
 - `rules_id::rules_id_text(kind, allow, block) -> String`: what is hashed.
 
 ### `password_login`

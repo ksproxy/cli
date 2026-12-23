@@ -602,6 +602,5 @@ mod tests {
     fn what_waits_for_a_package_fails() {
         let got = check_service_url(&json!("https://web1/"), "e").unwrap_err().0;
         assert_eq!(got, "e: a URL cannot be read yet (the package for it is not built in)");
-        assert!(crate::rules_id::sha256(b"x").is_err());
     }
 }

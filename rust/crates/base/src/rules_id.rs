@@ -3,6 +3,7 @@
 
 use crate::js;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 /// The length of a version id: the first hex characters of the sha256.
 pub const ID_LENGTH: usize = 16;
@@ -90,11 +91,10 @@ pub fn rule_at_place(rule_at: &str) -> Option<(&'static str, u32)> {
     Some((list, digits.parse().ok().filter(|_| number)?))
 }
 
-/// The SHA-256 of `data`, for every part that needs one. It waits for the package: until then it fails, and never gives
-/// a value that is not the hash.
+/// The SHA-256 of `data`, for every part that needs one. It does not fail: the result is kept for the callers that
+/// were written while it waited for its package.
 pub fn sha256(data: &[u8]) -> Result<[u8; 32], &'static str> {
-    let _ = data;
-    Err("SHA-256 waits for its package")
+    Ok(Sha256::digest(data).into())
 }
 
 /// What is hashed for the version id of the rules of a target of a kind (its key, such as ssh).
@@ -104,8 +104,8 @@ pub fn rules_id_text(kind: &str, allow: Option<&Value>, block: Option<&Value>) -
     canonical_json(&Value::Array(vec![kind.into(), allow, block]))
 }
 
-/// The version id of the rules of a target: the first `ID_LENGTH` hex characters of the SHA-256 of `rules_id_text`. None
-/// while SHA-256 waits for its package: then an entry gets no `rulesVersion`, and two None are no match.
+/// The version id of the rules of a target: the first `ID_LENGTH` hex characters of the SHA-256 of `rules_id_text`.
+/// Always Some: None was the answer while SHA-256 waited for its package.
 pub fn rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String> {
     sha256(rules_id_text(kind, allow, block).as_bytes())
         .ok()
@@ -262,14 +262,40 @@ mod tests {
     }
 
     #[test]
-    fn there_is_no_id_before_there_is_a_hash() {
-        let target = json!({"allow": "any"}).as_object().cloned().unwrap();
-        assert_eq!(rules_id("ssh", Some(&json!("any")), None), None);
-        assert_eq!(target_rules_id("ssh", &target), None);
-        // The id of a hash: its first 16 hex digits (here of the SHA-256 of "abc").
-        let mut hash = [0u8; 32];
-        hash[..9].copy_from_slice(&[0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41]);
-        assert_eq!(id_of_hash(&hash), "ba7816bf8f01cfea");
-        assert!(is_rules_id(&id_of_hash(&hash)));
+    fn the_ids_are_those_of_node() {
+        let id = |id: Option<String>| Ok(id.map_or(Value::Null, Into::into));
+        answers::check("rules-id", "rulesId", |a| {
+            let arg = |i: usize| a.get(i).filter(|value| !answers::is_undefined(value)).map(plain);
+            id(rules_id(a[0].as_str().unwrap(), arg(1).as_ref(), arg(2).as_ref()))
+        });
+        answers::check("rules-id", "targetRulesId", |a| {
+            let target = plain(&a[1]);
+            id(target_rules_id(a[0].as_str().unwrap(), target.as_object().unwrap()))
+        });
+    }
+
+    // The examples of FIPS 180: no bytes, one block, two blocks.
+    #[test]
+    fn sha256_is_the_hash_of_the_standard() {
+        let hex = |data: &[u8]| {
+            sha256(data)
+                .unwrap()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        };
+        for (data, hash) in [
+            ("", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+            (
+                "abc",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ),
+            (
+                "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+                "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+            ),
+        ] {
+            assert_eq!(hex(data.as_bytes()), hash, "{data:?}");
+        }
     }
 }
