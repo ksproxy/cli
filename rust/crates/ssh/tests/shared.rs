@@ -1388,7 +1388,7 @@ impl SecretFiles for Files {
     fn remove_target(&self, target: &str) -> bool {
         self.told.lock().unwrap().push(format!("remove {target}"));
         assert!(!self.faulty.load(Ordering::SeqCst), "a planted fault in remove_target");
-        true
+        fs::remove_file(format!("{}/private-key", self.folder)).is_ok()
     }
 }
 
@@ -1535,6 +1535,41 @@ async fn an_open_that_panics_after_its_login_leaves_no_ssh() {
         assert_eq!(w.masters.open(&with_password(), None).soon().await, why, "{fault}");
         let pid: i32 = js::trim(&fs::read_to_string(&own).unwrap()).parse().unwrap();
         until("the end of the ssh", || pid_gone(pid)).await;
+        w.masters.close_all().soon().await;
+    }
+}
+
+// The key of such an open goes at once, and not only with the close of all.
+#[tokio::test]
+async fn an_open_that_panics_after_its_login_leaves_no_key() {
+    for (fault, ask) in [("remember", "password"), ("say", "")] {
+        let mut fake = streams(None, &[]);
+        fake.set("ASK", ask);
+        let helper = Arc::new(Helper::new(&mut fake, None));
+        let mut run = Arc::into_inner(Run::with_files(files(&fake, false), Ok((VALUE, "store")))).unwrap();
+        run.askpass = Some(helper);
+        run.fault = Mutex::new(Some(fault));
+        let run = Arc::new(run);
+        let w = World::with(fake, Some(run.clone()));
+        let made = w.fake.dir.at("private-key");
+        let to = TunnelRoute {
+            identity_file: Some("secret K".into()),
+            ..with_password()
+        };
+        let why = failed("the open of the shared connection failed");
+        assert_eq!(w.masters.open(&to, None).soon().await, why, "{fault}");
+        // The key was there for the ssh.
+        assert!(
+            w.fake.masters()[0].windows(2).any(|two| two == ["-i", &made]),
+            "{fault}"
+        );
+        assert!(fs::metadata(&made).is_err(), "{fault}: the key is still there");
+        let told = run.told();
+        assert_eq!(
+            told.iter().filter(|what| *what == "remove tunnel bastion1").count(),
+            1,
+            "{told:?}"
+        );
         w.masters.close_all().soon().await;
     }
 }
