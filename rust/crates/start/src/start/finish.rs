@@ -32,12 +32,6 @@ impl Run {
     }
 
     async fn clean_up(self: &Arc<Self>) {
-        // The page of this run, when it was told of a stop; a project of start_many leaves the page to that one.
-        let told = self
-            .told_stop
-            .get()
-            .copied()
-            .filter(|_| self.ended.is_none() && self.page.get().is_some());
         // Dropped last, also when a step before it panics.
         let _remains = Remains(self.folders.get().cloned());
         #[cfg(test)]
@@ -133,7 +127,15 @@ impl Run {
         if let Some(askpass) = askpass {
             askpass.close().await;
         }
-        if let Some(told) = told {
+        // A stop that was asked may still be on its way to the page, while a screen gives the terminal back: it has
+        // told the page once it is heard here.
+        let mut stopped = self.stopped();
+        tokio::time::timeout(SERVER_CLOSE, stopped.wait_for(|stopped| *stopped))
+            .await
+            .ok();
+        // The page of this run, when it was told of a stop; a project of start_many leaves the page to that one.
+        let own = self.ended.is_none() && self.page.get().is_some();
+        if let Some(told) = self.told_stop.get().copied().filter(|_| own) {
             tokio::time::sleep(super::page::left_of(told, std::time::Instant::now())).await;
         }
     }
