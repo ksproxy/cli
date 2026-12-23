@@ -52,32 +52,32 @@ The half of `ksp-start` with the table and rows, the owner's ports, the rule tes
 | (Rust) a wait that is dropped | `a_project_has_finished_also_when_its_wait_is_dropped` |
 | (Rust) random targets and entries, drawn by the JavaScript | `random_targets_and_entries_are_drawn_as_node_draws_them` |
 
-## test/start-ids.test.js
+## test/start-ids.test.js (`tests/rows_ids.rs`)
 
-Every case runs a whole start. The part that `Rows` does is tested above.
+Whole starts against the stand-in ssh; the part that `Rows` does alone is tested above too.
 
 | Case | Test |
 | --- | --- |
-| a STARTED row, then its result in place | with start |
-| the colour of a row takes no place | with start |
-| two calls at the same time | with start |
-| a refused call has no STARTED row; a LIST row has no id | with start |
-| a call that ended when its row left the screen | with start |
-| a resized window | with start |
-| anything else written through the rows freezes | with start |
-| stdout and stderr on two terminals or one | with start |
-| -v rows and said lines have a blank id column | with start |
-| without a terminal | with start |
-| TERM=dumb | with start |
-| json lines have no id | with start |
-| {id} in a pattern | with start |
-| {id} in a pattern on a terminal | with start |
-| a pattern without {id} | with start |
-| stdout fails while the STARTED row is written | with start |
-| an entry without a callId | with start |
-| a call_start without a callId | with start |
-| two projects in one start | with start |
-| the callId in the log, never with the agent | with start |
+| a STARTED row, then its result in place | `a_started_row_at_once_then_its_result_in_place_under_the_same_id` |
+| the colour of a row takes no place | `the_colour_of_a_row_takes_no_place` |
+| two calls at the same time | `two_calls_at_once_each_go_back_to_their_own_row` |
+| a refused call has no STARTED row; a LIST row has no id | `a_refused_call_has_no_started_row_and_a_list_row_has_no_id` |
+| a call that ended when its row left the screen | `a_row_that_is_no_longer_on_the_screen_gets_a_new_row_with_the_same_id` |
+| a resized window | `a_resized_window_makes_the_result_a_new_row` |
+| anything else written through the rows freezes | `anything_else_written_through_the_rows_freezes_the_earlier_rows` |
+| stdout and stderr on two terminals or one | `two_terminals_count_their_own_rows_and_one_terminal_counts_both` |
+| -v rows and said lines have a blank id column | `lines_of_v_have_a_blank_id_column_and_the_calls_show_their_call_id` |
+| without a terminal | `without_a_terminal_there_is_no_started_row_and_no_id` |
+| TERM=dumb | `term_dumb_gives_the_lines_of_no_terminal` |
+| json lines have no id | `json_lines_have_no_id_and_no_started_row` |
+| {id} in a pattern | `id_in_a_pattern_without_a_terminal` |
+| {id} in a pattern on a terminal | `id_in_a_pattern_on_a_terminal` |
+| a pattern without {id} | `a_pattern_without_id_gets_no_id_column` |
+| stdout fails while the STARTED row is written | `a_start_whose_stdout_fails_at_a_started_row_stops_with_output_closed` |
+| an entry without a callId | `a_call_without_a_call_id_is_a_row_with_a_blank_id` |
+| a call_start without a callId | `a_call_start_without_a_call_id_makes_no_started_row` |
+| two projects in one start | with start (waits for `start_in`) |
+| the callId in the log, never with the agent | `the_call_id_is_in_the_log_and_never_with_the_agent` (the page and `ksproxy log` of it: Root, with web and commands) |
 
 ## test/owner-ports.test.js (`src/owner_ports_tests.rs`)
 
