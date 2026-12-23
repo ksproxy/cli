@@ -224,18 +224,18 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 | Case | Test |
 | --- | --- |
-| session.json lists the whole selection in selected, in selection order, and a skipped target is in no record | with start |
-| the call service starts when a brokered target is selected, also when none of them opened | with start |
-| a refusal writes session.json and AGENT.md again through the one writer, and not the files of the kinds | with start |
-| nothing is written once a stop began: a stop while the session is written leaves no record behind | with start |
-| reconnect: the target is closed and opened again, one result line, and the record, the files and the calls follow | with start |
-| reconnect: the WARN of an open replaces UP in the result line | with start |
-| reconnect: a target skipped at start opens, in selection order; a failed reconnect leaves it out again | with start |
-| reconnect: an open target whose reconnect fails leaves the record, the files of its kind, the calls and the health loop | with start |
-| reconnect: a target that left the record after a failed reconnect is passed over by the health loop | with start |
-| reconnect: a name that is not selected is refused, and nothing is opened or closed | with start |
-| a name is one target: an inventory with ssh web1 and agn web1 does not load, so start never has two slots of one name | with start |
-| a call during a reconnect is refused at once | with start |
+| session.json lists the whole selection in selected, in selection order, and a skipped target is in no record | rows_reconnect `session_json_lists_the_whole_selection_and_a_skipped_target_is_in_no_record` |
+| the call service starts when a brokered target is selected, also when none of them opened | rows_reconnect `the_call_service_starts_when_a_brokered_target_is_selected_also_when_none_opened` |
+| a refusal writes session.json and AGENT.md again through the one writer, and not the files of the kinds | rows_reconnect `a_refusal_writes_the_session_and_agent_md_again_and_not_the_files_of_the_kinds` |
+| nothing is written once a stop began: a stop while the session is written leaves no record behind | rows_reconnect `a_stop_while_the_session_is_written_leaves_no_record` |
+| reconnect: the target is closed and opened again, one result line, and the record, the files and the calls follow | rows_reconnect `reconnect_closes_and_opens_the_target_and_the_record_the_files_and_the_calls_follow` |
+| reconnect: the WARN of an open replaces UP in the result line | rows_reconnect `the_warn_of_an_open_replaces_up_in_the_result_line` |
+| reconnect: a target skipped at start opens, in selection order; a failed reconnect leaves it out again | rows_reconnect `a_target_skipped_at_start_opens_and_a_failed_reconnect_leaves_it_out_again` |
+| reconnect: an open target whose reconnect fails leaves the record, the files of its kind, the calls and the health loop | rows_reconnect `an_open_target_whose_reconnect_fails_leaves_the_record_the_files_the_calls_and_the_health_loop` |
+| reconnect: a target that left the record after a failed reconnect is passed over by the health loop | rows_reconnect `an_open_target_whose_reconnect_fails_leaves_the_record_the_files_the_calls_and_the_health_loop` |
+| reconnect: a name that is not selected is refused, and nothing is opened or closed | rows_reconnect `a_name_that_is_not_selected_is_refused_and_nothing_is_opened_or_closed` |
+| a name is one target: an inventory with ssh web1 and agn web1 does not load, so start never has two slots of one name | rows_reconnect `an_inventory_with_two_targets_of_one_name_does_not_load` |
+| a call during a reconnect is refused at once | rows_reconnect `a_call_during_a_reconnect_is_refused_at_once` |
 | the health check leaves a reconnecting target alone, then checks its new entry | with start |
 | a second reconnect of the same target is refused; a reconnect of another target runs at the same time | with start |
 | no other target is touched by a reconnect | with start |
