@@ -181,7 +181,7 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | a start that is still opening: the table follows, and nothing is drawn before the screen is open | tests::nothing_is_drawn_before_the_screen_is_open |
 | an empty table: its keys do nothing; up moves back; the box of a target that has no start behind it still shows its status | tests::an_empty_table_and_a_target_with_no_start_behind_it |
 | a result that comes without an entry of its own keeps the entry of the STARTED row | tests::a_result_without_an_entry_keeps_that_of_the_started_row |
-| the real driver and the real timers: the screen opens on the streams it is given and q then y stops start | tests::the_screen_reads_its_keys_and_draws_on_its_own (the reading and the pace; the real `Input` and `Rows` wait for rust-start) |
+| the real driver and the real timers: the screen opens on the streams it is given and q then y stops start | tests::the_screen_reads_its_keys_and_draws_on_its_own (with the real `Input` and `Rows`: tests/through_start.rs) |
 | a paste goes into a secret prompt or a search, and nowhere else | tests::a_paste_goes_into_a_secret_or_a_search_and_nowhere_else |
 | while the screen shows, the terminal can always ask; a resize of the driver redraws | tests::the_questions_go_to_the_real_terminal_before_and_after_the_screen, tests::a_turn_taken_before_the_screen_opened_asks_where_the_screen_is |
 | a question block that fails does not hold the next one | tests::one_turn_at_a_time_and_the_opening_line_waits_for_it (a turn ends when it is dropped, however its work ended) |
@@ -203,7 +203,7 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 
 | Case | Rust test |
 | --- | --- |
-| smoke: the screen | tests::the_screen_reads_its_keys_and_draws_on_its_own (with stand-ins; the run through `start` is **Root** `the_normal_screen_first_then_the_full_one_and_closing_after_it`) |
+| smoke: the screen | tests/through_start.rs: the_screen_opens_when_start_is_ready_and_r_reconnects |
 
 ## start-interactive-cli.test.js (the program)
 
@@ -228,10 +228,20 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | notSetName reads every text of a missing secret or variable, and no other text | of `ksp-base` (`refs::not_set_name`) |
 | the web page: a missing secret of each new text, and a variable of env has nothing to set in the store | of the part web |
 
+## The screen through the real `start` (`tests/through_start.rs`)
+
+No case of Node of their own: they drive `Screen::new` with `ksp_start::start` and the stand-in ssh.
+
+| What | Rust test |
+| --- | --- |
+| the screen opens once start is ready; `r` reconnects; the box; Ctrl-C | the_screen_opens_when_start_is_ready_and_r_reconnects |
+| `s`: the secret and the passphrase of a new store are asked over the screen, saved, the target opens; `q` and `y` | s_saves_a_missing_secret_with_the_questions_over_the_screen |
+| the end while a box is open | the_end_while_a_box_is_open_gives_the_terminal_back |
+| `Screen::new`, open, drop | the_screen_closes_and_drops_without_a_start |
+
 ## Lines that no test runs
 
 | Lines | Why |
 | --- | --- |
-| `lib.rs`: `Screen::new`, `rows`, `register`, `RowsSide for Rows` | they call `Rows`, `Input` and `ProcessSignals` of `ksp-start`, which are `todo!()` on this branch; to be tested when rust-start is merged |
 | `lib.rs`, `state.rs`, `view.rs`: a `return`, `continue` or empty arm for a place in a list that is gone, or for a key or mode that cannot be there | the lists only grow, and the arms are what `match` asks for |
 | `lib.rs`, `drive`: the channel of the signals closed | `ProcessSignals` lives as long as the screen |
