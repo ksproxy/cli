@@ -4585,10 +4585,12 @@ The list of `ksproxy expose`: the targets that it serves to the network. Each wo
 ```mermaid
 flowchart TD
     P1["parseExpose of the words"] --> P2["each word split at each comma, parseEntry of each text"]
-    P2 --> E1{"parseEntry: a last part that is a single star, after the project?"}
+    P2 --> E0{"parseEntry: more than three parts, a star counted too?"}
+    E0 -->|"yes"| E4
+    E0 -->|"no"| E1{"a last part that is a single star, after the project?"}
     E1 -->|"yes"| E2["that part is left out"]
     E1 -->|"no"| E3
-    E2 --> E3{"at most three parts, the project matches PROJECT_RE, the others NAME_RE?"}
+    E2 --> E3{"the project matches PROJECT_RE, the others NAME_RE?"}
     E3 -->|"no, also an empty part or another star"| E4["error: TEXT: write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME"]
     E3 -->|"yes"| E5{"a second part that is no key and no flag of a kind?"}
     E5 -->|"yes"| E6["error: TEXT: WORD is no kind of target"]

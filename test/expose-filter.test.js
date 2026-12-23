@@ -140,11 +140,28 @@ for (const [what, tool, args, text] of HIDDEN) {
     assert.deepEqual(answer, { text, isError: true });
     const entry = lastLog();
     assert.deepEqual(
-      [entry.decision, entry.short, entry.target, entry.from, entry.client],
-      ['refused', 'not exposed', target, origin.from, origin.client],
+      [entry.decision, entry.short, entry.reason, entry.target, entry.from, entry.client],
+      ['refused', 'not exposed', 'this target is not exposed', target, origin.from, origin.client],
     );
   });
+
+  test(`${what} that is not exposed and a name that no target has get the same answer to wrong arguments`, async () => {
+    const nameKey = args.server === undefined ? 'target' : 'server';
+    const detailKey = ['command', 'query', 'tool'].find((key) => args[key] !== undefined);
+    const target = args[nameKey];
+    for (const wrong of [{ timeout_seconds: 0 }, { [detailKey]: 5 }]) {
+      const hidden = await call(tool, { ...args, ...wrong });
+      const unknown = await call(tool, { ...args, ...wrong, [nameKey]: 'nope' });
+      assert.deepEqual(hidden, { ...unknown, text: unknown.text.replaceAll('nope', target) });
+    }
+  });
 }
+
+test('a hidden target is answered with the view of the caller', async () => {
+  const view = { target: (short) => `default/${short}`, noSession: () => 'not running' };
+  const answer = await call('ssh_exec', { server: 'web1', command: 'uptime' }, { view });
+  assert.equal(answer.text, 'unknown ssh server "default/web1". Open targets: default/dev');
+});
 
 test('a name that no target has keeps the short reason of an unknown target', async () => {
   const answer = await call('ssh_exec', { server: 'nope', command: 'uptime' });

@@ -53,7 +53,7 @@ test('parseExpose names a word that is no kind of target', () => {
 test('parseExpose refuses every other form', () => {
   const form = 'write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME';
   for (const text of [
-    '*', '*/ssh', 'a/*/dev', 'a/ssh/*/x', 'a/*/*', 'a/ssh/de*', 'a/ss*', 'st*', 'a/', '/ssh', 'a//dev', 'a/ssh/', 'a/ssh/dev/x',
+    '*', '*/ssh', 'a/*/dev', 'a/ssh/*/x', 'a/*/*', 'a/ssh/de*', 'a/ss*', 'st*', 'a/', '/ssh', 'a//dev', 'a/ssh/', 'a/ssh/dev/x', 'a/ssh/dev/*', 'e/mcp/notes/*', 'a/ssh/*/*',
     'e/mcp/notes/tool', 'A', 'a/ssh/Dev', 'a b',
   ]) {
     assert.deepEqual(parseExpose([text]), { error: `${text}: ${form}` }, text);

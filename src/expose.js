@@ -13,9 +13,11 @@ const FORM = 'write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME';
 function parseEntry(text) {
   const malformed = { error: `${text === '' ? '""' : text}: ${FORM}` };
   const parts = text.split('/');
+  // The parts are counted as written, a * too.
+  if (parts.length > 3) return malformed;
   if (parts.length > 1 && parts.at(-1) === '*') parts.pop();
   const [project, word, name] = parts;
-  if (parts.length > 3 || !PROJECT_RE.test(project)) return malformed;
+  if (!PROJECT_RE.test(project)) return malformed;
   if (parts.some((part, at) => at > 0 && !NAME_RE.test(part))) return malformed;
   const kind = word === undefined ? undefined : KINDS.find((k) => k.key === word || k.flag === word);
   if (word !== undefined && kind === undefined) return { error: `${text}: ${word} is no kind of target` };
