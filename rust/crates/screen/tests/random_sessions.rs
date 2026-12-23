@@ -419,7 +419,8 @@ fn settle(sides: &mut [Side; 2], long: Duration) {
     let started = Instant::now();
     loop {
         let [node, rust] = sides;
-        if node.quiet(long) & rust.quiet(long) {
+        // The step before may not have been drawn yet: a follower of a log reads only twice a second.
+        if node.quiet(long) & rust.quiet(long) && started.elapsed() >= long {
             return;
         }
         assert!(started.elapsed() < DEADLINE, "never quiet");
@@ -518,7 +519,17 @@ fn session(seed: u64) -> Option<String> {
         for side in &mut sides {
             side.do_step(step);
         }
-        if let Some((node, rust)) = differ(&mut sides, sorted) {
+        let different = differ(&mut sides, sorted);
+        // To see how a session came to differ.
+        if std::env::var_os("KSC_TRACE").is_some() {
+            let [node, rust] = &mut sides;
+            println!(
+                "after step {at} {step:?}\n--- Node\n{}\n--- Rust\n{}",
+                node.picture(false).join("\n"),
+                rust.picture(false).join("\n")
+            );
+        }
+        if let Some((node, rust)) = different {
             return told(&format!("after step {at} {step:?}"), &node, &rust);
         }
         let gone = [sides[0].ended(), sides[1].ended()];
