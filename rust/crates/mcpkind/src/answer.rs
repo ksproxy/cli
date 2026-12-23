@@ -183,7 +183,7 @@ fn scopes_text(scope: Option<&str>, hidden: &[String]) -> String {
 /// The result of perform for one outcome.
 pub fn answer_of(outcome: &Outcome, with: &AnswerCtx<'_>) -> Performed {
     match outcome {
-        Outcome::Result { result, truncated } => result_text(result, *truncated, with),
+        Outcome::Result { result, truncated, .. } => result_text(result, *truncated, with),
         Outcome::TimedOut => Performed {
             timed_out: true,
             own_stderr: true,

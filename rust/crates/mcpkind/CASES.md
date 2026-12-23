@@ -65,6 +65,63 @@ The cases of `open`, `perform`, `probe`, `close` and `sessionFiles` follow with 
 | a local server hides the percent and form forms of a secret, and the token after a scheme word | answers: `what_a_local_target_needs_and_says_answers_as_node` |
 | tailLines: secrets hidden again and each line clipped; the engine already dropped a cut secret from the whole text | answers: `the_notes_of_a_target_answer_as_node` |
 
+## test/mcp-client.test.js
+
+`tests/stdio.rs`, against the stand-in server `examples/stand_in.rs`.
+
+| Case | Covered by |
+| --- | --- |
+| modern: initialize is refused, server/discover finds the era, and every later request carries the protocol version | `modern_initialize_is_refused_and_server_discover_finds_the_era` |
+| modern: each error a modern-only server gives to initialize leads to server/discover | `modern_each_error_to_initialize_leads_to_server_discover` |
+| legacy: initialize gives the era, notifications/initialized follows, no request carries _meta and nothing unknown is sent | `legacy_initialize_gives_the_era_and_nothing_unknown_is_sent` |
+| legacy: the era is the version the server answers, and serverInfo is cleaned and clipped | `legacy_the_era_is_the_answered_version_and_server_info_is_cleaned_and_clipped` |
+| the start fails when initialize gets a line that is not JSON, gets no version, or neither era is accepted | `the_start_fails_for_a_line_that_is_not_json_no_version_or_no_era` |
+| listTools reads every page and passes each cursor back | `list_tools_reads_every_page_and_passes_each_cursor_back` |
+| listTools stops at MAX_TOOLS tools and says when the server had more | `list_tools_stops_at_max_tools_and_says_when_there_were_more` |
+| listTools: an empty page or a cursor that is not a string ends the list; a page without a list or an error throws | `an_empty_page_or_a_cursor_that_is_no_string_ends_the_list` |
+| a request from the server is answered: ping with an empty result, anything else as not supported, and the call goes on | `a_request_from_the_server_is_answered_and_the_call_goes_on` |
+| inputRequired comes only from a 2026-07-28 result whose resultType is input_required | `input_required_comes_only_from_a_modern_result_of_that_type` |
+| notifications, answers to nothing and JSON that is not a message are read and dropped | `notifications_and_what_is_no_message_are_read_and_dropped` |
+| JSON-RPC errors are passed on with a number code and a text message, and an answer without a result is an error | `errors_are_passed_on_and_an_answer_without_a_result_is_one` |
+| maxBytes cuts the text of a result at a character boundary, leaves every later part out and marks it truncated | `max_bytes_cuts_the_text_at_a_character_and_leaves_every_later_part_out` |
+| a line over maxMessageBytes is skipped up to its newline: the call in flight ends as too large and is cancelled | `a_line_over_the_limit_is_skipped_and_the_call_in_flight_is_too_large` |
+| an oversize line that no call is waiting for is dropped, and a tools/list page over the limit throws | `an_oversize_line_nobody_waits_for_is_dropped_and_a_list_over_the_limit_fails` |
+| a line that is not JSON ends the call in flight as an error, and the next call works | `a_line_that_is_not_json_ends_the_call_and_the_next_one_works` |
+| calls run one at a time, a ping does not wait for them, and a call whose limit passes in the queue is never sent | `calls_run_one_at_a_time_and_a_ping_does_not_wait` |
+| at the time limit the call ends as timed out and notifications/cancelled names it | `at_the_time_limit_the_call_is_timed_out_and_cancelled` |
+| the signal ends a call as timed out; a signal already aborted sends nothing | `a_stop_ends_a_call_as_timed_out_and_a_stop_already_there_sends_nothing` |
+| a ping answered with an error still shows the server is there | `a_ping_answered_with_an_error_shows_the_server_is_there` |
+| limitMs ends a slow start and stops the program, which was still running | `the_limit_ends_a_slow_start_and_stops_the_program` |
+| the signal ends the wait at start; a signal already aborted starts nothing | `a_stop_ends_the_wait_at_start_and_one_already_there_starts_nothing` |
+| a program that cannot be started gives a plain error | `a_program_that_cannot_be_started_gives_a_plain_error` |
+| a server that exits during the start fails it with its exit code | `a_server_that_exits_during_the_start_fails_it_with_its_exit_code` |
+| a server that exits during a call ends it; later calls, pings and lists see the end; onEnd is told | `a_server_that_exits_during_a_call_ends_it_and_all_that_follows_sees_the_end` |
+| a server that exits between calls is seen by onEnd and by the next call; a callback that throws harms nothing | `a_server_that_exits_between_calls_is_seen_by_on_end_and_by_the_next_call` |
+| a write right after the server exits, or to a server that closed its stdin, never throws | `a_write_to_a_server_that_exited_or_closed_its_stdin_never_fails_loud` |
+| stderrTail gives the last lines of stderr without control characters, and nothing of stderr reaches an answer | `stderr_tail_gives_the_last_lines_without_controls_and_none_reaches_an_answer` |
+| stderr is kept in a 64 KiB ring: only the newest lines stay | `stderr_is_kept_in_a_ring_of_64_kib` |
+| stderrTail hides a secret that spans lines, and drops one that the 64 KiB ring or the end of stderr cut | `stderr_tail_hides_a_secret_over_lines_and_drops_one_that_was_cut` |
+| close: a server that exits when stdin closes is not signalled | `close_a_server_that_exits_when_stdin_closes_is_not_signalled` |
+| close: a server that stays after stdin closes gets SIGTERM after 2 seconds | `close_a_server_that_stays_gets_sigterm_after_2_seconds` |
+| close: a server that ignores SIGTERM is killed 2 seconds later, with its process group; a call in flight ends | `close_a_server_that_ignores_sigterm_is_killed_with_its_group` |
+| a program left in the group that keeps stdout open does not hold the end back | `a_program_left_in_the_group_that_keeps_stdout_open_does_not_hold_the_end_back` |
+| the program gets exactly the environment and the working folder it was given | `the_program_gets_exactly_the_environment_and_the_folder_it_was_given` |
+| listTools: each page counts as it was received, and the pages may take at most maxListBytes in all | `each_page_counts_as_received_and_all_pages_take_at_most_max_list_bytes` |
+| a server that asks without reading its stdin cannot grow the backlog: answers wait for at most 1 MiB, calls still go | `a_server_that_asks_without_reading_cannot_grow_the_backlog` |
+| a hidden text is hidden before the engine clips a server text: an error, serverInfo and the lines of stderr | `a_hidden_text_is_hidden_before_the_engine_clips_a_server_text` |
+
+## test/mcp-activity.test.js
+
+The cases over HTTP follow with that transport. `activity_text` and `activity_of`: `src/activity/tests.rs`.
+
+| Case | Covered by |
+| --- | --- |
+| stdio: initialize or discover, tools/list, a call and a ping, with no HTTP status | `activity_each_request_is_reported_with_no_http_status` |
+| stdio: a call too large, not JSON, out of time or stopped by the end of the server | `activity_too_large_out_of_time_stopped_and_ended` |
+| stdio: the start that is not ready in time reports a timeout, and a queued request that was never sent reports nothing | `activity_a_slow_start_is_a_timeout_and_a_request_never_sent_reports_nothing` |
+
+Also: `a_dropped_call_is_cancelled_and_gives_up_its_place`, `a_dropped_start_and_a_dropped_client_end_the_program` and `hostile_lines_change_nothing_about_the_answer_of_a_call` have no case in the JavaScript.
+
 ## Recorded calls where Node's 100 ms ran out
 
 `the_matching_of_rules_answers_as_node` (function `as_node_gives_up`). Node gives up on the slow pattern and counts it as matching, so the call is blocked. The engine of Rust finishes within its 400 ms and finds that the pattern does not match, so `blocked_call` gives no refusal: the allow list then decides (rust/DIFFERENCES.md, `regex(...)` rules). On a machine too slow for that, Rust answers as Node, with "400 ms" in the text. S is `.*.*.*.*.*.*.*.*.*.*.*.*`, `a*N` is N letters `a`.

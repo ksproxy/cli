@@ -16,6 +16,7 @@ fn outcome(value: &Value) -> Outcome {
         return Outcome::Result {
             result: result.clone(),
             truncated: value["truncated"] == true,
+            bytes: 0,
         };
     }
     if value["timedOut"] == true {
@@ -137,6 +138,7 @@ fn structured_content_that_is_deep() {
             &Outcome::Result {
                 result: result.into(),
                 truncated: false,
+                bytes: 0,
             },
             &with,
         )

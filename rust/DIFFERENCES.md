@@ -85,3 +85,7 @@ Where `decide` of a kind throws, as on a session file that was edited, Node give
 ## A program that became another user, after its run
 
 A run ends with `kill EPERM` when its program refuses a signal, as one that became another user does (`sudo`). Where another process of its group took the signal, the program has 1 s after a kill to end with its own code, and `kill EPERM` comes only then; Node waits for such a program without end, but for the output limit: there it signals again at the next output, and gives `kill EPERM` then if the group has no other member left. Rust then closes what it read from the program, so one that still writes ends at its next write (a broken pipe); Node keeps reading it while ksproxy runs. Example: `sudo tail -f log` ends with the next line of the log in Rust, and stays in Node.
+
+## A line of an MCP server that Node reads and `js::parse` does not
+
+A message with 128 levels of arrays and objects or more, with a number that no f64 holds or with half a surrogate pair counts as a line that is not JSON: the call in flight ends with `the MCP server sent a line that is not JSON`, and a tools/list with such a page fails, so the target does not open. Node reads it; there a tool whose schema is deeper than 64 levels only stays out of the list. Example: one tool of a server with a schema nested 200 levels deep.

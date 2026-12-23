@@ -26,6 +26,8 @@ pub enum Outcome {
     Result {
         result: Value,
         truncated: bool,
+        /// The size of the message as it was received.
+        bytes: usize,
     },
     TimedOut,
     Rpc {
