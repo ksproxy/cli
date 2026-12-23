@@ -23,7 +23,6 @@ Run listed commands in a folder on this machine, as you. The agent uses the `loc
 - [Protected paths and secret-looking names](#protected-paths-and-secret-looking-names)
   - [The `protect` field](#the-protect-field)
   - [Names that usually hold secrets](#names-that-usually-hold-secrets)
-  - [The warning at start](#the-warning-at-start)
   - [To open one file](#to-open-one-file)
   - [What the agent sees](#what-the-agent-sees)
 - [The honest limits](#the-honest-limits)
@@ -315,18 +314,16 @@ These programs can run other code, reach the network, read other processes or yo
 
 ### What the owner and the agent are told
 
-- **At start,** `ksproxy start` shows a `WARN` row that names the programs and the paths in full.
 - **The agent** is told the programs, that they take any flags, the `paths`, and the refused options. `ksproxy check local NAME COMMAND` explains a refusal, and prints `ALLOWED by rule: programs: cat` for a call that a listed program allows.
 
 <details>
 <summary>The rows of <code>ksproxy start</code></summary>
 
-When the target opens, `ksproxy start` shows a `WARN` row after its `UP` row that names the programs and the paths in full. The `UP` row counts the rules and the programs:
+The `UP` row of `ksproxy start` counts the rules and the programs:
 
 ```text
 KIND  STATUS   NAME  ALLOWED
 loc   UP       docs  2 rules, 3 programs
-loc   WARN     docs  programs cat, grep, sed may run with any arguments inside docs, README.md, assets/*.png
 ```
 
 `AGENT.md` and the tool notes tell the agent the listed programs, that they take any flags, that every path must be inside the `paths` shown, to give a path as its own word (a value glued to a short flag is checked whole), the options that are refused unless a command above writes them out, and that the other checks apply as before. `ksproxy check local NAME COMMAND` explains a refusal as it does for every local target, and prints `ALLOWED by rule: programs: cat` for a call that a listed program allows. The log shows the same rule.
@@ -404,14 +401,7 @@ Each part of a path is judged by its name, without regard to letter case.
 
 </details>
 
-### The warning at start
-
-The name check does not look below a folder that you pass. So `ksproxy start` lists the names at the top of each local folder and shows one `WARN` row for each target. It names up to three secret-looking names that are not in `protect`, then `and N more`. A folder that cannot be listed gives no line.
-
-```text
-KIND  STATUS   NAME   ALLOWED
-loc   WARN     infra  holds .env, server.pem: list them in "protect" to also refuse commands given the whole folder
-```
+The name check does not look below a folder that you pass. To refuse commands given the whole folder too, list the name in `protect`.
 
 ### To open one file
 

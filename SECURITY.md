@@ -821,7 +821,7 @@ Inside your home the folders above the file are yours, so the only way is a conf
 - **Modes:** `644` lets every user of the machine read your target names, hosts and rules (never a secret). `640` with a group only you are in keeps others out.
 
 > [!WARNING]
-> **What it does not do.** It keeps the inventory only as long as everything that leads to it needs sudo too. An agent that can write your shell profile, or the entry of your client that runs `ksproxy mcp`, can point `KSPROXY_CONFIG_DIR` at a folder it made; one that can put its own `ksproxy` first in your `PATH`, or change an installed ksproxy that your user owns (an npm prefix in your home, `nvm`), removes the check. Any folder the agent makes is yours: the sign is the `WARN` line coming back. An agent that has a shell of yours is still outside what ksproxy protects ([What is not in scope](#what-is-not-in-scope)): it can read what a running `start` holds, and run its own `ksproxy` with another `KSPROXY_CONFIG_DIR` and an inventory it wrote itself.
+> **What it does not do.** It keeps the inventory only as long as everything that leads to it needs sudo too. An agent that can write your shell profile, or the entry of your client that runs `ksproxy mcp`, can point `KSPROXY_CONFIG_DIR` at a folder it made; one that can put its own `ksproxy` first in your `PATH`, or change an installed ksproxy that your user owns (an npm prefix in your home, `nvm`), removes the check. Any folder the agent makes is yours. An agent that has a shell of yours is still outside what ksproxy protects ([What is not in scope](#what-is-not-in-scope)): it can read what a running `start` holds, and run its own `ksproxy` with another `KSPROXY_CONFIG_DIR` and an inventory it wrote itself.
 
 - **Limits of the check:** it and the read of the file are two steps (a small race on a link another user can change). ACLs are not read: on macOS `chmod +a`, and on Linux a named user shows only as the group bit.
 
@@ -915,7 +915,7 @@ Inside your home the folders above the file are yours, so the only way is a conf
 > **The socket of the shared connection of a `tunnel`** can be used by any process of this user, as the socket of an ssh target can: it gives a shell on the first server, a stream to any address that server reaches, and the keys the `jumps` read there. It exists even when no ssh target was opened.
 
 > [!WARNING]
-> **Every server on the route of a `tunnel` can read and change the traffic to the service,** a password sent in clear included, unless the target checks the certificate of the service (`"tls": "verify"` for postgres, `tls` for redis, an `https` URL for `http`, `elasticsearch` and `rabbitmq`). `ksproxy start` warns for a target that does not check it. TLS stays your choice.
+> **Every server on the route of a `tunnel` can read and change the traffic to the service,** a password sent in clear included, unless the target checks the certificate of the service (`"tls": "verify"` for postgres, `tls` for redis, an `https` URL for `http`, `elasticsearch` and `rabbitmq`). TLS stays your choice.
 
 - **A `sqlite` target with a `tunnel`:** the program on the server can keep running after the time limit, and every server of the route can read and change the statement and the answer.
 - **The route can leak in an answer:** the error text of a client can name `127.0.0.1` and the loopback port, and a rule that allows `select inet_client_addr()`, `USER()` or `whatsmyuri` gives the address of the last server. Allow such calls only when the agent may know it.

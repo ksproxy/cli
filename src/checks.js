@@ -248,8 +248,6 @@ const KEY_BEFORE = new Set(['api', 'app', 'application', 'access', 'secret', 'pr
 const NEVER_LAST = new Set(['type', 'name', 'user', 'email', 'mode', 'affinity', 'version', 'id', 'url', 'host', 'region', 'file']);
 const VALUE_STARTS = ['eyJ', 'ghp_', 'github_pat_', 'glpat-', 'glsa_', 'hvs.', 'npm_', 'xox', 'AKIA', '-----BEGIN'];
 const SCHEME_WORD = /^(?:Bearer|Basic|Token) \S{12,}$/i;
-const SCHEME_ONLY = /^(?:Bearer|Basic|Token)$/i;
-const LEAST_SCHEME_TOKEN = 12;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const QUERY_NAME = /[?&]([^=&#\s]+)=/g;
 const SCHEME_URL = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
@@ -310,37 +308,14 @@ export function secretLike(name, value) {
   return looksRandom(text) ? 'maybe' : null;
 }
 
-// How sure a field is that it holds a secret: 'strong' for a value that is one, or a name that says so with a value of
-// 12 characters or more; 'weak' for a name with a short value, or a maybe; else null. A field that takes plain values
-// refuses the strong ones and warns for the weak ones.
+// 'strong' when a field surely holds a secret: a value that is one, or a name that says so with a value of 12
+// characters or more; else null. A field that takes plain values refuses the strong ones.
 const LEAST_NAMED = 12;
 export function secretStrength(name, value) {
   const found = secretLike(name, value);
-  if (found === null) return null;
   const long = typeof value === 'string' && value.length >= LEAST_NAMED;
-  return found === 'value' || (found === 'name' && long) ? 'strong' : 'weak';
+  return found === 'value' || (found === 'name' && long) ? 'strong' : null;
 }
-
-// The pieces of a text that rules, descriptions and command words are checked by: the whole text, the pieces cut at
-// spaces, "=", brackets and quotes, and those cut again at "/", so that "GET /hooks/ghp_..." and "--url=https://TOKEN@host"
-// are both found.
-export function textPieces(text) {
-  const words = text.split(/[\s=()'"]+/).filter((piece) => piece !== '');
-  return [...new Set([text, ...words, ...words.flatMap((word) => word.split('/').filter((piece) => piece !== ''))])];
-}
-
-// Whether a text holds a secret by its form: a piece of it is one (secretLike gives 'value'), a scheme word is followed by a
-// long word ("Authorization: Bearer abc..."), or a name=value piece has a secret name with a value of 12 characters or more.
-function holdsSecretText(text) {
-  const words = text.split(/[\s'"()]+/).filter((word) => word !== '');
-  if ([...textPieces(text), ...words].some((piece) => secretLike('', piece) === 'value')) return true;
-  if (words.some((word, i) => SCHEME_ONLY.test(word) && (words[i + 1] ?? '').length >= LEAST_SCHEME_TOKEN)) return true;
-  return words.some((word) => {
-    const at = word.indexOf('=');
-    return at > 0 && secretStrength(word.slice(0, at), word.slice(at + 1)) === 'strong';
-  });
-}
-export const textHoldsSecret = (text) => typeof text === 'string' && holdsSecretText(text);
 
 // The text decoded from percent-encoding, or as it is when that is not possible.
 function unescaped(text) {
@@ -354,7 +329,7 @@ function unescaped(text) {
 // The pieces of the path and the values of the query of an address that look like a secret: a list of { at, hide },
 // at "path[N]" or "query[N]" (N counts the non-empty pieces, and the pairs, in order), hide the texts to hide, as they
 // stand in the address and decoded. A path piece has no name; a query value is checked with its name.
-export function addressFindings(href) {
+function addressFindings(href) {
   const url = typeof href === 'string' ? parseUrl(href) : null;
   if (url === null) return [];
   const found = [];

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
-  ASK_REUSE_MS, clusterDown, clusterForwards, forwardsAgain, notOpen, openMayAsk, ownClusterDown,
+  ASK_REUSE_MS, clusterDown, clusterForwards, forwardsAgain, notOpen, openMayAsk, ownClusterDown, placesThrough,
   routeMasters,
 } from '../src/kinds/kubernetes/routes.js';
 import { clusterHost } from '../src/portforward.js';
@@ -90,6 +90,12 @@ async function until(check) {
     await new Promise((resolve) => { setTimeout(resolve, 5); });
   }
 }
+
+test('the text of a cluster that is down, and the places of the routes through one cluster', () => {
+  assert.equal(clusterDown('k8s-dev'), 'its cluster k8s-dev is down: run ksproxy reconnect k8s-dev');
+  const routes = new Map([['redis:a', ROUTE], ['redis:b', { host: 'bastion1', jumps: [] }], ['redis:c', { ...ROUTE, kubernetes: 'k8s-prod' }]]);
+  assert.deepEqual(placesThrough(routes, 'k8s-dev'), [ROUTE]);
+});
 
 test('a cluster that is open for the port forwards only: its proxy opens its tunnel itself and checks the version; a problem of it is said each time', async () => {
   const w = world({ own: true });

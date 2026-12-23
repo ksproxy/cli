@@ -235,7 +235,6 @@ export function refusalText(problems, what = 'the inventory') {
   return `${refused(what)}: ${problems.map(describe).join(' | ')}`;
 }
 
-// The one line of a start that the user can change the inventory of.
 // The inventory files of projects (null is the default inventory), for env.
 export function filesOf(projects, env) {
   return projects.map((project) => inventoryPath(withProject(env, project)));

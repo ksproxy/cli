@@ -275,10 +275,6 @@ const CASES = [
         programs: ['grep', 'env'],
       }];
     },
-    shows: [
-      'programs grep, env may run with any arguments inside docs',
-      'holds .env: list them in "protect" to also refuse commands given the whole folder',
-    ],
     opening: ['here'],
   },
   {

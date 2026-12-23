@@ -119,6 +119,17 @@ test('headers: 1 to 16 entries, each 1 to 256 printable ASCII characters without
   assert.equal('secretHeaders' in one({}), false);
 });
 
+test('a plain header that looks like a secret is refused, a weak one is kept, and the value is never named', () => {
+  const strong = [['X-Api-Key', 'abcdefghijkl'], ['X-Token', 'a'.repeat(12)], ['X-Any', 'ghp_abcdefghijklmnop'], ['X-Any', 'Bearer abcdefghijklmnop'], ['Authorization-Token', 'x'.repeat(40)]];
+  for (const [name, value] of strong) {
+    fails({ headers: { [name]: value } }, `http "g": headers["${name}"]: looks like a secret; remember it with ksproxy secrets set NAME and name it in "credentials": { "headers": { ... } }`);
+  }
+  for (const [name, value] of [['X-Atlassian-Token', 'no-check'], ['X-CSRF-Token', 'Fetch'], ['X-Api-Key', 'abc'], ['X-Thing', 'abcdefghij0123456789klmnop']]) {
+    assert.deepEqual(one({ headers: { [name]: value } }).headers, { [name]: value });
+    assert.deepEqual(httpKind.ruleWarnings(one({ headers: { [name]: value } })), [], name);
+  }
+});
+
 test('auth.scheme with tokenEnv: the scheme is letters and a dash, at most 32, with one space and name= at most; Bearer and Basic say the field to use', () => {
   for (const scheme of ['GenieKey', 'Token token=', 'Api-Key', 'SSWS', '', 'K'.repeat(32), 'Splunk', 'DD-Key key=']) {
     assert.deepEqual(one({ auth: { scheme, tokenEnv: 'K_VAR' } }).auth, { scheme, tokenEnv: 'K_VAR' }, scheme);

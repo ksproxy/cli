@@ -197,7 +197,6 @@ async function world({ auth: authOptions = {}, mcp: mcpOptions = {} } = {}) {
       say: (text) => said.push(text),
       now: more.now,
       limits: Object.hasOwn(more, 'limits') ? more.limits : LIMITS,
-      localHosts: more.localHosts,
       ignoreRemembered: more.ignoreRemembered,
     });
     return {

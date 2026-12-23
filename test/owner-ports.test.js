@@ -83,6 +83,18 @@ async function secondLoopback() {
 // An echo stream: what is written is read back.
 const echo = () => new PassThrough();
 
+test('ownerForwards gives the entries with localPort, with their route, never the others', () => {
+  const owners = ownerForwards(inventory);
+  assert.deepEqual(owners.map((f) => [f.name, f.localPort, f.description]), [
+    ['admin-ui', 15433, 'the admin page'], ['jump-ui', 15434, ''],
+  ]);
+  assert.equal(owners[0].route.host, 'bastion1');
+  assert.equal(owners[0].route.expect, 'db1.example.com:5433');
+  assert.equal(owners[0].route.forward, 'admin-ui');
+  assert.deepEqual(owners[1].route.jumps, ['ssh ops@192.0.2.10']);
+  assert.ok(Object.isFrozen(owners[0]));
+});
+
 test('the selection: --all takes the ports of the owner, the flags none, startMany names them, the picker has a group of them', async () => {
   const all = await chooseTargets(inventory, { all: true }, {}, null);
   assert.deepEqual(all.selection.portforward.map((f) => f.name), ['admin-ui', 'jump-ui']);
@@ -409,8 +421,6 @@ test('ownerPorts: openAll says OPENING and UP, with no word on the open port; at
   }]);
   assert.equal(p.made.has('admin-ui'), true);
   assert.equal(p.made.has('billing-pg'), false);
-  assert.equal(p.made.opened('admin-ui'), true);
-  assert.equal(p.made.opened(undefined), false);
   assert.equal(p.made.count(), 2);
   assert.deepEqual(p.made.list(), [{ name: 'admin-ui', description: 'the admin page', state: 'up' }, { name: 'jump-ui', description: '', state: 'up' }]);
   await p.made.closeAll();
@@ -622,7 +632,6 @@ test('ownerPorts: the health round says DOWN and UP when the route changes, and 
   raced.lines.length = 0;
   await raced.made.check();
   assert.deepEqual(texts(raced.lines).map((t) => t.split(' ')[2]), ['target_reconnect', 'target_skipped']);
-  assert.equal(raced.made.opened('admin-ui'), false);
   const skipped = ports([owners[0]], { open: { ok: false, error: 'no' } });
   await skipped.made.openAll(() => false);
   await skipped.made.check();
@@ -708,7 +717,6 @@ test('ownerPorts: a port that another project names by the time of a reconnect i
     },
   });
   await p.made.openAll(() => false);
-  assert.equal(p.made.opened('admin-ui'), true);
   reason = 'port 15433 is also used by project ops; give each project its own port';
   p.lines.length = 0;
   assert.deepEqual(await p.made.reconnect('admin-ui', new AbortController().signal), result(`SKIPPED ${reason}`, 1));
@@ -717,7 +725,6 @@ test('ownerPorts: a port that another project names by the time of a reconnect i
     `fwd admin-ui target_skipped ${reason}`,
   ]);
   assert.equal(p.masters.calls.some((c) => c[0] === 'openAgain'), false);
-  assert.equal(p.made.opened('admin-ui'), false);
   assert.equal(p.listen.closed, 1);
   // The open asks once, the reconnect again: then the caller reads the ports of the other files anew.
   assert.deepEqual(asked, [[15433, undefined], [15433, true]]);
@@ -755,7 +762,6 @@ test('ownerPorts: a reconnect closes the port, opens its route again and the por
   // A route that does not open again: SKIPPED with its reason, and the port stays closed.
   p.masters.state.openAgain = { ok: false, error: 'the shared connection could not be opened' };
   assert.deepEqual(await p.made.reconnect('admin-ui', signal), result('SKIPPED the shared connection could not be opened', 1));
-  assert.equal(p.made.opened('admin-ui'), false);
   // A reconnect of a port that is not open closes nothing.
   const closed = p.listen.closed;
   delete p.masters.state.openAgain;

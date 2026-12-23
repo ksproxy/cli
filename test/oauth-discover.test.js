@@ -337,6 +337,29 @@ test('no request of the login follows a redirect', async () => {
   assert.deepEqual(moving.requests().map((request) => `${request.method} ${request.path}`), ['POST /mcp', 'POST /mcp']);
 });
 
+test('an address of the login must be an http or https address; plain http is not refused', async () => {
+  for (const text of ['https://auth.example.com', 'http://auth.example.com/token', 'http://127.0.0.1:9', 'http://[::1]:9', 'https://auth.example.com/authorize?team=1']) {
+    assert.equal(loginUrlProblem(text), null, text);
+  }
+  for (const text of ['ftp://auth.example.com', 'https://user@auth.example.com', 'https://:pw@auth.example.com', 'https://auth.example.com/#x', 'https://auth.example.com/#', 'not a url', '/token', undefined, 42]) {
+    assert.equal(loginUrlProblem(text), NOT_HTTP, String(text));
+  }
+  // An address the metadata names is checked before it is asked or kept.
+  const { auth, mcp } = await pair({ auth: { metadata: { token_endpoint: 'ftp://auth.example.com/token' } } });
+  const { urls, fetchImpl } = recorder();
+  assert.deepEqual(await discover(mcp.url, { fetchImpl }), { error: NOT_HTTP });
+  assert.ok(!urls.some((url) => url.includes('auth.example.com')));
+  for (const metadata of [{ authorization_endpoint: 'not a url' }, { registration_endpoint: 'https://user@auth.example.com/register' }, { revocation_endpoint: 42 }]) {
+    auth.options.metadata = metadata;
+    assert.deepEqual(await discover(mcp.url, { fetchImpl: loopbackFetch }), { error: NOT_HTTP });
+  }
+  // The authorization server named must be an address too, and it is not asked.
+  mcp.options.oauth.resourceMetadata = { authorization_servers: ['ftp://auth.example.com'] };
+  const second = recorder();
+  assert.deepEqual(await discover(mcp.url, { fetchImpl: second.fetchImpl }), { error: NOT_HTTP });
+  assert.equal(second.urls.length, 2);
+});
+
 test('a registration and a revocation address may be left out; the two others may not', async () => {
   const { auth, mcp } = await pair({ auth: { metadata: { registration_endpoint: undefined, revocation_endpoint: null } } });
   const result = await discover(mcp.url, { fetchImpl: loopbackFetch });

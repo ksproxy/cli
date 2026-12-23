@@ -13,7 +13,7 @@ import { checkCommand } from '../../paths.js';
 import { commandPlaces } from '../../spans.js';
 import { clip } from '../../text.js';
 import {
-  cleanPath, localFolderProblem, localScope, looksSecret, pathsOf, reviewProblem, sessionProtected, wildcardProblem,
+  cleanPath, localFolderProblem, localScope, pathsOf, reviewProblem, sessionProtected, wildcardProblem,
   writtenProblem, writtenValues,
 } from './folder.js';
 import {
@@ -109,25 +109,6 @@ function folderProblem(cwd, env, protectedList) {
   }
   if (!stat.isDirectory()) return `not a directory: ${cwd}`;
   return localFolderProblem(cwd, env, protectedList);
-}
-
-const MAX_NAMED = 3;
-
-// At most MAX_NAMED of the names, then "and N more".
-function named(names) {
-  const more = names.length > MAX_NAMED ? ` and ${names.length - MAX_NAMED} more` : '';
-  return `${names.slice(0, MAX_NAMED).join(', ')}${more}`;
-}
-
-function looseSecrets(target) {
-  let names;
-  try {
-    names = fs.readdirSync(target.cwd);
-  } catch {
-    return [];
-  }
-  const listed = (target.protect ?? []).map((entry) => entry.toLowerCase());
-  return names.filter((name) => looksSecret(name) && !listed.includes(name.toLowerCase())).sort();
 }
 
 // The options refused for a listed program when no rule names them, by program, and the programs that refuse an argument with ":".
@@ -359,15 +340,7 @@ export default {
     if (secretFilesProblem) return { ok: false, error: secretFilesProblem };
     const problem = folderProblem(t.cwd, env, secretFiles);
     if (problem !== null) return { ok: false, error: problem };
-    const notes = [];
-    if (t.programs !== undefined) {
-      notes.push(`programs ${t.programs.join(', ')} may run with any arguments inside ${t.paths.join(', ')}`);
-    }
-    const loose = looseSecrets(t);
-    if (loose.length > 0) {
-      notes.push(`holds ${named(loose)}: list them in "protect" to also refuse commands given the whole folder`);
-    }
-    return notes.length === 0 ? { ok: true, extras: {} } : { ok: true, extras: {}, notes };
+    return { ok: true, extras: {} };
   },
   // The check of ksproxy doctor: the folder checks of open, again. The list of other files' secrets is not known here.
   doctor(opened, { env }) {

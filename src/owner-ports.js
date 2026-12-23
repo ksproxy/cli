@@ -346,7 +346,6 @@ export function ownerPorts(forwards, {
     reconnect,
     closeAll,
     has: (name) => ports.has(name),
-    opened: (name) => ports.get(name)?.state === 'up',
     count: () => [...ports.values()].filter((one) => one.state !== 'skipped').length,
     list: () => [...ports.values()].map(({ forward, state }) => ({ name: forward.name, description: forward.description, state })),
   };

@@ -410,7 +410,6 @@ export async function openLogin(target, {
   if (signal?.aborted) return { error: STOPPED };
   if (found.error !== undefined) return failed(found);
   const { endpoints } = found;
-  const addresses = [found.issuer, endpoints.authorization, endpoints.token, endpoints.registration, endpoints.revocation];
   const name = loginName(project, target.name);
   const context = {
     vault, name, fetchImpl, signal, say, now, limits, hidden,

@@ -666,22 +666,14 @@ test('ruleWarnings and check say nothing about programs that can act as you: the
   assert.deepEqual(localKind.ruleWarnings(plain), allowWarnings(plain.allow));
 });
 
-test('open names the programs and the paths, before the note on loose secrets', () => {
+test('open says nothing about listed programs or about secret-looking names in the folder', () => {
   const ctx = { env, secretFiles: [], secretFilesProblem: null };
   const open = (local) => localKind.open(valid({ cwd, ...local }), ctx);
-  assert.deepEqual(open({ programs: ['cat', 'grep', 'sed'], paths: PATHS }), {
-    ok: true,
-    extras: {},
-    notes: ['programs cat, grep, sed may run with any arguments inside docs, README.md, assets/*.png'],
-  });
-  assert.deepEqual(open({ allow: ['cat *'], paths: ['docs'] }), { ok: true, extras: {} });
+  assert.deepEqual(open({ programs: ['cat', 'grep', 'sed'], paths: PATHS }), { ok: true, extras: {} });
   assert.deepEqual(open({ allow: ['cat *'] }), { ok: true, extras: {} });
   fs.writeFileSync(path.join(cwd, '.env'), 'x=1\n');
   try {
-    assert.deepEqual(open({ programs: ['python3'], paths: ['docs'] }).notes, [
-      'programs python3 may run with any arguments inside docs',
-      'holds .env: list them in "protect" to also refuse commands given the whole folder',
-    ]);
+    assert.deepEqual(open({ programs: ['python3'], paths: ['docs'] }), { ok: true, extras: {} });
   } finally {
     fs.rmSync(path.join(cwd, '.env'));
   }
@@ -804,16 +796,15 @@ test('a call of a listed program runs the program found on the session PATH, in 
   assert.ok(calls.some((entry) => JSON.stringify(entry).includes('outside paths')), JSON.stringify(calls));
 });
 
-test('ksproxy start says nothing about programs that can act as you, names the programs and paths after UP, and records them', async () => {
+test('ksproxy start says nothing about programs that can act as you, nor about their arguments inside paths, and records them', async () => {
   const world = await makeWorld({ ssh: [], local: [{ allow: ['ls ...'], programs: ['cat', 'python3'], paths: ['.'] }] });
   const run = launch(world, { local: ['infra'] });
   await ready(run);
   const err = run.proc.stderr.text;
   const at = (pattern) => err.search(pattern);
   const up = at(rowRe('loc', 'UP', 'infra', 'a repo +1 rule, 2 programs'));
-  const reach = at(rowRe('loc', 'WARN', 'infra', 'programs cat, python3 may run with any arguments inside \\.'));
-  assert.ok(up !== -1 && up < reach, err);
-  assert.ok(!err.includes('act as you'), err);
+  assert.ok(up !== -1, err);
+  assert.doesNotMatch(err, /WARN|act as you|any arguments/);
   const session = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8'));
   assert.deepEqual([session.targets[0].paths, session.targets[0].listedPrograms], [['.'], ['cat', 'python3']]);
   const ok = await callTool('local_exec', { target: 'infra', command: 'cat a.txt' }, world.env);

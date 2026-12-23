@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **Notices about your own choices are gone,** such as the one on a port with a `localPort`, on plain `http`, on a certificate that a client does not check, on a text that looks like a secret, or on an inventory that you can change. Nothing that was refused or hidden changes, and a target whose only line was such a notice now ends `UP` or `OK`.
+- **Notices about your own choices are gone,** such as the one on a port with a `localPort`, on plain `http`, on a certificate that a client does not check, on a text that looks like a secret, on an inventory that you can change, or, on a `local` target, on the programs that may run with any arguments and on secret-looking files that `protect` does not list. Nothing that was refused or hidden changes, and a target whose only line was such a notice now ends `UP` or `OK`.
 - **Breaking: `ksproxy start` and `ksproxy doctor` have no `--listen`, `--new-token`, `--tls-cert` or `--tls-key` any more.** The network is served by `ksproxy expose`, in a second terminal. `start` or `doctor` with one of these options ends with exit code 1 and the line to run, for the same projects and with every such option that you gave. Another mistake on the line may come first, with the usage and exit code 2. The token stays the same, so with the same address and projects your clients keep working.
 
   | Before | Now: first terminal | Now: second terminal |
