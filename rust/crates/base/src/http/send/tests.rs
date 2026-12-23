@@ -843,3 +843,44 @@ async fn the_capitals_are_there_however_few_bytes_a_write_takes() {
         assert_eq!(got, b"FOO / HTTP/1.1\r\nhost: h\r\nContent-Length: 0\r\n\r\n", "{room}");
     }
 }
+
+#[tokio::test]
+async fn a_proxy_over_tls_is_sent_a_plain_request_inside_it() {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    crate::http::tls::trust_the_test_root();
+    let all = js::parse(include_str!("../../../tests/data/tls-cases.json")).unwrap();
+    let part = |part: &str| all["certificates"]["address"][part].as_str().unwrap().to_owned();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_slice(part("pem").as_bytes()).unwrap()],
+            PrivateKeyDer::from_pem_slice(part("key").as_bytes()).unwrap(),
+        )
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!(
+        "https://us%40er:password1@127.0.0.1:{}",
+        listener.local_addr().unwrap().port()
+    );
+    let serve = async {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut tls = tokio_rustls::TlsAcceptor::from(Arc::new(config))
+            .accept(socket)
+            .await
+            .unwrap();
+        let mut got = vec![0; 4096];
+        let n = tls.read(&mut got).await.unwrap();
+        tls.write_all(OK.as_bytes()).await.unwrap();
+        tls.flush().await.unwrap();
+        String::from_utf8_lossy(&got[..n]).into_owned()
+    };
+    let used = proxies(&[("http_proxy", &address)]);
+    let (sent, got) = tokio::join!(through(&used, "http://web1.invalid/p/", get()), serve);
+    assert_eq!(sent.performed.exit_code, Some(0));
+    assert!(got.starts_with("GET http://web1.invalid/p/x HTTP/1.1\r\n"), "{got}");
+    assert!(got.contains("proxy-authorization: Basic "));
+}
