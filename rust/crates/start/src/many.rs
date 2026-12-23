@@ -912,9 +912,27 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         lock(&run.progress).failed = true;
         run.stop_all(&format!("error: {error}"));
     }
+    // The screen's own work can fail while the projects run: every project stops then, as at an open that fails.
+    let mut screen_failed = host.screen.as_ref().map(|screen| screen.failed());
     let mut all_well = true;
-    while let Some(code) = sessions.join_next().await {
-        all_well &= code.is_ok_and(|code| code == 0);
+    loop {
+        let failed = async {
+            match &mut screen_failed {
+                Some(failed) => failed.await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            words = failed => {
+                screen_failed = None;
+                lock(&run.progress).failed = true;
+                run.stop_all(&format!("error: {words}"));
+            }
+            code = sessions.join_next() => match code {
+                Some(code) => all_well &= code.is_ok_and(|code| code == 0),
+                None => break,
+            },
+        }
     }
     let failed = lock(&run.progress).failed;
     Ok(i32::from(failed || !all_well))
