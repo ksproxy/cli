@@ -4,12 +4,7 @@ use std::os::unix::fs::MetadataExt;
 
 fn show(path: &str) {
     match std::fs::symlink_metadata(path) {
-        Ok(m) => println!(
-            "{path:?}: dev {} ino {} link {}",
-            m.dev(),
-            m.ino(),
-            m.is_symlink()
-        ),
+        Ok(m) => println!("{path:?}: dev {} ino {} link {}", m.dev(), m.ino(), m.is_symlink()),
         Err(e) => println!("{path:?}: {e}"),
     }
     println!(
@@ -32,39 +27,45 @@ fn names() {
     let base = format!("{home}/probe-names");
     std::fs::create_dir_all(format!("{base}/inner")).unwrap();
     std::fs::write(format!("{base}/inner/a.txt"), "content of a").unwrap();
+    std::os::unix::fs::symlink("/.nofollow/Users", format!("{base}/link")).unwrap();
+    std::os::unix::fs::symlink("../../.nofollow/Users", format!("{base}/link2")).unwrap();
     let inner = std::fs::metadata(format!("{base}/inner")).unwrap();
     let file = std::fs::metadata(format!("{base}/inner/a.txt")).unwrap();
     for path in [
-        format!("{base}/inner"),
-        format!("{base}/inner/a.txt"),
-        "/.vol".to_owned(),
-        format!("/.vol/{}", inner.dev()),
-        format!("/.vol/{}/{}", inner.dev(), inner.ino()),
-        format!("/.vol/{}/{}/a.txt", inner.dev(), inner.ino()),
-        format!("/.vol/{}/{}", file.dev(), file.ino()),
-        format!("/.vol/{}/2", inner.dev()),
-        format!("/.vol/{}/2{base}/inner/a.txt", inner.dev()),
-        format!("/.VOL/{}/{}", inner.dev(), inner.ino()),
-        "/.nofollow".to_owned(),
-        "/.nofollow/".to_owned(),
-        format!("/.nofollow{base}/inner"),
-        format!("/.nofollow{base}/inner/a.txt"),
-        format!("/.nofollow/.nofollow{base}/inner/a.txt"),
-        format!("/.NoFollow{base}/inner/a.txt"),
-        "/.resolve".to_owned(),
-        "/.resolve/0".to_owned(),
-        format!("/.resolve/0{base}/inner/a.txt"),
-        format!("/.resolve/1{base}/inner/a.txt"),
-        format!("/.resolve/2{base}/inner/a.txt"),
-        format!("/.resolve/4{base}/inner/a.txt"),
-        format!("/.resolve/8{base}/inner/a.txt"),
-        format!("/.file{base}/inner/a.txt"),
-        format!("/.fsid{base}/inner/a.txt"),
-        "/Volumes".to_owned(),
-        "/net".to_owned(),
-        "/home".to_owned(),
-        "/System/Volumes/Data/home".to_owned(),
-        format!("/private/../{}", &base[1..]),
+        "/".to_owned(),
+        "/System".to_owned(),
+        "/System/Volumes".to_owned(),
+        "/System/Volumes/Data".to_owned(),
+        "/Users/..".to_owned(),
+        "/System/Volumes/Data/..".to_owned(),
+        "/System/Volumes/Data/Users/..".to_owned(),
+        "/System/Volumes/Data/private/..".to_owned(),
+        "/System/Volumes/Data/private/tmp/..".to_owned(),
+        "/System/Volumes/Data/private/tmp/../..".to_owned(),
+        "/System/Volumes/Data/Library/..".to_owned(),
+        "/System/Volumes/Data/usr".to_owned(),
+        "/usr".to_owned(),
+        "/System/Volumes/Data/usr/local/..".to_owned(),
+        "/System/Volumes/Data/Volumes/..".to_owned(),
+        "/System/Volumes/Data/home/..".to_owned(),
+        "/System/Volumes/Data/dev".to_owned(),
+        "/System/Volumes/Data/.nofollow/Users".to_owned(),
+        "/System/Volumes/Data/.vol".to_owned(),
+        "//.nofollow/Users".to_owned(),
+        "/./.nofollow/Users".to_owned(),
+        "/Users/../.nofollow/Users".to_owned(),
+        "/Users/../.vol/".to_owned() + &format!("{}/2/Users", inner.dev()),
+        format!("//.vol/{}/2/Users", inner.dev()),
+        format!("/.nofollow/.vol/{}/2/Users", inner.dev()),
+        "/.nofollow/dev/fd".to_owned(),
+        "/.nofollow/..".to_owned(),
+        "/.nofollow/../Users".to_owned(),
+        format!("/.vol/{}/2/..", inner.dev()),
+        format!("/.vol/{}/{}/..", inner.dev(), inner.ino()),
+        format!("{base}/link"),
+        format!("{base}/link/"),
+        format!("{base}/link2/"),
+        "/usr/share/firmlinks".to_owned(),
     ] {
         show(&path);
     }
