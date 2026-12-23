@@ -69,7 +69,13 @@ fn kinds_of(control: &Arc<Control>) -> Arc<Kinds> {
 }
 
 // A start with everything chosen, or the names given; no OPENING row of a fast open.
-fn begin_with(world: World, control: Arc<Control>, named: Option<Named>, adjust: impl FnOnce(&mut Host)) -> Run {
+fn begin_with(
+    world: World,
+    env: Env,
+    control: Arc<Control>,
+    named: Option<Named>,
+    adjust: impl FnOnce(&mut Host),
+) -> Run {
     let options = StartOptions {
         all: named.is_none(),
         named: named.unwrap_or_default(),
