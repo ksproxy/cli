@@ -12,8 +12,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -65,8 +63,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -117,8 +113,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -169,8 +163,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -221,8 +213,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -273,8 +263,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -325,8 +313,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -377,8 +363,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -429,8 +413,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -668,8 +650,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -720,8 +700,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -772,8 +750,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -922,8 +898,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -974,8 +948,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
@@ -1026,8 +998,6 @@ Commands:
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
-                                            serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]

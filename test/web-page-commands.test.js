@@ -54,7 +54,7 @@ const syntaxOf = (entry) => (entry.section === 'Commands' ? `ksproxy ${entry.syn
 
 test('the help of the golden file is read in whole: its entries, with a description each', () => {
   const entries = helpEntries();
-  assert.equal(entries.length, 27);
+  assert.equal(entries.length, 26);
   assert.ok(entries.every((e) => e.description !== ''), JSON.stringify(entries.find((e) => e.description === '')));
   assert.equal(entries.filter((e) => e.section === 'Options').length, 3);
   assert.equal(entries.find((e) => e.syntax.startsWith('check ')).syntax, 'check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp> <name> <command...>');
@@ -93,7 +93,7 @@ test('the groups: the order of the screen and what each holds', () => {
   assert.deepEqual(by('Run').filter((n) => !n.startsWith('start ')), ['start', 'doctor', 'validate', 'portforward', 'status', 'list', 'reconnect', 'check']);
   assert.deepEqual(by('Log'), ['log', 'log --log-format']);
   assert.deepEqual(by('Agents'), ['mcp', 'mcp-template']);
-  assert.deepEqual(by('Network'), ['token', 'token revoke', 'expose', 'start --listen']);
+  assert.deepEqual(by('Network'), ['token', 'token revoke', 'expose']);
   assert.deepEqual(by('Secrets'), ['secrets', 'secrets set', 'secrets set --from-file', 'secrets forget']);
   assert.deepEqual(by('Global options'), ['--help', '--version', '--project']);
   assert.ok(COMMANDS.every((one) => GROUPS.includes(one.group)));
@@ -170,7 +170,7 @@ test('the filter: plain text, any case, in the name, the syntax, the flags and t
   assert.deepEqual(ids('token revoke'), ['token-revoke']);
   assert.deepEqual(ids('TOKEN REVOKE'), ['token-revoke']);
   // The flags of an option and of a kind, the text of a sentence, an example and a field.
-  assert.ok(ids('--tls-key').includes('start-listen'));
+  assert.ok(ids('--tls-key').includes('expose'));
   assert.ok(ids('--denied').includes('log'));
   assert.ok(ids('rabbitmq').includes('start') && ids('rabbitmq').includes('check'));
   assert.ok(ids('hidden').includes('secrets-set'));
@@ -388,10 +388,10 @@ test('typing narrows the list, / goes to the field, Escape empties it, and a cop
   assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-what') === 'cmd:log-format:1')[0].textContent, '');
 });
 
-test('an option sentence that repeats is shown once, at its first place on the screen; later options show only their flag; 19 repeats on the whole screen', () => {
+test('an option sentence that repeats is shown once, at its first place on the screen; later options show only their flag; 15 repeats on the whole screen', () => {
   const total = COMMANDS.flatMap((one) => one.options);
   const sentences = new Set(total.map((o) => o.what));
-  assert.equal(total.length - sentences.size, 19);
+  assert.equal(total.length - sentences.size, 15);
   const shown = draw(modelOf(manyProjects(), '#/commands'));
   const rows = nodesWhere(shown.body, (n) => n.getAttribute('class') === 'row' && n.childNodes[0] !== undefined && (n.childNodes[0].getAttribute('class') ?? '').includes('flag') && n.childNodes[0].getAttribute('class') !== 'flag');
   assert.equal(rows.length, total.length);

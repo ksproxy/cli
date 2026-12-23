@@ -198,3 +198,27 @@ test('start -i --all-projects --view: c shows the page of every project, and no 
     assert.equal(await done, 0);
   }
 });
+
+test('start --view of one project tells the screen the address of the page, and ended once the page ends by itself', async () => {
+  const world = await makeWorld();
+  const proc = terminalProcess();
+  const told = [];
+  let ended = null;
+  let opened = 0;
+  const screen = {
+    targets() {}, register() {}, connect: (part) => told.push(part), open: () => { opened += 1; }, close() {},
+  };
+  const openPage = async ({ onEnd }) => {
+    ended = onEnd;
+    return { address: 'http://127.0.0.1:52144/#k=4fa9', send() {}, close() {} };
+  };
+  const done = main(['start', '--all', '--view'], world.env, { process: proc, screen, openPage });
+  try {
+    await waitFor(() => opened === 1, 20000, 'the screen to be opened');
+    ended();
+    assert.deepEqual(told.filter((part) => 'web' in part), [{ web: 'http://127.0.0.1:52144/#k=4fa9' }, { web: 'ended' }]);
+  } finally {
+    proc.emit('SIGINT');
+    assert.equal(await done, 0);
+  }
+});

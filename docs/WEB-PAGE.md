@@ -171,7 +171,7 @@ The header is one row of 56 px: the title at the left, and at the right the swit
 
 ## Commands
 
-The Commands screen (`#/commands`, the last entry of the menu, with a terminal icon beside its word) is a read-only help in the page. It lists every command and option that `ksproxy --help` lists, and the heading says `24 commands`.
+The Commands screen (`#/commands`, the last entry of the menu, with a terminal icon beside its word) is a read-only help in the page. It lists every command and option that `ksproxy --help` lists, and the heading says `26 commands`.
 
 <details>
 <summary>The groups of commands</summary>

@@ -1,11 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
-import https from 'node:https';
-import net from 'node:net';
 import path from 'node:path';
-import { PassThrough } from 'node:stream';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import vault from './fixtures/kind-brokered.js';
@@ -15,20 +11,15 @@ import { KINDS } from '../src/kinds/index.js';
 import { CAN_CHANGE } from '../src/inventory-access.js';
 import { validateInventory } from '../src/inventory.js';
 import { main, takeProject } from '../src/cli.js';
-import { listenPath } from '../src/listen.js';
 import {
-  PROJECT_KEY, PROJECT_RULE, listenDir, withProject,
+  PROJECT_KEY, PROJECT_RULE, withProject,
 } from '../src/paths.js';
 import { writeSession } from '../src/session.js';
 import {
   LineStream, servedEnvs, startMany, wrapProcess,
 } from '../src/start-many.js';
 import { projectUrl } from '../src/listener-lines.js';
-import {
-  newToken, revokeToken, tokenPath, tokenState,
-} from '../src/token.js';
 import { callTool } from '../src/tools.js';
-import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
   alive, cleanupAll, escaped, fakeProcess, freePorts, listenerTotal, makeStream, makeWorld, waitFor,
 } from './start-helpers.js';
@@ -47,12 +38,6 @@ const HEALTH_KEY = ['KSPROXY', 'HEALTH', 'MS'].join('_');
 const VAULT_VAR = 'VAULT_SHOP_TOKEN';
 const VAULT_VALUE = 'Qshop-S3CR3T-many-test-value';
 const REVIEW_VAR = 'OPS_REVIEW_KEY';
-const DAY_MS = 24 * 60 * 60 * 1000;
-const INIT = {
-  jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'test-agent', version: '1.0' } },
-};
-const PING = { jsonrpc: '2.0', id: 1, method: 'ping' };
-
 const active = new Set();
 const children = new Set();
 const servers = [];
@@ -129,15 +114,6 @@ async function allReady(run, names) {
   await waitFor(() => names.every((name) => run.proc.stdout.text.includes(`${tag(name)}Leave this running`)), 20000, 'every session to be ready');
 }
 
-async function listening(run) {
-  await waitFor(() => {
-    // says at once why, where a listener that was refused would only time out
-    assert.doesNotMatch(run.proc.stderr.text, /^\[listen\] cannot listen/m);
-    return /^\[listen\] (?:token from|a new token)/m.test(run.proc.stdout.text);
-  }, 20000, 'the listener lines');
-  await waitFor(() => !run.proc.stdout.text.endsWith('[listen] a new token was made; it is shown only now\n'), 5000, 'the client lines');
-}
-
 const linesOf = (text) => text.split('\n').filter((line) => line !== '');
 // A log line of a session: the time, then two spaces, as the default format writes it. It has no prefix: it names its
 // project in its name column.
@@ -153,50 +129,7 @@ const TABLE_LINE = /^(?:KIND {2}STATUS |\d+ targets?: |\w+ +(?:OPENING|UP|SKIPPE
 const ownLines = (text) => linesOf(text).filter((line) => !/^\[(?:default|shop|ops)\] /.test(line) && !LOG_LINE.test(line) && !TABLE_LINE.test(line));
 // The audit log of a project: it keeps the connection of each target, which the screen does not show.
 const auditOf = (w, project) => path.join(stateOf(w, project), 'logs', 'audit.log');
-const tokensIn = (text) => [...text.matchAll(/Bearer (ksp_[A-Za-z0-9_-]{43})"/g)].map((m) => m[1]);
 const count = (text, part) => text.split(part).length - 1;
-
-// One HTTP request with no connection reuse: the status and the body as text.
-function send(port, {
-  target = '/mcp', headers = {}, body, tls,
-} = {}) {
-  return new Promise((resolve, reject) => {
-    const lib = tls === undefined ? http : https;
-    const req = lib.request({
-      host: '127.0.0.1', port, method: 'POST', path: target, headers, agent: false, ...tls,
-    }, (res) => {
-      let text = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => { text += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode, body: text }));
-    });
-    req.on('error', reject);
-    req.end(body);
-  });
-}
-
-function rpc(port, token, message, { target = '/mcp', tls } = {}) {
-  return send(port, {
-    target, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(message), tls,
-  });
-}
-
-async function callText(port, token, project, name, args, tls) {
-  const answer = await rpc(port, token, {
-    jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: args },
-  }, { target: `/p/${project}/mcp`, tls });
-  assert.equal(answer.status, 200, answer.body);
-  return JSON.parse(answer.body).result.content[0].text;
-}
-
-async function portFree(port) {
-  const server = net.createServer();
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, '127.0.0.1', resolve);
-  });
-  await new Promise((resolve) => { server.close(resolve); });
-}
 
 test('LineStream: whole lines with the prefix, a partial line waits, flush ends it, the columns of the real stream, errors passed on', () => {
   const real = makeStream();
@@ -596,78 +529,6 @@ test('--portforward of one project: the ports come by the flag, and a cluster th
   assert.equal(await run.done, 0);
 });
 
-test('one token serves both projects: the lines, calls through each URL, the events, and Ctrl-C closes the listener before the sessions', async () => {
-  const w = await world();
-  const [port] = await freePorts(1);
-  const at = `127.0.0.1:${port}`;
-  const proc = ttyProcess();
-  const listenFileAtClosing = [];
-  proc.stderr.onWrite = (text) => {
-    if (text.includes('CLOSING')) listenFileAtClosing.push(fs.existsSync(listenPath(w.env)));
-  };
-  const run = startRun(['--project', 'shop,ops', '--all', '--listen', at], w, { process: proc });
-  await listening(run);
-  const [token] = tokensIn(proc.stdout.text);
-  assert.deepEqual(ownLines(proc.stdout.text), [
-    ADD_EVERY,
-    `[listen] listening on ${at} (http)`,
-    '[listen] a new token was made; it is shown only now',
-    `claude mcp add --transport http ksproxy-shop http://${at}/p/shop/mcp --header "Authorization: Bearer ${token}"`,
-    `claude mcp add --transport http ksproxy-ops http://${at}/p/ops/mcp --header "Authorization: Bearer ${token}"`,
-  ]);
-  assert.equal(tokenState(w.env).state, 'ok');
-  assert.ok(fs.existsSync(listenPath(w.env)));
-
-  assert.equal((await rpc(port, token, INIT, { target: '/p/shop/mcp' })).status, 200);
-  await waitFor(() => proc.stdout.text.includes('[listen] 127.0.0.1 test-agent 1.0 connected\n'), 5000, 'the connected line');
-  assert.equal(await callText(port, token, 'shop', 'ssh_exec', { server: 'web1', command: 'cat shop' }), 'exit code: 0\n--- stdout ---\nran web1 cat shop');
-  assert.equal(await callText(port, token, 'ops', 'ssh_exec', { server: 'web1', command: 'cat ops' }), 'exit code: 0\n--- stdout ---\nran web1 cat ops');
-  assert.equal(await callText(port, token, 'ops', 'local_exec', { target: 'infra', command: 'cat who.txt' }), 'exit code: 0\n--- stdout ---\nops files');
-  assert.equal(
-    await callText(port, token, 'shop', 'vault_read', { target: 'v1', command: 'read a' }),
-    `exit code: 0\n--- stdout ---\nvault v1: read a with a token of ${VAULT_VALUE.length} characters`,
-  );
-  assert.equal(await callText(port, token, 'ops', 'vault_read', { target: 'v1', command: 'read a' }), 'unknown vault target "v1". Open targets: none');
-  assert.equal((await rpc(port, token, PING)).status, 404, 'the default is not served by this start');
-  const wrong = `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`;
-  assert.equal((await rpc(port, wrong, PING, { target: '/p/ops/mcp' })).status, 401);
-  await waitFor(() => proc.stdout.text.includes('[listen] refused 1 wrong token from 127.0.0.1\n'), 5000, 'the refused line');
-  // On a terminal the result takes the place of its STARTED row: it follows the cursor codes of the rewriting, with its id.
-  await waitFor(() => /(?:^|\n|\u001b\[2K)[0-9a-f]{8} {2}\d\d:\d\d:\d\d {2}vlt {3}shop\/v1 +ok +.*read a/.test(proc.stdout.text), 10000, 'the brokered call line of shop');
-
-  proc.emit('SIGINT');
-  assert.equal(await run.done, 0);
-  assert.deepEqual(listenFileAtClosing, [false, false], 'the listener is closed before any session closes');
-  assert.equal(fs.existsSync(listenPath(w.env)), false);
-  await portFree(port);
-  assert.equal(listenerTotal(proc), 0);
-
-  // A later start shows the dates of the same token and the URLs; with --new-token the old token stops at once.
-  const later = startRun(['--project', 'shop,ops', '--all', '--listen', at], w);
-  await listening(later);
-  const { record } = tokenState(w.env);
-  assert.deepEqual(ownLines(later.proc.stdout.text), [
-    ADD_EVERY,
-    `[listen] listening on ${at} (http)`,
-    `[listen] token from ${record.created.slice(0, 10)}, expires ${record.expires.slice(0, 10)}`,
-    `[listen] shop: http://${at}/p/shop/mcp`,
-    `[listen] ops: http://${at}/p/ops/mcp`,
-  ]);
-  assert.equal((await rpc(port, token, PING, { target: '/p/ops/mcp' })).status, 200);
-  later.proc.emit('SIGTERM');
-  assert.equal(await later.done, 0);
-  assert.match(later.proc.stderr.text, logLine('--', 'ops', 'CLOSING', ' +terminated'));
-
-  const renewed = startRun(['--project', 'shop,ops', '--all', '--listen', at, '--new-token'], w, { process: ttyProcess() });
-  await listening(renewed);
-  const [fresh] = tokensIn(renewed.proc.stdout.text);
-  assert.notEqual(fresh, token);
-  assert.equal((await rpc(port, token, PING, { target: '/p/ops/mcp' })).status, 401);
-  assert.equal((await rpc(port, fresh, PING, { target: '/p/ops/mcp' })).status, 200);
-  renewed.proc.emit('SIGHUP');
-  assert.equal(await renewed.done, 0);
-});
-
 test('a session that stops on its own stops the others', async () => {
   const w = await world();
   const proc = ttyProcess();
@@ -680,81 +541,6 @@ test('a session that stops on its own stops the others', async () => {
   assert.equal(await run.done, 1);
   assert.match(proc.stderr.text, logLine('--', 'ops', 'CLOSING', ' +output closed'));
   assert.match(proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +another project stopped'));
-});
-
-test('typed lines: the picker on the terminal, a hint, empty lines, new-token replaces the token, and a token that cannot be made', async () => {
-  const w = await world();
-  writeInventory(w, 'solo', {
-    ssh: [{
-      name: 'web1', host: 'web1.solo.example', description: 'solo box', allow: ['uptime'],
-    }],
-  });
-  const [port] = await freePorts(1);
-  const stdin = new PassThrough();
-  stdin.isTTY = true;
-  stdin.setRawMode = () => {};
-  const proc = ttyProcess({ stdin });
-  const run = startRun(['--project', 'solo', '--listen', `127.0.0.1:${port}`], w, { process: proc });
-  await waitFor(() => proc.stderr.text.includes('Which ssh targets?'), 10000, 'the picker');
-  stdin.write('a\r');
-  await listening(run);
-  assert.ok(proc.stdout.text.startsWith('Session folder: '), 'one project: no prefix');
-  const [first] = tokensIn(proc.stdout.text);
-  assert.ok(proc.stdout.text.includes(`ksproxy-solo http://127.0.0.1:${port}/p/solo/mcp --header`));
-
-  stdin.write('hello\n\n   \n');
-  await waitFor(() => proc.stdout.text.includes('[listen] type new-token to replace the token\n'), 5000, 'the hint');
-  stdin.write(' new-token \n');
-  await waitFor(() => tokensIn(proc.stdout.text).length === 2, 5000, 'the new token');
-  const [, second] = tokensIn(proc.stdout.text);
-  assert.notEqual(second, first);
-  assert.equal(count(proc.stdout.text, '[listen] type new-token to replace the token'), 1, 'empty lines print nothing');
-  assert.equal(count(proc.stdout.text, '[listen] a new token was made; it is shown only now'), 2);
-  assert.equal((await rpc(port, first, PING, { target: '/p/solo/mcp' })).status, 401);
-  assert.equal((await rpc(port, second, PING, { target: '/p/solo/mcp' })).status, 200);
-
-  const folder = listenDir(w.env);
-  fs.renameSync(folder, `${folder}-moved`);
-  fs.writeFileSync(folder, '');
-  stdin.write('new-token\n');
-  await waitFor(() => proc.stderr.text.includes('[listen] cannot make a new token: EEXIST'), 5000, 'the failure');
-  assert.ok(!proc.stdout.text.includes('cannot make a new token'), 'the failure is on stderr only');
-  assert.equal(tokensIn(proc.stdout.text).length, 2);
-
-  proc.emit('SIGINT');
-  assert.equal(await run.done, 0);
-  assert.equal(listenerTotal(proc), 0);
-  assert.equal(stdin.listenerCount('data'), 0, 'the typed lines are no longer read');
-});
-
-test('the expiry warning at start and on each tick, with an injected clock, and none once the token is gone', async () => {
-  const w = await world();
-  const [port] = await freePorts(1);
-  const clock = Date.parse('2027-06-01T12:00:00.000Z');
-  newToken(w.env, new Date(clock - 340 * DAY_MS));
-  let ticks = 0;
-  const now = () => {
-    ticks += 1;
-    return new Date(clock);
-  };
-  const run = startRun(['--project', 'ops', '--all', '--listen', `127.0.0.1:${port}`], w, { now, limits: { followMs: 50, warnMs: 20 } });
-  const { record } = tokenState(w.env, new Date(clock));
-  const expires = record.expires.slice(0, 10);
-  const warning = `[listen] the token expires on ${expires}; type new-token to replace it`;
-  await waitFor(() => count(run.proc.stdout.text, warning) >= 3, 10000, 'the warnings');
-  assert.deepEqual(linesOf(run.proc.stdout.text).filter((line) => line.startsWith('[listen]')).slice(0, 4), [
-    `[listen] listening on 127.0.0.1:${port} (http)`,
-    `[listen] token from ${record.created.slice(0, 10)}, expires ${expires}`,
-    `[listen] ops: http://127.0.0.1:${port}/p/ops/mcp`,
-    warning,
-  ]);
-  fs.rmSync(tokenPath(w.env));
-  const seen = count(run.proc.stdout.text, warning);
-  const from = ticks;
-  await waitFor(() => ticks >= from + 3, 10000, 'more ticks');
-  assert.equal(count(run.proc.stdout.text, warning), seen);
-  run.proc.emit('SIGINT');
-  assert.equal(await run.done, 0);
 });
 
 // A script for inBash that reads its two arguments as --tls-cert and --tls-key with readTls and prints the error, or ok
@@ -860,68 +646,6 @@ test('the picker once per project: each session opens what was picked for it, as
   assert.equal(await run.done, 0);
 });
 
-test('TLS: https lines and calls, an unreadable token replaced with --new-token, and the key file refused to a local target', async () => {
-  const w = await world();
-  const [port] = await freePorts(1);
-  const { cert, key } = selfSigned('localhost');
-  const certFile = path.join(w.base, 'cert.pem');
-  const keyFile = path.join(w.base, 'proj-shop', 'listen-key.pem');
-  fs.writeFileSync(certFile, cert);
-  fs.writeFileSync(keyFile, key, { mode: 0o600 });
-  fs.mkdirSync(listenDir(w.env), { recursive: true });
-  fs.writeFileSync(tokenPath(w.env), 'not a token file');
-  const run = startRun([
-    '--project', 'shop', '--all', '--listen', `127.0.0.1:${port}`, '--tls-cert', certFile, '--tls-key', keyFile, '--new-token',
-  ], w, { process: ttyProcess() });
-  await listening(run);
-  const [token] = tokensIn(run.proc.stdout.text);
-  assert.deepEqual(ownLines(run.proc.stdout.text).filter((line) => line.startsWith('[listen]') || line.startsWith('claude mcp add --transport')), [
-    `[listen] listening on 127.0.0.1:${port} (https)`,
-    '[listen] a new token was made; it is shown only now',
-    `claude mcp add --transport http ksproxy-shop https://127.0.0.1:${port}/p/shop/mcp --header "Authorization: Bearer ${token}"`,
-  ]);
-  assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'infra', `shop repo +${escaped(HOLDS)}`));
-  const tls = { ca: cert, servername: 'localhost' };
-  assert.equal(await callText(port, token, 'shop', 'ssh_exec', { server: 'web1', command: 'uptime' }, tls), 'exit code: 0\n--- stdout ---\nran web1 uptime');
-  const recorded = JSON.parse(fs.readFileSync(sessionFileOf(w, 'shop'), 'utf8'));
-  assert.deepEqual(recorded.targets.map((t) => t.name), ['web1', 'v1']);
-  run.proc.emit('SIGINT');
-  assert.equal(await run.done, 0);
-});
-
-test('a listener that cannot start: its reason, every session stops, exit 1, and the running token stays as it is', async () => {
-  const w = await world();
-  const [port] = await freePorts(1);
-  const blocker = net.createServer();
-  await new Promise((resolve) => { blocker.listen(port, '127.0.0.1', resolve); });
-  servers.push(blocker);
-  newToken(w.env);
-  const before = fs.readFileSync(tokenPath(w.env), 'utf8');
-  const run = startRun(['--project', 'shop,ops', '--all', '--listen', `127.0.0.1:${port}`, '--new-token'], w, { process: ttyProcess() });
-  assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, new RegExp(`^\\[listen\\] cannot listen: listen EADDRINUSE: address already in use 127\\.0\\.0\\.1:${port}$`, 'm'));
-  assert.ok(!run.proc.stdout.text.includes('cannot listen'), 'the failure is on stderr only');
-  assert.match(run.proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +the listener could not start'));
-  assert.match(run.proc.stderr.text, logLine('--', 'ops', 'CLOSING', ' +the listener could not start'));
-  assert.equal(fs.readFileSync(tokenPath(w.env), 'utf8'), before);
-  assert.equal(listenerTotal(run.proc), 0);
-});
-
-test('a token that cannot be made once the listener runs: the listener is closed again, exit 1', async () => {
-  const w = await world();
-  const [port] = await freePorts(1);
-  // A folder where token.json goes: listen.json can still be claimed in listenDir, so the listener starts, and only
-  // the token cannot be written.
-  fs.mkdirSync(tokenPath(w.env), { recursive: true });
-  const run = startRun(['--project', 'ops', '--all', '--listen', `127.0.0.1:${port}`, '--new-token'], w, { process: ttyProcess() });
-  assert.equal(await run.done, 1);
-  assert.match(run.proc.stdout.text, /^\[listen\] listening on .*\n/m);
-  assert.match(run.proc.stderr.text, /^\[listen\] cannot listen: /m);
-  assert.ok(!fs.existsSync(listenPath(w.env)));
-  assert.match(run.proc.stderr.text, /CLOSING +the listener could not start$/m);
-  await portFree(port);
-});
-
 test('a session whose start rejects: its error with its project, the others stop, exit 1', async () => {
   const w = await world();
   fs.mkdirSync(path.join(w.root, 'p'), { recursive: true });
@@ -937,46 +661,9 @@ test('a project name that breaks the rule rejects before anything opens', async 
   const w = await world();
   const proc = fakeProcess();
   await assert.rejects(startMany({
-    projects: ['Shop'], options: { all: true }, listen: [], newToken: false, tls: null,
+    projects: ['Shop'], options: { all: true },
   }, w.env, { process: proc }), { message: PROJECT_RULE });
   assert.equal(listenerTotal(proc), 0);
-});
-
-test('stdout not a terminal: a token revoked while the sessions open stops the start, and a typed new-token changes nothing', async () => {
-  const w = await world();
-  const [port] = await freePorts(1);
-  const notShown = '[listen] a new token is shown only on a terminal\n';
-  newToken(w.env);
-  // The token is revoked as the last session gets ready, after the pre-checks: the listener starts, needs a new token,
-  // makes none, and is closed again.
-  const proc = fakeProcess();
-  proc.stdout.onWrite = (text) => {
-    if (/ READY /.test(text)) revokeToken(w.env);
-  };
-  const run = startRun(['--project', 'ops', '--all', '--listen', `127.0.0.1:${port}`], w, { process: proc });
-  assert.equal(await run.done, 1);
-  assert.ok(proc.stderr.text.includes(notShown), proc.stderr.text);
-  assert.match(proc.stderr.text, /CLOSING +the listener could not start$/m);
-  assert.equal(tokenState(w.env).state, 'revoked', 'no new token was made');
-  assert.ok(!proc.stdout.text.includes('Bearer') && !proc.stdout.text.includes('shown only'), proc.stdout.text);
-  assert.equal(fs.existsSync(listenPath(w.env)), false);
-  await portFree(port);
-  assert.equal(listenerTotal(proc), 0);
-
-  // stdin is a terminal and stdout is not: a typed new-token says so on stderr, and the token stays.
-  const token = newToken(w.env);
-  const before = fs.readFileSync(tokenPath(w.env), 'utf8');
-  const stdin = new PassThrough();
-  stdin.isTTY = true;
-  const typed = startRun(['--project', 'ops', '--all', '--listen', `127.0.0.1:${port}`], w, { process: fakeProcess({ stdin }) });
-  await listening(typed);
-  stdin.write('new-token\n');
-  await waitFor(() => typed.proc.stderr.text.includes(notShown), 5000, 'the refusal');
-  assert.equal(fs.readFileSync(tokenPath(w.env), 'utf8'), before);
-  assert.ok(!typed.proc.stdout.text.includes('Bearer'));
-  assert.equal((await rpc(port, token, PING, { target: '/p/ops/mcp' })).status, 200);
-  typed.proc.emit('SIGINT');
-  assert.equal(await typed.done, 0);
 });
 
 test('an error of the real output reaches every session, and so does a fatal error', async () => {
@@ -997,40 +684,11 @@ test('an error of the real output reaches every session, and so does a fatal err
   assert.equal(listenerTotal(fatal.proc), 0);
 });
 
-test('the real program: two projects and the listener in one process, a call over HTTP, SIGINT stops all with 0', async () => {
-  const w = await world({ withVault: false });
-  const [port] = await freePorts(1);
-  // Its output is a pipe, not a terminal: it shows no new token, so the token is made before.
-  const token = newToken(w.env);
-  const child = spawn(process.execPath, [BIN, 'start', '--project', 'shop,ops', '--all', '--listen', `127.0.0.1:${port}`], {
-    env: w.env, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  children.add(child);
-  const out = { stdout: '', stderr: '' };
-  child.stdout.on('data', (chunk) => { out.stdout += chunk; });
-  child.stderr.on('data', (chunk) => { out.stderr += chunk; });
-  const exited = new Promise((resolve) => { child.on('close', (code) => resolve(code)); });
-  await waitFor(() => out.stdout.includes(`[listen] ops: http://127.0.0.1:${port}/p/ops/mcp`), 20000, 'the listener lines');
-  assert.equal(await callText(port, token, 'ops', 'ssh_exec', { server: 'web1', command: 'cat ops' }), 'exit code: 0\n--- stdout ---\nran web1 cat ops');
-  child.kill('SIGINT');
-  assert.equal(await exited, 0);
-  children.delete(child);
-  // Every line of stderr belongs to a project: a log line names it, and every other line has its prefix.
-  // The table of the opening part has no time and no prefix: its rows name the project in the name column.
-  // The one WARN line of the start has neither: it is said once.
-  assert.equal(count(out.stderr, WARN_LINE), 1, 'the WARN line is said once');
-  assert.equal(count(out.stdout, WARN_LINE), 0);
-  for (const line of linesOf(out.stderr).filter((l) => l !== WARN_LINE)) assert.match(line, /^(?:\[(?:shop|ops)\] |\d\d:\d\d:\d\d {2}\S+ +(?:shop|ops)(?:\/\S+)? |KIND {2}STATUS |\d+ targets?: |\w+ +(?:OPENING|UP|SKIPPED|WARN|REVIEW) +(?:shop|ops)\/\S+)/);
-  assert.match(out.stderr, logLine('--', 'shop', 'CLOSING', ' +Ctrl-C'));
-  assert.equal(fs.existsSync(listenPath(w.env)), false);
-});
-
 // --all-projects: the default inventory, when there is one, and every project of the folder projects/.
 
 const SSH_FAIL_KEY = ['KSPROXY', 'FAKE', 'SSH', 'FAIL', 'HOST'].join('_');
 const SSH_WAIT_KEY = ['KSPROXY', 'FAKE', 'SSH', 'MASTER', 'WAIT'].join('_');
 const SSH_PID_KEY = ['KSPROXY', 'FAKE', 'SSH', 'PID', 'LOG'].join('_');
-const SSH_ENV_LOG_KEY = ['KSPROXY', 'FAKE', 'SSH', 'ENV', 'LOG'].join('_');
 const NOTHING = 'no project has anything to open';
 const EVERY_RUNNING = 'every project is already running';
 const leftOut = (name) => `[${name}] nothing to open: left out`;
@@ -1276,50 +934,6 @@ test('--all-projects leaves out a project whose only target cannot open: the oth
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0, 'a project that was left out does not change the exit code');
   assert.equal(listenerTotal(run.proc), 0);
-});
-
-test('--all-projects with a token that exists: no address is printed for a project that was left out after its open failed', async () => {
-  const w = await worldWithoutOps();
-  const [port] = await freePorts(1);
-  newToken(w.env);
-  const run = startRun(['--all-projects', '--all', '--listen', `127.0.0.1:${port}`], w);
-  await waitFor(() => run.proc.stdout.text.includes('/p/shop/mcp\n'), 20000, 'the addresses');
-  assert.ok(run.proc.stderr.text.includes(`[ops] nothing could be opened\n${leftOut('ops')}\n`), run.proc.stderr.text);
-  const { record } = tokenState(w.env);
-  assert.deepEqual(ownLines(run.proc.stdout.text), [
-    ADD_EVERY,
-    `[listen] listening on 127.0.0.1:${port} (http)`,
-    `[listen] token from ${record.created.slice(0, 10)}, expires ${record.expires.slice(0, 10)}`,
-    `[listen] default: http://127.0.0.1:${port}/mcp`,
-    `[listen] shop: http://127.0.0.1:${port}/p/shop/mcp`,
-  ]);
-  run.proc.emit('SIGINT');
-  assert.equal(await run.done, 0);
-});
-
-test('--all-projects: the environment that the listener serves with has no credential variable of a project without any target either', async () => {
-  const w = await world();
-  const log = path.join(w.base, 'ssh-env.log');
-  Object.assign(w.env, { [SSH_ENV_LOG_KEY]: log, [REVIEW_VAR]: 'a-made-up-review-key' });
-  writeInventory(w, 'ops', { ssh: [], reviewers: { r1: { baseUrl: 'https://review.ops.example/v1', model: 'test-model', keyEnv: REVIEW_VAR } } });
-  const [port] = await freePorts(1);
-  const token = newToken(w.env);
-  const run = startRun(['--all-projects', '--all', '--listen', `127.0.0.1:${port}`], w);
-  await listening(run);
-  assert.deepEqual(linesWith(run, 'ops'), [leftOut('ops')]);
-  // From here on only the listener starts an ssh, the health check of start comes once a minute: list_targets asks the
-  // shared connection of web1 whether it is up, with the environment that the listener serves shop with.
-  fs.rmSync(log);
-  const listed = JSON.parse(await callText(port, token, 'shop', 'list_targets', {}));
-  assert.deepEqual(listed.targets.map((t) => [t.name, t.state]), [['web1', 'up'], ['infra', 'up'], ['v1', 'up']]);
-  const seen = linesOf(fs.readFileSync(log, 'utf8')).map((line) => JSON.parse(line));
-  assert.ok(seen.length > 0 && seen.every(({ argv }) => argv.includes('check')), JSON.stringify(seen.map(({ argv }) => argv)));
-  for (const { env } of seen) {
-    assert.equal(env[SSH_ENV_LOG_KEY], log, 'the variables that hold no credential are there');
-    assert.deepEqual([VAULT_VAR, REVIEW_VAR].filter((name) => Object.hasOwn(env, name)), []);
-  }
-  run.proc.emit('SIGINT');
-  assert.equal(await run.done, 0);
 });
 
 test('--all-projects with nothing to open anywhere: a line for each project, one that says so, exit 1, nothing left', async () => {
