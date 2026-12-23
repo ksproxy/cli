@@ -340,6 +340,8 @@ async fn a_client_that_leaves() {
             leaves
         );
         assert!(answer.is_error);
+        // It waited neither for the call that the session carries out nor for its reviewer.
+        assert_eq!(session.log().len(), usize::from(!reviewed));
         session.review.send_replace(Some(false));
         assert_eq!(session.log_of(run_log.len()).await, run_log);
     }
@@ -449,4 +451,41 @@ async fn a_call_that_the_session_does_not_read() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(session.ls().await.is_error);
     assert_eq!(session.log_of(1).await, refused("session did not answer"));
+}
+
+// test/broker-mcp-audit.test.js, "a caller that leaves before start has read its call, or while the reviewer is asked,
+// is audited by mcp": sockets that read and never answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_leaves_a_session_that_does_not_answer() {
+    let reviewed =
+        json!({"kind": "fake", "name": "db1", "description": "", "allow": [], "review": true, "state": "up"});
+    for (target, socket, short) in [
+        (target(), "call", "session did not answer"),
+        (reviewed, "review", "review not available"),
+    ] {
+        let brokered = socket == "call";
+        let session = Session::new(target, gives("ok\n")).await;
+        session.stop().await;
+        let path = if brokered {
+            session.socket()
+        } else {
+            paths::review_socket_path(&session.env).expect("the socket")
+        };
+        let silent = tokio::net::UnixListener::bind(path).expect("the socket");
+        let (send, leave) = watch::channel(false);
+        let reads = async {
+            let (mut stream, _) = silent.accept().await.expect("the caller");
+            stream.read_u8().await.expect("its request");
+            send.send_replace(true);
+            stream
+        };
+        let stderr = |_: &str| {};
+        let mut ctx = CallContext::new(&session.kinds, &Link, &session.env, &stderr);
+        ctx.leave = Some(leave);
+        let tool = if brokered { "fakeb_exec" } else { "fake_exec" };
+        let args = json!({"target": "db1", "command": "ls"});
+        let (answer, _held) = tokio::join!(call_tool(tool, &args, &ctx), reads);
+        assert!(answer.is_error);
+        assert_eq!(session.log_of(1).await, refused(short));
+    }
 }

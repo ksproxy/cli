@@ -110,8 +110,12 @@ impl Node {
     }
 
     pub fn send(&mut self, message: &Value) {
+        self.send_line(&js::stringify(message));
+    }
+
+    pub fn send_line(&mut self, line: &str) {
         let input = self.input.as_mut().expect("still open");
-        writeln!(input, "{}", js::stringify(message)).expect("Node reads");
+        writeln!(input, "{line}").expect("Node reads");
     }
 
     pub fn line(&mut self) -> String {
