@@ -94,7 +94,7 @@ A run ends with `kill EPERM` when its program refuses a signal, as one that beca
 
 Node writes into the bundle its own built-in CAs (Mozilla's), those of `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Rust has the built-in ones only as trust anchors, not as certificates (the package that holds them, `webpki-root-certs`, is not on the list), so its bundle holds `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Example: a server with a public certificate on a machine whose own store has no such root: psql trusts it through the bundle of Node, not through that of Rust. ksproxy's own TLS connections trust the built-in CAs in both.
 
-A certificate that OpenSSL reads and that is no strict DER (a BER form) is refused by Rust with `holds a certificate that cannot be read`.
+A certificate that OpenSSL reads and that is no strict DER (a BER form) is refused by Rust with `holds a certificate that cannot be read`. The other way, some certificates with a changed byte are read by Rust and refused by OpenSSL (about 40 of 40,000 damaged files): such a file of `extraCaFiles` is taken here.
 ## TLS connections of the engines (http, redis)
 
 The TLS library is rustls, with checks beside it for what Node asks and it does not. Rust refuses these, which Node takes:
@@ -103,9 +103,12 @@ The TLS library is rustls, with checks beside it for what Node asks and it does 
 - A part of a label as wildcard, such as `w*.example.com` for `web1.example.com`.
 - An RSA key of fewer than 2048 bits.
 - A certificate that says it is a CA and is shown as the server's own, under another CA.
-- TLS 1.2 with only CBC ciphers, RSA key exchange or DHE; key exchange with P-521, X448 or ffdhe only; a certificate with an RSA-PSS or Ed448 key, or signed with SHA-224 or RSA-PSS (rust/trials/lock/RESULT.md on the branch rust-lock).
+- A CA with a secp256k1 key.
+- TLS 1.2 with only CBC ciphers, RSA key exchange or DHE; key exchange with P-521, X448 or ffdhe only; a certificate with an RSA-PSS or Ed448 key, or signed with SHA-224 (rust/trials/lock/RESULT.md on the branch rust-lock).
 - Six CAs that Node trusts are not in the built-in list: DigiCert Trusted Root G4, QuoVadis Root CA 1 G3 and 3 G3, Buypass Class 2 and Class 3, Certigna Root CA. `extraCaFiles` helps.
 - `NODE_TLS_REJECT_UNAUTHORIZED=0` turns no check off, and `NODE_OPTIONS` such as `--tls-min-v1.0` change nothing.
+
+The other way, Rust takes what one might expect it to refuse: a certificate signed with RSA-PSS (only a key of that kind is refused), and a root of version 1.
 
 A server that offers only old ciphers gives a handshake failure with no code, where Node connects.
 
@@ -114,7 +117,7 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 - A certificate with a critical `policyConstraints`, `inhibitAnyPolicy`, `nsCertType` or `ipAddrBlocks`: Node knows these, Rust refuses it.
 - Rust takes, and Node refuses: a server sends two middle certificates of one name, the first of which leads to no root, and the other one does. Node follows the first only. The chain that Rust takes is whole and each CA on it may sign. 1 of 20,000 random chains.
 - A middle certificate that the reader of ksproxy cannot read is not used, even where it would be a good one: one with a serial number of more than 20 bytes, which the standard forbids.
-- Node takes these and Rust refuses them: an authority key id that names another key; two CAs of one name with the wrong one first; a given middle certificate whose own issuer only the server sends; a given root whose subject is its issuer but that another key signed.
+- Rust takes these and Node refuses them: an authority key id that names another key; two CAs of one name with the wrong one first; a given middle certificate whose own issuer only the server sends; a given root whose subject is its issuer but that another key signed.
 
 ## The head of a reply, and proxies (send)
 

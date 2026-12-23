@@ -9,7 +9,7 @@ mod verify;
 use crate::Env;
 use crate::http::tcp;
 use crate::traits::Duplex;
-use crate::trust::{MAX_FILE_BYTES, read_limited_file};
+use crate::trust::{MAX_FILE_BYTES, extra_cas, read_limited_file};
 use rustls::ClientConfig;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -49,8 +49,12 @@ fn from_environment(env: &Env) -> Vec<CertificateDer<'static>> {
     if let Some(file) = env.get("NODE_EXTRA_CA_CERTS").filter(|file| !file.is_empty())
         && let Ok(bytes) = read_limited_file(file, false, MAX_FILE_BYTES)
     {
-        // As OpenSSL reads it: up to the first block that cannot be read.
-        certificates.extend(CertificateDer::pem_slice_iter(&bytes).map_while(Result::ok));
+        // The reader of the bundle of psql and mysql, so that both take what Node takes.
+        certificates.extend(
+            extra_cas(&String::from_utf8_lossy(&bytes))
+                .into_iter()
+                .map(CertificateDer::from),
+        );
     }
     if env.get("NODE_USE_SYSTEM_CA").is_some_and(|value| value == "1") || option("--use-system-ca") {
         certificates.extend(rustls_native_certs::load_native_certs().certs);

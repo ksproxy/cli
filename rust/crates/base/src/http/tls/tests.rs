@@ -214,3 +214,23 @@ fn the_extra_cas_are_set_once_and_each_must_be_a_certificate() {
         Err("extra CAs were already set".to_owned())
     );
 }
+
+// The connections and the bundle of psql and mysql read the file of NODE_EXTRA_CA_CERTS by one reader, which takes what
+// Node takes (tests/certificates/make-extra.mjs).
+#[test]
+fn the_connections_take_of_node_extra_ca_certs_what_node_takes() {
+    let cases = crate::js::parse(include_str!("../../../tests/certificates/extra.json")).unwrap();
+    let file = std::env::temp_dir().join(format!("ksp-tls-extra-{}.pem", std::process::id()));
+    let env = crate::Env::from([("NODE_EXTRA_CA_CERTS".into(), file.display().to_string())]);
+    let mut different = Vec::new();
+    for case in cases.as_array().unwrap() {
+        std::fs::write(&file, case["text"].as_str().unwrap()).unwrap();
+        let got = super::from_environment(&env).len();
+        let want = case["got"].as_array().unwrap().len();
+        if got != want {
+            different.push(format!("{}: Node {want} Rust {got}", case["name"]));
+        }
+    }
+    std::fs::remove_file(file).unwrap();
+    assert!(different.is_empty(), "{different:#?}");
+}
