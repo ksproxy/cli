@@ -255,14 +255,33 @@ mod system {
                 rules.entry(call).or_default().push(one(is)?);
             }
         }
+        // Nothing of another process is changed: its limits (one of them kills it), where and when it runs, its
+        // priority. Each of these calls takes 0 for this process, which stays.
+        for (call, pid) in [
+            (libc::SYS_prlimit64, 0),
+            (libc::SYS_sched_setaffinity, 0),
+            (libc::SYS_sched_setscheduler, 0),
+            (libc::SYS_sched_setparam, 0),
+            (libc::SYS_sched_setattr, 0),
+            // setpriority names what `who` is first: a process (0), a group or a user.
+            (libc::SYS_setpriority, 0),
+            (libc::SYS_setpriority, 1),
+        ] {
+            let other = condition(pid, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, 0)?;
+            rules.entry(call).or_default().push(one(other)?);
+        }
+        // Calls that only name others, or that the page never needs even for itself.
+        for call in [libc::SYS_ioprio_set, libc::SYS_move_pages, libc::SYS_migrate_pages] {
+            rules.insert(call, Vec::new());
+        }
         // clone3 hides its flags behind a pointer. ENOSYS makes the C library use clone.
         let mut missing = BTreeMap::from([(libc::SYS_clone3, Vec::new())]);
         #[cfg(target_arch = "x86_64")]
         {
             add_x32(&mut missing, &[]);
             // The calls that x32 has numbers of its own for: execve, ptrace, rt_sigqueueinfo, rt_tgsigqueueinfo,
-            // process_vm_readv, process_vm_writev and execveat; and ioctl, which is refused whole there.
-            add_x32(&mut rules, &[514, 520, 521, 524, 536, 539, 540, 545]);
+            // process_vm_readv, process_vm_writev, execveat and move_pages; and ioctl, which is refused whole there.
+            add_x32(&mut rules, &[514, 520, 521, 524, 533, 536, 539, 540, 545]);
         }
         apply(missing, libc::ENOSYS)?;
         apply(rules, libc::EPERM)

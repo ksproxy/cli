@@ -1,5 +1,6 @@
 //! src/web/state.js: the state of the web page of `ksproxy start --view`.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -401,17 +402,19 @@ impl State {
     /// The OLDER_LINES log lines before a place, or None.
     pub(crate) fn older(&self, project: &str, at: &str) -> Option<Vec<Value>> {
         let name = Some(project).filter(|name| *name != PROJECT_DEFAULT);
+        // The line is made for the entries that stay only: a large log has many times more.
         let found = older_lines(&self.file_of(project)?, at, OLDER_LINES, |entry, place| {
             let cells = cells_of(&self.shared.kinds, entry, name, false, false)?;
-            let line =
-                log_line(&json!({"project": project, "at": place_text(place), "ms": time_of(entry), "cells": cells}));
             Some(LineItem {
-                line,
+                line: (place, time_of(entry), cells),
                 call_id: text_of(entry, "callId").map(str::to_owned),
                 start: text_of(entry, "event") == Some("call_start"),
             })
         });
-        found.ok().flatten()
+        let line = |(place, ms, cells)| {
+            log_line(&json!({"project": project, "at": place_text(place), "ms": ms, "cells": cells}))
+        };
+        Some(found.ok().flatten()?.into_iter().map(line).collect())
     }
 
     /// The record line of the entry at a place, or None.
@@ -475,7 +478,14 @@ fn cells_of(kinds: &Kinds, entry: &Object, project: Option<&str>, verbose: bool,
         plain,
         ..FieldOptions::default()
     };
-    log_fields(kinds, &bare(entry), options).map(|fields| Value::Object(fields.to_object()))
+    // `bare` copies the entry, and only an OPENING line loses a field by it.
+    let opening = text_of(entry, "event") == Some("target_opening");
+    let shown = if opening {
+        Cow::Owned(bare(entry))
+    } else {
+        Cow::Borrowed(entry)
+    };
+    log_fields(kinds, &shown, options).map(|fields| Value::Object(fields.to_object()))
 }
 
 // The items of told secrets or remembered: only those of a good name, source and date, each picked by name.
