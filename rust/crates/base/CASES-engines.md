@@ -205,15 +205,15 @@ Open: the CAs of `extraCaFiles` reach the connection through `add_extra_cas`, wh
 
 Test: `http::send::tests`: the request on the wire (from test/http-transport.test.js), the forms of a reply, the limits, the time and the stop, a tunnel, and `buildUrl` and `urlAddress` as recorded.
 
-Proxies: `http::proxy::tests` (4,000 random cases from Node 26, tests/data/make-http-proxy-cases.mjs) and the bytes on the wire in `http::send::tests`, as recorded from Node 26. Not tried: a proxy that is asked over TLS.
+Proxies: `http::proxy::tests` (4,000 random cases from Node 24, tests/data/make-http-proxy-cases.mjs) and the bytes on the wire in `http::send::tests`, as recorded from Node 26, and over TLS.
 
-br and zstd: `http::decode::tests`, with 28 bodies and what Node 26 gives for them (tests/data/make-http-decode-cases.mjs, which also makes random ones).
+br and zstd: `http::decode::tests`, with the bodies and what Node 24 gives for them (tests/data/make-http-decode-cases.mjs, which also makes random ones), and bodies with changed bytes (tests/data/make-http-damage-seeds.mjs; KSP_DAMAGED says how many).
 
 Open: `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).
 
 ## http::fetch (`send/fetch.rs`)
 
-Tests: `http::send::fetch::tests`: 1,500 random requests with what `fetch` of Node 22 puts on the wire (tests/data/make-fetch-cases.mjs), the forms of a reply, a body that stays open, a drop, the compressed bodies of the decoder cases, a proxy, NO_PROXY.
+Tests: `http::send::fetch::tests`: 1,500 random requests with what `fetch` of Node 24 puts on the wire (tests/data/make-fetch-cases.mjs), the forms of a reply, a body that stays open, a drop, the compressed bodies of the decoder cases, a proxy, NO_PROXY. The bytes of a plain request to a proxy are those of undici 7 without a tunnel; Node 26 itself was not run.
 
-Open: NO_PROXY of `fetch` is read as undici 7 is said to read it, not compared with a Node that has it; a proxy asked over TLS and an https target behind a proxy have no test; the callers' own cases belong to their parts.
+Recorded with Node 24.24.0. Open: the callers' own cases belong to their parts.
 

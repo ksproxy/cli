@@ -146,6 +146,7 @@ test('the fixed refusals win over rules that name none of their words, in read-o
   assert.equal(mysqlRefusal(readStatement("select load_file('x')", 'mysql')).reason, 'the function load_file reads server files or runs a program');
   assert.equal(postgresRefusal(readStatement('select cron.schedule(1)', 'postgres')).reason, 'the function cron.schedule reads or writes server files, runs SQL given as text, or acts on the server');
   assert.equal(postgresRefusal(readStatement('select pg_sleep(1)', 'postgres')).reason, 'the function pg_sleep waits or takes a lock on the server');
+  assert.equal(postgresRefusal(readStatement('select (a).pg_sleep', 'postgres')).reason, 'the function pg_sleep waits or takes a lock on the server');
   assert.equal(mysqlRefusal(readStatement('select sleep(1)', 'mysql')).reason, 'the function sleep waits, repeats work or takes a lock on the server, and the time limit may not stop it there');
 });
 
@@ -154,7 +155,12 @@ test('what the fixed refusals leave to the rules', () => {
     'select * from orders', 'copy orders to stdout', "copy (select 'program') to stdout", 'copy t from stdin', 'vacuum t',
     "select current_setting('role')", 'create table role_log (role text)', 'create view v as select user', 'create index i on t (x)',
     'alter table t add column c int', 'drop table t', "set search_path = 'x'", 'set statement_timeout = 5', 'show role',
-    'select pg_read_file from t', 'select lo_get(5)', 'explain select 1', "select 'pg_read_file(' from t", 'values (1)', 'table t',
+    'select pg_read_file from t', 'select lo_get(5)',
+    // The names of COLUMN_NAMES after a dot.
+    'select j.schedule from cron.job j', 'select * from cron.job', 'select cron.job.schedule from cron.job', 'select * from cron.job_run_details',
+    'select * from pg_catalog.pg_file_settings', 'select pg_catalog.pg_file_settings.name from pg_catalog.pg_file_settings',
+    'select (a.b).c, t.sleep, t.pg_size from t', 'select pg_sleep.a from pg_sleep', "select '(1).pg_sleep' from t",
+    'explain select 1', "select 'pg_read_file(' from t", 'values (1)', 'table t',
     'select a from t where b to x',
     // A column or a table called directory, kill, cancel, backup or snapshot, and COPY to stdout around them.
     'select directory from t', 'select * from directory', 'select kill from t', 'select * from kill', 'select * from t where kill = 1',

@@ -15,7 +15,6 @@ JavaScript text can hold half of a pair (`"\ud800"`); Rust text cannot, and `ser
 
 ## A local target without a folder
 
-A target whose `cwd` is missing or empty allows no word: `the argument a.txt points outside this target's folder`. Node takes the folder that ksproxy runs in for an empty `cwd`. The inventory never gives such a target.
 A target whose `cwd` is missing or empty is refused, by the folder rule (`folder cannot be resolved`) and for each word. Node refuses a missing `cwd` too, but judges the folder that ksproxy runs in for an empty one. The inventory never gives such a target.
 
 ## The words for a program that cannot be run with such an argument
@@ -61,6 +60,8 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
 ## A `file:` URL in a word of a command
 
 The check of what a word reaches reads a `file:` URL without the package `url`: as it is written, and as a URL parser makes its path: tabs and newlines dropped, `\` taken as `/`, "." and ".." taken out. A host in the URL that Node refuses is skipped here, so its path is checked where Node checks only what is written. After a drive letter of Windows (`file:c:...`) the parser does more than Rust: it matters only for a state folder under `/c:`.
+
+A Mac takes the other case of a name for the same file. There the check of what a word reaches takes no notice of the case of the state folder and of the system folders. Example: with the state folder `/Users/user/.local/state/ksproxy`, the word `/users/USER/.local/state/KSPROXY/x` is refused.
 
 ## The log after a write that stopped half way
 
@@ -149,12 +150,22 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 
 - Some damaged zstd replies are read in Rust where Node says `the reply was cut off`: the library checks the content size and the check sum, not all of what libzstd checks inside a block. 121 of 20,000 random bodies with a flipped bit or other damage, all of them of the flipped kind.
 - A reply that does not decode can show more or less of the text before the damage than Node shows.
-- A zstd reply that stops inside a frame is `the reply was cut off`, as for Node 24 and 26; Node 22 takes it as whole.
+- A zstd reply that stops inside a frame is `the reply was cut off`, as for Node 24 and 26.
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node). Past the output limit ksproxy stops at once, where the blocks say their size or are whole blocks of 128 KiB; a reply of small compressed blocks waits until the frame ends or the time is over, and its memory can reach the window.
 
 ## fetch (the MCP transport, the logins, the reviewer)
 
-Rust follows `fetch` of Node 22 (undici 6), and its reading of NO_PROXY as ksproxy imitates it in `send`; Node 24 and 26 were not tried.
+Rust follows `fetch` of Node 24.24 (undici 7), and of Node 26 where the two differ: a plain request goes to a proxy whole, not through a tunnel.
+
+- A proxy login with a password and no user name is sent by Rust; no Node sends it.
+- Node adds `content-type: text/plain` to a text body that has no type; Rust sends the body without one.
+- An `https://` proxy that is an address works in Rust.
+- NO_PROXY keeps from the proxy what Node 24 keeps and what Node 26 keeps beside it.
+- Events of a zstd stream are held until the window of the frame is full or the stream ends; `fetch` never asks for zstd.
+- A body without a length that ends in a reset: Node takes it as whole, Rust as broken off.
+- A damaged size of a chunk gives a reason in Rust where Node gives none; blanks at the end of a header value are dropped; a `connection` header of another word than close or keep-alive can be taken or refused differently; `sec-fetch-mode` of the caller, and `proxy-connection: keep-alive` in CONNECT, follow Node 24.
+
+- A `socks5://` proxy: Node speaks SOCKS5 with it; Rust does not, and the request fails.
 
 - One connection for each request, closed after it; Node keeps a connection open for the next one. The header says `connection: keep-alive` as Node's does.
 - A proxy address that Node cannot read, or of another scheme than http and https, makes Node fail at its start; in Rust each request that would use it fails.
@@ -166,4 +177,7 @@ Rust follows `fetch` of Node 22 (undici 6), and its reading of NO_PROXY as kspro
 ## The end of a remembered browser login written by hand
 
 `expiresAt` of a remembered login is read in the ISO 8601 form, as ksproxy writes it. Node uses `Date.parse`, which reads more. A login with another form counts as none, and the next start logs in in the browser again. Example: `December 5 2026 10:00`.
+## A SOCKS proxy
+
+On purpose, and no difference for `send`: with a `socks://` proxy variable the `http` engines go direct, as `http` of Node does. `fetch` refuses such a request and says why, where Node speaks SOCKS with the proxy.
 

@@ -170,28 +170,52 @@ impl Proxy {
 }
 
 /// NO_PROXY as `fetch` reads it: `*` alone, or entries split at commas and white space; a name, `.name` or `*.name`
-/// covers the name and every name under it, on one port where the entry names one.
+/// covers the name and every name under it, on one port where the entry names one. It takes what Node 24 takes and what
+/// Node 26 takes beside it: one dot at the end and brackets count for nothing, on either side, `*` is an entry also in
+/// a list, and two colons make an address with no port.
 fn fetch_goes_direct(no_proxy: &str, hostname: &str, port: u16) -> bool {
-    if no_proxy == "*" {
-        return true;
-    }
+    let plain = |name: &str| {
+        let name = name.strip_suffix('.').unwrap_or(name);
+        let inner = name.strip_prefix('[').and_then(|rest| rest.strip_suffix(']'));
+        js::lower(inner.unwrap_or(name))
+    };
+    let host = plain(hostname);
+    let raw = js::lower(hostname);
     let entries = no_proxy
         .split(|c: char| c == ',' || js::is_space(c))
         .filter(|entry| !entry.is_empty());
     entries.map(js::lower).any(|entry| {
         let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+        // An address without brackets has no port; one in brackets has the port behind them.
+        let has_port = entry.starts_with('[') || entry.matches(':').count() < 2;
         let (name, wanted) = match entry.rsplit_once(':') {
-            Some((name, number)) if !name.is_empty() && digits(number) => (name, number.parse::<u16>().ok()),
+            Some((name, number)) if has_port && !name.is_empty() && digits(number) => {
+                // The port 0 counts as no port.
+                let number = number.parse::<u16>().ok();
+                (name, if number == Some(0) { Some(port) } else { number })
+            }
             _ => (entry.as_str(), Some(port)),
         };
+        // In Node 26 an entry that began with "*." covers only what is under the name, not the name itself.
+        let under_only = name.starts_with("*.");
         let name = name
             .strip_prefix("*.")
             .or_else(|| name.strip_prefix('.'))
             .unwrap_or(name);
-        let under = hostname
-            .strip_suffix(name)
-            .is_some_and(|before| before.is_empty() || before.ends_with('.'));
-        wanted == Some(port) && under
+        let covers = |host: &str, name: &str| {
+            let before = host.strip_suffix(name);
+            before.is_some_and(|before| before.is_empty() || before.ends_with('.'))
+        };
+        // As Node 24, on the texts as they are (an empty name there covers a host that ends in a dot), and as Node 26.
+        let older = if name.is_empty() {
+            raw.ends_with('.')
+        } else {
+            covers(&raw, name)
+        };
+        let name = plain(name);
+        let itself = under_only && host == name;
+        let newer = name == "*" || (!name.is_empty() && !itself && covers(&host, &name));
+        wanted == Some(port) && (older || newer)
     })
 }
 
@@ -250,7 +274,12 @@ impl Proxies {
 
     /// The proxy of `fetch` for a request to `hostname`, an IPv6 address in brackets, at `port`: as undici 7 reads the
     /// variables, which is what `send` imitates for `http` of Node. Loopback hosts go through the proxy too.
-    pub fn choose_for_fetch(&self, https: bool, hostname: &str, port: u16) -> Result<Option<Proxy>, Unusable> {
+    pub fn choose_for_fetch(
+        &self,
+        https: bool,
+        hostname: &str,
+        port: u16,
+    ) -> Result<Option<Proxy>, Option<&'static str>> {
         let http = counted(&self.http_lower, &self.http_upper).filter(|value| !value.is_empty());
         let chosen = if https {
             counted(&self.https_lower, &self.https_upper)
@@ -262,16 +291,19 @@ impl Proxies {
         let Some(address) = chosen else {
             return Ok(None);
         };
-        // Unlike `http`, `fetch` takes the scheme in any case and fails on every other address.
-        let url = url::parse(address).ok_or(Unusable)?;
-        if url.protocol() != "http:" && url.protocol() != "https:" {
-            return Err(Unusable);
-        }
         let no_proxy = counted(&self.no_lower, &self.no_upper).unwrap_or_default();
         if fetch_goes_direct(no_proxy, &js::lower(hostname), port) {
             return Ok(None);
         }
-        Proxy::of(&url).map(Some)
+        // Unlike `http`, `fetch` takes the scheme in any case and fails on every other address.
+        let url = url::parse(address).ok_or(None)?;
+        // Node speaks SOCKS with such a proxy. It is not gone around: the request fails, and says why.
+        let socks = url.protocol().starts_with("socks");
+        if url.protocol() != "http:" && url.protocol() != "https:" {
+            let why = socks.then_some("the proxy is a SOCKS proxy, which ksproxy cannot use");
+            return Err(why);
+        }
+        Proxy::of(&url).map(Some).map_err(|_| None)
     }
 
     /// The forms of the logins of every proxy variable that a reply may show: the base64 of user and password that is
