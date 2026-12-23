@@ -7,10 +7,8 @@
 
 #[path = "support/fake.rs"]
 mod fake;
-#[allow(dead_code)]
 #[path = "../../mcpkind/tests/common/http.rs"]
 mod http;
-#[allow(dead_code)]
 #[path = "../../mcpkind/tests/common/mcp.rs"]
 mod mcp;
 #[path = "reconnect_support/mod.rs"]
