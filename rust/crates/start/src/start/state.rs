@@ -211,6 +211,11 @@ pub(super) struct Run {
     pub calls_off: AtomicBool,
     pub review_runs: AtomicBool,
     pub cleaned: tokio::sync::OnceCell<()>,
+    /// A step of the clean-up panicked.
+    pub broke: AtomicBool,
+    /// The clean-up panics.
+    #[cfg(test)]
+    pub fail_clean_up: AtomicBool,
     pub closing_shown: AtomicBool,
     pub closed_shown: AtomicBool,
     /// What a variable gave for a secret of each selected target, for a reconnect.
@@ -289,6 +294,9 @@ impl Run {
             calls_off: AtomicBool::new(false),
             review_runs: AtomicBool::new(false),
             cleaned: tokio::sync::OnceCell::new(),
+            broke: AtomicBool::new(false),
+            #[cfg(test)]
+            fail_clean_up: AtomicBool::new(false),
             closing_shown: AtomicBool::new(false),
             closed_shown: AtomicBool::new(false),
             kept: Mutex::default(),
@@ -340,6 +348,9 @@ impl Run {
         // The full screen gives the terminal back first: CLOSING and the rows after it are lines on the screen.
         if !ended {
             self.close_screen();
+            // The page is told of a stop that was asked, not of a run that ended on its own and leaves the others to
+            // run.
+            self.tell_page(&serde_json::json!({ "stopping": true }));
         }
         // A stop ends the table without a summary: every line after it is a log line.
         if !ended && let Some(table) = self.out.table() {

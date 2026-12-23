@@ -8,6 +8,7 @@ pub mod tty;
 pub mod tvs;
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -162,7 +163,8 @@ pub fn begin(kinds: &Arc<Kinds>, env: &Env, adjust: impl FnOnce(&mut Host)) -> c
 pub async fn ready_all(run: &crate::session::Running, env: &Env) {
     run.ready().await;
     let socket = paths::control_socket_path(env).expect("the socket");
-    until("the control socket", || std::fs::metadata(&socket).is_ok()).await;
+    // The file is there before anything listens on it.
+    until("the control socket", || UnixStream::connect(&socket).is_ok()).await;
 }
 
 /// The lines of `text` without their time, with runs of spaces as one.

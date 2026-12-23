@@ -1171,6 +1171,21 @@ pub trait StreamEnd: Send + Sync {
 
 `ksp_secrets::terminal::spawn_within(work) -> JoinHandle` is `tokio::spawn` for a task that is begun inside an open and can ask a question or reach the store: it takes the scope of `ctrl_c_cancels` along, as the AsyncLocalStorage of Node does; a plain spawn loses it.
 
+The scope of `ctrl_c_cancels` is one for every terminal of the process. A terminal that asks its questions itself (the screen) takes it from the same place:
+
+```rust
+// What `ctrl_c_cancels` of `Terminal` does: `work` in a scope of this stop and hook, while it runs.
+pub fn within_cancel_scope<'a>(stop: Option<Stop>, before_block: Option<Arc<dyn Fn() + Send + Sync>>, work: Boxed<'a, ()>) -> Boxed<'a, ()>;
+// The live scope of the caller: None outside one, and once its work is over (also in a task of `spawn_within`).
+pub fn cancel_scope() -> Option<CancelScope>;
+impl CancelScope {
+    pub fn stop(&self) -> Option<Stop>;
+    pub fn tell_before_block(&self); // calls `before_block`, the first time only
+}
+```
+
+`Terminal` calls `before_block` itself before each block of hidden questions, as Node's terminal does; `tell_before_block` is for the screen, which tells once for the scope, at its first question.
+
 ```rust
 pub trait Store: Send + Sync {
     fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead>;

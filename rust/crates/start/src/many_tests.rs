@@ -789,9 +789,18 @@ async fn names_that_are_given_go_to_every_start_as_they_are() {
 struct Screen {
     calls: Mutex<Vec<String>>,
     fails: bool,
+    // The work of the open screen fails once this is told.
+    broken: Arc<Notify>,
 }
 
 impl ScreenHost for Screen {
+    fn failed(&self) -> Boxed<'static, String> {
+        let broken = self.broken.clone();
+        Box::pin(async move {
+            broken.notified().await;
+            "internal error".to_owned()
+        })
+    }
     fn targets(&self, _: &[crate::table::ChosenName]) {}
     fn register(&self, _: crate::screen_host::Registered) {}
     fn connect(&self, part: Connect) {
@@ -1176,4 +1185,23 @@ async fn the_store_is_made_without_the_variables_of_every_project() {
     assert!(!seen.contains("not-for-a-program"), "{seen}");
     got.signals.send(Signal::Interrupt);
     assert_eq!(got.ended().await.0, Ok(0));
+}
+
+#[tokio::test]
+async fn a_screen_whose_own_work_fails_stops_every_project() {
+    let w = two();
+    let screen = Arc::new(Screen::default());
+    let with = With {
+        screen: Some(screen.clone()),
+        ..all()
+    };
+    let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
+    got.says(&got.out, HINT).await;
+    screen.broken.notify_one();
+    let stand = got.stand.clone();
+    let (code, ..) = got.ended().await;
+    assert_eq!(code, Ok(1));
+    let mut reasons = stand.reasons.lock().unwrap().clone();
+    reasons.sort();
+    assert_eq!(reasons, ["ops: error: internal error", "shop: error: internal error"]);
 }
