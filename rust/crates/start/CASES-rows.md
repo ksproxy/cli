@@ -467,21 +467,21 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 
 | Case | Test |
 | --- | --- |
-| --all-projects: the count line comes after the left out line of a project whose open fails last | `a_project_whose_only_target_does_not_open_is_left_out_and_its_count_line_comes_after`; with start |
-| --all-projects: a Ctrl-C after the left out line, while the part of that project is held, ends the table without a count line | `a_ctrl_c_while_the_part_of_a_left_out_project_is_held_ends_the_table_without_a_count`; with start |
-| --all-projects: a Ctrl-C before the project that opened nothing ends on its own ends the table without a count line | with start |
-| --all-projects with --view: the page is told {ended} of a project that is left out after it began, and of no other | `the_one_page_hears_of_a_left_out_project_one_stop_and_the_remembered_names`; with start |
+| --all-projects: the count line comes after the left out line of a project whose open fails last | `a_project_whose_only_target_does_not_open_is_left_out_and_its_count_line_comes_after`; rows_many_live `the_count_line_comes_after_the_left_out_line_of_a_project_that_fails_last` |
+| --all-projects: a Ctrl-C after the left out line, while the part of that project is held, ends the table without a count line | `a_ctrl_c_while_the_part_of_a_left_out_project_is_held_ends_the_table_without_a_count`; rows_many_live `a_ctrl_c_after_the_left_out_line_ends_the_table_without_a_count_line` |
+| --all-projects: a Ctrl-C before the project that opened nothing ends on its own ends the table without a count line | rows_many_live `a_ctrl_c_before_the_project_that_opened_nothing_ends_leaves_it_in` |
+| --all-projects with --view: the page is told {ended} of a project that is left out after it began, and of no other | `the_one_page_hears_of_a_left_out_project_one_stop_and_the_remembered_names` |
 
 ### test/kind-live-projects.test.js
 
 | Case | Test |
 | --- | --- |
-| two projects in one start, each with a target of the same name: each call, probe and DOWN line reaches its own live object, which no file holds | with start |
-| the picker of several projects offers the kinds without a flag, and each start opens what was picked, by kind key | with start |
-| another project that stops ends an open that waits for ctx.signal | with start |
-| a project that ends on its own tells the others before its own clean-up takes its first step | with start |
-| doctor: a target name finds a kind without a flag, --all takes it, and its open gets ctx.say, hidden, and ctx.signal | with start |
-| doctor with several projects: a line that a target says is named PROJECT/TARGET, lines up with the others, and has its secrets hidden | with start |
+| two projects in one start, each with a target of the same name: each call, probe and DOWN line reaches its own live object, which no file holds | rows_many_live `each_call_probe_and_down_line_of_two_projects_reaches_its_own_live_object` |
+| the picker of several projects offers the kinds without a flag, and each start opens what was picked, by kind key | rows_many_live `the_picker_of_several_projects_offers_the_kinds_without_a_flag_and_opens_by_kind_key` |
+| another project that stops ends an open that waits for ctx.signal | rows_many_live `another_project_that_stops_ends_an_open_that_waits_to_be_stopped` |
+| a project that ends on its own tells the others before its own clean-up takes its first step | rows_many_live `a_project_that_ends_on_its_own_tells_the_others_before_its_clean_up_closes_anything` (seen while the close of its target waits, a later step than that of the JavaScript) |
+| doctor: a target name finds a kind without a flag, --all takes it, and its open gets ctx.say, hidden, and ctx.signal | commands |
+| doctor with several projects: a line that a target says is named PROJECT/TARGET, lines up with the others, and has its secrets hidden | commands |
 
 ### test/owner-ports-projects.test.js
 
