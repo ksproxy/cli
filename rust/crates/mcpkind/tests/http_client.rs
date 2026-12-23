@@ -2042,3 +2042,70 @@ async fn a_server_that_never_answers_the_cancel_holds_the_answer_of_a_call_half_
     assert!(took < Duration::from_millis(1800), "{took:?}");
     wait_for("the cancel", || !server.cancels().is_empty()).await;
 }
+
+/// `NodeFetch`, but the request that `breaks` picks panics, as code of a caller of the client can.
+struct Panics<F>(F);
+
+impl<F: Fn(&Value) -> bool + Send + Sync> Fetch for Panics<F> {
+    fn fetch<'a>(&'a self, request: FetchRequest<'a>) -> Boxed<'a, Result<Reply, FetchError>> {
+        let message = ksp_base::js::parse(&String::from_utf8_lossy(request.body.unwrap_or_default()));
+        assert!(
+            !(self.0)(&message.unwrap_or_default()),
+            "a panic of the test: no request"
+        );
+        NodeFetch.fetch(request)
+    }
+}
+
+fn panics(breaks: impl Fn(&Value) -> bool + Send + Sync + 'static) -> Arc<dyn Fetch> {
+    Arc::new(Panics(breaks))
+}
+
+// A renewal of Node that fails, however it fails, frees the next one (renew in mcp-client.js).
+#[tokio::test]
+async fn a_renewal_that_panics_leaves_the_next_request_to_renew_again() {
+    let seen = Arc::new(AtomicUsize::new(0));
+    let initialize = seen.clone();
+    let (server, client) = open_with(json!({ "era": "legacy", "expireAt": [1] }), |with| {
+        // The first initialize opens the client; the second is the renewal.
+        with.fetch =
+            panics(move |message| message["method"] == "initialize" && initialize.fetch_add(1, Ordering::SeqCst) == 1);
+    })
+    .await;
+    assert_eq!(call(&client, json!({})).await, status(404.0, None));
+    assert_eq!(text_of(call(&client, json!({})).await), "called tool_1 with {}");
+    assert_eq!(
+        server.sent("initialize").len(),
+        2,
+        "one that opened and one that renewed"
+    );
+}
+
+// The places of MAX_ANSWERS = 8 are for answers on their way, and one that panicked is on its way no more.
+#[tokio::test]
+async fn an_answer_that_panics_gives_its_place_back() {
+    let answers = Arc::new(AtomicUsize::new(0));
+    let sent = answers.clone();
+    let (server, client) = open_with(json!({ "sse": true, "pingClient": true }), |with| {
+        with.fetch = panics(move |message| message["id"] == "ping-1" && sent.fetch_add(1, Ordering::SeqCst) < 8);
+    })
+    .await;
+    for n in 1..=9 {
+        assert_eq!(text_of(call(&client, json!({})).await), "called tool_1 with {}");
+        wait_for("the answer to be tried", || answers.load(Ordering::SeqCst) == n).await;
+    }
+    wait_for("the ninth answer at the server", || {
+        answer_to(&server, "ping-1").is_some()
+    })
+    .await;
+}
+
+// A callback that throws changes nothing (reporter in mcp-client.js).
+#[tokio::test]
+async fn a_report_that_panics_changes_no_call() {
+    let (_server, client) = open_with(json!({}), |with| {
+        with.on_activity = Some(Arc::new(|_: &Report| panic!("a panic of the test: no report")));
+    })
+    .await;
+    assert_eq!(text_of(call(&client, json!({})).await), "called tool_1 with {}");
+}

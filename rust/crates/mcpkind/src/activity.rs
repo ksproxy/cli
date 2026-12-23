@@ -6,6 +6,7 @@ use crate::client::{Again, Report, ReportKind, clean_line, shown_text};
 use ksp_base::http::hide::hide_secrets;
 use ksp_base::js;
 use ksp_base::traits::Say;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 const TOOL_CHARS: usize = 64;
@@ -17,6 +18,12 @@ const MS_WIDTH: usize = 8;
 pub type HiddenNow = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 /// `onActivity` of a connect.
 pub type OnActivity = Arc<dyn Fn(&Report) + Send + Sync>;
+
+/// Tells the caller, as `reporter` of Node does: a callback that panics changes nothing, not the call and not the task
+/// that reads the server.
+pub(crate) fn tell(on_activity: &OnActivity, report: &Report) {
+    let _ = catch_unwind(AssertUnwindSafe(|| on_activity(report)));
+}
 
 fn outcome_text(info: &Report) -> String {
     let status = || {

@@ -1292,3 +1292,18 @@ async fn a_stream_that_another_program_keeps_open_holds_the_end_for_a_moment_onl
     assert_eq!(call(&client, "tool_1", json!({})).await, Outcome::Ended(exited(3)));
     assert!(started.elapsed() < Duration::from_secs(15), "{:?}", started.elapsed());
 }
+
+// A callback that throws changes nothing (reporter in mcp-client.js): the server is heard as before.
+#[tokio::test]
+async fn a_report_that_panics_leaves_the_server_heard() {
+    let server = StandIn::new(json!({}));
+    let client = connect_stdio(StdioOptions {
+        on_activity: Some(Arc::new(|_: &Report| panic!("a panic of the test: no report"))),
+        ..options(&server)
+    })
+    .await
+    .expect("a client");
+    assert_eq!(first_text(&client, "tool_1", json!({})).await, "called tool_1 with {}");
+    assert_eq!(first_text(&client, "tool_2", json!({})).await, "called tool_2 with {}");
+    client.close().await;
+}

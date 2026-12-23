@@ -5,7 +5,7 @@ use super::outcome::{End, Outcome};
 use super::record::Record;
 use super::report::Report;
 use super::{CANCEL_REASON, NO_RESULT, NOT_SUPPORTED};
-use crate::activity::OnActivity;
+use crate::activity::{self, OnActivity};
 use ksp_base::traits::{Stop, stopped};
 use ksp_base::{Object, js};
 use serde_json::{Value, json};
@@ -200,7 +200,7 @@ impl Session {
 
     fn tell(&self, report: Option<Report>) {
         if let (Some(on_activity), Some(report)) = (&self.report, report) {
-            on_activity(&report);
+            activity::tell(on_activity, &report);
         }
     }
 

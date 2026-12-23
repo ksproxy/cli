@@ -11,7 +11,7 @@ use super::{
     CANCEL_REASON, ConnectError, Hidden, LEGACY_VERSION, MODERN_VERSION, client_info, failure, hidden_now, is_version,
     shown_text, text::clean_line,
 };
-use crate::activity::OnActivity;
+use crate::activity::{self, OnActivity};
 use crate::oauth_http::parse_challenge;
 use ksp_base::http::hide::hide_secrets;
 use ksp_base::http::{Fetch, FetchRequest, Reply};
@@ -294,6 +294,25 @@ struct Left<'a> {
     call: bool,
 }
 
+/// The end of a renewal of the session, also by a panic: the next request that needs one starts it.
+struct RenewalOver(Arc<Session>, watch::Sender<bool>);
+
+impl Drop for RenewalOver {
+    fn drop(&mut self) {
+        lock(&self.0.state).renewing = None;
+        self.1.send_replace(true);
+    }
+}
+
+/// One of the `MAX_ANSWERS` places of an answer on its way, given back when it is dropped.
+struct AnswerPlace(Arc<Session>);
+
+impl Drop for AnswerPlace {
+    fn drop(&mut self) {
+        self.0.answering.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 impl Drop for Left<'_> {
     fn drop(&mut self) {
         if let Some(entry) = self.entry {
@@ -445,7 +464,7 @@ impl Session {
     fn report(&self, record: Option<Record>, outcome: &Outcome, by_timeout: bool) {
         let report = record.and_then(|record| record.over(outcome, by_timeout));
         if let (Some(on_activity), Some(report)) = (&self.settings.on_activity, report) {
-            on_activity(&report);
+            activity::tell(on_activity, &report);
         }
     }
 
@@ -565,10 +584,9 @@ impl Session {
             self.answering.fetch_sub(1, Ordering::SeqCst);
             return;
         }
-        let session = self.clone();
+        let place = AnswerPlace(self.clone());
         tokio::spawn(async move {
-            session.note(&answer, Some(NOTE_LIMIT)).await;
-            session.answering.fetch_sub(1, Ordering::SeqCst);
+            place.0.note(&answer, Some(NOTE_LIMIT)).await;
         });
     }
 
@@ -762,14 +780,13 @@ impl Session {
                         deadline: Some(Instant::now() + session.settings.limit),
                         ..RequestOptions::default()
                     };
+                    let _over = RenewalOver(session.clone(), done);
                     // A close ends the renewal: nothing more is sent, a resend with a renewed login least of all.
                     tokio::select! {
                         biased;
                         () = closed(session.closing.subscribe()) => {}
                         _ = session.initialize(&options, Some(Again::Renew)) => {}
                     }
-                    lock(&session.state).renewing = None;
-                    done.send_replace(true);
                 });
             }
             state.renewing.clone()
