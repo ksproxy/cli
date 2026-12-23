@@ -96,6 +96,23 @@ impl Running {
         }
     }
 
+    /// Waits for the last lines, or for the end of a start that has none. True: it is ready.
+    pub async fn ready_or_ended(&self) -> bool {
+        let started = Instant::now();
+        while !self.out.text().contains("Ctrl-C closes every connection.") {
+            if self.done.is_finished() {
+                return false;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "neither: {}",
+                self.err.text()
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        true
+    }
+
     pub async fn ready(&self) {
         self.said("Ctrl-C closes every connection.").await;
     }
