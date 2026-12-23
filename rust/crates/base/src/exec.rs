@@ -36,10 +36,37 @@ pub fn command(program: &str, env: &Env) -> Command {
     command
 }
 
+/// Marks every descriptor above 2 close-on-exec: what ksproxy inherited, as `3<secret` of the shell that started it,
+/// goes to no program that it starts. ksproxy itself still reads it. `main` calls this first, before any thread.
+pub fn keep_inherited_from_programs() {
+    // Linux has one call for all of them since 5.11; an older kernel refuses it and they are marked one by one.
+    #[cfg(target_os = "linux")]
+    {
+        const CLOSE_RANGE_CLOEXEC: libc::c_uint = 1 << 2;
+        let (first, last): (libc::c_uint, libc::c_uint) = (3, libc::c_uint::MAX);
+        // SAFETY: close_range takes three numbers, and with this flag it sets flags of descriptors and closes none.
+        if unsafe { libc::syscall(libc::SYS_close_range, first, last, CLOSE_RANGE_CLOEXEC) } == 0 {
+            return;
+        }
+    }
+    mark_close_on_exec();
+}
+
 // The program gets 0, 1 and 2 and no other descriptor: ksproxy hands over none on purpose. The child marks each one
 // close-on-exec and closes none itself, since std reports a failed exec over one of them. It makes std fork where it
 // would use posix_spawn, which takes a moment longer.
 fn standard_only(command: &mut Command) {
+    // Called here first: the first call of a name can go through dyld, which may take a lock that another thread held
+    // when the child was forked.
+    #[cfg(target_os = "macos")]
+    {
+        static CALLED: std::sync::Once = std::sync::Once::new();
+        // SAFETY: with no buffer proc_pidinfo writes nothing; getdtablesize only reads the limit.
+        CALLED.call_once(|| unsafe {
+            libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0);
+            libc::getdtablesize();
+        });
+    }
     // SAFETY: the closure runs in the child between fork and exec, where mark_close_on_exec makes system calls alone: it
     // takes no memory and no lock.
     unsafe {
