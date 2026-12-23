@@ -87,6 +87,8 @@ pub fn approved() -> Reviewed {
 pub struct Link {
     pub answer: CallAnswer,
     pub review: Reviewed,
+    /// The answer is that of `askCall` for a socket where nothing listens: it names the kind and the target.
+    pub unheard: bool,
     pub calls: Mutex<Vec<Value>>,
     pub reviews: Mutex<Vec<Value>>,
 }
@@ -99,6 +101,7 @@ impl Default for Link {
                 not_sent: None,
             },
             review: refused("review not available"),
+            unheard: false,
             calls: Mutex::default(),
             reviews: Mutex::default(),
         }
@@ -106,6 +109,14 @@ impl Default for Link {
 }
 
 impl Link {
+    /// Nothing listens on the call socket.
+    pub fn unheard() -> Link {
+        Link {
+            unheard: true,
+            ..Link::not_sent("the session did not answer", "session did not answer")
+        }
+    }
+
     pub fn not_sent(reason: &str, short: &str) -> Link {
         Link {
             answer: CallAnswer {
@@ -131,7 +142,12 @@ impl SessionLink for Link {
         let asked = json!({"socket": socket, "request": request, "wait": wait.as_millis() as u64,
             "word": options.word, "acks": options.acks});
         self.calls.lock().expect("the lock").push(asked);
-        Box::pin(async { self.answer.clone() })
+        let mut answer = self.answer.clone();
+        if self.unheard {
+            let target = options.word.zip(request["name"].as_str());
+            answer.answer = call_refusal("the session did not answer", target);
+        }
+        Box::pin(async { answer })
     }
 
     fn review<'a>(

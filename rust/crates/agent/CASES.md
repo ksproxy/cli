@@ -575,3 +575,5 @@ Line coverage is measured as `INTERFACES.md` says, read per line from `llvm-cov 
 | a panic in the call of one project ends no server | `mcp_all_serve`: a_panic_in_the_call_of_one_project |
 | every project: a linked folder gives no tools; a tool without a short name is not listed | `all_projects`: a_linked_project_folder, a_tool_without_a_short_name |
 | every project: the call leaves at a stop, ends with its session, a second signal does not wait, a client that is gone starts no waiting call | `mcp_all_serve`: a_signal_ends_the_wait_for_the_reviewer, a_program_of_a_project_ends_with_its_session, a_second_signal, a_call_that_waits_behind_an_answer |
+| the scrub folds the case of folder names on darwin only, as Node | `tools_diff`: both recordings of `diff/make.mjs`, one with `process.platform` as darwin; each is played with that platform on every machine |
+| a folder under a long `TMPDIR` or a linked `/tmp` (a Mac) | the folders of the tests are under `/tmp`; `./mac-tmp.sh cargo test -p ksp-agent` passes |

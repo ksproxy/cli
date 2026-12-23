@@ -97,6 +97,7 @@ impl Call {
             signal: self.stop.subscribe(),
             review: &*review,
             stderr: &say,
+            platform: ksp_base::paths::PLATFORM,
         };
         let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": seconds});
         answer_call(
@@ -384,6 +385,7 @@ async fn a_session_whose_scrub_fails_says_what_ran_and_shows_nothing() {
         signal: call.stop.subscribe(),
         review: &*review,
         stderr: &|_| {},
+        platform: ksp_base::paths::PLATFORM,
     };
     let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 1});
     let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
@@ -440,6 +442,7 @@ async fn a_request_that_is_too_deep_to_be_written_again_is_a_failed_call() {
         signal: call.stop.subscribe(),
         review: &*review,
         stderr: &|_| {},
+        platform: ksp_base::paths::PLATFORM,
     };
     let request = json!({"kind": "mcp", "name": "jira", "input": input, "timeoutSeconds": 1});
     let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;
@@ -487,6 +490,7 @@ async fn a_call_is_counted_as_running_from_before_it_looks_for_a_reconnect() {
         signal: call.stop.subscribe(),
         review: &*review,
         stderr: &|_| {},
+        platform: ksp_base::paths::PLATFORM,
     };
     let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 1});
     let got = answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx).await;

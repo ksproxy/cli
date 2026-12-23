@@ -6,7 +6,8 @@ pub struct Scratch(pub String);
 
 impl Scratch {
     pub fn new(name: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("ksp-agent-{}-{name}", std::process::id()));
+        // Not under TMPDIR: that of a Mac is so long that the path of a call socket below it cannot be used.
+        let dir = Path::new("/tmp").join(format!("ksp-agent-{}-{name}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).expect("the folder");
         let real = std::fs::canonicalize(&dir).expect("the folder");

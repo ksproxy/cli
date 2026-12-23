@@ -113,7 +113,7 @@ fn object(value: &Value) -> Object {
     value.as_object().cloned().unwrap_or_default()
 }
 
-async fn broker(kinds: &Kinds, env: &Env, one: &Value) -> (String, bool) {
+async fn broker(kinds: &Kinds, env: &Env, platform: &str, one: &Value) -> (String, bool) {
     let target = object(&js::parse_lossy(one["target"].as_str().expect("a target")).expect("JSON"));
     let mut extras = object(&one["extras"]);
     let mut result = object(&one["flags"]);
@@ -157,13 +157,14 @@ async fn broker(kinds: &Kinds, env: &Env, one: &Value) -> (String, bool) {
         signal,
         review: &review,
         stderr: &|_| {},
+        platform,
     };
     let request = one["request"].clone();
     let answer = answer_call(&request, |asked| state.clone().filter(|_| asked == key), &ctx).await;
     (answer.text, answer.is_error)
 }
 
-async fn call(kinds: &Kinds, env: &Env, one: &Value) -> (String, bool) {
+async fn call(kinds: &Kinds, env: &Env, platform: &str, one: &Value) -> (String, bool) {
     let session = one["session"].as_str().expect("a session");
     let session = session.replace("\"@PID\"", &std::process::id().to_string());
     std::fs::write(format!("{W}/st/session/session.json"), session).expect("written");
@@ -184,6 +185,7 @@ async fn call(kinds: &Kinds, env: &Env, one: &Value) -> (String, bool) {
         };
     }
     ctx.origin = one["origin"].as_object().cloned();
+    ctx.platform = platform;
     let args = js::parse_lossy(one["args"].as_str().expect("args")).expect("JSON");
     let answer = call_tool(one["name"].as_str().expect("a name"), &args, &ctx).await;
     (answer.text, answer.is_error)
@@ -191,24 +193,48 @@ async fn call(kinds: &Kinds, env: &Env, one: &Value) -> (String, bool) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn random_calls_answer_as_node() {
-    let file = std::env::var("KSP_DIFF")
-        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/diff/cases.jsonl.gz").to_owned());
+    // One test, as both use the folder of make.mjs. Each recording is that of Node under the platform it names, so
+    // both run on each machine.
+    match std::env::var("KSP_DIFF") {
+        Ok(file) => {
+            compare(
+                &file,
+                &std::env::var("KSP_PLATFORM").unwrap_or_else(|_| "linux".to_owned()),
+            )
+            .await
+        }
+        Err(_) => {
+            compare(
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/diff/cases.jsonl.gz"),
+                "linux",
+            )
+            .await;
+            compare(
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/diff/darwin.jsonl.gz"),
+                "darwin",
+            )
+            .await;
+        }
+    }
+}
+
+async fn compare(file: &str, platform: &str) {
     std::fs::remove_dir_all(W).ok();
     for dir in ["st/session", "st/logs", "home", "cfg", "dir-one/sub"] {
         std::fs::create_dir_all(format!("{W}/{dir}")).expect("the folder");
     }
     let (kinds, env) = (diff_kinds(), env());
     let reader = BufReader::new(flate2::read::MultiGzDecoder::new(
-        std::fs::File::open(&file).expect("the cases"),
+        std::fs::File::open(file).expect("the cases"),
     ));
     let (mut count, mut wrong) = (0, Vec::new());
     for line in reader.lines() {
         let one = js::parse_lossy(&line.expect("a line")).expect("JSON");
         count += 1;
         let got = if one["via"] == "broker" {
-            broker(&kinds, &env, &one).await
+            broker(&kinds, &env, platform, &one).await
         } else {
-            call(&kinds, &env, &one).await
+            call(&kinds, &env, platform, &one).await
         };
         let got = (got.0, got.1, audit());
         let want = expected(&one);

@@ -60,6 +60,7 @@ async fn a_panic_of_a_kind_is_an_internal_error_with_its_line_in_the_log() {
         signal: stop.subscribe(),
         review: &*review,
         stderr: &say,
+        platform: ksp_base::paths::PLATFORM,
     };
     let request = json!({"kind": "fakeb", "name": "db1", "input": "select", "timeoutSeconds": 1});
     for (target, extras, want) in [

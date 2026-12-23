@@ -157,7 +157,7 @@ async fn list_targets_never_fails_as_a_whole_without_saying_so() {
 async fn each_tool_of_an_mcp_server_has_its_own_name_and_reaches_its_own_project() {
     let world = World::new("all-direct");
     let kinds = routed_kinds();
-    let link = Link::not_sent("the session did not answer", "session did not answer");
+    let link = Link::unheard();
     for name in ["shop", "ops"] {
         project(&world, name, "jira");
         let target = json!({"kind": "mcp", "name": "jira", "description": "", "allow": [], "state": "up",
@@ -183,7 +183,9 @@ async fn each_tool_of_an_mcp_server_has_its_own_name_and_reaches_its_own_project
     let got = all
         .call("shop__jira__get_issue", &json!({"key": 1}), How::default())
         .await;
-    assert_eq!(got.text, "REFUSED: the session did not answer");
+    // The text of Node for a call that nothing took: the name of the target is in full. It is the same where the path of
+    // the call socket is too long to be used, and then the link is not asked at all.
+    assert_eq!(got.text, "REFUSED (mcp shop/jira): the session did not answer");
     assert_eq!(link.calls.lock().unwrap()[0]["request"]["name"], "jira");
     assert!(
         std::fs::read_to_string(world.dir.at("st/p/shop/logs/audit.log"))

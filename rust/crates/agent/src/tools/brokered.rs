@@ -124,6 +124,8 @@ pub struct BrokerContext<'a> {
     /// Asks the reviewer about a subject.
     pub review: &'a Review,
     pub stderr: &'a Stderr<'a>,
+    /// As `CallContext::platform`; `paths::PLATFORM` in the program.
+    pub platform: &'a str,
 }
 
 // The origin that a call socket request carried: from and client when each is 1 to 64 printable ASCII characters.
@@ -381,8 +383,8 @@ pub async fn answer_call(
         .chain(later)
         .filter(|v| seen.insert(v.clone()))
         .collect();
-    let insensitive = paths::is_case_insensitive(paths::PLATFORM);
-    let scrub = |text: &str| scrub::scrub_output(ctx.kinds, text, ctx.session, ctx.env, insensitive, paths::PLATFORM);
+    let insensitive = paths::is_case_insensitive(ctx.platform);
+    let scrub = |text: &str| scrub::scrub_output(ctx.kinds, text, ctx.session, ctx.env, insensitive, ctx.platform);
     let ended = !timed_out && !result.cut_off && !result.truncated;
     let fit = Fit {
         values: &now,

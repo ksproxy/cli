@@ -1,6 +1,8 @@
 // Random calls of the tools, made by Node: what tests/tools_diff.rs plays again in Rust.
 // node rust/crates/agent/tests/diff/make.mjs [count] [seed] [file]
-// The cases kept in the repository: node rust/crates/agent/tests/diff/make.mjs
+// The cases kept in the repository: node rust/crates/agent/tests/diff/make.mjs, and as Node is on a Mac, which takes
+// upper and lower case of a folder name for the same:
+// KSP_PLATFORM=darwin node rust/crates/agent/tests/diff/make.mjs 1500 7 rust/crates/agent/tests/diff/darwin.jsonl.gz
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -9,6 +11,8 @@ import { answerCall, callTool } from '../../../../../src/tools.js';
 import { fake, fakeb } from './kinds.mjs';
 
 KINDS.push(fake, fakeb);
+// The scrub reads process.platform at each call.
+if (process.env.KSP_PLATFORM !== undefined) Object.defineProperty(process, 'platform', { value: process.env.KSP_PLATFORM });
 const count = Number(process.argv[2] ?? 1500);
 let seed = Number(process.argv[3] ?? 7);
 const to = process.argv[4] ?? new URL('cases.jsonl.gz', import.meta.url);

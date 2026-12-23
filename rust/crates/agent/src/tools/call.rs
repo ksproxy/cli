@@ -62,6 +62,9 @@ pub struct CallContext<'a> {
     pub view: View,
     /// True for a call that `ksproxy mcp` runs: a program that runs here ends with its session.
     pub watch_session: bool,
+    /// The system whose rules for folder names the scrub follows (`process.platform`): that of the machine, except in
+    /// a test.
+    pub platform: &'a str,
 }
 
 impl<'a> CallContext<'a> {
@@ -77,6 +80,7 @@ impl<'a> CallContext<'a> {
             leave: None,
             view: View::default(),
             watch_session: false,
+            platform: paths::PLATFORM,
         }
     }
 }
@@ -665,10 +669,9 @@ async fn exec_tool(
     call.write("call", fields);
 
     let whole = Value::Object(session.clone());
-    let insensitive = paths::is_case_insensitive(paths::PLATFORM);
-    let scrub = |text: &str| scrub::scrub_output(ctx.kinds, text, &whole, ctx.env, insensitive, paths::PLATFORM);
-    let cut_folder =
-        |text: &str| scrub::drop_cut_folder(ctx.kinds, text, &whole, ctx.env, insensitive, paths::PLATFORM);
+    let insensitive = paths::is_case_insensitive(ctx.platform);
+    let scrub = |text: &str| scrub::scrub_output(ctx.kinds, text, &whole, ctx.env, insensitive, ctx.platform);
+    let cut_folder = |text: &str| scrub::drop_cut_folder(ctx.kinds, text, &whole, ctx.env, insensitive, ctx.platform);
     let fit = Fit {
         values: &[],
         limit: output::read_limit::<&str>(visible, &[]),
