@@ -197,7 +197,7 @@ The cases through the redis and SQL kinds belong to those parts. `withTarget`: `
 
 ## http::tls
 
-Tests: `http::tls::tests`: 46 certificate cases, each with what Node says to it (tests/data/make-tls-cases.mjs), the refusals before and during a handshake, the drop of a stream. `tls::name` is the check of the server's name that Node makes; `http::tls::name::tests`, with 4,000 random cases from Node (tests/data/make-tls-name-cases.mjs).
+Tests: `http::tls::tests`: the certificate cases of tests/data/make-tls-cases.mjs, each with what Node 24 says to it, random mixes of them (KSP_TLS_CASES), the refusals before and during a handshake, the drop of a stream. `tls::name` is the check of the server's name that Node makes; `http::tls::name::tests`, with 4,000 random cases from Node (tests/data/make-tls-name-cases.mjs).
 
 Open: the CAs of `extraCaFiles` reach the connection through `add_extra_cas`, which `trust` has to call; the reading of `NODE_EXTRA_CA_CERTS` and of the system's CAs has no test with a real handshake; nothing was run against the servers of e2e/.
 
@@ -205,8 +205,15 @@ Open: the CAs of `extraCaFiles` reach the connection through `add_extra_cas`, wh
 
 Test: `http::send::tests`: the request on the wire (from test/http-transport.test.js), the forms of a reply, the limits, the time and the stop, a tunnel, and `buildUrl` and `urlAddress` as recorded.
 
-Proxies: `http::proxy::tests` (4,000 random cases from Node 26, tests/data/make-http-proxy-cases.mjs) and the bytes on the wire in `http::send::tests`, as recorded from Node 26. Not tried: a proxy that is asked over TLS.
+Proxies: `http::proxy::tests` (4,000 random cases from Node 24, tests/data/make-http-proxy-cases.mjs) and the bytes on the wire in `http::send::tests`, as recorded from Node 26, and over TLS.
 
-br and zstd: `http::decode::tests`, with 28 bodies and what Node 26 gives for them (tests/data/make-http-decode-cases.mjs, which also makes random ones).
+br and zstd: `http::decode::tests`, with the bodies and what Node 24 gives for them (tests/data/make-http-decode-cases.mjs, which also makes random ones), and bodies with changed bytes (tests/data/make-http-damage-seeds.mjs; KSP_DAMAGED says how many).
 
 Open: `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).
+
+## http::fetch (`send/fetch.rs`)
+
+Tests: `http::send::fetch::tests`: 1,500 random requests with what `fetch` of Node 24 puts on the wire (tests/data/make-fetch-cases.mjs), the forms of a reply, a body that stays open, a drop, the compressed bodies of the decoder cases, a proxy, NO_PROXY. The bytes of a plain request to a proxy are those of undici 7 without a tunnel; Node 26 itself was not run.
+
+Recorded with Node 24.24.0. Open: the callers' own cases belong to their parts.
+

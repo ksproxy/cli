@@ -14732,7 +14732,7 @@ flowchart TD
 
 `checkSource` checks a source object of the inventory, and `secretSources` gives the object through which one project of a start, or `doctor`, gets the value of a secret: `lookup` by the name that an old field holds or by a reference of `refs` (see `src/credentials.js`), `read` by a source object. A reference is read as its source, and its error starts with the key of `credentials` that holds it; the source `plain`, a user name written in the inventory, is given as it is. `secretSources` takes `held`, the `Map` of the variables read at start; `commands`, the inventory's `secrets`; `commandEnv`, the environment that a command gets (without the credential variables); `vault`, the store of `src/vault-access.js`; `terminal`, from `makeTerminal` of `src/terminal.js`; `ask`, false for `doctor`; `label`, the project prefix such as `[shop] ` in a start of several projects, empty otherwise; `signal`, the stop of the start; `say`, which writes one line to the terminal; `runner`, given on to `runSecretCommand` of `src/secret-command.js`; and two options for a reconnect, whose defaults keep `start` and `doctor` as before. `commandsOnTerminal`, true by default, is false to run a command without the terminal (`runSecretCommand` with `terminal: false`: its input is /dev/null and its standard error is never shown) and outside the terminal lock, so it never waits behind a question. `beforeStore`, a function that does nothing by default, is called once per object, with nothing, just before its first read of the store, also when that read then fails, and never when the store is not read (a value of a variable, a command, or a stop that was asked); its result is not used, and a throw of it rejects that lookup before the store is read; it counts as called only once it returned, so after a throw the next read calls it again. `clear` does not call it again.
 
-It keeps one cache entry per name of `lookup` and per source object of `read` until `clear`: the promise of `{ value, from }`, `from` being `env`, `command`, `store`, `typed`, `file` or `bash`, or of `{ error }`, and whether `remember` already took the name. A reference of a whole file (`whole`, set by `add`) is never asked for, since a one-line question cannot hold a file: without a value it says to run `secrets set NAME --from-file PATH`, and it has cache entries of its own. So a name is looked up once, also when several targets use it or two look it up at once, and a failed command or an empty answer is not tried again. The terminal lock (`exclusive`) is taken by itself for a command and by itself for a question, never one inside the other; the store is read and written outside it, since its own unlock takes the lock when it asks for the passphrase. No text it gives or says holds a value: every error text of `lookup` is `NAME is not set`, the text of a damaged remembered value, or a text of `runSecretCommand` or of the store, given unchanged; those of `read` are in its diagram. A stored value that is not a text, or is empty, counts as damaged. `remember` handles each name on its own: an error thrown by a lookup or by the store stops no other name, and the first one is thrown again once the list is done.
+It keeps one cache entry per name of `lookup` and per source object of `read` (told apart by `from` with `key`, `args` or, for a plain user name, `value`) until `clear`: the promise of `{ value, from }`, `from` being `env`, `command`, `store`, `typed`, `file` or `bash`, or of `{ error }`, and whether `remember` already took the name. A reference of a whole file (`whole`, set by `add`) is never asked for, since a one-line question cannot hold a file: without a value it says to run `secrets set NAME --from-file PATH`, and it has cache entries of its own. So a name is looked up once, also when several targets use it or two look it up at once, and a failed command or an empty answer is not tried again. The terminal lock (`exclusive`) is taken by itself for a command and by itself for a question, never one inside the other; the store is read and written outside it, since its own unlock takes the lock when it asks for the passphrase. No text it gives or says holds a value: every error text of `lookup` is `NAME is not set`, the text of a damaged remembered value, or a text of `runSecretCommand` or of the store, given unchanged; those of `read` are in its diagram. A stored value that is not a text, or is empty, counts as damaged. `remember` handles each name on its own: an error thrown by a lookup or by the store stops no other name, and the first one is thrown again once the list is done.
 
 What the store or the question gave is kept once for each name, for `lookup` and `read` together, so a name is asked, and written by `remember`, once.
 
@@ -16816,7 +16816,9 @@ flowchart TD
     N3 -->|"yes"| N4{"constructor or prototype?"}
     N4 -->|"yes"| E3["REFUSE: the command name NAME is not accepted"]
     N4 -->|"no"| N5["OK: the first key"]
-    W1["wordsOf of a document and its name"] --> W2{"the value of the name a string?"}
+    W1["wordsOf of a document and its name"] --> W0{"the value of the name an object with a key that isTypeKey takes: one that starts with $ and is none of a number, NUMBER_KEYS, or _bsontype?"}
+    W0 -->|"yes"| E5["REFUSE: the value of NAME must be the name of the collection as a text, or a number"]
+    W0 -->|"no"| W2{"the value of the name a string?"}
     W2 -->|"no"| W3["the words: the name alone, for example listCollections"]
     W2 -->|"yes"| W4{"1 to 255 characters, no space and no control character?"}
     W4 -->|"no"| E4["REFUSE: the collection name must be 1 to 255 characters without spaces or control characters"]
@@ -17083,7 +17085,7 @@ flowchart TD
 | `command too large` | the JSON text of the document is over 64 KiB |
 | `empty command` | a document, or the document inside `explain`, without a key |
 | `bad command name` | a first key that is not a letter then letters, digits and `_`, or is `constructor` or `prototype` |
-| `bad collection name` | the first value is a string that is empty, longer than 255 characters, or holds a space or a control character |
+| `bad collection name` | the first value is a string that is empty, longer than 255 characters, or holds a space or a control character; or an object with a key that `isTypeKey` takes |
 | `forbidden key` | a key of `FORBIDDEN_KEYS` at any depth that no ending of the rule names, or `$out` or `$merge` on a target without `writes` |
 | `command never allowed` | a command of `NEVER_COMMANDS` or starting with `replSet`, at the top or inside `explain`, whose command word the rule does not name |
 | `not a read command` | on a target without `writes`, any command outside `READ_COMMANDS`, also a command of `NEVER_COMMANDS` that the rule names |
@@ -17540,12 +17542,13 @@ flowchart TD
     W4 -->|"no"| W5["scan into words: see scan"]
     W5 --> W6{"a semicolon word that is not the last word?"}
     W6 -->|"yes"| E4["REFUSE: only one statement is allowed, short more than one statement"]
-    W6 -->|"no"| W7["a last semicolon is dropped"]
-    W7 --> W8{"no words left?"}
+    W6 -->|"no"| W7["a last semicolon is dropped"] --> W8{"no words left?"}
     W8 -->|"yes"| E5["REFUSE: the statement is empty, short empty statement"]
     W8 -->|"no, readStatement"| S2{"mysql, the first word is a word of the mysql client, and the text holds a CR or LF?"}
     S2 -->|"yes"| E6["REFUSE: a statement that starts with a word of the mysql client, WORD, is one line, short client command line"]
-    S2 -->|"no, or one line"| S4{"sqlite, and a line of only go in any case or a slash, with blanks around, SQLITE_END_LINE?"}
+    S2 -->|"no, or one line"| S6{"mysql, and a later line that starts with delimiter in any case, or the first of two lines or more, DELIMITER_LINE?"}
+    S6 -->|"yes"| E10["REFUSE: a line of a mysql statement may not start with delimiter, short client command line"]
+    S6 -->|"no"| S4{"sqlite, and a line of only go in any case or a slash, with blanks around, SQLITE_END_LINE?"}
     S4 -->|"yes"| E8["REFUSE: only one statement is allowed, the sqlite3 client ends a statement at such a line, short more than one statement"]
     S4 -->|"no"| S5{"sqlite, and sqliteNameAt of the words is not -1?"}
     S5 -->|"yes"| E9["REFUSE: SQLITE_NAME_TEXT, short string as name"]
@@ -17555,7 +17558,7 @@ flowchart TD
     R2 -->|"no"| R3["OK: the rule words"]
 ```
 
-The words of the mysql client, `MYSQL_CLIENT_WORDS`: `system`, `source`, `delimiter`, `tee`, `notee`, `pager`, `nopager`, `edit`, `use`, `connect`, `charset`, `warnings`, `nowarning`, `prompt`, `rehash`, `status`, `help`, `quit`, `exit`, `go`, `ego`, `print`, `resetconnection`, `query_attributes`, `ssl_session_data_print`, `clear` and `?`. The client takes them as its own commands at the start of any line when no statement is pending, in any case, and reads the rest of that line as their arguments. So a mysql statement that starts with such a word holds no line break: the reader refuses it, whatever the rules say (`client command line`), and a rule such as `use ...` covers no second line. In a statement that starts with another word, a later line that starts with such a word is read as part of the pending statement, by the client and by the reader, as before (`select a,` then a line `status from t`). On one line the client word is the first word, the first item of the fixed list of the mysql kind (see mysqlFindings), which a rule that names it passes. A line ends at LF and also at CR (`LINE_ENDS`, which the sqlite kind uses for its dot commands too); the other control characters, a form feed too, are refused by the reader, and so are `;` before the end (`use shop; drop table orders` is two statements) and a backslash (`\G`, `\g`).
+The words of the mysql client and of that of MariaDB, `MYSQL_CLIENT_WORDS`: `system`, `source`, `delimiter`, `tee`, `notee`, `pager`, `nopager`, `edit`, `use`, `connect`, `charset`, `warnings`, `nowarning`, `prompt`, `rehash`, `status`, `help`, `quit`, `exit`, `go`, `ego`, `print`, `resetconnection`, `query_attributes`, `ssl_session_data_print`, `clear`, `costs`, `sandbox` and `?`. The client takes them as its own commands at the start of any line when no statement is pending, in any case, and reads the rest of that line as their arguments. So a mysql statement that starts with such a word holds no line break: the reader refuses it, whatever the rules say (`client command line`), and a rule such as `use ...` covers no second line. In a statement that starts with another word, a later line that starts with such a word is read as part of the pending statement, by the client and by the reader, as before (`select a,` then a line `status from t`). A later line may not start with `delimiter`, also in a quoted text and as the start of a longer name (`DELIMITER_LINE`); a blank before it is enough. The first line may not either when another line follows it. On one line the client word is the first word, the first item of the fixed list of the mysql kind (see mysqlFindings), which a rule that names it passes. A line ends at LF and also at CR (`LINE_ENDS`, which the sqlite kind uses for its dot commands too); the other control characters, a form feed too, are refused by the reader, and so are `;` before the end (`use shop; drop table orders` is two statements) and a backslash (`\G`, `\g`).
 
 `scan` also fills `starts`, when it is given, with the place in the text where each word starts. `scan` runs `scanWords`, the loop of words, and gives an `AllowError` that it throws `at`, the last place in `starts`: the start of the word that it refuses, as each word gets its place before it is read; a control character gets the place of the first one. The trace of a reader refusal (`marked` of `src/allowlist.js`) marks that character. `wordStarts` of a text that the reader read gives that list; the sqlite kind uses it to find the word of a `.` that starts a line.
 
@@ -17960,7 +17963,8 @@ flowchart TD
     N5 -->|"no, a lone open square bracket is the postgres mark"| N2{"starts with a double quote or a backtick?"}
     N2 -->|"yes"| N3["without the quotes, a doubled quote made single, lower-cased"]
     N2 -->|"no"| N4["the word"]
-    F1["calledFunctions of words, names, prefixes"] --> F2["each word followed by an open bracket, in order: NAME, its plainName"]
+    F1["calledFunctions of words, names, prefixes, columns"] --> F2["each word followed by an open bracket, in order: NAME, its plainName"]
+    F1 --> F12["columns given (postgres): each other word after a dot whose plainName is listed and not one of columns: a call, at its index"] --> F11
     F2 --> F6{"a dot before it, and a word before the dot?"}
     F6 -->|"yes"| F7["the qualified name: plainName of that word, a dot, NAME"]
     F6 -->|"no"| F8["the qualified name is NAME"]
@@ -18562,8 +18566,8 @@ flowchart TD
     F3 --> F4["first word create, alter or drop: withFirst of headWords, each server object word with the verb,<br/>and service account right after the verb (QuestDB Enterprise), the three words: WORD of this object can run code, change rights or reach outside the database, short server object"]
     F4 --> F5["first word set or reset: withFirst, each setting word by plainName with the verb: changing the role, the transaction or the read-only setting is not allowed, no rule of this target names it, short role or read-only setting"]
     F5 --> F6["first word begin, start, commit, end, rollback, abort, savepoint, release, prepare, execute,<br/>deallocate, declare, fetch, move, close or lock, the first word: WORD controls the transaction or a cursor, short transaction control"]
-    F6 --> F7["calledFunctions of a server function or prefix: the function NAME reads or writes server files, runs SQL given as text, or acts on the server, short server function"]
-    F7 --> F8["calledFunctions of a wait function or prefix: the function NAME waits or takes a lock on the server, short waiting function"]
+    F6 --> F7["calledFunctions, with COLUMN_NAMES, of a server function or prefix: the function NAME reads or writes server files, runs SQL given as text, or acts on the server, short server function"]
+    F7 --> F8["calledFunctions, with COLUMN_NAMES, of a wait function or prefix: the function NAME waits or takes a lock on the server, short waiting function"]
 ```
 
 | List | Words |
@@ -18572,6 +18576,7 @@ flowchart TD
 | setting words | `role`, `authorization`, `session_authorization`, `default_transaction_read_only`, `transaction_read_only`, `characteristics`, `transaction`, `global` (CrateDB `set global` and `reset global`) |
 | server functions | `pg_stat_file`, `lo_import`, `lo_export`, `lo_unlink`, `pg_terminate_backend`, `pg_cancel_backend`, `pg_reload_conf`, `pg_rotate_logfile`, `pg_execute_server_program`, `pg_logdir_ls`, `pg_promote`, `pg_switch_wal`, `pg_create_restore_point`, `pg_backup_start`, `pg_backup_stop`, `pg_start_backup`, `pg_stop_backup`, `pg_log_backend_memory_contexts`, `set_config`, `query_to_xml`, `query_to_xmlschema`, `query_to_xml_and_xmlschema`, `cursor_to_xml`, `cursor_to_xmlschema`, `ts_stat`, `ts_rewrite`, `pg_notify`, `connectby`, `xpath_table`, and the pg_cron names `schedule`, `schedule_in_database`, `unschedule`, `alter_job` |
 | function prefixes | `pg_read_`, `pg_ls_`, `pg_file_`, `dblink`, `pg_background_`, `crosstab`, `cron.` (every function of the schema `cron`) |
+| names of a column or a view after a dot, `COLUMN_NAMES` | `schedule` (a column of `cron.job`), `pg_file_settings` (a view) |
 | wait functions | `pg_sleep`, `pg_sleep_for`, `pg_sleep_until` |
 | wait prefixes | `pg_advisory_`, `pg_try_advisory_` |
 

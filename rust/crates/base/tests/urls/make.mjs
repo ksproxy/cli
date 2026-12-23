@@ -38,12 +38,41 @@ function address() {
     if (below(8) === 0) host += one(['.', '.com', '']) + one(HOSTS);
     if (below(12) === 0) host = `[${many(['0', '1', 'f', 'ffff', ':', '::', '.', '192.0.2.1', '12345', 'g', '%'], 10)}]`;
     if (below(12) === 0) host = many(['0', '1', '2', '7', '8', '9', '255', '256', '0x', '.', 'a', 'f'], 9);
+    // Every sign of ASCII as an escape, in a host with and without a label "xn--".
+    if (below(6) === 0) {
+      host = one(['xn--a', 'xn--a.example', 'xn--nxasmq6b.example', 'xn--nxasmq6b.example.', 'web1.example.com', 'ex%41mple.com']);
+      for (let n = 1 + below(2); n > 0; n -= 1) {
+        const at = one([0, host.length, below(host.length + 1)]);
+        host = `${host.slice(0, at)}%${below(128).toString(16).padStart(2, '0')}${host.slice(at)}`;
+      }
+    }
     text = one(SCHEMES.slice(0, below(3) === 0 ? SCHEMES.length : 4)) + one(SEPARATORS.slice(0, below(3) === 0 ? SEPARATORS.length : 4))
       + one(USERS) + host + one(PORTS) + one(PATHS) + one(QUERIES) + one(FRAGMENTS);
   }
   for (let n = below(5) === 0 ? 1 + below(3) : 0; n > 0; n -= 1) {
     const at = below(text.length + 1);
     text = text.slice(0, at) + one(BITS) + text.slice(at + below(2));
+  }
+  // The marks of js::url spelled by the address itself, with escapes and wide letters, in any part, beside paths that
+  // are rewritten.
+  if (below(10) === 0) {
+    const sign = (c) => one([c, c, `%${c.charCodeAt(0).toString(16)}`, String.fromCharCode(c.charCodeAt(0) + 0xfee0), c.toUpperCase()]);
+    const mark = () => [...`x0--${one(['l', 'e', 'c', 'b', ''])}`].map(sign).join('');
+    const host = () => one([`${mark()}.example.com`, `xn--a.${mark()}`, `${mark()}1`, `${mark()}.xn--nxasmq6b`, 'web1', 'xn--a']);
+    text = one(['http', 'https', 'file', 'ws', 'git']) + one(['://', '://', ':/', ':']) + one(['', '', 'u@', `${mark()}@`]) + host()
+      + one(['/a:/x', '/a:/..', '//a', '/C|/..', `/${mark()}/a:`, '/x', '////b:', '']) + one(['', `?${mark()}`, `#${mark()}`]);
+  }
+  // Hosts of labels that begin with "xn--" and hold no good punycode, beside labels that need mapping.
+  if (below(Number(process.env.IDN_ONE_IN || 12)) === 0) {
+    const some = (list, most) => Array.from({ length: 1 + below(most) }, () => one(list)).join('');
+    const junk = () => one(['xn--', 'XN--', 'Xn--']) + one([
+      () => some(['a', 'b', 'x', 'n', '0', '1', '7', 'f', 'z', '-', '-'], 8),
+      () => `xn--${some(['a', '-', 'g', 'u'], 6)}`,
+      () => one(['', '0x7f', 'a', 'zz-', 'abc-', 'ls8h', 'mnchen-3ya', 'zca', '1-qfa', '4db', 'mgbh0fb', 'xn--a--gua', 'ab', '1', '0', '9999999999', 'nxasmq6b', 'fa-hia', '1ug', '0ug', 'ss-', 'e1a', 'ba--a']),
+    ])();
+    const mapped = () => some(['ß', 'ς', 'σ', 'Σ', '\u200d', '\u200c', 'א', 'ת', 'ا', 'ل', '\u05b0', '\u0660', '\u06f0', '1', '9', 'a', 'z', '-', 'é', 'İ', 'ﬁ', '\u00ad', '\u0301', '。', '．', 'ǅ', 'ⅸ', '☕', '\u{190ea}', '\u0080', 'क', '\u094d', 'ꭰ', 'ẞ'], 5);
+    const host = Array.from({ length: 1 + below(3) }, () => one([junk, junk, mapped, () => one(['de', 'com', '1', 'a', 'xn--p1ai', ''])])()).join(one(['.', '.', '。']));
+    text = `${one(['http', 'https', 'ws', 'ftp', 'file'])}://${host}${one(['/', '', ':80/x', '/a:/..'])}`;
   }
   // A text of Rust holds no half of a pair.
   return text.toWellFormed();

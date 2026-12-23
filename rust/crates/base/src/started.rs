@@ -673,6 +673,15 @@ pub(crate) fn take_signals_back() {
         libc::SIGXFSZ,
         nothing as extern "C" fn(libc::c_int) as libc::sighandler_t,
     );
+    // No signal stays blocked, as Node leaves none: else a SIGTERM would not reach ksproxy, nor what it starts, which
+    // gets the mask. After the handlers, as a signal that waits comes at once. `at_start` runs before any thread, so
+    // every thread gets the mask.
+    // SAFETY: sigemptyset writes the set, which pthread_sigmask only reads.
+    unsafe {
+        let mut none: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&raw mut none);
+        libc::pthread_sigmask(libc::SIG_SETMASK, &raw const none, std::ptr::null_mut());
+    }
 }
 
 // A stop signal that no part claims ends the programs and the raw mode of the
@@ -1486,6 +1495,48 @@ mod tests {
             assert!(gone_soon(pid), "{signal}");
             if let Ok(status) = ignored {
                 assert!(status.contains("SigIgn:\t0000000000000000"), "{status}");
+            }
+        }
+    }
+
+    // A parent can hand a signal over blocked. Node clears the mask at its start: the signal reaches ksproxy, and what
+    // ksproxy starts gets it too.
+    #[test]
+    fn a_signal_that_was_blocked_at_the_start_still_ends_the_process() {
+        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            let env = new_env(&format!("blocked-{signal}"));
+            let mut helper = crate::exec::command(std::env::current_exe().unwrap().to_str().unwrap(), &env);
+            helper
+                .args(HELPER)
+                .env("KSP_STARTED_HELPER", "wait")
+                .stdout(Stdio::piped());
+            // SAFETY: between fork and exec the closure builds a set of signals and blocks it, system calls alone.
+            unsafe {
+                helper.pre_exec(|| {
+                    let mut set: libc::sigset_t = std::mem::zeroed();
+                    libc::sigemptyset(&raw mut set);
+                    for blocked in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT] {
+                        libc::sigaddset(&raw mut set, blocked);
+                    }
+                    libc::sigprocmask(libc::SIG_BLOCK, &raw const set, std::ptr::null_mut());
+                    Ok(())
+                });
+            }
+            let mut child = helper.spawn().unwrap();
+            let pid = told_pid(&mut child);
+            // What it starts has no signal blocked.
+            let blocked = std::fs::read_to_string(format!("/proc/{pid}/status"));
+            session::signal(child.id() as i32, signal).unwrap();
+            let ended = (0..1000).any(|_| {
+                std::thread::sleep(Duration::from_millis(10));
+                child.try_wait().unwrap().is_some()
+            });
+            child.kill().ok();
+            let status = child.wait().unwrap();
+            session::signal(pid, libc::SIGKILL).ok();
+            assert!(ended && status.signal() == Some(signal), "{signal}: {status:?}");
+            if let Ok(blocked) = blocked {
+                assert!(blocked.contains("SigBlk:\t0000000000000000"), "{blocked}");
             }
         }
     }
