@@ -511,3 +511,16 @@ pub fn split_rule(rule: &str, dialect: Dialect) -> Result<Vec<String>, AllowErro
     }
     Ok(words)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::delimiter_line;
+
+    // No text reaches this through read_statement, which refuses such a blank first; the place is in UTF-16 units all
+    // the same.
+    #[test]
+    fn the_place_after_a_blank_beyond_ascii_is_in_utf16_units() {
+        assert_eq!(delimiter_line("\u{a0}delimiter\nx"), Some(1));
+        assert_eq!(delimiter_line("\u{2028}\u{a0}delimiter\nx"), Some(2));
+    }
+}

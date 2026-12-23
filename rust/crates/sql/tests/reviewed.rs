@@ -1,6 +1,7 @@
 //! Cases that a review found: what Node answers for each.
 
 use ksp_sql::engines::sql::{Dialect, read_statement, sql_rule_warnings};
+use ksp_sql::mysql::mysql_findings;
 
 #[test]
 fn sqlite_looks_for_into_two_words_before_the_bracket_after_an_alias() {
@@ -31,4 +32,13 @@ fn a_line_of_a_mysql_statement_that_starts_with_delimiter_is_refused_at_the_word
     }
     assert!(read_statement("select 1\n delimiter , 2", Dialect::Mysql).is_ok());
     assert!(read_statement("select 1\ndelimiter , 2", Dialect::Postgres).is_ok());
+}
+
+// Only postgres calls a function f as x.f: in mysql a listed name after a dot is a column, as in Node.
+#[test]
+fn a_column_of_mysql_with_a_listed_name_is_no_call() {
+    for text in ["select a.sleep from t as a", "select t.load_file from t"] {
+        let words = read_statement(text, Dialect::Mysql).expect(text);
+        assert!(mysql_findings(&words).is_empty(), "{text}");
+    }
 }

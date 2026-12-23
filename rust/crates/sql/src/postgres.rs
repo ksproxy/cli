@@ -81,10 +81,10 @@ const TRANSACTION_WORDS: [&str; 16] = [
     "close",
     "lock",
 ];
-/// Functions that read or write server files, run SQL given as text, reach other servers, or act on the server.
 /// Names on the lists that are columns too: cron.job.schedule, pg_catalog.pg_file_settings. A name of the lists after a
 /// dot counts as a call otherwise.
 const COLUMN_NAMES: [&str; 2] = ["schedule", "pg_file_settings"];
+/// Functions that read or write server files, run SQL given as text, reach other servers, or act on the server.
 const SERVER_FUNCTIONS: [&str; 33] = [
     "pg_stat_file",
     "lo_import",
