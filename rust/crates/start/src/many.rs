@@ -1,8 +1,45 @@
-//! `startMany` of src/start-many.js: several projects in one `ksproxy start`.
+//! `startMany` of src/start-many.js: several projects in one `ksproxy start`. Each project runs the start of one project
+//! with streams whose lines carry its name; this module checks everything before any of them opens, and stops them
+//! together. With `--all-projects` a project that runs already is skipped and one with nothing to open is left out, and
+//! the others go on; with a list both stop the start.
 
-use ksp_base::Env;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
+use ksp_agent::agent_md::{connect_command, connect_hint};
+use ksp_base::text::sanitize_for_terminal;
+use ksp_base::traits::{Boxed, OwnerTerminal, Stop};
+use ksp_base::trust::{CaFile, Trusted, apply_extra_cas};
+use ksp_base::{Env, Object, js, paths};
+use ksp_inventory::inventory::Inventory;
+use ksp_inventory::inventory_access::{Checker, check_access, check_named};
+use ksp_inventory::projects::{every_credential, other_inventories};
+use ksp_inventory::select::Item;
+use ksp_secrets::vault_access::VaultAccess;
+use serde_json::{Value, json};
+use tokio::sync::broadcast::{self, error::TryRecvError};
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+
+use crate::io::{Io, Stream};
+use crate::live::{Rows, Which};
+use crate::owner_ports::owner_forwards;
+use crate::rule_tester::TestRouter;
+use crate::screen_host::Connect;
+use crate::signals::Signal;
 use crate::start::{Host, StartOptions};
+use crate::table::{ChosenName, Part, StartTable};
+use crate::targets::{
+    EVERY_RUNNING, Named, NotLoaded, Picker, choose_targets, chosen_names, load_project, name_of, not_running, picker,
+    running_session, without_variables,
+};
+
+const ANOTHER_STOPPED: &str = "another project stopped";
+const OUTPUT_CLOSED: &str = "output closed";
+const NOTHING_ANYWHERE: &str = "no project has anything to open";
+// The key of the ports of the owner in the names of a start.
+const PORTS: &str = "portforward";
 
 pub struct Plan {
     /// None: the default project.
@@ -12,7 +49,791 @@ pub struct Plan {
     pub options: StartOptions,
 }
 
+/// What `start_many` gives the start of one of its projects, beside its `Host`. The start of a session checks no
+/// permissions and trusts no CA: that is done. `host.rows` and `host.terminal` are those of all sessions, and `host.io`
+/// the streams of this one, whose lines carry the project; a whole line of the log goes through `rows.text`, past that.
+pub(crate) struct Session {
+    /// `[shop] `, or empty with one project.
+    pub label: String,
+    pub several: bool,
+    /// The signals, taken from before the session began: in place of `host.signals.subscribe()`.
+    pub signals: broadcast::Receiver<Signal>,
+    /// A close reason of `start_many` (`host.stop`).
+    pub stop: watch::Receiver<Option<String>>,
+    /// The session is ready (`host.ready`).
+    pub ready: Arc<dyn Fn() + Send + Sync>,
+    /// Turns true once every session is ready (`host.everyReady`).
+    pub every_ready: Stop,
+    pub extra_cas: Option<Trusted>,
+    /// The chosen targets of every project.
+    pub log_names: Vec<ChosenName>,
+    pub table: Option<StartTable>,
+    /// With `--view`.
+    pub web: Option<SharedPage>,
+    pub all_credentials: Vec<String>,
+    /// None when the credential variables of every inventory cannot be named: the session says why.
+    pub vault: Option<Arc<VaultAccess>>,
+    /// The session began to end on its own; true when a target or a port of it is open.
+    pub ended: Arc<dyn Fn(bool) + Send + Sync>,
+}
+
+/// The page that `start_many` opened.
+#[derive(Clone)]
+pub(crate) struct SharedPage {
+    pub send: Arc<dyn Fn(Value) + Send + Sync>,
+    pub router: TestRouter,
+}
+
+/// The open page: what it is sent. Its drop closes it.
+pub(crate) trait PageSend: Send + Sync {
+    fn send(&self, line: &Value);
+}
+
+impl PageSend for ksp_web::process::Page {
+    fn send(&self, line: &Value) {
+        ksp_web::process::Page::send(self, line);
+    }
+}
+
+type SayLine = Arc<dyn Fn(&str) + Send + Sync>;
+type OnAddress = Arc<dyn Fn(Option<&str>) + Send + Sync>;
+
+/// What the opener of the page gets: the arguments of `openWebPage`.
+pub(crate) struct PageAsk {
+    pub env: Env,
+    pub say: SayLine,
+    pub stopped: Arc<dyn Fn() -> bool + Send + Sync>,
+    pub on_line: Arc<dyn Fn(&Object) + Send + Sync>,
+    pub on_address: OnAddress,
+}
+
+type OpenPage = Arc<dyn Fn(PageAsk) -> Boxed<'static, Option<Arc<dyn PageSend>>> + Send + Sync>;
+
+/// The start of one project of the run.
+type StartOne =
+    Arc<dyn Fn(StartOptions, Env, Host, Option<Session>) -> Boxed<'static, Result<i32, String>> + Send + Sync>;
+
+/// What a test replaces.
+struct Hooks {
+    start: StartOne,
+    page: OpenPage,
+    // None: the picker of the terminal, when standard input is one.
+    picker: Option<Arc<dyn Picker>>,
+}
+
+impl Hooks {
+    fn own() -> Hooks {
+        // Until `start.rs` takes a session, this is its start of one project.
+        Hooks {
+            start: Arc::new(|options, env, host, _session| Box::pin(crate::start::start(options, env, host))),
+            picker: None,
+            // Until `start.rs` has `open_web_page`.
+            page: Arc::new(|_| Box::pin(async { todo!("open_web_page of start.rs") })),
+        }
+    }
+}
+
+/// One output stream of a session (`LineStream`): each whole line goes to the real stream with the prefix in front, and a
+/// line without its end waits for the rest.
+struct LineStream {
+    real: Arc<dyn Stream>,
+    prefix: String,
+    partial: Mutex<String>,
+}
+
+impl LineStream {
+    fn new(real: Arc<dyn Stream>, prefix: String) -> LineStream {
+        LineStream {
+            real,
+            prefix,
+            partial: Mutex::default(),
+        }
+    }
+
+    // The line still waiting for its end, written with an end, once the session is over.
+    fn flush(&self) -> std::io::Result<()> {
+        let mut partial = lock(&self.partial);
+        if partial.is_empty() {
+            return Ok(());
+        }
+        let rest = std::mem::take(&mut *partial);
+        self.real.write(&format!("{}{rest}\n", self.prefix))
+    }
+}
+
+impl Stream for LineStream {
+    fn write(&self, text: &str) -> std::io::Result<()> {
+        let mut partial = lock(&self.partial);
+        partial.push_str(text);
+        let Some(end) = partial.rfind('\n') else {
+            return Ok(());
+        };
+        let rest = partial.split_off(end + 1);
+        let whole = std::mem::replace(&mut *partial, rest);
+        let lines: String = whole
+            .split_inclusive('\n')
+            .map(|line| format!("{}{line}", self.prefix))
+            .collect();
+        self.real.write(&lines)
+    }
+    fn is_tty(&self) -> bool {
+        self.real.is_tty()
+    }
+    fn columns(&self) -> Option<u64> {
+        self.real.columns()
+    }
+    fn rows(&self) -> Option<u64> {
+        self.real.rows()
+    }
+    fn device(&self) -> Option<u64> {
+        self.real.device()
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The lines that `start_many` writes itself.
+#[derive(Clone)]
+struct Says {
+    out: Arc<dyn Stream>,
+    err: Arc<dyn Stream>,
+    several: bool,
+}
+
+impl Says {
+    fn label(&self, project: Option<&str>) -> String {
+        match self.several {
+            true => format!("[{}] ", name_of(project)),
+            false => String::new(),
+        }
+    }
+
+    // Before any session runs: a closed output changes nothing then.
+    fn complain(&self, text: &str) {
+        let _ = self.err.write(&format!("{text}\n"));
+    }
+
+    fn refuse(&self, text: &str) -> Result<i32, String> {
+        self.complain(text);
+        Ok(1)
+    }
+}
+
+struct Entry {
+    project: Option<String>,
+    inventory: Inventory,
+}
+
+enum Refused {
+    /// The line to print.
+    Line(String),
+    /// What Node throws.
+    Thrown(String),
+}
+
+// Pre-check 1: every inventory loads.
+fn load_projects(
+    host: &Host,
+    projects: &[Option<String>],
+    env: &Env,
+    label: &dyn Fn(Option<&str>) -> String,
+) -> Result<Vec<Entry>, Refused> {
+    let load = |project: &Option<String>| match load_project(&host.kinds, project.as_deref(), env) {
+        Ok(inventory) => Ok(Entry {
+            project: project.clone(),
+            inventory,
+        }),
+        Err(NotLoaded::Inventory(error)) => Err(Refused::Line(format!("{}{error}", label(project.as_deref())))),
+        Err(NotLoaded::Other(error)) => Err(Refused::Thrown(error)),
+    };
+    projects.iter().map(load).collect()
+}
+
+/// The projects that may start, and every inventory that was loaded.
+struct Checked {
+    entries: Vec<Entry>,
+    left_out: Vec<Entry>,
+}
+
+// Pre-checks 1 and 2 of a list: every inventory loads, then no project has a live session.
+fn check_projects(host: &Host, projects: &[Option<String>], env: &Env, says: &Says) -> Result<Checked, Refused> {
+    let label = |project: Option<&str>| says.label(project);
+    let entries = load_projects(host, projects, env, &label)?;
+    for project in projects {
+        if let Some(live) = running_session(project.as_deref(), env) {
+            let pid = live.get("pid").map(js::to_text).unwrap_or_default();
+            return Err(Refused::Line(format!(
+                "{}a session is already running (pid {pid}); stop it with Ctrl-C in its terminal",
+                label(project.as_deref())
+            )));
+        }
+    }
+    Ok(Checked {
+        entries,
+        left_out: Vec::new(),
+    })
+}
+
+fn left_out_line(says: &Says, project: Option<&str>) -> String {
+    format!("{}nothing to open: left out", says.label(project))
+}
+
+// Pre-checks 2 and 1 with --all-projects: the projects that run are skipped first, so that their inventories are not
+// loaded, then every inventory of the others loads, then a project with no target and no port of the owner is left out.
+fn check_every_project(host: &Host, projects: &[Option<String>], env: &Env, says: &Says) -> Result<Checked, Refused> {
+    let idle = not_running(projects, env, &mut |project, pid| {
+        says.complain(&format!("{}already running (pid {pid}): skipped", says.label(project)));
+    });
+    if idle.is_empty() {
+        return Err(Refused::Line(EVERY_RUNNING.into()));
+    }
+    let loaded = load_projects(host, &idle, env, &|project| says.label(project))?;
+    let some = |entry: &Entry| {
+        let mut kinds = host.kinds.iter();
+        let list = |key: &str| entry.inventory.targets().get(key).and_then(Value::as_array);
+        kinds.any(|kind| list(kind.names().key).is_some_and(|list| !list.is_empty()))
+            || !owner_forwards(&entry.inventory).is_empty()
+    };
+    let (entries, left_out): (Vec<Entry>, Vec<Entry>) = loaded.into_iter().partition(some);
+    for entry in &left_out {
+        says.complain(&left_out_line(says, entry.project.as_deref()));
+    }
+    if entries.is_empty() {
+        return Err(Refused::Line(NOTHING_ANYWHERE.into()));
+    }
+    Ok(Checked { entries, left_out })
+}
+
+fn options_with(options: &StartOptions, named: Named) -> StartOptions {
+    StartOptions {
+        all: options.all,
+        verbose: options.verbose,
+        web: options.web,
+        named,
+        log_format: options.log_format.clone(),
+    }
+}
+
+// The picker with the name of the project in its titles, which notes that it was cancelled.
+struct OfProject<'a> {
+    inner: &'a dyn Picker,
+    label: String,
+    cancelled: AtomicBool,
+}
+
+impl Picker for OfProject<'_> {
+    fn pick<'a>(&'a self, title: &'a str, items: &'a [Item]) -> Boxed<'a, Result<Option<Vec<usize>>, String>> {
+        Box::pin(async move {
+            let title = format!("{}{title}", self.label);
+            let answer = self.inner.pick(&title, items).await?;
+            if answer.is_none() {
+                self.cancelled.store(true, Ordering::SeqCst);
+            }
+            Ok(answer)
+        })
+    }
+}
+
+struct Chosen {
+    project: Option<String>,
+    options: StartOptions,
+    names: Vec<ChosenName>,
+}
+
+// Pre-check 7: what each start gets. `--all`, kind flags or `--portforward` go to every start as given. Else the picker
+// runs here, once per project, and the names picked go to the start of that project by kind key, which reaches a kind
+// without a flag too, so no start runs a picker of its own.
+async fn choose_all(
+    host: &Host,
+    checked: &Checked,
+    options: &StartOptions,
+    picker: Option<&dyn Picker>,
+    every: bool,
+    says: &Says,
+) -> Result<Vec<Chosen>, String> {
+    let entries = &checked.entries;
+    let given = &options.named;
+    let flagged = host.kinds.iter().any(|kind| given.kinds.contains_key(kind.names().key)) || given.ports.is_some();
+    if options.all || flagged {
+        let mut chosen = Vec::new();
+        for entry in entries {
+            let picked = choose_targets(&host.kinds, &entry.inventory, options.all, given, picker).await;
+            // A name that the inventory does not have gives none here; the start of that project says so.
+            let names = picked.map(|selection| chosen_names(entry.project.as_deref(), &selection));
+            chosen.push(Chosen {
+                project: entry.project.clone(),
+                options: options_with(options, given.clone()),
+                names: names.unwrap_or_default(),
+            });
+        }
+        return Ok(chosen);
+    }
+    if (every || entries.len() > 1) && picker.is_none() {
+        return Err("several projects need --all when not running in a terminal".into());
+    }
+    let mut chosen = Vec::new();
+    for entry in entries {
+        let project = entry.project.as_deref();
+        let own = picker.map(|inner| OfProject {
+            inner,
+            label: says.label(project),
+            cancelled: AtomicBool::new(false),
+        });
+        let asked = own.as_ref().map(|own| own as &dyn Picker);
+        let selection = choose_targets(&host.kinds, &entry.inventory, false, given, asked).await?;
+        let mut kinds: std::collections::BTreeMap<String, Vec<String>> = host
+            .kinds
+            .iter()
+            .map(|kind| (kind.names().key.to_owned(), Vec::new()))
+            .collect();
+        for (kind, target) in &selection.targets {
+            let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
+            kinds.entry(kind.names().key.into()).or_default().push(name.into());
+        }
+        let ports: Vec<String> = selection.ports.iter().map(|port| port.name.clone()).collect();
+        if kinds.values().any(|list| !list.is_empty()) || !ports.is_empty() {
+            let named = Named {
+                kinds,
+                ports: Some(ports),
+            };
+            chosen.push(Chosen {
+                project: entry.project.clone(),
+                options: options_with(options, named),
+                names: chosen_names(project, &selection),
+            });
+        } else if !every || own.is_some_and(|own| own.cancelled.load(Ordering::SeqCst)) {
+            return Err(format!("{}nothing selected", says.label(project)));
+        } else {
+            says.complain(&left_out_line(says, project));
+        }
+    }
+    if chosen.is_empty() {
+        return Err(NOTHING_ANYWHERE.into());
+    }
+    Ok(chosen)
+}
+
+#[derive(Default)]
+struct Progress {
+    failed: bool,
+    ready: usize,
+    // The projects whose start ended with nothing open.
+    left_out: HashSet<Option<String>>,
+}
+
+/// What the sessions of a run share.
+struct Running {
+    says: Says,
+    sessions: usize,
+    // The signals of the process, read before each question whether a stop was asked.
+    heard: Mutex<broadcast::Receiver<Signal>>,
+    stopping: Arc<AtomicBool>,
+    table: Option<StartTable>,
+    stops: Vec<watch::Sender<Option<String>>>,
+    progress: Mutex<Progress>,
+    every_ready: watch::Sender<bool>,
+    // Every session is ready, or one ended.
+    settled: watch::Sender<bool>,
+}
+
+impl Running {
+    // A signal is in this receiver before any session can act on it, so a session that stops at one is never taken for
+    // one that ended on its own.
+    fn stopping(&self) -> bool {
+        let mut heard = lock(&self.heard);
+        loop {
+            match heard.try_recv() {
+                Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => {
+                    self.stopping.store(true, Ordering::SeqCst);
+                }
+                Ok(_) | Err(TryRecvError::Lagged(_)) => {}
+                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+            }
+        }
+        self.stopping.load(Ordering::SeqCst)
+    }
+
+    // Stops every session with one close reason; only the first call does anything. The table ends at once, without a
+    // summary.
+    fn stop_all(&self, reason: &str) {
+        if self.stopping() || self.stopping.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Some(table) = &self.table {
+            table.close();
+        }
+        for stop in &self.stops {
+            stop.send_replace(Some(reason.into()));
+        }
+    }
+
+    // A session ends on its own when no stop was asked: the run fails, and every other session is stopped.
+    fn ended_alone(&self) {
+        if !self.stopping() {
+            lock(&self.progress).failed = true;
+        }
+        self.stop_all(ANOTHER_STOPPED);
+    }
+
+    // A line while the sessions run. When it cannot be written every session stops.
+    fn announce(&self, stream: &Arc<dyn Stream>, text: &str) {
+        if stream.write(&format!("{text}\n")).is_err() {
+            lock(&self.progress).failed = true;
+            self.stop_all(OUTPUT_CLOSED);
+        }
+    }
+
+    fn check_ready(&self) {
+        let waited = {
+            let progress = lock(&self.progress);
+            progress.ready < self.sessions.saturating_sub(progress.left_out.len())
+        };
+        if !waited {
+            self.every_ready.send_replace(true);
+            self.settled.send_replace(true);
+        }
+    }
+}
+
+// One session, from its start to what is said when it is over.
+async fn session(
+    start: Boxed<'static, Result<i32, String>>,
+    run: Arc<Running>,
+    project: Option<String>,
+    part: Arc<Part>,
+    table: Option<StartTable>,
+    streams: [Arc<LineStream>; 2],
+    page: Option<SharedPage>,
+) -> i32 {
+    let [out, err] = streams;
+    // A panic of a start is caught here as a rejection of the JavaScript is.
+    let mut work = JoinSet::new();
+    work.spawn(start);
+    let code = match work.join_next().await {
+        Some(Ok(Ok(code))) => code,
+        Some(Ok(Err(message))) => {
+            let _ = err.write(&format!("ksproxy: {message}\n"));
+            1
+        }
+        _ => 1,
+    };
+    let _ = out.flush();
+    let _ = err.flush();
+    if part.leaving() {
+        run.announce(&run.says.err, &left_out_line(&run.says, project.as_deref()));
+        if let Some(table) = &table {
+            table.release();
+        }
+        lock(&run.progress).left_out.insert(project.clone());
+        // The page was told that this project began: it is not running here any more.
+        if let Some(page) = &page {
+            (page.send)(json!({"ended": project}));
+        }
+        run.check_ready();
+        return 0;
+    }
+    run.ended_alone();
+    run.settled.send_replace(true);
+    code
+}
+
 /// `env` names no project. The exit code, or what Node throws.
 pub async fn start_many(plan: Plan, env: Env, host: Host) -> Result<i32, String> {
-    todo!()
+    run_many(plan, env, host, Hooks::own()).await
 }
+
+async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32, String> {
+    let Plan {
+        projects,
+        every_project: every,
+        options,
+    } = plan;
+    // Every write to the terminal goes through the rows, which count what is on the screen.
+    let rows = host
+        .rows
+        .clone()
+        .unwrap_or_else(|| Rows::new(&host.io, &env, &host.signals, None));
+    let io = Io {
+        stdout: rows.stream(Which::Stdout),
+        stderr: rows.stream(Which::Stderr),
+    };
+    // A list of two or more, or --all-projects, also when one project is left: their lines then carry the project.
+    let several = every || projects.len() > 1;
+    let says = Says {
+        out: io.stdout.clone(),
+        err: io.stderr.clone(),
+        several,
+    };
+
+    // Who can change the inventory files, before any is read: one bad file refuses the whole start.
+    let named: Vec<Option<&str>> = projects.iter().map(Option::as_deref).collect();
+    if let Some(lines) = check_access(&named, &env, &Checker::own())?.refusal {
+        lines.iter().for_each(|line| says.complain(line));
+        return Ok(1);
+    }
+    let checked = match every {
+        true => check_every_project(&host, &projects, &env, &says),
+        false => check_projects(&host, &projects, &env, &says),
+    };
+    let checked = match checked {
+        Ok(checked) => checked,
+        Err(Refused::Line(line)) => return says.refuse(&line),
+        Err(Refused::Thrown(error)) => return Err(error),
+    };
+    let inventories: Vec<&Inventory> = checked.entries.iter().map(|entry| &entry.inventory).collect();
+    if let Some(lines) = check_named(&inventories, &Checker::own()).refusal {
+        lines.iter().for_each(|line| says.complain(line));
+        return Ok(1);
+    }
+    // The extra CA files of every project and of --extra-ca-file are trusted once, by the whole process.
+    let written = |entry: &Value| {
+        let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
+        Some(CaFile {
+            written: text("written")?,
+            path: text("path")?,
+        })
+    };
+    let files: Vec<CaFile> = inventories
+        .iter()
+        .filter_map(|inventory| inventory.targets().get("extraCaFiles")?.as_array())
+        .flatten()
+        .filter_map(written)
+        .chain(host.extra_ca_files.iter().cloned())
+        .collect();
+    let trust = |line: &str| says.complain(&format!("[trust] {}", sanitize_for_terminal(line)));
+    let extra_cas = match apply_extra_cas(&files, &env, &trust) {
+        Ok(trusted) => trusted,
+        Err(error) => return says.refuse(&error.message),
+    };
+
+    // The page of --view: opened once, here, before the picker; it is closed when this function ends. Every session tells
+    // it its project, and the tests of the rule test that it asks go to the tester of their project.
+    let stopping = Arc::new(AtomicBool::new(false));
+    let (mut page, mut web) = (None, None);
+    if options.web {
+        let shown: Arc<OnceLock<Weak<dyn PageSend>>> = Arc::default();
+        let to_page = shown.clone();
+        let router = TestRouter::new(Arc::new(move |line: Value| {
+            if let Some(page) = to_page.get().and_then(Weak::upgrade) {
+                page.send(&line);
+            }
+        }));
+        let tests = router.clone();
+        let (says, stopped, screen) = (says.clone(), stopping.clone(), host.screen.clone());
+        let ask = PageAsk {
+            env: env.clone(),
+            say: Arc::new(move |line: &str| says.complain(line)),
+            stopped: Arc::new(move || stopped.load(Ordering::SeqCst)),
+            // A test decides, which can take long.
+            on_line: Arc::new(move |line: &Object| tokio::task::block_in_place(|| tests.on_line(line))),
+            on_address: Arc::new(move |address: Option<&str>| {
+                if let Some(screen) = &screen {
+                    screen.connect(address.map_or(Connect::WebEnded, |at| Connect::Web(at.into())));
+                }
+            }),
+        };
+        page = (hooks.page)(ask).await;
+        if let Some(page) = &page {
+            let _ = shown.set(Arc::downgrade(page));
+        }
+        // Each session says that it stops; the page is told once.
+        let (to_page, told) = (shown, AtomicBool::new(false));
+        let send = Arc::new(move |line: Value| {
+            let stop = line.get("stopping") == Some(&Value::Bool(true));
+            if stop && told.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            if let Some(page) = to_page.get().and_then(Weak::upgrade) {
+                page.send(&line);
+            }
+        });
+        web = Some(SharedPage { send, router });
+    }
+
+    let picker = match hooks.picker {
+        Some(given) => Some(given),
+        None => host.input.is_tty().then(|| picker(&host.input, &io, &host.signals)),
+    };
+    let chosen = match choose_all(&host, &checked, &options, picker.as_deref(), every, &says).await {
+        Ok(chosen) => chosen,
+        Err(line) => return says.refuse(&line),
+    };
+    let log_names: Vec<ChosenName> = chosen.iter().flat_map(|one| one.names.clone()).collect();
+    let chosen_projects: Vec<Option<String>> = chosen.iter().map(|one| one.project.clone()).collect();
+    // One table of the opening part for the whole run; none with --log-format.
+    let table = options
+        .log_format
+        .is_none()
+        .then(|| StartTable::new(&log_names, &chosen_projects, several));
+    let loaded = checked.entries.iter().chain(&checked.left_out);
+    // One terminal and one store for every project: one question at a time, and the passphrase of the store asked once.
+    // A command and a keychain program get no credential variable of any valid inventory file.
+    let all_credentials: Vec<String> = loaded
+        .flat_map(|entry| entry.inventory.credential_variables(&host.kinds))
+        .collect();
+    let terminal: Arc<dyn OwnerTerminal> = host
+        .terminal
+        .clone()
+        .unwrap_or_else(|| rows.guard(host.input.terminal(&io, host.signals.interrupt())));
+    let every_named = other_inventories(&env).and_then(|others| every_credential(&env, &others, &host.kinds));
+    let vault = match every_named {
+        Ok(names) => {
+            let bare = without_variables(&env, &[all_credentials.clone(), names].concat());
+            Some(Arc::new(VaultAccess::new(bare, terminal.clone())?))
+        }
+        Err(_) => None,
+    };
+
+    let stops: Vec<watch::Sender<Option<String>>> = chosen.iter().map(|_| watch::Sender::new(None)).collect();
+    let run = Arc::new(Running {
+        says: says.clone(),
+        sessions: chosen.len(),
+        heard: Mutex::new(host.signals.subscribe()),
+        stopping,
+        table: table.clone(),
+        stops,
+        progress: Mutex::default(),
+        every_ready: watch::Sender::new(false),
+        settled: watch::Sender::new(false),
+    });
+    // Before any session is spawned, so that no signal is missed.
+    let mut asked = host.signals.subscribe();
+    // Dropped with this future: the tasks of the sessions and of the signals end then.
+    let mut sessions = JoinSet::new();
+    let mut signals = JoinSet::new();
+    let mut settled = run.settled.subscribe();
+    let mut parts = Vec::new();
+    for (one, stop) in chosen.into_iter().zip(&run.stops) {
+        let project = one.project.clone();
+        let label = says.label(project.as_deref());
+        let line_stream = |real: &Arc<dyn Stream>| Arc::new(LineStream::new(real.clone(), label.clone()));
+        let streams = [line_stream(&io.stdout), line_stream(&io.stderr)];
+        // Its summary ends with a line end, which `announce` writes.
+        let said = run.clone();
+        let part = Part::new(Box::new(move |text| {
+            said.announce(&said.says.err, text.strip_suffix('\n').unwrap_or(text));
+        }));
+        let ready = {
+            let run = Arc::downgrade(&run);
+            Arc::new(move || {
+                if let Some(run) = run.upgrade() {
+                    lock(&run.progress).ready += 1;
+                    run.check_ready();
+                }
+            })
+        };
+        let ended = {
+            let (run, part) = (Arc::downgrade(&run), part.clone());
+            Arc::new(move |any_open: bool| {
+                if every && !any_open {
+                    // It stops nobody: it was never ready, and it is left out once it is over.
+                    part.leave();
+                } else if let Some(run) = run.upgrade() {
+                    run.ended_alone();
+                }
+            })
+        };
+        let own_table = table.as_ref().map(|table| table.part(part.clone()));
+        let given = Session {
+            label,
+            several,
+            signals: host.signals.subscribe(),
+            stop: stop.subscribe(),
+            ready,
+            every_ready: run.every_ready.subscribe(),
+            extra_cas: extra_cas.clone(),
+            log_names: log_names.clone(),
+            table: own_table.clone(),
+            web: web.clone(),
+            all_credentials: all_credentials.clone(),
+            vault: vault.clone(),
+            ended,
+        };
+        let mut own = Host::new(
+            host.kinds.clone(),
+            Io {
+                stdout: streams[0].clone(),
+                stderr: streams[1].clone(),
+            },
+            host.input.clone(),
+            host.signals.clone(),
+        );
+        own.screen = host.screen.clone();
+        own.rows = Some(rows.clone());
+        own.terminal = Some(terminal.clone());
+        own.extra_ca_files = host.extra_ca_files.clone();
+        let env_of = paths::with_project(&env, project.as_deref());
+        let start = (hooks.start)(one.options, env_of, own, Some(given));
+        let over = session(
+            start,
+            run.clone(),
+            project.clone(),
+            part,
+            own_table,
+            streams,
+            web.clone(),
+        );
+        sessions.spawn(over);
+        parts.push(project);
+    }
+    // A signal reaches every session by itself; here a question that is open ends.
+    signals.spawn({
+        let terminal = terminal.clone();
+        async move {
+            loop {
+                match asked.recv().await {
+                    Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => terminal.stop(),
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return,
+                }
+            }
+        }
+    });
+
+    let _ = settled.wait_for(|settled| *settled).await;
+    let opened: HashMap<(), usize> = {
+        let progress = lock(&run.progress);
+        [((), parts.iter().filter(|p| !progress.left_out.contains(*p)).count())].into()
+    };
+    let opened = opened.get(&()).copied().unwrap_or_default();
+    // Once, after every project is open: the names in the one store, null while it is locked, never a question.
+    if let (Some(page), Some(vault)) = (&page, &vault) {
+        let names = vault.names_if_open().map(|names| {
+            let one = |n: ksp_secrets::vault_access::Remembered| json!({"name": n.name, "since": n.since});
+            names.into_iter().map(one).collect::<Vec<_>>()
+        });
+        page.send(&json!({"remembered": names}));
+    }
+    if opened == 0 {
+        lock(&run.progress).failed = true;
+        run.announce(&says.err, NOTHING_ANYWHERE);
+    }
+    // With several projects no project gives a hint of its own: the one hint for every project comes here.
+    if !run.stopping() && several && opened > 0 {
+        run.announce(&says.out, &connect_hint(None, true));
+        if let Some(screen) = &host.screen {
+            screen.connect(Connect::Local(connect_command(None, true)));
+        }
+    }
+    // The screen of --interactive opens once every project is ready.
+    if !run.stopping()
+        && opened > 0
+        && let Some(screen) = &host.screen
+        && let Err(error) = screen.open()
+    {
+        lock(&run.progress).failed = true;
+        run.stop_all(&format!("error: {error}"));
+    }
+    let mut all_well = true;
+    while let Some(code) = sessions.join_next().await {
+        all_well &= code.is_ok_and(|code| code == 0);
+    }
+    let failed = lock(&run.progress).failed;
+    Ok(i32::from(failed || !all_well))
+}
+
+#[cfg(test)]
+#[path = "many_tests.rs"]
+mod tests;
