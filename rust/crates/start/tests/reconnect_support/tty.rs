@@ -33,7 +33,11 @@ pub struct Tty {
     pub enter_at: Mutex<Option<&'static str>>,
     pub ready: AtomicBool,
     pub is_tty: bool,
+    /// Called with each text that is written to the terminal, after it was written.
+    pub on_write: Mutex<Option<OnWrite>>,
 }
+
+pub type OnWrite = Box<dyn Fn(&str) + Send + Sync>;
 
 impl Tty {
     pub fn new(is_tty: bool) -> Arc<Tty> {
@@ -47,6 +51,7 @@ impl Tty {
             enter_at: Mutex::new(None),
             ready: AtomicBool::new(false),
             is_tty,
+            on_write: Mutex::new(None),
         })
     }
 
@@ -107,6 +112,9 @@ impl Console for Faked {
     }
     fn write(&self, text: &str) {
         self.err.write(text).ok();
+        if let Some(hook) = &*lock(&self.tty.on_write) {
+            hook(text);
+        }
         let asked = lock(&self.tty.enter_at).is_some_and(|question| text.contains(question));
         if asked && !self.tty.ready.load(Ordering::SeqCst) {
             self.tty.types("\r");
