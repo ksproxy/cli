@@ -338,7 +338,7 @@ The process of `start --view` that answers the browser locks itself before it re
 
 - On Linux without Landlock (before 5.13, or switched off) there is no page: `start` says `the page process ended` and works as usual. Node shows the page.
 - On Linux the lock holds files, not names. An `inventory.json` that is replaced by another file (an editor that saves by renaming) is no longer read by the page until the next `start`.
-- On Linux a folder of the page that does not exist is made (mode 700) when the page starts: `projects`, `session`, `logs`, `p`, `listen` and `s`.
+- On Linux a folder of the page that does not exist is made (mode 700) when the page starts: the state folder with those above it, and `projects`, `session`, `logs`, `p`, `listen` and `s`.
 - A link that leads out of the folders of the page is not read. Example: `projects` as a link to a folder elsewhere works; a file in it that is a link to another place shows as not there.
 
 ## The time limits of a request to the web page

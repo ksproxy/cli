@@ -67,13 +67,17 @@ pub(crate) fn refusal(env: &Env, code: Option<&str>) -> Option<&'static str> {
     readable.then_some(STORE)
 }
 
-/// Makes the folders of the wish that are not there, in a configuration and a state folder that are: the lock of Linux
-/// knows what is there, not a name, so one that is made later could not be read. The side of `start` calls it before it
-/// starts the page, which writes nothing itself. What cannot be made is left.
+/// Makes the folders of the wish that are not there, the state folder with those above it: the lock of Linux knows what
+/// is there, not a name, so one that is made later could not be read. The side of `start` calls it before it starts the
+/// page, which writes nothing itself. What cannot be made is left.
 pub(crate) fn prepare(env: &Env) {
     let Some(wish) = wish(env) else {
         return;
     };
+    // The first start ever has no state folder yet.
+    if let Ok(state) = paths::root_state_dir(env) {
+        paths::ensure_dir(&state).ok();
+    }
     for folder in wish.folders.iter().chain(&wish.sockets) {
         let mut builder = std::fs::DirBuilder::new();
         builder.mode(0o700).create(folder).ok();
@@ -82,8 +86,9 @@ pub(crate) fn prepare(env: &Env) {
 
 /// Locks this process for good: from here on it reads what the wish of `env` names, takes connections at `port`, which
 /// it listens on already, and asks the control sockets; it writes nothing, starts no program and no process, and
-/// connects nowhere else. The error says why the system cannot do it; then there is no page. **No thread but the calling
-/// one may exist:** the lock of Linux binds the calling thread and those that it starts.
+/// makes no network connection. Unix sockets of the owner's user it can reach (see rust/DIFFERENCES.md). The error says
+/// why the system cannot do it; then there is no page. **No thread but the calling one may exist:** the lock of Linux
+/// binds the calling thread and those that it starts.
 pub(crate) fn lock(env: &Env, port: u16) -> Result<(), String> {
     let wish = wish(env).ok_or("a folder that cannot be said")?;
     // The zone of the local time is in files that the lock does not allow.

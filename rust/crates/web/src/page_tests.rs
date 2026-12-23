@@ -299,20 +299,20 @@ mod whole {
 
     // The page process with one ssh target and an empty log folder.
     fn running() -> Running {
-        started("1", |_| {})
+        started("1", |_, _| {})
     }
 
-    fn started(mode: &str, before: impl FnOnce(&TempDir)) -> Running {
+    fn started(mode: &str, before: impl FnOnce(&TempDir, &mut Env)) -> Running {
         let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("c")).unwrap();
         std::fs::create_dir_all(dir.join("s/logs")).unwrap();
         let inventory = r#"{"ssh":[{"name":"web1","host":"192.0.2.10"}]}"#;
         std::fs::write(dir.join("c/inventory.json"), inventory).unwrap();
         let mut env = env(&dir);
+        before(&dir, &mut env);
         // Made here as the side of start makes them.
         crate::lock::prepare(&env);
         env.insert(MODE.into(), mode.into());
-        before(&dir);
         // For the coverage of the run: its profile goes where that of the test goes.
         if let Ok(file) = std::env::var("LLVM_PROFILE_FILE") {
             env.insert("LLVM_PROFILE_FILE".into(), file);
@@ -397,7 +397,7 @@ mod whole {
     #[test]
     fn the_real_page_process_is_locked() {
         let entry = |command: &str| long_line(0, 'y').replace(&format!("0 {}", "y".repeat(3490)), command);
-        let mut page = started("1", |dir| {
+        let mut page = started("1", |dir, _| {
             std::fs::create_dir_all(dir.join("outside")).unwrap();
             std::fs::write(dir.join("outside/old.log"), entry("line-from-outside")).unwrap();
             std::os::unix::fs::symlink(
@@ -431,11 +431,37 @@ mod whole {
         assert_eq!(most, outer + 2, "one filter for clone3, one for the rest");
     }
 
+    // The first start ever: there is no state folder yet, and what start writes into it later shows.
+    #[test]
+    fn a_state_folder_that_does_not_exist_yet_is_made_and_read() {
+        let mut state = String::new();
+        let mut page = started("1", |dir, env| {
+            state = dir.join("not/there");
+            env.insert("KSPROXY_STATE_DIR".into(), state.clone());
+        });
+        let (port, key) = page.ready();
+        let env: Env = [("KSPROXY_STATE_DIR".to_string(), state.clone())].into();
+        let session = ksp_base::paths::session_dir(&env).unwrap();
+        ksp_base::paths::ensure_dir(&session).unwrap();
+        let file = serde_json::json!({"version": 1, "pid": std::process::id(), "startedAt": "2026-12-17T10:00:00.000Z",
+            "targets": [{"kind": "ssh", "name": "web1", "state": "up"}]});
+        ksp_base::session::write_session(&session, &file).unwrap();
+        std::fs::create_dir_all(format!("{state}/logs")).unwrap();
+        std::fs::write(format!("{state}/logs/audit.log"), long_line(7, 'y')).unwrap();
+        let head = format!("Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n");
+        let text = format!("GET /api/stream HTTP/1.1\r\n{head}\r\n");
+        let mut got = request(port, &text, "\"7 y");
+        if !got.contains("\"state\":\"up\"") {
+            got = request(port, &text, "\"state\":\"up\"");
+        }
+        assert!(got.contains("\"state\":\"up\""));
+    }
+
     // A kernel without Landlock: no page at all.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_page_that_cannot_be_locked_does_not_run() {
-        let mut page = started("old", |_| {});
+        let mut page = started("old", |_, _| {});
         // A page that would run all the same ends with its input, and the test with it.
         drop(page.input.take());
         let mut said = String::new();

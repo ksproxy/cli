@@ -281,11 +281,11 @@ fn the_folders_that_are_missing_are_made_before_the_page_starts() {
         ("KSPROXY_STATE_DIR".to_string(), dir.join("state")),
     ]
     .into();
-    // Nothing is made where there is no folder of ksproxy at all.
+    // The state folder is made, with those above it: the first start has none. A configuration folder is not.
     prepare(&env);
-    assert!(!std::path::Path::new(&dir.join("state")).exists());
+    assert!(std::path::Path::new(&dir.join("state/s")).is_dir());
+    assert!(!std::path::Path::new(&dir.join("config")).exists());
     std::fs::create_dir_all(dir.join("config")).unwrap();
-    std::fs::create_dir_all(dir.join("state/logs")).unwrap();
     prepare(&env);
     for made in [
         "config/projects",
